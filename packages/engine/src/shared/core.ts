@@ -67,6 +67,8 @@ export interface CoreGlue extends CoreErrors {
 	jobWorkerCalls(index: number): number;
 	/** Whole microseconds a job worker spent on work since the last call for it; resets its total. */
 	takeJobBusyUs(index: number): number;
+	/** Items of the parallel loops that the sketch thread handed out since the last call; reads no clock. */
+	takeHandedItems(): number;
 	/** Whole microseconds the sketch thread spent in parallel loops it handed out since the last call. */
 	takeHandedUs(): number;
 	/** Starts or stops the timing of the parallel loops that the sketch thread hands out. */
@@ -1457,6 +1459,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'jobWorkerCallDone',
 	'jobWorkerCalls',
 	'takeJobBusyUs',
+	'takeHandedItems',
 	'takeHandedUs',
 	'timeHandedLoops',
 	'jobsWakeAddress',

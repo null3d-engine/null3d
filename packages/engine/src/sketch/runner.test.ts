@@ -57,6 +57,7 @@ import { INPUT_OFF_NOTES } from './input-off';
 import type { QualityStart, QualityUpdate } from './quality';
 import {
 	FRAMES_TO_RECOVER,
+	JOB_TIMED_ITEMS,
 	type ListedFiles,
 	runPipelined,
 	SketchRunner,
@@ -129,7 +130,7 @@ function fakeGlue(
 	calls: unknown[][] = [],
 	grows = false,
 	cellsRefused = () => 0,
-	handed: { handedMs: number; timing?: boolean[] } = { handedMs: 0 },
+	handed: { handedMs: number; items?: number; timing?: boolean[] } = { handedMs: 0 },
 	readsLastFrame = () => 0,
 	answers: GlueAnswers = {},
 ): CoreGlue {
@@ -156,7 +157,8 @@ function fakeGlue(
 		cellsRefused,
 		readsLastFrame,
 		meshMemoryBytes: () => MESH_BYTES,
-		takeHandedUs: () => (handed.timing?.at(-1) === false ? 0 : Math.round(handed.handedMs * 1000)),
+		takeHandedItems: () => handed.items ?? JOB_TIMED_ITEMS,
+		takeHandedUs: () => (handed.timing?.at(-1) ? Math.round(handed.handedMs * 1000) : 0),
 		// The fake takes numbers, so the flag arrives as one.
 		timeHandedLoops: (on) => handed.timing?.push(Boolean(on)) ?? 0,
 		...answers,
@@ -181,6 +183,101 @@ function fakeGlue(
 			}),
 	});
 }
+
+/**
+ * A window of 30 frames recorded with every frame's parallel loops timed: the job workers asked for
+ * so far, the items that each frame handed out, the microseconds that each frame spent in its
+ * loops, and 1 when the window asked for more job workers.
+ */
+type RecordedWindow = [asked: number, items: number, us: number, asked: 0 | 1];
+
+/**
+ * The windows that the benchmark scenes recorded on a Mac, in order, with each window's work spread
+ * evenly over its frames: S1 to S6 at their own sizes, and S1 at the allocation check's size in
+ * CI's mode. A window that did not ask is followed by a pause, which the recording leaves out.
+ */
+const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
+	'S1, WebGPU': [
+		[0, 98, 943, 1],
+		[2, 98, 393, 1],
+		[4, 98, 244, 1],
+		[8, 98, 174, 0],
+		[8, 98, 148, 0],
+		[8, 98, 159, 0],
+		[8, 98, 156, 0],
+		[8, 98, 131, 0],
+		[8, 98, 148, 0],
+		[8, 98, 154, 0],
+		[8, 98, 144, 0],
+		[8, 98, 147, 0],
+	],
+	'S1, WebGL2': [
+		[0, 150, 1102, 1],
+		[2, 150, 423, 1],
+		[4, 150, 297, 1],
+		[8, 150, 254, 1],
+	],
+	'S1 with wind': [
+		[2, 98, 241, 1],
+		[4, 98, 135, 0],
+		[4, 98, 134, 0],
+		[4, 98, 135, 0],
+		[4, 98, 264, 1],
+		[8, 98, 258, 1],
+	],
+	'S1-cells': [
+		[0, 7, 71, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+	],
+	S3: [
+		[0, 261, 31, 0],
+		[0, 260, 4, 0],
+		[0, 260, 3, 0],
+		[0, 260, 5, 0],
+	],
+	S4: [
+		[2, 5219, 21, 0],
+		[2, 5219, 10, 0],
+		[2, 5219, 11, 0],
+	],
+	'S5, WebGPU': [
+		[2, 6004, 404, 1],
+		[4, 6004, 252, 1],
+		[8, 6004, 232, 1],
+	],
+	'S5, WebGL2': [
+		[2, 6004, 237, 1],
+		[4, 6004, 162, 0],
+		[4, 6004, 169, 0],
+		[4, 6004, 183, 0],
+		[4, 6004, 129, 0],
+		[4, 6004, 165, 0],
+		[4, 6004, 151, 0],
+		[4, 6004, 241, 1],
+		[8, 6004, 228, 1],
+	],
+	S6: [
+		[4, 18148, 626, 1],
+		[8, 19089, 55, 0],
+		[8, 19089, 47, 0],
+		[8, 19089, 45, 0],
+	],
+	"S1 in CI's mode, WebGPU": [
+		[0, 2, 25, 0],
+		[0, 2, 7, 0],
+		[0, 2, 7, 0],
+		[0, 2, 7, 0],
+	],
+	"S1 in CI's mode, WebGL2": [
+		[0, 2, 22, 0],
+		[0, 2, 7, 0],
+		[0, 2, 9, 0],
+		[0, 2, 10, 0],
+	],
+};
 
 /** Calls of the test glue whose answers a test gives. */
 type GlueAnswers = Partial<Record<keyof CoreGlue, (field: number) => number>>;
@@ -311,7 +408,16 @@ async function start(
 		 * The most job workers, the parallel work each frame hands out in ms, and where the counts
 		 * of job workers that the runner asks for go.
 		 */
-		jobs?: { most: number; handedMs: number; asked: number[]; timing?: boolean[] };
+		jobs?: {
+			most: number;
+			handedMs: number;
+			asked: number[];
+			timing?: boolean[];
+			/** The items of parallel work that each frame hands out. */
+			items?: number;
+			/** The job workers asked for before the first frame, as the loader's first task asks. */
+			start?: number;
+		};
 		device?: Partial<CoreDevice>;
 		/** The page's ?load-frames= switch, or undefined for the engine to keep load-only frames on. */
 		loadFrames?: boolean;
@@ -340,6 +446,8 @@ async function start(
 	const stopDrawing = drawing ? drawFrames(control, metrics, drawing) : () => {};
 	if (drawing) Atomics.store(control.slots, Slot.Running, 1);
 	const memory = new WebAssembly.Memory({ initial: 2 });
+	const wantJobs = jobAsker(jobs.most, (count) => jobs.asked.push(count));
+	if (jobs.start) wantJobs(jobs.start);
 	const runner = new SketchRunner(
 		() => {},
 		metrics,
@@ -402,7 +510,7 @@ async function start(
 			threads: [['sketch-worker', [Role.Sketch, Role.Render]]],
 			showStats: (show) => log.push(`stats ${show}`),
 			twoStepProbe: false,
-			wantJobs: jobAsker(jobs.most, (count) => jobs.asked.push(count)),
+			wantJobs,
 			sendLabelSlot: () => {},
 			hearAddons,
 			listed,
@@ -612,19 +720,20 @@ describe('SketchRunner', () => {
 		for (let frame = 29; frame < 200; frame++) runner.step(frame * 16);
 		expect(busy.asked).toEqual([2, 4, 6]);
 
-		// With every job worker asked for, the loops go untimed.
-		expect(busy.timing).toEqual([false]);
+		// The first frame's work starts the timing. With every job worker asked for, the loops go
+		// untimed.
+		expect(busy.timing).toEqual([true, false]);
 
 		const light = { most: 6, handedMs: 0.15, asked: [] as number[], timing: [] as boolean[] };
 		const quiet = await start(() => ({}), undefined, { jobs: light });
 		for (let frame = 0; frame < 200; frame++) quiet.runner.step(frame * 16);
 		expect(light.asked).toEqual([]);
 		// A window with too little work stops the timing for 4.5 s of sketch time, then it times again.
-		expect(light.timing).toEqual([false]);
+		expect(light.timing).toEqual([true, false]);
 		for (let frame = 200; frame < 311; frame++) quiet.runner.step(frame * 16);
-		expect(light.timing).toEqual([false]);
+		expect(light.timing).toEqual([true, false]);
 		quiet.runner.step(311 * 16);
-		expect(light.timing).toEqual([false, true]);
+		expect(light.timing).toEqual([true, false, true]);
 		light.handedMs = 0.3;
 		for (let frame = 312; frame < 342; frame++) quiet.runner.step(frame * 16);
 		expect(light.asked).toEqual([2]);
@@ -649,12 +758,66 @@ describe('SketchRunner', () => {
 		const slow = { most: 2, handedMs: 0.1, asked: [] as number[], timing: [] as boolean[] };
 		const { runner } = await start(() => ({}), undefined, { jobs: slow });
 		for (let frame = 0; frame < 60; frame++) runner.step(frame * 111);
-		expect(slow.timing).toEqual([false]);
+		expect(slow.timing).toEqual([true, false]);
 		runner.step(60 * 111);
-		expect(slow.timing).toEqual([false, true]);
+		expect(slow.timing).toEqual([true, false, true]);
 		slow.handedMs = 5;
 		for (let frame = 61; frame < 101; frame++) runner.step(frame * 111);
 		expect(slow.asked).toEqual([2]);
+	});
+
+	it('times no parallel loops, and so reads no clock, while each frame hands out too few items', async () => {
+		const few = {
+			most: 6,
+			handedMs: 5,
+			items: JOB_TIMED_ITEMS - 1,
+			asked: [] as number[],
+			timing: [] as boolean[],
+		};
+		const { runner } = await start(() => ({}), undefined, { jobs: few });
+		for (let frame = 0; frame < 400; frame++) runner.step(frame * 16);
+		expect(few.timing).toEqual([]);
+		expect(few.asked).toEqual([]);
+
+		// Once frames hand out enough items, the frame after the pause times the next frame's loops,
+		// and the windows decide as before.
+		few.items = JOB_TIMED_ITEMS;
+		for (let frame = 400; frame < 1000; frame++) runner.step(frame * 16);
+		expect(few.timing).toEqual([true, false]);
+		expect(few.asked).toEqual([2, 4, 6]);
+	});
+
+	it('asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes', async () => {
+		for (const [scene, windows] of Object.entries(RECORDED_WINDOWS)) {
+			const jobs = {
+				most: 16,
+				handedMs: 0,
+				asked: [] as number[],
+				timing: [] as boolean[],
+				start: windows[0]?.[0],
+			};
+			// The fake core answers with the recorded window that the runner's window has reached.
+			let windowFrames = 0;
+			const recorded = () =>
+				windows[Math.min(Math.floor(windowFrames / 30), windows.length - 1)] as RecordedWindow;
+			const answers: GlueAnswers = {
+				takeHandedItems: () => recorded()[1],
+				takeHandedUs: () => {
+					const us = jobs.timing.at(-1) ? recorded()[2] : 0;
+					windowFrames++;
+					return us;
+				},
+			};
+			const { runner } = await start(() => ({}), undefined, { jobs, answers });
+			for (let frame = 0; windowFrames < windows.length * 30 && frame < 20_000; frame++)
+				runner.step(frame * 16);
+			const asks = windows
+				.filter((window) => window[3] === 1)
+				.map(([asked]) => Math.min(jobs.most, Math.max(2, asked * 2)));
+			expect(jobs.asked, scene).toEqual(jobs.start ? [jobs.start, ...asks] : asks);
+			if (windows.every(([, items]) => items < JOB_TIMED_ITEMS))
+				expect(jobs.timing, scene).not.toContain(true);
+		}
 	});
 
 	it('updates no transforms a second time for a sketch without a late update', async () => {

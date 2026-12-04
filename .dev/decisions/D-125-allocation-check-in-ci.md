@@ -47,6 +47,34 @@ The browser's optimizing compiler takes a function after 3,000 calls by default,
 - By the owner's ruling, the WebGPU clear color has a budget with `--setters` of 36 bytes per frame: three number objects of 12 bytes, for frames where the background color changes. WebGPU takes the clear color as a dictionary of numbers, so a fraction that changes must exist as a number object. Parts that start as `null` make it when the engine stores them, and parts that start as numbers make it when the browser reads them. A color given as an array of four numbers costs more, because the browser reads the array as a sequence: the WebGPU replay read 495.6 bytes per frame, against 331.9 and 22.2 for the color's parts with the dictionary. In CI's mode the place read 6.9 bytes per frame on main and 21.2 on the setter fix, and the check judges the sample where a place allocated least. A run whose background stays the same, `--hemisphere` among them, keeps the budget of 4: the clear color's budget sits in a table that only `--setters` reads.
 - The job runs in every full CI run: each pull request that is not documentation-only, each push to main and each run started by hand ([D-379](D-379-one-pull-request-per-piece-of-work.md), [D-413](D-413-docs-only-pull-request-run.md)). A documentation-only pull request skips it.
 
+## The job system's clock
+
+The sketch thread times the parallel loops that it hands out, to decide when to ask for job workers ([D-126](D-126-lazy-job-workers.md)). Each timed loop reads the browser's clock twice through the wasm glue's clock wrapper (`__wbg_now`), which makes a number object below the top tier. In CI's `--middle-tier` step on WebGPU the wrapper read 7.5 bytes per frame against 4, and 10.7 in its other sample.
+
+By the owner's choice, the sketch thread times a frame's loops only when the frame before handed out at least 3 items (`JOB_TIMED_ITEMS` in `packages/engine/src/sketch/runner.ts`). The core counts the items with no clock. A frame with fewer counts as no parallel work in its window. S1 with the check's 1,000 boxes hands out 2 items a frame, so its frames read no clock. With the change, the wrapper read nothing in CI's mode on either path. On a Mac, S1 with 100,000 boxes hands out 98 items a frame and still times its loops, where the top tier makes no object: 0.5 bytes per frame.
+
+The cut-off keeps every decision of the old rule, which timed every frame. On a Mac, with every frame timed, each benchmark scene recorded its windows of 30 frames: the items that each frame handed out, the time that each frame spent in its loops, and whether the window asked for job workers. The showcase plan plays S4, S5 and S6 ([Devices](../devices.md#the-showcase-plan)).
+
+| Scene | Windows | Items a frame | Loop time a frame (µs) | Windows that asked |
+| --- | --- | --- | --- | --- |
+| S1, 1,000 boxes, CI's mode, WebGPU | 9 | 2 (most 2) | 7 to 25 | 0 |
+| S1, 1,000 boxes, CI's mode, WebGL2 | 11 | 2 (most 2) | 7 to 22 | 0 |
+| S1-cells, WebGPU | 9 | 0 to 7 (most 98) | 0 to 71 | 0 |
+| S1, 100,000 boxes, WebGPU | 12 | 98 | 131 to 943 | 3 |
+| S1, 100,000 boxes, WebGL2 | 4 | 150 | 254 to 1,102 | 4 |
+| S1 with `--wind`, WebGPU | 6 | 98 | 134 to 264 | 3 |
+| S3, WebGPU | 9 | 260 to 261 (most 280) | 3 to 31 | 0 |
+| S4, WebGPU | 9 | 5,219 | 10 to 21 | 0 |
+| S5, WebGPU | 3 | 6,004 | 232 to 404 | 3 |
+| S5, WebGL2 | 9 | 6,004 | 129 to 241 | 3 |
+| S6, WebGPU | 10 | 18,148 to 19,089 (most 19,135) | 29 to 626 | 1 |
+
+How the data was produced: a build that counted each frame's handed-out items in the core and logged each window, at the head of #747 before the change; one `bench:allocation` run of each scene on an 18-core Mac, Chrome for Testing, and the two CI-mode runs with `CI=1 --setters --middle-tier`. Other benchmark runs shared the processor during the nine full-size runs, which makes their loop times higher, the first windows most of all.
+
+- The fewest items in a window that asked was 98, and every window whose frames handed out fewer than 98 did not ask. So any cut-off from 3 to 98 keeps all 91 decisions. The engine takes 3, the smallest that leaves the check's frames untimed, so that the most frames keep their timing.
+- The time of an item varies by more than 300 times between scenes: about 0.03 µs in S5 and S6, and 2.5 to 10 µs in S1. A device several times slower than this Mac reaches the 200 µs a frame that asks for job workers with fewer of S1's items, which a cut-off near 98 would hide. Below 3, the check's frames, with 2 items each, took 7 to 25 µs a frame in CI's mode on this Mac.
+- The unit test `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays these windows through the frame loop and checks that it asks for the same job workers, and that the CI-mode runs never time a loop. With the cut-off at 99 it fails on S1. A second test checks that frames below the cut-off never start the timing, and the core's test that its untimed loops read no clock.
+
 ## Consequences
 
 - `.github/workflows/ci.yml` has the `allocation` job, and `ci-passed` lets it skip on a documentation-only pull request.
