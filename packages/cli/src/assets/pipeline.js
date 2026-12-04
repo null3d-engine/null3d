@@ -155,16 +155,23 @@ let dracoDecoder;
  */
 export async function readModel(io, path) {
 	const json = extname(path).toLowerCase() === '.gltf' ? readFileSync(path) : glbJson(path);
-	if (json.includes(DRACO)) {
-		dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
-		io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
-	}
+	if (json.includes(DRACO)) await useDraco(io);
 	try {
 		return await io.read(path);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(`${basename(path)} is not a glTF file the tool can read: ${message}`);
 	}
+}
+
+/**
+ * Gives a reader Draco's decoder, which loads for the first file that holds Draco data.
+ *
+ * @param {NodeIO} io
+ */
+export async function useDraco(io) {
+	dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
+	io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
 }
 
 /**

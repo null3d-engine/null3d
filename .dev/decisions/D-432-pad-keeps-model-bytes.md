@@ -1,0 +1,68 @@
+# D-432: Pad a model's textures and keep every other byte
+
+Status: decided and built. `bunx @null3d/cli assets pad` copies a model's buffer views. It writes only the images that the fill changes, each in its own format.
+
+Summary: The pad command copies a model's bytes and changes only its padded images, so its geometry, names and unknown extensions stay. Version 4.5.1 of glTF-Transform refuses `KHR_meshopt_compression` files and drops extensions that it does not know. A padded JPEG stays a JPEG: the lantern's color map takes 1.0 MB, against 4.9 MB as a PNG.
+
+## Question
+
+A game's models come from its own tools, with their geometry compressed and checked. Their textures still have black space between their UV islands, which shows as dark seams at a distance. How does the asset tool fill that space without touching the geometry? And in what format does it write an image that changes?
+
+## Rule
+
+- A model's positions, normals, texture coordinates and indices decode bit for bit the same after the pass.
+- Its node names, accessors and vertex order stay as they are.
+- An image that the fill does not change keeps its bytes. A model whose images all keep their bytes keeps its file byte for byte.
+- An image that changes keeps its size and its format. Where the format allows it, its island texels keep their values.
+
+## Data
+
+| Measure | Copy the buffer views | Write through glTF-Transform 4.5.1 |
+| --- | --- | --- |
+| A file that requires `KHR_meshopt_compression` (BoomBox compressed by meshopt, under that name) | Pads 2 of 4 images. 5 of 5 accessors decode the same. The compressed views move 3,463,340 bytes toward the start, a whole number of 4-byte steps | Refuses the file: "Missing required extension" |
+| A node extension that the library does not know (`VELVET_seat` on the test's chair) | Kept | Dropped, with a warning, and gone from `extensionsUsed` |
+| The test's chair, plain and compressed by meshopt (`EXT_meshopt_compression`) | 10 of 10 accessors decode the same. Base color pure black 6.553% to 0% | The compressed views come back byte for byte, from the same encoder and settings |
+
+| Image | As a JPEG of quality 95 | As a lossless PNG |
+| --- | --- | --- |
+| The lantern's color map, 2048 x 2048, a JPEG of 984.4 KB | 1.0 MB; island texels move 0.52 on average and 16 at most, of 255 | 4.9 MB |
+| The lantern's ORM map, 2048 x 2048, a JPEG of 566.0 KB | 732.7 KB; island texels move 0.68 on average and 28 at most | 3.7 MB |
+
+How the data was produced: each run is `bunx @null3d/cli assets pad` on this branch, on a Mac, with other builds running beside it. The inputs are these:
+
+- the test's chair fixture, which `packages/cli/src/assets/pad.test.ts` builds;
+- the Khronos BoomBox sample, and a copy of it that glTF-Transform compressed by meshopt, renamed to `KHR_meshopt_compression`;
+- the creek's raw lantern scan from the sample content.
+
+The accessor hashes come from each file decoded with glTF-Transform, before and after. The round trips read each file with the tool's glTF reader, then write it with `writeBinary`. The PNG sizes come from the tool's PNG encoder on the padded JPEG's pixels. Sizes count 1,024 bytes to the KB.
+
+## Look
+
+The fill is the one that `assets optimize` uses ([D-18](D-18-asset-tool.md)), so both commands give the same look. A JPEG loses a little detail on its islands in the second encode, which the report measures. A lossless PNG would keep that detail, at about five times the download.
+
+## Decision
+
+The command reads the model with glTF-Transform only to find each image's UV islands. It then copies the file's bytes itself:
+
+- A binary glTF file keeps each buffer view's bytes in their order, and only the views of new images change.
+- The data after a new image moves by a multiple of four bytes. So every accessor and compressed view keeps its alignment.
+- The JSON changes only in the moved offsets and lengths, under both names of meshopt's extension.
+- A `.gltf` file whose images are files of their own keeps its JSON and its `.bin` byte for byte. The new images replace their files beside the copy.
+- An image in a data address takes a new address, and nothing else in the JSON changes.
+
+A PNG stays a lossless PNG with its bit depth and channels. Its island texels keep their values, at 16 bits too. A palette PNG becomes 8-bit, since the fill makes colors that its palette lacks.
+
+A JPEG stays a JPEG at quality 95, and the report gives the change on its islands. A KTX2 file of Basis Universal data encodes again in its own format and with its own level count. It takes the padding mark, so a later run keeps it.
+
+Options rejected:
+
+- Write the model through glTF-Transform, as `assets optimize` does. It refuses `KHR_meshopt_compression` files and drops extensions that it does not know. A file from another tool then loses data that the game wrote.
+- Turn a padded JPEG into a PNG. The download grows about five times. The image's file name and type change too, and other files may name them.
+- Skip a JPEG. Its black space would stay, and its seams with it.
+
+## Consequences
+
+- `packages/cli/src/assets/pad.js` is the command, in the `assets` table of `packages/cli/src/assets.js`.
+- `pad-image.js` fills one image in its own format on a worker thread. `glb-patch.js` reads and writes the files.
+- `pureBlackShare` in `packages/cli/src/assets/padding.js` measures the share of pure black texels, over an image or over its gutter.
+- `docs/cli/null3d.md` gives the command. `docs/guides/assets-pipeline.md` says when to use it rather than `assets optimize`.

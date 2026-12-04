@@ -185,6 +185,10 @@ null3d assets pack-orm <arguments>
 	--metalness: string
 	--occlusion: string
 	--roughness: string
+null3d assets pad <arguments>
+	--help, -h: boolean = false
+	--report: string
+	--texture-padding: string
 null3d bench
 	--gpu: string
 	--help, -h: boolean = false
@@ -501,6 +505,7 @@ type TextureJob = {
 	maxSide: number;
 	mimeType: string;
 	padding?: number | undefined;
+	topLevelOnly?: boolean | undefined;
 	unbakedCodec?: Codec | undefined;
 };
 

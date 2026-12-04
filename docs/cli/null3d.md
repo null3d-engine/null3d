@@ -532,7 +532,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js) and [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js) and [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -645,6 +645,47 @@ Each image is upright: its top left cell is the grid's first cell. In the sketch
 The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures. The command draws triangle lists alone, and leaves out points and lines.
 
 An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
+
+### assets pad
+
+`assets pad` fills the space between the UV islands of a model's textures, as `assets optimize` does. It keeps every other byte of the model. Use it on a model that another tool made and compressed, whose geometry must stay as it is.
+
+```sh
+bunx @null3d/cli assets pad models/chair.glb public/models/chair.glb --report pad.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too | 8 |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the output is a file of the same kind, or a folder for it. With a folder, the output is a folder, and each model keeps its place in it. The output may not be the input.
+
+The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too.
+
+It writes an image again only when the fill changes its space between islands, and at its own size:
+
+- A PNG stays a lossless PNG, with its bit depth and channels. Its island texels keep their values.
+- A JPEG stays a JPEG, at quality 95. The encode moves the island texels a little, and the report gives the mean and the largest change.
+- A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own level count. It takes the padding mark, so a later run keeps it.
+
+Every other image keeps its bytes. That covers an image that no triangle reads and one that the fill barely changes. It also covers a WebP image, or another type that the tool cannot read. The report names each one and the reason.
+
+A model whose images all keep their bytes is copied byte for byte.
+
+The report has one line for each image. It gives the image's kind and size and the share of its texels between islands. It also gives the share of pure black texels before and after, over the whole image and over the space between islands.
+
+Pure black means red, green and blue all 0. The JSON file holds the same figures for each image.
+
+The command copies the buffers and images that a `.gltf` or `.glb` file names, beside the output. An image file that several models of a folder name takes the islands of every model that reads it.
+
+It has these limits:
+
+- A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold.
+- A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
+- The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
+
+It exits with 1 when a model fails, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
 
 ## shaders record
 

@@ -419,6 +419,24 @@ export function padImage(pixels, mask, ring, kind) {
 	return gutter;
 }
 
+/**
+ * The share of an image's texels whose red, green and blue are all 0, whatever their alpha. With
+ * a mask, only the gutter's texels count: those whose mask value is 0. A set with no texel gives 0.
+ *
+ * @param {Pixels} pixels
+ * @param {Uint8Array} [mask] 1 for each island texel, as `coverageMask` gives it.
+ */
+export function pureBlackShare({ data }, mask) {
+	let counted = 0;
+	let black = 0;
+	for (let t = 0, i = 0; i < data.length; t++, i += 4) {
+		if (mask && mask[t] === 1) continue;
+		counted++;
+		if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0) black++;
+	}
+	return counted === 0 ? 0 : black / counted;
+}
+
 /** The change of a channel, out of 255, past which a gutter texel counts as changed by the fill. */
 const CHANGE_STEP = 32;
 

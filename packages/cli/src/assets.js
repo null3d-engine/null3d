@@ -18,6 +18,11 @@ const COMMANDS = {
 		summary: 'Converts .gltf, OBJ, FBX, STL and PLY models, and Draco-compressed ones, to .glb',
 		load: () => import('./assets/convert.js'),
 	},
+	pad: {
+		summary:
+			"Fills the space between a model's UV islands in its textures, and keeps its geometry as it is",
+		load: () => import('./assets/pad.js'),
+	},
 	'pack-orm': {
 		summary: 'Packs occlusion, roughness and metalness maps into one texture',
 		load: () => import('./assets/pack-orm.js'),

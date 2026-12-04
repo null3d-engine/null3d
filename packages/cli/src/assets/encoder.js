@@ -55,6 +55,8 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
+ * @property {boolean} [topLevelOnly] True to encode the top level alone, with no mip levels, as a
+ *   KTX2 input of one level holds.
  */
 
 /**
@@ -123,8 +125,9 @@ const BAKED_RDO_QUALITY = 1;
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} baked
+ * @param {boolean} mips True to make every mip level from the image.
  */
-function configure(basis, encoder, kind, codec, baked) {
+function configure(basis, encoder, kind, codec, baked, mips) {
 	encoder.setCreateKTX2File(true);
 	encoder.setDebug(false);
 	if (codec === 'uastc') {
@@ -145,7 +148,7 @@ function configure(basis, encoder, kind, codec, baked) {
 	} else {
 		encoder.setSRGBOptions(kind === 'color');
 	}
-	encoder.setMipGen(!baked);
+	encoder.setMipGen(mips);
 	encoder.setCheckForAlpha(true);
 }
 
@@ -324,18 +327,19 @@ async function ktx2Texture(job) {
 
 /**
  * One image as a KTX2 file: with every mip level that the encoder makes from it, or, for a level
- * of a baked map, with the image alone as its only level.
+ * of a baked map or with `mips` false, with the image alone as its only level.
  *
  * @param {any} basis The encoder's module.
  * @param {Pixels} pixels
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} baked
+ * @param {boolean} [mips]
  */
-function encodeImage(basis, pixels, kind, codec, baked) {
+function encodeImage(basis, pixels, kind, codec, baked, mips = !baked) {
 	const encoder = new basis.BasisEncoder();
 	try {
-		configure(basis, encoder, kind, codec, baked);
+		configure(basis, encoder, kind, codec, baked, mips);
 		encoder.setSliceSourceImage(
 			0,
 			pixels.data,
@@ -393,7 +397,14 @@ export async function encodeTexture(job) {
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
 	} else
-		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
+		ktx2 = encodeImage(
+			basis,
+			pixels,
+			job.kind,
+			(bake && job.unbakedCodec) || job.codec,
+			false,
+			!job.topLevelOnly,
+		);
 	const padded = gutter !== null && gutter > 0;
 	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
 	if (bake && normal) ktx2 = withKeyValue(ktx2, BAKE_KEY, '1');
