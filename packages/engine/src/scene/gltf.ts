@@ -396,7 +396,6 @@ export async function makePrefab(
 	const materials = new FileMaterials(context, data, textures);
 	const made: Made = { meshes: [] };
 	try {
-		materials.makeBase();
 		const parts = await makeExtensionParts(context, data, materials, made, call);
 		const staged = new Map<number, StagedNode>();
 		const prefab = await buildPrefab(
@@ -1595,11 +1594,29 @@ function nodeLightMap(
 	};
 }
 
+/** The key of one way that primitives draw the file's material `k`. */
+function variantKey(
+	k: number,
+	vertexColors: boolean,
+	flat: boolean,
+	tangents: boolean,
+	lightMap?: NodeLightMap,
+): string {
+	return `${k} ${vertexColors} ${flat} ${tangents}${lightMap ? ` ${lightMap.key}` : ''}`;
+}
+
+/** True when a material draws otherwise on a primitive without tangents: it has a normal map. */
+function turnsNormals(m: MaterialData | undefined): boolean {
+	return m?.maps.normalMap !== undefined || m?.maps.clearcoatNormalMap !== undefined;
+}
+
 /**
- * The engine's materials of a file: one for each of its materials, and one for each other way a
- * primitive draws it, as three.js's GLTFLoader makes them. A primitive with vertex colors turns
- * them on, one without normals shades flat, and one without tangents turns its normal map's
- * green channel over, as three.js does where it finds tangents from screen derivatives.
+ * The engine's materials of a file: one for each way that its primitives draw each of its
+ * materials, as three.js's GLTFLoader makes them, each made when a primitive first draws it. A
+ * primitive with vertex colors turns them on, one without normals shades flat, and one without
+ * tangents turns its normal map's green channel over, as three.js does where it finds tangents from
+ * screen derivatives. A material with no normal map draws the same either way, so it takes no
+ * copy for primitives without tangents.
  */
 export class FileMaterials {
 	private readonly made = new Map<string, Material>();
@@ -1608,22 +1625,24 @@ export class FileMaterials {
 	/** The materials that the extension handlers made, which the model frees too. */
 	private readonly extra: Material[] = [];
 
-	private base: Material[] = [];
-
 	constructor(
 		private readonly context: GltfContext,
 		private readonly data: GltfData,
 		private readonly textures: readonly (Texture | undefined)[],
 	) {}
 
-	/** Makes a material for each of the file's materials, in its order. */
-	makeBase(): void {
-		this.base = this.data.materials.map((_, k) => this.variant(k, false, false, true));
-	}
-
-	/** The materials in the file's order. */
+	/**
+	 * One material for each of the file's materials, in its order: the one that draws it with
+	 * tangents and no other change where a primitive drew that, or else the first that a primitive
+	 * drew. A material that no primitive drew is made here, so the list holds every one.
+	 */
 	list(): Material[] {
-		return this.base;
+		return this.data.materials.map((_, k) => {
+			const plain = this.made.get(variantKey(k, false, false, true));
+			if (plain) return plain;
+			for (const [key, material] of this.made) if (key.startsWith(`${k} `)) return material;
+			return this.variant(k, false, false, true);
+		});
 	}
 
 	/**
@@ -1681,11 +1700,13 @@ export class FileMaterials {
 		tangents: boolean,
 		lightMap?: NodeLightMap,
 	): Material {
-		const key = `${k} ${vertexColors} ${flat} ${tangents}${lightMap ? ` ${lightMap.key}` : ''}`;
+		const m = this.data.materials[k];
+		// Without tangents, only a normal map draws otherwise, so a material without one shares.
+		const withTangents = tangents || !turnsNormals(m);
+		const key = variantKey(k, vertexColors, flat, withTangents, lightMap);
 		let material = this.made.get(key);
 		if (!material) {
-			const m = this.data.materials[k];
-			material = this.create(m, vertexColors, flat, tangents, lightMap);
+			material = this.create(m, vertexColors, flat, withTangents, lightMap);
 			this.made.set(key, material);
 			this.maps.set(material, this.texturesOf(m));
 		}

@@ -3,9 +3,9 @@
 // of one that a box still uses. A full table fails with E1501, whose message gives the places, and a
 // development build warns once, naming the sketch, when three quarters of the places are taken.
 // A venue's setup that replaces every material of a large model, again and again before the first
-// frame, fits the table, because each destroyed material's place comes back at once. A place that
-// comes free in a frame's late update waits for the frame's end, so a new material never takes a
-// place that the frame still draws.
+// frame, fits the table, because each destroyed material's place comes back at once, with or
+// without tangents on its parts. A place that comes free in a frame's late update waits for the
+// frame's end, so a new material never takes a place that the frame still draws.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -94,26 +94,28 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
-	test(`a setup that replaces a model's materials again and again fits the table, on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(90_000);
-		await page.goto(`material-venue.html?gpu=${gpu}`);
-		const result = await pageResult<MaterialVenueResult>(page, 80_000);
-		expect(result.error).toBeUndefined();
-		expect(result.tier.startsWith(gpu)).toBe(true);
-		const { started, rounds } = result;
-		// The model's materials and one round's new ones would overfill the table together.
-		expect(VENUE_PARTS * 2).toBeGreaterThan(CAPACITY);
-		expect(started.parts).toBe(VENUE_PARTS);
-		expect(started.made).toBe(VENUE_PARTS * SETUP_ROUNDS);
-		// Only the parts' live materials take places, and no destroyed material holds one.
-		expect(started.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
-		rounds.forEach((round, k) => {
-			expect(round.made).toBe(VENUE_PARTS * (SETUP_ROUNDS + k + 1));
-			expect(round.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
+	for (const tangents of [true, false])
+		test(`a setup that replaces a model's materials again and again fits the table, ${tangents ? 'with' : 'without'} tangents, on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(90_000);
+			await page.goto(`material-venue.html?gpu=${gpu}&tangents=${tangents ? 1 : 0}`);
+			const result = await pageResult<MaterialVenueResult>(page, 80_000);
+			expect(result.error).toBeUndefined();
+			expect(result.tier.startsWith(gpu)).toBe(true);
+			const { started, rounds } = result;
+			// The model's materials and one round's new ones would overfill the table together.
+			expect(VENUE_PARTS * 2).toBeGreaterThan(CAPACITY);
+			expect(started.parts).toBe(VENUE_PARTS);
+			expect(started.made).toBe(VENUE_PARTS * SETUP_ROUNDS);
+			// Only the parts' live materials take places, and no destroyed material holds one. A
+			// model whose parts lack tangents takes one place for each of its materials too.
+			expect(started.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
+			rounds.forEach((round, k) => {
+				expect(round.made).toBe(VENUE_PARTS * (SETUP_ROUNDS + k + 1));
+				expect(round.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
+			});
 		});
-	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a place freed in the late update waits for the frame's end, on ${gpu}`, async ({

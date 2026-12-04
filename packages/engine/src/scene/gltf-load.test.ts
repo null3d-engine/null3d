@@ -512,18 +512,69 @@ test('a band stage gives the patches and indices of one band of a tree', () => {
 	expect(readStageBand(bandStage([], [], list))).toBeUndefined();
 });
 
-test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+/**
+ * The file materials of the asset scene, whose four materials draw on primitives without tangents,
+ * and the options of each engine material that they make, in order.
+ */
+function assetSceneMaterials() {
 	const file = new Uint8Array(
 		readFileSync(join(import.meta.dir, '../../../../tests/pages/assets/models/asset-scene.glb')),
 	);
 	const url = 'https://example.com/models/asset-scene.glb';
 	const data = parseGltf(readContainer(file, url), new Map(), url);
 	const textures = data.textures.map((_, k) => ({ id: k }) as unknown as Texture);
+	const made: Record<string, unknown>[] = [];
 	const context = {
-		materials: { standard: (options: Record<string, unknown>) => ({ options }) },
+		materials: {
+			standard: (options: Record<string, unknown>) => {
+				made.push(options);
+				return { options };
+			},
+		},
 	} as unknown as GltfContext;
-	const materials = new FileMaterials(context, data, textures);
-	materials.makeBase();
+	return { data, made, materials: new FileMaterials(context, data, textures) };
+}
+
+test('a model whose parts all lack tangents takes one material for each file material', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const primitives = data.meshes.flatMap((mesh) => mesh.primitives);
+	expect(primitives.every((p) => p.tangents === undefined)).toBe(true);
+	const drawn = primitives.map((p) => materials.of(p));
+	// The list gives the material that each file material draws with, and makes none of its own.
+	const list = materials.list();
+	expect(made).toHaveLength(data.materials.length);
+	expect(new Set(drawn).size).toBe(data.materials.length);
+	expect(primitives.map((p) => list[p.material])).toEqual(drawn);
+	// The material with a normal map turns its green channel over, as a part without tangents
+	// needs.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const { options } = list[painted] as unknown as { options: { normalScale: number[] } };
+	expect(Math.sign(options.normalScale[1] as number)).toBe(
+		-Math.sign(options.normalScale[0] as number),
+	);
+});
+
+test('a material without a normal map draws on parts with and without tangents as one', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const stand = data.materials.findIndex((m) => m.name === 'stand');
+	expect(data.materials[stand]?.maps.normalMap).toBeUndefined();
+	const plain = primitive(ACCESSORS, { material: stand });
+	const withTangents = primitive(ACCESSORS, {
+		material: stand,
+		tangents: { array: new Float32Array(16), normalized: false },
+	});
+	expect(materials.of(plain)).toBe(materials.of(withTangents));
+	// A material with a normal map takes one material for each.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const turned = materials.of(primitive(ACCESSORS, { material: painted }));
+	const kept = materials.of({ ...withTangents, material: painted });
+	expect(turned).not.toBe(kept);
+	expect(made).toHaveLength(3);
+	expect(materials.list()[painted]).toBe(kept);
+});
+
+test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+	const { data, materials } = assetSceneMaterials();
 	const painted = data.materials.findIndex((m) => m.name === 'painted');
 	const material = materials.list()[painted] as Material;
 	const { options } = material as unknown as { options: Record<string, unknown> };
