@@ -13,12 +13,17 @@
 // Options:
 //   --runs <n>        loads of each kind: 3
 //   --gpu <path>      webgpu or webgl2: webgpu
-//   --network <name>  a network of the table that `null3d bench start` shares
-//                     (packages/cli/src/bench/profiles.js): slow-4g
+//   --profile <name>  a profile of the table that `null3d bench start` shares, applied by the
+//                     same code (packages/cli/src/bench/profiles.js): slow-4g
 //   --clusters        load the staged model of a cluster tree instead of a mesh's levels
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NETWORKS, type NetworkName as Network } from '../packages/cli/src/bench/profiles.js';
+import {
+	applyProfile,
+	PROFILE_NAMES,
+	PROFILES,
+	type ProfileName,
+} from '../packages/cli/src/bench/profiles.js';
 import { launchChromium } from '../packages/cli/src/browser.js';
 import { refuseBackgroundPriority } from '../tests/lib/app-window.ts';
 import { chromeForTesting } from '../tests/lib/chrome-for-testing.ts';
@@ -26,7 +31,7 @@ import { type Downloads, type Load, loadPath } from '../tests/lib/load-routes.ts
 import { buildStartupPages, prepareLoads, STARTUP_PAGES_DIR } from '../tests/lib/load-server.ts';
 import { DEBUG_PORT, PREVIEW_PORT, REPO_ROOT, startPreview } from '../tests/lib/server.ts';
 import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
-import { DevTools, limitWorkerNetworks, pageResultOf } from './lib/devtools';
+import { DevTools, pageResultOf } from './lib/devtools';
 import { median } from './lib/report';
 
 /** The page that loads a staged model and reports its first draw and downloads. */
@@ -67,13 +72,13 @@ interface Row {
 interface Options {
 	runs: number;
 	gpu: 'webgpu' | 'webgl2';
-	network: Network;
+	profile: ProfileName;
 	clusters: boolean;
 }
 
 /** The options that a command line names. */
 function parseArgs(args: readonly string[]): Options {
-	const options: Options = { runs: 3, gpu: 'webgpu', network: 'slow-4g', clusters: false };
+	const options: Options = { runs: 3, gpu: 'webgpu', profile: 'slow-4g', clusters: false };
 	for (let k = 0; k < args.length; k++) {
 		const arg = args[k] as string;
 		const value = () => {
@@ -83,11 +88,11 @@ function parseArgs(args: readonly string[]): Options {
 		};
 		if (arg === '--runs') options.runs = Number(value());
 		else if (arg === '--gpu') options.gpu = value() as Options['gpu'];
-		else if (arg === '--network') options.network = value() as Network;
+		else if (arg === '--profile') options.profile = value() as ProfileName;
 		else if (arg === '--clusters') options.clusters = true;
 		else if (arg === '--help' || arg === '-h') {
 			console.log(
-				'usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--network slow-4g|mobile-20|mobile-10|full] [--clusters]',
+				`usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--profile ${PROFILE_NAMES.join('|')}] [--clusters]`,
 			);
 			process.exit(0);
 		} else throw new Error(`unknown option ${arg}`);
@@ -96,10 +101,8 @@ function parseArgs(args: readonly string[]): Options {
 		throw new Error(`--runs takes a whole number from 1, not ${options.runs}`);
 	if (options.gpu !== 'webgpu' && options.gpu !== 'webgl2')
 		throw new Error(`--gpu takes webgpu or webgl2, not ${options.gpu}`);
-	if (!(options.network in NETWORKS))
-		throw new Error(
-			`--network takes one of ${Object.keys(NETWORKS).join(', ')}, not ${options.network}`,
-		);
+	if (!PROFILE_NAMES.includes(options.profile))
+		throw new Error(`--profile takes one of ${PROFILE_NAMES.join(', ')}, not ${options.profile}`);
 	return options;
 }
 
@@ -172,7 +175,7 @@ function pageUrl(base: string, load: Load, options: Options, kind: Kind): string
 	return `${base}${loadPath(load, `${PAGE}?${query}`)}`;
 }
 
-/** Loads a page in a fresh browser on a network, and waits for its result. */
+/** Loads a page in a fresh browser under a profile, and waits for its result. */
 async function measure(
 	base: string,
 	load: Load,
@@ -195,18 +198,8 @@ async function measure(
 					targetId,
 					flatten: true,
 				});
-				await devtools.send('Network.enable', {}, sessionId);
-				await devtools.send(
-					'Network.emulateNetworkConditions',
-					NETWORKS[options.network].conditions,
-					sessionId,
-				);
-				// The sketch worker downloads the stages, and the page's limit reaches no worker's own
-				// requests by itself.
-				const stopWatching =
-					options.network === 'full'
-						? undefined
-						: await limitWorkerNetworks(devtools, sessionId, NETWORKS[options.network].conditions);
+				// The sketch worker downloads the stages, and the profile limits each worker's requests.
+				const { stop } = await applyProfile(devtools, sessionId, PROFILES[options.profile]);
 				let result: StagedStart;
 				try {
 					await devtools.send(
@@ -216,7 +209,7 @@ async function measure(
 					);
 					result = await pageResultOf<StagedStart>(devtools, sessionId, LOAD_TIMEOUT_MS, POLL_MS);
 				} finally {
-					stopWatching?.();
+					stop();
 				}
 				if (!result.ok) throw new Error(`the page failed: ${result.error ?? 'without a message'}`);
 				if (!(result.firstFrameMs > 0) || !result.before || !result.total)

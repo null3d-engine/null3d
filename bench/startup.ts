@@ -6,30 +6,32 @@
 // seen, so every file downloads and the browser compiles the core and the scripts from scratch. On
 // this computer each cold load also gets a fresh Chrome profile, whose caches start empty. A warm
 // load repeats the addresses of an earlier load in the same browser, as a repeat visit does. Each
-// load runs on a named network of the table that `null3d bench start` shares
-// (packages/cli/src/bench/profiles.js). The tool prints each load's times and a table of the
-// medians.
+// load runs under a named profile of the table that `null3d bench start` shares, applied by the
+// same code (packages/cli/src/bench/profiles.js): its window or phone, its CPU slowdown and its
+// network. On a phone, only the profile's network applies. The tool prints each load's times and a
+// table of the medians.
 // From the repository root:
-//   bun run bench:startup                 (3 cold loads, pipelined, on WebGPU and Slow 4G)
-//   bun run bench:startup --runs 5 --gpu webgl2 --loads cold,warm --network slow-4g,full
+//   bun run bench:startup                 (3 cold loads, pipelined, on WebGPU, profile slow-4g)
+//   bun run bench:startup --runs 5 --gpu webgl2 --loads cold,warm --profile slow-4g,desktop
 //   bun run bench:startup --modes low-latency,single-threaded
 //   bun run bench:startup --android       (5 loads of each kind, every mode, on both networks)
 // Options:
-//   --runs <n>          loads of each kind in each thread mode on each network: 3 on this
+//   --runs <n>          loads of each kind in each thread mode under each profile: 3 on this
 //                       computer, and 5 on a phone
 //   --gpu <path>        auto, webgpu or webgl2: webgpu on this computer, and auto on a phone,
 //                       which lets the engine pick
 //   --modes <list>      thread modes: pipelined, low-latency, single-threaded,
 //                       drawing-on-the-main-thread, or all: pipelined on this computer, all on a phone
 //   --loads <list>      cold, warm: cold on this computer, both on a phone
-//   --network <list>    slow-4g, mobile-20, mobile-10, full: slow-4g on this computer, and
-//                       slow-4g and full on a phone
+//   --profile <list>    phone-20, phone-10, phone-slow-cpu, slow-4g, desktop: slow-4g on this
+//                       computer, and slow-4g and desktop on a phone
 //   --switches <query>  more page switches for every load, such as jobs=4
 //   --android           Chrome on the Android phone connected by USB
 import {
-	NETWORK_NAMES,
-	NETWORKS,
-	type NetworkName as Network,
+	applyProfile,
+	PROFILE_NAMES,
+	PROFILES,
+	type ProfileName,
 } from '../packages/cli/src/bench/profiles.js';
 import { launchChromium } from '../packages/cli/src/browser.js';
 import { forwardPort, phoneModel } from '../tests/lib/adb.ts';
@@ -48,13 +50,7 @@ import { buildStartupPages, prepareLoads, STARTUP_PAGES_DIR } from '../tests/lib
 import { slug } from '../tests/lib/runs.ts';
 import { DEBUG_PORT, PREVIEW_PORT, startPreview } from '../tests/lib/server.ts';
 import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
-import {
-	closePagesAt,
-	connectPhoneChrome,
-	DevTools,
-	limitWorkerNetworks,
-	pageResultOf,
-} from './lib/devtools';
+import { closePagesAt, connectPhoneChrome, DevTools, pageResultOf } from './lib/devtools';
 import { readSwitches } from './lib/parity';
 import {
 	groupSamples,
@@ -65,8 +61,8 @@ import {
 	startupTable,
 } from './lib/startup';
 
-/** The networks of a phone's loads without --network: Slow 4G and full speed. */
-const PHONE_NETWORKS: readonly Network[] = ['slow-4g', 'full'];
+/** The profiles of a phone's loads without --profile, whose networks are Slow 4G and full speed. */
+const PHONE_PROFILES: readonly ProfileName[] = ['slow-4g', 'desktop'];
 
 const GPUS = ['auto', 'webgpu', 'webgl2'] as const;
 type Gpu = (typeof GPUS)[number];
@@ -92,21 +88,21 @@ export interface Options {
 	gpu: Gpu;
 	modes: EngineMode[];
 	loads: LoadKind[];
-	networks: Network[];
+	profiles: ProfileName[];
 	/** More page switches for every load. */
 	switches: string;
 	android: boolean;
 }
 
 const USAGE =
-	'usage: bun run bench:startup [--runs <n>] [--gpu auto|webgpu|webgl2] [--modes <list>|all] [--loads cold,warm] [--network slow-4g,full] [--switches <query>] [--android]';
-const VALUE_FLAGS = ['--runs', '--gpu', '--modes', '--loads', '--network', '--switches'];
+	'usage: bun run bench:startup [--runs <n>] [--gpu auto|webgpu|webgl2] [--modes <list>|all] [--loads cold,warm] [--profile slow-4g,desktop] [--switches <query>] [--android]';
+const VALUE_FLAGS = ['--runs', '--gpu', '--modes', '--loads', '--profile', '--switches'];
 
 /**
  * The options. Without --android they measure what this tool always has: three cold loads in the
- * pipelined mode, on WebGPU and Slow 4G. With it they cover a phone as the benchmark protocol does,
- * with five loads of each kind: every thread mode, cold and warm, with and without Slow 4G, on the
- * GPU path the engine picks.
+ * pipelined mode, on WebGPU, under the slow-4g profile. With it they cover a phone as the benchmark
+ * protocol does, with five loads of each kind: every thread mode, cold and warm, with and without
+ * Slow 4G, on the GPU path the engine picks.
  */
 export function parseArgs(args: readonly string[]): Options {
 	const android = args.includes('--android');
@@ -146,32 +142,33 @@ export function parseArgs(args: readonly string[]): Options {
 		gpu: gpu as Gpu,
 		modes,
 		loads: list('--loads', LOAD_KINDS, android ? LOAD_KINDS : ['cold']),
-		networks: list('--network', NETWORK_NAMES, android ? PHONE_NETWORKS : ['slow-4g']),
+		profiles: list('--profile', PROFILE_NAMES, android ? PHONE_PROFILES : ['slow-4g']),
 		switches: values.has('--switches') ? readSwitches(values.get('--switches'), '--switches') : '',
 		android,
 	};
 }
 
-/** One load: its thread mode, kind and network, and its run, 0 for the first warm load of a mode. */
+/** One load: its thread mode, kind and profile, and its run, 0 for the first warm load of a mode. */
 export interface LoadStep {
 	mode: EngineMode;
 	kind: LoadKind;
-	network: Network;
+	profile: ProfileName;
 	run: number;
 }
 
 /**
  * The loads in the order the tool makes them. With warm loads, each thread mode's first warm load
- * comes first, at full speed, to fill the cache; the report leaves it out. Then each run makes every
- * other load once, so the networks, modes and kinds take turns as the device warms up.
+ * comes first, under the desktop profile, to fill the cache; the report leaves it out. Then each
+ * run makes every other load once, so the profiles, modes and kinds take turns as the device warms
+ * up.
  */
-export function loadSteps({ runs, modes, loads, networks }: Options): LoadStep[] {
+export function loadSteps({ runs, modes, loads, profiles }: Options): LoadStep[] {
 	const first: LoadStep[] = loads.includes('warm')
-		? modes.map((mode) => ({ mode, kind: 'warm', network: 'full', run: 0 }))
+		? modes.map((mode) => ({ mode, kind: 'warm', profile: 'desktop', run: 0 }))
 		: [];
 	const repeated = Array.from({ length: runs }, (_, run) =>
-		networks.flatMap((network) =>
-			modes.flatMap((mode) => loads.map((kind) => ({ mode, kind, network, run: run + 1 }))),
+		profiles.flatMap((profile) =>
+			modes.flatMap((mode) => loads.map((kind) => ({ mode, kind, profile, run: run + 1 }))),
 		),
 	).flat();
 	return [...first, ...repeated];
@@ -184,7 +181,7 @@ export function loadSteps({ runs, modes, loads, networks }: Options): LoadStep[]
 export function stepLoad(step: LoadStep, session: string): Load {
 	const mode = slug(step.mode.name);
 	return step.kind === 'cold'
-		? { kind: 'cold', key: `${session}.${mode}-${step.network}-${step.run}` }
+		? { kind: 'cold', key: `${session}.${mode}-${step.profile}-${step.run}` }
 		: { kind: 'warm', key: `${session}.${mode}` };
 }
 
@@ -201,8 +198,8 @@ export function stepUrl(base: string, step: LoadStep, options: Options, session:
 	return `${base}${loadPath(stepLoad(step, session), `tests/pages/engine.html?${query}`)}`;
 }
 
-/** A step as a report's labels: its thread mode, kind and network. */
-const stepLabels = (step: LoadStep) => [step.mode.name, step.kind, NETWORKS[step.network].label];
+/** A step as a report's labels: its thread mode, kind and profile. */
+const stepLabels = (step: LoadStep) => [step.mode.name, step.kind, step.profile];
 
 /** A browser that the tool drives, and how to let go of it. */
 interface Driven {
@@ -242,12 +239,16 @@ async function macChrome(warm: boolean): Promise<Driven> {
 }
 
 /**
- * Loads a page in a new tab on a network, and waits for its result. The tab starts blank, so the
- * network limit holds from the page's first request. On a limited network the tool also watches the
- * page's workers, so the limit covers their own requests, such as their imports of the core's
- * loader and of the sketch.
+ * Loads a page in a new tab under a profile, and waits for its result. The tab starts blank, so the
+ * profile holds from the page's first request, in the page and in each of its workers. On a phone,
+ * `networkOnly` keeps the phone's own screen and CPU.
  */
-async function measure(devtools: DevTools, url: string, network: Network): Promise<StartupResult> {
+async function measure(
+	devtools: DevTools,
+	url: string,
+	profile: ProfileName,
+	networkOnly: boolean,
+): Promise<StartupResult> {
 	const { targetId } = await devtools.send<{ targetId: string }>('Target.createTarget', {
 		url: 'about:blank',
 	});
@@ -257,14 +258,9 @@ async function measure(devtools: DevTools, url: string, network: Network): Promi
 			targetId,
 			flatten: true,
 		});
-		await devtools.send('Network.enable', {}, sessionId);
-		await devtools.send(
-			'Network.emulateNetworkConditions',
-			NETWORKS[network].conditions,
-			sessionId,
-		);
-		if (network !== 'full')
-			stopWatching = await limitWorkerNetworks(devtools, sessionId, NETWORKS[network].conditions);
+		({ stop: stopWatching } = await applyProfile(devtools, sessionId, PROFILES[profile], {
+			networkOnly,
+		}));
 		await devtools.send('Page.navigate', { url }, sessionId);
 		return await pageResultOf<StartupResult>(devtools, sessionId, LOAD_TIMEOUT_MS, POLL_MS);
 	} finally {
@@ -321,7 +317,8 @@ async function main(): Promise<void> {
 				const result = await measure(
 					driven.devtools,
 					stepUrl(base, step, options, session),
-					step.network,
+					step.profile,
+					options.android,
 				);
 				result.downloads = await takeDownloads(stepLoad(step, session), base);
 				const verdict = judgeLoad(result, step.mode);
@@ -336,7 +333,7 @@ async function main(): Promise<void> {
 		console.log(
 			`\nStartup of the engine test page's production build on ${device}, ${browser}, GPU path ${options.gpu}${switches}`,
 		);
-		console.log(startupTable(['Thread mode', 'Load', 'Network'], groupSamples(loads)).join('\n'));
+		console.log(startupTable(['Thread mode', 'Load', 'Profile'], groupSamples(loads)).join('\n'));
 		console.log(`\n${STARTUP_LEGEND.join('\n')}`);
 		if (failures > 0) {
 			console.error(`${failures} loads failed`);

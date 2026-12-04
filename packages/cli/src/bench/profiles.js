@@ -1,11 +1,15 @@
 // The named networks and device profiles that time a start, in one table for every tool that times
 // one: `null3d bench start`, and the repository's `bench:startup` and `bench:staged-load`. The same
-// name gives the same conditions in each, so their figures compare.
+// name gives the same conditions in each, so their figures compare, and each tool applies a profile
+// through `applyProfile`.
 //
 // A network gives the rates and the round trip that Chrome's debugging protocol applies to every
 // request. A profile adds a CPU slowdown and, for a phone, the screen, touch input and processor
-// count that the engine reads to choose its preset and its job workers. A profile slows the CPU of
-// the computer that runs it, and its GPU stays the computer's own.
+// count that the engine reads to choose its preset and its job workers. Chrome slows the page's
+// thread alone, and the computer's GPU does the drawing.
+import { limitWorkerNetwork, prepareWorkers } from '../devtools.js';
+
+/** @import { DevTools } from '../devtools.js' */
 
 /**
  * A network's conditions, as `Network.emulateNetworkConditions` takes them: the added round trip in
@@ -100,7 +104,7 @@ export const NETWORK_NAMES = /** @type {NetworkName[]} */ (Object.keys(NETWORKS)
 export const PHONE = { width: 412, height: 915, deviceScaleFactor: 2.625, processors: 8 };
 
 /** The window of the profiles without a phone, in CSS pixels, at one device pixel each. */
-export const DESKTOP_WINDOW = /** @type {const} */ ([1280, 720]);
+const DESKTOP_WINDOW = /** @type {const} */ ([1280, 720]);
 
 /** The named profiles. */
 export const PROFILES = /** @type {const} */ ({
@@ -130,3 +134,108 @@ export const PROFILES = /** @type {const} */ ({
 
 /** The names of the profiles, in the table's order. */
 export const PROFILE_NAMES = /** @type {ProfileName[]} */ (Object.keys(PROFILES));
+
+/**
+ * How a profile reached a page's workers: the workers that the run attached to, and how many of
+ * them took the profile's CPU slowdown and its network limits. A profile without a slowdown or a
+ * limit sets none.
+ *
+ * @typedef {object} WorkerLimits
+ * @property {number} attached
+ * @property {number} cpuSlowed
+ * @property {string} [cpuRefused] Why a worker refused the CPU slowdown, when one did.
+ * @property {number} networkLimited
+ * @property {string} [networkRefused] Why a worker refused the network limits, when one did.
+ */
+
+/** An error's message, or the thrown value as text. */
+const messageOf = (/** @type {unknown} */ error) =>
+	error instanceof Error ? error.message : String(error);
+
+/**
+ * Makes a page see a phone's screen, touch input and processors, or a desktop window.
+ *
+ * @param {DevTools} devtools
+ * @param {string} page The page's session.
+ * @param {Phone | null} phone
+ */
+async function emulateDevice(devtools, page, phone) {
+	const [width, height] = phone ? [phone.width, phone.height] : DESKTOP_WINDOW;
+	await devtools.send(
+		'Emulation.setDeviceMetricsOverride',
+		{
+			width,
+			height,
+			deviceScaleFactor: phone?.deviceScaleFactor ?? 1,
+			mobile: phone !== null,
+			screenWidth: width,
+			screenHeight: height,
+		},
+		page,
+	);
+	if (!phone) return;
+	await devtools.send(
+		'Emulation.setTouchEmulationEnabled',
+		{ enabled: true, maxTouchPoints: 5 },
+		page,
+	);
+	await devtools.send(
+		'Emulation.setHardwareConcurrencyOverride',
+		{ hardwareConcurrency: phone.processors },
+		page,
+	);
+}
+
+/**
+ * Applies a profile to a page's debugging session before the page loads: its phone or desktop
+ * window, its CPU slowdown and its network. Chrome applies a page's network limits to none of a
+ * worker's own requests by itself. So each worker that the page starts, and each worker that one
+ * of them starts, waits at its start until it carries the network limits as a rule of its own.
+ * Each worker is asked for the CPU slowdown too, which Chrome refuses in a worker today, so the
+ * record shows where a browser takes it. `setupWorker` runs more setup in each worker before it
+ * runs. With `networkOnly`, as for Chrome on a real phone, the page keeps its own screen and CPU.
+ *
+ * @param {DevTools} devtools
+ * @param {string} page The page's session.
+ * @param {StartProfile} profile
+ * @param {object} [options]
+ * @param {boolean} [options.networkOnly]
+ * @param {(sessionId: string) => Promise<unknown>} [options.setupWorker]
+ * @returns {Promise<{ workers: WorkerLimits, stop: () => void }>}
+ */
+export async function applyProfile(
+	devtools,
+	page,
+	profile,
+	{ networkOnly = false, setupWorker } = {},
+) {
+	const { conditions } = NETWORKS[profile.network];
+	const limited = profile.network !== 'full';
+	const cpu = networkOnly ? 1 : profile.cpu;
+	if (!networkOnly) await emulateDevice(devtools, page, profile.phone);
+	if (cpu !== 1) await devtools.send('Emulation.setCPUThrottlingRate', { rate: cpu }, page);
+	await devtools.send('Network.enable', {}, page);
+	if (limited) await devtools.send('Network.emulateNetworkConditions', conditions, page);
+	/** @type {WorkerLimits} */
+	const workers = { attached: 0, cpuSlowed: 0, networkLimited: 0 };
+	if (!limited && cpu === 1 && !setupWorker) return { workers, stop: () => {} };
+	const stop = await prepareWorkers(devtools, page, async (sessionId) => {
+		workers.attached++;
+		await setupWorker?.(sessionId);
+		if (limited)
+			await limitWorkerNetwork(devtools, sessionId, conditions).then(
+				() => workers.networkLimited++,
+				(error) => {
+					workers.networkRefused ??= messageOf(error);
+				},
+			);
+		if (cpu !== 1)
+			await devtools.send('Emulation.setCPUThrottlingRate', { rate: cpu }, sessionId).then(
+				() => workers.cpuSlowed++,
+				(error) => {
+					workers.cpuRefused ??= messageOf(error);
+				},
+			);
+	});
+	return { workers, stop };
+}

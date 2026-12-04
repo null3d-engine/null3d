@@ -4,21 +4,14 @@
 // waits at its start until the profile's limits apply to it. Then the page loads, and the tool reads
 // the engine's readiness marks from the canvas until the start ends, with every request of the page
 // and its workers.
-import {
-	DevTools,
-	evaluate,
-	freePort,
-	limitWorkerNetwork,
-	prepareWorkers,
-	sleep,
-} from '../devtools.js';
+import { DevTools, evaluate, freePort, sleep } from '../devtools.js';
 import { LAST_MARKS, markAttribute, START_MARKS } from './marks.js';
-import { DESKTOP_WINDOW, NETWORKS } from './profiles.js';
+import { applyProfile } from './profiles.js';
 import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
 
 /** @import { Browser } from 'playwright-core' */
 /** @import { StartMark } from './marks.js' */
-/** @import { StartProfile } from './profiles.js' */
+/** @import { StartProfile, WorkerLimits } from './profiles.js' */
 /** @import { RequestRecord, RequestSummary } from './requests.js' */
 
 /**
@@ -74,18 +67,6 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
  * @property {RequestSummary} totals
  * @property {RequestRecord[]} requests
  * @property {number} wallMs The run's time on this computer's clock, from navigation to its end.
- */
-
-/**
- * The workers that the run attached to, and how many of them took the profile's CPU slowdown and
- * its network limits. A profile without a slowdown or a limit sets none.
- *
- * @typedef {object} WorkerLimits
- * @property {number} attached
- * @property {number} cpuSlowed
- * @property {string} [cpuRefused] Why a worker refused the CPU slowdown, when one did.
- * @property {number} networkLimited
- * @property {string} [networkRefused] Why a worker refused the network limits, when one did.
  */
 
 /** How often the tool reads the canvas. Each read runs a little script on the page's thread. */
@@ -222,57 +203,6 @@ function loggedText(params) {
 }
 
 /**
- * Applies a profile to a page's session: its window or phone, its CPU slowdown and its network.
- *
- * @param {DevTools} devtools
- * @param {string} page
- * @param {StartProfile} profile
- */
-async function applyProfile(devtools, page, { phone, cpu, network }) {
-	const [width, height] = DESKTOP_WINDOW;
-	await devtools.send(
-		'Emulation.setDeviceMetricsOverride',
-		phone
-			? {
-					width: phone.width,
-					height: phone.height,
-					deviceScaleFactor: phone.deviceScaleFactor,
-					mobile: true,
-					screenWidth: phone.width,
-					screenHeight: phone.height,
-				}
-			: {
-					width,
-					height,
-					deviceScaleFactor: 1,
-					mobile: false,
-					screenWidth: width,
-					screenHeight: height,
-				},
-		page,
-	);
-	if (phone) {
-		await devtools.send(
-			'Emulation.setTouchEmulationEnabled',
-			{ enabled: true, maxTouchPoints: 5 },
-			page,
-		);
-		await devtools.send(
-			'Emulation.setHardwareConcurrencyOverride',
-			{ hardwareConcurrency: phone.processors },
-			page,
-		);
-	}
-	if (cpu !== 1) await devtools.send('Emulation.setCPUThrottlingRate', { rate: cpu }, page);
-	if (network !== 'full')
-		await devtools.send('Network.emulateNetworkConditions', NETWORKS[network].conditions, page);
-}
-
-/** An error's message, or the thrown value as text. */
-const messageOf = (/** @type {unknown} */ error) =>
-	error instanceof Error ? error.message : String(error);
-
-/**
  * Times one cold start of `url` under `profile`, in a new browser that `launch` starts with the
  * debugging port it is given. The start ends when the canvas holds the first frame's and the
  * resident textures' marks, or when `timeoutMs` runs out. A page that throws before the engine's
@@ -292,9 +222,6 @@ export async function timeStart({ launch, url, profile, timeoutMs }) {
 	const errors = new Set();
 	/** @type {Set<string>} */
 	const warnings = new Set();
-	/** @type {WorkerLimits} */
-	const workers = { attached: 0, cpuSlowed: 0, networkLimited: 0 };
-	const { conditions } = NETWORKS[profile.network];
 	const devtools = await DevTools.connect(port);
 	try {
 		// A project's preview can serve HTTPS with a local certificate, which the other commands
@@ -328,30 +255,12 @@ export async function timeStart({ launch, url, profile, timeoutMs }) {
 			else if (type === 'warning') warnings.add(loggedText(/** @type {never} */ (params)));
 		});
 		await devtools.send('Runtime.enable', {}, page);
-		await devtools.send('Network.enable', {}, page);
-		await applyProfile(devtools, page, profile);
-		await prepareWorkers(devtools, page, async (sessionId) => {
-			workers.attached++;
-			await devtools.send('Runtime.enable', {}, sessionId);
-			await devtools.send('Network.enable', {}, sessionId);
-			if (profile.network !== 'full')
-				await limitWorkerNetwork(devtools, sessionId, conditions).then(
-					() => workers.networkLimited++,
-					(error) => {
-						workers.networkRefused ??= messageOf(error);
-					},
-				);
-			// Chrome refuses the slowdown in a worker today. The run asks each worker, so the record
-			// shows where a browser takes it.
-			if (profile.cpu !== 1)
-				await devtools
-					.send('Emulation.setCPUThrottlingRate', { rate: profile.cpu }, sessionId)
-					.then(
-						() => workers.cpuSlowed++,
-						(error) => {
-							workers.cpuRefused ??= messageOf(error);
-						},
-					);
+		// Each worker reports its errors and its requests.
+		const { workers } = await applyProfile(devtools, page, profile, {
+			setupWorker: async (sessionId) => {
+				await devtools.send('Runtime.enable', {}, sessionId);
+				await devtools.send('Network.enable', {}, sessionId);
+			},
 		});
 		const started = Date.now();
 		const deadline = started + timeoutMs;

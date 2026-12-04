@@ -171,7 +171,7 @@ describe('bench:startup', () => {
 			gpu: 'webgpu',
 			modes: [PIPELINED],
 			loads: ['cold'],
-			networks: ['slow-4g'],
+			profiles: ['slow-4g'],
 			switches: '',
 			android: false,
 		});
@@ -180,7 +180,7 @@ describe('bench:startup', () => {
 			gpu: 'auto',
 			modes: [...ENGINE_MODES],
 			loads: ['cold', 'warm'],
-			networks: ['slow-4g', 'full'],
+			profiles: ['slow-4g', 'desktop'],
 			switches: '',
 			android: true,
 		});
@@ -195,16 +195,17 @@ describe('bench:startup', () => {
 				'jobs=4',
 			]),
 		).toMatchObject({ runs: 5, modes: [LOW, SINGLE], switches: 'jobs=4' });
-		expect(parseArgs(['--modes', 'all', '--network', 'full']).modes).toHaveLength(
+		expect(parseArgs(['--modes', 'all', '--profile', 'desktop']).modes).toHaveLength(
 			ENGINE_MODES.length,
 		);
 		expect(() => parseArgs(['--runs', '0'])).toThrow('--runs: use a whole number of at least 1');
 		expect(() => parseArgs(['--gpu', 'metal'])).toThrow('--gpu: use auto, webgpu, webgl2');
 		expect(() => parseArgs(['--loads', 'hot'])).toThrow('--loads: use some of cold, warm');
-		expect(() => parseArgs(['--network', '3g'])).toThrow(
-			'--network: use some of slow-4g, mobile-20, mobile-10, full',
+		expect(() => parseArgs(['--profile', '3g'])).toThrow(
+			'--profile: use some of phone-20, phone-10, phone-slow-cpu, slow-4g, desktop',
 		);
-		expect(parseArgs(['--network', 'mobile-20']).networks).toEqual(['mobile-20']);
+		expect(() => parseArgs(['--network', 'slow-4g'])).toThrow('unknown option --network');
+		expect(parseArgs(['--profile', 'phone-20']).profiles).toEqual(['phone-20']);
 		expect(() => parseArgs(['--modes', 'fast'])).toThrow('--modes: use some of pipelined');
 		expect(parseArgs(['--switches', 'display-check=off']).switches).toBe('display-check=off');
 		expect(() => parseArgs(['--switches', '?jobs=4'])).toThrow(
@@ -217,15 +218,15 @@ describe('bench:startup', () => {
 	it('fills the cache first, then makes every load once per run', () => {
 		const options = parseArgs(['--android', '--runs', '2', '--modes', 'pipelined,low-latency']);
 		const steps = loadSteps(options).map(
-			({ mode, kind, network, run }) => `${run} ${network} ${mode.name} ${kind}`,
+			({ mode, kind, profile, run }) => `${run} ${profile} ${mode.name} ${kind}`,
 		);
 		expect(steps).toEqual([
-			'0 full pipelined warm',
-			'0 full low latency warm',
+			'0 desktop pipelined warm',
+			'0 desktop low latency warm',
 			...[1, 2].flatMap((run) =>
-				['slow-4g', 'full'].flatMap((network) =>
+				['slow-4g', 'desktop'].flatMap((profile) =>
 					['pipelined', 'low latency'].flatMap((mode) =>
-						['cold', 'warm'].map((kind) => `${run} ${network} ${mode} ${kind}`),
+						['cold', 'warm'].map((kind) => `${run} ${profile} ${mode} ${kind}`),
 					),
 				),
 			),
@@ -235,8 +236,8 @@ describe('bench:startup', () => {
 
 	it("gives each cold load its own address, and warm loads their mode's", () => {
 		const options = parseArgs(['--android']);
-		const cold = { mode: LOW, kind: 'cold', network: 'slow-4g', run: 2 } as const;
-		const warm = { mode: LOW, kind: 'warm', network: 'full', run: 1 } as const;
+		const cold = { mode: LOW, kind: 'cold', profile: 'slow-4g', run: 2 } as const;
+		const warm = { mode: LOW, kind: 'warm', profile: 'desktop', run: 1 } as const;
 		expect(stepLoad(cold, 's')).toEqual({ kind: 'cold', key: 's.low-latency-slow-4g-2' });
 		expect(stepLoad(warm, 's')).toEqual({ kind: 'warm', key: 's.low-latency' });
 		expect(stepLoad({ ...warm, run: 0 }, 's')).toEqual(stepLoad(warm, 's'));

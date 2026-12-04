@@ -13,7 +13,6 @@ export {
 	evaluate,
 	freePort,
 	HeapSampler,
-	limitWorkerNetworks,
 	pageResultOf,
 	pagesAt,
 	sleep,

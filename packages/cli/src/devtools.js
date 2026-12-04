@@ -342,7 +342,9 @@ export async function prepareWorkers(devtools, page, setup) {
  * Limits a worker's own requests to `conditions`, and turns its network domain on, which records
  * them. Chrome applies the page's limits to a worker that the page starts once that worker's
  * network domain is on, and never to a worker that a worker starts. It refuses `conditions` set in
- * a worker, but takes them as a rule for every address, which covers both kinds.
+ * a worker, but takes them as a rule for every address, which covers both kinds. The page and the
+ * workers that it starts share one link at the limits' rate. A worker that a worker starts gets a
+ * link of its own at that rate, beside the page's.
  *
  * @param {DevTools} devtools
  * @param {string} sessionId The worker's session.
@@ -355,21 +357,6 @@ export async function limitWorkerNetwork(devtools, sessionId, conditions) {
 		'Network.emulateNetworkConditionsByRule',
 		{ offline, matchedNetworkConditions: [{ urlPattern: '', ...link }] },
 		sessionId,
-	);
-}
-
-/**
- * Limits the requests of a page's workers, and of the workers that they start, to `conditions`.
- * Each worker waits at its start until its limit is set. Returns a function that stops watching.
- *
- * @param {DevTools} devtools
- * @param {string} page
- * @param {Parameters<typeof limitWorkerNetwork>[2]} conditions
- * @returns {Promise<() => void>}
- */
-export function limitWorkerNetworks(devtools, page, conditions) {
-	return prepareWorkers(devtools, page, (sessionId) =>
-		limitWorkerNetwork(devtools, sessionId, conditions),
 	);
 }
 
@@ -443,18 +430,24 @@ export async function wasmMemoryBytes(devtools, sessionId) {
 }
 
 /**
- * Evaluates an expression in a page or worker and returns its value, copied out as JSON.
+ * Evaluates an expression in a page or worker and returns its value, copied out as JSON. With
+ * `awaitPromise`, a promise's value once it settles.
  *
  * @template T
  * @param {DevTools} devtools
  * @param {string} sessionId
  * @param {string} expression
+ * @param {{ awaitPromise?: boolean }} [options]
  * @returns {Promise<T>}
  */
-export async function evaluate(devtools, sessionId, expression) {
+export async function evaluate(devtools, sessionId, expression, { awaitPromise = false } = {}) {
 	const { result, exceptionDetails } =
 		/** @type {{ result: { value: T }, exceptionDetails?: { text: string } }} */ (
-			await devtools.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)
+			await devtools.send(
+				'Runtime.evaluate',
+				{ expression, returnByValue: true, awaitPromise },
+				sessionId,
+			)
 		);
 	if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.text}`);
 	return result.value;
