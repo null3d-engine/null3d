@@ -131,8 +131,8 @@ const RINGS = 1;
 const MEASURING = 2;
 /**
  * Int32 word of the readers of the frame figures, the stats overlay and a sketch's frame figures,
- * which also want what only they show: the counts of the draws that the GPU culls and the memory
- * figures. A measurement samples without them.
+ * which also want what only they show: the counts of the draws that the GPU culls. Each such reader
+ * counts in `MEASURING` too, so `MEASURING` above this word means that a measurement runs.
  */
 const FIGURES = 3;
 /** Float64 index of the epoch time, in ms, at which the first frame was presented. */
@@ -150,8 +150,8 @@ const FIRST_FRAME_PIPELINES = 7;
 /** Float64 index of the time, in ms, that the thread that draws spent on the first frame's draw. */
 const FIRST_DRAW = 8;
 /**
- * Float64 index of the first of the memory figures that the engine's threads publish while the page
- * samples, in the order of `MemoryFigure`.
+ * Float64 index of the first of the memory figures that the engine's threads publish while any
+ * reader samples, in the order of `MemoryFigure`.
  */
 const MEMORY = 9;
 /**
@@ -251,8 +251,8 @@ class MetricsViews {
 /**
  * Turns the costly figures on or off for one reader of the frame figures, the stats overlay or a
  * sketch's frame figures: GPU time from timer queries, the counts of the draws that the GPU culls,
- * and the memory figures that the sketch thread publishes. Readers count, so the engine samples
- * while any reader wants it. A measurement samples GPU time alone.
+ * and the memory figures that the engine's threads publish. Readers count, so the engine samples
+ * while any reader wants it. A measurement samples GPU time and the memory figures alone.
  */
 export function sampleFrames(buffer: ArrayBufferLike, on: boolean): void {
 	const header = new Int32Array(buffer, 0, HEADER_WORDS);
@@ -319,6 +319,10 @@ export class FrameRecorder {
 	private readonly views: MetricsViews;
 	private sequence: number;
 	private at = -1;
+	/** This recorder's publishes of the scene's memory figures. */
+	private memoryPublishes = 0;
+	/** This recorder's publishes of the GPU backend's memory. */
+	private gpuPublishes = 0;
 
 	constructor(
 		buffer: ArrayBufferLike,
@@ -339,10 +343,20 @@ export class FrameRecorder {
 
 	/**
 	 * True while the stats overlay or a sketch's frame figures read the figures that only they show:
-	 * the counts of the draws that the GPU culls and the memory figures.
+	 * the counts of the draws that the GPU culls.
 	 */
 	get figures(): boolean {
 		return Atomics.load(this.views.header, FIGURES) !== 0;
+	}
+
+	/**
+	 * True while `engine.measure` runs: more readers sample than the stats overlay and a sketch's
+	 * frame figures. The measurement reads the memory figures at its end, so they must be the
+	 * newest frame's.
+	 */
+	get measurement(): boolean {
+		const { header } = this.views;
+		return Atomics.load(header, MEASURING) > Atomics.load(header, FIGURES);
 	}
 
 	/** Starts the record of a frame, with every time and counter at zero. */
@@ -472,7 +486,17 @@ export class FrameRecorder {
 	 * `GpuMemory.bytes` keeps them. A copy between typed arrays boxes no fraction.
 	 */
 	publishGpuMemory(bytes: Float64Array): void {
-		this.views.times.set(bytes, MEMORY + MemoryFigure.GpuTextureBytes);
+		const { times } = this.views;
+		times.set(bytes, MEMORY + MemoryFigure.GpuTextureBytes);
+		times[MEMORY + MemoryFigure.GpuPublishes] = ++this.gpuPublishes;
+	}
+
+	/**
+	 * Counts a publish of the scene's memory figures, once they are all written, so that a reader
+	 * can tell that a frame published them.
+	 */
+	countMemoryPublish(): void {
+		this.views.times[MEMORY + MemoryFigure.Publishes] = ++this.memoryPublishes;
 	}
 
 	/**
@@ -561,6 +585,10 @@ export class MetricsReader {
 	records: RingRecords[] = [];
 	/** Records overwritten before they were drained. */
 	lost = 0;
+	/** The sketch thread's count of memory figure publishes when the measurement began. */
+	private publishesAtBegin = 0;
+	/** The count of the GPU memory's publishes by the thread that draws when it began. */
+	private gpuPublishesAtBegin = 0;
 
 	constructor(buffer: ArrayBufferLike) {
 		this.views = new MetricsViews(buffer);
@@ -648,6 +676,9 @@ export class MetricsReader {
 	/** Forgets older records, then keeps every record written from now on. */
 	begin(): void {
 		const { header } = this.views;
+		const { times } = this.views;
+		this.publishesAtBegin = times[MEMORY + MemoryFigure.Publishes] as number;
+		this.gpuPublishesAtBegin = times[MEMORY + MemoryFigure.GpuPublishes] as number;
 		for (let ring = 0; ring < this.views.rings; ring++)
 			this.read[ring] = Atomics.load(header, WRITTEN + ring);
 		this.records = Array.from({ length: this.views.rings }, emptyRecords);
@@ -691,6 +722,24 @@ export class MetricsReader {
 	end(): void {
 		this.drain();
 		sample(this.views.header, MEASURING, false);
+	}
+
+	/**
+	 * True when the sketch thread published the memory figures since `begin`, so they hold a frame
+	 * of the measurement. A measurement in which no frame ran, as in a hidden tab, leaves them as
+	 * an earlier reader's frame left them, or empty.
+	 */
+	get memoryPublished(): boolean {
+		return this.views.times[MEMORY + MemoryFigure.Publishes] !== this.publishesAtBegin;
+	}
+
+	/**
+	 * True when the thread that draws published its GPU memory since `begin`. It draws a frame
+	 * after the sketch thread computes it, so a short measurement can see the one publish and not
+	 * the other.
+	 */
+	get gpuMemoryPublished(): boolean {
+		return this.views.times[MEMORY + MemoryFigure.GpuPublishes] !== this.gpuPublishesAtBegin;
 	}
 }
 

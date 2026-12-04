@@ -429,6 +429,12 @@ pub mod texture_stat {
     pub const RELOAD_TEXTURE: u32 = 15;
     /// 1 while one texture waits for texels to upload, and 0 otherwise.
     pub const UPLOADING: u32 = 16;
+    /// The GPU bytes of the layers of 2D texture arrays that hold a texture.
+    pub const USED_MAP_BYTES: u32 = 17;
+    /// The GPU bytes of the cube textures.
+    pub const USED_CUBE_BYTES: u32 = 18;
+    /// The GPU bytes of the 3D textures.
+    pub const USED_VOLUME_BYTES: u32 = 19;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1484,6 +1490,9 @@ pub fn typescript() -> String {
                 ("RELOAD_LEVEL", texture_stat::RELOAD_LEVEL),
                 ("RELOAD_TEXTURE", texture_stat::RELOAD_TEXTURE),
                 ("UPLOADING", texture_stat::UPLOADING),
+                ("USED_MAP_BYTES", texture_stat::USED_MAP_BYTES),
+                ("USED_CUBE_BYTES", texture_stat::USED_CUBE_BYTES),
+                ("USED_VOLUME_BYTES", texture_stat::USED_VOLUME_BYTES),
             ],
         ),
         (

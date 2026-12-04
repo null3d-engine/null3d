@@ -212,6 +212,18 @@ pub struct UploadStats {
     pub waiting: u32,
 }
 
+/// The GPU bytes of the layers that hold a texture, by the kind of GPU texture that holds them,
+/// with every mip level that the GPU holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UsedBytes {
+    /// Layers of 2D texture arrays: images, data and light maps.
+    pub maps: u64,
+    /// Cube textures: environment maps and cube backgrounds.
+    pub cubes: u64,
+    /// 3D textures, such as color grading tables.
+    pub volumes: u64,
+}
+
 /// Where a texture's texels come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
@@ -1682,6 +1694,24 @@ impl TextureStore {
             .map(|array| array.bytes(array.capacity))
             .sum();
         arrays + self.retired.iter().map(|&(_, bytes)| bytes).sum::<u64>()
+    }
+
+    /// The GPU bytes of the layers that hold a texture that stays, in the GPU textures that the
+    /// arrays hold now. It leaves out what [`Self::memory_bytes`] adds: the free layers, the layers
+    /// of textures that move to a smaller array, and the GPU textures that arrays left. A texture
+    /// whose array has not grown to take it yet counts from the frame that grows it.
+    pub fn used_bytes(&self) -> UsedBytes {
+        let mut used = UsedBytes::default();
+        for array in &self.arrays {
+            let bytes = array.bytes(array.staying().min(array.capacity));
+            match array.key.kind {
+                Kind::Layers => used.maps += bytes,
+                Kind::Cube => used.cubes += bytes,
+                Kind::Volume => used.volumes += bytes,
+                Kind::Pass => {}
+            }
+        }
+        used
     }
 
     /// Sets the bytes that one frame may upload.
@@ -3199,6 +3229,66 @@ mod tests {
         let (commands, _) = h.frame();
         assert_eq!(ops(&commands, Op::DestroyTexture), [vec![100]]);
         assert_eq!(h.store.memory_bytes(), 4 * layer_bytes(16, 8));
+    }
+
+    #[test]
+    fn used_bytes_count_the_layers_that_hold_textures_by_kind_and_leave_out_free_layers() {
+        // The sums by hand, at four bytes a texel. The 16 x 8 map's full chain holds 16 x 8, 8 x 4,
+        // 4 x 2, 2 x 1 and 1 x 1 texels: 171 texels. The cube holds six faces of 8 x 8 texels, the
+        // volume 4 x 4 x 4 texels, and the white texel one.
+        const MAP: u64 = 171 * 4;
+        const CUBE: u64 = 6 * 64 * 4;
+        const VOLUME: u64 = 64 * 4;
+        const WHITE: u64 = 4;
+        let mut h = Harness::new();
+        let map = h.texture(16, 8);
+        h.image(map, 16, 8);
+        h.arrive(1);
+        let cube = h.store.create_cube(8, 1, format::RGBA8_UNORM_SRGB).unwrap();
+        let volume = h.store.create_volume(4, 4, 4, format::RGBA8_UNORM).unwrap();
+        assert_eq!(
+            h.store.used_bytes(),
+            UsedBytes::default(),
+            "no GPU texture holds them before a frame sizes the arrays"
+        );
+        h.frame();
+        assert_eq!(
+            h.store.used_bytes(),
+            UsedBytes {
+                maps: MAP,
+                cubes: CUBE,
+                volumes: VOLUME,
+            }
+        );
+        // The map's array starts with four layers, three of them free, which only the resident
+        // figure counts.
+        assert_eq!(h.store.memory_bytes(), 4 * MAP + CUBE + VOLUME);
+
+        // The target of a view is the render graph's, so neither figure counts it. The white texel
+        // that its groups bind until the graph makes the target is a map of the store's.
+        h.store.create_pass(0, 32, 32, format::RGBA8_UNORM).unwrap();
+        h.frame();
+        assert_eq!(h.store.used_bytes().maps, MAP + WHITE);
+
+        // A destroyed map stops counting at once, and its array's GPU texture counts as resident
+        // until the next list destroys it.
+        h.store.destroy(map, h.frame).unwrap();
+        h.store.destroy(cube, h.frame).unwrap();
+        h.store.destroy(volume, h.frame).unwrap();
+        let only_white = UsedBytes {
+            maps: WHITE,
+            ..UsedBytes::default()
+        };
+        assert_eq!(h.store.used_bytes(), only_white);
+        h.frame();
+        assert!(
+            h.store.memory_bytes() > h.store.used_bytes().maps,
+            "the GPU textures that arrays left count until the next list destroys them"
+        );
+        h.frame();
+        assert_eq!(h.store.used_bytes(), only_white);
+        // The white texel's array keeps its four layers, three of them free.
+        assert_eq!(h.store.memory_bytes(), 4 * WHITE);
     }
 
     #[test]
