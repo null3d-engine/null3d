@@ -268,9 +268,12 @@ export type {
 export type {
 	Prefab,
 	PrefabBounds,
+	PrefabFileMaterial,
+	PrefabLitMaterialValues,
 	PrefabMaps,
 	PrefabMaterialValues,
 	PrefabNode,
+	PrefabUnlitMaterialValues,
 } from './scene/prefab';
 export type { ReflectionProbe, ReflectionProbeOptions } from './scene/probes';
 export type {

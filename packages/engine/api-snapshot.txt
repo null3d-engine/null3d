@@ -1992,6 +1992,12 @@ export interface PrefabBounds {
 	readonly radius: number;
 }
 
+export interface PrefabFileMaterial {
+	readonly maps: PrefabMaps;
+	readonly name: string;
+	readonly values: Readonly<StandardBaseOptions>;
+}
+
 declare class PrefabInstance extends Group {
 	batches: readonly InstanceBatch[];
 	destroy(): void;
@@ -1999,6 +2005,11 @@ declare class PrefabInstance extends Group {
 	setOutlined(outlined: boolean): void;
 }
 export type { PrefabInstance };
+
+export interface PrefabLitMaterialValues extends PrefabFileMaterial {
+	readonly materials: readonly Material<StandardValues>[];
+	readonly unlit: false;
+}
 
 export interface PrefabMaps {
 	readonly anisotropyMap?: Texture | undefined;
@@ -2022,13 +2033,7 @@ export interface PrefabMaps {
 	readonly transmissionMap?: Texture | undefined;
 }
 
-export interface PrefabMaterialValues {
-	readonly maps: PrefabMaps;
-	readonly materials: readonly Material[];
-	readonly name: string;
-	readonly unlit: boolean;
-	readonly values: Readonly<StandardBaseOptions>;
-}
+export type PrefabMaterialValues = PrefabLitMaterialValues | PrefabUnlitMaterialValues;
 
 export interface PrefabNode {
 	readonly maps: PrefabMaps;
@@ -2039,6 +2044,11 @@ export interface PrefabNode {
 	readonly position: readonly [number, number, number];
 	readonly rotation: readonly [number, number, number, number];
 	readonly scale: readonly [number, number, number];
+}
+
+export interface PrefabUnlitMaterialValues extends PrefabFileMaterial {
+	readonly materials: readonly Material<UnlitValues>[];
+	readonly unlit: true;
 }
 
 export interface PresetCheck {

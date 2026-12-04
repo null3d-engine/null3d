@@ -70,6 +70,7 @@ import {
 	type MorphTemplate,
 	type PartTemplate,
 	Prefab,
+	type PrefabFileMaterial,
 	type PrefabMaps,
 	type PrefabMaterialValues,
 	type PropertyAnimationData,
@@ -94,6 +95,8 @@ import type {
 	MeshLevel,
 	StandardBaseOptions,
 	StandardOptions,
+	StandardValues,
+	UnlitValues,
 } from './resources';
 import type { Scene } from './scene';
 import type { SharedTextureClaim, Texture, Textures } from './textures';
@@ -1810,10 +1813,14 @@ export class FileMaterials {
 	 * draws it. Call it once the model's primitives have their materials.
 	 */
 	values(): PrefabMaterialValues[] {
-		return this.data.materials.map((_, k) => ({
-			...this.valuesOf(k),
-			materials: this.variants(k),
-		}));
+		return this.data.materials.map((_, k) => {
+			const read = this.valuesOf(k);
+			// The loader makes each of the file's materials with the kind that its entry names.
+			const materials = this.variants(k);
+			return read.unlit
+				? { ...read, unlit: true, materials: materials as Material<UnlitValues>[] }
+				: { ...read, unlit: false, materials: materials as Material<StandardValues>[] };
+		});
 	}
 
 	/** Every material made so far: the file's, the other ways that primitives draw them, and the
@@ -1920,7 +1927,9 @@ export class FileMaterials {
 }
 
 /** A file's material as the loader reads it, before it knows the materials that draw it. */
-type FileMaterialValues = Omit<PrefabMaterialValues, 'materials'>;
+interface FileMaterialValues extends PrefabFileMaterial {
+	readonly unlit: boolean;
+}
 
 /**
  * The options and the textures that make a file's material, as `materials.standard` takes them, or
@@ -1930,7 +1939,7 @@ type FileMaterialValues = Omit<PrefabMaterialValues, 'materials'>;
 function fileMaterial(
 	m: MaterialData,
 	textures: readonly (Texture | undefined)[],
-): Pick<PrefabMaterialValues, 'values' | 'maps'> {
+): Omit<PrefabFileMaterial, 'name'> {
 	const map = (k: number | undefined) => (k === undefined ? undefined : textures[k]);
 	const values: StandardBaseOptions = {
 		color: m.color,

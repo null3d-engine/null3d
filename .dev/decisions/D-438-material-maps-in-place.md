@@ -75,7 +75,7 @@ Options rejected:
 
 - `packages/engine/src/scene/resources.ts` adds `setMaps` and `MapChanges`. `set` takes `probeReflections`, `lightMapOffset`, `lightMapRepeat` and `lightMapDecode`.
 - The core drops the RGBM feature bit from `materials.rs`, and `constants.rs` exports the RGBM row flag that `set` changes. The coat and sheen maps' channel bits sit in the layer map kinds, in `materials.rs` and `lit.wgsl`, so every row flag stays below 2^24; `probe-noreflect.spec.ts` draws the flags' panes.
-- `packages/engine/src/scene/prefab.ts` adds `materialValues`, `mapsOf` and `PrefabMaterialValues`, and `PrefabMaps` covers every texture slot. `gltf.ts` makes its materials from that record.
+- `packages/engine/src/scene/prefab.ts` adds `materialValues`, `mapsOf` and `PrefabMaterialValues`, and `PrefabMaps` covers every texture slot. `PrefabMaterialValues` is a lit entry or an unlit one, by `unlit`, so a lit entry's materials are standard materials, whose `set` takes the light map values without a cast. `gltf.ts` makes its materials from that record.
 - The materials page, the assets page, the baked light guide and the materials concept page describe the swap. So do the develop skill's quick reference and the three.js mapping. D-63 and D-412 point here.
 - `debug.frameStats()` gains `materials`, the places of the table in use, so a sketch can show that a swap made no new material.
 - `tests/image/lightmap-swap.spec.ts` and its page check the swap on each GPU path. `tests/pages/lib/light-map-files.ts` makes light map files in memory for it and for two older test scenes.

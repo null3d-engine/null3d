@@ -9,7 +9,14 @@ import type { Vec3Like } from '../math/types';
 import { type AnimationRig, animateObject, destroyRig, morphObject, skinObject } from './animation';
 import type { CoreMemory } from './memory';
 import type { PropertyBinding, PropertyClipTracks } from './property-animation';
-import type { Geometry, Material, MeshGeometry, StandardBaseOptions } from './resources';
+import type {
+	Geometry,
+	Material,
+	MeshGeometry,
+	StandardBaseOptions,
+	StandardValues,
+	UnlitValues,
+} from './resources';
 import type { Mesh, Object3D, SceneChecks } from './scene';
 import type { Texture } from './textures';
 
@@ -178,35 +185,64 @@ export interface PrefabMaps {
  * A material of a model's file, as the loader reads it: its name, its values, its textures and the
  * materials that draw it. The loader makes the model's materials from them, so a material made
  * again from them draws as the model's does, such as
- * `materials.standard({ ...values, ...maps, lightMap })`. The file is not read again.
+ * `materials.standard({ ...values, ...maps, lightMap })`. The file is not read again. A test of
+ * `unlit` gives `materials` the material type of the kind, so a lit entry's materials take the
+ * standard material's values in `set`.
  *
  * @category api/assets
  */
-export interface PrefabMaterialValues {
+export type PrefabMaterialValues = PrefabLitMaterialValues | PrefabUnlitMaterialValues;
+
+/**
+ * The parts of a file's material that the loader reads for either kind: its name, its values and
+ * its textures.
+ *
+ * @category api/assets
+ */
+export interface PrefabFileMaterial {
 	/** The material's name in the file, or an empty string where the file gives none. */
 	readonly name: string;
-	/**
-	 * True for a material that the file marks unlit with `KHR_materials_unlit`. The loader makes it
-	 * with `materials.unlit`, and `values` holds that material's options alone.
-	 */
-	readonly unlit: boolean;
 	/**
 	 * The options that the loader gives `materials.standard` besides the textures: the file's
 	 * factors, such as `color`, `metalness`, `roughness` and `emissive`, its extensions' values, its
 	 * alpha mode, its faces and each map's transform. It leaves out what depends on the part that
 	 * draws the material: vertex colors, flat shading, the normal map's green turned over for a part
-	 * without tangents, and a light map that the part's node names.
+	 * without tangents, and a light map that the part's node names. An unlit material's values hold
+	 * the options of `materials.unlit` alone.
 	 */
 	readonly values: Readonly<StandardBaseOptions>;
 	/** The material's textures, by the standard material's options. */
 	readonly maps: PrefabMaps;
+}
+
+/**
+ * A lit material of a model's file, which the loader makes with `materials.standard`.
+ *
+ * @category api/assets
+ */
+export interface PrefabLitMaterialValues extends PrefabFileMaterial {
+	/** False: the file does not mark the material unlit. */
+	readonly unlit: false;
 	/**
 	 * Every material of the model that draws it: the one that `prefab.materials` holds, and a copy
 	 * for each other way that the model's parts draw it, such as with vertex colors or with the
 	 * normal map's green turned over. A change to all of them, such as a light map that `setMaps`
 	 * gives, reaches every part that draws the file's material.
 	 */
-	readonly materials: readonly Material[];
+	readonly materials: readonly Material<StandardValues>[];
+}
+
+/**
+ * A material that a model's file marks unlit with `KHR_materials_unlit`, which the loader makes
+ * with `materials.unlit`. It takes no light map.
+ *
+ * @category api/assets
+ */
+export interface PrefabUnlitMaterialValues extends PrefabFileMaterial {
+	/** True: the file marks the material unlit. */
+	readonly unlit: true;
+	/** Every material of the model that draws it, the copies for vertex colors among them. */
+	readonly materials: readonly Material<UnlitValues>[];
 }
 
 /**

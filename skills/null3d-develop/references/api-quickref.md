@@ -533,7 +533,7 @@ const stop = assets.registerGltfExtension({                     // an add-on dra
 stop();                                                          // unregisters the handler
 ship.find('Turret');       // a node: { name, position, rotation, scale, mesh, material, occluder }
 ship.find('Turret').maps;  // its material's textures by option name: { map, metalnessRoughnessMap, normalMap, aoMap, emissiveMap, ... }, for a material of your own
-ship.materialValues;       // each file material in file order: { name, unlit, values, maps, materials }; materials lists every copy that draws it; materials.standard({ ...values, ...maps }) draws as the model's; no second download
+ship.materialValues;       // each file material in file order: { name, unlit, values, maps, materials }; materials lists every copy that draws it, standard materials once unlit is false; materials.standard({ ...values, ...maps }) draws as the model's; no second download
 ship.mapsOf(material);     // the textures of any material that the load made, copies for vertex colors or missing tangents included
 ship.bounds;               // { center, radius, min, max } of the whole model
 ship.materials;            // the file's materials; set() changes every copy

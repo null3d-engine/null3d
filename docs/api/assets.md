@@ -138,7 +138,7 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 ### The materials of a model
 
-`prefab.materials` holds the model's materials in the file's order. `prefab.materialValues` gives each of them as the loader read it, in the same order. Each entry has the material's `name`, whether it is `unlit`, the `values` that the loader gave `materials.standard`, and its textures in `maps`. Its `materials` lists every material that draws it.
+`prefab.materials` holds the model's materials in the file's order. `prefab.materialValues` gives each of them as the loader read it, in the same order. Each entry has the material's `name`, whether it is `unlit`, the `values` that the loader gave `materials.standard`, and its textures in `maps`. Its `materials` lists every material that draws it. A test of `unlit` gives `materials` the type of its kind, so the materials of a lit entry take the standard material's values in `set`, such as `lightMapIntensity`.
 
 The values leave out what depends on the part that draws the material. That is vertex colors, flat shading and the light map that the part's node names. They keep the normal map's green as the file gives it, and the loader turns it over for a part without tangents.
 

@@ -14,13 +14,7 @@
 //
 // The page requires the in-place frame to match the new materials' frame, and the in-place steps to
 // keep the count of materials in use.
-import {
-	defineSketch,
-	type Material,
-	type Mesh,
-	type StandardValues,
-	type Texture,
-} from '@null3d/engine';
+import { defineSketch, type Material, type Mesh, type Texture } from '@null3d/engine';
 import { boxPrimitive, GltfBuilder, pngBytes } from '../lib/gltf-files';
 import { blobUrl, lightMapUrl } from '../lib/light-map-files';
 
@@ -122,11 +116,11 @@ export default defineSketch(async ({ scene, assets, materials, page, quality }) 
 		for (const file of venue.materialValues)
 			for (const material of file.materials) material.setMaps({ lightMap });
 	};
-	// The file's materials are standard ones, as no seat is unlit.
 	const brighten = () => {
-		for (const file of venue.materialValues)
-			for (const material of file.materials)
-				(material as Material<StandardValues>).set({ lightMapIntensity: BRIGHTNESS });
+		for (const file of venue.materialValues) {
+			if (file.unlit) continue;
+			for (const material of file.materials) material.set({ lightMapIntensity: BRIGHTNESS });
+		}
 	};
 	// The scene as a game built it before setMaps: a material of its own for each seat.
 	const fresh = () => {
