@@ -281,7 +281,9 @@ The pipelines that the first frame leaves out build in the background once it sh
 
 A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
 
-The engine keeps a list of the pipelines that a sketch's first frame built, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
+The engine keeps a list of the pipelines that a sketch's first frame needed, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
+
+The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and stores no new list.
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>
@@ -304,7 +306,9 @@ On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built e
 
 Chrome on Android keeps about 2 MB of a site's compiled WebGPU pipelines between visits, and 128 KB on a low-end phone. A computer keeps 6 MB. A scene with many large shaders overflows it, so the engine keeps a list of its own.
 
-The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. A scene that changed since the last start builds some pipelines that no frame takes, and its first frame stores a new list. Before the first frame, the engine also builds in the background the pipelines that the frame's list asks for partway through. Identical pipelines share one build.
+The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. The dev server and a production build store the same list for the same scene and preset. A production build ignores the `?preset=` switch unless the Vite plugin's `urlSwitches` option is on, and it says so in the console. So compare two lists only when their conditions name the same preset.
+
+A scene that changed since the last start builds some pipelines that no frame takes, and its first frame stores a new list. Before the first frame, the engine also builds in the background the pipelines that the frame's list asks for partway through. Identical pipelines share one build.
 
 These figures run from the setup's end to the first frame:
 
@@ -345,7 +349,7 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 | `load.drawingStart` | When the thread that draws got its WebGPU adapter and device, its shader file, the core and its renderer, in milliseconds from the page's navigation |
 | `load.engineStartMs` | How long `createEngine` took, with the setup, and with the preset check before play |
 | `load.firstFrameMs` and `load.firstFrameDoneMs` | From the page's navigation until the first frame was submitted, and until the GPU finished it |
-| `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many it built |
+| `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many distinct pipelines the GPU built up to and including the first frame |
 
 In the browser's developer tools, pick the Slow 4G profile. Time a first visit with the cache turned off, then a repeat visit with it on:
 
