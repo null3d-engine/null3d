@@ -411,6 +411,7 @@ export class Assets {
 				textureProgress: this.progress,
 				download: (at, during) =>
 					this.downloads.file(rewritten(at, address, options, during), during),
+				rewrite: (at, during) => rewritten(at, address, options, during),
 				decode: (blob, at, colorSpace, during) =>
 					decode(blob, at, { colorSpace, flipY: false }, during, this.textures.maxSize),
 				reloadsFrom: (texture, source, colorSpace, during) => {

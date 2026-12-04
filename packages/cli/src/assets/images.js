@@ -2,6 +2,7 @@
 // sizes whose sides are powers of two. Every step uses only additions, multiplications, divisions
 // and rounding, which give the same result in every JavaScript engine on every CPU. So the same
 // file gives the same pixels on every machine, and then the same encoded texture.
+import { createHash } from 'node:crypto';
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
@@ -503,4 +504,16 @@ function filterColumns(source, width, height, to, channels) {
 export function hasAlpha(image) {
 	for (let i = 3; i < image.data.length; i += 4) if (image.data[i] !== 255) return true;
 	return false;
+}
+
+/**
+ * The key of a PNG file's picture: a hash of its size and decoded pixels, so two files of one
+ * picture share it. Throws for a file that does not decode.
+ *
+ * @param {Uint8Array} png
+ * @returns {string}
+ */
+export function pixelsKey(png) {
+	const { width, height, data } = decodeImage(png, 'image/png');
+	return createHash('sha256').update(`${width} ${height} `).update(data).digest('hex');
 }

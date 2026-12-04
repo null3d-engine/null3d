@@ -1052,7 +1052,8 @@ describe('prefab.destroy', () => {
 		const wheel = new MeshGeometry(8, 0.5, core, 0, [], geometry);
 		const paint = new Material(4, core, 'materials.standard.set');
 		const variant = new Material(5, core, 'materials.standard.set');
-		const texture = { live: true, destroy: () => (texture.live = false) };
+		// A texture that no other model shares frees when the model gives back its hold.
+		const texture = { live: true, release: () => (texture.live = false) };
 		const joint = {
 			name: 'Root',
 			parent: -1,
