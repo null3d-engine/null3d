@@ -184,7 +184,9 @@ The memory bar's parts add up to the total beside `Memory`. The whole page's fig
 
 The browser counts a shared memory once for each thread that holds it. Every engine thread holds the engine's WebAssembly memory, so the browser's figure counts it many times. The browser answers once every worker has run the measurement, or after about a minute.
 
-While a measurement runs, the engine's idle job workers leave the job loop to run it between frame jobs, so it does not wait on them. When no answer comes within two minutes of the first request, the page asks no more for the rest of its life. An answer that comes later still shows.
+While a measurement runs, the engine's idle job workers leave the job loop to run it, so it does not wait on them. They still come back for frame jobs and background tasks.
+
+Chrome can take many seconds to answer. The workers go on resampling a loaded model's clips meanwhile, so a load does not wait for the answer. When no answer comes within two minutes of the first request, the page asks no more for the rest of its life. An answer that comes later still shows.
 
 </details>
 
