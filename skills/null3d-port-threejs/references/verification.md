@@ -105,7 +105,7 @@ A port of an app or a game also needs its browser tests. They start the real pag
 
 three.js's own screenshot tests allow 0.1% of pixels over the threshold, which is a good target for simple views. Record every accepted difference in the report.
 
-null3D checks its own parity with three.js r186 on scenes of each feature, on core WebGPU, compatibility mode and WebGL2. These differences are known, and a view that shows them may need its own tolerance or a matched setting:
+null3D checks its own parity with three.js r187 on scenes of each feature, on core WebGPU, compatibility mode and WebGL2. These differences are known, and a view that shows them may need its own tolerance or a matched setting:
 
 - Shadows: edge pixels differ, as the table says. On SwiftShader the shadow scene differed in 0.18% to 0.22% of its pixels.
 - Tone mapping with anti-aliasing: null3D averages an edge's samples before it tone maps them, and `WebGLRenderer` after. Where a very bright surface meets a dark one, the edge pixels differ. Compare such views with anti-aliasing off on both sides, or review those edges.
