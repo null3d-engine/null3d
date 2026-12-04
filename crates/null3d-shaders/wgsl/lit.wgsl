@@ -471,6 +471,12 @@ const COAT_MAP: u32 = 256u;
 const COAT_ROUGHNESS_MAP: u32 = 512u;
 const SHEEN_COLOR_MAP: u32 = 1024u;
 const SHEEN_ROUGHNESS_MAP: u32 = 2048u;
+/// The bits at which a layered material's layer map kinds name the family of each group of shared
+/// slots, in two bits: the light slot's, the specular intensity slot's and the specular color
+/// slot's.
+const LIGHT_FAMILY_SHIFT: u32 = 0u;
+const INTENSITY_FAMILY_SHIFT: u32 = 2u;
+const COLOR_FAMILY_SHIFT: u32 = 4u;
 #endif
 
 /// The specular maps' factors at the pixel: the specular color map's color, and the specular
@@ -1421,9 +1427,9 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // a specular slot. A material that lets light through keeps its transmission and thickness
     // maps in row slots of their own, which `volume_layers` names.
     let kinds = u32(anisotropy_row.z);
-    let layer_kind = kinds & 3u;
-    let intensity_kind = (kinds >> 2u) & 3u;
-    let color_kind = (kinds >> 4u) & 3u;
+    let layer_kind = (kinds >> LIGHT_FAMILY_SHIFT) & 3u;
+    let intensity_kind = (kinds >> INTENSITY_FAMILY_SHIFT) & 3u;
+    let color_kind = (kinds >> COLOR_FAMILY_SHIFT) & 3u;
     if map_ready(m.more_maps.y) {
         let texel = light_texel(m.more_maps.y, map_uv(flags, 5u, raw));
         if layer_kind == 1u {

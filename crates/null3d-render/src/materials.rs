@@ -547,9 +547,8 @@ pub mod flag {
 pub const EXACT_IN_ROW: u32 = 1 << f32::MANTISSA_DIGITS;
 
 /// Stops the build unless each entry's bits lie below [`EXACT_IN_ROW`] and apart from the other
-/// entries' bits.
-const fn check_row_bits(entries: &[(u32, &str)]) {
-    let mut taken = 0;
+/// entries' bits and from `taken`, and gives the bits taken with the entries'.
+const fn check_row_bits(entries: &[(u32, &str)], mut taken: u32) -> u32 {
     let mut k = 0;
     while k < entries.len() {
         let bits = entries[k].0;
@@ -561,13 +560,14 @@ const fn check_row_bits(entries: &[(u32, &str)]) {
         taken |= bits;
         k += 1;
     }
+    taken
 }
 // The second coordinates' bits cover only the slots that have a binding of their own. A volume
 // map's row slot comes after them, and its bit sits in the layer map kinds instead, so the bits
 // past the last slot belong to other flags.
 const _: () = {
-    check_row_bits(flag::EVERY);
-    check_row_bits(LAYER_MAP_BITS);
+    check_row_bits(flag::EVERY, 0);
+    check_row_bits(LAYER_MAP_BITS, check_row_bits(LAYER_MAP_FAMILIES, 0));
 };
 
 /// The row flags (`flag::*` bits) of a material with `features` (`feature::*` bits). The base
@@ -984,10 +984,9 @@ impl LayerMap {
     /// ([`param::LAYER_MAPS_KIND`]).
     pub const fn kind_shift(self) -> u32 {
         match self.slot() {
-            MapSlot::Light => 0,
-            MapSlot::SpecularIntensity => 2,
-            MapSlot::SpecularColor => 4,
-            _ => 0,
+            MapSlot::SpecularIntensity => INTENSITY_FAMILY_SHIFT,
+            MapSlot::SpecularColor => COLOR_FAMILY_SHIFT,
+            _ => LIGHT_FAMILY_SHIFT,
         }
     }
 
@@ -1008,6 +1007,27 @@ impl LayerMap {
         }
     }
 }
+
+/// The bit at which a row's layer map kinds (`param::LAYER_MAPS_KIND`) name the family of the light
+/// slot's map, in two bits: the clear coat's or iridescence's.
+pub const LIGHT_FAMILY_SHIFT: u32 = 0;
+/// The bit at which a row's layer map kinds name the family of the specular intensity slot's map.
+pub const INTENSITY_FAMILY_SHIFT: u32 = 2;
+/// The bit at which a row's layer map kinds name the family of the specular color slot's map.
+pub const COLOR_FAMILY_SHIFT: u32 = 4;
+/// The two bits of a family, at its shift.
+pub const FAMILY_FIELD: u32 = 0b11;
+/// The family fields of a row's layer map kinds: the bits of each, and the name of the lit
+/// shader's constant that holds its shift. The build counts them as taken when it checks the bits
+/// above them.
+pub const LAYER_MAP_FAMILIES: &[(u32, &str)] = &[
+    (FAMILY_FIELD << LIGHT_FAMILY_SHIFT, "LIGHT_FAMILY_SHIFT"),
+    (
+        FAMILY_FIELD << INTENSITY_FAMILY_SHIFT,
+        "INTENSITY_FAMILY_SHIFT",
+    ),
+    (FAMILY_FIELD << COLOR_FAMILY_SHIFT, "COLOR_FAMILY_SHIFT"),
+];
 
 /// The bit of a row's layer map kinds (`param::LAYER_MAPS_KIND`) that says the transmission map
 /// reads the second texture coordinates.
@@ -1967,7 +1987,7 @@ impl MaterialTable {
         let (mask, bits) = if texture.is_none() {
             (map.flag(), 0)
         } else {
-            let family = 3 << map.kind_shift();
+            let family = FAMILY_FIELD << map.kind_shift();
             (
                 map.flag() | family,
                 map.flag() | map.kind() << map.kind_shift(),
@@ -3400,6 +3420,10 @@ mod tests {
             .chain(LAYER_MAP_BITS)
             .map(|&(bits, name)| (&lit_or_mesh[..], name, bits.isolate_lowest_one()))
             .collect();
+        // A family's constant holds the shift of its field.
+        for &(bits, name) in LAYER_MAP_FAMILIES {
+            constants.push((&lit_or_mesh[..], name, bits.trailing_zeros()));
+        }
         // The other shaders that sample a map read the first slot's second coordinates' bit.
         let others = [
             include_str!("../../null3d-shaders/wgsl/shadow_depth.wgsl"),
