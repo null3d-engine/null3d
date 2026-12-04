@@ -86,7 +86,7 @@ engine.setPaused(true);                  // the first step after resuming counts
 await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
 engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
 engine.mode;          // { build, latency, sketchThread, renderThread, jobWorkers, hold, preset, presetCheck, crashedStarts, memoryMaximumMiB, renderFallback, keepTextureCopies }
-const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity
+const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity, textures.residentBytes of textures.budgetBytes
 //   metrics.updatedFps: frames per second whose scene update ran to its end; metrics.updateErrors: frames whose update threw
 engine.stats(true);                               // the stats overlay on or off from the page, or options; the sketch's debug.stats shares it
 const frame = await engine.captureFrame();        // the next frame's { width, height, pixels, frame }: RGBA8 rows, top row first; frame is the sketch frame it drew
@@ -541,7 +541,7 @@ const skyLight = await assets.skyEnvironment();                 // the light of 
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground
 const lut = await assets.loadLut('/grade.cube');                // .cube or .3dl; lut.size, lut.title, lut.destroy()
 const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a probe grid baked elsewhere, ready for scene.setLightProbeGrid
-const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection
+const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { scale, texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection. An rgb8 map stays an 8-bit texture at any scale: the material multiplies its lightMapIntensity by the file's scale
 const file = await assets.lightProbeGridFile(grid);              // the same file format, from a grid that bakeProbes made
 const made = await assets.lutFromData({ size: 17, data });      // 3 or 4 floats (0-1) per texel, red fastest as in .cube; domainMin, domainMax, title
 ship.destroy();   // frees its meshes, materials, textures, skeleton and clips; destroy its copies first, else E1111

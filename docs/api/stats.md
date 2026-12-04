@@ -220,6 +220,7 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 - With the overlay hidden and no call of `debug.frameStats()`, the figures cost the frame almost nothing. The engine's threads write them anyway, for `engine.measure`. The counts of triangles and objects add a few operations per draw call.
 - With the card closed, the overlay costs nothing more. Its header reads the frame rate from the frame intervals that the engine records anyway. It times nothing on the GPU, reads nothing back and measures no memory.
 - While the card is open, the engine times one frame in eleven on the GPU, as `engine.measure` does. On WebGPU it also copies the counts of the culled draws back on those frames. The sketch thread publishes the memory of textures and meshes in the first frame that samples, then every eighth frame. The thread that draws copies its two GPU memory totals each frame, and the page measures its own memory. Closing the card stops all of it.
+- While `engine.measure` runs, the sketch thread publishes the memory of textures and meshes in every frame. The thread that draws copies its totals in every frame too. That costs the frame a few calls into the engine core, and it stops when the measurement ends.
 - The sketch's first call of `debug.frameStats()` turns the same sampling on for the rest of the engine's life. Reading the figures allocates nothing, so a sketch can call it every frame. The engine's allocation benchmark checks it in every frame.
 - The overlay's code downloads at its first showing, and the figures' code at the first call of `debug.frameStats()` or the overlay's first showing. Pages that never call them download neither.
 - Both work in every build, production builds included. A development build's figures include the cost of its development checks, so read frame times from a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
@@ -258,7 +259,7 @@ The [battle comparison's stats helper](https://github.com/null3d-engine/null3d/b
 
 ## Frame measurement
 
-`engine.measure(seconds)` on the page measures the running engine for that many seconds. It returns a `FrameMetrics` object. That holds CPU time per frame by thread and step, GPU time per frame and per pass, frame rates, uploads and draw calls. It also holds memory, the material table's places, load times and the frame rates of each second.
+`engine.measure(seconds)` on the page measures the running engine for that many seconds. It returns a `FrameMetrics` object. That holds CPU time per frame by thread and step, GPU time per frame and per pass, frame rates, uploads and draw calls. It also holds memory, the material table's places, texture memory, load times and the frame rates of each second.
 
 Each figure that varies from frame to frame comes as `Percentiles`: the median, the 95th and 99th percentiles, the mean and the number of frames.
 
@@ -285,6 +286,38 @@ for (const part of stats.gpuPassMs ?? []) {
 ```
 
 The measured figures are in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts), and the [comparisons' helper](https://github.com/null3d-engine/null3d/blob/main/examples/lib/compare.ts) calls `engine.measure` for the two engines.
+
+### Texture memory
+
+`textures` gives the GPU memory of the scene's textures, in bytes, as the last frame of the measurement left it. It is null when no frame ran during the measurement, as in a hidden tab, because the figures would then be old. A test can check that a scene stays under its texture budget:
+
+```ts
+const { textures } = await engine.measure(1);
+if (!textures) throw new Error('no frame ran during the measurement');
+expect(textures.residentBytes).toBeLessThan(96 * 1024 * 1024);
+```
+
+| Figure | What it counts |
+| --- | --- |
+| `usedBytes` | Every texture that the scene holds, with each mip level that the GPU holds: images, data, KTX2 files, light maps, environment maps and grading tables |
+| `residentBytes` | `usedBytes`, the free layers of the [texture arrays](textures.md#texture-arrays), and an array's old GPU texture until the next frame frees it. The texture memory budget counts this figure, as `quality.textureMemory.bytes` does |
+| `budgetBytes` | The budget: the quality setting `textureMemoryMiB` in bytes |
+| `kinds.maps` | The 2D maps of `usedBytes`: images, data, KTX2 files and light maps |
+| `kinds.environment` | The cube textures of `usedBytes`: environment maps, cube backgrounds and the sky's light |
+| `kinds.volumes` | The 3D textures of `usedBytes`, such as color grading tables |
+| `gpuBytes` | Every texture that the engine holds on the GPU, as the overlay's `GPU textures` line counts it: the scene's textures, render targets, shadow maps and the textures of render passes. The browser makes the canvas's own drawing buffer, so no figure counts it |
+
+The figures have these limits:
+
+- No figure splits the maps by material slot, such as base color or normal maps. One texture can fill several slots of several materials, so a texture has no slot of its own. Sum `texture.bytes` over the textures that you give each slot instead.
+- A texture counts once a frame gives it room on the GPU. This can come before its texels upload, so wait for `engine.texturesResident` before a measurement that judges a budget.
+- A texture whose largest levels the budget dropped counts at its smaller size ([GPU memory](textures.md#gpu-memory)).
+- While a texture loads levels again at another size, the GPU holds it at both sizes, and every figure counts both. The old size stops counting when the new levels take its place, a frame after they arrive. The budget sees the same bytes, so the figure that a test checks is the one that the budget compares.
+- `gpuBytes` comes from the thread that draws, a frame or two apart from the other figures. Compare it with them only while the scene's textures stay still.
+- That thread draws each frame after the sketch thread computes it. So a short measurement on a slow GPU can get the other figures and no frame drawn, and `gpuBytes` is then null.
+- `gpuBytes` also counts the engine's own short-lived textures, so it can move by a few tens of kilobytes between measurements of a still scene. On WebGL2 it also counts the spare texture through which the GPU makes mip levels. That texture is as large as the largest image of its format, and it stays after the textures that used it go.
+
+The figures are 64-bit numbers, so a total above 4 GiB keeps its value.
 
 ### GPU time
 

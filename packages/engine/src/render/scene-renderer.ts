@@ -81,11 +81,12 @@ export function figuresUncounted(
 
 /**
  * Adds what the backend did since its last reset to a frame's record, then resets its counts. While
- * the page reads the frame figures, it also publishes the GPU memory that the backend holds.
+ * any reader samples, such as the stats overlay or a measurement, it also publishes the GPU memory
+ * that the backend holds.
  */
 export function recordCounts(record: FrameRecorder, backend: SceneBackend): void {
 	const { counts } = backend;
-	if (record.figures) record.publishGpuMemory(backend.gpuMemory.bytes);
+	if (record.measuring) record.publishGpuMemory(backend.gpuMemory.bytes);
 	record.count(Counter.UploadBytes, counts.uploadBytes);
 	record.count(Counter.DrawCalls, counts.drawCalls);
 	record.count(Counter.Dispatches, counts.dispatches ?? 0);

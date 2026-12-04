@@ -40,7 +40,7 @@ comparison of the same file on both sides, and let it say what it settles. <!-- 
 | File bytes, per texel | 3 (`rgb8`) | 6 (`rgb8` and 3 direction bytes) | none |
 | GPU bytes, 1,024 x 1,024, `rgb8` radiance uploaded as RGBA8 | 4,194,304 (4 MiB) | 5,242,880 (5 MiB) | none |
 | GPU bytes, 1,024 x 1,024, `rgba16float` radiance | 8,388,608 (8 MiB) | 10,485,760 (10 MiB) | none |
-| GPU bytes, 4,096 x 4,096, `rgb8` radiance uploaded as RGBA8 | 67,108,864 (64 MiB) | 83,886,080 (80 MiB) | none |
+| GPU bytes, 4,096 x 4,096, `rgb8` radiance uploaded as RGBA8, at any `scale` | 67,108,864 (64 MiB) | 83,886,080 (80 MiB) | none |
 | GPU bytes, 4,096 x 4,096, `rgba16float` radiance | 134,217,728 (128 MiB) | 167,772,160 (160 MiB) | none |
 | Ratio | 1.00 | 1.25 | none |
 | GPU time per frame, 1600 x 900, WebGPU | 3.56 ms | 3.70 ms | Chrome on a Mac, 2 December 2026, load 7.1 |
@@ -50,7 +50,9 @@ comparison of the same file on both sides, and let it say what it settles. <!-- 
 The GPU figures count the two levels that `assets.loadLightMap` makes: the radiance at level 0,
 and the direction at level 1 at half the radiance's sides. They are what the texture store holds
 for a texture of that size and format, not an estimate from the file. A 4,096 x 4,096
-`rgba16float` map takes 160 MiB, of which the direction's level takes 32 MiB. The loader samples
+`rgba16float` map takes 160 MiB, of which the direction's level takes 32 MiB. An `rgb8` map keeps
+its 8-bit texture at any `scale`, which materials apply where they sample it
+([D-412](D-412-split-baked-light-format.md)). The loader samples
 the direction once to the level's size, so it holds no radiance-sized resampled array and no
 full-size temporary.
 
