@@ -571,6 +571,8 @@ export class MetricsReader {
 	records: RingRecords[] = [];
 	/** Records overwritten before they were drained. */
 	lost = 0;
+	/** The sketch thread's count of memory figure publishes when the measurement began. */
+	private publishesAtBegin = 0;
 
 	constructor(buffer: ArrayBufferLike) {
 		this.views = new MetricsViews(buffer);
@@ -658,6 +660,7 @@ export class MetricsReader {
 	/** Forgets older records, then keeps every record written from now on. */
 	begin(): void {
 		const { header } = this.views;
+		this.publishesAtBegin = this.views.times[MEMORY + MemoryFigure.Publishes] as number;
 		for (let ring = 0; ring < this.views.rings; ring++)
 			this.read[ring] = Atomics.load(header, WRITTEN + ring);
 		this.records = Array.from({ length: this.views.rings }, emptyRecords);
@@ -701,6 +704,15 @@ export class MetricsReader {
 	end(): void {
 		this.drain();
 		sample(this.views.header, MEASURING, false);
+	}
+
+	/**
+	 * True when the sketch thread published the memory figures since `begin`, so they hold a frame
+	 * of the measurement. A measurement in which no frame ran, as in a hidden tab, leaves them as
+	 * an earlier reader's frame left them, or empty.
+	 */
+	get memoryPublished(): boolean {
+		return this.views.times[MEMORY + MemoryFigure.Publishes] !== this.publishesAtBegin;
 	}
 }
 

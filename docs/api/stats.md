@@ -289,10 +289,11 @@ The measured figures are in [frame-stats.ts](https://github.com/null3d-engine/nu
 
 ### Texture memory
 
-`textures` gives the GPU memory of the scene's textures, in bytes, as the last frame of the measurement left it. A test can check that a scene stays under its texture budget:
+`textures` gives the GPU memory of the scene's textures, in bytes, as the last frame of the measurement left it. It is null when no frame ran during the measurement, as in a hidden tab, because the figures would then be old. A test can check that a scene stays under its texture budget:
 
 ```ts
 const { textures } = await engine.measure(1);
+if (!textures) throw new Error('no frame ran during the measurement');
 expect(textures.residentBytes).toBeLessThan(96 * 1024 * 1024);
 ```
 

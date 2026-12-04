@@ -3957,7 +3957,7 @@ async function startEngine(
 						waiting: Atomics.load(slots, Slot.MaterialsWaiting),
 						capacity: SIZE_MAX_MATERIALS,
 					},
-					textures: textureMemoryStats(metrics),
+					textures: reader.memoryPublished ? textureMemoryStats(metrics) : null,
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',

@@ -899,7 +899,7 @@ export interface FrameMetrics extends FrameSummary {
 	refreshHz: null | number;
 	seconds: number;
 	slow?: SlowFrame[];
-	textures: TextureMemoryStats;
+	textures: TextureMemoryStats | null;
 }
 
 export interface FrameStats {

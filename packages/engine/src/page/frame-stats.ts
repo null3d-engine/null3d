@@ -354,8 +354,11 @@ export interface FrameMetrics extends FrameSummary {
 	gpuLosses: number;
 	/** The material table's places that materials use, and how many it has. */
 	materials: MaterialTableStats;
-	/** The GPU memory of textures, against the texture memory budget. */
-	textures: TextureMemoryStats;
+	/**
+	 * The GPU memory of textures, against the texture memory budget, or null when no frame ran
+	 * during the measurement, as in a hidden tab.
+	 */
+	textures: TextureMemoryStats | null;
 	/** Bytes of the engine's WebAssembly file as the page downloaded it. */
 	downloadBytes: { wasm: number | null };
 	/** Frame records the page read too late; nonzero means some frames are missing from the figures. */

@@ -21,8 +21,11 @@ run('texture-memory', async () => {
 			replies.set(reply, resolve);
 			engine.postToSketch(name);
 		});
-	const figures = async (): Promise<TextureMemoryStats> =>
-		(await engine.measure(MEASURE_SECONDS)).textures;
+	const figures = async (): Promise<TextureMemoryStats> => {
+		const { textures } = await engine.measure(MEASURE_SECONDS);
+		if (!textures) throw new Error('no frame published the texture figures during a measurement');
+		return textures;
+	};
 
 	await engine.firstFrame;
 	await engine.texturesResident;

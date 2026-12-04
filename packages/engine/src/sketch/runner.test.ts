@@ -2204,6 +2204,7 @@ describe('SketchRunner and quality presets', () => {
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
 		const measurement = new MetricsReader(metrics);
 		measurement.begin();
+		expect(measurement.memoryPublished).toBe(false);
 		for (let k = 0; k < 10; k++) {
 			figures.fill(0);
 			step();
@@ -2215,6 +2216,16 @@ describe('SketchRunner and quality presets', () => {
 				figures[MemoryFigure.MeshBytes],
 			]).toEqual([5_592_404, 98_304, 5 * 2 ** 30, 6 * 2 ** 30, MESH_BYTES]);
 		}
+		expect(measurement.memoryPublished).toBe(true);
+		// A measurement that no frame reaches, as in a hidden tab, sees figures that an earlier
+		// measurement's frame published, and knows them as old until a frame publishes again.
+		const idle = new MetricsReader(metrics);
+		idle.begin();
+		expect(figures[MemoryFigure.MapBytes]).toBe(5_592_404);
+		expect(idle.memoryPublished).toBe(false);
+		step();
+		expect(idle.memoryPublished).toBe(true);
+		idle.end();
 		// The overlay's readers keep their own pace once the measurement ends.
 		sampleFrames(metrics, true);
 		measurement.end();

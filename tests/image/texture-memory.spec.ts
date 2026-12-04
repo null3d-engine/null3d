@@ -87,6 +87,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		const summed = { maps, environment: cube, volumes: volume, used: maps + cube + volume };
 		// A compressed texture has an array of its own; the others start arrays with free layers.
 		const compressed = made.file.format in BLOCK_BYTES;
+		// A format that the sums do not know fails here, rather than counting as four bytes a texel.
+		expect(compressed || made.file.format.startsWith('rgba8')).toBe(true);
 		const free =
 			freeLayers(data) * data +
 			(compressed ? 0 : freeLayers(file) * file) +

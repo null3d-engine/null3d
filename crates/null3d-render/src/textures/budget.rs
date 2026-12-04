@@ -805,8 +805,11 @@ mod tests {
         let textures = loaded(&mut h, 4, 256);
         let (large, small) = (layer_bytes(256, 256), layer_bytes(128, 128));
         assert_eq!(h.store.memory_bytes(), 4 * large);
+        assert_eq!(h.store.used_bytes().maps, 4 * large);
         h.store.set_memory_budget(1_000_000);
         let (commands, _) = h.frame();
+        // A moved texture counts once, in its new array, while its old layer waits to go.
+        assert_eq!(h.store.used_bytes().maps, 2 * large + 2 * small);
         // Two drops bring 1,398,096 bytes under the band's bottom of 950,000.
         assert_eq!(dropped(&h, &textures), [1, 1, 0, 0], "lowest slots first");
         assert_eq!(h.store.dropped(), (2, 2));
@@ -832,6 +835,7 @@ mod tests {
         );
         h.frame();
         assert_eq!(h.store.memory_bytes(), 2 * large + 2 * small);
+        assert_eq!(h.store.used_bytes().maps, 2 * large + 2 * small);
         assert!(h.store.memory_bytes() <= 1_000_000);
         // Inside the band, nothing changes.
         let epoch = h.store.budget_epoch();

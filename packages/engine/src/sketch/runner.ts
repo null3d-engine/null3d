@@ -658,6 +658,8 @@ export class SketchRunner {
 	 * 0 while nobody samples, so the first frame that samples publishes them.
 	 */
 	private memoryWait = 0;
+	/** The times that the sketch thread has published the memory figures. */
+	private memoryPublishes = 0;
 	/** True once the first report checked that the core's areas are the ones the page names. */
 	private areasChecked = false;
 	private readonly record: FrameRecorder;
@@ -1922,6 +1924,7 @@ export class SketchRunner {
 			MemoryFigure.VolumeBytes,
 			glue.textureStat(TEXTURE_STAT_USED_VOLUME_BYTES, 0),
 		);
+		record.publishMemory(MemoryFigure.Publishes, ++this.memoryPublishes);
 		if (!DEV || !record.figures) return;
 		const at = glue.updateMemoryRegister();
 		if (!this.areasChecked) {

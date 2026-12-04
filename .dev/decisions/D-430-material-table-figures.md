@@ -89,6 +89,9 @@ The options look the same, because they change only what the engine reports.
   development build's memory register still runs only for the overlay, which alone shows it.
 - The figures take the Float64 region of the metrics header, not Int32 control slots, so a total
   above 2 GiB keeps its value.
+- The sketch thread counts its publishes in one more figure, which it writes last. A measurement
+  notes the count when it begins. When the count has not moved at its end, no frame ran, as in a
+  hidden tab, and `textures` is null. The figures would otherwise be zero or an earlier reader's.
 - The used bytes come from the texture store's existing figure call with three new fields, one per
   kind, rather than new core functions. Each field walks the store's arrays, which number in the
   tens.

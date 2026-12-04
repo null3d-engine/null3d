@@ -1,6 +1,7 @@
 // The memory figures that the engine's threads publish in the metrics buffer's header while the page
-// samples, by name. Each is a 64-bit float, so a total above 4 GiB keeps its value. The sketch thread publishes the figures of its scene, and the thread that draws
-// publishes what its GPU backend holds. Each is a plain constant, which the bundler writes into the
+// samples, by name. Each is a 64-bit float, so a total above 4 GiB keeps its value. The sketch
+// thread publishes the figures of its scene, and the thread that draws publishes what its GPU
+// backend holds. Each is a plain constant, which the bundler writes into the
 // code as a number; an enum would ship as an object with every name, in every thread's file.
 
 /** The GPU bytes that every texture takes, with the free layers of their texture arrays. */
@@ -21,5 +22,10 @@ export const MapBytes = 6;
 export const CubeBytes = 7;
 /** The GPU bytes of the 3D textures, such as color grading tables. */
 export const VolumeBytes = 8;
+/**
+ * How many times the sketch thread has published the figures. It changes after the figures that it
+ * counts, so a reader that sees it unchanged over a measurement knows that no frame published them.
+ */
+export const Publishes = 9;
 /** The number of figures. */
-export const Count = 9;
+export const Count = 10;
