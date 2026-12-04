@@ -9,6 +9,7 @@ import {
 	statSync,
 	writeFileSync,
 } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
@@ -44,6 +45,7 @@ import { buildEngineShadersLocally } from './engine-shaders-local.ts';
 import { HashPool } from './hash-pool.ts';
 import {
 	changedLiterals,
+	FileUpdates,
 	GPU_PATH_EVENT,
 	HOT_CLIENT,
 	HOT_CLIENT_ADDRESS,
@@ -755,6 +757,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	};
 	/** What the dev server's pages run, to judge each change of WGSL. */
 	const hot = new HotState();
+	/** The hot updates of each file, so the last save of a quick burst reaches the pages. */
+	const fileUpdates = new FileUpdates();
 	/** The key of a project module's WGSL on the dev server, which builds and packages lack. */
 	const keyOf = (id: string, path: string, literal?: number) =>
 		building || PACKAGE_MODULE.test(id) ? undefined : hotKey(path, literal);
@@ -928,6 +932,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			}
 		},
 		async buildEnd() {
+			fileUpdates.close();
 			await Promise.all([compiler.close(), hasher.close()]);
 		},
 		closeBundle() {
@@ -1120,19 +1125,36 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					: undefined;
 			},
 		},
-		async hotUpdate({ type, file, modules, read }) {
+		async hotUpdate({ type, file, modules, read, server }) {
 			const environment = this.environment;
 			if (environment.name !== 'client' || type !== 'update' || PACKAGE_MODULE.test(file)) return;
 			if (!modules.some((module) => module.id === file)) return;
+			// Null for a `.wgsl` file, and for a script the code that the pages run, kept only for a
+			// script with tagged WGSL. Any other file takes Vite's own update.
+			const before = WGSL_FILE.test(file) ? null : hot.scripts.get(file);
+			if (before === undefined) return;
 			const path = projectPath(root, file);
-			if (WGSL_FILE.test(file)) {
+			const update = fileUpdates.start(file);
+			const code = await read();
+			// Vite's watcher drops a save that comes soon after this one, so the file is read again
+			// once the watcher's window has passed.
+			fileUpdates.check(
+				file,
+				update,
+				code,
+				() => readFile(file, 'utf8'),
+				() => server.watcher.emit('change', file),
+			);
+			if (before === null) {
 				const compiled = await compileWgslFile(
 					path,
 					file,
-					await read(),
+					code,
 					shaders,
 					!building || shipped.glsl,
 				);
+				// A newer save of the file overtook this one, and its update sends what the file holds.
+				if (!fileUpdates.newest(file, update)) return [];
 				if ('error' in compiled) {
 					showError(environment, compiled.error);
 					return otherModules(modules, file);
@@ -1145,9 +1167,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				sendUpdates(environment, [{ key, shader: compiled.shader }]);
 				return otherModules(modules, file);
 			}
-			const before = hot.scripts.get(file);
-			if (before === undefined) return;
-			const code = await read();
 			const changed = changedLiterals(before, code, file);
 			if (!changed) return;
 			const results = await Promise.all(
@@ -1155,6 +1174,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					compileLiteral(literal, code, file, path, shaders, !building || shipped.glsl),
 				),
 			);
+			if (!fileUpdates.newest(file, update)) return [];
 			const updates: WgslUpdate[] = [];
 			for (const [k, result] of results.entries()) {
 				if ('error' in result) {
