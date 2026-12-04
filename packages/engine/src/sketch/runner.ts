@@ -1926,7 +1926,7 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Publishes the places of the material table that materials hold after the frame's rebuild, for
+	 * Publishes the places of the material table that materials hold after the frame, for
 	 * `engine.measure`. A development build warns once for each sketch whose materials pass the
 	 * warning's mark.
 	 */

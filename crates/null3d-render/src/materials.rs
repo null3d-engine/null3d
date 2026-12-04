@@ -43,6 +43,8 @@
 //! taken until a rebuild of the draw tables finds no object or batch that uses it. The id then
 //! goes back to the table, and the next material created takes it.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::ops::Range;
 
 use null3d_core::handle::Handle;
@@ -1013,7 +1015,7 @@ const DEFAULT_HEIGHT_VALUES: [f32; 12] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Live,
-    /// Destroyed, while objects or batches may still name it.
+    /// Destroyed, while objects, batches, levels or the override material still use it.
     Destroyed,
     /// Free for the next material.
     Free,
@@ -1163,10 +1165,14 @@ pub struct MaterialTable {
     single_layer: Vec<bool>,
     /// Where each id stands.
     states: Vec<State>,
-    /// The ids that new materials take before the table grows, the lowest last.
-    free: Vec<u32>,
-    /// The destroyed materials whose ids wait to go back to the table.
+    /// How many objects, batches, levels and override settings use each material.
+    users: Vec<u32>,
+    /// The ids that new materials take before the table grows, the lowest on top.
+    free: BinaryHeap<Reverse<u32>>,
+    /// The destroyed materials that something still uses, whose ids wait for their last user.
     waiting: u32,
+    /// True when a material was destroyed since the last rebuild of the draw tables took the flag.
+    destroyed_since_rebuild: bool,
     capacity: u32,
     /// The ids whose rows changed since the last upload; empty when none did.
     changed: Range<u32>,
@@ -1195,7 +1201,7 @@ fn keeps_display_color(features: u32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaterialError {
     /// The table holds its capacity already. `waiting` of its ids belong to destroyed materials
-    /// that the next rebuild of the draw tables may give back.
+    /// that objects, batches, levels or the override material still use.
     Full { waiting: u32 },
     /// No material has this id.
     Unknown(u32),
@@ -1221,8 +1227,10 @@ impl MaterialTable {
             biases: Vec::with_capacity(capacity as usize),
             single_layer: Vec::with_capacity(capacity as usize),
             states: Vec::with_capacity(capacity as usize),
-            free: Vec::new(),
+            users: Vec::with_capacity(capacity as usize),
+            free: BinaryHeap::with_capacity(capacity as usize),
             waiting: 0,
+            destroyed_since_rebuild: false,
             capacity,
             changed: 0..0,
             values_changed: 0..0,
@@ -1243,7 +1251,7 @@ impl MaterialTable {
     ) -> Result<u32, MaterialError> {
         let reused = !self.free.is_empty();
         let id = match self.free.pop() {
-            Some(id) => id,
+            Some(Reverse(id)) => id,
             None if self.len() < self.capacity => {
                 self.rows.extend_from_slice(&DEFAULT_ROW);
                 self.shading.push(shading);
@@ -1260,6 +1268,7 @@ impl MaterialTable {
                 self.biases.push(DepthBias::NONE);
                 self.single_layer.push(false);
                 self.states.push(State::Live);
+                self.users.push(0);
                 self.len() - 1
             }
             None => {
@@ -1313,13 +1322,14 @@ impl MaterialTable {
     }
 
     /// Destroys a material: it draws nothing from now on, and its maps let go of their textures.
-    /// Its id stays taken until [`MaterialTable::release_unused`] finds no object that names it.
+    /// A material that nothing uses gives its id back at once. One that objects, batches, levels or
+    /// the override material still use keeps its id until [`MaterialTable::remove_user`] takes the
+    /// last of them away.
     pub fn destroy(&mut self, id: u32) -> Result<(), MaterialError> {
         let at = id as usize;
         if self.states.get(at) != Some(&State::Live) {
             return Err(MaterialError::Unknown(id));
         }
-        self.states[at] = State::Destroyed;
         self.scattering -= u32::from(scatters(self.shading[at], self.features[at]));
         self.unmapped -= u32::from(keeps_display_color(self.features[at]));
         self.maps[at] = [Handle::NONE; MAP_SLOTS];
@@ -1327,39 +1337,67 @@ impl MaterialTable {
         self.heights[at] = Handle::NONE;
         self.directions[at] = Handle::NONE;
         self.maps_changed = true;
-        self.waiting += 1;
+        self.destroyed_since_rebuild = true;
+        if self.users[at] == 0 {
+            self.give_back(id);
+        } else {
+            self.states[at] = State::Destroyed;
+            self.waiting += 1;
+        }
         Ok(())
     }
 
-    /// True while a destroyed material waits for its id to go back to the table.
-    pub fn has_destroyed(&self) -> bool {
-        self.waiting > 0
+    /// Counts one more user of a live material: an object, a batch, a level of a mesh or the
+    /// override material.
+    pub fn add_user(&mut self, id: u32) -> Result<(), MaterialError> {
+        if !self.is_live(id) {
+            return Err(MaterialError::Unknown(id));
+        }
+        self.users[id as usize] += 1;
+        Ok(())
     }
 
-    /// The ids that materials hold: the live ones, and the destroyed ones whose ids have not gone
-    /// back to the table yet. A new material fails once this reaches the capacity.
+    /// Counts one user fewer. A destroyed material whose last user leaves gives its id back.
+    pub fn remove_user(&mut self, id: u32) -> Result<(), MaterialError> {
+        let at = id as usize;
+        let users = match self.users.get_mut(at) {
+            Some(users) if *users > 0 => users,
+            _ => return Err(MaterialError::Unknown(id)),
+        };
+        *users -= 1;
+        if *users == 0 && self.states[at] == State::Destroyed {
+            self.waiting -= 1;
+            self.give_back(id);
+        }
+        Ok(())
+    }
+
+    /// The objects, batches, levels and override settings that use a material.
+    pub fn users(&self, id: u32) -> u32 {
+        self.users.get(id as usize).copied().unwrap_or(0)
+    }
+
+    /// Puts an id that nothing uses back among the free ones, where the lowest goes first.
+    fn give_back(&mut self, id: u32) {
+        self.states[id as usize] = State::Free;
+        self.free.push(Reverse(id));
+    }
+
+    /// True once after a material was destroyed, so the rebuild of the draw tables frees the
+    /// pipelines of the custom templates that no live material draws with any more.
+    pub fn take_destroyed(&mut self) -> bool {
+        std::mem::take(&mut self.destroyed_since_rebuild)
+    }
+
+    /// The ids that materials hold: the live ones, and the destroyed ones that something still
+    /// uses. A new material fails once this reaches the capacity.
     pub fn taken(&self) -> u32 {
         self.len() - self.free.len() as u32
     }
 
-    /// The destroyed materials whose ids have not gone back to the table yet.
+    /// The destroyed materials that something still uses, whose ids wait for their last user.
     pub fn waiting(&self) -> u32 {
         self.waiting
-    }
-
-    /// Gives the ids of destroyed materials back to the table, unless `used` says that an object
-    /// or a batch still names them.
-    pub fn release_unused(&mut self, used: impl Fn(u32) -> bool) {
-        for id in 0..self.len() {
-            if self.states[id as usize] != State::Destroyed || used(id) {
-                continue;
-            }
-            self.states[id as usize] = State::Free;
-            self.free.push(id);
-            self.waiting -= 1;
-        }
-        // The lowest free id goes first, so ids stay low.
-        self.free.sort_unstable_by(|a, b| b.cmp(a));
     }
 
     /// True when a material with this id lives: created, and not destroyed.
@@ -2098,7 +2136,6 @@ mod tests {
         // A destroyed material draws nothing, and the material that takes its id starts without.
         table.destroy(first).unwrap();
         assert!(!table.single_layer(first));
-        table.release_unused(|_| false);
         let again = table.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
         assert_eq!(again, first);
         assert!(!table.single_layer(again));
@@ -2131,7 +2168,6 @@ mod tests {
         );
         // A reused id starts again at every distance.
         table.destroy(first).unwrap();
-        table.release_unused(|_| false);
         let reused = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
         assert_eq!(reused, first);
         assert_eq!(table.sway(reused), 0.0);
@@ -2206,34 +2242,122 @@ mod tests {
     }
 
     #[test]
-    fn destroyed_materials_hold_their_ids_until_a_release_gives_them_back() {
+    fn a_destroyed_material_that_nothing_uses_gives_its_id_back_at_once() {
         let mut table = MaterialTable::with_capacity(3);
         assert_eq!((table.taken(), table.waiting()), (0, 0));
         let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
         let second = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
         table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
         assert_eq!((table.taken(), table.waiting()), (3, 0));
-        table.destroy(first).unwrap();
         table.destroy(second).unwrap();
+        assert_eq!((table.taken(), table.waiting()), (2, 0));
+        assert!(!table.is_live(second));
+        assert_eq!(table.destroy(second), Err(MaterialError::Unknown(second)));
+        assert_eq!(table.create(Shading::Lit, 0, [1.0; 4]), Ok(second));
+        assert_eq!(
+            table.create(Shading::Lit, 0, [1.0; 4]),
+            Err(MaterialError::Full { waiting: 0 })
+        );
+        table.destroy(first).unwrap();
+        assert_eq!(table.create(Shading::Unlit, 0, [1.0; 4]), Ok(first));
+    }
+
+    #[test]
+    fn a_destroyed_material_keeps_its_id_until_its_last_user_leaves() {
+        let mut table = MaterialTable::with_capacity(2);
+        let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let second = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.add_user(first).unwrap();
+        table.add_user(first).unwrap();
+        assert_eq!(table.users(first), 2);
+        table.destroy(first).unwrap();
+        assert!(!table.is_live(first), "a destroyed material draws nothing");
         assert_eq!(
             (table.taken(), table.waiting()),
-            (3, 2),
-            "a destroyed material holds its id"
+            (2, 1),
+            "its two users hold its id"
         );
         assert_eq!(
             table.create(Shading::Lit, 0, [1.0; 4]),
-            Err(MaterialError::Full { waiting: 2 }),
-            "a full table says how many of its ids wait to come back"
+            Err(MaterialError::Full { waiting: 1 }),
+            "a full table says how many of its ids wait for their users"
         );
-        // An object still names the second material, so only the first id comes back.
-        table.release_unused(|id| id == second);
+        assert_eq!(
+            table.add_user(first),
+            Err(MaterialError::Unknown(first)),
+            "nothing takes up a destroyed material"
+        );
+        table.remove_user(first).unwrap();
         assert_eq!((table.taken(), table.waiting()), (2, 1));
-        assert!(table.has_destroyed());
+        table.remove_user(first).unwrap();
+        assert_eq!((table.taken(), table.waiting()), (1, 0));
+        assert_eq!(
+            table.remove_user(first),
+            Err(MaterialError::Unknown(first)),
+            "a material with no user has none to lose"
+        );
         assert_eq!(table.create(Shading::Lit, 0, [1.0; 4]), Ok(first));
-        assert_eq!((table.taken(), table.waiting()), (3, 1));
-        table.release_unused(|_| false);
+        assert_eq!(
+            table.users(first),
+            0,
+            "the new material starts with no user"
+        );
+        // A live material's users come and go without freeing it.
+        table.add_user(second).unwrap();
+        table.remove_user(second).unwrap();
+        assert!(table.is_live(second));
         assert_eq!((table.taken(), table.waiting()), (2, 0));
-        assert!(!table.has_destroyed());
+    }
+
+    #[test]
+    fn freed_ids_come_back_lowest_first() {
+        let mut table = MaterialTable::with_capacity(6);
+        let ids: Vec<u32> = (0..6)
+            .map(|_| table.create(Shading::Lit, 0, [1.0; 4]).unwrap())
+            .collect();
+        table.add_user(ids[1]).unwrap();
+        for &id in &[ids[4], ids[1], ids[2], ids[5]] {
+            table.destroy(id).unwrap();
+        }
+        // The second's user still holds it, so the others come back in order.
+        table.remove_user(ids[1]).unwrap();
+        let reused: Vec<u32> = (0..4)
+            .map(|_| table.create(Shading::Lit, 0, [1.0; 4]).unwrap())
+            .collect();
+        assert_eq!(reused, vec![ids[1], ids[2], ids[4], ids[5]]);
+    }
+
+    #[test]
+    fn replacing_materials_again_and_again_keeps_the_places_flat() {
+        // Each round makes a material for each user, moves the user to it, and destroys the old
+        // one, as a setup that rebuilds a model's materials does. Every other round destroys the
+        // old material while its user still holds it, then moves the user.
+        let users: u32 = 64;
+        let mut table = MaterialTable::with_capacity(2 * users);
+        let mut held: Vec<u32> = (0..users)
+            .map(|_| {
+                let id = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+                table.add_user(id).unwrap();
+                id
+            })
+            .collect();
+        for round in 0..100 {
+            for old in held.iter_mut() {
+                let new = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+                table.add_user(new).unwrap();
+                if round % 2 == 0 {
+                    table.remove_user(*old).unwrap();
+                    table.destroy(*old).unwrap();
+                } else {
+                    table.destroy(*old).unwrap();
+                    assert_eq!(table.waiting(), 1);
+                    table.remove_user(*old).unwrap();
+                }
+                *old = new;
+            }
+            assert_eq!((table.taken(), table.waiting()), (users, 0));
+        }
+        assert!(held.iter().all(|&id| id < 2 * users));
     }
 
     #[test]
@@ -2513,7 +2637,6 @@ mod tests {
         assert!(table.any_keeps_display_color(), "the second still lives");
         table.destroy(second).unwrap();
         assert!(!table.any_keeps_display_color());
-        table.release_unused(|_| false);
         assert!(!table.any_keeps_display_color());
         let reused = table.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
         assert_eq!(reused, first, "the lowest free id comes back");

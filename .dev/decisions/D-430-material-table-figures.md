@@ -4,9 +4,11 @@ Status: decided. The places reach `engine.measure()`, `engine.capabilities` and 
 and development builds warn once for each sketch.
 
 Summary: The material table keeps 1,024 places on both GPU paths and on every device, and no
-option sizes it. The sketch thread publishes the places taken and the places that destroyed
-materials hold after each frame, in two control slots, which `engine.measure()` reads. A
-development build warns once for each sketch at 768 places taken, three quarters of the table.
+option sizes it. A destroyed material gives its place back the moment nothing uses it.
+
+After each frame, the sketch thread publishes the places taken and the places of destroyed
+materials still in use, for `engine.measure()` to read. A development build warns once for each
+sketch at 768 places taken, three quarters of the table.
 
 ## Question
 
@@ -47,12 +49,28 @@ The options look the same, because they change only what the engine reports.
   only while the overlay or `debug.frameStats()` reads, so a measurement would see none.
 - A message from the page to the sketch thread was rejected. Its answer would wait for a frame,
   and the measurement would need a reply of its own.
-- The places taken count each destroyed material that still holds its place. A destroyed material
-  gives its place back only at a rebuild of the draw tables that finds no object or batch using
-  it. So a setup that destroys materials and makes new ones holds both sets until the next frame.
-  The count shows those places as `waiting`, and E1501's message names them.
-- A scene swap destroys the old scene's materials before the new setup runs. The new setup shares
-  the table with them until its first frame, and the docs state this limit.
+- The engine core counts the users of each material: objects, instance batches, mesh levels and
+  the override material. A destroy frees the place at once when nothing uses the material.
+  Otherwise the last user's release frees it, with no frame between. The table hands out the
+  lowest free place first.
+- An object's change of material waits in the command ring for the next frame. So the sketch
+  reports the change to the core as the call runs, and the core keeps the only count. A setup that
+  gives a model's objects new materials and destroys the old ones as it goes never holds both
+  sets.
+- The places taken count live materials and the destroyed ones that something still uses. The
+  count shows the second kind as `waiting`, and E1501's message names them.
+- A freed place reaches a new material without a wait for the GPU. A frame copies the rows that
+  it changed into its upload space when it builds them. The GPU runs each frame's work in order,
+  on WebGPU's queue and on WebGL2's data texture alike. A new material's row therefore reaches the
+  GPU after every earlier frame's draws.
+- Every destroy and every change of a material's users rebuilds the draw tables, which records
+  the bundles again. No cache keys on a material's place, so no draw names a freed place after
+  that rebuild.
+- Freeing places only at a rebuild of the draw tables was rejected. A setup runs before any
+  frame. A setup that replaces several hundred of a model's materials would then fill the table
+  with destroyed ones and fail with E1501.
+- A scene swap destroys the old scene's objects before its materials, so their places are free
+  before the new setup runs.
 - The warning comes from the frame step, which reads the places already, so a material's creation
   costs no extra core call. It names the sketch module's address, which a swap replaces. The mark
   of three quarters leaves 256 places, room for a scene to see the warning before a load fails.

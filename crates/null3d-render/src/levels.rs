@@ -147,6 +147,8 @@ pub enum LevelError {
     /// A level whose vertices have other attributes than the base mesh's: each level draws with
     /// the base mesh's pipelines.
     Format,
+    /// A level that names a material that is not live.
+    Material,
 }
 
 /// The meshes with levels, by the base mesh's engine id.
@@ -163,8 +165,9 @@ impl Levels {
     /// level before's). The low 16 bits of `flags` mark the levels that hand over in a fading band,
     /// and the high 16 bits the levels whose switch is a measured error, each from the bit at the
     /// level's number; `shared` says that every level draws the base mesh's own vertices. With no
-    /// levels it takes them away. The caller checks that every mesh id names a live mesh, and that
-    /// the switch distances grow from level to level.
+    /// levels it takes them away. Returns the set that the mesh had, empty for none. The caller
+    /// checks that every mesh id names a live mesh, and that the switch distances grow from level
+    /// to level.
     #[allow(clippy::too_many_arguments)]
     pub fn set(
         &mut self,
@@ -175,7 +178,7 @@ impl Levels {
         materials: &[u32],
         flags: u32,
         shared: bool,
-    ) -> Result<(), LevelError> {
+    ) -> Result<LevelSet, LevelError> {
         if meshes.len() + 1 > MAX_LEVELS
             || meshes.len() != values.len()
             || meshes.len() != switches.len()
@@ -212,16 +215,18 @@ impl Levels {
         }
         let index = base as usize;
         if meshes.is_empty() {
-            if let Some(set) = self.sets.get_mut(index).filter(|set| !set.is_empty()) {
-                *set = LevelSet::default();
-                self.count -= 1;
-            }
-            return Ok(());
+            let old = match self.sets.get_mut(index).filter(|set| !set.is_empty()) {
+                Some(set) => std::mem::take(set),
+                None => return Ok(LevelSet::default()),
+            };
+            self.count -= 1;
+            return Ok(old);
         }
         if self.sets.len() <= index {
             self.sets.resize(index + 1, LevelSet::default());
         }
         let set = &mut self.sets[index];
+        let old = *set;
         if set.is_empty() {
             self.count += 1;
         }
@@ -237,7 +242,7 @@ impl Levels {
         set.values[1..=values.len()].copy_from_slice(values);
         set.switches[1..=switches.len()].copy_from_slice(switches);
         set.materials[1..=materials.len()].copy_from_slice(materials);
-        Ok(())
+        Ok(old)
     }
 
     /// The levels of the mesh with engine id `base`, or `None` for a mesh without.
@@ -275,14 +280,20 @@ impl Levels {
     }
 
     /// Takes the levels away from removed meshes, and from meshes whose levels name a removed
-    /// mesh: `live` says whether an engine mesh id names a live mesh.
-    pub fn forget_removed(&mut self, live: impl Fn(u32) -> bool) {
+    /// mesh: `live` says whether an engine mesh id names a live mesh. `forgotten` sees each set
+    /// that goes.
+    pub fn forget_removed(
+        &mut self,
+        live: impl Fn(u32) -> bool,
+        mut forgotten: impl FnMut(&LevelSet),
+    ) {
         for (base, set) in self.sets.iter_mut().enumerate() {
             if set.is_empty() {
                 continue;
             }
             let gone = !live(base as u32) || set.meshes[..set.len()].iter().any(|&m| !live(m));
             if gone {
+                forgotten(set);
                 *set = LevelSet::default();
                 self.count -= 1;
             }
@@ -891,7 +902,7 @@ mod tests {
             (set.value(1), set.fades(1), set.fades(2)),
             (0.1, true, false)
         );
-        levels.forget_removed(|mesh| mesh != 3);
+        levels.forget_removed(|mesh| mesh != 3, |_| {});
         assert!(levels.of(1).is_none() && levels.of(4).is_some());
         levels.set(4, &[], &[], &[], &[], 0, false).unwrap();
         assert!(!levels.any());

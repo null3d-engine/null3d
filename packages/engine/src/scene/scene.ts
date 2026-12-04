@@ -1702,8 +1702,10 @@ export class Mesh extends Object3D {
 
 	/** Removes the object at the next frame, and frees its morph weights. Its children become roots. */
 	override destroy(): void {
+		const held = this.destroyedFrame < 0 ? this.material : undefined;
 		super.destroy();
 		this.scene.releaseMorph(this);
+		this.scene.moveMaterialUser(held, undefined, 'destroy');
 	}
 
 	/** Changes the material from the next frame. */
@@ -1722,6 +1724,8 @@ export class Mesh extends Object3D {
 			if (DEV) this.scene.unmarkedWrites?.boundsWritten(this);
 		}
 		this.scene.command(C.COMMAND_SET_MATERIAL, this.handle, material.id, 0, 'setMaterial');
+		if (this.destroyedFrame < 0)
+			this.scene.moveMaterialUser(this.material, material, 'setMaterial');
 		// A copy that drew with a material that draws the base level alone was not counted.
 		const counted = this.material !== undefined && !this.material.wholeOnly;
 		this.material = material;
@@ -4114,6 +4118,19 @@ export class Scene implements ViewHolder {
 		dirty[slot >>> 5] = (dirty[slot >>> 5] as number) | (1 << (slot & 31));
 	}
 
+	/**
+	 * @internal Moves one object from material `from` to material `to`, either undefined for none,
+	 * in the engine core's count of each material's users. An object's material changes through the
+	 * command ring, which the core applies at the next frame, so the count changes here, at once: a
+	 * destroyed material whose last user leaves gives its place back before the next material needs
+	 * it.
+	 */
+	moveMaterialUser(from: Material | undefined, to: Material | undefined, call: string): void {
+		if (from === to) return;
+		const { core } = this;
+		core.check(core.glue.moveMaterialUser(from?.place ?? 0, to?.place ?? 0), call, undefined, true);
+	}
+
 	/** @internal Appends a command record for the next frame. */
 	command(op: number, handle: number, a: number, b: number, call: string): void {
 		const write = this.reserveCommands(1, call);
@@ -4625,6 +4642,7 @@ export class Scene implements ViewHolder {
 		);
 		object.mesh = mesh;
 		object.material = material;
+		this.moveMaterialUser(undefined, material, 'createMesh');
 		mesh.drawnWith(material, 1, 'createMesh');
 		const block = this.makeMorph(object, mesh, undefined, 'createMesh');
 		if (block !== 0) this.command(C.COMMAND_SET_MORPH, object.handle, block, 0, 'createMesh');
@@ -4941,9 +4959,11 @@ export class Scene implements ViewHolder {
 			this.remember(object);
 			if (DEV) this.unmarkedWrites?.watch(object, (object.flags & C.FLAG_DYNAMIC) === 0);
 		}
-		// Each object of the copy draws its mesh, which counts toward the mesh's automatic levels
-		// and facing pieces as any other draw does.
+		// Each object of the copy uses its material, and draws its mesh, which counts toward the
+		// mesh's automatic levels and facing pieces as any other draw does.
 		for (let k = 0; k < count; k++) {
+			const object = objects[k];
+			if (object instanceof Mesh) this.moveMaterialUser(undefined, object.material, call);
 			const n = node(k);
 			if (n.mesh && n.material) n.mesh.drawnWith(n.material, 1, call);
 		}

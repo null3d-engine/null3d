@@ -1226,8 +1226,7 @@ impl CpuCulledRenderer {
             tones,
             motion,
         } = wanted;
-        self.settings
-            .prepare_rebuild(input.scene, input.batches, &mut self.pipelines);
+        self.settings.prepare_rebuild(&mut self.pipelines);
         let rows = input.scene.capacity().saturating_add(1);
         self.skins
             .rebuild(

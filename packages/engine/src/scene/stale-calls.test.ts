@@ -22,11 +22,15 @@ console.log(JSON.stringify(staleCalls()));`;
 	return JSON.parse(run.stdout.toString()) as StaleCallsResult;
 }
 
-/** The new light, object and batch as they were made, which no stale call may change. */
+/**
+ * The new light, object and batch as they were made, which no stale call may change, and the one
+ * live object that uses the first material.
+ */
 const UNTOUCHED = {
 	light: { live: true, intensity: 1, color: [1, 1, 1] },
 	position: [1, 2, 3],
 	batchRow: [0, 0, 0],
+	materialUsers: [1, 0],
 };
 
 describe('calls on destroyed things', () => {
@@ -41,6 +45,7 @@ describe('calls on destroyed things', () => {
 			'light.setColor',
 			'light.setIntensity',
 			'object.destroy',
+			'object.setMaterial',
 			'object.setPosition',
 			'object.translate',
 		]);

@@ -4099,6 +4099,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** The engine core's id, or 0 once the material is destroyed. */
 	private liveId: number;
 	/**
+	 * @internal The material's place in the engine core's table, counting from 1. It stays after
+	 * `destroy`, because objects that still use the material hold the place until they leave it.
+	 */
+	readonly place: number;
+	/**
 	 * @internal True once a scene swap freed the material. Its id getter then names the swap in
 	 * E1101, so a setup that kept the material learns to make its own.
 	 */
@@ -4182,6 +4187,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	) {
 		this.owners = owners;
 		this.liveId = id;
+		this.place = id;
 		this.oneCall = setUniformCall(call);
 	}
 
@@ -4474,8 +4480,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 
 	/**
 	 * Destroys the material. Objects and instance batches that still use it draw nothing until
-	 * `setMaterial` gives them another material. Once no object uses it, its place in the engine's
-	 * table of materials goes to the next material. When the last material of a custom material's
+	 * `setMaterial` gives them another material. Its place in the engine's table of materials goes
+	 * to the next material at once when nothing uses it, and otherwise when the last object, batch,
+	 * level or override that uses it lets it go. When the last material of a custom material's
 	 * WGSL goes, the engine frees that WGSL's pipelines. The material's textures stay, so destroy
 	 * them apart. Later calls on the material, and calls that pass it, throw E1101.
 	 */

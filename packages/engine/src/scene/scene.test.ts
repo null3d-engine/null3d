@@ -121,6 +121,7 @@ function fakeCore(largeWorld = false) {
 		commandRing: (field: number) => ring[field],
 		worldMatrixAddress: () => AT.matrix,
 		reserveObject: () => next++,
+		moveMaterialUser: () => 0,
 		worldMatrix: (handle: number) => {
 			const matrix = matrices.get(handle);
 			if (matrix) {

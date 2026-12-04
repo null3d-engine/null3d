@@ -2,6 +2,8 @@
 // sketch makes, gives back the places of destroyed materials that nothing uses, and keeps the place
 // of one that a box still uses. A full table fails with E1501, whose message gives the places, and a
 // development build warns once, naming the sketch, when three quarters of the places are taken.
+// A venue's setup that replaces every material of a large model, again and again before the first
+// frame, fits the table, because each destroyed material's place comes back at once.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -25,6 +27,24 @@ interface MaterialTableResult {
 
 /** The materials that one engine holds, on every device and GPU path. */
 const CAPACITY = 1024;
+
+interface VenueRound {
+	parts: number;
+	made: number;
+	places: Places;
+}
+
+interface MaterialVenueResult {
+	error?: string;
+	tier: string;
+	started: VenueRound;
+	rounds: VenueRound[];
+}
+
+/** The venue model's parts, each with a material of its own, as its sketch makes them. */
+const VENUE_PARTS = 600;
+/** The rounds of replacement that the venue's setup runs, its own one among them. */
+const SETUP_ROUNDS = 21;
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`engine.measure() counts the material table's places, on ${gpu}`, async ({ page }) => {
@@ -54,7 +74,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(filled.count).toBe(CAPACITY - destroyed.used);
 		expect(filled.code).toBe('E1501');
 		expect(filled.message).toContain(
-			'the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials,',
+			'the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials that objects, batches or levels still use).',
 		);
 		expect(full).toEqual({ used: CAPACITY, waiting: 1, capacity: CAPACITY });
 
@@ -62,4 +82,26 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(warnings[0]).toContain('sketches/material-table-sketch.ts');
 		// The fill passes the mark between two frames, so the warning counts the full table.
 		expect(warnings[0]).toContain('1,024 of 1,024 places taken, 1 of them');
+	});
+
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`a setup that replaces a model's materials again and again fits the table, on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(90_000);
+		await page.goto(`material-venue.html?gpu=${gpu}`);
+		const result = await pageResult<MaterialVenueResult>(page, 80_000);
+		expect(result.error).toBeUndefined();
+		expect(result.tier.startsWith(gpu)).toBe(true);
+		const { started, rounds } = result;
+		// The model's materials and one round's new ones would overfill the table together.
+		expect(VENUE_PARTS * 2).toBeGreaterThan(CAPACITY);
+		expect(started.parts).toBe(VENUE_PARTS);
+		expect(started.made).toBe(VENUE_PARTS * SETUP_ROUNDS);
+		// Only the parts' live materials take places, and no destroyed material holds one.
+		expect(started.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
+		rounds.forEach((round, k) => {
+			expect(round.made).toBe(VENUE_PARTS * (SETUP_ROUNDS + k + 1));
+			expect(round.places).toEqual({ used: VENUE_PARTS, waiting: 0, capacity: CAPACITY });
+		});
 	});

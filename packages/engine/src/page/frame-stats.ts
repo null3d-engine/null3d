@@ -257,13 +257,13 @@ export interface MemoryStats {
 export interface MaterialTableStats {
 	/**
 	 * The places that materials hold: every live material, the engine's own among them. A
-	 * destroyed material that an object, a batch or the scene's override material still uses
-	 * holds its place too.
+	 * destroyed material that an object, a batch, a mesh's level or the scene's override material
+	 * still uses holds its place too.
 	 */
 	used: number;
 	/**
-	 * The places of `used` that destroyed materials hold. Each comes back at the first frame after
-	 * nothing in the scene uses its material.
+	 * The places of `used` that destroyed materials hold because something still uses them. Each
+	 * comes back the moment the last user lets its material go, with no frame between.
 	 */
 	waiting: number;
 	/**
