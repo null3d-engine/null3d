@@ -1452,6 +1452,7 @@ export async function makeTextures(
 		const held = new Set(made);
 		for (const [k, result] of sources.entries()) {
 			claims[k]?.give?.(undefined);
+			claims[k] = undefined;
 			if (result.status === 'fulfilled' && result.value && 'shared' in result.value)
 				held.add(result.value.shared);
 		}

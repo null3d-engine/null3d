@@ -346,8 +346,11 @@ test('labels each glTF texture by its file or its place in the model', async () 
 	);
 });
 
-/** A fake engine whose textures count what the share makes and frees. */
-function sharingContext() {
+/**
+ * A fake engine whose textures count what the share makes and frees. With decodes held, each
+ * decode waits until the test settles it with `settle`.
+ */
+function sharingContext({ holdDecodes = false } = {}) {
 	const made: { name: string; live: boolean }[] = [];
 	const downloads: string[] = [];
 	const freed: string[] = [];
@@ -357,6 +360,13 @@ function sharingContext() {
 	const gate = new Promise<void>((done) => {
 		open = done;
 	});
+	/** The held decodes of each file path, oldest first. */
+	const held = new Map<string, ((ok: boolean) => void)[]>();
+	/** Settles the oldest held decode of a file once it starts, as a success or a failure. */
+	const settle = async (path: string, ok: boolean) => {
+		for (let k = 0; k < 50 && !held.get(path)?.length; k++) await Promise.resolve();
+		held.get(path)?.shift()?.(ok);
+	};
 	const context = {
 		textures: {
 			share,
@@ -382,8 +392,16 @@ function sharingContext() {
 			return new Blob([new Uint8Array(16)]);
 		},
 		decode: async (_blob: Blob, address: URL) => {
-			await new Promise((resolve) => setTimeout(resolve, 5));
-			return { name: address.pathname, close: () => {} };
+			const bitmap = { name: address.pathname, close: () => {} };
+			if (!holdDecodes) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				return bitmap;
+			}
+			return new Promise((resolve, reject) => {
+				const list = held.get(address.pathname) ?? [];
+				list.push((ok) => (ok ? resolve(bitmap) : reject(new Error('E1412: the image is broken'))));
+				held.set(address.pathname, list);
+			});
 		},
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
@@ -414,7 +432,7 @@ function sharingContext() {
 			new URL('https://example.com/model.gltf'),
 			'assets.loadGltf',
 		);
-	return { share, made, downloads, freed, load, open };
+	return { share, made, downloads, freed, load, open, settle };
 }
 
 test('models that name one image file share one texture, which frees with the last of them', async () => {
@@ -498,6 +516,30 @@ test('a load that starts waiting once the shared image is ready gets it without 
 	expect(atlas).toBe(made[0] as unknown as Texture);
 	open();
 	expect(((await first) as Texture[])[1]).toBe(atlas);
+});
+
+test("a load that starts waiting just as the shared texture's maker fails leaves no texture behind", async () => {
+	// The waiting load claims the atlas a varying number of microtasks after the maker's other
+	// file fails, so that some claim lands while the maker's early make of the atlas is queued.
+	for (let hops = 0; hops < 25; hops++) {
+		const { share, made, load, settle } = sharingContext({ holdDecodes: true });
+		const first = load(['atlas.png', 'hero.png']);
+		await settle('/atlas.png', true);
+		let second: Promise<(Texture | undefined)[]> | undefined;
+		const later = (n: number): void => {
+			if (n === 0) second = load(['atlas.png']);
+			else queueMicrotask(() => later(n - 1));
+		};
+		await settle('/hero.png', false);
+		later(hops);
+		await expect(first).rejects.toThrow('E1412');
+		for (let k = 0; k < 60 && !second; k++) await Promise.resolve();
+		// The waiting load decodes its own atlas when the maker gave it nothing.
+		await settle('/atlas.png', true);
+		for (const texture of await second!) if (texture) share.release(texture);
+		const live = made.filter((t) => t.live).map((t) => t.name);
+		expect({ hops, live }).toEqual({ hops, live: [] });
+	}
 });
 
 test('a load that no other load waits for makes its textures in the file order', async () => {
