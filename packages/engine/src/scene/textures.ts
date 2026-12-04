@@ -1293,8 +1293,9 @@ export class Textures {
 	/**
 	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from v = 0
 	 * unless `flipY` is true, layer after layer. A texture of several layers is a texture
-	 * array of its own. In development builds, throws E1208 when the data does not fit the size and
-	 * format, and for options the engine does not know.
+	 * array of its own. Throws E1208 in every build when the data holds the wrong number of values
+	 * for the size and format. In development builds, also throws E1208 for data of the wrong type,
+	 * and for options the engine does not know.
 	 */
 	fromData(texture: TextureData): Texture {
 		const call = 'textures.fromData';

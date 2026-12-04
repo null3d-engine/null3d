@@ -232,7 +232,9 @@ An `rgb8` source helps most with a large payload in the texture's row order, suc
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own, and `flipY` turns each layer's rows on its own. Materials read its first layer.
 
-In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array`, `Uint8ClampedArray` or `Uint16Array` throws a `RangeError`, and a longer `Float32Array` writes the values that fit. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
+Data of the wrong length for the size and format throws [E1208](../errors/E1208.md) in every build, whether it is shorter or longer. Data of the wrong type throws E1208 in development builds only. A production build copies its numbers into the texels as they are, so the texture holds wrong values. It writes nothing past the texels.
+
+Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 
 ## Textures of render passes
 
