@@ -138,18 +138,19 @@ export interface SketchEngine {
 	 * frame after the call where the group is resident, so a call after a new load of a group waits
 	 * for that load too, as a scene that streams its content in waves needs. A group that no load
 	 * has named yet waits until one does and its textures arrive. A development build warns of such
-	 * a wait once every named group has stayed resident for about two seconds after the first
+	 * a wait once no load has named its group for 30 seconds of the scene's time after the first
 	 * frame, since a misspelled name would wait for ever. The check runs at each frame after the
 	 * setup returns, so never await it in the setup. It never resolves when the engine stops first,
 	 * or for a scene that `engine.swapScene` replaced. The page's `engine.resident(group)` resolves
-	 * only once, for the start. Throws E1226 for a name that is not a non-empty string.
+	 * only once, for the start. Throws E1226 for a name that is not a non-empty string, and in a
+	 * development build E1213 for an option that it does not take.
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 }
 
 /**
  * The options of a wait for a residency group, `engine.resident(group, options)` on the page and
- * in the sketch. It has no option yet.
+ * in the sketch. The wait takes no option: a development build refuses any with E1213.
  *
  * @category api/sketch
  */

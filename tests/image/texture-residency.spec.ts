@@ -183,8 +183,16 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		page,
 	}) => {
 		test.setTimeout(180_000);
+		// The page and the sketch wait for the later group from the start, before any load names
+		// it: the development warning of a misspelled name must stay silent for the right one.
+		const unnamedWarnings: string[] = [];
+		page.on('console', (message) => {
+			if (message.text().includes('for a residency group that no load or texture names'))
+				unnamedWarnings.push(message.text());
+		});
 		await page.goto(`texture-groups.html?gpu=${gpu}&mode=first-frame`);
 		const result = await pageResult<GroupsResult>(page, 120_000);
+		expect(unnamedWarnings).toEqual([]);
 		console.log(
 			`texture groups, later group at the first frame, on ${gpu}: ${JSON.stringify(result)}`,
 		);

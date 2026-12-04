@@ -71,6 +71,7 @@ import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
 import {
+	checkResidentOptions,
 	groupName,
 	RESIDENT_WAIT,
 	type TextureProgressCurrent,
@@ -910,14 +911,15 @@ export interface Engine {
 	 * textures upload after the first view's, over frames that draw. The promise covers every load
 	 * of the group that the setup calls, awaited or not. A group that no load has named yet waits
 	 * until a load names it and its textures arrive, so a group whose loads start after the first
-	 * frame resolves too. A development build warns of a wait for a group that no load named once
-	 * every named group has stayed resident for about two seconds after the first frame, since a
-	 * misspelled name would wait for ever. Each group
+	 * frame resolves too. A development build warns of a wait whose group no load has named for 30
+	 * seconds of the scene's time after the first frame, since a misspelled name would wait for
+	 * ever. Each group
 	 * resolves once, and a load of the group after that does not reopen it: the sketch's
 	 * `ctx.engine.resident(group)` waits for such loads. It describes the start, as
 	 * `texturesResident` does. It rejects as `texturesResident` does: when the engine stops drawing
 	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
-	 * memory. Throws E1226 for a name that is not a non-empty string.
+	 * memory. Throws E1226 for a name that is not a non-empty string, and in a development build
+	 * E1213 for an option that it does not take.
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**
@@ -3919,8 +3921,11 @@ async function startEngine(
 			mode,
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
-			resident: (group?: string, _options?: ResidentOptions) =>
-				residentGroups.of(groupName(group, 'engine.resident')).promise,
+			resident: (group?: string, options?: ResidentOptions) => {
+				const name = groupName(group, 'engine.resident');
+				if (DEV) checkResidentOptions(options, 'engine.resident');
+				return residentGroups.of(name).promise;
+			},
 			presetChecked,
 			swapScene,
 			labels,

@@ -52,7 +52,12 @@ import {
 } from '../shared/task-host';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
-import { defineSketch, type SketchContext, type SketchOptions } from './define-sketch';
+import {
+	defineSketch,
+	type ResidentOptions,
+	type SketchContext,
+	type SketchOptions,
+} from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
 import type { QualityStart, QualityUpdate } from './quality';
 import {
@@ -774,7 +779,7 @@ describe('SketchRunner', () => {
 		expect(settled).toEqual(['first-view', 'detail', 'detail']);
 	});
 
-	it('warns once in development of a wait for a group that no load names, two seconds after the first frame', async () => {
+	it('warns once in development of a wait whose group no load names for 30 seconds after the first frame', async () => {
 		const warnings: string[] = [];
 		const warn = console.warn;
 		console.warn = (text: string) => warnings.push(text);
@@ -803,13 +808,15 @@ describe('SketchRunner', () => {
 			// The page waits for two groups, one of them misspelled.
 			runner.receive(RESIDENT_WAIT, 'later');
 			runner.receive(RESIDENT_WAIT, 'page typo');
+			// Each step adds a quarter of a second of the scene's time.
 			let time = 0;
 			const steps = (count: number) => {
 				for (let k = 0; k < count; k++) {
-					time += 16;
+					time += 250;
 					runner.step(time);
 				}
 			};
+			// Before the first frame, nothing warns however long it takes.
 			steps(200);
 			expect(warnings).toEqual([]);
 			new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
@@ -820,9 +827,10 @@ describe('SketchRunner', () => {
 			steps(1);
 			await Promise.resolve();
 			expect(lateHeard).toBe(true);
-			steps(110);
+			// 29 seconds after the first frame: no warning yet.
+			steps(114);
 			expect(warnings).toEqual([]);
-			steps(100);
+			steps(8);
 			const heard = (call: string, name: string) =>
 				warnings.filter((text) => text.startsWith(`null3D: ${call}('${name}')`)).length;
 			expect([
@@ -831,7 +839,11 @@ describe('SketchRunner', () => {
 				heard('engine.resident', 'later'),
 				heard('ctx.engine.resident', 'later'),
 			]).toEqual([1, 1, 0, 0]);
+			steps(200);
 			expect(warnings).toHaveLength(2);
+			// A development build refuses an option that the wait does not take.
+			const options = { full: true } as ResidentOptions;
+			expect(() => ctx!.engine.resident('detail', options)).toThrow('E1213');
 		} finally {
 			console.warn = warn;
 		}

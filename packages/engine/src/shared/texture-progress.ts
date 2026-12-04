@@ -29,16 +29,38 @@ export function groupName(group: unknown, call: string): string {
  */
 export const RESIDENT_WAIT = 'null3d:resident-wait';
 
-/**
- * The development warning of a wait, by `call`, for the residency group `group` that no load or
- * texture has named while every group that one named has been resident since the first frame.
- */
-export function unnamedGroupWarning(call: string, group: string): string {
-	return `null3D: ${call}('${group}') waits for a residency group that no load or texture has named, while every group that one named has been resident since the first frame. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
-}
-
 /** The seconds without a change of counts after which a texture load is stalled. */
 export const TEXTURE_STALL_SECONDS = 30;
+
+/**
+ * The development warning of a wait, by `call`, for the residency group `group` that no load or
+ * texture has named for the stall's seconds since the first frame.
+ */
+export function unnamedGroupWarning(call: string, group: string): string {
+	return `null3D: ${call}('${group}') has waited ${TEXTURE_STALL_SECONDS} seconds since the first frame for a residency group that no load or texture names. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
+}
+
+/** The options that a wait for a residency group takes. */
+const RESIDENT_OPTIONS: readonly string[] = [];
+
+/**
+ * Throws E1213 for options of `call`, a wait for a residency group, that are not an object, or
+ * that hold an option that the wait does not take. Development builds only.
+ */
+export function checkResidentOptions(options: unknown, call: string): void {
+	if (options === undefined) return;
+	if (typeof options !== 'object' || options === null)
+		throw new EngineError(
+			'E1213',
+			`${call}() got ${String(options)}, which is not an object of options.`,
+		);
+	for (const key of Object.keys(options))
+		if (!RESIDENT_OPTIONS.includes(key))
+			throw new EngineError(
+				'E1213',
+				`${call}() got the option "${key}", which a wait for a residency group does not take. It takes no option: leave the options out.`,
+			);
+}
 
 /** The milliseconds between two reports of a running load, even while its counts hold still. */
 export const TEXTURE_HEARTBEAT_MS = 1000;

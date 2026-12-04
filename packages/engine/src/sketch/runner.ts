@@ -135,8 +135,10 @@ import {
 	tasksPending,
 } from '../shared/task-pending';
 import {
+	checkResidentOptions,
 	groupName,
 	RESIDENT_WAIT,
+	TEXTURE_STALL_SECONDS,
 	type TextureProgressFigures,
 	unnamedGroupWarning,
 } from '../shared/texture-progress';
@@ -191,12 +193,6 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
-/**
- * In a development build, the checks of residency in a row, about two seconds of frames, after the
- * first frame and with every named group resident, after which a wait for a group that no load
- * named warns.
- */
-const UNNAMED_GROUP_CHECKS = 120;
 /** A wait for a residency group, from `ctx.engine.resident`. */
 interface ResidentWait {
 	promise: Promise<void>;
@@ -661,17 +657,16 @@ export class SketchRunner {
 	/** The groups that a promise of `ctx.engine.resident` waits for, with bit `n` for group `n`. */
 	private waitedGroups = 0;
 	/**
-	 * In a development build, the groups that the page's `engine.resident` waits for and that no
-	 * load or texture has named, by name.
+	 * In a development build, the groups that a wait in the sketch names and that no load or texture
+	 * has named, which a warning has not called out yet, with the scene time when the wait began.
 	 */
-	private readonly pageUnnamed = new Set<string>();
-	/**
-	 * In a development build, the checks in a row after the first frame in which every named group
-	 * was resident while a wait named a group that none named.
-	 */
-	private unnamedChecks = 0;
-	/** In a development build, the unnamed groups whose waits a warning has called out. */
-	private readonly unnamedWarned = new Set<string>();
+	private readonly sketchUnnamed = new Map<string, number>();
+	/** The same for the waits of the page's `engine.resident`, which the page names to the thread. */
+	private readonly pageUnnamed = new Map<string, number>();
+	/** In a development build, the scene time of the first frame. */
+	private firstFrameAt = 0;
+	/** In a development build, the scene time at which the next unnamed wait is due for a warning. */
+	private unnamedDue = 0;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
 	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
@@ -1678,6 +1673,7 @@ export class SketchRunner {
 	private reachFirstFrame(): void {
 		if (!this.firstFramePending) return;
 		this.firstFramePending = false;
+		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
 	}
 
@@ -1695,9 +1691,8 @@ export class SketchRunner {
 		this.residentWaits.length = 0;
 		this.unnamedWaits.clear();
 		this.waitedGroups = 0;
+		this.sketchUnnamed.clear();
 		this.pageUnnamed.clear();
-		this.unnamedChecks = 0;
-		this.unnamedWarned.clear();
 	}
 
 	/** Moves the waits for a group that a load or a texture first named to the group's id. */
@@ -1708,7 +1703,10 @@ export class SketchRunner {
 			this.residentWaits[id] = wait;
 			this.waitedGroups |= 1 << id;
 		}
-		if (DEV) this.pageUnnamed.delete(name);
+		if (DEV) {
+			this.sketchUnnamed.delete(name);
+			this.pageUnnamed.delete(name);
+		}
 	}
 
 	/**
@@ -1723,8 +1721,8 @@ export class SketchRunner {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
-		const unnamed = DEV && (this.unnamedWaits.size > 0 || this.pageUnnamed.size > 0);
-		if (this.residentGroups === named && this.waitedGroups === 0 && !unnamed) return;
+		if (DEV && (this.sketchUnnamed.size > 0 || this.pageUnnamed.size > 0)) this.watchUnnamed();
+		if (this.residentGroups === named && this.waitedGroups === 0) return;
 		this.waitingGroups = this.textures.waitingGroups;
 		const idle = named & ~(groups.loads | this.waitingGroups);
 		let ready = this.waitedGroups & idle;
@@ -1737,7 +1735,6 @@ export class SketchRunner {
 			this.residentWaits[id] = undefined;
 			wait?.resolve();
 		}
-		if (unnamed) this.watchUnnamed(idle >>> 0 === named);
 		let fresh = idle & ~this.residentGroups;
 		if (fresh === 0) return;
 		this.residentGroups = (this.residentGroups | fresh) >>> 0;
@@ -1755,23 +1752,35 @@ export class SketchRunner {
 
 	/**
 	 * In a development build, warns once of each wait, in the sketch or on the page, for a group that
-	 * no load or texture has named, once every named group has stayed resident from the first frame
-	 * on for `UNNAMED_GROUP_CHECKS` checks in a row. A misspelled name would otherwise wait for ever
-	 * in silence, while a group whose loads start at the first frame is named within one frame.
+	 * no load or texture has named for `TEXTURE_STALL_SECONDS` of the scene's time, counted from the
+	 * later of the wait and the first frame. A misspelled name would otherwise wait for ever in
+	 * silence, while a group whose loads start at the first frame is named within a frame. Until a
+	 * wait is due, a frame compares two numbers.
 	 */
-	private watchUnnamed(everyResident: boolean): void {
-		if (!everyResident || this.firstFramePending) {
-			this.unnamedChecks = 0;
-			return;
-		}
-		if (++this.unnamedChecks !== UNNAMED_GROUP_CHECKS) return;
-		const warn = (call: string, name: string): void => {
-			if (this.unnamedWarned.has(name)) return;
-			this.unnamedWarned.add(name);
-			console.warn(unnamedGroupWarning(call, name));
+	private watchUnnamed(): void {
+		const now = this.clock.now;
+		if (this.firstFramePending || now < this.unnamedDue) return;
+		let due = Number.POSITIVE_INFINITY;
+		const look = (waits: Map<string, number>, call: string): void => {
+			for (const [name, since] of waits) {
+				const at = Math.max(since, this.firstFrameAt) + TEXTURE_STALL_SECONDS;
+				if (at > now) due = Math.min(due, at);
+				else {
+					waits.delete(name);
+					console.warn(unnamedGroupWarning(call, name));
+				}
+			}
 		};
-		for (const name of this.unnamedWaits.keys()) warn('ctx.engine.resident', name);
-		for (const name of this.pageUnnamed) warn('engine.resident', name);
+		look(this.sketchUnnamed, 'ctx.engine.resident');
+		look(this.pageUnnamed, 'engine.resident');
+		this.unnamedDue = due;
+	}
+
+	/** In a development build, starts the watch of a wait for a group that no load named. */
+	private watchWait(waits: Map<string, number>, name: string): void {
+		if (waits.has(name)) return;
+		waits.set(name, this.clock.now);
+		this.unnamedDue = 0;
 	}
 
 	/**
@@ -1781,8 +1790,9 @@ export class SketchRunner {
 	 * loads that run at its call, and a wait for a group that no load has named waits until one
 	 * does. Throws E1226 for a name that is not a non-empty string.
 	 */
-	residentOf(group?: string, _options?: ResidentOptions): Promise<void> {
+	residentOf(group?: string, options?: ResidentOptions): Promise<void> {
 		const name = groupName(group, 'engine.resident');
+		if (DEV) checkResidentOptions(options, 'engine.resident');
 		const id = this.residency.known(name);
 		let wait = id === undefined ? this.unnamedWaits.get(name) : this.residentWaits[id];
 		if (wait) return wait.promise;
@@ -1791,8 +1801,10 @@ export class SketchRunner {
 			resolve = done;
 		});
 		wait = { promise, resolve };
-		if (id === undefined) this.unnamedWaits.set(name, wait);
-		else {
+		if (id === undefined) {
+			this.unnamedWaits.set(name, wait);
+			if (DEV) this.watchWait(this.sketchUnnamed, name);
+		} else {
 			this.residentWaits[id] = wait;
 			this.waitedGroups |= 1 << id;
 		}
@@ -1929,7 +1941,7 @@ export class SketchRunner {
 		}
 		if (type === RESIDENT_WAIT) {
 			if (DEV && typeof data === 'string' && this.residency.known(data) === undefined)
-				this.pageUnnamed.add(data);
+				this.watchWait(this.pageUnnamed, data);
 			return;
 		}
 		for (const handler of this.messageHandlers) handler(type, data);

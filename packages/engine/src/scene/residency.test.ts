@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { TEXTURE_RESIDENCY_GROUPS } from '../generated/core';
+import { checkResidentOptions } from '../shared/texture-progress';
 import { type GroupedTexture, ResidencyGroups } from './residency';
 
 interface Report {
@@ -149,5 +150,15 @@ describe('residency groups', () => {
 		groups.beginSetup();
 		detail.trackUpload(fakeTexture(6), '/c.png');
 		expect(moves).toEqual(['set 4 1', 'join 5 1']);
+	});
+
+	test('a wait for a group refuses options that it does not take', () => {
+		expect(() => checkResidentOptions(undefined, 'engine.resident')).not.toThrow();
+		expect(() => checkResidentOptions({}, 'engine.resident')).not.toThrow();
+		expect(() => checkResidentOptions({ full: true }, 'engine.resident')).toThrow(
+			'E1213: engine.resident() got the option "full", which a wait for a residency group does not take.',
+		);
+		expect(() => checkResidentOptions(3, 'engine.resident')).toThrow('E1213');
+		expect(() => checkResidentOptions(null, 'engine.resident')).toThrow('E1213');
 	});
 });
