@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { decodeMappings } from '../../cli/src/source-names.js';
-import { type LineEdit, replaceOnLines, shiftedMappings } from './source-map-edits';
+import {
+	type LineEdit,
+	replaceOnLines,
+	shiftedInlineMap,
+	shiftedMappings,
+	shiftedMapText,
+} from './source-map-edits';
 
 describe('replaceOnLines', () => {
 	it('gives the line, columns and change of length of each replacement', () => {
@@ -49,5 +55,41 @@ describe('shiftedMappings', () => {
 
 	it('keeps the mappings as they are without an edit', () => {
 		expect(shiftedMappings(mappings, [])).toBe(mappings);
+	});
+});
+
+describe('shiftedInlineMap', () => {
+	const map = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA,UACA' };
+	const edits: LineEdit[] = [{ line: 0, start: 2, end: 4, delta: 5 }];
+	const comment = (value: object) =>
+		`//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(value)).toString('base64')}`;
+
+	it('moves the map that the last comment carries, and keeps the rest of the text', () => {
+		const shifted = shiftedInlineMap(`code;\n${comment(map)}\n`, edits);
+		expect(shifted).toBe(
+			`code;\n${comment({ ...map, mappings: shiftedMappings(map.mappings, edits) })}\n`,
+		);
+		expect(decodeMappings(shiftedMappings(map.mappings, edits))[0]?.[1]?.[0]).toBe(15);
+	});
+
+	it('leaves a text whose map address is not its last comment', () => {
+		const text = `const url = "${comment(map)}";\nmore();\n`;
+		expect(shiftedInlineMap(text, edits)).toBe(text);
+		expect(shiftedInlineMap('code;\n', edits)).toBe('code;\n');
+	});
+});
+
+describe('shiftedMapText', () => {
+	it('moves the mappings and keeps the other fields', () => {
+		const json = JSON.stringify({
+			version: 3,
+			sources: ['a.js'],
+			file: 'a.js',
+			mappings: 'AAAA,UACA',
+		});
+		const edits: LineEdit[] = [{ line: 0, start: 2, end: 4, delta: -1 }];
+		const moved = JSON.parse(shiftedMapText(json, edits));
+		expect(moved).toEqual({ ...JSON.parse(json), mappings: shiftedMappings('AAAA,UACA', edits) });
+		expect(decodeMappings(moved.mappings)[0]?.[1]?.[0]).toBe(9);
 	});
 });

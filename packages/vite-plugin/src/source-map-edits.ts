@@ -125,3 +125,35 @@ export function shiftedMappings(mappings: string, edits: readonly LineEdit[]): s
 	}
 	return lines.join(';');
 }
+
+/** A source map's JSON text after `edits`, in the order of the text that it maps. */
+export function shiftedMapText(json: string, edits: readonly LineEdit[]): string {
+	if (edits.length === 0) return json;
+	const map = JSON.parse(json) as { mappings: string };
+	map.mappings = shiftedMappings(map.mappings, edits);
+	return JSON.stringify(map);
+}
+
+/** The comment that carries a whole source map in base64, as a bundler ends a file with it. */
+const INLINE_MAP =
+	/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/]*=*)/y;
+
+/**
+ * `text` with the source map that its last comment carries moved by `edits`, which `text` already
+ * holds. A text that does not end with such a comment comes back as it is.
+ */
+export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): string {
+	if (edits.length === 0) return text;
+	const at = text.lastIndexOf('sourceMappingURL=data:');
+	if (at === -1) return text;
+	INLINE_MAP.lastIndex = at;
+	const match = INLINE_MAP.exec(text);
+	if (match === null) return text;
+	const end = at + match[0].length;
+	const tail = text.slice(end).trim();
+	if (tail !== '' && tail !== '*/') return text;
+	const data = match[1] as string;
+	const json = Buffer.from(data, 'base64').toString('utf8');
+	const moved = Buffer.from(shiftedMapText(json, edits), 'utf8').toString('base64');
+	return `${text.slice(0, end - data.length)}${moved}${text.slice(end)}`;
+}

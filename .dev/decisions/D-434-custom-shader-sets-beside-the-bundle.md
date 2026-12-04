@@ -61,7 +61,9 @@ The compiler itself takes about 50 MB on each worker. Two other costs held the m
 
 So a production build writes each set as a file of its own. The plugin packs a set's builds as before and writes the module to a temporary folder. Then it copies the module to the output with the engine's shader copies. Its name holds a hash of its bytes. The importing module names it by its place in the output, and the offline list names it.
 
-The build writes that address into each finished file that imports a set, as it does for the engine's copies. The new address has another length than the mark it replaces, and a finished file is mostly one line. So the build moves the columns of the file's source map by the same edits.
+The build writes that address into each finished file that imports a set, as it does for the engine's copies. The new address has another length than the mark it replaces, and a finished file is mostly one line.
+
+So the build moves the columns of the file's source map by the same edits. It moves each copy of the map that the build writes. That is the map file beside the file, or the map inside the file's last comment when the build inlines its maps.
 
 Without this, a profile of the build charges a function's work to its neighbour on the line. The allocation check then fails a function whose budget it does not know.
 

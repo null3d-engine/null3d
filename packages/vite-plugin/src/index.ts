@@ -102,7 +102,12 @@ import {
 	UnlistedWords,
 	wordText,
 } from './shader-list.ts';
-import { replaceOnLines, shiftedMappings } from './source-map-edits.ts';
+import {
+	replaceOnLines,
+	shiftedInlineMap,
+	shiftedMappings,
+	shiftedMapText,
+} from './source-map-edits.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -250,6 +255,11 @@ const SHADER_URL_MARK = '__null3d_shader__';
  */
 function copiedFileUrl(name: string): string {
 	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
+}
+
+/** An asset's text in the bundle, as UTF-8. */
+function sourceText(source: string | Uint8Array): string {
+	return typeof source === 'string' ? source : new TextDecoder().decode(source);
 }
 
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
@@ -1258,12 +1268,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				// address from there to the copy's own place in the output. A worker's files reach
 				// this bundle as the worker built them, so they take the same pass.
 				for (const file of Object.values(bundle)) {
-					const text =
-						file.type === 'chunk'
-							? file.code
-							: typeof file.source === 'string'
-								? file.source
-								: new TextDecoder().decode(file.source);
+					const text = file.type === 'chunk' ? file.code : sourceText(file.source);
 					// The builds that the bundle holds answer their words: the set's own main module,
 					// and the project's custom materials and add-on shaders, in the worker builds' files
 					// too.
@@ -1279,22 +1284,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
+					// Every copy of the file's source map takes the same edits. The bundler wrote the
+					// map file beside the file and the map inside its last comment from the map it
+					// held before, and which of them a build holds follows its source map mode.
+					const moved = shiftedInlineMap(rewritten, edits);
 					if (file.type === 'chunk') {
-						file.code = rewritten;
+						file.code = moved;
 						if (file.map) file.map.mappings = shiftedMappings(file.map.mappings, edits);
-					} else file.source = rewritten;
-					// The map file beside the file, which the bundler writes from the map it held
-					// before, takes the same edits.
+					} else file.source = moved;
 					const mapFile = bundle[`${file.fileName}.map`];
-					if (mapFile?.type === 'asset') {
-						const map = JSON.parse(
-							typeof mapFile.source === 'string'
-								? mapFile.source
-								: new TextDecoder().decode(mapFile.source),
-						) as { mappings: string };
-						map.mappings = shiftedMappings(map.mappings, edits);
-						mapFile.source = JSON.stringify(map);
-					}
+					if (mapFile?.type === 'asset')
+						mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.
