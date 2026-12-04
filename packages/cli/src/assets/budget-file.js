@@ -1,7 +1,9 @@
 // A budget file of the asset commands: classes of models, matched by globs of their paths, each
 // with the limits that its images must meet, and exceptions that waive a limit for named images
-// with a reason. `assets audit` checks a folder of models against one. The file is JSON, so a
-// project's own tools can write it from their registry of models.
+// with a reason. It also sets limits on a scene's load, for each class and for the whole scene,
+// in the first view and in all. `assets audit` checks a folder of models against one, and
+// `assets budget` a scene. The file is JSON, so a project's own tools can write it from their
+// registry of models.
 import { readFileSync } from 'node:fs';
 import { UsageError } from '../args.js';
 import { shownPath } from '../text.js';
@@ -30,6 +32,37 @@ import { shownPath } from '../text.js';
  */
 
 /**
+ * The limits of one part of a scene's load: what it downloads, what its textures hold on each GPU
+ * path, and what it draws. A limit that is not set is not checked.
+ *
+ * @typedef {object} LoadLimitSet
+ * @property {number} [downloadBytes] The bytes of the files that it downloads, each file once.
+ * @property {Partial<Record<GpuPath, number>>} [residentBytes] The bytes that its textures hold
+ *   in GPU memory on each GPU path, by the path's name.
+ * @property {Partial<Record<GpuPath, number>>} [copyBytes] The bytes of the copies of its
+ *   textures' texels that the phones and tablets of each path keep after the upload.
+ * @property {number} [pipelines] The render pipelines that its draws need, on WebGPU and on WebGL2
+ *   each.
+ * @property {number} [triangles] The triangles of its placed models.
+ * @property {number} [draws] The draws of its placed models, one for each primitive of each
+ *   placed node.
+ */
+
+/**
+ * The load limits of a class or of a whole scene: for the models of the first view, and for every
+ * model.
+ *
+ * @typedef {object} LoadLimits
+ * @property {LoadLimitSet} [firstView]
+ * @property {LoadLimitSet} [scene]
+ * @property {number} [memoryMaximumMiB] The most memory that the page gives the engine, in MiB,
+ *   which the scene's engine memory is checked against. Only the file's top `load` takes it.
+ * @property {GpuPath[]} [gpuPaths] The GPU paths that the project supports. A check on another
+ *   path is reported, and cannot fail. Every path when it is not set. Only the file's top `load`
+ *   takes it.
+ */
+
+/**
  * A class of models.
  *
  * @typedef {object} BudgetClass
@@ -37,6 +70,7 @@ import { shownPath } from '../text.js';
  * @property {(path: string) => boolean} matches True for a model path that the class takes.
  * @property {Rules} rules The class's limits, the file's defaults included.
  * @property {MaterialRules[]} materials
+ * @property {LoadLimits} load The limits of the class's part of a scene's load.
  */
 
 /**
@@ -57,6 +91,7 @@ import { shownPath } from '../text.js';
  * @property {BudgetClass[]} classes In the file's order, which is the order of matching.
  * @property {Rules} rules The defaults, which a model that no class takes meets.
  * @property {BudgetException[]} exceptions
+ * @property {LoadLimits} load The limits of a whole scene's load.
  */
 
 /** The rules that each image meets on its own. */
@@ -74,6 +109,66 @@ export const IMAGE_RULES = /** @type {const} */ ([
 export const CLASS_RULES = /** @type {const} */ (['maxImageBytes']);
 
 /** @typedef {(typeof CLASS_RULES)[number]} ClassRule */
+
+/**
+ * The GPU paths that a scene's texture memory is counted for, by the compressed formats that a
+ * device of each has, in the order that reports list them.
+ */
+export const GPU_PATHS = /** @type {const} */ ({
+	bc7: { families: { bc: true }, devices: 'desktop GPUs' },
+	astc: {
+		families: { astc: true, etc2: true },
+		devices: 'phones and tablets with ASTC, and Macs on WebGPU',
+	},
+	etc2: { families: { etc2: true }, devices: 'phones without ASTC' },
+	rgba8: { families: {}, devices: 'devices without compressed formats' },
+});
+
+/** @typedef {keyof typeof GPU_PATHS} GpuPath */
+
+/**
+ * The kinds of device, each with the GPU paths that it takes. A phone or a tablet keeps a copy of
+ * each texture's texels after their upload, so its textures come back after the GPU is lost
+ * (`keepTextureCopies`). Other devices free the texels, a Mac on the astc path among them.
+ */
+export const DEVICE_CLASSES = /** @type {const} */ ({
+	phones: {
+		name: 'phones and tablets',
+		paths: /** @type {readonly GpuPath[]} */ (['astc', 'etc2']),
+		copies: true,
+	},
+	desktops: {
+		name: 'desktops and laptops',
+		paths: /** @type {readonly GpuPath[]} */ (['bc7', 'astc', 'rgba8']),
+		copies: false,
+	},
+});
+
+/** @typedef {keyof typeof DEVICE_CLASSES} DeviceClass */
+
+/**
+ * True for a GPU path that devices which keep copies take: its copy bytes stand beside its GPU
+ * bytes.
+ *
+ * @param {GpuPath} path
+ */
+export const keepsCopies = (path) =>
+	Object.values(DEVICE_CLASSES).some((devices) => devices.copies && devices.paths.includes(path));
+
+/** The limits that a part of a scene's load may set. */
+export const LOAD_LIMITS = /** @type {const} */ ([
+	'downloadBytes',
+	'residentBytes',
+	'copyBytes',
+	'pipelines',
+	'triangles',
+	'draws',
+]);
+
+/** @typedef {(typeof LOAD_LIMITS)[number]} LoadLimit */
+
+/** The parts of a scene's load that limits apply to. */
+export const LOAD_PARTS = /** @type {const} */ (['firstView', 'scene']);
 
 /** The rules that an entry of a class's materials may set. */
 const MATERIAL_RULES = new Set(['maxSize', 'maxBlackShare']);
@@ -205,6 +300,29 @@ function checker(file) {
 			return /** @type {number} */ (value);
 		},
 		/** @param {string} where @param {unknown} value */
+		count(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0)
+				fail(where, 'a whole number from 0, such as 40', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
+		mebibytes(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 1)
+				fail(where, 'a whole number of MiB from 1, such as 1280', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value @returns {GpuPath[]} */
+		gpuPaths(where, value) {
+			const names = Object.keys(GPU_PATHS);
+			if (
+				!Array.isArray(value) ||
+				value.length === 0 ||
+				value.some((path, k) => !names.includes(path) || value.indexOf(path) !== k)
+			)
+				fail(where, `a list of GPU paths from ${names.join(', ')}, each once`, value);
+			return /** @type {GpuPath[]} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
 		share(where, value) {
 			if (typeof value !== 'number' || !(value >= 0 && value <= 1))
 				fail(where, 'a share from 0 to 1, such as 0.005', value);
@@ -270,6 +388,76 @@ function readRules(check, where, entries) {
 /** The keys of an object of limits. */
 const RULE_KEYS = [...IMAGE_RULES, ...CLASS_RULES];
 
+/** The load limits that take bytes for each GPU path. */
+export const PATH_LIMITS = /** @type {const} */ (['residentBytes', 'copyBytes']);
+
+/**
+ * The bytes of a limit for each GPU path: one figure for every path, or an object of figures by
+ * the path's name, with `default` for the paths that it does not name.
+ *
+ * @param {ReturnType<typeof checker>} check
+ * @param {string} where
+ * @param {unknown} value
+ * @returns {Partial<Record<GpuPath, number>>}
+ */
+function pathBytes(check, where, value) {
+	const paths = /** @type {GpuPath[]} */ (Object.keys(GPU_PATHS));
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		const bytes = check.bytes(where, value);
+		return Object.fromEntries(paths.map((path) => [path, bytes]));
+	}
+	const byPath = check.object(where, value, new Set(['default', ...paths]));
+	/** @type {Partial<Record<GpuPath, number>>} */
+	const bytes = {};
+	for (const path of paths) {
+		const own = byPath[path] !== undefined;
+		const given = own ? byPath[path] : byPath.default;
+		if (given !== undefined) bytes[path] = check.bytes(`${where}.${own ? path : 'default'}`, given);
+	}
+	return bytes;
+}
+
+/**
+ * The load limits that a `load` object sets: for each part, a byte total, a byte total for each
+ * GPU path, or a count. The file's top `load` also takes the page's engine memory maximum and the
+ * GPU paths that the project supports.
+ *
+ * @param {ReturnType<typeof checker>} check
+ * @param {string} where
+ * @param {unknown} value
+ * @param {boolean} [top] True for the file's top `load`.
+ * @returns {LoadLimits}
+ */
+function readLoad(check, where, value, top = false) {
+	/** @type {LoadLimits} */
+	const load = {};
+	if (value === undefined) return load;
+	const parts = check.object(
+		where,
+		value,
+		new Set(top ? [...LOAD_PARTS, 'memoryMaximumMiB', 'gpuPaths'] : LOAD_PARTS),
+	);
+	if (parts.memoryMaximumMiB !== undefined)
+		load.memoryMaximumMiB = check.mebibytes(`${where}.memoryMaximumMiB`, parts.memoryMaximumMiB);
+	if (parts.gpuPaths !== undefined)
+		load.gpuPaths = check.gpuPaths(`${where}.gpuPaths`, parts.gpuPaths);
+	for (const part of LOAD_PARTS) {
+		if (parts[part] === undefined) continue;
+		const at = `${where}.${part}`;
+		const entries = check.object(at, parts[part], new Set(LOAD_LIMITS));
+		/** @type {LoadLimitSet} */
+		const limits = {};
+		if (entries.downloadBytes !== undefined)
+			limits.downloadBytes = check.bytes(`${at}.downloadBytes`, entries.downloadBytes);
+		for (const key of PATH_LIMITS)
+			if (entries[key] !== undefined) limits[key] = pathBytes(check, `${at}.${key}`, entries[key]);
+		for (const key of /** @type {const} */ (['pipelines', 'triangles', 'draws']))
+			if (entries[key] !== undefined) limits[key] = check.count(`${at}.${key}`, entries[key]);
+		load[part] = limits;
+	}
+	return load;
+}
+
 /**
  * Reads a budget file. Throws a UsageError that names the file and the key for a file that cannot
  * be read, is not JSON, or holds a key or a value that the format does not have.
@@ -304,7 +492,7 @@ export function readBudgetFile(path) {
  */
 export function budgetOf(json, path) {
 	const check = checker(path);
-	const top = check.object('the file', json, new Set(['rules', 'classes', 'exceptions']));
+	const top = check.object('the file', json, new Set(['rules', 'classes', 'exceptions', 'load']));
 	const defaults =
 		top.rules === undefined
 			? {}
@@ -315,7 +503,11 @@ export function budgetOf(json, path) {
 	const names = new Set();
 	const classes = /** @type {unknown[]} */ (classList).map((entry, k) => {
 		const where = `classes[${k}]`;
-		const own = check.object(where, entry, new Set(['name', 'models', 'materials', ...RULE_KEYS]));
+		const own = check.object(
+			where,
+			entry,
+			new Set(['name', 'models', 'materials', 'load', ...RULE_KEYS]),
+		);
 		const name = check.text(`${where}.name`, own.name);
 		if (names.has(name))
 			throw new UsageError(
@@ -338,6 +530,7 @@ export function budgetOf(json, path) {
 					rules: readRules(check, at, fields),
 				};
 			}),
+			load: readLoad(check, `${where}.load`, own.load),
 		};
 		return budgetClass;
 	});
@@ -364,7 +557,13 @@ export function budgetOf(json, path) {
 			reason: check.text(`${where}.reason`, fields.reason),
 		};
 	});
-	return { path, classes, rules: defaults, exceptions };
+	return {
+		path,
+		classes,
+		rules: defaults,
+		exceptions,
+		load: readLoad(check, 'load', top.load, true),
+	};
 }
 
 /**

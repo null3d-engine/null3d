@@ -28,6 +28,11 @@ const COMMANDS = {
 			"Lists the images of models, with their sizes and bytes, and checks them against a budget file's classes",
 		load: () => import('./assets/audit.js'),
 	},
+	budget: {
+		summary:
+			"Reports a scene's load by class and for its first view: downloads, texture memory, pipelines, triangles and draws",
+		load: () => import('./assets/budget.js'),
+	},
 	'pack-orm': {
 		summary: 'Packs occlusion, roughness and metalness maps into one texture',
 		load: () => import('./assets/pack-orm.js'),

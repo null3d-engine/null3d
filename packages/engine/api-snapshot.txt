@@ -18,7 +18,9 @@
 //   @null3d/engine/math/quat
 //   @null3d/engine/math/vec3
 //   @null3d/engine/pieces-planner
+//   @null3d/engine/quality-presets
 //   @null3d/engine/stats
+//   @null3d/engine/texture-memory
 //   @null3d/engine/wasm/*
 // Plugin interface version: 1
 
@@ -3475,6 +3477,57 @@ export function planGroups(positions: ArrayLike<number>, indices: Uint32Array, p
 export function planPieces(positions: ArrayLike<number>, indices: ArrayLike<number>, count: number, facings?: number): PiecePlan | undefined;
 export function shareOut(sizes: number[], count: number): number[];
 
+// Entry point @null3d/engine/quality-presets
+
+export interface ListRow<C extends readonly number[]> {
+	readonly changes: 'live';
+	readonly presets: OnPresets<C[number]>;
+	readonly values: C;
+	readonly webgl2?: OnPresets<C[number]>;
+}
+
+export type OnPresets<V> = readonly [V, V, V, V];
+export declare const QUALITY_PRESETS: QualityPresets;
+export type QualityPreset = 'high' | 'low' | 'medium' | 'ultra';
+export type QualityPresets = readonly ['low', 'medium', 'high', 'ultra'];
+export declare const SHARED_SETTINGS: SharedSettings;
+
+export interface SharedSettings {
+	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly depthPrepass: {
+		readonly changes: 'live';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+		readonly webgl2: OnPresets<boolean>;
+	};
+	readonly gpuOcclusion: {
+		readonly changes: 'start';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+	};
+	readonly memoryMaximumMiB: {
+		readonly changes: 'load';
+		readonly presets: OnPresets<number>;
+		readonly values: {
+			readonly max: number;
+			readonly min: number;
+			readonly whole: true;
+		};
+	};
+	readonly ssrScale: ListRow<readonly [0, 0.25, 0.5]>;
+}
+
+export declare function settingValue<V>(setting: {
+	readonly presets: OnPresets<V>;
+	readonly webgl2?: OnPresets<V>;
+}, preset: QualityPreset, webgl2: boolean): V;
+
 // Entry point @null3d/engine/stats
 
 export declare class MainThreadWindow {
@@ -3599,6 +3652,43 @@ export declare function pageHeapBytes(): null | number;
 export declare function percentiles(samples: ArrayLike<number>): Percentiles;
 export declare function ratePerSecond(intervalsMs: ArrayLike<number>): null | number;
 export declare function statsText(figures: StatsFigures): string;
+
+// Entry point @null3d/engine/texture-memory
+
+export declare const BLOCK: 4;
+export declare const BLOCK_BYTES: Readonly<Record<CompressedFormat, number>>;
+export type CompressedFormat = 'astc-4x4-unorm' | 'bc6h-rgb-ufloat' | 'bc7-rgba-unorm' | 'etc2-rgb8unorm' | 'etc2-rgba8unorm';
+
+export interface FormatFamilies {
+	astc?: boolean;
+	bc?: boolean;
+	etc2?: boolean;
+}
+
+export type Ktx2Codec = 'etc1s' | 'uastc' | 'uastc-hdr';
+export type Ktx2Data = Pick<Ktx2Header, 'alpha' | 'codec' | 'height' | 'width'>;
+export type Ktx2Format = 'rgb9e5ufloat' | 'rgba8unorm' | CompressedFormat;
+
+export interface Ktx2Header {
+	alpha: boolean;
+	codec: Ktx2Codec;
+	colorSpace: 'linear' | 'srgb';
+	height: number;
+	layers: number;
+	levels: number;
+	width: number;
+}
+
+export declare class Ktx2Refusal extends Error {
+}
+
+export declare const TEXEL_BYTES: Readonly<Record<UncompressedFormat, number>>;
+export type TextureMemoryFormat = CompressedFormat | UncompressedFormat;
+export type UncompressedFormat = 'rgb9e5ufloat' | 'rgba16float' | 'rgba8unorm';
+export declare function fullChain(width: number, height: number): number;
+export declare function ktx2Format(families: FormatFamilies, data: Ktx2Data, webgl2?: boolean): Ktx2Format;
+export declare function readKtx2Header(file: Uint8Array, itemBytes: number): Ktx2Header;
+export declare function textureBytes(format: TextureMemoryFormat, width: number, height: number, layers: number, levels: number): number;
 
 // Entry point @null3d/engine/wasm/*
 

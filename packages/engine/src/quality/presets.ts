@@ -5,8 +5,11 @@
 // every setting's docs text. Only the docs generator and the tests import that file, so the
 // engine's files carry neither. A feature moves its row from there into this table when it
 // applies the setting. A setting that a sketch reads is also a member of QualitySettings, and a
-// test keeps the two lists equal. A sketch changes only the settings that change during play.
+// test keeps the two lists equal. A sketch changes only the settings that change during play. The
+// rows that the asset tool also reads, with the list of presets, live in plain JavaScript
+// (quality/settings.js), so that Node runs them as they stand in the asset tool.
 
+import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '../../quality/settings.js';
 import { EngineError } from '../errors/engine-error';
 import type { Tier } from '../shared/tier';
 import {
@@ -29,13 +32,7 @@ export const MIB = 1024 * 1024;
  */
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
 
-/** The presets from the lightest to the heaviest. */
-export const QUALITY_PRESETS = [
-	'low',
-	'medium',
-	'high',
-	'ultra',
-] as const satisfies readonly QualityPreset[];
+export { QUALITY_PRESETS };
 
 /**
  * When a setting can change: `live` during play, `start` only when the preset starts, and `load`
@@ -179,26 +176,8 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: 'flag',
 	},
-	// The size of ambient occlusion's targets, as a share of the render size each way: half on High
-	// and Ultra, and 0 on Low and Medium, where ambient occlusion draws nothing even when the sketch
-	// turns it on. A share above 0 draws a corner of the same targets, so it changes during play
-	// with no new GPU object; a change to or from 0 adds or removes its passes, as `post.set` does.
-	aoScale: {
-		presets: [0, 0, 0.5, 0.5],
-		changes: 'live',
-		values: [0, 0.25, 0.5],
-	},
-	// The steps of each march of the sun's contact shadows, which ambient occlusion's last step
-	// takes at its half size. 0 draws none. Contact shadows read the depth prepass, which WebGL2
-	// draws on every preset, so its Medium takes the fewest steps. On WebGPU they would turn the
-	// prepass on, so Medium leaves them off there. The steps live in a uniform block, so a change
-	// makes no GPU object; a change to or from 0 adds or removes the steps' passes (D-135).
-	contactShadowSteps: {
-		presets: [0, 0, 8, 16],
-		webgl2: [0, 4, 8, 16],
-		changes: 'live',
-		values: [0, 4, 8, 16],
-	},
+	aoScale: SHARED_SETTINGS.aoScale,
+	contactShadowSteps: SHARED_SETTINGS.contactShadowSteps,
 	// The taps of depth of field's gather at half the render size: a spiral of taps over a disk
 	// around a center tap. More taps fill a wide blur more smoothly. 0 draws no depth
 	// of field even when the sketch turns it on. The taps live in a uniform block, so a change
@@ -219,16 +198,7 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [0, 11, 17, 25],
 	},
-	// The size of screen-space reflections' grid, as a share of the render size each way: 0 on Low,
-	// which phones run, where reflective surfaces keep the environment's light. A share above 0 draws
-	// a corner of the same targets, so it changes during play with no new GPU object; a change to or
-	// from 0 adds or removes the reflections' passes. The reflections share ambient occlusion's grid,
-	// at the larger of the two scales (D-134).
-	ssrScale: {
-		presets: [0, 0.25, 0.5, 0.5],
-		changes: 'live',
-		values: [0, 0.25, 0.5],
-	},
+	ssrScale: SHARED_SETTINGS.ssrScale,
 	// The most steps of each reflected ray's march through the depth pyramid. A step crosses a cell
 	// of the pyramid, which grows as the ray finds open space, so rays that travel far need more
 	// steps. They live in a uniform block, so a change makes no GPU object (D-134).
@@ -237,18 +207,7 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [16, 24, 32, 48, 64],
 	},
-	// The rays that each texel of screen-space bounce light casts over its hemisphere, which draws
-	// one bounce of the indirect light that the camera's view showed. 0 draws none: Low and Medium
-	// keep the environment's light alone, and High and Ultra draw 4 and 8 rays. The light draws on
-	// ambient occlusion's grid at half the render size, so its cost follows the render scale. At
-	// 1920 x 1080 on a Mac's M5 Max it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU, and
-	// 0.8 ms at WebGL2's Medium. D-284 gives the figures.
-	bounceRays: {
-		presets: [0, 0, 4, 8],
-		webgl2: [0, 4, 4, 8],
-		changes: 'live',
-		values: [0, 4, 8, 16],
-	},
+	bounceRays: SHARED_SETTINGS.bounceRays,
 	// How automatic exposure meters the scene while a sketch turns it on: `histogram` bins a grid of
 	// 128 samples on the short side in compute shaders, on WebGPU; `downsample` draws 16 x 16 cells
 	// and meters them in one texel, on every GPU path. WebGL2 has no compute shaders, so it always
@@ -448,29 +407,8 @@ export const QUALITY_SETTINGS = {
 		changes: 'start',
 		values: 'flag',
 	},
-	// The depth prepass trades a second pass over the opaque objects' vertices for shading each
-	// pixel once. WebGL2 draws it on every preset: on Apple GPUs, WebGL2 shades hidden pixels that
-	// the prepass's early depth rejection skips. The other paths leave it off: there the GPU removes
-	// hidden surfaces itself, and the second pass only adds time (D-43). The lowest quality tier
-	// turns it off on WebGL2, and it changes during play with no new pipelines where ambient
-	// occlusion, contact shadows, the bounce light and screen-space reflections draw it anyway.
-	depthPrepass: {
-		presets: [false, false, false, false],
-		webgl2: [true, true, true, true],
-		changes: 'live',
-		values: 'flag',
-	},
-	// Two-phase occlusion culling on WebGPU: objects that large opaque objects hide do not draw. It
-	// costs a depth-only draw of the occluders, a depth pyramid and a second culling dispatch, and
-	// a check during play turns those passes off while they hide too little or make the GPU's frame
-	// longer, as another program's GPU work can. High and Ultra, which desktops run, turn it on.
-	// Phones and tablets keep it off on every preset until it passes on the phone GPUs whose
-	// drivers other engines block for GPU culling (chooser.ts, D-22).
-	gpuOcclusion: {
-		presets: [false, false, true, true],
-		changes: 'start',
-		values: 'flag',
-	},
+	depthPrepass: SHARED_SETTINGS.depthPrepass,
+	gpuOcclusion: SHARED_SETTINGS.gpuOcclusion,
 	// The light clustering's slices follow the depth that the frame before measured. On WebGPU a
 	// fitted slice lists about half the lights per shaded fragment, but every fragment reads the
 	// grid's header to find its slice. That read costs more on a weak phone than the shorter light
@@ -489,14 +427,7 @@ export const QUALITY_SETTINGS = {
 		changes: 'start',
 		values: { min: 1, max: 256, whole: true },
 	},
-	// The shared memory's maximum, from 256 MiB to the 4 GiB that the threaded core declares. Every
-	// preset keeps the loader's default (D-04). A phone filled the whole 4 GiB in one tab; the
-	// tablet's limit is not measured yet, and may lower the lighter presets' values (D-12).
-	memoryMaximumMiB: {
-		presets: [1024, 1024, 1024, 1024],
-		changes: 'load',
-		values: { min: 256, max: 4096, whole: true },
-	},
+	memoryMaximumMiB: SHARED_SETTINGS.memoryMaximumMiB,
 } as const satisfies Record<string, Setting>;
 
 /** The name of a setting that the engine applies. */
@@ -916,8 +847,7 @@ export function presetValue<K extends QualitySettingName>(
 	tier?: Tier,
 ): SettingValue<K> {
 	const setting: Setting = QUALITY_SETTINGS[name];
-	const values = (tier === 'webgl2' && setting.webgl2) || setting.presets;
-	return values[presetIndex(preset)] as SettingValue<K>;
+	return settingValue(setting, preset, tier === 'webgl2') as SettingValue<K>;
 }
 
 /**
