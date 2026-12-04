@@ -10,7 +10,7 @@ Where does a new command-line tool of the engine live: in the package of the fea
 
 ## Rule
 
-A user learns one command. `bunx @null3d/cli --help` and each command's `--help` list every tool the engine ships, and every error message points at that help (design principle 10).
+A user learns one command. `bunx @null3d/cli --help` lists the commands, and each command's `--help` lists its subcommands, so the help names every tool that the engine ships (design principle 10: one clear way to do each task).
 
 ## Data
 
@@ -37,5 +37,5 @@ Rejected:
 ## Consequences
 
 - Hard rule 45 in `AGENTS.md` states the rule.
-- `packages/cli/src/single-bin.test.ts` refuses a `bin` outside `@null3d/cli`, and any `bin` there other than `null3d`.
-- New tools, such as the asset tool's texture padding pass, join the subcommand table of the command they belong to.
+- `packages/cli/src/single-bin.test.ts` refuses a `bin` or a `directories.bin` outside `@null3d/cli`, and any command there other than `null3d`.
+- A new tool joins the subcommand table of the command it belongs to, as `assets convert` and `assets env` do.
