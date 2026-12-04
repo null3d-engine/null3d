@@ -336,6 +336,8 @@ Each texture's `decodedBytes` estimates the GPU bytes of all its levels. It take
 
 The asset tool's report gives the cost of each texture that it writes. An array also holds its free layers. The count in `textures.memoryBytes` holds them too. It also holds an array's old GPU texture after the array grows or shrinks, until the next frame frees it.
 
+On the page, `engine.measure()` gives the same counts as `textures`: the bytes that textures use, the bytes that they hold with the free layers, and the budget. It splits the used bytes into 2D maps, cube textures and 3D textures ([Texture memory](stats.md#texture-memory)).
+
 The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
 
 ## Both GPU paths

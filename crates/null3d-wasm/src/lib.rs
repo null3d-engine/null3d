@@ -3558,6 +3558,9 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
         let bytes = |b: u64| b as f64;
         value = match field {
             texture_stat::MEMORY_BYTES => bytes(textures.memory_bytes()),
+            texture_stat::USED_MAP_BYTES => bytes(textures.used_bytes().maps),
+            texture_stat::USED_CUBE_BYTES => bytes(textures.used_bytes().cubes),
+            texture_stat::USED_VOLUME_BYTES => bytes(textures.used_bytes().volumes),
             texture_stat::TEXTURE_BYTES => match textures.bytes(Handle::from_raw(texture)) {
                 Ok(b) => bytes(b),
                 Err(error) => return texture_failure(error),
