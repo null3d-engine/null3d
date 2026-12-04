@@ -9,7 +9,7 @@ import type { Vec3Like } from '../math/types';
 import { type AnimationRig, animateObject, destroyRig, morphObject, skinObject } from './animation';
 import type { CoreMemory } from './memory';
 import type { PropertyBinding, PropertyClipTracks } from './property-animation';
-import type { Geometry, Material, MeshGeometry } from './resources';
+import type { Geometry, Material, MeshGeometry, StandardBaseOptions } from './resources';
 import type { Mesh, Object3D, SceneChecks } from './scene';
 import type { Texture } from './textures';
 
@@ -144,6 +144,62 @@ export interface PrefabMaps {
 	readonly aoMap?: Texture | undefined;
 	/** The emitted light's color. */
 	readonly emissiveMap?: Texture | undefined;
+	/** `KHR_materials_specular`'s specular strength, in alpha. */
+	readonly specularIntensityMap?: Texture | undefined;
+	/** `KHR_materials_specular`'s specular color. */
+	readonly specularColorMap?: Texture | undefined;
+	/** `KHR_materials_diffuse_transmission`'s share of light through the surface, in alpha. */
+	readonly diffuseTransmissionMap?: Texture | undefined;
+	/** `KHR_materials_diffuse_transmission`'s color of the light through the surface. */
+	readonly diffuseTransmissionColorMap?: Texture | undefined;
+	/** `KHR_materials_transmission`'s share of the light behind the surface, in red. */
+	readonly transmissionMap?: Texture | undefined;
+	/** `KHR_materials_volume`'s thickness, in green. */
+	readonly thicknessMap?: Texture | undefined;
+	/** `KHR_materials_clearcoat`'s coat, in red. */
+	readonly clearcoatMap?: Texture | undefined;
+	/** `KHR_materials_clearcoat`'s coat roughness, in green. */
+	readonly clearcoatRoughnessMap?: Texture | undefined;
+	/** `KHR_materials_clearcoat`'s coat normals. */
+	readonly clearcoatNormalMap?: Texture | undefined;
+	/** `KHR_materials_sheen`'s sheen color. */
+	readonly sheenColorMap?: Texture | undefined;
+	/** `KHR_materials_sheen`'s sheen roughness, in alpha. */
+	readonly sheenRoughnessMap?: Texture | undefined;
+	/** `KHR_materials_iridescence`'s share of the thin film, in red. */
+	readonly iridescenceMap?: Texture | undefined;
+	/** `KHR_materials_iridescence`'s film thickness, in green. */
+	readonly iridescenceThicknessMap?: Texture | undefined;
+	/** `KHR_materials_anisotropy`'s direction and strength. */
+	readonly anisotropyMap?: Texture | undefined;
+}
+
+/**
+ * A material of a model's file, as the loader reads it: its name, its values and its textures. The
+ * loader makes the model's material from them, so a material made again from them draws as the
+ * model's does, such as `materials.standard({ ...values, ...maps, lightMap })`. The file is not
+ * read again.
+ *
+ * @category api/assets
+ */
+export interface PrefabMaterialValues {
+	/** The material's name in the file, or an empty string where the file gives none. */
+	readonly name: string;
+	/**
+	 * True for a material that the file marks unlit with `KHR_materials_unlit`. The loader makes it
+	 * with `materials.unlit`, and `values` holds that material's options alone.
+	 */
+	readonly unlit: boolean;
+	/**
+	 * The options that the loader gives `materials.standard` besides the textures: the file's
+	 * factors, such as `color`, `metalness`, `roughness` and `emissive`, its extensions' values, its
+	 * alpha mode, its faces and each map's transform. It leaves out what depends on the part that
+	 * draws the material: vertex colors, flat shading, the normal map's green turned over for a part
+	 * without tangents, and a light map that the part's node names.
+	 */
+	readonly values: Readonly<StandardBaseOptions>;
+	/** The material's textures, by the standard material's options. */
+	readonly maps: PrefabMaps;
 }
 
 /**
@@ -191,6 +247,8 @@ export interface PrefabOwned {
 	error: SceneChecks['error'];
 	/** The textures of each material that the load made, variants included. */
 	maps?: ReadonlyMap<Material, PrefabMaps>;
+	/** Each material of the file, in its order, as the loader read it. */
+	values?: readonly PrefabMaterialValues[];
 }
 
 /**
@@ -300,6 +358,26 @@ export class Prefab {
 		return !this.destroyed;
 	}
 
+	/**
+	 * Each material of the model's file, in the file's order, as the loader read it: its name, its
+	 * values and its textures. It lines up with `materials`. Read a material's values here rather
+	 * than fetch the file again, to make another material from them or to choose the materials whose
+	 * maps `setMaps` changes.
+	 */
+	get materialValues(): readonly PrefabMaterialValues[] {
+		return this.owned.values ?? [];
+	}
+
+	/**
+	 * The textures of a material that the model's load made, by the standard material's options:
+	 * a material of `materials`, or another that draws the same file material on some parts, with
+	 * vertex colors, flat shading, a light map or the normal map's green turned over. It is
+	 * undefined for a material that the load did not make.
+	 */
+	mapsOf(material: Material): PrefabMaps | undefined {
+		return this.owned.maps?.get(material);
+	}
+
 	/** The names of the model's clips, which a copy's animator plays. */
 	get clips(): readonly string[] {
 		return this.rig ? [...this.rig.clips.keys()] : [];
@@ -347,7 +425,7 @@ export class Prefab {
 				scale: [t[7] as number, t[8] as number, t[9] as number],
 				mesh: node.mesh,
 				material: node.material,
-				maps: (node.material && this.owned.maps?.get(node.material)) ?? {},
+				maps: (node.material && this.mapsOf(node.material)) ?? {},
 				occluder: (node.flags & FLAG_OCCLUDER) !== 0,
 			};
 		}

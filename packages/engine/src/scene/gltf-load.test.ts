@@ -32,6 +32,7 @@ import {
 	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
+import type { PrefabMaterialValues } from './prefab';
 import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
 import { type Texture, TextureShare, Textures } from './textures';
@@ -906,6 +907,30 @@ test("a file level that matches the base after one with its own copy names the b
 	// A level without a material would draw the flat copy of the level before it.
 	expect(named[0]).not.toBe(of(base));
 	expect(named[1]).toBe(of(base));
+});
+
+test("each file material's values, in the file's order, make the material that the loader makes", () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const values = materials.values();
+	expect(values.map((read) => read.name)).toEqual(data.materials.map((m) => m.name));
+	// Reading the values makes no material.
+	expect(made).toEqual([]);
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const read = values[painted] as PrefabMaterialValues;
+	const material = materials.list()[painted] as Material;
+	const { options } = material as unknown as { options: Record<string, unknown> };
+	// The plain material takes the values and the maps alone, with its part's flags off.
+	expect(options).toEqual({
+		...read.values,
+		...read.maps,
+		vertexColors: false,
+		flatShading: false,
+	});
+	expect(read.unlit).toBe(false);
+	expect(read.values.metalness).toBe(data.materials[painted]?.metalness as number);
+	expect(read.maps.normalMap).toBe(options.normalMap as Texture);
+	// The textures of every material that draws it are the same maps.
+	expect(materials.maps.get(material)).toBe(read.maps);
 });
 
 test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {

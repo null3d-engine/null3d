@@ -69,14 +69,14 @@ Roughness and metalness.
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
 | `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
-| `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. Needs a `lightMap`. It is fixed when the material is created |
-| `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. Needs a `lightMap`. It is fixed when the material is created |
-| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Needs a `lightMap`. It is fixed when the material is created |
+| `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. A new material needs a `lightMap` with it |
+| `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. A new material needs a `lightMap` with it |
+| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Needs a `lightMap`. It is fixed when the material is created, so a light map that [`setMaps`](#changing-the-maps) gives later reads the same way |
 | `ior` | 1 or more | 1.5 | The index of refraction of the non-metallic part. It sets how much light the surface reflects head on |
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
-| `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
+| `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](material-layers.md#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
@@ -136,7 +136,7 @@ const brick = materials.standard({
 | `aoMap` | Standard | R, linear | Darkens ambient light, by `aoMapIntensity` |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
-| `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal, and is fixed when the material is created |
+| `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
 | `specularIntensityMap` | Standard | A, linear | Its alpha multiplies `specularIntensity` |
 | `specularColorMap` | Standard | RGB, sRGB | Multiplies `specularColor` |
 | `diffuseTransmissionMap` | Standard with `diffuseTransmission` | A, linear | Its alpha multiplies `diffuseTransmission` |
@@ -160,7 +160,7 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 </details>
 
-The maps of a material are fixed when you create it. A mesh needs texture coordinates to show them, and a mesh without them draws the material without its maps. A map reads the set of coordinates that its texture's `uvSet` names. Light maps usually use the second set, so load one with `assets.loadLightMap(url, { uvSet: 1 })`, or give its texture `uvSet: 1` where another call loads it.
+[`setMaps`](#changing-the-maps) changes a material's maps after you create it. A mesh needs texture coordinates to show them, and a mesh without them draws the material without its maps. A map reads the set of coordinates that its texture's `uvSet` names. Light maps usually use the second set, so load one with `assets.loadLightMap(url, { uvSet: 1 })`, or give its texture `uvSet: 1` where another call loads it.
 
 A mesh without a second set gives its first set to such a map.
 
@@ -182,7 +182,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 ## Changing a material
 
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table but the four that it marks as fixed when the material is created.
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table but `lightMapDecode`, which is fixed when the material is created.
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
@@ -198,6 +198,30 @@ Give a color in an array that you change in place. Every other value goes throug
 </details>
 
 `set` checks every value before it changes any, so a call that throws changes nothing. It converts a color without allocating, and it reads each number by its name. Keep one options object for each material that changes. To change one object alone, give it another material with `mesh.setMaterial(material)`.
+
+### Changing the maps
+
+`setMaps(maps)` changes the maps of a standard material or a decal. A texture sets a map, `null` takes a map away, and a map that you leave out stays. The material keeps its place in the table of materials, so a model that takes baked light needs no new materials. Every object that uses the material changes with it, and the next frame rebuilds the draw tables once.
+
+```ts
+// sketch.ts
+const light = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
+floor.setMaps({ lightMap: light.texture, lightMapDirection: light.directionTexture });
+floor.set({ lightMapRepeat: [0.5, 0.5], lightMapOffset: [0.5, 0] });
+```
+
+It takes the maps of the Texture maps table and `lightMapDirection`. The bump map, the displacement map and `parallax` stay as the material was created. The other maps follow the rules of a new material, so the material draws as one created with them would:
+
+- A light map's `scale` multiplies the material's `lightMapIntensity`. A light map with another scale keeps the intensity that you gave.
+- A map that comes to fill a slot takes its own entry of `mapUvTransforms`, or else `uvTransform`.
+- Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
+- A development build throws [E1217](../errors/E1217.md) for such a map, and for a normal map on a material created with a bump map. It also throws for a map that a new material refuses, such as `lightMapDirection` without a `lightMap`. The call then changes nothing, and a production build keeps the old map.
+- A light map reads its texels as `lightMapDecode` gave them at creation. A material created without a light map reads them as sRGB.
+- An unlit material, a shadow catcher and a custom material keep the maps that they were created with. Their `setMaps` throws E1217 in development builds.
+
+A material whose first map comes with `setMaps` draws with the pipeline of a material with maps, as a new one would. Until a map's image reaches the GPU, the material draws as without that map.
+
+A prefab gives the values and the maps of each material of its file, as [The materials of a model](assets.md#the-materials-of-a-model) shows. A game reads them there to choose the materials that take a light map, with no second download.
 
 ## Destroying a material
 
@@ -654,7 +678,7 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 When a factory or `set` gets a value that the tables above do not allow, development builds throw an error:
 
 - A value outside its range in the Standard values or Decals table throws [E1108](../errors/E1108.md). So does a number in `uvTransform` or `mapUvTransforms` that is not finite.
-- An `alphaMode` or `blending` that the engine does not know throws [E1217](../errors/E1217.md). So does a `lightMapOffset`, `lightMapRepeat` or `lightMapDecode` without a `lightMap`, and the `weighted` blending on a custom material or on a material with `transmission`.
+- An `alphaMode` or `blending` that the engine does not know throws [E1217](../errors/E1217.md). So does a new material with a `lightMapOffset`, `lightMapRepeat` or `lightMapDecode` but no `lightMap`, and the `weighted` blending on a custom material or on a material with `transmission`. A map that `setMaps` cannot give throws E1217 too: [Changing the maps](#changing-the-maps) lists them.
 - A depth bias that is not a finite number throws [E1203](../errors/E1203.md).
 
 ## Limits
@@ -664,7 +688,7 @@ One engine holds up to 1,024 materials at once, on both GPU paths and on every d
 One more material throws [E1501](../errors/E1501.md), and its message gives the places taken. A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
 
 - A destroyed material keeps its place only while something uses it: an object, an instance batch, a mesh's level or the override material. The place comes back when the last of them lets the material go, with no frame between. A user lets go through `setMaterial`, its own `destroy`, or a change of the levels or the override.
-- So a setup can give each object of a model a new material and destroy the old one as it goes. It never holds both sets. Change a material with `set` where you can.
+- So a setup can give each object of a model a new material and destroy the old one as it goes. It never holds both sets. Change a material with `set` and its maps with `setMaps` where you can, which take no new place.
 - A place that comes free in `onLateUpdate` comes back when the engine has recorded that frame's draws. Until then, the frame may still draw an object with it.
 - A scene swap destroys the old scene's objects before its materials, so their places come back before the new setup runs.
 - A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind. A material with a normal map or a coat normal map takes two places when some of its parts have tangents and some lack them.

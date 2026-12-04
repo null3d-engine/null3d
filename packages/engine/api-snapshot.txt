@@ -419,7 +419,7 @@ export type DebugViewName = (string & {}) | DebugView;
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapIntensity' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -1432,6 +1432,10 @@ export interface MainThreadStats {
 	longestTaskMs: number;
 }
 
+export type MapChanges = {
+	readonly [Key in 'lightMapDirection' | Exclude<keyof StandardMaps, 'bumpMap' | 'displacementMap' | 'parallax'>]?: Texture | null;
+};
+
 export type MapUvTransforms = Partial<Record<Exclude<keyof StandardMaps, 'parallax'>, UvTransform>>;
 
 export type Mat4Like = {
@@ -1443,6 +1447,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	destroy(): void;
 	protected readonly oneCall: string;
 	set(options: Values): void;
+	setMaps(changes: MapChanges): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
 export type { Material };
@@ -1971,6 +1976,8 @@ declare class Prefab {
 	get clips(): readonly string[];
 	destroy(): void;
 	find(name: string): PrefabNode | undefined;
+	mapsOf(material: Material): PrefabMaps | undefined;
+	get materialValues(): readonly PrefabMaterialValues[];
 	readonly materials: readonly Material[];
 	readonly textures: readonly Texture[];
 	readonly url: string;
@@ -1993,11 +2000,32 @@ declare class PrefabInstance extends Group {
 export type { PrefabInstance };
 
 export interface PrefabMaps {
+	readonly anisotropyMap?: Texture | undefined;
 	readonly aoMap?: Texture | undefined;
+	readonly clearcoatMap?: Texture | undefined;
+	readonly clearcoatNormalMap?: Texture | undefined;
+	readonly clearcoatRoughnessMap?: Texture | undefined;
+	readonly diffuseTransmissionColorMap?: Texture | undefined;
+	readonly diffuseTransmissionMap?: Texture | undefined;
 	readonly emissiveMap?: Texture | undefined;
+	readonly iridescenceMap?: Texture | undefined;
+	readonly iridescenceThicknessMap?: Texture | undefined;
 	readonly map?: Texture | undefined;
 	readonly metalnessRoughnessMap?: Texture | undefined;
 	readonly normalMap?: Texture | undefined;
+	readonly sheenColorMap?: Texture | undefined;
+	readonly sheenRoughnessMap?: Texture | undefined;
+	readonly specularColorMap?: Texture | undefined;
+	readonly specularIntensityMap?: Texture | undefined;
+	readonly thicknessMap?: Texture | undefined;
+	readonly transmissionMap?: Texture | undefined;
+}
+
+export interface PrefabMaterialValues {
+	readonly maps: PrefabMaps;
+	readonly name: string;
+	readonly unlit: boolean;
+	readonly values: Readonly<StandardBaseOptions>;
 }
 
 export interface PrefabNode {
@@ -2645,9 +2673,6 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	flatShading?: boolean;
 	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapDirection?: Texture;
-	lightMapOffset?: readonly [number, number];
-	lightMapRepeat?: readonly [number, number];
-	probeReflections?: boolean;
 }
 
 export interface StandardMaps {
@@ -2702,9 +2727,12 @@ export interface StandardValues extends MaterialOptions {
 	iridescenceIor?: number;
 	iridescenceThicknessRange?: readonly [number, number];
 	lightMapIntensity?: number;
+	lightMapOffset?: readonly [number, number];
+	lightMapRepeat?: readonly [number, number];
 	mapUvTransforms?: MapUvTransforms;
 	metalness?: number;
 	normalScale?: readonly [number, number];
+	probeReflections?: boolean;
 	roughness?: number;
 	sheenColor?: ColorInput;
 	sheenRoughness?: number;
@@ -3727,7 +3755,7 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
-type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'uvTransform';
+type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [

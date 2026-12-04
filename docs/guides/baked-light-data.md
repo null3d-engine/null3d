@@ -175,6 +175,20 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
+A model's own materials take a light map in place with [`setMaps`](../api/materials.md#changing-the-maps), so a new bake makes no new material. [`prefab.materialValues`](../api/assets.md#the-materials-of-a-model) tells which materials can take one:
+
+```ts
+const hall = await assets.loadGltf('/models/hall.glb');
+const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
+hall.materialValues.forEach((file, k) => {
+  // An unlit material takes no light map, and neither does one with a coat or a sheen.
+  if (file.unlit || file.values.clearcoat !== undefined) return;
+  hall.materials[k]?.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
+});
+```
+
+A later bake with another `scale` keeps each material's `lightMapIntensity`, as a new material with that map would.
+
 A split light map's metadata, radiance and direction download through the asset loader. Each one reports its bytes to `assets.onProgress`, and the texture reports to the setup's decode and upload counts. A host can therefore keep its loading bar moving through the whole load:
 
 ```ts

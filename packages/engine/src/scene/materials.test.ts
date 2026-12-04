@@ -59,6 +59,7 @@ import {
 	MATERIAL_FEATURE_VERTEX_COLORS,
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
+	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
 	MATERIAL_PARAM_ANISOTROPY_ROTATION,
@@ -121,7 +122,7 @@ import type { CoreGlue } from '../shared/core';
 import type { CustomShader } from '../shared/images';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
-import { type InternalShaderOptions, Materials, slotOwners } from './resources';
+import { type InternalShaderOptions, type MapChanges, Materials, slotOwners } from './resources';
 import { ShaderPreloads } from './shader-preloads';
 import { ShaderTemplates } from './shader-templates';
 import { Texture, type Textures } from './textures';
@@ -204,6 +205,8 @@ function fakeCore() {
 	const destroyed: number[] = [];
 	/** Each displacement's material, scale and bias, as the core got them. */
 	const displacements: number[][] = [];
+	/** Each row flag a material got after its creation: its material, bit and 1 for on or 0. */
+	const flags: number[][] = [];
 	let failure = { code: 0, details: [0, 0] };
 	/** Runs a change on a known material, or reports the core's error for an unknown one. */
 	const change = (material: number, apply: (values: number[]) => void) => {
@@ -262,6 +265,10 @@ function fakeCore() {
 			change(material, () => {
 				displacements.push([material, scale, bias]);
 			}),
+		setMaterialFlag: (material: number, bit: number, on: number) =>
+			change(material, () => {
+				flags.push([material, bit, on]);
+			}),
 		setMaterialValues: (material: number, at: number, count: number, ...xyzw: number[]) => {
 			custom[material - 1]?.splice(at, count, ...xyzw.slice(0, count));
 			return 0;
@@ -289,6 +296,7 @@ function fakeCore() {
 		sways,
 		singleLayers,
 		displacements,
+		flags,
 		materials: new Materials(
 			core,
 			new ShaderTemplates((template, shader) => sent.push([template, shader])),
@@ -1473,6 +1481,195 @@ describe('Material.set', () => {
 		expect(error.message).toStartWith(
 			'E1103: materials.unlit.set() got a material that is not from this engine.',
 		);
+	});
+});
+
+describe('Material.setMaps', () => {
+	/** A light map texture as `assets.loadLightMap` gives one: the second coordinates and a scale. */
+	const lightMap = (handle: number, bakeScale = 1) =>
+		({ handle, uvSet: 1, bakeScale }) as unknown as Texture;
+
+	test('puts a light map and its direction in place, with no new material', () => {
+		const { maps, table, materials } = fakeCore();
+		const wall = materials.standard({ map: texture(3), normalMap: texture(4) });
+		maps.length = 0;
+		const light = lightMap(7);
+		wall.setMaps({ lightMap: light, lightMapDirection: light });
+		expect(table).toHaveLength(1);
+		expect(maps).toEqual([
+			[1, MAP_SLOT_LIGHT, 7, 1],
+			[1, MAP_SLOT_LIGHT_MAP_DIRECTION, 7, 1],
+		]);
+		// The same maps change nothing, and a map left out stays.
+		maps.length = 0;
+		wall.setMaps({ lightMap: light });
+		wall.setMaps({});
+		expect(maps).toEqual([]);
+	});
+
+	test('leaves the row as a new material with the same maps would', () => {
+		const made = fakeCore();
+		const swapped = fakeCore();
+		const base = texture(3);
+		const light = lightMap(7, 0.25);
+		const options = {
+			map: base,
+			roughness: 0.6,
+			lightMapIntensity: 2,
+			uvTransform: { repeat: [2, 2] as const },
+		};
+		made.materials.standard({ ...options, lightMap: light, lightMapDirection: light });
+		const material = swapped.materials.standard(options);
+		material.setMaps({ lightMap: light, lightMapDirection: light });
+		expect(swapped.table).toEqual(made.table);
+		expect(new Set(swapped.maps.map((map) => map.join()))).toEqual(
+			new Set(made.maps.map((map) => map.join())),
+		);
+	});
+
+	test("writes the light map strength again with a new map's bake scale", () => {
+		const { table, materials } = fakeCore();
+		const strength = () => table[0]?.[MATERIAL_PARAM_LIGHT_MAP_INTENSITY];
+		const material = materials.standard({ lightMapIntensity: 2 });
+		expect(strength()).toBe(2);
+		material.setMaps({ lightMap: lightMap(7, 0.25) });
+		expect(strength()).toBe(0.5);
+		// The intensity that set and setUniform give keeps the new scale.
+		material.set({ lightMapIntensity: 4 });
+		expect(strength()).toBe(1);
+		material.setUniform('lightMapIntensity', 8);
+		expect(strength()).toBe(2);
+		material.setMaps({ lightMap: lightMap(8, 0.5) });
+		expect(strength()).toBe(4);
+		// Without a light map, the scale is 1 again.
+		material.setMaps({ lightMap: null });
+		expect(strength()).toBe(8);
+	});
+
+	test('takes a map away with null, and puts the maps that share its slot back', () => {
+		const { maps, materials } = fakeCore();
+		const coat = texture(5);
+		const paint = materials.standard({
+			clearcoat: 1,
+			clearcoatMap: coat,
+			clearcoatRoughnessMap: coat,
+			emissiveMap: texture(6),
+		});
+		maps.length = 0;
+		paint.setMaps({ clearcoatRoughnessMap: null });
+		// The roughness map goes, and the coat map that shares its slot goes back in.
+		expect(maps).toEqual([
+			[1, MAP_SLOT_COAT_ROUGHNESS, 0, 0],
+			[1, MAP_SLOT_EMISSIVE, 6, 0],
+			[1, MAP_SLOT_COAT, 5, 0],
+		]);
+		maps.length = 0;
+		paint.setMaps({ emissiveMap: texture(9) });
+		expect(maps).toEqual([[1, MAP_SLOT_EMISSIVE, 9, 0]]);
+	});
+
+	test("places a map that comes to fill a slot with its own transform, or the material's", () => {
+		const { table, materials } = fakeCore();
+		const emissiveRow =
+			MATERIAL_PARAM_MAP_UV + (MAP_SLOT_EMISSIVE - 1) * MATERIAL_PARAM_MAP_UV_STRIDE;
+		const material = materials.standard({
+			map: texture(3),
+			uvTransform: { repeat: [2, 2] },
+			mapUvTransforms: { emissiveMap: { offset: [0.5, 0] } },
+		});
+		const row = () => table[0] as number[];
+		// The emissive slot holds the material's transform while no emissive map fills it.
+		expect(row()[emissiveRow]).toBe(2);
+		material.setMaps({ emissiveMap: texture(4) });
+		expect(row().slice(emissiveRow, emissiveRow + 3)).toEqual([1, 0, 0.5]);
+		material.setMaps({ emissiveMap: null });
+		expect(row().slice(emissiveRow, emissiveRow + 3)).toEqual([2, 0, 0]);
+	});
+
+	test('follows the rules of a new material, and changes nothing when one fails', () => {
+		const { maps, materials } = fakeCore();
+		const plain = materials.standard({ map: texture(3) });
+		const layered = materials.standard({ clearcoat: 1 });
+		const bumpy = materials.standard({ bumpMap: texture(4) });
+		maps.length = 0;
+		const refusals: [() => void, string][] = [
+			[
+				() => plain.setMaps({ transmissionMap: texture(5) }),
+				'got transmissionMap without transmission',
+			],
+			[
+				() => plain.setMaps({ lightMapDirection: texture(5) }),
+				'got lightMapDirection without lightMap',
+			],
+			[() => plain.setMaps({ clearcoatMap: texture(5) }), 'such as clearcoat: 0'],
+			[() => plain.setMaps({ sheenColorMap: texture(5) }), "such as sheenColor: '#000000'"],
+			[() => layered.setMaps({ iridescenceMap: texture(5) }), 'such as iridescence: 0'],
+			[() => layered.setMaps({ lightMap: texture(5) }), 'got lightMap with a clear coat'],
+			[() => bumpy.setMaps({ normalMap: texture(5) }), 'created with a bumpMap'],
+			[
+				() => plain.setMaps({ bumpMap: texture(5) } as unknown as MapChanges),
+				'got bumpMap, which stays as the material was created',
+			],
+			[
+				() => plain.setMaps({ glossMap: texture(5) } as unknown as MapChanges),
+				'got glossMap, which is no map that it changes',
+			],
+			[() => plain.setMaps({ map: texture(6), clearcoatMap: texture(5) }), 'such as clearcoat: 0'],
+		];
+		for (const [call, part] of refusals) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1217');
+			expect(error.message).toContain(part);
+		}
+		expect(maps).toEqual([]);
+		// A layered material changes the maps of its own layers.
+		layered.setMaps({ clearcoatMap: texture(7) });
+		expect(maps).toEqual([[2, MAP_SLOT_COAT, 7, 0]]);
+	});
+
+	test('takes standard materials and decals, and refuses the other kinds', () => {
+		const { materials, maps } = fakeCore();
+		materials.decal({ map: texture(3) }).setMaps({ map: texture(4) });
+		expect(maps.at(-1)).toEqual([1, MAP_SLOT_BASE_COLOR, 4, 0]);
+		const others = [
+			materials.unlit({ map: texture(3) }),
+			materials.shadowCatcher(),
+			materials.shader({ wgsl: compiledMaterial() }),
+		];
+		for (const material of others) {
+			const error = thrown(() => material.setMaps({ map: texture(4) }));
+			expect(error.code).toBe('E1217');
+			expect(error.message).toContain('changes the maps of a standard material or a decal');
+		}
+		const gone = materials.standard();
+		gone.destroy();
+		expect(thrown(() => gone.setMaps({ map: texture(4) })).code).toBe('E1101');
+	});
+});
+
+describe('values that set takes after creation', () => {
+	test('turns the reflection probes off and on', () => {
+		const { flags, materials } = fakeCore();
+		const panel = materials.standard({ probeReflections: false });
+		expect(flags).toEqual([[1, MATERIAL_FLAG_NO_PROBES, 1]]);
+		panel.set({ probeReflections: true });
+		panel.set({ probeReflections: false, envIntensity: 0 });
+		expect(flags).toEqual([
+			[1, MATERIAL_FLAG_NO_PROBES, 1],
+			[1, MATERIAL_FLAG_NO_PROBES, 0],
+			[1, MATERIAL_FLAG_NO_PROBES, 1],
+		]);
+	});
+
+	test("places the light map's coordinates, and checks them", () => {
+		const { table, materials } = fakeCore();
+		const material = materials.standard({ lightMap: texture(5, 1), lightMapRepeat: [0.5, 0.5] });
+		const row = () => table[0] as number[];
+		const pair = (at: number) => row().slice(at, at + 2);
+		material.set({ lightMapOffset: [0.25, 0.75] });
+		expect(pair(MATERIAL_PARAM_LIGHT_MAP_SCALE)).toEqual([0.5, 0.5]);
+		expect(pair(MATERIAL_PARAM_LIGHT_MAP_OFFSET)).toEqual([0.25, 0.75]);
+		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1108');
 	});
 });
 
