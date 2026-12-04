@@ -81,7 +81,8 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
  *   engine counts the same pipelines in both, so false is a fault in it. Null without both.
  * @property {boolean} mayReuseShaders True when an earlier run of the command under the same profile
  *   built the same shaders. On a Mac, the GPU driver keeps them in a cache outside the browser's
- *   profile, so such a run can build its pipelines faster than a first visit.
+ *   profile, so such a run can build its pipelines faster than a first visit. False does not make a
+ *   run cold, since an earlier command or another tool can have filled that cache.
  * @property {NavigationTimes | null} navigation
  * @property {DeviceFacts | null} device
  * @property {WorkerLimits} workers How the profile's limits reached the workers.
