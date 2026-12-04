@@ -1,0 +1,107 @@
+{
+	"run": {
+		"compare": "factory",
+		"engine": "threejs",
+		"gpu": "webgpu",
+		"pipeline": "meshlets"
+	},
+	"seconds": 22.596,
+	"problems": [
+		"failed to load http://localhost:6271/__null3d/report?name=compare: net::ERR_ABORTED"
+	],
+	"report": {
+		"page": "compare",
+		"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+		"url": "http://localhost:6271/tests/pages/compare.html?compare=factory&engine=threejs&gpu=webgpu&ramp=full&size=1280x720&pipeline=meshlets&still-camera=off",
+		"calibrationMs": 0.8449999690055847,
+		"ok": true,
+		"engine": "threejs",
+		"label": "three.js 0.187.0, WebGPURenderer, WebGPU, meshlets",
+		"tier": "webgpu",
+		"mode": {
+			"hold": null
+		},
+		"ramp": {
+			"floorFps": 20,
+			"held": 10320,
+			"drew": 14860,
+			"skipped": [],
+			"stopReason": "below-floor",
+			"steps": [
+				{
+					"step": 0,
+					"count": 2000,
+					"fps": 94.21612186607429,
+					"cpuMs": 9.433210522877543
+				},
+				{
+					"step": 1,
+					"count": 2400,
+					"fps": 78.6890405838727,
+					"cpuMs": 10.898249999433755
+				},
+				{
+					"step": 2,
+					"count": 2880,
+					"fps": 74.00111001665027,
+					"cpuMs": 12.432162155976167
+				},
+				{
+					"step": 3,
+					"count": 3456,
+					"fps": 67.2421908540275,
+					"cpuMs": 14.610307698066418
+				},
+				{
+					"step": 4,
+					"count": 4147,
+					"fps": 58.00029000145007,
+					"cpuMs": 16.50206896971012
+				},
+				{
+					"step": 5,
+					"count": 4977,
+					"fps": 41.695268603971186,
+					"cpuMs": 23.080000006571048
+				},
+				{
+					"step": 6,
+					"count": 5972,
+					"fps": 38.97475871547401,
+					"cpuMs": 26.09644736898573
+				},
+				{
+					"step": 7,
+					"count": 7166,
+					"fps": 33.68474239066937,
+					"cpuMs": 30.752656249329448
+				},
+				{
+					"step": 8,
+					"count": 8600,
+					"fps": 26.896737218877377,
+					"cpuMs": 38.93673076996436
+				},
+				{
+					"step": 9,
+					"count": 10320,
+					"fps": 20.357433677623973,
+					"cpuMs": 51.35868420098957
+				},
+				{
+					"step": 10,
+					"count": 12383,
+					"fps": 16.27132433325711,
+					"cpuMs": 60.761249989271164
+				},
+				{
+					"step": 11,
+					"count": 14860,
+					"fps": 12.000120001200036,
+					"cpuMs": 81.82833334306876
+				}
+			],
+			"seconds": 21.393634999990464
+		}
+	}
+}

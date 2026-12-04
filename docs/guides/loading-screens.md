@@ -535,6 +535,8 @@ Restart the engine instead when the page needs a different engine option, such a
 
 Where a browser compiles WebGL2 programs without the extension, `load.warmUpMs` is about 0, and `load.firstDrawMs` holds the compile time instead. Their sum is the time that the pipelines hold up the first frame on every browser.
 
+A test or a timing tool that reads the page alone finds the same steps in the canvas's [readiness marks](testing.md#readiness-marks), such as `data-null3d-pipelines-ready` and `data-null3d-first-frame`. The page needs no test hook for them.
+
 ## Related pages
 
 - [A fast start](start-time.md): the host's part of a start, downloads that start together, and a first frame before the large models.

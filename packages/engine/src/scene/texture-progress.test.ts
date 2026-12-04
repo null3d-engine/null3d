@@ -102,6 +102,31 @@ describe('texture load progress', () => {
 		expect(upload).toMatchObject({ phase: 'upload', done: 1, total: 1 });
 	});
 
+	test('keeps when the last load that started decoded or failed, which a later start reopens', () => {
+		const { progress } = tracker();
+		progress.begin();
+		expect([progress.decodesSettled, progress.decodesSettledAt]).toEqual([true, -1]);
+		progress.expect();
+		progress.expect();
+		expect(progress.decodesSettled).toBe(false);
+		progress.decodedTexture(fakeTexture());
+		const first = progress.decodesSettledAt;
+		expect(first).toBeGreaterThan(0);
+		expect(progress.decodesSettled).toBe(false);
+		progress.failedTexture();
+		expect(progress.decodesSettled).toBe(true);
+		expect(progress.decodesSettledAt).toBeGreaterThanOrEqual(first);
+		// A load that starts after the others settled waits for its own decode.
+		progress.expect();
+		expect(progress.decodesSettled).toBe(false);
+		progress.decodedTexture(fakeTexture());
+		expect(progress.decodesSettled).toBe(true);
+		// A new setup's counts start empty.
+		progress.begin();
+		expect(progress.decodesSettledAt).toBe(-1);
+		progress.abandon();
+	});
+
 	test('counts a failed load as done, and does not wait for its upload', async () => {
 		const { reports, progress } = tracker();
 		progress.begin();

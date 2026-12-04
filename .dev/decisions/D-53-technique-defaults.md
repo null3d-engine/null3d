@@ -138,4 +138,4 @@ Other consequences:
   - the two-step output below scale 1 with GSR 1 (P1);
   - lean WebGPU skinning (A1), and half-float morph deltas;
   - the clip step in the tool (A2), the texture budget's drop order (A6), and the transparency fixes (G3).
-- [D-19](D-19-environment-maps.md) reads each roughness from the table fitted to three.js r186. Under ruling 5 and the review, the lookup takes the material's own roughness, `lod = (n − 1) r (2 − r)`, and the fitted table goes. That lookup is not built yet.
+- Under ruling 5 and the review, [D-19](D-19-environment-maps.md)'s lookup takes the material's own roughness, `lod = (n − 1) r (2 − r)`, as three.js r187 reads its PMREM.

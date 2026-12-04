@@ -674,6 +674,10 @@ export class SketchRunner {
 	private firstFrameAt = 0;
 	/** In a development build, the scene time at which the next unnamed wait is due for a warning. */
 	private unnamedDue = 0;
+	/** True once the metrics header holds when the setup's texture loads decoded, once per engine. */
+	private decodesMarked = false;
+	/** When the latest setup function returned, on the `performance.now()` clock. */
+	private setupEndedAt = 0;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
 	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
@@ -1368,7 +1372,8 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.record.markSetupDone(performance.now() - growing);
+			this.setupEndedAt = performance.now();
+			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
@@ -1586,7 +1591,8 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.record.markSetupDone(performance.now() - growing);
+			this.setupEndedAt = performance.now();
+			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
 			this.setUp = true;
 		} finally {
@@ -1741,6 +1747,14 @@ export class SketchRunner {
 		const named = groups.named;
 		if (DEV && (this.sketchUnnamed.size > 0 || this.pageUnnamed.size > 0)) this.watchUnnamed();
 		if (this.residentGroups === named && this.waitedGroups === 0) return;
+		if (!this.decodesMarked) {
+			const decodedAt = groups.setupDecodedAt();
+			if (decodedAt !== undefined) {
+				this.decodesMarked = true;
+				// The first frame waits for every texture of the setup, so its decodes end with the setup's.
+				this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+			}
+		}
 		this.waitingGroups = this.textures.waitingGroups;
 		const idle = named & ~(groups.loads | this.waitingGroups);
 		let ready = this.waitedGroups & idle;
@@ -1764,6 +1778,10 @@ export class SketchRunner {
 		}
 		if (!this.allResident && this.residentGroups === named) {
 			this.allResident = true;
+			// The first frame waits for every texture of the setup, so its uploads end with residency.
+			const now = performance.now();
+			this.record.markUploadDone(now);
+			this.record.markTexturesResident(now);
 			this.sketch.texturesResident?.();
 		}
 	}

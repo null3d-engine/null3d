@@ -1673,7 +1673,7 @@ jobs:
           - id: engine
             part: the engine and KTX2 pages
             pages: engine ktx2-files texture-cache
-            tests: engine.spec.ts content-security-policy.spec.ts ktx2.spec.ts
+            tests: engine.spec.ts content-security-policy.spec.ts ktx2.spec.ts readiness-marks.spec.ts
             later: cdn.spec.ts
           - id: others
             part: the errors, sketch shaders, stats, glTF and runtime levels pages

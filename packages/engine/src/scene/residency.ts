@@ -251,6 +251,17 @@ export class ResidencyGroups {
 		return progress;
 	}
 
+	/**
+	 * When the setup's texture loads, which the first view's progress counts, had all decoded or
+	 * failed, on the `performance.now()` clock: -1 where none finished or no progress counts them,
+	 * and undefined while one still decodes.
+	 */
+	setupDecodedAt(): number | undefined {
+		const progress = this.progress[0];
+		if (progress === undefined) return -1;
+		return progress.decodesSettled ? progress.decodesSettledAt : undefined;
+	}
+
 	/** Starts a setup: a new scene's groups, with the first view's alone. */
 	beginSetup(): void {
 		this.abandon();

@@ -1,10 +1,10 @@
 // What a comparison page and its three.js worker say to each other. three.js runs in one worker
 // with an OffscreenCanvas, so the page starts, counts, measures and stops it with these messages.
 
-import type { Effects } from './compare-scene';
+import type { Effects, ThreePipeline } from './compare-scene';
 
-/** three.js's two renderers: WebGLRenderer, and WebGPURenderer on WebGPU. */
-export type ThreeRenderer = 'webgl' | 'webgpu';
+/** The GPU path that WebGPURenderer draws on: its WebGPU backend, or its WebGL 2 backend. */
+export type ThreeGpu = 'webgpu' | 'webgl2';
 
 /** How the worker starts its scene. */
 export interface ThreeStart {
@@ -12,9 +12,10 @@ export interface ThreeStart {
 	capacity: number;
 	/** The count to start at. */
 	count: number;
-	/** How the scene is built: a tree of objects per part, or a batch of copies per part kind. */
+	/** The effects that the scene draws. */
 	effects: Effects;
-	renderer: ThreeRenderer;
+	gpu: ThreeGpu;
+	pipeline: ThreePipeline;
 	/** The canvas's size in CSS pixels, and the device pixels per CSS pixel to draw at. */
 	width: number;
 	height: number;
@@ -60,13 +61,11 @@ export type FromThree =
 			renderer: string;
 			version: string;
 			gpuTimer: boolean;
-			/** The most of the count that three.js can draw on this device, and why, or null. */
-			limit: { count: number; reason: string } | null;
 	  }
 	| { type: 'failed'; message: string }
 	/** The first frame that drew anything, after three.js has built the shaders that it needs. */
 	| { type: 'drawn' }
-	/** Why three.js draws nothing, such as a shader program that failed to link. */
+	/** Why three.js draws nothing, such as a shader program that failed to link or a GPU error. */
 	| { type: 'failure'; message: string }
 	| {
 			type: 'measured';

@@ -139,6 +139,8 @@ export class TextureLoadProgress {
 	};
 	/** When each stage's finished count last moved, after which its stall period runs. */
 	private lastDecodeProgressAt = 0;
+	/** When the last load that started decoded or failed, or -1 before one did. */
+	private lastFinishedAt = -1;
 	private lastUploadProgressAt: number | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private heartbeat: ReturnType<typeof setTimeout> | undefined;
@@ -174,6 +176,7 @@ export class TextureLoadProgress {
 		this.samples.upload.length = 0;
 		this.force = false;
 		this.lastDecodeProgressAt = this.now();
+		this.lastFinishedAt = -1;
 		this.lastUploadProgressAt = undefined;
 	}
 
@@ -215,7 +218,20 @@ export class TextureLoadProgress {
 	 * textures instead (residency.ts), since a load counts from its call, before its textures.
 	 */
 	get settled(): boolean {
-		return this.started === this.decoded + this.failed && this.pending.length === 0;
+		return this.decodesSettled && this.pending.length === 0;
+	}
+
+	/** True once every load that started has decoded or failed. A start with no load is settled. */
+	get decodesSettled(): boolean {
+		return this.started === this.decoded + this.failed;
+	}
+
+	/**
+	 * When the last load that started decoded or failed, on the `performance.now()` clock, or -1
+	 * where no load finished. Once the decodes are settled, it is the moment that they settled.
+	 */
+	get decodesSettledAt(): number {
+		return this.lastFinishedAt;
 	}
 
 	/** Counts one texture load that started, which `address` names. */
@@ -234,6 +250,7 @@ export class TextureLoadProgress {
 		this.removeInflight(address);
 		this.decoded++;
 		this.lastDecodeProgressAt = this.now();
+		this.lastFinishedAt = this.lastDecodeProgressAt;
 		this.queue('decode');
 	}
 
@@ -268,6 +285,7 @@ export class TextureLoadProgress {
 		this.removeInflight(address);
 		this.failed++;
 		this.lastDecodeProgressAt = this.now();
+		this.lastFinishedAt = this.lastDecodeProgressAt;
 		this.queue('decode');
 	}
 

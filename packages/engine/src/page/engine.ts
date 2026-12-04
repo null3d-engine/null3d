@@ -154,6 +154,7 @@ import { PermutationRecording } from './permutation-recording';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
+import { ReadinessMarks } from './readiness-marks';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -186,7 +187,9 @@ export interface EngineOptions {
 	 * The canvas to draw into, sized by CSS. On a canvas that no CSS sizes, the engine sets the CSS
 	 * width and height that it shows when the engine starts. One engine draws on a canvas at a time:
 	 * a start on the canvas of an engine that is stopping, or still starting and then destroyed,
-	 * waits for that engine to stop. A canvas whose engine runs on fails with E1419.
+	 * waits for that engine to stop. A canvas whose engine runs on fails with E1419. The engine
+	 * writes the start's readiness marks on it as `data-null3d-` attributes, which a timing tool
+	 * reads ([Testing your sketch](../../guides/testing.md#readiness-marks)).
 	 */
 	canvas: HTMLCanvasElement;
 	/** The sketch module, which runs in the sketch worker; `new URL('./sketch.ts', import.meta.url)`. */
@@ -2385,6 +2388,8 @@ async function startEngine(
 ): Promise<Engine> {
 	const { hold, holdScript } = modes;
 	const startedAt = performance.now();
+	/** The start's readiness marks, which a timing tool reads from the canvas. */
+	const marks = new ReadinessMarks(options.canvas, startedAt);
 	/** Ends a development build's hearing of add-ons for a runner that does not exist yet. */
 	let stopEarlyAddons: (() => void) | undefined;
 	/** Set once the start reaches the try whose failure stops the engine. */
@@ -2477,7 +2482,9 @@ async function startEngine(
 			// the scene's files and names what it counts.
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
 		).then((loaded) => {
-			coreMs = performance.now() - startedAt;
+			const ready = performance.now();
+			coreMs = ready - startedAt;
+			marks.mark('core-ready', ready);
 			return loaded;
 		}),
 	);
@@ -2689,6 +2696,7 @@ async function startEngine(
 		resident: (group) => residentGroups.reached(group),
 		texturesResident: () => {
 			textureWatch.resident();
+			if (header) marks.update(header);
 			texturesResident.reached();
 		},
 		textureStall: (error) => {
@@ -3729,10 +3737,11 @@ async function startEngine(
 		const engineStartMs = performance.now() - startedAt;
 		onProgress('sketch');
 		// The thread that draws writes the time the GPU finished the first frame; the page checks for
-		// it once per animation frame until it appears, or until the engine stops drawing.
+		// it once per animation frame until it appears, or until the engine stops drawing. Each check
+		// also writes the readiness marks whose times the threads have recorded since.
 		const check = () => {
 			if (Atomics.load(slots, Slot.Running) === 0) return;
-			if (firstFrameDone()) {
+			if (header && marks.firstFrameDone(header)) {
 				onProgress('first-frame');
 				firstFrame.drawn();
 				return;
