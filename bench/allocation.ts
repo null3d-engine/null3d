@@ -253,8 +253,18 @@ const SWIFTSHADER_WARMUP_FRAMES = 1200;
 /**
  * Samples the check takes one after another. Allocation in every frame shows in each of them. An
  * event that happens once, such as the browser installing code it has just optimized, lands in one.
+ * Such bursts can land in both on a slow machine, so a place over its budget in both takes one
+ * sample more and is judged on the least of the three.
  */
 const SAMPLES = 2;
+
+/** A place's line in the report and whether it is over its budget. */
+interface Verdict {
+	worker: string;
+	name: string;
+	over: boolean;
+	line: string;
+}
 /**
  * Frames that the samples must hold before their per-frame readings are judged. A place's bytes a
  * frame divide its allocations by the sample's frames, so a page that drew few frames reads high at
@@ -1171,37 +1181,112 @@ async function main(): Promise<void> {
 		// own wait holds the time it may take; a page still short at the end fails below by its
 		// frame count, so a slowdown cannot hide behind the retry.
 		const sampleDeadline = performance.now() + WHOLE_TIMEOUT_MS;
-		do
-			for (let k = 0; k < SAMPLES; k++) {
-				await sampler.start(SAMPLING_INTERVAL);
-				const startFrames = await framesSoFar();
-				const startCalls = await callsSoFar();
-				const startTasks = await tasksSoFar();
-				await sleep(seconds * 1000);
-				const profiles = await sampler.stop();
-				for (const profile of profiles.values())
-					if (server.names) nameNodes(profile.head, server.names);
-				const sampleFrames = (await framesSoFar()) - startFrames;
-				const endCalls = await callsSoFar();
-				const endTasks = await tasksSoFar();
-				frames += sampleFrames;
-				const calls = startCalls === null || endCalls === null ? undefined : endCalls - startCalls;
-				const tasks = startTasks === null || endTasks === null ? undefined : endTasks - startTasks;
-				for (const [name, profile] of profiles) {
-					// Each worker counts the calls that its own places are judged by.
-					const counted = name === 'sketch-worker' ? tasks : calls;
-					samples.set(name, [
-						...(samples.get(name) ?? []),
-						{
-							places: profilePlaces(profile),
-							frames: sampleFrames,
-							...(counted !== undefined && { calls: counted }),
-						},
-					]);
-					bytes.set(name, (bytes.get(name) ?? 0) + totalSize(profile.head));
+		// The passes that the switches add to each WebGPU frame, with the contact shadows' passes when
+		// the rows cast the sun's shadows and ambient occlusion does not run the same steps already.
+		const replayPasses =
+			chosen.reduce((sum, choice) => sum + (choice.passes ?? 0), 0) +
+			(has('--batch-shadows') && !has('--ao') ? CONTACT_PASSES : 0);
+		// Two switches that share a table of budgets, such as `--setters` and `--hemisphere`, count it once.
+		const switchBudgets = [
+			...new Set(chosen.flatMap(({ budgets }) => (budgets === undefined ? [] : [budgets].flat()))),
+		];
+		/** Each place's figure against its budget, from the given samples of each worker. */
+		const judge = (from: ReadonlyMap<string, Sample[]>): Verdict[] => {
+			const verdicts: Verdict[] = [];
+			for (const [worker, workerSamples] of from) {
+				const sceneBudgets = SCENE_BUDGETS[scene]?.[worker as (typeof WORKERS)[number]] ?? {};
+				// The fewest calls the browser made for a frame in any sample: the strictest per-call
+				// figure, on the same sample that each place's least per-frame figure comes from.
+				const counted = workerSamples
+					.filter((sample) => sample.calls !== undefined)
+					.map((sample) => (sample.calls as number) / Math.max(1, sample.frames));
+				const callsPerFrame = counted.length > 0 ? Math.max(1, Math.min(...counted)) : null;
+				// Each callee that the check counts in its caller, in that caller's place.
+				const placed = countIn(workerSamples, COUNTED_IN_CALLER);
+				for (const [name, { perFrame, most, callers }] of steadyPlaces(placed)) {
+					const extra =
+						(name === REPLAY ? replayPasses * PASS_REPLAY_BYTES : 0) +
+						switchBudgets.reduce(
+							(sum, table) => sum + (table[worker as (typeof WORKERS)[number]]?.[name] ?? 0),
+							0,
+						) +
+						(sceneBudgets[name] ?? 0);
+					// The render worker's browser calls and the sketch worker's tasks judge their own places.
+					const callBudget = callBudgetFor(worker, name, chosen);
+					if (callBudget !== undefined && worker === 'sketch-worker') {
+						const measured = perCall(placed, name);
+						const figure = measured?.perCall ?? 0;
+						verdicts.push({
+							worker,
+							name,
+							over: figure > callBudget,
+							line: `  ${figure.toFixed(1).padStart(6)} of ${String(callBudget).padStart(3)} per call, ${String(measured?.calls ?? 0).padStart(4)} calls  ${name}${callers ? ` < ${callers}` : ''}`,
+						});
+						continue;
+					}
+					if (callBudget !== undefined && callsPerFrame !== null) {
+						const perCall = perFrame / callsPerFrame;
+						verdicts.push({
+							worker,
+							name,
+							over: perCall > callBudget,
+							line: `  ${perCall.toFixed(1).padStart(6)} of ${String(callBudget).padStart(3)} per call, ${callsPerFrame.toFixed(1)} a frame (${perFrame.toFixed(1).padStart(6)} a frame)  ${name}${callers ? ` < ${callers}` : ''}`,
+						});
+						continue;
+					}
+					const budget = placeBudget(worker, name, { swiftShader, extra });
+					verdicts.push({
+						worker,
+						name,
+						over: perFrame > budget,
+						line: `  ${perFrame.toFixed(1).padStart(6)} of ${String(budget).padStart(3)} (${most.toFixed(1).padStart(6)})  ${name}${callers ? ` < ${callers}` : ''}`,
+					});
 				}
 			}
+			return verdicts;
+		};
+		/** Takes one sample in every worker, and adds it to each worker's samples. */
+		const sampleOnce = async (): Promise<void> => {
+			// The counts are read outside the sample: each reading runs a script in the worker, whose
+			// objects would count in the worker's unnamed root place.
+			const startFrames = await framesSoFar();
+			const startCalls = await callsSoFar();
+			const startTasks = await tasksSoFar();
+			await sampler.start(SAMPLING_INTERVAL);
+			await sleep(seconds * 1000);
+			const profiles = await sampler.stop();
+			for (const profile of profiles.values())
+				if (server.names) nameNodes(profile.head, server.names);
+			const sampleFrames = (await framesSoFar()) - startFrames;
+			const endCalls = await callsSoFar();
+			const endTasks = await tasksSoFar();
+			frames += sampleFrames;
+			const calls = startCalls === null || endCalls === null ? undefined : endCalls - startCalls;
+			const tasks = startTasks === null || endTasks === null ? undefined : endTasks - startTasks;
+			for (const [name, profile] of profiles) {
+				// Each worker counts the calls that its own places are judged by.
+				const counted = name === 'sketch-worker' ? tasks : calls;
+				samples.set(name, [
+					...(samples.get(name) ?? []),
+					{
+						places: profilePlaces(profile),
+						frames: sampleFrames,
+						...(counted !== undefined && { calls: counted }),
+					},
+				]);
+				bytes.set(name, (bytes.get(name) ?? 0) + totalSize(profile.head));
+			}
+		};
+		do for (let k = 0; k < SAMPLES; k++) await sampleOnce();
 		while (frames < FRAME_FLOOR && performance.now() < sampleDeadline);
+		// A burst of the browser's compiler output can land in each of the samples. A place over its
+		// budget in every sample takes one more, and is judged on the least of them all.
+		const firstVerdicts = judge(samples);
+		const retried = new Set(
+			firstVerdicts.filter((v) => v.over).map((v) => `${v.worker}: ${v.name}`),
+		);
+		if (retried.size > 0) await sampleOnce();
+		const retriedVerdicts = retried.size > 0 ? judge(samples) : [];
 		driving = false;
 		const inputSteps = driven.steps - stepsBefore;
 		// On SwiftShader a mouse or key press now and then never returns. The input then stops, and
@@ -1221,63 +1306,21 @@ async function main(): Promise<void> {
 		console.log(
 			'Bytes per frame, or per call where the worker counts calls, in the sample where each place allocated least, its budget, and the most:',
 		);
-		// The passes that the switches add to each WebGPU frame, with the contact shadows' passes when
-		// the rows cast the sun's shadows and ambient occlusion does not run the same steps already.
-		const replayPasses =
-			chosen.reduce((sum, choice) => sum + (choice.passes ?? 0), 0) +
-			(has('--batch-shadows') && !has('--ao') ? CONTACT_PASSES : 0);
-		// Two switches that share a table of budgets, such as `--setters` and `--hemisphere`, count it once.
-		const switchBudgets = [
-			...new Set(chosen.flatMap(({ budgets }) => (budgets === undefined ? [] : [budgets].flat()))),
-		];
 		const over: string[] = [];
 		const unsampled: string[] = [];
-		for (const [worker, workerSamples] of samples) {
-			const sceneBudgets = SCENE_BUDGETS[scene]?.[worker as (typeof WORKERS)[number]] ?? {};
+		for (const worker of samples.keys()) {
 			console.log(`${worker}: ${((bytes.get(worker) ?? 0) / frames).toFixed(1)} bytes per frame`);
-			// The fewest calls the browser made for a frame in any sample: the strictest per-call
-			// figure, on the same sample that each place's least per-frame figure comes from.
-			const counted = workerSamples
-				.filter((sample) => sample.calls !== undefined)
-				.map((sample) => (sample.calls as number) / Math.max(1, sample.frames));
-			const callsPerFrame = counted.length > 0 ? Math.max(1, Math.min(...counted)) : null;
 			// Each worker allocates in every frame, the sketch worker's frame wait and the replay's
 			// browser objects at least. A worker whose samples hold nothing was not sampled at all.
 			if (!bytes.get(worker)) unsampled.push(worker);
-			// Each callee that the check counts in its caller, in that caller's place.
-			const placed = countIn(workerSamples, COUNTED_IN_CALLER);
-			for (const [name, { perFrame, most, callers }] of steadyPlaces(placed)) {
-				const extra =
-					(name === REPLAY ? replayPasses * PASS_REPLAY_BYTES : 0) +
-					switchBudgets.reduce(
-						(sum, table) => sum + (table[worker as (typeof WORKERS)[number]]?.[name] ?? 0),
-						0,
-					) +
-					(sceneBudgets[name] ?? 0);
-				// The render worker's browser calls and the sketch worker's tasks judge their own places.
-				const callBudget = callBudgetFor(worker, name, chosen);
-				if (callBudget !== undefined && worker === 'sketch-worker') {
-					const measured = perCall(placed, name);
-					const figure = measured?.perCall ?? 0;
-					if (figure > callBudget) over.push(`${worker}: ${name}`);
-					console.log(
-						`  ${figure.toFixed(1).padStart(6)} of ${String(callBudget).padStart(3)} per call, ${String(measured?.calls ?? 0).padStart(4)} calls  ${name}${callers ? ` < ${callers}` : ''}`,
-					);
-					continue;
-				}
-				if (callBudget !== undefined && callsPerFrame !== null) {
-					const perCall = perFrame / callsPerFrame;
-					if (perCall > callBudget) over.push(`${worker}: ${name}`);
-					console.log(
-						`  ${perCall.toFixed(1).padStart(6)} of ${String(callBudget).padStart(3)} per call, ${callsPerFrame.toFixed(1)} a frame (${perFrame.toFixed(1).padStart(6)} a frame)  ${name}${callers ? ` < ${callers}` : ''}`,
-					);
-					continue;
-				}
-				const budget = placeBudget(worker, name, { swiftShader, extra });
-				if (perFrame > budget) over.push(`${worker}: ${name}`);
-				console.log(
-					`  ${perFrame.toFixed(1).padStart(6)} of ${String(budget).padStart(3)} (${most.toFixed(1).padStart(6)})  ${name}${callers ? ` < ${callers}` : ''}`,
-				);
+			for (const first of firstVerdicts) {
+				if (first.worker !== worker) continue;
+				const key = `${worker}: ${first.name}`;
+				const verdict = retried.has(key)
+					? (retriedVerdicts.find((v) => v.worker === worker && v.name === first.name) ?? first)
+					: first;
+				if (verdict.over) over.push(key);
+				console.log(`${verdict.line}${retried.has(key) ? `  (${SAMPLES + 1} samples)` : ''}`);
 			}
 		}
 		if (unsampled.length > 0)
