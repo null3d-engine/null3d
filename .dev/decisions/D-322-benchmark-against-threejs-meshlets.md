@@ -120,7 +120,7 @@ This record decides how to measure, not how a frame looks. Both pages draw the s
 The desert becomes a scene of the repository, under the rules above.
 
 - **A match scene.** `bun run bench:run` takes it in the protocol, with the same production build, parked windows and results format as the other scenes. The image tests, the parity checks, the device plans and CI's comparison of two builds leave it out. It needs model files that a run builds first, and SwiftShader cannot draw it in a test's time.
-- **three.js r187 through an alias.** The bench's `three-r187` package is `npm:three@0.187.0`, and only the desert's page imports it. Every other twin stays on r186 with its patch. Moving every twin to r187 would change all their images and the stored parity baselines. The engine, add-on, example and test packages pin r186 as well.
+- **three.js r187 for every twin.** The repository pins three.js 0.187.0, so the desert's page and every other twin load the same package.
 - **Models built at run time.** The run writes the raw files under `target/desert`, from the scene module. Through the Vite plugin's cache, this checkout's asset tool writes null3D's files, so the scene always draws what the current tool writes. Git keeps no model file.
 
 Options rejected:

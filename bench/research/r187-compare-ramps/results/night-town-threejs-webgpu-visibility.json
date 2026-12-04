@@ -1,0 +1,50 @@
+{
+	"run": {
+		"compare": "night-town",
+		"engine": "threejs",
+		"gpu": "webgpu",
+		"pipeline": "visibility"
+	},
+	"seconds": 14.992,
+	"problems": [
+		"failed to load http://localhost:6271/__null3d/report?name=compare: net::ERR_ABORTED"
+	],
+	"report": {
+		"page": "compare",
+		"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+		"url": "http://localhost:6271/tests/pages/compare.html?compare=night-town&engine=threejs&gpu=webgpu&ramp=full&size=1280x720&pipeline=visibility&still-camera=off",
+		"calibrationMs": 0.7199999690055847,
+		"ok": true,
+		"engine": "threejs",
+		"label": "three.js 0.187.0, WebGPURenderer, WebGPU, visibility buffer",
+		"tier": "webgpu",
+		"mode": {
+			"hold": null
+		},
+		"ramp": {
+			"floorFps": 20,
+			"held": 0,
+			"drew": 0,
+			"skipped": [],
+			"stopReason": "no-frame",
+			"steps": [
+				{
+					"step": 0,
+					"count": 60,
+					"fps": 0,
+					"cpuMs": null,
+					"noFrame": true
+				},
+				{
+					"step": 1,
+					"count": 72,
+					"fps": 0,
+					"cpuMs": null,
+					"noFrame": true
+				}
+			],
+			"failure": "it drew no frame within the step",
+			"seconds": 5.025439999997616
+		}
+	}
+}

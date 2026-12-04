@@ -212,7 +212,7 @@
       "status": "changed",
       "target": "scene.setEnvironment(await assets.loadEnvironment('/env/sunset.ktx2'))",
       "notes": "`loadEnvironment` takes an HDR file, or a map from `bunx @null3d/cli assets env` that needs no filtering. `pmremGenerator.fromScene(new RoomEnvironment(), 0.04)` becomes `await assets.builtinEnvironment('room')`, with the same blur and no file. `scene.environmentIntensity` becomes the `intensity` option. `pmremGenerator.fromScene(sceneWithSky)` becomes `await assets.skyEnvironment()`, called once. Its map follows `scene.setBackground({ sky })`, so drop calls that rebuild the map after each change.",
-      "details": "The map leaves out the sun's disc, whose light the directional light gives. The standard material takes the environment's light with three.js's split-sum table, energy compensation and specular occlusion. three.js's PMREM blurs a little less than GGX. So each roughness reads the level that matches three.js's light best.",
+      "details": "The map leaves out the sun's disc, whose light the directional light gives. The standard material takes the environment's light with three.js's split-sum table, energy compensation and specular occlusion. Each material reads the level of its own roughness, as three.js reads its PMREM.",
       "docs": "concepts/environment",
       "detect": "\\.environment\\s*=|\\bRoomEnvironment\\b"
     },

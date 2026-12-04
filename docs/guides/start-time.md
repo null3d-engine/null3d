@@ -347,6 +347,10 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 | `load.firstFrameMs` and `load.firstFrameDoneMs` | From the page's navigation until the first frame was submitted, and until the GPU finished it |
 | `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many it built |
 
+A timing tool that cannot call `engine.measure()` reads the start from the canvas instead. At each step of the start, the engine writes a [readiness mark](testing.md#readiness-marks). A mark is a data attribute with a fixed name, such as `data-null3d-first-frame`, and a performance mark of the same name.
+
+Each mark holds the step's time from the page's navigation. The marks go from the engine's start through the core, the setup, the texture decodes and uploads, and the pipelines, to the first frame.
+
 In the browser's developer tools, pick the Slow 4G profile. Time a first visit with the cache turned off, then a repeat visit with it on:
 
 - In the network panel, check the transferred size of the core's `.wasm` file and of the shader files. A transferred size equal to the size means no compression.

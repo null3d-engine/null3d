@@ -1,0 +1,83 @@
+{
+	"run": {
+		"compare": "battle",
+		"engine": "threejs",
+		"gpu": "webgpu",
+		"pipeline": "visibility"
+	},
+	"seconds": 11.617,
+	"problems": [
+		"uncaught: Cannot read properties of null (reading 'isDepthTexture')",
+		"uncaught: Cannot read properties of null (reading 'isDepthTexture')",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_17\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_17\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_17\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_17\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_17\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_17\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_17\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_17\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_17\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_17\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_17\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_17\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_29\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_29\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_29\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_29\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_29\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_29\"]])\n",
+		"uncaught: Cannot read properties of null (reading 'isDepthTexture')",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_29\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_29\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_29\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_29\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_29\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_29\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Texture \"output\"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same synchronization scope.\n - While validating render pass usage.\n - While finishing [CommandEncoder \"renderContext_41\"].\n",
+		"uncaught: Cannot read properties of null (reading 'isDepthTexture')",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"console: three.js met a WebGPU GPUValidationError error: [Invalid CommandBuffer from CommandEncoder \"renderContext_41\"] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer from CommandEncoder \"renderContext_41\"]])\n",
+		"failed to load http://localhost:6271/__null3d/report?name=compare: net::ERR_ABORTED"
+	],
+	"report": {
+		"page": "compare",
+		"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+		"url": "http://localhost:6271/tests/pages/compare.html?compare=battle&engine=threejs&gpu=webgpu&ramp=full&size=1280x720&pipeline=visibility&still-camera=off",
+		"calibrationMs": 0.6899999976158142,
+		"ok": true,
+		"engine": "threejs",
+		"label": "three.js 0.187.0, WebGPURenderer, WebGPU, visibility buffer",
+		"tier": "webgpu",
+		"mode": {
+			"hold": null
+		},
+		"ramp": {
+			"floorFps": 20,
+			"held": 0,
+			"drew": 240,
+			"skipped": [],
+			"stopReason": "below-floor",
+			"steps": [
+				{
+					"step": 0,
+					"count": 200,
+					"fps": 2.083691467804364,
+					"cpuMs": 355.4975000023842
+				},
+				{
+					"step": 1,
+					"count": 240,
+					"fps": 3.968293336243416,
+					"cpuMs": 195.72875000536442
+				}
+			],
+			"seconds": 5.851199999988079
+		}
+	}
+}
