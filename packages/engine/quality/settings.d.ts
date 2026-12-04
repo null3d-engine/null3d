@@ -39,6 +39,15 @@ export interface SharedSettings {
 		readonly changes: 'live';
 		readonly values: 'flag';
 	};
+	/**
+	 * True where WebGPU runs occlusion culling on a desktop, which draws the occluders' depth with
+	 * pipelines of its own. Phones and tablets keep it off.
+	 */
+	readonly gpuOcclusion: {
+		readonly presets: OnPresets<boolean>;
+		readonly changes: 'start';
+		readonly values: 'flag';
+	};
 	/** The most memory in MiB that the engine's shared memory grows to. */
 	readonly memoryMaximumMiB: {
 		readonly presets: OnPresets<number>;

@@ -1,10 +1,12 @@
 # D-442: Count a scene's load with the engine's own rules
 
-Status: decided and built. `bunx @null3d/cli assets budget` reports a scene's load by class and for its first view. The engine shares its texture memory rules with it as `@null3d/engine/texture-memory`, and the preset table's rows that decide the depth prepass and the memory maximum as `@null3d/engine/quality-presets`. On a game's real scene it reproduces the game's own load table, and every difference has a stated cause. Pages that load the same files measure the command's texture figure to within 4 bytes, on WebGPU and on WebGL2.
+Status: decided and built. `bunx @null3d/cli assets budget` reports a scene's load by class and for its first view. The engine shares its texture memory rules with it as `@null3d/engine/texture-memory`.
+
+The engine also shares the preset table's rows that decide the depth prepass, occlusion culling and the memory maximum as `@null3d/engine/quality-presets`. On a game's real scene the command reproduces the game's own load table, and every difference has a stated cause. Pages that load the same files measure the command's texture figure to within 4 bytes, on WebGPU and on WebGL2.
 
 Summary: The command counts downloads, GPU and engine memory, pipelines and placed triangles and draws, each by the engine's own code. On the Falmouth venue of Velvet Pool it gives the game's 430 files and 466.9 MiB, and 224.9 MiB for the first view. Its phone texture memory is 483.7 MiB against the game's 483.5 MiB, and a page measures 4 bytes more.
 
-At High on WebGPU it counts the engine's 44 pipelines. Its engine memory sum is 140 to 220 MiB under the peak of a page that loads the whole scene at once.
+At High on a desktop's WebGPU it counts 55 pipelines for the models' draws, each in the engine's own list of 101. Its engine memory sum is 139 to 218 MiB under the peak of a page that loads the whole scene at once. So a margin under 218 MiB warns.
 
 ## Question
 
@@ -38,7 +40,7 @@ The scene is the Falmouth venue of the game Velvet Pool, with its scene file mad
 | Engine memory sum, whole scene, desktop and phone | 984.1 and 861.7 MiB | not counted | 649.1 and 581.2 MiB | not counted |
 | Pipelines, first view, WebGPU at Medium (main and shadow) | 23 (17 and 6) | 23 (15 and 8 signatures) | 23 (17 and 6) | 23 (15 and 8) |
 | Pipelines, whole scene, WebGPU at Medium | 33 (24 and 9) | 37 (22 and 15) | 33 (24 and 9) | 37 (22 and 15) |
-| Pipelines, whole scene, WebGPU at High | 44 (24, 9 and 11 prepass) | not counted | 44 | not counted |
+| Pipelines, whole scene, WebGPU at High on desktops | 55 (24, 9, 11 prepass and 11 occluders) | not counted | 55 | not counted |
 | Pipelines, whole scene, WebGL2 at every preset | 51 (24, 9 and 18 prepass) | not counted | 51 | not counted |
 
 Each class's download, files and phone GPU memory equal the game's figures in both states, except the props class, which is 0.17 MiB higher. That difference is one file, an ETC1S texture with alpha.
@@ -50,6 +52,19 @@ The game's task that measured its first frame on WebGPU at the Low preset decode
 The engine on main now counts every distinct pipeline up to the first frame that draws. With it, at commit 9ecad1ab4, two cold starts of the game again counted 68 pipelines, 63 render and 5 compute. Their lists hold the same 68 rows as the earlier list.
 
 The 17 other rows of a template that a model can take come from the page's own code. They are the cue, the balls, the markers, the probe's stand-ins of the table and lamp, the village lights, and the table rail's coated material.
+
+At High, two cold starts of the same game copy at commit 9ecad1ab4 counted 101 pipelines on WebGPU, in Chrome for Testing on a Mac. They were 89 render and 12 compute, and both lists hold the same rows. The command's 55 keys for that copy's scene are all among them:
+
+| Pass | Engine rows | The command's keys |
+| --- | --- | --- |
+| Main | 40 | 24 |
+| Shadow | 10 | 9 |
+| Depth prepass, at the scene's samples | 11 | 11 |
+| Occluders, depth alone at one sample | 11 | 11 |
+| Sky, bloom, ambient occlusion, final passes, lines, particles, copies and custom materials | 17 | not counted |
+| Compute | 12 | not counted |
+
+The prepass and the occluders share their 11 keys. The engine builds each key twice, once for each pass's targets. The 16 main rows and 1 shadow row that the command does not count are the page's own meshes and materials, as at Low. The compute rows add the light clustering's depth fit and occlusion culling's 3 passes to Low's 5.
 
 In the list from the engine 0.1.8 that the game ships, the stove glass's two rows write no depth. A material that a page builds writes depth unless the page turns that off, in 0.1.8 as now. So the likely cause is that under 0.1.8 the glass drew with the file's own blended material, which writes no depth.
 
@@ -92,13 +107,15 @@ A probe then loaded each class alone on a fresh WebGPU page, at commit 9ecad1ab4
 
 The part grows with the model files' bytes. A fit gives about 1.46 times them plus 11 MiB, and misses the five classes by up to 9 MiB. The classes alone sum to 238.5 MiB, more than the gap of the whole scene at once, as loads at once share some memory. That gap also moved by 65 MiB between two WebGL2 pages of the same scene.
 
-So the command does not count the part. Its report prints the measured 140 to 220 MiB after its engine memory lines. It gives a margin as "below the maximum, before what is not counted", so that the margin does not read as free room.
+So the command does not count the part. It takes the largest gap measured, 218 MiB, as an uncounted allowance. A margin under the maximum that is smaller than the allowance shows as `warn`, "within the uncounted allowance". The report prints the measured 139 to 218 MiB after its engine memory lines.
 
-The sum fits the default maximum of 1,024 MiB on both paths. The measured peaks pass it, and fit the 1,280 MiB that the game's page asks for with the `memory` option.
+The sum fits the default maximum of 1,024 MiB on both paths, with 162.3 MiB left on `astc` and 39.9 MiB on `bc7`. Both margins are under the allowance, so both warn. The measured peaks pass the maximum, and fit the 1,280 MiB that the game's page asks for with the `memory` option.
 
 The depth prepass follows the preset. Falmouth's page turns ambient occlusion on, and its venue has no sun.
 
-On WebGPU, ambient occlusion draws from High, so High draws the prepass with the depth template. That gives 11 prepass pipelines for the whole scene, and 44 in all, as the engine counts. The sun's contact shadows give the same 44.
+On WebGPU, ambient occlusion draws from High, so High draws the prepass with the depth template. That gives 11 prepass pipelines for the whole scene. The sun's contact shadows give the same 11.
+
+On desktops, High also runs occlusion culling, whose occluders take 11 more: 55 in all. Phones and tablets keep occlusion culling off, so they need 44.
 
 WebGL2 draws its prepass on every preset with each draw's own build: 18 prepass pipelines and 51 in all. The probe grid keeps the bounce light off, so no prepass writes its surface term.
 
@@ -117,10 +134,13 @@ The command counts each figure as the engine does, and states each rule in its r
 - Each model file's meshes count once in engine memory, at their size after decompression. A constant adds the engine's own base, the larger of the two empty pages above.
 - The sum of texture data, meshes and base is checked against the page's maximum, for each kind of device on each GPU path that it takes. The maximum is the budget file's `load.memoryMaximumMiB`, or else the preset's `memoryMaximumMiB`, 1,024 MiB on every preset. A first view over it fails, because it loads before the first frame.
 - A whole scene over the maximum fails on phones and tablets (`astc` and `etc2`), because they keep the data as copies. On desktops and laptops (`bc7`, `astc` and `rgba8`) it warns, because a page can load the rest in steps. A Mac on WebGPU takes `astc` and keeps no copies, so the rule follows the kind of device, not the path.
-- The budget file's `load.gpuPaths` names the GPU paths that a project supports. A check on another path is reported, and cannot fail the run. Without it every path counts, so a project gives up a kind of device only by naming the paths that it keeps. The `rgba8` path fails the Falmouth first view, at 1,638.3 MiB in the section 3 state and 1,220.3 MiB now, as the engine would stop there.
+- A margin under the maximum that is smaller than the uncounted allowance, 218 MiB, warns. It is never a pass, and it does not fail the run. Only the counted bytes over the maximum fail.
+- The budget file's `load.gpuPaths` names the GPU paths that a project supports. A check on another path is reported, and cannot fail the run. A budget file without it supports every path, so a project gives up a kind of device only by naming the paths that it keeps.
+- Without a budget file the command only reports. It prints every engine memory line, `rgba8` included, and nothing fails. The `rgba8` path fails the Falmouth first view, at 1,638.3 MiB in the section 3 state and 1,220.3 MiB now, as the engine would stop there.
 - Pipeline keys come from the asset tool's key code, which follows the engine core's key. A key is the template, the permutation bits, the vertex format and the draw state. The vertex format holds each attribute's number type.
 - The scene file states what no model file holds: the probe grid, the lights' shadows and the effects that the page turns on. It also gives the materials that the page gives each model.
 - The command counts the pipelines at a preset on WebGPU and on WebGL2. The engine's preset table and the scene's facts decide where each API draws a depth prepass, as `FrameGraph::depth_prepass` does. The causes are the preset's own prepass, ambient occlusion, contact shadows, the bounce light and screen-space reflections.
+- On desktops and laptops, WebGPU also runs occlusion culling where the preset table's `gpuOcclusion` row turns it on: High and Ultra. Its occluders draw the depth template's prepass keys in a pass of depth alone and one sample, so they are pipelines of their own. The WebGPU count holds them there.
 - A draw whose depth the prepass draws shades where its depth equals the prepass's. WebGPU's prepass draws with the depth template, and WebGL2's with each draw's own build.
 - The preset table's rows that the command reads live in plain JavaScript, `packages/engine/quality/settings.js`, which the engine's table takes them from. Node runs the module as it stands in the asset tool. The asset tool's type check reads it against its declared types, so a row whose values leave its choices fails.
 - The placed triangles and draws are the budget figure: what each file's scene draws at full detail, times the placements. A second figure counts every level of detail of each file once, times the placements, as the game's tool does. In the section 3 state the room's lower levels alone hold 574,796 triangles.
@@ -134,6 +154,8 @@ Options rejected:
 - A whole scene over the maximum as a failure on every path. Without copies, a page that loads in steps reuses the memory: the Falmouth scene peaked at about half its all-at-once figure.
 - The copy rule keyed on the GPU path. A Mac on WebGPU takes the `astc` path and keeps no copies, so a whole scene that it can load in steps would fail there.
 - Only the paths that a project supports by default. A project would then miss a kind of device without saying so.
+- The occluders left out of the count. The game's High list holds 11 of them beside the 11 prepass pipelines.
+- A pass for any margin under the maximum. The Falmouth sum passed with 162.3 MiB to spare on `astc`, and the pages that loaded it peaked over the maximum.
 - One switch in the scene file for the depth prepass. WebGPU draws it at High for ambient occlusion, so one switch cannot describe both APIs at a preset.
 - The memory maximum in the scene file. It is a limit that the page chooses, so the budget file holds it with the other limits.
 - A count of the part not counted, from the model files' bytes. The fit holds for one scene on one GPU path, and the figure of a whole scene changes between loads.
@@ -145,7 +167,7 @@ Options rejected:
 
 ## Consequences
 
-- `packages/cli/src/assets/budget.js` holds the command, registered beside `assets audit` in `packages/cli/src/assets.js`. `shaders.js` gives each draw's keys in the main, shadow and prepass passes, for each kind of prepass.
+- `packages/cli/src/assets/budget.js` holds the command, registered beside `assets audit` in `packages/cli/src/assets.js`. `shaders.js` gives each draw's keys in the main, shadow, prepass and occluder passes, for each kind of prepass.
 - `packages/engine/quality/settings.js` holds the shared rows, exported as `@null3d/engine/quality-presets`. The engine's `presetValue` reads every row with its `settingValue`.
 - The budget file of `assets audit` takes `load` limits at the top and in each class, for the first view and the whole scene. Its top `load` also takes `memoryMaximumMiB`.
 - [The command's docs](../../docs/cli/null3d.md#assets-budget) and the skill's `references/performance.md` describe the command, which bytes count as GPU memory, and which as engine memory. [Textures](../../docs/api/textures.md) names `@null3d/engine/texture-memory`, and [Quality presets](../../docs/concepts/quality-presets.md#the-depth-prepass) names `@null3d/engine/quality-presets`.

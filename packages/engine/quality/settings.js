@@ -1,5 +1,6 @@
 // The rows of the engine's quality preset table that the asset tool also reads: the settings that
-// decide where a frame draws a depth prepass, and the engine memory's maximum. The engine's table
+// decide where a frame draws a depth prepass or occlusion culling's depth, and the engine memory's
+// maximum. The engine's table
 // (`src/quality/presets.ts`) takes these rows from here, and the asset tool's `assets budget`
 // reads them to count a scene's pipelines and engine memory on each preset, so the two never
 // disagree. The other rows stay in the engine's table.
@@ -73,6 +74,17 @@ export const SHARED_SETTINGS = {
 		presets: [false, false, false, false],
 		webgl2: [true, true, true, true],
 		changes: 'live',
+		values: 'flag',
+	},
+	// Two-phase occlusion culling on WebGPU: objects that large opaque objects hide do not draw. It
+	// costs a depth-only draw of the occluders, a depth pyramid and a second culling dispatch, and
+	// a check during play turns those passes off while they hide too little or make the GPU's frame
+	// longer, as another program's GPU work can. High and Ultra, which desktops run, turn it on.
+	// Phones and tablets keep it off on every preset until it passes on the phone GPUs whose
+	// drivers other engines block for GPU culling (chooser.ts, D-22).
+	gpuOcclusion: {
+		presets: [false, false, true, true],
+		changes: 'start',
 		values: 'flag',
 	},
 	// The shared memory's maximum, from 256 MiB to the 4 GiB that the threaded core declares. Every

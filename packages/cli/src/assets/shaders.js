@@ -513,16 +513,18 @@ const BUILT_BITS =
 /**
  * The pipelines that a draw needs, as the engine's core keys them, in each pass: the camera's
  * main pass (`rows_pipeline_of` and `receiving` in `crates/null3d-render/src/frame.rs`, with
- * `probe_template` in `probe_shading.rs`), the shadow pass of a caster (`caster_of`) and the depth
- * prepass (`DrawKey::prepass` and `opaque_with` in `pipelines.rs`). A material that blends and
- * shows both faces draws its back faces and then its front faces, with a pipeline each. A level
- * that fades draws with a second key in the band where it hands over (`fade_key` in `levels.rs`).
- * The bits that a device decides, such as the builds that index draws or halve floats, are not
- * here.
+ * `probe_template` in `probe_shading.rs`), the shadow pass of a caster (`caster_of`), the depth
+ * prepass (`DrawKey::prepass` and `opaque_with` in `pipelines.rs`), and the occluders of WebGPU's
+ * occlusion culling (`occluder` in `pipelines.rs`). The occluders draw the depth template's key of
+ * the prepass in a pass of depth alone and one sample, so their pipelines are others than the
+ * prepass's under the same key. A material that blends and shows both faces draws its back faces
+ * and then its front faces, with a pipeline each. A level that fades draws with a second key in
+ * the band where it hands over (`fade_key` in `levels.rs`). The bits that a device decides, such
+ * as the builds that index draws or halve floats, are not here.
  *
  * @param {Draw} draw
  * @param {DrawScene} [scene]
- * @returns {{ main: string[], shadow: string[], prepass: string[] }}
+ * @returns {{ main: string[], shadow: string[], prepass: string[], occluders: string[] }}
  */
 export function pipelineKeysOf(
 	{ prim, material, skinned, fades },
@@ -608,10 +610,19 @@ export function pipelineKeysOf(
 			format,
 		),
 	];
+	const fits = prepassFits(permutation);
+	const cull = state & STATE_BITS.CULL_NONE;
+	/** @param {number} depthState */
+	const depthTemplate = (depthState) =>
+		keyText(
+			'shadow_depth',
+			PERMUTATION_BITS.PREPASS | (permutation & PERMUTATION_BITS.SKIN),
+			depthState,
+			format,
+		);
 	// While the bounce light draws, the prepass writes its surface term, so it writes color.
-	const prepassState =
-		(state & STATE_BITS.CULL_NONE) | (surfaceMask ? 0 : STATE_BITS.NO_COLOR_WRITE);
-	const prepass = !prepassFits(permutation)
+	const prepassState = cull | (surfaceMask ? 0 : STATE_BITS.NO_COLOR_WRITE);
+	const prepass = !fits
 		? []
 		: drawnPrepass === 'own-vertex-shader'
 			? [
@@ -622,15 +633,10 @@ export function pipelineKeysOf(
 						format,
 					),
 				]
-			: [
-					keyText(
-						'shadow_depth',
-						PERMUTATION_BITS.PREPASS | (permutation & PERMUTATION_BITS.SKIN),
-						prepassState,
-						format,
-					),
-				];
-	return { main, shadow, prepass };
+			: [depthTemplate(prepassState)];
+	// The occluders write depth alone, whichever prepass the frame draws.
+	const occluders = fits ? [depthTemplate(cull | STATE_BITS.NO_COLOR_WRITE)] : [];
+	return { main, shadow, prepass, occluders };
 }
 
 /**

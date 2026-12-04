@@ -800,7 +800,7 @@ bunx @null3d/cli assets budget scene.json --budget texture-budget.json --report 
 
 | Option | Effect | Without it |
 | --- | --- | --- |
-| `--budget <file.json>` | Sorts the models into the classes of the file, and checks the file's load limits | Each model takes the class that the scene file gives it, and nothing is checked |
+| `--budget <file.json>` | Sorts the models into the classes of the file, and checks the file's load limits | Each model takes the class that the scene file gives it. The command only reports: it prints the engine memory lines, `rgba8` included, and nothing fails |
 | `--preset <name>` | The quality preset that the pipelines and the engine memory follow: `low`, `medium`, `high` or `ultra` | The scene file's `preset`, or else `medium` |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 | `--root <folder>` | The folder that the scene file's paths start from | The scene file's folder |
@@ -899,21 +899,26 @@ A scene that loads before its first frame holds its texture data, its meshes and
 | Whole scene, phones and tablets (`astc` and `etc2`) | Fails, because phones keep the texture data as copies, so no order of loading frees it |
 | Whole scene, desktops and laptops (`bc7`, `astc` and `rgba8`) | Warns. A page can load the later models after the first view's data is on the GPU, and the engine reuses the memory that the data leaves |
 
-A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks `astc` twice. Under the maximum, the report prints the margin, before what it does not count.
+A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks `astc` twice. Without a budget file nothing fails, and a sum over the maximum shows as `over`.
+
+Under the maximum, the report prints the margin, before what it does not count. A margin smaller than 218 MiB, the uncounted allowance below, shows as `warn`, "within the uncounted allowance". It is never a pass, and it does not fail the run.
 
 The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher, and a margin is not free room. The report prints what it leaves out, with the measured figure below, after its engine memory lines.
 
-A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`. Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.
+A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`, so the peaks were 218 and 204 MiB above them. Other loads of the scene measured 139 to 192 MiB above. The largest gap, 218 MiB, is the command's uncounted allowance.
+
+Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.
 
 Loaded alone on WebGPU, the classes of that scene took 5 to 138 MiB above their sums. Larger model files took more, but by no fixed ratio. The figure also changes from one load to the next, so the command does not count it. When a margin is small, measure the page's peak with `engine.measure().memory.wasmBytes` ([Memory figures](../api/stats.md#memory-figures)).
 
 #### Pipelines
 
-The report counts the render pipelines that the models' draws need, by the engine's own keys, at the preset on WebGPU and on WebGL2. A key is the shading template, the permutation bits, the vertex format and the draw state. The vertex format holds each attribute's number type. The report counts three passes apart:
+The report counts the render pipelines that the models' draws need, by the engine's own keys, at the preset on WebGPU and on WebGL2. A key is the shading template, the permutation bits, the vertex format and the draw state. The vertex format holds each attribute's number type. The report counts four passes apart:
 
 - The main pass, with the probe grid and the received shadows that the scene file states.
 - The shadow pass, for the models that cast shadows, when a light casts them.
 - The depth prepass. The total counts it only on an API that draws one.
+- The occluders of occlusion culling, on WebGPU. The total counts them only at a preset that runs it.
 
 The engine's preset table decides where each API draws a depth prepass, with the scene file's facts. The command reads the table from `@null3d/engine/quality-presets` ([The depth prepass](../concepts/quality-presets.md#the-depth-prepass)), and its help prints the same rules:
 
@@ -925,7 +930,11 @@ WebGPU   High, Ultra, with "ao" in post (ambient occlusion)
 WebGL2   every preset (the preset's own prepass)
 ```
 
-The bounce light also needs HDR color, which the engine draws where the device renders floating-point targets. The report names the preset and the cause of each API's prepass, such as `WebGPU High: a depth prepass for ambient occlusion`.
+The bounce light also needs HDR color, which the engine draws where the device renders floating-point targets.
+
+On desktops and laptops, WebGPU also runs occlusion culling on High and Ultra. It draws the occluders' depth with the keys of the depth template's prepass, in pipelines of its own. The WebGPU total holds them there. Phones and tablets keep occlusion culling off, so they draw that many fewer pipelines.
+
+The report names the preset and the cause of each API's prepass, such as `WebGPU High: a depth prepass for ambient occlusion; occlusion culling on desktops and laptops`.
 
 A draw whose depth the prepass draws shades only where its depth equals the prepass's, and writes no depth. WebGPU draws its prepass with the depth template. WebGL2 draws it with each draw's own build.
 
@@ -961,7 +970,7 @@ The budget file of `assets audit` takes the load limits, in a `load` object at t
 | `downloadBytes` | The files to download take more bytes |
 | `residentBytes` | The textures take more GPU memory on a path. It takes a number for every path, or an object by path with `default` for the other paths |
 | `copyBytes` | The copies that phones keep take more bytes on a path. It takes the same forms as `residentBytes` |
-| `pipelines` | The total of pipelines on WebGPU or on WebGL2 is higher |
+| `pipelines` | The total of pipelines on WebGPU or on WebGL2 is higher. The WebGPU total holds the occluders where desktops run occlusion culling |
 | `triangles`, `draws` | The placed triangles or draws are more |
 
 The top `load` object also takes two more keys:
@@ -969,11 +978,11 @@ The top `load` object also takes two more keys:
 - `memoryMaximumMiB`: the page's engine memory maximum, which the engine memory check takes in place of the preset's.
 - `gpuPaths`: the GPU paths that the project supports. The report still checks the other paths, and marks a result over its limit there `over`, which does not fail the run.
 
-Without `gpuPaths`, every path counts. That default is strict on purpose: a project leaves a kind of device out only by naming the paths that it keeps.
+A budget file without `gpuPaths` supports every path. That default is strict on purpose: a project leaves a kind of device out only by naming the paths that it keeps. Without a budget file, no path fails.
 
 The report prints each class and then the scene, each limit with its result. A failed limit also prints how far over it is: in bytes below 1 MiB, and in MiB above.
 
-The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. A mistake in the scene file names its key and what the key takes.
+The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
 
 ## shaders record
 

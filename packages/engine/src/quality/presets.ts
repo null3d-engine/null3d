@@ -408,17 +408,7 @@ export const QUALITY_SETTINGS = {
 		values: 'flag',
 	},
 	depthPrepass: SHARED_SETTINGS.depthPrepass,
-	// Two-phase occlusion culling on WebGPU: objects that large opaque objects hide do not draw. It
-	// costs a depth-only draw of the occluders, a depth pyramid and a second culling dispatch, and
-	// a check during play turns those passes off while they hide too little or make the GPU's frame
-	// longer, as another program's GPU work can. High and Ultra, which desktops run, turn it on.
-	// Phones and tablets keep it off on every preset until it passes on the phone GPUs whose
-	// drivers other engines block for GPU culling (chooser.ts, D-22).
-	gpuOcclusion: {
-		presets: [false, false, true, true],
-		changes: 'start',
-		values: 'flag',
-	},
+	gpuOcclusion: SHARED_SETTINGS.gpuOcclusion,
 	// The light clustering's slices follow the depth that the frame before measured. On WebGPU a
 	// fitted slice lists about half the lights per shaded fragment, but every fragment reads the
 	// grid's header to find its slice. That read costs more on a weak phone than the shorter light

@@ -3495,6 +3495,11 @@ export interface SharedSettings {
 		readonly values: 'flag';
 		readonly webgl2: OnPresets<boolean>;
 	};
+	readonly gpuOcclusion: {
+		readonly changes: 'start';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+	};
 	readonly memoryMaximumMiB: {
 		readonly changes: 'load';
 		readonly presets: OnPresets<number>;

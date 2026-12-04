@@ -12,7 +12,15 @@ import {
 	setDefaultTimeout,
 	spyOn,
 } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	truncateSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
@@ -31,6 +39,7 @@ import {
 	ENGINE_BASE_BYTES,
 	HELP,
 	lightMapTexture,
+	occlusionRule,
 	parseBudgetArgs,
 	prepassCauses,
 	prepassRuleLines,
@@ -38,6 +47,7 @@ import {
 	sceneOf,
 	textureOf,
 	textureUsesOf,
+	UNCOUNTED_ALLOWANCE_BYTES,
 } from './budget.js';
 import { budgetOf, GPU_PATHS } from './budget-file.js';
 import { encodePixels } from './encoder.js';
@@ -201,9 +211,16 @@ describe("the depth prepass, from the engine's preset table", () => {
 			'         Medium, High, Ultra, with "ssr" in post (screen-space reflections)',
 			"WebGL2   every preset (the preset's own prepass)",
 		]);
-		for (const line of lines) expect(HELP).toContain(line);
+		const occlusion =
+			"On desktops and laptops, WebGPU also runs occlusion culling on High and Ultra. It draws the occluders' depth with the keys of the depth template's prepass, in pipelines of its own.";
+		expect(occlusionRule()).toBe(occlusion);
 		const docs = readFileSync(new URL('../../../../docs/cli/null3d.md', import.meta.url), 'utf8');
-		for (const line of lines) expect(docs).toContain(line);
+		for (const line of lines) {
+			expect(HELP).toContain(line);
+			expect(docs).toContain(line);
+		}
+		expect(HELP.replace(/\s+/g, ' ')).toContain(occlusion);
+		expect(docs).toContain(occlusion);
 	});
 });
 
@@ -550,6 +567,32 @@ describe('the pipeline keys of a draw', () => {
 			expect(pipelineKeysOf(draw!, { prepass, surfaceMask: true }).prepass[0]).toMatch(
 				/ 0x00001000 0x00000000 1$/,
 			);
+	});
+
+	it("keys occlusion culling's occluders with the depth template, writing depth alone", () => {
+		const [plain, both, blended, masked] = scene([
+			{},
+			{ doubleSided: true },
+			{ blend: true },
+			{ mask: true },
+		]) as Parameters<typeof pipelineKeysOf>[0][];
+		// The same key as WebGPU's prepass, in a pass of depth alone, whichever prepass draws and
+		// whether or not it writes the bounce light's surface term.
+		for (const options of [
+			{},
+			{ prepass: 'depth-template', surfaceMask: true },
+			{ prepass: 'own-vertex-shader' },
+		] as const) {
+			expect(pipelineKeysOf(plain!, options).occluders).toEqual([
+				'shadow_depth 0x00001000 0x00000100 1',
+			]);
+			expect(pipelineKeysOf(both!, options).occluders).toEqual([
+				'shadow_depth 0x00001000 0x00000101 1',
+			]);
+		}
+		// A draw that hides nothing, as one that blends or cuts holes, draws no occluder.
+		expect(pipelineKeysOf(blended!).occluders).toEqual([]);
+		expect(pipelineKeysOf(masked!).occluders).toEqual([]);
 	});
 });
 
@@ -906,22 +949,94 @@ describe('a scene', () => {
 		expect(phonesLeftOut.warnings.filter((line) => line.includes('engine memory'))).toHaveLength(2);
 		const firstViewLeftOut = await budgetOfMaximum(11, true, ['bc7']);
 		expect(firstViewLeftOut.pass).toBe(false);
+		// A margin smaller than what the sum leaves out, as measured, warns and does not fail.
 		const within = await budgetOfMaximum(12, true);
 		expect(within.pass).toBe(true);
+		expect(within.engineChecks.every((entry) => entry.verdict === 'warn')).toBe(true);
 		expect(budgetLines(within)).toContain(
-			`  pass  first view, phones and tablets on astc: ${sum}, ${MiB(12 * 2 ** 20 - load)} below the maximum, before what is not counted`,
+			`  warn  first view, phones and tablets on astc: ${sum}, ${MiB(12 * 2 ** 20 - load)} below the maximum, before what is not counted, within the uncounted allowance`,
+		);
+		expect(budgetLines(within).some((line) => line.startsWith('warning:'))).toBe(false);
+		// A margin of the allowance or more passes.
+		const roomyMiB = Math.ceil((load + UNCOUNTED_ALLOWANCE_BYTES) / 2 ** 20);
+		const roomy = await budgetOfMaximum(roomyMiB, true);
+		expect(roomy.engineChecks.every((entry) => entry.verdict === 'pass')).toBe(true);
+		expect(budgetLines(roomy)).toContain(
+			`  pass  first view, phones and tablets on astc: ${sum}, ${MiB(roomyMiB * 2 ** 20 - load)} below the maximum, before what is not counted`,
 		);
 		// The margin is not free room: the report names what the sum leaves out, with the measured
-		// figure, after the engine memory lines.
-		const engineLines = budgetLines(within);
+		// figures and the allowance, after the engine memory lines.
+		const engineLines = budgetLines(roomy);
 		const notCounted = engineLines.findIndex((line) => line.startsWith('  not counted:'));
 		expect(engineLines[notCounted]).toBe(
-			"  not counted: the buffers of loading, the page's own data and the gaps between what the engine holds. A game's scene of 466.9 MiB, loaded at once, peaked 140 to 220 MiB above its sum.",
+			"  not counted: the buffers of loading, the page's own data and the gaps between what the engine holds. A game's scene of 466.9 MiB, loaded at once, peaked 139 to 218 MiB above its sum. A margin smaller than 218.0 MiB, the uncounted allowance, warns.",
 		);
 		expect(engineLines[notCounted - 1]).toStartWith(
 			'  pass  whole scene, desktops and laptops on rgba8',
 		);
-		expect(budgetLines(within).some((line) => line.startsWith('warning:'))).toBe(false);
+	});
+
+	it('reports engine memory without a budget file, and fails nothing', async () => {
+		// A light map of 16,384 texels a side with its direction: more than the preset's maximum on
+		// every path. Its data files are sparse, as the command reads their sizes alone.
+		const light = join(folder, 'huge-light');
+		mkdirSync(light, { recursive: true });
+		const side = 16384;
+		writeFileSync(
+			join(light, 'huge.json'),
+			JSON.stringify({
+				format: 'null3d.baked-light',
+				version: 2,
+				kind: 'light-map',
+				encoding: 'rgb8',
+				width: side,
+				height: side,
+				radianceFile: 'huge.bin',
+				directionFile: 'huge-dir.bin',
+			}),
+		);
+		for (const name of ['huge.bin', 'huge-dir.bin']) {
+			writeFileSync(join(light, name), '');
+			truncateSync(join(light, name), side * side * 3);
+		}
+		const scene = sceneOf(
+			{ lightMaps: [{ file: 'huge-light/huge.json', firstView: true }] },
+			'scene.json',
+		);
+		const unchecked = await sceneBudget(join(folder, 'scene.json'), scene, undefined);
+		expect(unchecked.errors).toEqual([]);
+		expect(unchecked.engineChecks.every((entry) => !entry.pass)).toBe(true);
+		expect(unchecked.engineChecks.map((entry) => entry.verdict)).not.toContain('FAIL');
+		expect(unchecked.pass).toBe(true);
+		const lines = budgetLines(unchecked);
+		expect(lines).toContain(
+			'  Without a budget file nothing fails, and a load over the maximum shows as over.',
+		);
+		expect(lines.filter((line) => line.startsWith('  over  first view, '))).toHaveLength(5);
+		expect(lines.some((line) => line.includes('on rgba8:'))).toBe(true);
+		// A budget file without gpuPaths supports every path, so the same load fails.
+		const checked = await sceneBudget(
+			join(folder, 'scene.json'),
+			scene,
+			budgetOf({}, join(folder, 'budget.json')),
+		);
+		expect(checked.pass).toBe(false);
+		expect(
+			checked.engineChecks
+				.filter((entry) => entry.verdict === 'FAIL')
+				.map((entry) => `${entry.part} ${entry.devices} ${entry.path}`),
+		).toEqual([
+			'firstView desktops bc7',
+			'firstView phones astc',
+			'firstView desktops astc',
+			'firstView phones etc2',
+			'firstView desktops rgba8',
+			'scene phones astc',
+			'scene phones etc2',
+		]);
+		expect(budgetLines(checked)).not.toContain(
+			'  Without a budget file nothing fails, and a load over the maximum shows as over.',
+		);
 	});
 
 	it('counts the placed triangles and draws, and every level apart', async () => {
@@ -937,16 +1052,18 @@ describe('a scene', () => {
 	it("counts each pass's distinct keys on each API, and the shadows of the casters alone", async () => {
 		const result = await report();
 		// At Medium, WebGPU draws no prepass here; WebGL2 draws its own, and its bounce light.
+		// Medium runs no occlusion culling, so the occluders' keys are listed apart.
 		expect(result.apis).toEqual({
-			webgpu: { prepass: 'depth-template', causes: [] },
+			webgpu: { prepass: 'depth-template', causes: [], occlusion: false },
 			webgl2: {
 				prepass: 'own-vertex-shader',
 				causes: ["the preset's own prepass", 'bounce light'],
+				occlusion: false,
 			},
 		});
 		expect(result.total.scene.pipelines).toEqual({
-			webgpu: { main: 2, shadow: 1, prepass: 1, total: 3 },
-			webgl2: { main: 2, shadow: 1, prepass: 2, total: 5 },
+			webgpu: { main: 2, shadow: 1, prepass: 1, occluders: 1, total: 3 },
+			webgl2: { main: 2, shadow: 1, prepass: 2, occluders: 0, total: 5 },
 		});
 		expect(result.models[0]?.pipelines.webgpu.main).toEqual([
 			'instanced_standard_maps 0x00000020 0x00000000 1',
@@ -955,12 +1072,13 @@ describe('a scene', () => {
 			main: ['instanced_standard_maps 0x00000020 0x00000088 1'],
 			shadow: ['shadow_depth 0x00004000 0x00000004 1'],
 			prepass: ['instanced_standard_maps 0x00001020 0x00000000 1'],
+			occluders: [],
 		});
 		const lines = budgetLines(result);
 		expect(lines).toContain(
-			'    pipelines: WebGPU 3 (2 main, 1 shadow, 1 prepass); WebGL2 5 (2 main, 1 shadow, 2 prepass)',
+			'    pipelines: WebGPU 3 (2 main, 1 shadow, 1 prepass, 1 occluder); WebGL2 5 (2 main, 1 shadow, 2 prepass)',
 		);
-		expect(lines).toContain('  WebGPU Medium: no depth prepass');
+		expect(lines).toContain('  WebGPU Medium: no depth prepass, no occlusion culling');
 		expect(lines).toContain(
 			"  WebGL2 Medium: a depth prepass for the preset's own prepass, bounce light",
 		);
@@ -977,10 +1095,15 @@ describe('a scene', () => {
 			undefined,
 		);
 		expect(high.apis.webgpu.causes).toEqual(['contact shadows', 'bounce light']);
-		expect(high.total.scene.pipelines.webgpu.total).toBe(
-			high.total.scene.pipelines.webgpu.main +
-				high.total.scene.pipelines.webgpu.shadow +
-				high.total.scene.pipelines.webgpu.prepass,
+		// High runs occlusion culling on a desktop's WebGPU, whose occluders take a pipeline for
+		// each depth key; WebGL2 has none.
+		expect(high.apis.webgpu.occlusion).toBe(true);
+		expect(high.apis.webgl2.occlusion).toBe(false);
+		const webgpu = high.total.scene.pipelines.webgpu;
+		expect(webgpu.occluders).toBeGreaterThan(0);
+		expect(webgpu.total).toBe(webgpu.main + webgpu.shadow + webgpu.prepass + webgpu.occluders);
+		expect(budgetLines(high)).toContain(
+			'  WebGPU High: a depth prepass for contact shadows, bounce light; occlusion culling on desktops and laptops',
 		);
 		expect(high.models[0]?.pipelines.webgpu.main).toEqual([
 			'instanced_standard_maps 0x00000020 0x00000088 1',

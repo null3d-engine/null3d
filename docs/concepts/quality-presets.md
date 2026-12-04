@@ -294,7 +294,7 @@ So they draw the prepass while they run, whatever the preset or the option says.
 
 Each opaque object then has a depth pipeline beside its own, which the first frame and a warm-up build too. The `depthPrepass` option of `createEngine` replaces the preset's choice. Compare the scene's GPU time with `?prepass=on` and `?prepass=off`, and `quality.set({ depthPrepass })` changes it during play.
 
-The preset table's rows that decide where the prepass draws are plain JavaScript, which tools can import as `@null3d/engine/quality-presets`. They are `depthPrepass`, `aoScale`, `contactShadowSteps`, `bounceRays`, `ssrScale` and `memoryMaximumMiB`, with the list of presets. Their `settingValue` gives a row's value on a preset and GPU path. [`assets budget`](../cli/null3d.md#assets-budget) counts a scene's pipelines at a preset with them.
+The preset table's rows that the asset tool reads are plain JavaScript, which tools can import as `@null3d/engine/quality-presets`. They are `depthPrepass`, `aoScale`, `contactShadowSteps`, `bounceRays`, `ssrScale`, `gpuOcclusion` and `memoryMaximumMiB`, with the list of presets. Their `settingValue` gives a row's value on a preset and GPU path. [`assets budget`](../cli/null3d.md#assets-budget) counts a scene's pipelines at a preset with them.
 
 WebGL2 draws the prepass because of Apple GPUs. On them, a depth prepass restores early rejection of hidden pixels in WebGL2, so each pixel is shaded about once. In the S4 benchmark on an iPad, WebGL2 went from 38 to 60 frames per second on Low. On Medium it went from 17 to 37 frames per second.
 
