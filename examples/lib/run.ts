@@ -15,11 +15,13 @@ import { createDrivePad } from './drive-pad';
 import { createHud } from './hud';
 import {
 	bytesOf,
+	LaterTextures,
 	LOAD_LANES,
 	type LoadLane,
 	LoadMeter,
 	type LoadPhase,
 	LoadPhases,
+	percentOf,
 	StartMeter,
 } from './progress';
 import { addSoundButton } from './sound-button';
@@ -232,21 +234,13 @@ export async function startDemo({
 	 */
 	const growingBar = (data: unknown): void => {
 		const at = data as { done?: unknown; total?: unknown } | undefined;
-		const host = document.getElementById('demo-growth');
-		if (!host) return;
 		const counted = at !== undefined && typeof at.done === 'number' && typeof at.total === 'number';
-		host.hidden = !counted;
-		if (!counted || !at) return;
-		const share =
-			(at.total as number) > 0 ? Math.round(((at.done as number) / (at.total as number)) * 100) : 0;
-		// A finished count hides the bar: the work that it measured is done.
-		host.hidden = share >= 100;
-		if (share >= 100) return;
-		const fill = document.getElementById('demo-growth-fill');
-		const percent = document.getElementById('demo-growth-percent');
-		if (fill) fill.style.width = `${share}%`;
-		if (percent) percent.textContent = `${share}%`;
+		showTitleBar(
+			'demo-growth',
+			counted ? percentOf(at.done as number, at.total as number) : undefined,
+		);
 	};
+	const laterTextures = new LaterTextures();
 	const handleMessage = (type: string, data: unknown): void => {
 		if (type === 'loading') {
 			if (!firstFrame) lastLoadingAt = performance.now();
@@ -299,6 +293,12 @@ export async function startDemo({
 				// The loader hears of the first frame through `hideWhenQuiet`, with any last message.
 				if (stage === 'first-frame') {
 					reachedFirstFrame();
+					return;
+				}
+				// A later residency group's textures reach the GPU after the first frame, so the bar
+				// under the title counts them, not the loader.
+				if (laterTextures.note(stage, progress)) {
+					showTitleBar('demo-detail', laterTextures.share());
 					return;
 				}
 				loader.stage(stage, progress);
@@ -386,6 +386,21 @@ function stopWithDemo(engine: Engine, signal: AbortSignal | undefined): AbortCon
 	const offStop = engine.onStop(end);
 	stop.signal.addEventListener('abort', offStop, { once: true });
 	return stop;
+}
+
+/**
+ * Fills a bar under the demo's title, by its element's `id`, to `share` in whole percent. A share
+ * that is undefined, or full, hides the bar: no work is counted, or the work is done.
+ */
+function showTitleBar(id: string, share: number | undefined): void {
+	const host = document.getElementById(id);
+	if (!host) return;
+	host.hidden = share === undefined || share >= 100;
+	if (share === undefined || share >= 100) return;
+	const fill = document.getElementById(`${id}-fill`);
+	const percent = document.getElementById(`${id}-percent`);
+	if (fill) fill.style.width = `${share}%`;
+	if (percent) percent.textContent = `${share}%`;
 }
 
 /** The text that a scene posts while it loads its files, for the loading overlay. */

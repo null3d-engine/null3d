@@ -320,6 +320,8 @@ A determinate phase has a total, so its bar fills by the share done. An indeterm
 
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The message says that the scene is built. The promises say that the GPU has finished the first frame and that every map reached it. `engine.texturesResident` also rejects when a texture waits to upload while every frame fails for memory for 10 seconds. The loader then shows E1109 instead of waiting for ever.
 
+A scene whose loads name a later residency group hides the loader at `engine.resident()` instead. The reason: `engine.texturesResident` covers every group that the setup loads. The later group's `texture-upload` reports can drive a small bar after the loader has gone.
+
 ### Sketch: name the phases
 
 The `downloads` option starts the first view's files as the module loads. The setup counts their bytes, waits for them, then decodes and builds. It posts each phase with `page.post('loading', ...)`.

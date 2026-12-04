@@ -22,9 +22,9 @@ import type { LightProbeGridData, LightProbeGridOptions } from './light-probes';
 import { Lut, type LutData } from './lut';
 import type { CoreMemory } from './memory';
 import type { Prefab } from './prefab';
+import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
-import type { TextureLoadProgress } from './texture-progress';
 import type { Texture, TextureColorSpace, TextureOptions, Textures } from './textures';
 
 /**
@@ -57,11 +57,29 @@ export interface LoadTextureOptions extends TextureOptions {
 }
 
 /**
+ * The residency group of a load, for the loads whose other options are none.
+ *
+ * @category api/assets
+ */
+export interface LoadGroupOptions {
+	/**
+	 * The residency group of the textures that the load makes, a name of your choice. The first
+	 * frame waits only for the group `'first-view'`, the default. Until the first frame, a later
+	 * group's downloads start once no other download runs, a few at a time; from it on, at once.
+	 * They fetch at low priority, and their textures upload after the first view's.
+	 * `engine.resident(group)` resolves once the group's textures are on the GPU. A scene names at
+	 * most 30 groups, the first view among them. Throws E1226 for a name that is not a non-empty
+	 * string, and for a 31st group.
+	 */
+	group?: string;
+}
+
+/**
  * The options of `assets.loadLightMap`.
  *
  * @category api/assets
  */
-export interface LoadLightMapOptions {
+export interface LoadLightMapOptions extends LoadGroupOptions {
 	/**
 	 * The set of texture coordinates that a material reads the light map at: 0 for the first set,
 	 * 1 for the second. The default is 0. A light map that a bake placed on the second set, as most
@@ -93,7 +111,7 @@ export interface LoadImageOptions {
  *
  * @category api/assets
  */
-export interface LoadGltfOptions {
+export interface LoadGltfOptions extends LoadGroupOptions {
 	/**
 	 * Checks or changes each address that the file names, for a buffer or an image, before it
 	 * downloads. It gets the address resolved against the file's own, and returns the address to
@@ -278,8 +296,6 @@ export class Assets {
 		private readonly extensions = new GltfExtensions(),
 		/** The downloads, which may have started before the loader, for the sketch's list. */
 		private readonly downloads = new Downloads(base),
-		/** The setup's texture loads, which this reports to the host as they decode. */
-		private readonly progress?: TextureLoadProgress,
 		/**
 		 * The models that loads made, which a scene's teardown destroys after its copies. A runner
 		 * that never swaps leaves it out.
@@ -294,7 +310,11 @@ export class Assets {
 		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
 		// or turns the cache off, keeps that answer.
 		this.textures.useDefaultCacheStore?.(defaultCacheStore);
+		this.groups = textures.residency;
 	}
+
+	/** The scene's residency groups, whose loads each texture load counts in. */
+	private readonly groups: ResidencyGroups;
 
 	/**
 	 * Downloads an image file or a KTX2 file, decodes it off the sketch's frames, and makes a
@@ -311,9 +331,10 @@ export class Assets {
 	async loadTexture(url: string | URL, options: LoadTextureOptions = {}): Promise<Texture> {
 		const call = 'assets.loadTexture';
 		const address = this.resolve(url);
-		this.progress?.expect(address.href);
+		const load = this.groups.begin(options.group, call);
+		load.expect(address.href);
 		try {
-			const blob = await this.downloads.load(address, call);
+			const blob = await this.downloads.load(address, call, load.group !== 0);
 			const texture = (await isKtx2(blob))
 				? await loadKtx2(this.textures, blob, address, options, call)
 				: this.textures.fromImage(
@@ -322,12 +343,14 @@ export class Assets {
 						options.premultipliedAlpha ? 1 : 0,
 						call,
 					);
-			this.progress?.decodedTexture(texture, address.href);
+			load.decodedTexture(texture, address.href);
 			this.reloadsFrom(texture, { url: address }, options, call);
 			return texture;
 		} catch (error) {
-			this.progress?.failedTexture(address.href);
+			load.failedTexture(address.href);
 			throw error;
+		} finally {
+			load.end();
 		}
 	}
 
@@ -396,6 +419,24 @@ export class Assets {
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
+		const load = this.groups.begin(options.group, call);
+		const later = load.group !== 0;
+		try {
+			return await this.gltf(address, options, makers, load, later, call);
+		} finally {
+			load.end();
+		}
+	}
+
+	/** The model of `loadGltf`, as one load of a residency group. */
+	private async gltf(
+		address: URL,
+		options: LoadGltfOptions,
+		makers: ModelMakers,
+		load: TextureLoad,
+		later: boolean,
+		call: string,
+	): Promise<Prefab> {
 		const loader = this.loadGltfModule(address, call);
 		// The loader's worker starts as soon as its code arrives, while the file still downloads. A
 		// worker that fails reports it to the load that needs it.
@@ -403,14 +444,15 @@ export class Assets {
 			(gltf) => gltf.startGltfWorker(engineError),
 			() => {},
 		);
-		const [file, gltf] = await Promise.all([this.downloads.load(address, call), loader]);
+		const [file, gltf] = await Promise.all([this.downloads.load(address, call, later), loader]);
 		const prefab = await gltf.loadGltf(
 			{
 				...makers,
 				textures: this.textures,
-				textureProgress: this.progress,
+				textureLoad: load,
 				download: (at, during) =>
-					this.downloads.file(rewritten(at, address, options, during), during),
+					this.downloads.file(rewritten(at, address, options, during), during, later),
+				hurry: (at) => this.downloads.hurry(at),
 				rewrite: (at, during) => rewritten(at, address, options, during),
 				decode: (blob, at, colorSpace, during) =>
 					decode(blob, at, { colorSpace, flipY: false }, during, this.textures.maxSize),
@@ -459,7 +501,10 @@ export class Assets {
 	 * as `loadTexture` does, E1412 also when the faces are not square or not of one size, and E1208
 	 * when `urls` does not hold six addresses.
 	 */
-	async loadCubemap(urls: readonly (string | URL)[]): Promise<Cubemap> {
+	async loadCubemap(
+		urls: readonly (string | URL)[],
+		options: LoadGroupOptions = {},
+	): Promise<Cubemap> {
 		const call = 'assets.loadCubemap';
 		if (!Array.isArray(urls) || urls.length !== 6)
 			throw new EngineError(
@@ -469,12 +514,13 @@ export class Assets {
 		const limit = Math.min(this.textures.maxSize, CUBE_FACE_LIMIT);
 		// The six faces make one texture, so the load carries the first face's address.
 		const faceAddress = this.resolve(urls[0] as string | URL).href;
-		this.progress?.expect(faceAddress);
+		const load = this.groups.begin(options.group, call);
+		load.expect(faceAddress);
 		try {
 			const faces = await Promise.all(
 				urls.map(async (url) => {
 					const address = this.resolve(url);
-					const blob = await this.downloads.load(address, call);
+					const blob = await this.downloads.load(address, call, load.group !== 0);
 					// A face keeps its first row at the top, as three.js uploads a cube texture's images.
 					return decode(blob, address, { flipY: false }, call, limit);
 				}),
@@ -490,11 +536,13 @@ export class Assets {
 				);
 			}
 			const texture = this.textures.fromCubeImages(faces, call);
-			this.progress?.decodedTexture(texture, faceAddress);
+			load.decodedTexture(texture, faceAddress);
 			return new Cubemap(texture, size);
 		} catch (error) {
-			this.progress?.failedTexture(faceAddress);
+			load.failedTexture(faceAddress);
 			throw error;
+		} finally {
+			load.end();
 		}
 	}
 
@@ -506,28 +554,31 @@ export class Assets {
 	 * `loadTexture` does, E1412 when the file holds no table that the engine reads, and E1406 when
 	 * the readers do not load.
 	 */
-	async loadLut(url: string | URL): Promise<Lut> {
+	async loadLut(url: string | URL, options: LoadGroupOptions = {}): Promise<Lut> {
 		const call = 'assets.loadLut';
 		const address = this.resolve(url);
-		const text = await (await this.downloads.load(address, call)).text();
-		const files = await lutMakers(`${call}() of ${address}`);
-		let table: import('./lut-files').LutTable;
+		const load = this.groups.begin(options.group, call);
+		load.expect(address.href);
 		try {
-			table = files.parseLut(text);
-		} catch (error) {
-			throw new EngineError(
-				'E1412',
-				`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
-			);
-		}
-		this.progress?.expect(address.href);
-		try {
+			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
+			const files = await lutMakers(`${call}() of ${address}`);
+			let table: import('./lut-files').LutTable;
+			try {
+				table = files.parseLut(text);
+			} catch (error) {
+				throw new EngineError(
+					'E1412',
+					`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
+				);
+			}
 			const lut = this.lut(table, call);
-			this.progress?.decodedTexture(lut.texture, address.href);
+			load.decodedTexture(lut.texture, address.href);
 			return lut;
 		} catch (error) {
-			this.progress?.failedTexture(address.href);
+			load.failedTexture(address.href);
 			throw error;
+		} finally {
+			load.end();
 		}
 	}
 
@@ -574,18 +625,21 @@ export class Assets {
 	 * as `loadTexture` does, E1412 when the file is not one that the engine reads, and E1406 when a
 	 * reader does not load.
 	 */
-	async loadEnvironment(url: string | URL): Promise<Environment> {
+	async loadEnvironment(url: string | URL, options: LoadGroupOptions = {}): Promise<Environment> {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
+		const load = this.groups.begin(options.group, call);
 		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
-		this.progress?.expect(address.href);
+		load.expect(address.href);
 		try {
-			const environment = await this.environment(address, call);
-			this.progress?.decodedTexture(environment.texture, address.href);
+			const environment = await this.environment(address, call, load.group !== 0);
+			load.decodedTexture(environment.texture, address.href);
 			return environment;
 		} catch (error) {
-			this.progress?.failedTexture(address.href);
+			load.failedTexture(address.href);
 			throw error;
+		} finally {
+			load.end();
 		}
 	}
 
@@ -638,9 +692,9 @@ export class Assets {
 	}
 
 	/** Downloads and reads an environment map's file, and makes its cube texture. */
-	private async environment(address: URL, call: string): Promise<Environment> {
+	private async environment(address: URL, call: string, later: boolean): Promise<Environment> {
 		const [file, reader] = await Promise.all([
-			this.downloads.load(address, call),
+			this.downloads.load(address, call, later),
 			environmentReader(call, String(address)),
 		]);
 		const bytes = await file.arrayBuffer();
@@ -703,16 +757,20 @@ export class Assets {
 	 * 2 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
 	 * probe grid that this engine reads, and E1406 when the reader does not load.
 	 */
-	async loadLightProbeGrid(url: string | URL): Promise<LightProbeGridOptions> {
+	async loadLightProbeGrid(
+		url: string | URL,
+		options: LoadGroupOptions = {},
+	): Promise<LightProbeGridOptions> {
 		const call = 'assets.loadLightProbeGrid';
 		const address = this.resolve(url);
-		this.progress?.expect(address.href);
+		const load = this.groups.begin(options.group, call);
+		load.expect(address.href);
 		try {
-			const text = await (await this.downloads.load(address, call)).text();
+			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
 			const file = await bakedLightFile(text, address, call, 'probe-grid');
 			const { grid } = file;
 			const texture = grid.toTexture(this.textures);
-			this.progress?.decodedTexture(texture, address.href);
+			load.decodedTexture(texture, address.href);
 			return {
 				texture,
 				origin: grid.origin,
@@ -720,8 +778,10 @@ export class Assets {
 				counts: grid.counts,
 			};
 		} catch (error) {
-			this.progress?.failedTexture(address.href);
+			load.failedTexture(address.href);
 			throw error;
+		} finally {
+			load.end();
 		}
 	}
 
@@ -748,7 +808,23 @@ export class Assets {
 		if (DEV && uvSet !== 0 && uvSet !== 1)
 			throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
 		const address = this.resolve(url);
-		const text = await (await this.downloads.load(address, call)).text();
+		const load = this.groups.begin(options.group, call);
+		try {
+			return await this.lightMap(address, uvSet, load, call);
+		} finally {
+			load.end();
+		}
+	}
+
+	/** The light map of `loadLightMap`, as one load of a residency group. */
+	private async lightMap(
+		address: URL,
+		uvSet: 0 | 1,
+		load: TextureLoad,
+		call: string,
+	): Promise<LightMapData> {
+		const later = load.group !== 0;
+		const text = await (await this.downloads.load(address, call, later)).text();
 		const file = await bakedLightFile(text, address, call, 'light-map');
 		const radianceUrl = partAddress(file.radianceFile, address, call);
 		const directionUrl =
@@ -760,22 +836,22 @@ export class Assets {
 		// texture of its own and the material reads it through the light map's array.
 		const mipDirection = file.width > 1 || file.height > 1;
 		const loadAddresses = [radianceUrl.href];
-		this.progress?.expect(loadAddresses[0]);
+		load.expect(loadAddresses[0]);
 		let expected = 1;
 		// The direction's texture starts with the download, so a failed payload counts against a
 		// total that includes it and the total does not grow after the payloads arrive.
 		if (directionUrl !== undefined && !mipDirection) {
 			loadAddresses.push(directionUrl.href);
-			this.progress?.expect(loadAddresses[1]);
+			load.expect(loadAddresses[1]);
 			expected = 2;
 		}
 		let decoded = 0;
 		try {
 			const [radiance, direction] = await Promise.all([
-				this.downloads.load(radianceUrl, call).then((blob) => blob.arrayBuffer()),
+				this.downloads.load(radianceUrl, call, later).then((blob) => blob.arrayBuffer()),
 				directionUrl === undefined
 					? undefined
-					: this.downloads.load(directionUrl, call).then((blob) => blob.arrayBuffer()),
+					: this.downloads.load(directionUrl, call, later).then((blob) => blob.arrayBuffer()),
 			]);
 			const files = await bakedLightReader(`${call}() of ${address}`);
 			let map: BakedLightMapData;
@@ -814,10 +890,10 @@ export class Assets {
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
 			decoded++;
-			this.progress?.decodedTexture(texture, loadAddresses[0]!);
+			load.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {
 				decoded++;
-				this.progress?.decodedTexture(directionTexture, loadAddresses[1] ?? loadAddresses[0]!);
+				load.decodedTexture(directionTexture, loadAddresses[1] ?? loadAddresses[0]!);
 			}
 			return {
 				width: map.width,
@@ -828,7 +904,7 @@ export class Assets {
 				directionTexture,
 			};
 		} catch (error) {
-			for (let k = decoded; k < expected; k++) this.progress?.failedTexture(loadAddresses[k]!);
+			for (let k = decoded; k < expected; k++) load.failedTexture(loadAddresses[k]!);
 			throw error;
 		}
 	}

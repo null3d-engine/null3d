@@ -165,19 +165,6 @@ describe('texture load progress', () => {
 		expect(last).toMatchObject({ phase: 'decode', done: 0, total: 1 });
 	});
 
-	test('stops counting after the setup ends', async () => {
-		const { reports, progress } = tracker();
-		progress.begin();
-		progress.expect();
-		progress.failedTexture();
-		await settle();
-		const sent = reports.length;
-		progress.end();
-		progress.expect();
-		await settle();
-		expect(reports.length).toBe(sent);
-	});
-
 	test('settles once every load decoded or failed and every texture reached the GPU', () => {
 		const { progress } = tracker();
 		progress.begin();
@@ -358,5 +345,20 @@ describe('texture load progress', () => {
 		expect(reports.filter((report) => report.phase === 'decode').length).toBe(decodes);
 		expect(reports.filter((report) => report.phase === 'upload').length).toBeGreaterThan(0);
 		progress.end();
+	});
+
+	test('settles a load that the setup started and that lands after the setup ends', async () => {
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/late.ktx2');
+		progress.end();
+		const texture = fakeTexture(100);
+		progress.decodedTexture(texture, '/late.ktx2');
+		texture.uploaded = true;
+		progress.poll();
+		await settle();
+		expect(progress.settled).toBe(true);
+		expect(lastOf(reports, 'decode')).toMatchObject({ done: 1, total: 1 });
+		expect(lastOf(reports, 'upload')).toMatchObject({ done: 1, total: 1 });
 	});
 });

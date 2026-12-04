@@ -4,9 +4,11 @@
 // The preset is fixed, so no preset check runs, and the sketch draws no effect that reads the
 // frame before. No frame then draws while the textures upload, and the first frame waits for them.
 // The test compares the marks with the engine's own measurement of the start, as well as their
-// order. The production build project runs this file too, against the built page.
+// order. The production build project runs this file too, against the built page. A second test
+// adds a texture in a later residency group, whose file the test holds until the first frame:
+// upload-done then comes with the first view's textures, and textures-resident after the frame.
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -58,6 +60,26 @@ const ROUNDING_MS = 0.05;
 
 const modes = ENGINE_MODES.filter(({ name }) => name === 'pipelined' || name === 'single-threaded');
 
+/** The form of a mark's time: milliseconds with one decimal. */
+const TIME = /^\d+\.\d$/;
+
+/** The canvas's readiness attributes by their names, and each mark's time. */
+async function readMarks(
+	canvas: Locator,
+): Promise<{ attributes: Record<string, string>; marks: Record<Mark, number> }> {
+	const attributes = await canvas.evaluate((element) =>
+		Object.fromEntries(
+			[...element.attributes]
+				.filter((attribute) => attribute.name.startsWith('data-null3d-'))
+				.map((attribute) => [attribute.name, attribute.value]),
+		),
+	);
+	const marks = Object.fromEntries(
+		MARKS.map((name) => [name, Number(attributes[`data-null3d-${name}`])]),
+	) as Record<Mark, number>;
+	return { attributes, marks };
+}
+
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const mode of modes)
 		test(`a start writes its readiness marks on the canvas, in order, ${mode.name} on ${gpu}`, async ({
@@ -70,26 +92,17 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// The last two marks come once the GPU has finished the first frame and holds every
 			// texture; the others are in place by then.
 			for (const last of ['first-frame', 'textures-resident'])
-				await expect(canvas).toHaveAttribute(`data-null3d-${last}`, /^\d+\.\d$/, {
+				await expect(canvas).toHaveAttribute(`data-null3d-${last}`, TIME, {
 					timeout: 30_000,
 				});
-			const attributes = await canvas.evaluate((element) =>
-				Object.fromEntries(
-					[...element.attributes]
-						.filter((attribute) => attribute.name.startsWith('data-null3d-'))
-						.map((attribute) => [attribute.name, attribute.value]),
-				),
-			);
-			const marks = Object.fromEntries(
-				MARKS.map((name) => [name, Number(attributes[`data-null3d-${name}`])]),
-			) as Record<Mark, number>;
+			const { attributes, marks } = await readMarks(canvas);
 			// The marks that the page wrote, in the test's output folder, as a timing tool reads them.
 			await writeFile(
 				testInfo.outputPath('readiness-marks.json'),
 				JSON.stringify(attributes, null, '\t'),
 			);
 			for (const name of MARKS) {
-				expect(attributes[`data-null3d-${name}`], name).toMatch(/^\d+\.\d$/);
+				expect(attributes[`data-null3d-${name}`], name).toMatch(TIME);
 				expect(marks[name], name).toBeGreaterThan(0);
 			}
 			for (const [before, after] of ORDER)
@@ -130,3 +143,48 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			).toBeLessThanOrEqual(2 * ROUNDING_MS + 1e-9);
 			expect(attributes['data-null3d-pipelines-count']).toBe(String(load?.firstFramePipelines));
 		});
+
+const pipelined = ENGINE_MODES.find(({ name }) => name === 'pipelined');
+
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`upload-done comes with the first view's textures, before a later residency group's, on ${gpu}`, async ({
+		page,
+	}) => {
+		// The later group's file waits until the first frame is on the canvas, so its texture is on
+		// the GPU only after the first view's and after the first frame.
+		let release: () => void = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let held = 0;
+		await page.route(/\/budget-checker[^/]*\.png/, async (route) => {
+			held++;
+			await released;
+			await route.continue();
+		});
+		await page.goto(
+			`engine.html?gpu=${gpu}&preset=medium&sketch=textured&later&seconds=0.5&${pipelined?.query}`,
+		);
+		const canvas = page.locator('canvas');
+		await expect(canvas).toHaveAttribute('data-null3d-first-frame', TIME, { timeout: 30_000 });
+		await expect(canvas).toHaveAttribute('data-null3d-upload-done', TIME);
+		await expect.poll(() => held, { timeout: 10_000 }).toBe(1);
+		await expect(canvas).not.toHaveAttribute('data-null3d-textures-resident');
+		release();
+		await expect(canvas).toHaveAttribute('data-null3d-textures-resident', TIME, {
+			timeout: 30_000,
+		});
+		const { marks } = await readMarks(canvas);
+		// The decodes that the mark counts are the first view's, which the setup awaits.
+		expect(marks['decode-done'], 'decode-done by setup-end').toBeLessThanOrEqual(
+			marks['setup-end'],
+		);
+		expect(marks['upload-done'], 'upload-done by first-frame').toBeLessThanOrEqual(
+			marks['first-frame'],
+		);
+		expect(marks['first-frame'], 'first-frame before textures-resident').toBeLessThan(
+			marks['textures-resident'],
+		);
+		const result = await pageResult<{ error?: string }>(page, 60_000);
+		expect(result.error).toBeUndefined();
+	});

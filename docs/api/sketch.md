@@ -154,6 +154,19 @@ export default defineSketch(async ({ assets, engine, scene }) => {
 });
 ```
 
+`engine.resident(group)` resolves once every texture of a [residency group](engine.md#residency-groups) holds its texels on the GPU. With no group, it waits for the first view. A group that no load has named yet waits until one does.
+
+The page's call resolves once, for the start. This call reads the group as it is at the call instead. It resolves at the first frame after the call where no load of the group runs and none of its textures waits to upload. So a scene that streams its content in waves can wait for each wave under one group name.
+
+The check runs at each frame after the setup returns, so never await it in the setup. It never resolves when the engine stops first, or for a scene that `engine.swapScene` replaced.
+
+```ts
+// sketch.ts, during play: a wave of props stands once its maps are on the GPU
+const wave = await Promise.all(files.map((file) => assets.loadGltf(file, { group: 'props' })));
+await engine.resident('props');
+for (const prefab of wave) scene.instantiate(prefab);
+```
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).

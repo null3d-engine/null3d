@@ -2033,7 +2033,8 @@ jobs:
     # The wind job runs `--wind`, whose field the check draws at 16 texels across on
     # SwiftShader, because the processor draws each run of the field's pass, and a run at the
     # page's own 64 texels covers 16 times the texels (.dev/benchmarks.md, "Allocation and
-    # profiling"). The limit is about twice the slowest job's time on a slow runner.
+    # profiling"). It then runs `--groups --middle-tier`, the residency check with every group that
+    # a scene takes. The limit is about twice the slowest job's time on a slow runner.
     name: allocation (${{ matrix.gpu }}, ${{ matrix.part }})
     needs: [build, sketch-shaders, load-pages]
     runs-on: ubuntu-latest
@@ -2111,6 +2112,12 @@ jobs:
       - name: Per-frame allocation with the wind add-on's field
         if: matrix.part == 'wind'
         run: bun run bench:allocation --wind --gpu ${{ matrix.gpu }} --seconds 7
+      # The residency check, which reads the masks of every group that a scene takes in every
+      # frame while a texture of the last group waits. `--middle-tier` keeps it off the top tier,
+      # where a boxed mask would hide, as on a Mac.
+      - name: Per-frame allocation in the residency check of every group
+        if: matrix.part == 'wind'
+        run: bun run bench:allocation --groups --middle-tier --gpu ${{ matrix.gpu }}
 
   load-pages:
     # The production build of the benchmark pages, which the bench shards and the allocation jobs

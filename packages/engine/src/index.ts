@@ -123,6 +123,7 @@ export type {
 	GltfExtensionPart,
 	GltfExtensionPrimitive,
 	LoadGltfOptions,
+	LoadGroupOptions,
 	LoadImageOptions,
 	LoadLightMapOptions,
 	LoadTextureOptions,
@@ -446,6 +447,7 @@ export {
 	VERSION,
 } from './shared/version';
 export type {
+	ResidentOptions,
 	SketchCallbacks,
 	SketchContext,
 	SketchDefinition,

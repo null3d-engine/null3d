@@ -7,7 +7,7 @@
 // repository holds. Each part carries its own lower levels, so every copy picks its own level of
 // detail. Places follow the concept picture, read from the opening view onto this land, and every
 // model is seated on the lowest ground under its footprint, so no part of it hangs over a slope.
-import { type MeshArrays, quat, type SketchContext } from '@null3d/engine';
+import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
@@ -51,17 +51,22 @@ export const GARDEN_FILES = {
 	boulder3: sampleUrl('sources/showcase/creek-garden/boulder-3/boulder-3.glb'),
 } as const;
 
-/** Loads every model at once. */
-export async function loadGarden({ assets }: SketchContext): Promise<GardenModels> {
-	const [statue, lantern, gate, dragon, first, second, third] = await Promise.all([
-		assets.loadGltf(GARDEN_FILES.statue),
-		assets.loadGltf(GARDEN_FILES.lantern),
-		assets.loadGltf(GARDEN_FILES.gate),
-		assets.loadGltf(GARDEN_FILES.dragon),
-		assets.loadGltf(GARDEN_FILES.boulder1),
-		assets.loadGltf(GARDEN_FILES.boulder2),
-		assets.loadGltf(GARDEN_FILES.boulder3),
-	]);
+/** Loads every model at once, with the load options that `options` gives, such as a residency group. */
+export async function loadGarden(
+	{ assets }: SketchContext,
+	options: LoadGltfOptions = {},
+): Promise<GardenModels> {
+	const [statue, lantern, gate, dragon, first, second, third] = await Promise.all(
+		[
+			GARDEN_FILES.statue,
+			GARDEN_FILES.lantern,
+			GARDEN_FILES.gate,
+			GARDEN_FILES.dragon,
+			GARDEN_FILES.boulder1,
+			GARDEN_FILES.boulder2,
+			GARDEN_FILES.boulder3,
+		].map((file) => assets.loadGltf(file, options)),
+	);
 	const statueParts = partsOf(statue);
 	return {
 		slab: statueParts('slab'),

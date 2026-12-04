@@ -60,7 +60,7 @@ The sketch thread and the thread that draws keep their steps' times in the metri
 
 A time that the page took when a message arrived could land after a later step of another thread. For example, the last decode's report can arrive after the setup has returned. A harness could then find the steps out of order.
 
-`upload-done` follows the gate of the first frame. The runner writes it where it decides that the first frame no longer waits for textures. Today that gate is residency, so `upload-done` has the time of `textures-resident`. `decode-done` covers the same textures: every texture load of the setup.
+`upload-done` follows the gate of the first frame. The runner writes it where it decides that the first frame no longer waits for textures. Since [D-437](D-437-residency-groups.md), that gate is the residency of the first view's group. `decode-done` covers the same textures: the first view's loads that the setup started. In a scene with no later group, those are every texture of the setup, and `upload-done` has the time of `textures-resident`.
 
 A gate that waits for fewer textures moves both marks with it. Residency groups (D-437) make that gate the first view's group.
 

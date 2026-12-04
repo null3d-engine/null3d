@@ -4,8 +4,11 @@
 // the same time share one download; the HTTP cache keeps everything else. A live sketch's list
 // starts as soon as its module loads, before the engine's core has arrived, so this part of the
 // loader needs no core. The list keeps few of its files downloading at once, so the engine's own
-// start files find a free connection on a server that gives a page few. A development build also
-// watches the sketch's own loads during the setup, and says when one waited for another
+// start files find a free connection on a server that gives a page few. A load of a later residency
+// group (residency.ts) fetches at low priority. Until the first frame it also waits while any other
+// download runs, and a few download at a time, so the first view's files keep the connections; from
+// the first frame on, each starts at once. A development build
+// also watches the sketch's own loads during the setup, and says when one waited for another
 // (serial-loads.ts).
 
 import { DEV } from '../errors/checks';
@@ -27,6 +30,27 @@ export type FetchFile = (address: URL) => Promise<Response>;
 const fetchFile: FetchFile = (address) => fetch(address);
 
 /**
+ * Fetches a file of a later residency group at low priority, so the first view's files go first
+ * where the browser orders requests, as it does on HTTP/2.
+ */
+const fetchLater: FetchFile = (address) => fetch(address, { priority: 'low' });
+
+/** How many files of later residency groups download at once until the first frame. */
+const LATER_AT_ONCE = 2;
+
+/** A download that waits for its turn, and the start that its turn calls. */
+interface Waiting {
+	download: Promise<Blob>;
+	start(): void;
+}
+
+/** A later group's download that waits for its turn: its start, as its group's or the first view's. */
+interface WaitingLater {
+	download: Promise<Blob>;
+	start(first: boolean): void;
+}
+
+/**
  * Waits before a download's retry. A tunnel or a proxy can refuse a session's first request while
  * the same file serves a moment later, and a short wait lets it answer again.
  */
@@ -46,7 +70,28 @@ export class Downloads {
 	 * The listed files that a load asked for while the most at once downloaded, in the order of
 	 * their loads, by address: each one's download, and the start that the queue calls.
 	 */
-	private readonly asked = new Map<string, { download: Promise<Blob>; start(): void }>();
+	private readonly asked = new Map<string, Waiting>();
+	/**
+	 * The files of later residency groups that wait for their turn, in the order of their loads, by
+	 * address.
+	 */
+	private readonly later = new Map<string, WaitingLater>();
+	/** The downloads under way that are not a later group's, which the later groups wait for. */
+	private firstActive = 0;
+	/** The later groups' downloads under way. */
+	private laterActive = 0;
+	/**
+	 * True from the first frame on, when the later groups' files no longer wait for other downloads
+	 * or for each other.
+	 */
+	private opened = false;
+	/**
+	 * The files that a first view's load waits for through a later group's load that has not asked
+	 * for them yet, which then download as the first view's.
+	 */
+	private readonly urgent = new Set<string>();
+	/** True while a check of the later groups' files waits for the next task. */
+	private laterCheck = false;
 	/** The listed files that download now, whether the list or a load started them. */
 	private listedActive = 0;
 	/** The most listed files that download at once, while no load waits for one. */
@@ -99,14 +144,38 @@ export class Downloads {
 	}
 
 	/**
-	 * A file for one of the sketch's own loading calls. A development build first checks whether
-	 * its download starts only after another load's file arrived.
+	 * A file for one of the sketch's own loading calls, which `later` marks as a later residency
+	 * group's. A development build first checks whether a first view's download starts only after
+	 * another load's file arrived.
 	 */
-	load(address: URL, call: string): Promise<Blob> {
-		if (DEV) this.serial?.starts(address, call, this.starts(address));
-		const download = this.file(address, call);
-		if (DEV) this.serial?.follow(download, address);
+	load(address: URL, call: string, later = false): Promise<Blob> {
+		if (DEV && !later) this.serial?.starts(address, call, this.starts(address));
+		const download = this.file(address, call, later);
+		if (DEV && !later) this.serial?.follow(download, address);
 		return download;
+	}
+
+	/**
+	 * Starts every waiting file of a later residency group, and each later one as its load asks,
+	 * without waiting for other downloads. The runner calls it at the first frame.
+	 */
+	openLater(): void {
+		this.opened = true;
+		this.startLater();
+	}
+
+	/**
+	 * Downloads a later group's file as the first view's: at once, if it waits for its turn, or when
+	 * its load asks for it. A first view's load that waits for a texture that a later group's load
+	 * makes from the file calls it.
+	 */
+	hurry(address: URL): void {
+		const key = address.href;
+		const deferred = this.later.get(key);
+		if (deferred) {
+			this.later.delete(key);
+			deferred.start(true);
+		} else if (!this.pending.has(key)) this.urgent.add(key);
 	}
 
 	/** In a development build, notes the text of a JSON file that a load read. */
@@ -126,10 +195,13 @@ export class Downloads {
 	/**
 	 * A file that `preload` or the list downloaded, a download of it under way, or a download of it
 	 * now. A listed file that has not started becomes the load's own download, which starts at once
-	 * unless the most listed files download, and then goes ahead of the list's other files.
+	 * unless the most listed files download, and then goes ahead of the list's other files. A file
+	 * of a later residency group, which `later` marks, waits for its turn; a first view's load of a
+	 * file that waits so starts it at once.
 	 */
-	file(address: URL, call: string): Promise<Blob> {
+	file(address: URL, call: string, later = false): Promise<Blob> {
 		const key = address.href;
+		const urgent = this.urgent.delete(key);
 		const preloaded = this.preloaded.get(key);
 		if (preloaded) {
 			this.preloaded.delete(key);
@@ -137,7 +209,16 @@ export class Downloads {
 		}
 		const waiting = this.asked.get(key);
 		if (waiting) return waiting.download;
+		const deferred = this.later.get(key);
+		if (deferred) {
+			if (!later) {
+				this.later.delete(key);
+				deferred.start(true);
+			}
+			return deferred.download;
+		}
 		if (this.queued.delete(key)) return this.ask(address, call);
+		if (later && !urgent && !this.pending.has(key)) return this.defer(address, call);
 		return this.share(address, call, fetchFile);
 	}
 
@@ -150,6 +231,13 @@ export class Downloads {
 		const downloads = addresses.map((address) => {
 			const key = address.href;
 			let download = this.preloaded.get(key) ?? this.asked.get(key)?.download;
+			const deferred = this.later.get(key);
+			if (!download && deferred) {
+				// A preload goes ahead of the later groups, so a file that waits starts now.
+				this.later.delete(key);
+				deferred.start(true);
+				download = deferred.download;
+			}
 			if (!download) {
 				if (DEV) this.serial?.starts(address, call, this.starts(address));
 				this.queued.delete(key);
@@ -182,7 +270,12 @@ export class Downloads {
 	/** True when a load of `address` would start a download, rather than take one. */
 	private starts(address: URL): boolean {
 		const key = address.href;
-		return !this.preloaded.has(key) && !this.pending.has(key) && !this.asked.has(key);
+		return (
+			!this.preloaded.has(key) &&
+			!this.pending.has(key) &&
+			!this.asked.has(key) &&
+			!this.later.has(key)
+		);
 	}
 
 	/**
@@ -198,6 +291,61 @@ export class Downloads {
 		});
 		this.asked.set(address.href, { download, start });
 		return download;
+	}
+
+	/**
+	 * The download of a later residency group's file, which starts in its turn, in the order of the
+	 * loads: before the first frame, once no other download runs and while fewer than the most later
+	 * files download. The check waits for the next task, so the first view's loads that the same
+	 * code starts after it begin first.
+	 */
+	private defer(address: URL, call: string): Promise<Blob> {
+		let start: (first: boolean) => void = () => {};
+		const download = new Promise<Blob>((resolve, reject) => {
+			start = (first) => {
+				const fetched = first
+					? this.share(address, call, fetchFile)
+					: this.laterDownload(this.share(address, call, fetchLater, undefined, true));
+				fetched.then(resolve, reject);
+			};
+		});
+		this.later.set(address.href, { download, start });
+		this.scheduleLater();
+		return download;
+	}
+
+	/** Counts a later group's download while it runs, and starts the next one when it ends. */
+	private laterDownload(download: Promise<Blob>): Promise<Blob> {
+		this.laterActive++;
+		const next = () => {
+			this.laterActive--;
+			this.startLater();
+		};
+		download.then(next, next);
+		return download;
+	}
+
+	/** Checks the later groups' waiting files in the next task, once however many ask. */
+	private scheduleLater(): void {
+		if (this.laterCheck || this.later.size === 0) return;
+		this.laterCheck = true;
+		setTimeout(() => {
+			this.laterCheck = false;
+			this.startLater();
+		}, 0);
+	}
+
+	/**
+	 * Starts the later groups' waiting files in the order of their loads: all of them from the first
+	 * frame on, and before it while no other download runs and fewer than the most later files
+	 * download.
+	 */
+	private startLater(): void {
+		for (const [key, waiting] of this.later) {
+			if (!this.opened && (this.firstActive > 0 || this.laterActive >= LATER_AT_ONCE)) return;
+			this.later.delete(key);
+			waiting.start(false);
+		}
 	}
 
 	/**
@@ -239,12 +387,16 @@ export class Downloads {
 		}
 	}
 
-	/** The download of an address under way, or a new one with `fetch`. */
+	/**
+	 * The download of an address under way, or a new one with `fetch`. A new download that is not a
+	 * later group's, which `later` marks, holds the later groups' files back while it runs.
+	 */
 	private share(
 		address: URL,
 		call: string,
 		fetch: FetchFile,
 		response?: Promise<Response>,
+		later = false,
 	): Promise<Blob> {
 		const key = address.href;
 		let download = this.pending.get(key);
@@ -252,7 +404,12 @@ export class Downloads {
 			download = this.download(address, call, fetch, response);
 			this.pending.set(key, download);
 			if (DEV) this.serial?.begin(download);
-			const forget = () => this.pending.delete(key);
+			if (!later) this.firstActive++;
+			const forget = () => {
+				this.pending.delete(key);
+				if (later || --this.firstActive > 0) return;
+				this.scheduleLater();
+			};
 			download.then(forget, forget);
 		}
 		return download;

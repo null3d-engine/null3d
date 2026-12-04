@@ -76,6 +76,8 @@ const engine = await createEngine({
 
 await engine.firstFrame;                 // the GPU finished the first frame; rejects with the failure when the engine stops drawing first
 await engine.texturesResident;           // every material's map is on the GPU: now remove the loading screen; rejects with E1109 on a sustained upload stall
+await engine.resident();                 // the first view's maps alone, for a scene whose loads name a later group: remove the loading screen here instead
+await engine.resident('detail');         // the textures of the loads with { group: 'detail' }; once, for the start
 engine.postToSketch('difficulty', { level: 2 });            // an optional third argument lists transferables
 const off = engine.onSketchMessage((type, data) => { /* ... */ }); // the first handler also gets earlier messages
 off();                                   // every on... call returns a function that removes its handler
@@ -137,6 +139,8 @@ export default defineSketch(async (ctx) => {
 - `setup` can be `async`. The first frame waits for its promise, and `createEngine` resolves only after it. An error it throws makes `createEngine` reject.
 - `ctx.engine.viewport` gives `{ width, height, pixelRatio }`: the canvas size in CSS pixels, and the pixel ratio the engine draws with. The engine reads them at the start of each frame. `ctx.engine.capabilities` holds the values of `engine.capabilities` on the page.
 - `ctx.engine.firstFrame` resolves once the GPU has finished the first frame. Start the downloads of later stages in its `then`, never with a frame count. Never await it in the setup, which the first frame waits for. Hold mode and replays resolve it after their last frame, so load what a held frame shows in the setup when `ctx.engine.held` is true.
+- Residency groups: every texture load and code-made texture takes `group`, a name of your choice; `'first-view'` is the default. The first frame waits for the first view's textures alone. A later group uploads after them, in the order that the scene first named it. A scene names at most 30 groups (E1226).
+- `ctx.engine.resident(group)` reads the group at the call, and resolves at the first frame after it where the group is resident. So it waits for each new wave; never await it in the setup. A development build warns of a wait whose group no load names for 30 seconds, counted from the first frame or from a later wait. (`api/engine`, "Residency groups")
 - In `onLateUpdate`, `getWorldPosition` already gives this frame's positions, and setters show in the same frame. Structural changes made there, such as creating an object, wait for the next frame.
 - Fixed steps fall due from sketch time. The first frame and the first after a pause run none. A frame runs at most `maxFixedSteps` and drops the rest. `time` keeps the frame's values during the steps, so count simulation time with `step`. Read `wasPressed` in `onUpdate`, because some frames run no fixed step.
 - `rotation` takes a quaternion `(x, y, z, w)`. For a turn of `a` radians about an axis, put `sin(a/2)` along the axis and `cos(a/2)` in `w`. The engine scales one more than one per cent off unit length, so a mistyped quaternion still only turns the object.

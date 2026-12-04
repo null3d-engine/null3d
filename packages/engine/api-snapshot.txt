@@ -100,14 +100,14 @@ declare class Assets {
 	cache(name: string, version: number | string): DerivedCache;
 	lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array>;
 	loadBinary(url: URL | string): Promise<ArrayBuffer>;
-	loadCubemap(urls: readonly (URL | string)[]): Promise<Cubemap>;
-	loadEnvironment(url: URL | string): Promise<Environment>;
+	loadCubemap(urls: readonly (URL | string)[], options?: LoadGroupOptions): Promise<Cubemap>;
+	loadEnvironment(url: URL | string, options?: LoadGroupOptions): Promise<Environment>;
 	loadGltf(url: URL | string, options?: LoadGltfOptions): Promise<Prefab>;
 	loadImageBitmap(url: URL | string, options?: LoadImageOptions): Promise<ImageBitmap>;
 	loadJson<T = unknown>(url: URL | string): Promise<T>;
 	loadLightMap(url: URL | string, options?: LoadLightMapOptions): Promise<LightMapData>;
-	loadLightProbeGrid(url: URL | string): Promise<LightProbeGridOptions>;
-	loadLut(url: URL | string): Promise<Lut>;
+	loadLightProbeGrid(url: URL | string, options?: LoadGroupOptions): Promise<LightProbeGridOptions>;
+	loadLut(url: URL | string, options?: LoadGroupOptions): Promise<Lut>;
 	loadTexture(url: URL | string, options?: LoadTextureOptions): Promise<Texture>;
 	lutFromData(table: LutData): Promise<Lut>;
 	onProgress(handler: ProgressHandler): () => void;
@@ -536,6 +536,7 @@ export interface Engine {
 	registerVideo(video: HTMLVideoElement, options: VideoOptions): () => void;
 	readonly report: CapabilityReport;
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
 	setPaused(paused: boolean): void;
 	simulateGpuLoss(): void;
@@ -1378,10 +1379,14 @@ export interface LoadFigures {
 	warmUpMs: null | number;
 }
 
-export interface LoadGltfOptions {
+export interface LoadGltfOptions extends LoadGroupOptions {
 	decodedMemoryMiB?: number;
 	maxLevels?: number;
 	rewriteUrl?: (address: URL) => URL | null | string;
+}
+
+export interface LoadGroupOptions {
+	group?: string;
 }
 
 export interface LoadImageOptions {
@@ -1390,7 +1395,7 @@ export interface LoadImageOptions {
 	premultipliedAlpha?: boolean;
 }
 
-export interface LoadLightMapOptions {
+export interface LoadLightMapOptions extends LoadGroupOptions {
 	uvSet?: 0 | 1;
 }
 
@@ -2288,6 +2293,9 @@ export interface ReplayResult {
 	stopped: boolean;
 }
 
+export interface ResidentOptions {
+}
+
 export interface RingOptions extends ShapeLevels {
 	innerRadius?: number;
 	outerRadius?: number;
@@ -2463,6 +2471,7 @@ export interface SketchEngine {
 	readonly capabilities: EngineCapabilities;
 	readonly firstFrame: Promise<void>;
 	readonly held: boolean;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	readonly viewport: SketchViewport;
 }
 
@@ -2721,6 +2730,7 @@ export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
 	etaSeconds?: number;
+	group?: string;
 	perSecond?: number;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
@@ -2837,6 +2847,7 @@ export interface TextureOptions {
 	anisotropy?: number;
 	colorSpace?: TextureColorSpace;
 	filter?: TextureFilter;
+	group?: string;
 	mipmaps?: boolean;
 	uvSet?: 0 | 1;
 	wrap?: TextureWrap | readonly [TextureWrap, TextureWrap];
@@ -3664,6 +3675,7 @@ declare const ERROR_FIXES: {
 	E1223: string;
 	E1224: string;
 	E1225: string;
+	E1226: string;
 	E1301: string;
 	E1302: string;
 	E1303: string;

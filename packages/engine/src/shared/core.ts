@@ -741,6 +741,11 @@ export interface CoreGlue extends CoreErrors {
 	 * Then the store fits the textures to their memory budget.
 	 */
 	syncTextures(imagesArrived: number, framesTaken: number): void;
+	/**
+	 * Puts a texture into a residency group: 0 for the first view, or a later group, whose uploads
+	 * wait behind every earlier group's. A texture whose texels wait moves to its group's place.
+	 */
+	setTextureGroup(texture: number, group: number): number;
 	/** Notes that the page can load a texture's texels again from its file, at any mip level. */
 	setTextureReloadable(texture: number): number;
 	/**
@@ -1590,6 +1595,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setTextureRegion',
 	'destroyTexture',
 	'syncTextures',
+	'setTextureGroup',
 	'setTextureReloadable',
 	'takeTextureReload',
 	'failTextureReload',

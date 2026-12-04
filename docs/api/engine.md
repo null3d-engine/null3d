@@ -36,7 +36,7 @@ try {
 
 `engine.firstFrame` resolves once the GPU has finished the first frame that draws. If the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended its frames, such as [E1404](../errors/E1404.md) when the thread that draws fails. A destroy before the first frame rejects it with [E1420](../errors/E1420.md).
 
-While textures still upload, the engine first records frames that run the scene's texture uploads and creations without drawing. The promise then waits for the first frame with draws. This holds on every device. The `?load-frames=off` switch makes every frame draw instead.
+While the first view's textures still upload, the engine first records frames that run the scene's texture uploads and creations without drawing, on every device. The promise then waits for the first frame with draws. The `?load-frames=off` switch makes every frame draw instead. The textures of a later [residency group](#residency-groups) upload after the first frame, over frames that draw.
 
 `engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame. Its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. The upload frames draw nothing, so this promise can resolve just before `engine.firstFrame`.
 
@@ -45,6 +45,62 @@ Await both promises before the page reports the scene ready. A scene with no tex
 It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running. The uploads finish when memory frees.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
+
+### Residency groups
+
+A scene can load more textures than its first view shows. Give the rest a group of their own, and the first frame waits for the first view's textures alone. Each texture load takes a `group` option, a name of your choice, and so does a texture that the sketch makes in code ([Textures](textures.md#options)). A load that names no group belongs to `'first-view'`.
+
+The loads that take the option are `assets.loadGltf`, `loadTexture`, `loadEnvironment`, `loadCubemap`, `loadLightMap`, `loadLut` and `loadLightProbeGrid`.
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ assets, scene }) => {
+  const hall = assets.loadGltf('/models/hall-v2.glb'); // the first view
+  const props = assets.loadGltf('/models/props-v2.glb', { group: 'detail' });
+  scene.instantiate(await hall);
+  void props.then((prefab) => scene.instantiate(prefab)); // the props stand as they land
+});
+```
+
+```ts
+// page.ts
+await engine.firstFrame;
+await engine.resident(); // the first view's maps are on the GPU: remove the loading screen
+await engine.resident('detail'); // the props' maps are on the GPU too
+```
+
+The first frame, and the upload-only frames before it, wait for the first view's textures alone. The textures of a later group upload after them, over frames that draw. The groups upload in the order that the scene first named them. Until its texels arrive, a later texture draws as if its material had no map.
+
+`engine.resident(group)` resolves the first time that the group's textures are all on the GPU. Then no load of the group runs, and none of its textures waits to upload. With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
+
+A group that no load has named yet waits until a load names it and its textures arrive. So a group whose loads start after the first frame resolves too. Each group resolves once, for the start, and a later load of the group does not reopen it. The promise rejects as `engine.texturesResident` does.
+
+`engine.texturesResident` covers every load that the setup calls, in every group. So a page that waits for it also waits for the later groups. A page with a later group hides its loading screen at `engine.firstFrame` and `engine.resident()` instead.
+
+A load that starts after the setup counts only when it starts before the promise resolves. When a scene starts a group's loads at the first frame, the promise can resolve with the first view, before those loads start.
+
+In the sketch, `ctx.engine.resident(group)` reads the group as it is at the call. It resolves at the first frame after the call where the group is resident. So a call after a new wave of loads waits for that wave ([The engine field](sketch.md#the-engine-field)).
+
+The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages report while the setup runs. A later group's stages also report after the setup. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
+
+A development build warns once of a wait for a group that no load or texture names, on the page or in the sketch. The warning comes after 30 seconds of the scene's time. The count starts at the first frame, or at the wait when the wait comes later. Without the warning, a misspelled name would wait for ever.
+
+The loads and textures of one scene name at most 30 groups, the first view among them. A load or a texture that names a 31st group throws [E1226](../errors/E1226.md). A call that gets a name that is not a non-empty string throws it too.
+
+Both waits take options as their second parameter, and no option exists. A development build refuses any option with [E1213](../errors/E1213.md).
+
+<details>
+<summary>Technical details: downloads and shared textures</summary>
+
+Until the first frame, a later group's download starts only while no other download runs, and at most two run at once. From the first frame on, each one starts at once. They ask the browser for a low fetch priority.
+
+Over HTTP/1.1, the large files that the setup starts still share the connections with the first frame's shader files. So start those files at the first frame ([A fast start](../guides/start-time.md#draw-the-first-frame-before-the-large-models)).
+
+A texture that the loads of two groups share joins the earlier group. It keeps that group after the earlier load lets it go. When a first view's load needs a file that a later load downloads, that download starts at once, at the first view's priority. The groups are in [residency.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/residency.ts), and the downloads in [downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts).
+
+</details>
 
 ### Report the start's progress
 

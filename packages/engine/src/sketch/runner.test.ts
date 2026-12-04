@@ -51,8 +51,14 @@ import {
 	setJobTasks,
 	taskTakers,
 } from '../shared/task-host';
+import { RESIDENT_WAIT } from '../shared/texture-progress';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
-import { defineSketch, type SketchContext, type SketchOptions } from './define-sketch';
+import {
+	defineSketch,
+	type ResidentOptions,
+	type SketchContext,
+	type SketchOptions,
+} from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
 import type { QualityStart, QualityUpdate } from './quality';
 import {
@@ -471,6 +477,21 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 type GlueAnswers = Partial<Record<keyof CoreGlue, (field: number) => number>>;
 
 /**
+ * The core's texture figures while `waiting()` textures wait to upload, in the residency groups
+ * that `groups()` marks with bit `n` for group `n`: the first view's alone unless it says otherwise.
+ */
+function waitingTextures(
+	waiting: () => number,
+	groups: () => number = () => (waiting() > 0 ? 1 : 0),
+): (field: number) => number {
+	return (field) => {
+		if (field === C.TEXTURE_STAT_WAITING) return waiting();
+		if (field === C.TEXTURE_STAT_WAITING_GROUPS) return groups();
+		return 0;
+	};
+}
+
+/**
  * How the thread that draws behaves in a test: the intervals it records, in ms. With `replayMs`,
  * each frame's replay lasts that long after the frame is taken, and `overwritten` gets each frame
  * whose list the sketch recorded again during its replay. `refreshHz` is the refresh rate that
@@ -575,6 +596,7 @@ async function start(
 		listed,
 		data,
 		resident,
+		groupResident,
 		stall,
 		textureProgress,
 	}: {
@@ -618,10 +640,18 @@ async function start(
 		data?: string;
 		/** How the page hears that the setup's textures reached the GPU. */
 		resident?: () => void;
+		/** How the page hears that one residency group's textures reached the GPU. */
+		groupResident?: (group: string) => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
-		/** How the page hears of a setup's texture loads, which keeps the runner's load count. */
-		textureProgress?: (phase: 'decode' | 'upload', done: number, total: number) => void;
+		/** How the page hears of each residency group's texture loads. */
+		textureProgress?: (
+			phase: 'decode' | 'upload',
+			done: number,
+			total: number,
+			figures: unknown,
+			group: string,
+		) => void;
 	} = {},
 ) {
 	const log: string[] = [];
@@ -704,6 +734,7 @@ async function start(
 			listed,
 			data,
 			texturesResident: resident,
+			resident: groupResident,
 			textureStall: stall,
 			textureProgress,
 		},
@@ -777,7 +808,7 @@ describe('SketchRunner', () => {
 		let waiting = 2;
 		const heard: number[] = [];
 		const { runner } = await start(() => ({}), undefined, {
-			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0) },
+			answers: { textureStat: waitingTextures(() => waiting) },
 			resident: () => heard.push(waiting),
 		});
 		runner.step(0);
@@ -792,7 +823,7 @@ describe('SketchRunner', () => {
 	it('keeps when the setup’s decodes, the first frame’s uploads and residency ended, once', async () => {
 		let waiting = 2;
 		const { runner, metrics } = await start(() => ({}), undefined, {
-			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0) },
+			answers: { textureStat: waitingTextures(() => waiting) },
 		});
 		const reader = new MetricsReader(metrics);
 		runner.step(0);
@@ -804,7 +835,8 @@ describe('SketchRunner', () => {
 		runner.step(16);
 		const resident = reader.texturesResidentTime;
 		expect(resident).toBeGreaterThanOrEqual(reader.setupEnd);
-		// The first frame waits for every texture of the setup, so its uploads end with residency.
+		// With no later group, the first view's residency is the whole scene's, so the uploads that
+		// the first frame waits for end with residency.
 		expect(reader.uploadDoneTime).toBe(resident);
 		waiting = 2;
 		runner.step(32);
@@ -813,9 +845,30 @@ describe('SketchRunner', () => {
 		expect(reader.texturesResidentTime).toBe(resident);
 	});
 
+	it('keeps the end of the first frame’s uploads at the first view’s residency, before a later group’s', async () => {
+		let later: { end(): void } | undefined;
+		const { runner, metrics } = await start(
+			(context) => {
+				later = context.textures.residency.begin('detail', 'assets.loadTexture');
+				return {};
+			},
+			undefined,
+			{ answers: { textureStat: waitingTextures(() => 0) } },
+		);
+		const reader = new MetricsReader(metrics);
+		runner.step(0);
+		// The first view is resident while the later group's load runs.
+		expect(reader.uploadDoneTime).toBeGreaterThan(0);
+		expect(reader.texturesResidentTime).toBe(0);
+		later?.end();
+		runner.step(16);
+		expect(reader.texturesResidentTime).toBeGreaterThanOrEqual(reader.uploadDoneTime);
+		expect(reader.texturesDecodedTime).toBeLessThanOrEqual(reader.uploadDoneTime);
+	});
+
 	it('writes the decodes’ time once while a texture uploads in every frame, as a canvas texture does', async () => {
 		const { runner, metrics } = await start(() => ({}), undefined, {
-			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? 1 : 0) },
+			answers: { textureStat: waitingTextures(() => 1) },
 		});
 		const reader = new MetricsReader(metrics);
 		const decoded = spyOn(
@@ -831,21 +884,24 @@ describe('SketchRunner', () => {
 	});
 
 	it('keeps the time of the setup’s last decode once every load has decoded', async () => {
-		const { runner, metrics } = await start(() => ({}), undefined, {
-			answers: { textureStat: () => 0 },
-			textureProgress: () => {},
-		});
+		let load: { expect(address: string): void; decodeFinished(address: string): void; end(): void };
+		const { runner, metrics } = await start(
+			(context) => {
+				load = context.textures.residency.begin(undefined, 'assets.loadTexture');
+				load.expect('a.png');
+				return {};
+			},
+			undefined,
+			{ answers: { textureStat: () => 0 }, textureProgress: () => {} },
+		);
 		const reader = new MetricsReader(metrics);
-		const loads = (
-			runner as unknown as {
-				textureLoads: { started: number; decoded: number; lastFinishedAt: number };
-			}
-		).textureLoads;
-		loads.started = 1;
+		const loads = (runner as unknown as { residency: { progress: { lastFinishedAt: number }[] } })
+			.residency.progress[0]!;
 		runner.step(0);
 		expect([reader.texturesDecodedTime, reader.texturesResidentTime]).toEqual([0, 0]);
-		loads.decoded = 1;
+		load!.decodeFinished('a.png');
 		loads.lastFinishedAt = 5;
+		load!.end();
 		runner.step(16);
 		expect(reader.texturesDecodedTime).toBeCloseTo(performance.timeOrigin + 5, 6);
 		expect(reader.texturesResidentTime).toBeGreaterThan(0);
@@ -853,9 +909,7 @@ describe('SketchRunner', () => {
 
 	it('marks a frame load-only while the setup uploads textures, and not once they are resident', async () => {
 		let waiting = 3;
-		const answers = {
-			textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0),
-		};
+		const answers = { textureStat: waitingTextures(() => waiting) };
 		const { runner, control } = await start(() => ({}), undefined, {
 			answers,
 			device: { softwareRenderer: true },
@@ -877,7 +931,7 @@ describe('SketchRunner', () => {
 	});
 
 	it('marks a frame load-only without a switch on any device, and draws when the switch stops it', async () => {
-		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const answers = { textureStat: waitingTextures(() => 2) };
 		// Without a switch a software renderer and a real GPU both take load-only frames.
 		for (const softwareRenderer of [true, false]) {
 			const { runner, control } = await start(() => ({}), undefined, {
@@ -900,7 +954,7 @@ describe('SketchRunner', () => {
 	});
 
 	it('draws a frame that a probe captures from, that reads the frame before, or that a check measures', async () => {
-		const waiting = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const waiting = { textureStat: waitingTextures(() => 2) };
 		for (const gate of [
 			{ probesWaiting: () => 1 },
 			{ readsLastFrame: () => 1 },
@@ -923,7 +977,7 @@ describe('SketchRunner', () => {
 	});
 
 	it('draws a setup frame that a swap publishes, even while textures upload', async () => {
-		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const answers = { textureStat: waitingTextures(() => 2) };
 		const { runner, control } = await start(() => ({}), undefined, {
 			answers,
 			device: { softwareRenderer: true },
@@ -935,23 +989,263 @@ describe('SketchRunner', () => {
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (published & 1))).toBe(0);
 	});
 
-	it('draws while a setup load is still unsettled, even with nothing left to upload', async () => {
-		const answers = { textureStat: () => 0 };
-		const { runner, control } = await start(() => ({}), undefined, {
-			answers,
-			device: { softwareRenderer: true },
-			textureProgress: () => {},
-		});
-		// A load that started and has not decoded keeps the setup unsettled, so residency does not
-		// signal. With no upload waiting, the frame must still draw.
-		const loads = (runner as unknown as { textureLoads: { started: number } }).textureLoads;
-		loads.started = 1;
+	it('draws while a setup load still runs, even with nothing left to upload', async () => {
+		const heard: string[] = [];
+		const { runner, control } = await start(
+			(ctx) => {
+				// A load that the setup started and did not await keeps the first view busy.
+				ctx.textures.residency.begin(undefined, 'assets.loadTexture');
+				return {};
+			},
+			undefined,
+			{
+				answers: { textureStat: waitingTextures(() => 0) },
+				device: { softwareRenderer: true },
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+			},
+		);
+		// Residency does not signal while the load runs, and with no upload waiting the frame draws.
 		const frame = runner.step(0);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(0);
+		expect(heard).toEqual([]);
+	});
+
+	it('signals residency only once a load that the setup did not await has ended and uploaded', async () => {
+		let waiting = 0;
+		const heard: string[] = [];
+		let load: { end(): void } | undefined;
+		const { runner } = await start(
+			(ctx) => {
+				load = ctx.textures.residency.begin(undefined, 'assets.loadTexture');
+				return {};
+			},
+			undefined,
+			{
+				answers: { textureStat: waitingTextures(() => waiting) },
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+			},
+		);
+		runner.step(0);
+		expect(heard).toEqual([]);
+		// The load lands after the setup returned: its texture waits to upload.
+		waiting = 1;
+		load?.end();
+		runner.step(16);
+		expect(heard).toEqual([]);
+		waiting = 0;
+		runner.step(32);
+		expect(heard).toEqual(['first-view', 'all']);
+		runner.step(48);
+		expect(heard).toEqual(['first-view', 'all']);
+	});
+
+	it('signals the first view while a later group still loads and uploads, and that group after', async () => {
+		let waiting = 0;
+		let groups = 0;
+		const heard: string[] = [];
+		let detail: { end(): void } | undefined;
+		let ctx: SketchContext | undefined;
+		const { runner, control } = await start(
+			(context) => {
+				ctx = context;
+				detail = context.textures.residency.begin('detail', 'assets.loadGltf');
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					textureStat: waitingTextures(
+						() => waiting,
+						() => groups,
+					),
+				},
+				device: { softwareRenderer: true },
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+			},
+		);
+		const detailResident = ctx?.engine.resident('detail');
+		let detailHeard = false;
+		void detailResident?.then(() => {
+			detailHeard = true;
+		});
+		// The first view's textures wait: the frame only uploads.
+		waiting = 3;
+		groups = 0b11;
+		const first = runner.step(0);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (first & 1))).toBe(first);
+		const firstView = ctx?.engine.resident();
+		// Only the later group waits: the first view is resident, and the frame draws.
+		waiting = 2;
+		groups = 0b10;
+		const drawn = runner.step(16);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (drawn & 1))).toBe(0);
+		expect(heard).toEqual(['first-view']);
+		await firstView;
+		// The later group's load ends, but its textures still wait.
+		detail?.end();
+		runner.step(32);
+		expect(heard).toEqual(['first-view']);
+		waiting = 0;
+		groups = 0;
+		runner.step(48);
+		expect(heard).toEqual(['first-view', 'detail', 'all']);
+		await detailResident;
+		expect(detailHeard).toBe(true);
+		expect(() => ctx?.engine.resident('')).toThrow('E1226');
+	});
+
+	it('resolves a wait in the sketch from the state at its call: a new wave of loads into a resident group waits again', async () => {
+		let waiting = 0;
+		let groups = 0;
+		const heard: string[] = [];
+		let ctx: SketchContext | undefined;
+		const { runner } = await start(
+			(context) => {
+				ctx = context;
+				context.textures.residency.begin('detail', 'assets.loadTexture').end();
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					textureStat: waitingTextures(
+						() => waiting,
+						() => groups,
+					),
+				},
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+			},
+		);
+		runner.step(0);
+		expect(heard).toEqual(['first-view', 'detail', 'all']);
+		const residency = ctx!.textures.residency;
+		const settled: string[] = [];
+		const wait = (group?: string) =>
+			void ctx!.engine.resident(group).then(() => settled.push(group ?? 'first-view'));
+		// A second wave into each group, after both were resident once.
+		const wave = residency.begin('detail', 'assets.loadTexture');
+		const firstWave = residency.begin(undefined, 'assets.loadTexture');
+		wait('detail');
+		wait();
+		runner.step(16);
+		await Promise.resolve();
+		expect(settled).toEqual([]);
+		firstWave.end();
+		wave.end();
+		// The wave's textures wait to upload.
+		waiting = 2;
+		groups = 0b11;
+		runner.step(32);
+		await Promise.resolve();
+		expect(settled).toEqual([]);
+		groups = 0b10;
+		waiting = 1;
+		runner.step(48);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view']);
+		groups = 0;
+		waiting = 0;
+		runner.step(64);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail']);
+		// The host's signals stay as they were: each group reported once.
+		expect(heard).toEqual(['first-view', 'detail', 'all']);
+		// A wait for a group that is resident resolves at the next frame.
+		wait('detail');
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail']);
+		runner.step(80);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail', 'detail']);
+	});
+
+	it('warns once in development of a wait whose group no load names for 30 seconds from the later of the wait and the first frame', async () => {
+		const warnings: string[] = [];
+		const warn = console.warn;
+		console.warn = (text: string) => warnings.push(text);
+		try {
+			let ctx: SketchContext | undefined;
+			let late: Promise<void> | undefined;
+			let lateLoad: { end(): void } | undefined;
+			const { runner, metrics } = await start(
+				(context) => {
+					ctx = context;
+					late = context.engine.resident('later');
+					// The later group's loads start at the first frame.
+					void context.engine.firstFrame.then(() => {
+						lateLoad = context.textures.residency.begin('later', 'assets.loadTexture');
+					});
+					return {};
+				},
+				undefined,
+				{ answers: { textureStat: waitingTextures(() => 0) } },
+			);
+			let lateHeard = false;
+			void late?.then(() => {
+				lateHeard = true;
+			});
+			void ctx!.engine.resident('detial');
+			// The page waits for two groups, one of them misspelled.
+			runner.receive(RESIDENT_WAIT, 'later');
+			runner.receive(RESIDENT_WAIT, 'page typo');
+			// Each step adds a quarter of a second of the scene's time.
+			let time = 0;
+			const steps = (count: number) => {
+				for (let k = 0; k < count; k++) {
+					time += 250;
+					runner.step(time);
+				}
+			};
+			// Before the first frame, nothing warns however long it takes.
+			steps(200);
+			expect(warnings).toEqual([]);
+			new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+			steps(1);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(lateLoad).toBeDefined();
+			lateLoad?.end();
+			steps(1);
+			await Promise.resolve();
+			expect(lateHeard).toBe(true);
+			// 29 seconds after the first frame: no warning yet.
+			steps(114);
+			expect(warnings).toEqual([]);
+			steps(8);
+			const heard = (call: string, name: string) =>
+				warnings.filter((text) => text.startsWith(`null3D: ${call}('${name}')`)).length;
+			expect([
+				heard('ctx.engine.resident', 'detial'),
+				heard('engine.resident', 'page typo'),
+				heard('engine.resident', 'later'),
+				heard('ctx.engine.resident', 'later'),
+			]).toEqual([1, 1, 0, 0]);
+			steps(200);
+			expect(warnings).toHaveLength(2);
+			// A wait made long after the first frame counts its 30 seconds from the wait.
+			void ctx!.engine.resident('late typo');
+			runner.receive(RESIDENT_WAIT, 'late page typo');
+			steps(116);
+			expect(warnings).toHaveLength(2);
+			steps(8);
+			expect([
+				heard('ctx.engine.resident', 'late typo'),
+				heard('engine.resident', 'late page typo'),
+			]).toEqual([1, 1]);
+			expect(warnings).toHaveLength(4);
+			// A development build refuses an option that the wait does not take.
+			const options = { full: true } as ResidentOptions;
+			expect(() => ctx!.engine.resident('detail', options)).toThrow('E1213');
+		} finally {
+			console.warn = warn;
+		}
 	});
 
 	it('draws every frame of hold mode, even while textures upload', async () => {
-		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 3 : 0) };
+		const answers = { textureStat: waitingTextures(() => 3) };
 		const { runner, control } = await start(() => ({}), undefined, {
 			answers,
 			device: { softwareRenderer: true },
@@ -2285,6 +2579,86 @@ describe("SketchRunner and the sketch's first frame", () => {
 		await settle();
 		expect(reached).toBe(true);
 		await context.engine.firstFrame;
+	});
+});
+
+describe('the texture loads that a setup starts and does not await', () => {
+	/** Holds every fetch of a path in `held` until `release`; answers the rest at once. */
+	function holdFetches(held: string[]) {
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (input: URL) => {
+			const path = new URL(String(input)).pathname;
+			if (held.includes(path)) await released;
+			return new Response('not an image', { status: 200 });
+		}) as unknown as typeof fetch;
+		return { release, restore: () => (globalThis.fetch = real) };
+	}
+
+	it('signals no residency while a load that counts its texture only after its download still downloads', async () => {
+		const fetches = holdFetches(['/table.cube']);
+		try {
+			const heard: string[] = [];
+			let pending: Promise<unknown> | undefined;
+			const { runner } = await start(
+				(ctx) => {
+					pending = ctx.assets.loadLut('table.cube').catch(() => 'failed');
+					return {};
+				},
+				undefined,
+				{
+					answers: { textureStat: () => 0 },
+					resident: () => heard.push('all'),
+					textureProgress: () => {},
+				},
+			);
+			for (let k = 0; k < 4; k++) {
+				runner.step(k * 16);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+			expect(heard).toEqual([]);
+			fetches.release();
+			await pending;
+			runner.step(80);
+			runner.step(96);
+			expect(heard).toEqual(['all']);
+		} finally {
+			fetches.restore();
+		}
+	});
+
+	it('signals residency once a load that the setup counted ends after the setup', async () => {
+		const fetches = holdFetches(['/late.png']);
+		try {
+			const heard: string[] = [];
+			let pending: Promise<unknown> | undefined;
+			const { runner } = await start(
+				(ctx) => {
+					pending = ctx.assets.loadTexture('late.png').catch(() => 'failed');
+					return {};
+				},
+				undefined,
+				{
+					answers: { textureStat: () => 0 },
+					resident: () => heard.push('all'),
+					textureProgress: () => {},
+				},
+			);
+			runner.step(0);
+			expect(heard).toEqual([]);
+			fetches.release();
+			await pending;
+			for (let k = 1; k < 5; k++) {
+				runner.step(k * 16);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+			expect(heard).toEqual(['all']);
+		} finally {
+			fetches.restore();
+		}
 	});
 });
 

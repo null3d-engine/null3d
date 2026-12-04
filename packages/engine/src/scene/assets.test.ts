@@ -19,6 +19,7 @@ import { SKY_MAP } from './builtin-environments';
 import { Environment } from './environment';
 import { LightProbeGridData } from './light-probes';
 import { CoreMemory } from './memory';
+import { ResidencyGroups } from './residency';
 import { ShaderPreloads } from './shader-preloads';
 import {
 	type DataTexels,
@@ -93,6 +94,7 @@ function fakeTextures() {
 	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
 	const textures = {
+		residency: new ResidencyGroups(),
 		maxSize: 4096,
 		useDefaultCacheStore() {},
 		cacheNamespace: async () => undefined,
@@ -538,6 +540,7 @@ describe('environments', () => {
 	function cubeTextures() {
 		const cubes: [number, number, string, number | string][] = [];
 		const textures = {
+			residency: new ResidencyGroups(),
 			fromCube(size: number, levels: number, format: string, texels: Uint8Array[]) {
 				cubes.push([size, levels, format, texels.length]);
 				return { bytes: 0 } as unknown as Texture;
@@ -650,6 +653,7 @@ describe('color grading tables', () => {
 	function volumeTextures() {
 		const volumes: [number, Uint8Array, string][] = [];
 		const textures = {
+			residency: new ResidencyGroups(),
 			fromVolume(size: number, texels: Uint8Array, call: string) {
 				volumes.push([size, texels, call]);
 				return { bytes: texels.length } as unknown as Texture;
