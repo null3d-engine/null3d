@@ -997,6 +997,31 @@ const LIGHT_LIMITS: Record<number, readonly [string, number, number, string]> = 
 	[C.LIGHT_VALUE_RADIUS]: ['radius', Number.MIN_VALUE, Number.MAX_VALUE, 'above 0'],
 };
 
+/**
+ * Checks one of a light's numbers against its limits in the light table, in development builds. It
+ * is a module function, so a release build, which never calls it, leaves it out.
+ */
+function checkLightValue(light: Light, call: string, which: number, value: number): void {
+	checkLive(call, light);
+	const limits = LIGHT_LIMITS[which] as (typeof LIGHT_LIMITS)[number];
+	// A required setting that the options left out arrives as undefined, which the range
+	// test below reports in the light's own terms.
+	if (typeof value === 'number') checkNumber(call, limits[0], value, light);
+	// The shadow distance 0 is 'auto', and it stands in for the default.
+	const auto = which === C.LIGHT_VALUE_SHADOW_DISTANCE && value === 0;
+	// Cascades are whole, and map and tile sizes are powers of two.
+	const whole =
+		which === C.LIGHT_VALUE_SHADOW_CASCADES
+			? Number.isInteger(value)
+			: (which !== C.LIGHT_VALUE_SHADOW_MAP_SIZE && which !== C.LIGHT_VALUE_HERO_SIZE) ||
+				(value & (value - 1)) === 0;
+	if (!auto && !(value !== undefined && value >= limits[1] && value <= limits[2] && whole))
+		throw new EngineError(
+			'E1108',
+			`${call}() got the ${limits[0]} ${value} on ${light.describe()}, which must be ${limits[3]}.`,
+		);
+}
+
 /** The options of a directional light's shadows, and their codes in the light table. */
 const SHADOW_NUMBERS = [
 	['cascades', C.LIGHT_VALUE_SHADOW_CASCADES],
@@ -2398,7 +2423,7 @@ export class Light extends Object3D {
 	 */
 	write(call: string, which: number): void {
 		const { core } = this.scene;
-		if (DEV) this.checkValue(call, which, core.callValues()[0] as number);
+		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
 		core.glue.setLightValue(this.id, which);
 	}
 
@@ -2409,30 +2434,8 @@ export class Light extends Object3D {
 	writeValue(call: string, which: number, value: number): void {
 		const { core } = this.scene;
 		core.callValues()[0] = value;
-		if (DEV) this.checkValue(call, which, value);
+		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
-	}
-
-	/** Development builds: checks one of the light's numbers against its limits in the light table. */
-	private checkValue(call: string, which: number, value: number): void {
-		checkLive(call, this);
-		const limits = LIGHT_LIMITS[which] as (typeof LIGHT_LIMITS)[number];
-		// A required setting that the options left out arrives as undefined, which the range
-		// test below reports in the light's own terms.
-		if (typeof value === 'number') checkNumber(call, limits[0], value, this);
-		// The shadow distance 0 is 'auto', and it stands in for the default.
-		const auto = which === C.LIGHT_VALUE_SHADOW_DISTANCE && value === 0;
-		// Cascades are whole, and map and tile sizes are powers of two.
-		const whole =
-			which === C.LIGHT_VALUE_SHADOW_CASCADES
-				? Number.isInteger(value)
-				: (which !== C.LIGHT_VALUE_SHADOW_MAP_SIZE && which !== C.LIGHT_VALUE_HERO_SIZE) ||
-					(value & (value - 1)) === 0;
-		if (!auto && !(value !== undefined && value >= limits[1] && value <= limits[2] && whole))
-			throw new EngineError(
-				'E1108',
-				`${call}() got the ${limits[0]} ${value} on ${this.describe()}, which must be ${limits[3]}.`,
-			);
 	}
 
 	/**
