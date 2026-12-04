@@ -214,8 +214,9 @@ export function imageHeader(bytes, mimeType) {
 /**
  * The shares of a base color map. A PNG and a JPEG decode with the tool's readers, and a KTX2
  * file's top level with the engine's Basis Universal transcoder. A WebP or AVIF image is not
- * decoded, so its black share is null. A fully transparent texel does not count as black: a
- * cut-out's clear texels carry no color into a mip level that the alpha test draws.
+ * decoded, so its black share is null. A fully transparent texel does not count as black, as in
+ * the game's rule: a cut-out map holds such texels inside its UV islands by design. The pad
+ * command's figures count them, since mip levels blend their color into the visible edge.
  *
  * @param {MeasureJob} job
  * @returns {Promise<Measures>}

@@ -50,10 +50,11 @@ In a folder, it also lists the loose files that no model names: images, and the 
 maps with their light and direction pages.
 
 A budget file sorts the models and loose files into classes by globs of their paths from the
-budget file's folder, and sets each class's limits: the largest side of an image, by map role if needed, the bytes of the
-class's images, the image types, no images inside a model, no image that nothing reads, and the
-largest black share of a base color map. Its exceptions waive a limit for named images, each with
-its reason. The command exits with 1 when a limit fails or a file cannot be read.
+budget file's folder, and sets each class's limits: the largest side of an image, by map role
+if needed, the bytes of the class's images, the image types, no images inside a model, no image
+that nothing reads, and the largest black share of a base color map. Its exceptions waive a
+limit for named images, each with its reason. The command exits with 1 when a limit fails or a
+file cannot be read.
 
 Options:
   --budget <file.json>   The classes and limits to check
