@@ -212,12 +212,35 @@ describe('frame records', () => {
 		sketch.markSetupDone(5);
 		expect(reader.setupStart).toBe(started);
 		expect(reader.setupMs).toBe(1200);
+		expect(reader.setupEnd).toBe(started + 1200);
+		expect(reader.warmUpEnd).toBe(0);
 		sketch.markWarmUp(true);
 		const warmUp = reader.warmUpStart;
+		expect(reader.warmUpEnd).toBe(0);
 		sketch.markWarmUp(false);
 		expect(warmUp).toBeGreaterThan(0);
 		expect(reader.warmUpStart).toBe(warmUp);
 		expect(reader.warmUpMs).not.toBeNull();
+		expect(reader.warmUpEnd).toBeCloseTo(warmUp + (reader.warmUpMs as number), 6);
+	});
+
+	it('keep when the setup’s textures decoded, uploaded and became resident, once', () => {
+		const buffer = createMetricsBuffer(true, 0);
+		const sketch = new FrameRecorder(buffer, Role.Sketch);
+		const reader = new MetricsReader(buffer);
+		expect([reader.setupEnd, reader.texturesDecodedTime]).toEqual([0, 0]);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([0, 0]);
+		sketch.markTexturesDecoded(250);
+		sketch.markTexturesDecoded(900);
+		expect(reader.texturesDecodedTime).toBe(performance.timeOrigin + 250);
+		sketch.markUploadDone(300);
+		sketch.markTexturesResident(400);
+		sketch.markUploadDone(500);
+		sketch.markTexturesResident(600);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([
+			performance.timeOrigin + 300,
+			performance.timeOrigin + 400,
+		]);
 	});
 
 	it('keep the first time of each start step of the thread that draws, noted before and after the buffer', () => {

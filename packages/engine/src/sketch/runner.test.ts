@@ -789,6 +789,68 @@ describe('SketchRunner', () => {
 		expect(heard).toEqual([0]);
 	});
 
+	it('keeps when the setup’s decodes, the first frame’s uploads and residency ended, once', async () => {
+		let waiting = 2;
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0) },
+		});
+		const reader = new MetricsReader(metrics);
+		runner.step(0);
+		// A setup that started no texture load had nothing left to decode once it returned. The two
+		// times sum the same moment from different parts, so they agree to rounding.
+		expect(reader.texturesDecodedTime).toBeCloseTo(reader.setupEnd, 2);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([0, 0]);
+		waiting = 0;
+		runner.step(16);
+		const resident = reader.texturesResidentTime;
+		expect(resident).toBeGreaterThanOrEqual(reader.setupEnd);
+		// The first frame waits for every texture of the setup, so its uploads end with residency.
+		expect(reader.uploadDoneTime).toBe(resident);
+		waiting = 2;
+		runner.step(32);
+		waiting = 0;
+		runner.step(48);
+		expect(reader.texturesResidentTime).toBe(resident);
+	});
+
+	it('writes the decodes’ time once while a texture uploads in every frame, as a canvas texture does', async () => {
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? 1 : 0) },
+		});
+		const reader = new MetricsReader(metrics);
+		const decoded = spyOn(
+			(runner as unknown as { record: FrameRecorder }).record,
+			'markTexturesDecoded',
+		);
+		// An upload waits in every frame, so the residency check runs in every frame; only its first
+		// run writes the time, and the later ones do no number work that could allocate.
+		for (let frame = 0; frame < 4; frame++) runner.step(frame * 16);
+		expect(decoded).toHaveBeenCalledTimes(1);
+		expect(reader.texturesDecodedTime).toBeGreaterThan(0);
+		expect(reader.texturesResidentTime).toBe(0);
+	});
+
+	it('keeps the time of the setup’s last decode once every load has decoded', async () => {
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: { textureStat: () => 0 },
+			textureProgress: () => {},
+		});
+		const reader = new MetricsReader(metrics);
+		const loads = (
+			runner as unknown as {
+				textureLoads: { started: number; decoded: number; lastFinishedAt: number };
+			}
+		).textureLoads;
+		loads.started = 1;
+		runner.step(0);
+		expect([reader.texturesDecodedTime, reader.texturesResidentTime]).toEqual([0, 0]);
+		loads.decoded = 1;
+		loads.lastFinishedAt = 5;
+		runner.step(16);
+		expect(reader.texturesDecodedTime).toBeCloseTo(performance.timeOrigin + 5, 6);
+		expect(reader.texturesResidentTime).toBeGreaterThan(0);
+	});
+
 	it('marks a frame load-only while the setup uploads textures, and not once they are resident', async () => {
 		let waiting = 3;
 		const answers = {

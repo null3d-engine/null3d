@@ -48,6 +48,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - In a held page (`?hold=<seconds>`), wait for `window.__null3dHold`. The engine sets it when the hold ends, with `ok: false` on a failure, so a failed page never costs a timeout.
 - A held page gets no message before its held frame. A page that reads its state from its own query and passes it as `createEngine`'s `sketchData` holds at that state, so `?hold=1&level=2` or `bunx @null3d/cli shot --page "/?level=2"` draws level 2.
 - Better still, wait for the app's own hook, which the page sets after `engine.firstFrame` and the app's own loading (section 4).
+- A timing tool, or a test that cannot reach the app's code, waits for the engine's readiness marks instead. They are data attributes on the canvas, such as `data-null3d-first-frame` and `data-null3d-textures-resident`. Each holds its step's time in milliseconds from the page's navigation. `guides/testing` lists every mark and the orders that hold.
 - Publish a failed start on the hook too, and fail the test with its error. A page that publishes only success makes each test wait out its whole timeout when the start fails.
 - Wait with `page.waitForFunction`, which polls until the value is true or the test's timeout ends.
 

@@ -53,6 +53,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'gltf.spec.ts',
 	'stats.spec.ts',
 	'runtime-levels.spec.ts',
+	'readiness-marks.spec.ts',
 ] as const;
 /**
  * Chrome's debugging port for the benchmark tools that drive Chrome through its debugging protocol:
