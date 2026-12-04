@@ -2261,6 +2261,7 @@ describe('the Needle light maps', () => {
 				uses.push([info, colorSpace]);
 				return { use: uses.length - 1 };
 			},
+			[],
 		);
 		expect(uses).toEqual([
 			[{ index: 3, texCoord: 1 }, 'linear'],
@@ -2276,20 +2277,20 @@ describe('the Needle light maps', () => {
 		const node = (component: Record<string, unknown>) => ({
 			builtin_components: [{ name: 'MeshRenderer', ...component }],
 		});
-		expect(needleLightMap({ NEEDLE_components: node({ lightmapIndex: -1 }) })).toBeUndefined();
-		expect(needleLightMap({})).toBeUndefined();
-		expect(needleLightMap({ NEEDLE_components: node({ lightmapIndex: 2 }) })).toEqual({
+		expect(needleLightMap(node({ lightmapIndex: -1 }))).toBeUndefined();
+		expect(needleLightMap(undefined)).toBeUndefined();
+		expect(needleLightMap(node({ lightmapIndex: 2 }))).toEqual({
 			index: 2,
 			scale: [1, 1],
 			offset: [0, 0],
 		});
 		expect(
-			needleLightMap({
-				NEEDLE_components: node({
+			needleLightMap(
+				node({
 					lightmapIndex: 1,
 					lightmapScaleOffset: { x: 0.5, y: 0.25, z: 0.125, w: 0.75 },
 				}),
-			}),
+			),
 		).toEqual({ index: 1, scale: [0.5, 0.25], offset: [0.125, 0.75] });
 	});
 });

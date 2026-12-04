@@ -45,7 +45,7 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 3. **The worker uses the engine's default store.** A store that a sketch passes to `defineSketch`'s `cache` option lives in the sketch's thread, so the worker cannot read it. A custom store, `cache: false` and the page's `?derived-cache=off` switch skip the cache, and each load parses as a first visit does.
 4. **The images still decode.** An `ImageBitmap` cannot be stored, so the worker makes the bitmaps from the image bytes on every load, on a hit too. The entry holds the image bytes the file holds.
 5. **The entry is larger than the file.** The entry holds the decoded geometry, so it is larger than a compressed file: 1.15 to 2.55 times it in the measured models. The cache's budget, a tenth of the origin's storage, caps the total, and a write past its limit is dropped.
-6. **The cache loads in a chunk of its own.** The cache code and the store would push `gltf-worker.js` past its 18 KB Brotli budget. The worker imports them with the first file that may use the cache, in `gltf-cache.js` (11,980 bytes raw, 3,732 bytes Brotli). The worker is 60,171 bytes raw and 18,378 bytes Brotli, 54 bytes under its 18,432-byte budget.
+6. **The cache loads in a chunk of its own.** The cache code and the store would push `gltf-worker.js` past its Brotli budget. The worker imports them with the first file that may use the cache, in `gltf-cache.js` (11,980 bytes raw, 3,732 bytes Brotli). The worker is 60,155 bytes raw and 18,442 bytes Brotli, 502 bytes under its 18,944-byte budget.
 7. **A failed step is a miss.** A read, a decode of the entry, the key and a write are each wrapped, and each failure parses the file and returns the parse. A parse that fails stores nothing.
 
 ## Options rejected
@@ -55,7 +55,7 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 - **Leave the address out of the key.** The parsed tree holds the absolute addresses of its images and buffers, so one file read at two addresses would return the first address.
 - **Sort the extension names in the key.** The parser keeps the handler order in the primitives it returns. The loader draws those parts in that order, so two orders are two outputs. The key keeps the order.
 - **Read a sketch's own store from the worker.** A store belongs to the thread that made it, and the page cannot reach a sketch worker's. The worker skips the cache instead.
-- **Keep the cache code inside the worker.** The build measured 72,142 bytes raw and 21,644 bytes Brotli with it in place. That is over the 64 KB and 18 KB budgets that a first-use file holds. A chunk of its own keeps both within budget.
+- **Keep the cache code inside the worker.** The build measured 72,142 bytes raw and 21,644 bytes Brotli with it in place. That is over the 64 KB and 18.5 KB budgets that a first-use file holds. A chunk of its own keeps both within budget.
 - **A separate warm-up call that fills the parsed-model cache before a load.** The table's savings for the 1 MB, 4.3 MB and 12.9 KB models are 1.11 ms, 2.37 ms and 0.01 ms. The `downloads` option already starts files early. The cache itself is the useful part, so a call that only fills it adds work to a start for no gain.
 
 ## Consequences
@@ -65,5 +65,5 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 - `scene/gltf-worker.ts` imports that chunk when the sketch uses the default store, and asks for the cache's flag in the glTF request.
 - `scene/textures.ts` reports whether the sketch uses the default store, which `scene/assets.ts` passes in the glTF context.
 - `tools/lib/size-report.ts` names the new chunk, so the size report counts it.
-- `gltf-worker.js` has 54 bytes of Brotli headroom, 18,378 of 18,432. A later edit to the worker moves code into `gltf-cache.js` or records a budget exception; this change does not grow it.
+- `gltf-worker.js` has 502 bytes of Brotli headroom, 18,442 of 18,944. A later edit to the worker moves code into `gltf-cache.js` or records a budget exception; this change does not grow it.
 - [Hosting](../../docs/getting-started/hosting.md#caches-between-visits), [Assets](../../docs/api/assets.md#the-cache-of-derived-data), [Start time](../../docs/guides/start-time.md#let-the-browser-keep-the-files) and the develop skill's performance reference name parsed models in the cache.

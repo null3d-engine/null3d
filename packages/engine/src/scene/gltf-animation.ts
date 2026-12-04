@@ -31,6 +31,7 @@ import {
 	broken,
 	type Entry,
 	entry,
+	extensionOf,
 	index,
 	list,
 	normalizedScale,
@@ -779,11 +780,10 @@ function parseClip(
 	const seen = new Set<string>();
 	list(animation.channels, `${what}'s channels`).forEach((value, c) => {
 		const channel = entry(value, `${what}'s channel ${c}`);
-		const target = entry(channel.target, `${what}'s channel ${c}'s target`);
+		const targetWhat = `${what}'s channel ${c}'s target`;
+		const target = entry(channel.target, targetWhat);
 		const path = text(target.path);
-		const extension = (target.extensions as Entry | undefined)?.KHR_animation_pointer as
-			| Entry
-			| undefined;
+		const extension = extensionOf(target, 'KHR_animation_pointer', targetWhat, notes);
 		const pointer = path === 'pointer' ? text(extension?.pointer) : '';
 		if (path === 'pointer' && pointer === '') {
 			notes.push(`${what}'s channel ${c} names a pointer that is not text, so it moves nothing`);
