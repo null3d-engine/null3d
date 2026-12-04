@@ -110,8 +110,8 @@ export const VIGNETTE_MAX_DIFFERENT_PERCENT = 2;
  * The toy car's chrome trim, window frames and lamp covers are the same case, on a model that also
  * carries a clear coat, a sheen and glass. The thin film and the stretched lobe draw highlights
  * thinner and longer than a round one, so their rims move more pixels than any other scene's.
- * The sunset and the Khronos anisotropy grid also reflect three.js's prefiltered environment,
- * which three.js 0.187.0 filters into a cube map, so their smooth spheres' reflections differ more.
+ * The sunset also reflects three.js's prefiltered environment, which three.js 0.187.0 filters
+ * into a cube map, so its smooth spheres' reflections differ more in compatibility mode.
  */
 export const SPECULAR_AA_LIMITS = {
 	'standard-grid': 0.25,
@@ -132,7 +132,7 @@ export const SPECULAR_AA_LIMITS = {
 	'gltf-anisotropy': 0.6,
 	// The Khronos grid of the stretched lobe, whose highlights cross more of the anti-aliasing
 	// kernels than a round one, and whose smooth spheres mirror the environment.
-	'gltf-anisotropy-strength': 0.92,
+	'gltf-anisotropy-strength': 0.6,
 	'gltf-toy-car': 0.32,
 } as const;
 

@@ -1,11 +1,12 @@
 // The asset tool's environment maps against three.js's PMREMGenerator for the same HDR file. Both
 // sides are read in the same directions: the tool's file on the CPU, as a shader samples the cube
-// map, and three.js's PMREM in the browser, read as its standard material reads it. The comparison tone maps each
-// value first, so it measures what a picture shows, and a bright sun counts only as much as it
-// shows on screen. D-19 records the tolerances and the figures.
+// map, and three.js's PMREM in the browser, each read at the material's own roughness, as both
+// engines' standard materials read them. The comparison tone maps each value first, so it measures
+// what a picture shows, and a bright sun counts only as much as it shows on screen. D-19 records
+// the tolerances and the figures.
 //
 // NULL3D_ENV_PARITY_FIT=1 also prints, for each roughness, the GGX roughness that matches three.js
-// best (the source of THREE_PMREM_ROUGHNESS), and the figures of other sizes and texel formats.
+// best, and the figures of other sizes and texel formats.
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { type EnvironmentFile, readEnvironment } from '../../packages/cli/src/assets/env.js';
@@ -16,7 +17,6 @@ import {
 	roughnessLod,
 	sampleEnvironment,
 	shIrradiance,
-	threePmremRoughness,
 } from '../lib/environment-maps.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -46,10 +46,7 @@ const FILES: Record<
 		url: 'room',
 		builtin: true,
 		sigma: 0.04,
-		tolerance: {
-			same: { mean: 9, p99: 40 },
-			matched: { mean: 8, p99: 30 },
-		},
+		tolerance: { same: { mean: 4.5, p99: 25 } },
 	},
 };
 
@@ -68,14 +65,8 @@ const ROUGHNESS = Array.from({ length: 21 }, (_, i) => i / 20);
 
 /** The tolerances, in steps of 1/255 after tone mapping, that D-19 records. */
 const TOLERANCE = {
-	/** The tool's levels read at the material's own roughness. */
-	same: { mean: 6, p99: 24 },
-	/**
-	 * The levels read at the table's GGX roughness (THREE_PMREM_ROUGHNESS), which the engine's lit
-	 * shader reads. The table was fitted to an older three.js, whose PMREM blurred less than its
-	 * materials' roughness, so these limits hold the table's distance from the current one.
-	 */
-	matched: { mean: 5, p99: 16 },
+	/** The tool's levels read at the material's own roughness, as the engine's lit shader reads them. */
+	same: { mean: 3.5, p99: 14 },
 	/** The diffuse light of the nine coefficients against three.js's PMREM at roughness 1. */
 	diffuse: { mean: 4, p99: 14 },
 	/** The total light of the tool's levels over three.js's, from roughness 0.1 up. */
@@ -165,14 +156,10 @@ for (const [name, source] of Object.entries(FILES))
 		};
 		ROUGHNESS.forEach((r, k) => {
 			const same = compare(lookup(file, env, dirs, r), theirs(k), average);
-			const matched = compare(lookup(file, env, dirs, threePmremRoughness(r)), theirs(k), average);
 			check(`roughness ${r}`, same, limits.same);
-			check(`roughness ${r} matched`, matched, limits.matched);
 			if (r >= 0.1 && Math.abs(same.ratio - 1) > limits.ratio)
 				failures.push(`roughness ${r}: the total light differs by ${same.ratio.toFixed(3)}`);
-			lines.push(
-				`${r.toFixed(2)}: same ${shown(same)}, ratio ${same.ratio.toFixed(3)}; matched ${shown(matched)}`,
-			);
+			lines.push(`${r.toFixed(2)}: ${shown(same)}, ratio ${same.ratio.toFixed(3)}`);
 		});
 		// three.js takes pi times its PMREM at roughness 1 as the irradiance, and the engine takes the
 		// irradiance of the nine coefficients.
