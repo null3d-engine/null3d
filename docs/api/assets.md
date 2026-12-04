@@ -136,6 +136,16 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 `prefab.find(name)` reaches one node and its textures, and `prefab.bounds` frames the model. A custom shader of your own, such as one that bends leaves in the wind, can sample the node's textures through `maps`, by the standard material's option names such as `map`, `normalMap` and `emissiveMap`. [Prefab](reference/assets.md#prefab) lists every member.
 
+### Textures that models share
+
+Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set.
+
+The texture is shared when the address and the texture's options match: color space, texture coordinate set, wrap modes, filter and mip levels. The first load makes it. A load that starts meanwhile waits for it, so the file downloads once.
+
+Each model holds the texture once. `prefab.destroy()` gives the hold back, and the texture frees with the last model that holds it.
+
+An image that the file holds, in its buffer or as a data address, belongs to that model alone. A call to `texture.destroy()` frees a shared texture for every model that holds it. The next load of the file makes it again.
+
 ### Material extensions
 
 | Extension | What it sets | See |
@@ -169,7 +179,7 @@ The coat's and the sheen's textures keep their places ahead of the iridescence's
 
 ### Freeing a model
 
-`prefab.destroy()` frees a model that the scene no longer needs. It frees every mesh, material and texture that the load made, and the model's skeleton and clips. First destroy the copies that `scene.instantiate` made and the batches of `scene.createInstances`. They can go in the same frame, just before the model:
+`prefab.destroy()` frees every mesh, material and texture that the load made, and the model's skeleton and clips. A texture that another live model shares stays until that model goes too ([Textures that models share](#textures-that-models-share)). First destroy the copies that `scene.instantiate` made and the batches of `scene.createInstances`. They can go in the same frame, just before the model:
 
 ```ts
 for (const copy of levelCopies) copy.destroy();

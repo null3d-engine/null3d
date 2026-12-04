@@ -540,7 +540,7 @@ It encodes each texture as a KTX2 file with every mip level.
 
 Each model becomes one `.glb` file in the output folder, with its textures in a `textures` folder beside it. It prints a budget report for each model, which ends with the shader features and permutation bits the model needs.
 
-The models of one run that read one picture share one texture file, even when their islands differ, as the levels of detail of one model do. After the models, the report names each texture file that several models share ([Models that share a picture](../guides/assets-pipeline.md#models-that-share-a-picture)).
+The models of one run that read one picture share one texture file, even when their islands differ. The levels of detail of one model are the usual case. After the models, the report names each texture file that several models share ([Models that share a picture](../guides/assets-pipeline.md#models-that-share-a-picture)).
 
 The report also gives the pipeline keys they make and each preset whose texture memory budget the model's textures pass. The shader list goes into the model too, so the engine downloads those shader files as it loads the model.
 

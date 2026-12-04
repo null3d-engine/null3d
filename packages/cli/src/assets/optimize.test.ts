@@ -15,6 +15,7 @@ import { ASSET_SCENE, assetSceneGlb } from '../../../../tests/lib/asset-scene.ts
 import { sameModel } from '../../../../tests/lib/glb-bytes.ts';
 import { shippedDecoder } from '../../../../tests/lib/meshopt-checks.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { SHARED_LEVELS, sharedLevelGlbs } from '../../../../tests/lib/shared-levels-scene.ts';
 import { FILE_LIMITS, FileBudget } from '../../../engine/src/scene/file-limits.ts';
 import {
 	type GltfData,
@@ -773,6 +774,56 @@ describe('the level scenes that the pictures draw', () => {
 		const gridLevels = lodLevels(bent);
 		expect(gridLevels.errors.length).toBeGreaterThanOrEqual(2);
 		expect(Math.max(...gridLevels.errors) * gridLevels.scale).toBeGreaterThan(0.02);
+	});
+});
+
+describe('the shared levels that the engine loads together', () => {
+	it('writes one texture set for the three levels, and the bytes the repository holds', async () => {
+		const input = join(scratch, 'shared-levels');
+		const output = join(scratch, 'shared-levels-out');
+		mkdirSync(input, { recursive: true });
+		for (const [k, glb] of sharedLevelGlbs().entries())
+			writeFileSync(join(input, SHARED_LEVELS.levels[k] as string), glb);
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		let lines: string[];
+		try {
+			expect(await main(['assets', 'optimize', input, output])).toBe(0);
+		} finally {
+			lines = log.mock.calls.flat().map(String);
+			log.mockRestore();
+		}
+		const textures = readdirSync(join(output, 'textures')).sort();
+		// The base color, the normal map and the baked metal-rough map, once for all three levels.
+		expect(textures).toHaveLength(3);
+		for (const name of textures)
+			expect(lines).toContain(
+				`texture textures/${name} shared by 3 models: ${SHARED_LEVELS.levels.join(', ')}`,
+			);
+		if (WRITE) {
+			rmSync(at(SHARED_LEVELS.folder), { recursive: true, force: true });
+			mkdirSync(at(SHARED_LEVELS.textures), { recursive: true });
+			for (const level of SHARED_LEVELS.levels)
+				writeFileSync(join(at(SHARED_LEVELS.folder), level), readFileSync(join(output, level)));
+			for (const name of textures)
+				writeFileSync(
+					join(at(SHARED_LEVELS.textures), name),
+					readFileSync(join(output, 'textures', name)),
+				);
+		}
+		for (const level of SHARED_LEVELS.levels)
+			expect(
+				sameModel(
+					readFileSync(join(output, level)),
+					readFileSync(join(at(SHARED_LEVELS.folder), level)),
+				),
+			).toBe(true);
+		expect(readdirSync(at(SHARED_LEVELS.textures)).sort()).toEqual(textures);
+		for (const name of textures)
+			expect(
+				Buffer.from(readFileSync(join(output, 'textures', name))).equals(
+					readFileSync(join(at(SHARED_LEVELS.textures), name)),
+				),
+			).toBe(true);
 	});
 });
 

@@ -253,11 +253,11 @@ The command reads islands from every kind of primitive: triangle lists, strips a
 
 ### Models that share a picture
 
-The models of one run that read one picture share one texture file, even when their islands differ. The levels of detail of one model are the usual case: each level reads the same atlas through other triangles. Before any texture encodes, the command reads the triangles of every model in the run. It then pads each picture once, around the islands of every model that reads it.
+The models of one run that read one picture share one texture file, even when their islands differ. The levels of detail of one model are the usual case, as each level reads the same atlas through other triangles. Before any texture encodes, the command reads the triangles of every model in the run. It then pads each picture once, around the islands of every model that reads it.
 
 Each model's own islands keep their texels, and only the texels that no model reads take the fill. So the shared file holds no seam for any of the models.
 
-A PNG counts as the same picture when its pixels match, so models that each hold their own PNG file of one picture share it too. A JPEG or KTX2 image counts as the same picture only when its file matches, because two encodes of a lossy image differ in their pixels as well.
+A PNG counts as the same picture when its pixels match. So models that each hold their own PNG file of one picture share it too. A JPEG or KTX2 image counts as the same picture only when its file matches. Two encodes of one lossy picture rarely give equal pixels.
 
 After the models, the report prints a line for each texture file that several models read:
 
@@ -267,7 +267,9 @@ texture textures/09bed82dc47a5a79.ktx2 shared by 3 models: chair-lod0.glb, chair
 
 The file that `--report` writes lists them in its `sharedTextures` field, each with its `file` and its `models`.
 
-The share covers one run. A texture that models of two runs read with different islands becomes one file for each run. The [Vite plugin](#in-a-vite-project) optimizes each imported model by itself, so there a texture that two models read with different islands becomes one file for each model. Optimize such models together with the command, into one folder.
+The share covers one run, so models of two runs that read one picture with different islands get a file for each run. The [Vite plugin](#in-a-vite-project) optimizes each imported model by itself, so there each such model gets a file of its own. Optimize such models together with the command, into one folder.
+
+The engine shares the texture too. Models that name one texture file hold one texture on the GPU ([Textures that models share](../api/assets.md#textures-that-models-share)).
 
 The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
 
@@ -456,7 +458,7 @@ The command writes the report ([report.js](https://github.com/null3d-engine/null
 | `no blocker` | Each mesh that could block but got no blocker, with the reason |
 | `stored trees` | The mesh parts whose trees the file stores, and their bytes before compression |
 
-After the models, a run of several models prints a line for each texture file that two or more of them read, with the models that read it ([Models that share a picture](#models-that-share-a-picture)).
+A run of several models then prints a line for each texture file that two or more of them read. The line names the models ([Models that share a picture](#models-that-share-a-picture)).
 
 `--report` writes the same figures as JSON, with each texture's source size, output size and encode time. Its `sharedTextures` field lists the shared texture files.
 

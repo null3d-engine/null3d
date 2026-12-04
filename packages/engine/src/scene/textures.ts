@@ -591,6 +591,96 @@ export class Texture {
 	get live(): boolean {
 		return !this.destroyed;
 	}
+
+	/**
+	 * @internal Gives back a model's hold on the texture: a texture that models share frees with
+	 * the last model that holds it, and any other frees at once.
+	 */
+	release(): void {
+		this.textures.share.release(this);
+	}
+}
+
+/**
+ * @internal A load's hold on a texture that loads share by key: the texture that an earlier load
+ * makes, or undefined when that load failed, or the duty to make it and give it to the others.
+ */
+export type SharedTextureClaim =
+	| { readonly made: Promise<Texture | undefined>; readonly give?: undefined }
+	| { readonly made?: undefined; give(texture: Texture | undefined): void };
+
+/**
+ * @internal The textures that models share, by a key of the image file's address and every option
+ * that shapes the texture. Each load that holds one counts once, and the texture frees with the
+ * last of them. A texture keeps its one handle, so the memory budget and its reloads see one
+ * texture.
+ */
+export class TextureShare {
+	/** The holders of each key's texture, and the texture once a load made it. */
+	private readonly byKey = new Map<
+		string,
+		{ made: Promise<Texture | undefined>; texture?: Texture; holders: number }
+	>();
+	/** The key of each shared texture. */
+	private readonly keys = new Map<Texture, string>();
+
+	/**
+	 * Takes a hold on the texture of a key. The first load of a key gets the duty to make it, and
+	 * gives it, or undefined when it fails, which leaves the key free. Every later load waits for
+	 * that texture.
+	 */
+	claim(key: string): SharedTextureClaim {
+		const held = this.byKey.get(key);
+		if (held) {
+			held.holders++;
+			return { made: held.made };
+		}
+		let resolve: (texture: Texture | undefined) => void = () => {};
+		const entry = {
+			made: new Promise<Texture | undefined>((done) => {
+				resolve = done;
+			}),
+			texture: undefined as Texture | undefined,
+			holders: 1,
+		};
+		this.byKey.set(key, entry);
+		return {
+			give: (texture) => {
+				if (texture) {
+					entry.texture = texture;
+					this.keys.set(texture, key);
+				} else if (this.byKey.get(key) === entry) this.byKey.delete(key);
+				resolve(texture);
+			},
+		};
+	}
+
+	/**
+	 * Shares a texture that a load made for a key whose maker failed, unless another load has
+	 * claimed the key since. The load then holds it as the key's first holder.
+	 */
+	adopt(key: string, texture: Texture): void {
+		if (this.byKey.has(key)) return;
+		this.byKey.set(key, { made: Promise.resolve(texture), texture, holders: 1 });
+		this.keys.set(texture, key);
+	}
+
+	/** Gives back one hold. A shared texture frees with its last holder, and any other at once. */
+	release(texture: Texture): void {
+		if (!texture.live) return;
+		const key = this.keys.get(texture);
+		const entry = key === undefined ? undefined : this.byKey.get(key);
+		if (entry && --entry.holders > 0) return;
+		texture.destroy();
+	}
+
+	/** Forgets a texture that a destroy freed, so the next load of its key makes it again. */
+	forget(texture: Texture): void {
+		const key = this.keys.get(texture);
+		if (key === undefined) return;
+		this.keys.delete(texture);
+		if (this.byKey.get(key)?.texture === texture) this.byKey.delete(key);
+	}
 }
 
 /**
@@ -624,6 +714,9 @@ export class Textures {
 
 	/** @internal The texture memory, as `quality.textureMemory` reports it. */
 	readonly memory: TextureMemory;
+
+	/** @internal The textures that models which name one image file share. */
+	readonly share = new TextureShare();
 
 	/** @internal */
 	constructor(
@@ -1635,6 +1728,7 @@ export class Textures {
 			texture.video = undefined;
 		}
 		this.reloaders.delete(texture.handle);
+		this.share.forget(texture);
 		this.made.delete(texture);
 		if (this.counted.delete(texture)) this.decodedTotal -= texture.decodedBytes;
 		this.core.checkGrowth(

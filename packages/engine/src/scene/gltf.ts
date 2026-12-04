@@ -95,7 +95,7 @@ import type {
 	UnlitOptions,
 } from './resources';
 import type { Scene } from './scene';
-import type { Texture, Textures } from './textures';
+import type { SharedTextureClaim, Texture, Textures } from './textures';
 
 /**
  * The illuminance, in lux, below which a point or spot light without a range in its file adds
@@ -418,7 +418,7 @@ export async function makePrefab(
 	} catch (error) {
 		// A load that fails frees everything it made. No object uses any of it yet.
 		materials.destroy();
-		for (const texture of textures) texture?.destroy();
+		for (const texture of new Set(textures)) texture?.release();
 		context.geometry.destroyMeshes(made.meshes, call);
 		if (made.rig) destroyRig(context.core, made.rig);
 		throw error;
@@ -1195,7 +1195,7 @@ async function buildPrefab(
 		instancing,
 		bounds,
 		materials.list(),
-		textures.filter((t): t is Texture => t !== undefined),
+		[...new Set(textures)].filter((t): t is Texture => t !== undefined),
 		rig,
 		{
 			meshes: made.meshes,
@@ -1255,16 +1255,34 @@ async function makeRig(
 /** What one texture use's texture is made from: a decoded image, or a KTX2 file's texels. */
 type TextureSource = { image: ImageBitmap } | { texels: Ktx2Texels } | undefined;
 
+/**
+ * Where one texture use's texture comes from: its own source, a texture that another load made
+ * of the same file, or an earlier use of this load with the same key.
+ */
+type UseSource = TextureSource | { shared: Texture } | { same: number };
+
 /** The texels that the KTX2 loader transcodes a file into. */
 type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
+
+/**
+ * The key under which models share the texture of an image file: the file's address and every
+ * option that shapes the texture.
+ */
+const sharedKey = (url: string, use: TextureUse): string =>
+	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url}`;
 
 /**
  * One texture for each texture use: from a bitmap the worker decoded, an image file, or KTX2 data.
  * Every use decodes at once, and the textures are made in the order the file lists them once all
  * have decoded, so their order never follows the order in which the images finish decoding: a
  * texture's id, and so the order of the draws that use it, is the same on every run. Each use
- * counts its decode as it lands, and each made texture counts for upload. When one fails, it
- * closes the images and destroys the textures it made, and throws the first failure. Exported for
+ * counts its decode as it lands, and each made texture counts for upload.
+ *
+ * Models that name one image file with the same options share one texture through the engine's
+ * texture share: the first load to claim it makes it, and a later load waits for that texture.
+ * Each load holds it once, and the model's destroy gives the hold back. An image that a file
+ * holds, as a data address or in a buffer, is the file's own. When a load fails, it closes the
+ * images, gives back the textures it made or took, and throws the first failure. Exported for
  * its tests.
  */
 export async function makeTextures(
@@ -1296,6 +1314,39 @@ export async function makeTextures(
 		if (!bytes) return undefined;
 		return { texels: await ktx2Texels(context, bytes.slice().buffer, source, use, call) };
 	};
+	const share = context.textures.share;
+	// Each use of an image file claims its texture from the share once, before any use waits, so
+	// a load waits only on loads that claimed before it. A use whose key an earlier use of this
+	// load holds takes that use's texture.
+	const keys: (string | undefined)[] = [];
+	const claims: (SharedTextureClaim | undefined)[] = [];
+	const repeats: (number | undefined)[] = [];
+	/** The uses that make their own texture of a key whose maker failed, and share it after. */
+	const adopts = new Set<number>();
+	const firstUses = new Map<string, number>();
+	for (const [k, use] of data.textures.entries()) {
+		const url = bitmaps[k] ? undefined : data.images[use.image]?.url;
+		const key = url === undefined ? undefined : sharedKey(url, use);
+		const first = key === undefined ? undefined : firstUses.get(key);
+		keys.push(key);
+		repeats.push(first);
+		claims.push(key === undefined || first !== undefined ? undefined : share.claim(key));
+		if (key !== undefined && first === undefined) firstUses.set(key, k);
+	}
+	/** Where one use's texture comes from. */
+	const useSource = async (use: TextureUse, k: number): Promise<UseSource> => {
+		const repeat = repeats[k];
+		if (repeat !== undefined) return { same: repeat };
+		const made = claims[k]?.made;
+		if (made) {
+			const shared = await made;
+			if (shared?.live) return { shared };
+			// The load that was to make it failed, or a destroy freed it: this load makes its own.
+			claims[k] = undefined;
+			adopts.add(k);
+		}
+		return sourceOf(use, bitmaps[k]);
+	};
 	const progress = context.textureProgress;
 	/** The stable label of a use: its image file's address, or the image's place in the model. */
 	const labelOf = (use: TextureUse): string => {
@@ -1308,7 +1359,7 @@ export async function makeTextures(
 	const sources = await Promise.allSettled(
 		data.textures.map((use, k) => {
 			const label = labels[k]!;
-			return sourceOf(use, bitmaps[k]).then(
+			return useSource(use, k).then(
 				(source) => {
 					if (source === undefined) progress?.failedTexture(label);
 					else progress?.decodeFinished(label);
@@ -1324,20 +1375,40 @@ export async function makeTextures(
 	/** Closes the decoded images of the uses from `first` on, and the bitmaps of those that failed. */
 	const closeFrom = (first: number) => {
 		for (let k = first; k < sources.length; k++) {
-			const result = sources[k] as PromiseSettledResult<TextureSource>;
+			const result = sources[k] as PromiseSettledResult<UseSource>;
 			if (result.status === 'rejected') bitmaps[k]?.close();
 			else if (result.value && 'image' in result.value) result.value.image.close();
 		}
 	};
+	/**
+	 * Gives back what a failed load holds: each texture it made or took from the share, once, and
+	 * each claim that it was still to make, so the loads that wait for it make their own.
+	 */
+	const giveBack = (made: (Texture | undefined)[]) => {
+		const held = new Set(made);
+		for (const [k, result] of sources.entries()) {
+			claims[k]?.give?.(undefined);
+			if (result.status === 'fulfilled' && result.value && 'shared' in result.value)
+				held.add(result.value.shared);
+		}
+		for (const texture of held) if (texture) share.release(texture);
+	};
 	const failed = sources.find((r): r is PromiseRejectedResult => r.status === 'rejected');
 	if (failed) {
 		closeFrom(0);
+		giveBack([]);
 		throw failed.reason;
 	}
 	const textures: (Texture | undefined)[] = [];
 	try {
 		for (const [k, use] of data.textures.entries()) {
-			const source = (sources[k] as PromiseFulfilledResult<TextureSource>).value;
+			const source = (sources[k] as PromiseFulfilledResult<UseSource>).value;
+			if (source && ('same' in source || 'shared' in source)) {
+				const held = 'same' in source ? textures[source.same] : source.shared;
+				textures.push(held);
+				if (held) progress?.trackUpload(held, labels[k]!);
+				continue;
+			}
 			const options = textureOptions(use);
 			const texture =
 				source === undefined
@@ -1351,6 +1422,10 @@ export async function makeTextures(
 							)
 						: context.textures.fromTexels(source.texels, options, call);
 			textures.push(texture);
+			claims[k]?.give?.(texture);
+			claims[k] = undefined;
+			const key = keys[k];
+			if (texture && key !== undefined && adopts.has(k)) share.adopt(key, texture);
 			if (texture) progress?.trackUpload(texture, labels[k]!);
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
@@ -1361,7 +1436,7 @@ export async function makeTextures(
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
-		for (const texture of textures) texture?.destroy();
+		giveBack(textures);
 		closeFrom(textures.length);
 		throw error;
 	}

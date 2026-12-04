@@ -31,7 +31,7 @@ import {
 import type { CoreMemory } from './memory';
 import type { Material } from './resources';
 import { TextureLoadProgress } from './texture-progress';
-import { type Texture, Textures } from './textures';
+import { type Texture, TextureShare, Textures } from './textures';
 
 const use = (image: number): TextureUse => ({
 	image,
@@ -113,9 +113,10 @@ test("a load makes its textures in the file's order, whatever order its images d
 	const decoded = [30, 20, 10];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { name: string }) => {
 				made.push(bitmap.name);
-				return { destroy: () => {} };
+				return { live: true, destroy: () => {} };
 			},
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
@@ -149,9 +150,10 @@ test('counts each texture decode as its image finishes, before any texture is ma
 	const decoded = [30, 20, 10];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { name: string }) => {
 				made.push(bitmap.name);
-				return { name: bitmap.name, destroy: () => {} };
+				return { name: bitmap.name, live: true, destroy: () => {} };
 			},
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
@@ -200,10 +202,11 @@ test('a texture that fails destroys the textures made before it and closes the u
 	let made = 0;
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { id: number }) => {
 				if (bitmap.id === 2) throw new Error('E1208: the image is too large');
 				const id = ++made;
-				return { id, destroy: () => destroyed.push(id) };
+				return { id, live: true, destroy: () => destroyed.push(id) };
 			},
 		},
 	} as unknown as GltfContext;
@@ -227,6 +230,7 @@ test('a caught download failure still settles the progress', async () => {
 	progress.begin();
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => ({ live: true, uploaded: true, destroy: () => {} }),
 		},
 		download: async (address: URL) => {
@@ -260,6 +264,7 @@ test('a caught texture failure still settles the progress', async () => {
 	let made = 0;
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => {
 				if (++made === 2) throw new Error('E1208: the image is too large');
 				return { live: true, uploaded: true, destroy: () => {} };
@@ -291,6 +296,7 @@ test('labels each glTF texture by its file or its place in the model', async () 
 	const calls: string[] = [];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => ({ live: true, uploaded: true, decodedBytes: 64, destroy: () => {} }),
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
@@ -333,6 +339,124 @@ test('labels each glTF texture by its file or its place in the model', async () 
 	expect(calls.filter((call) => call.startsWith('upload '))).toEqual(
 		expected.map((address) => `upload ${address}`),
 	);
+});
+
+/** A fake engine whose textures count what the share makes and frees. */
+function sharingContext() {
+	const made: { name: string; live: boolean }[] = [];
+	const downloads: string[] = [];
+	const freed: string[] = [];
+	const share = new TextureShare();
+	const context = {
+		textures: {
+			share,
+			fromImage: (bitmap: { name: string }, options: { colorSpace: string }) => {
+				if (bitmap.name.includes('broken')) throw new Error('E1208: the image is too large');
+				const texture = {
+					name: `${bitmap.name} ${options.colorSpace}`,
+					live: true,
+					destroy() {
+						texture.live = false;
+						freed.push(texture.name);
+						share.forget(texture as unknown as Texture);
+					},
+				};
+				made.push(texture);
+				return texture;
+			},
+		},
+		download: async (address: URL) => {
+			downloads.push(address.pathname);
+			return new Blob([new Uint8Array(16)]);
+		},
+		decode: async (_blob: Blob, address: URL) => {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			return { name: address.pathname, close: () => {} };
+		},
+		reloadsFrom: () => {},
+	} as unknown as GltfContext;
+	/** Loads a model whose texture uses read the given image files, as `makeTextures` does. */
+	const load = (urls: string[], uses = urls.map((_, k) => use(k)), bitmaps: ImageBitmap[] = []) =>
+		makeTextures(
+			context,
+			{
+				textures: uses,
+				images: urls.map((url) => (url ? { url: `https://example.com/${url}` } : {})),
+			} as unknown as GltfData,
+			bitmaps,
+			new URL('https://example.com/model.gltf'),
+			'assets.loadGltf',
+		);
+	return { share, made, downloads, freed, load };
+}
+
+test('models that name one image file share one texture, which frees with the last of them', async () => {
+	const { share, made, downloads, freed, load } = sharingContext();
+	// Three levels load at once, each naming the one atlas; the third also names a map of its own.
+	const [a, b, c] = await Promise.all([
+		load(['atlas.ktx2']),
+		load(['atlas.ktx2']),
+		load(['atlas.ktx2', 'own.png']),
+	]);
+	expect(made.map((t) => t.name)).toEqual(['/atlas.ktx2 srgb', '/own.png srgb']);
+	expect(downloads.filter((d) => d === '/atlas.ktx2')).toHaveLength(1);
+	expect(a![0]).toBe(made[0] as unknown as Texture);
+	expect(b![0]).toBe(made[0] as unknown as Texture);
+	expect(c![0]).toBe(made[0] as unknown as Texture);
+	share.release(a![0]!);
+	share.release(b![0]!);
+	expect(freed).toEqual([]);
+	share.release(c![1]!);
+	expect(freed).toEqual(['/own.png srgb']);
+	share.release(c![0]!);
+	expect(freed).toEqual(['/own.png srgb', '/atlas.ktx2 srgb']);
+	// The key is free again: the next load makes the texture anew.
+	const [again] = await load(['atlas.ktx2']);
+	expect(again).not.toBe(made[0] as unknown as Texture);
+	expect(made).toHaveLength(3);
+});
+
+test('a file that a load reads with other options, and an image that a file holds, make their own textures', async () => {
+	const { made, load } = sharingContext();
+	const linear: TextureUse = { ...use(0), colorSpace: 'linear' };
+	await load(['atlas.png']);
+	await load(['atlas.png'], [linear]);
+	const held = { name: 'held', close: () => {} } as unknown as ImageBitmap;
+	await load([''], [use(0)], [held]);
+	await load([''], [use(0)], [held]);
+	expect(made.map((t) => t.name)).toEqual([
+		'/atlas.png srgb',
+		'/atlas.png linear',
+		'held srgb',
+		'held srgb',
+	]);
+	expect(made[2]).not.toBe(made[3]);
+});
+
+test('a load that waits for a shared texture whose maker fails makes its own, and a failed load gives back what it took', async () => {
+	const { made, freed, load } = sharingContext();
+	// The first load claims the atlas and then fails on its broken map, before it makes the atlas.
+	const first = load(['broken.png', 'atlas.png']);
+	const second = load(['atlas.png']);
+	await expect(first).rejects.toThrow('E1208');
+	const [own] = (await second) as Texture[];
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb']);
+	expect(own).toBe(made[0] as unknown as Texture);
+	// The waiting load shares the atlas that it made. A load that takes it and then fails gives
+	// back its hold, and the atlas stays.
+	await expect(load(['atlas.png', 'broken.png'])).rejects.toThrow('E1208');
+	expect(made).toHaveLength(1);
+	expect(freed).toEqual([]);
+	expect(made[0]!.live).toBe(true);
+});
+
+test('a texture that a destroy freed leaves the share, and the next load makes it again', async () => {
+	const { made, load } = sharingContext();
+	const [first] = (await load(['atlas.png'])) as Texture[];
+	first!.destroy();
+	const [second] = (await load(['atlas.png'])) as Texture[];
+	expect(second).not.toBe(first);
+	expect(made).toHaveLength(2);
 });
 
 /** The accessors that a primitive of four vertices names, as the parser reads them. */
