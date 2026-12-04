@@ -25,7 +25,7 @@ The game's own stored lists:
 | Dev server | Low | 645 | 63 | 5 | 68 |
 | Production preview, opened with `?preset=low` | High | 926 | 89 | 12 | 101 |
 
-A copy of the game, at Low through the game's own start option, which every build reads. Every start ran on WebGPU with workers, and every list carries the same conditions:
+A copy of the game on release 0.1.8, at Low through the game's own start option, which every build reads. Every start ran on WebGPU with workers, and every list carries the same conditions:
 
 | Run | Starts | Words | Pipelines | `firstFramePipelines` | Writes of the list |
 | --- | --- | --- | --- | --- | --- |
@@ -36,6 +36,16 @@ A copy of the game, at Low through the game's own start option, which every buil
 | Production build, GPU loss after the start | 1 | 645, then 677 | 68, then 74 | 68 | 2 |
 
 The dev and production lists of each start pair match row for row. After the GPU loss, the new device stored 6 pipelines that the start did not build: four compute passes of the lights' depth and two render pipelines.
+
+The same copy with this change's engine and plugin, packed as the publish job packs them:
+
+| Run | Starts | Words | Pipelines | `firstFramePipelines` | Writes of the list |
+| --- | --- | --- | --- | --- | --- |
+| Dev server | 2 | 645 | 68 | 68 | 1 |
+| Production build | 2 | 645 | 68 | 68 | 1 |
+| Production build, `?preset=low` in the address, GPU loss after the start | 1 | 645 | 68 | 68 | 1 |
+
+All five lists match row for row. The start with the switch wrote the warning 258 ms after navigation, naming `preset`. Against release 0.1.8's list, two rows differ in one bit of their pipeline state. This change does not alter how a pipeline's state is made, so the two rows come from the engine's other changes since that release.
 
 The parity test page: five meshes, two of them with materials that one function makes from one WGSL literal, two textures, a point light, and no warm-up:
 
