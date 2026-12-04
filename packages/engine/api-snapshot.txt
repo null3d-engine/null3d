@@ -2735,7 +2735,7 @@ export interface StartupProgress {
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
 	total: number;
-	unit: 'bytes' | 'textures';
+	unit: 'bytes' | 'pipelines' | 'textures';
 }
 
 export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'sketch' | 'texture-decode' | 'texture-upload';

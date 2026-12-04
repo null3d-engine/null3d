@@ -47,7 +47,12 @@ const launchOptions = repoBrowserOptions(environment);
 const HIGH_DENSITY_RATIO = 2;
 /** The main project's tests: every test file but those that only the other projects run. */
 const MAIN_PROJECT = {
-	testIgnore: ['resize.spec.ts', 'content-security-policy.spec.ts', 'cdn.spec.ts'],
+	testIgnore: [
+		'resize.spec.ts',
+		'content-security-policy.spec.ts',
+		'cdn.spec.ts',
+		'pipeline-parity.spec.ts',
+	],
 };
 /**
  * How this run treats the production build ([`PRODUCTION_PAGES_SWITCH`]). The build takes minutes,
@@ -138,6 +143,7 @@ export default defineConfig({
 		// files of their own. The start under a strict Content-Security-Policy runs only here, since
 		// only a bundler turns small files into the inline addresses that such a policy blocks. So does
 		// the start with the engine's files on another origin, as from a CDN, which needs built files.
+		// So does the comparison of the first frame's pipelines with the dev server's.
 		...(productionPages
 			? [{ name: 'production build', ...PRODUCTION_BUILD, grepInvert: RUNS_ALONE }]
 			: []),

@@ -516,15 +516,15 @@ export class FrameRecorder {
 
 	/**
 	 * Records when the first frame reached the screen, as epoch milliseconds, once per engine, with
-	 * the pipelines it built: the pipeline count of the record that `commit` has not closed yet. It
+	 * `pipelines`, the distinct pipelines that the device built up to and including that frame. It
 	 * also records how long the frame's draw took, which holds the compiles that the first draw
 	 * waited for.
 	 */
-	markFirstFrame(drawMs: number): void {
-		const { times, words } = this.views;
+	markFirstFrame(drawMs: number, pipelines: number): void {
+		const { times } = this.views;
 		if (times[FIRST_FRAME] !== 0) return;
 		times[FIRST_FRAME] = performance.timeOrigin + performance.now();
-		times[FIRST_FRAME_PIPELINES] = words[this.at + COUNTERS + Counter.Pipelines] as number;
+		times[FIRST_FRAME_PIPELINES] = pipelines;
 		times[FIRST_DRAW] = drawMs;
 	}
 
@@ -668,7 +668,10 @@ export class MetricsReader {
 		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_DRAW] as number) : null;
 	}
 
-	/** Pipelines that the first frame built, or null before the first frame. */
+	/**
+	 * The distinct pipelines that the device built up to and including the first frame, or null
+	 * before the first frame.
+	 */
 	get firstFramePipelines(): number | null {
 		const { times } = this.views;
 		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_FRAME_PIPELINES] as number) : null;

@@ -61,6 +61,11 @@ export interface Renderer extends CanvasHolder {
 	prepare(frame: number): boolean;
 	/** True while a pipeline is building. */
 	readonly building: boolean;
+	/**
+	 * The distinct pipelines that the renderer built up to and including the first frame that it
+	 * drew, which is the count of the list that `listBuilds` hears. 0 before that frame.
+	 */
+	readonly firstFramePipelines: number;
 	/** Draws a frame to the canvas, adding its phase times and counters to the frame's record. */
 	drawFrame(input: FrameInput, record: FrameRecorder): void;
 	/**

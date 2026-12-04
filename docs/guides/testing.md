@@ -230,7 +230,7 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for, those of the first view's residency group. In a scene with no later group, these are every texture that the setup loads, so this mark has the same time as `data-null3d-textures-resident` |
 | `data-null3d-textures-resident` | Every texture of the scene holds its texels on the GPU, when `engine.texturesResident` resolves |
 | `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
-| `data-null3d-pipelines-count` | The first frame's pipeline count: the figure that `engine.measure()` gives as `load.firstFramePipelines`. It is a whole number, not a time, and has no performance mark |
+| `data-null3d-pipelines-count` | How many distinct pipelines the GPU built up to and including the first frame: the figure that `engine.measure()` gives as `load.firstFramePipelines`, and the pipelines of the start's [stored list](start-time.md#pipelines-on-phones). It is a whole number, not a time, and has no performance mark |
 
 A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark.
 
@@ -377,7 +377,7 @@ To read the numbers, open the stats overlay with `?stats=open`:
 
 ## Switches for tests
 
-The engine reads these switches from the page's address in development builds ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)): the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them.
+The engine reads these switches from the page's address in development builds ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)): the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them. A production build of the Vite plugin without the `urlSwitches` option writes one warning to the console at start when the page's address holds any, with their names. The warning names only words that the engine reads, so a game's own setting such as `?mode=` gets none. A game's own setting with the name of a switch, such as `?fps=` or `?check=`, counts as that switch and gets the warning. `null3d({ urlSwitches: false })` keeps the switches off in every build without the warning, and the CDN build's production entry writes none.
 
 To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 

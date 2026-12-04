@@ -184,18 +184,21 @@ describe('frame records', () => {
 		]);
 	});
 
-	it('keep the time and the draw time of the first frame only', () => {
+	it('keep the time, the draw time and the pipelines of the first frame only', () => {
 		const buffer = createMetricsBuffer(true, 0);
 		const render = new FrameRecorder(buffer, Role.Render);
 		const reader = new MetricsReader(buffer);
 		expect(reader.firstFrameTime).toBe(0);
 		expect(reader.firstDrawMs).toBeNull();
-		render.markFirstFrame(12.5);
+		expect(reader.firstFramePipelines).toBeNull();
+		render.markFirstFrame(12.5, 68);
 		const first = reader.firstFrameTime;
-		render.markFirstFrame(3);
+		// A device that replaced a lost one draws a first frame of its own, which counts for nothing.
+		render.markFirstFrame(3, 74);
 		expect(first).toBeGreaterThan(0);
 		expect(reader.firstFrameTime).toBe(first);
 		expect(reader.firstDrawMs).toBe(12.5);
+		expect(reader.firstFramePipelines).toBe(68);
 	});
 
 	it('keep the start and the length of the sketch setup, and the first builds, once', () => {

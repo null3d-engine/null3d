@@ -116,9 +116,13 @@ A texture that the loads of two groups share joins the earlier group. It keeps t
 The texture stages report as the loads progress, so a decode can come before `sketch`.
 
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
-`core-download`, and in textures for `texture-decode` and `texture-upload`. The handler gets it only
-while the stage has figures. The total is 0 when the response announced no length, so a page shows no
-fraction then. For `texture-decode`, `done` counts the loads that finished decoding or failed, and
+`core-download`, and in textures for `texture-decode` and `texture-upload`. For `first-frame`, both
+are the pipelines that the GPU built up to and including the first frame, with the unit `pipelines`.
+That is the count of `load.firstFramePipelines`. The handler gets the figures only while the stage
+has them.
+
+The total is 0 when the response announced no length, so a page shows no fraction then. For
+`texture-decode`, `done` counts the loads that finished decoding or failed, and
 `total` counts the loads that started, which grows as the sketch starts more. The upload stage can
 report after `createEngine` resolves, because textures upload over the frames that follow the setup.
 A page that shows these stages on a secondary bar draws "Decoding textures 37 of 69" without counting

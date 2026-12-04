@@ -101,7 +101,7 @@ Before you believe a picture that judges a change, prove the page read the chang
 
 ## 4. Testing on real devices
 
-URL switches for the dev server and other development builds, such as the CDN build's `lib-dev/index.js` (engine docs `guides/testing`). A production build ignores them, unless the Vite plugin's `urlSwitches: true` is set, as for builds of test and benchmark pages. The production build that `bunx @null3d/cli bench` makes sets it:
+URL switches for the dev server and other development builds, such as the CDN build's `lib-dev/index.js` (engine docs `guides/testing`). A production build ignores them, unless the Vite plugin's `urlSwitches: true` is set, as for builds of test and benchmark pages. Such a build names the switches it ignored in one console warning at start. The production build that `bunx @null3d/cli bench` makes sets it:
 
 | Switch | Effect |
 | --- | --- |

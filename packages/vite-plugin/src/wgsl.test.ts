@@ -725,32 +725,57 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 		expect(error.message).toContain(`src/sketch.ts:${at}: a template literal`);
 	});
 
+	/** What the dev server sends the pages. */
+	type HotPayload = { type: string; event?: string; data?: unknown; err?: { message: string } };
+
+	/**
+	 * A dev server of a project with `files`, and `change`, which changes a file and returns what the
+	 * dev server sent the pages about it.
+	 */
+	async function hotServer(files: Record<string, string>) {
+		const root = project(files);
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: 'silent',
+			plugins: [null3d({ wgslDeclarations: false })],
+			server: { middlewareMode: true, watch: null },
+		});
+		const sent: HotPayload[] = [];
+		server.environments.client.hot.send = (payload: unknown) => sent.push(payload as HotPayload);
+		const change = async (path: string, text: string) => {
+			writeFileSync(join(root, path), text);
+			sent.length = 0;
+			server.watcher.emit('change', join(root, path));
+			for (let k = 0; k < 800 && sent.length === 0; k++) await Bun.sleep(25);
+			return sent.slice();
+		};
+		return { server, change };
+	}
+
+	/** A custom material's surface function. */
+	const surface =
+		'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n';
+	/** `wgsl` with one statement more. */
+	const brighter = (wgsl: string) =>
+		wgsl.replace('return', 'var t = defaultSurface(input);\n    return');
+	/** A script whose tagged literal holds `wgsl`. */
+	const script = (wgsl: string) => `const tint = /* wgsl */ \`${wgsl}\`;\nexport default tint;\n`;
+
 	it(
 		'sends changed WGSL to the pages of the dev server without a reload',
 		async () => {
-			const surface =
-				'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n';
-			const sketch = `const tint = /* wgsl */ \`${surface}\`;\nexport default tint;\n`;
-			const root = project({ 'src/tint.wgsl': surface, 'src/tint.ts': sketch });
-			const server = await createServer({
-				root,
-				configFile: false,
-				logLevel: 'silent',
-				plugins: [null3d({ wgslDeclarations: false })],
-				server: { middlewareMode: true, watch: null },
+			// The literal's WGSL compiles to another shader than the file's, so each has a template of
+			// its own.
+			const other = surface.replace(
+				'return defaultSurface(input);',
+				'var s = defaultSurface(input);\n    s.emissive = vec3f(1.0, 0.5, 0.0);\n    return s;',
+			);
+			const sketch = script(other);
+			const { server, change } = await hotServer({
+				'src/tint.wgsl': surface,
+				'src/tint.ts': sketch,
 			});
-			const sent: { type: string; event?: string; data?: unknown; err?: { message: string } }[] =
-				[];
-			const hot = server.environments.client.hot;
-			hot.send = (payload: unknown) => sent.push(payload as (typeof sent)[number]);
-			/** Changes a file, and returns what the dev server sent the pages about it. */
-			const change = async (path: string, text: string) => {
-				writeFileSync(join(root, path), text);
-				sent.length = 0;
-				server.watcher.emit('change', join(root, path));
-				for (let k = 0; k < 800 && sent.length === 0; k++) await Bun.sleep(25);
-				return sent.slice();
-			};
 			try {
 				const file = await server.transformRequest('/src/tint.wgsl');
 				// The key of the hot updates follows the shader's packed records, and then the function
@@ -766,8 +791,7 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 				const set = await server.transformRequest(`virtual:null3d/builds/${sets[0]?.[1]}`);
 				expect(set?.code).toStartWith(`export default ${UNPACK}(`);
 
-				const brighter = surface.replace('return', 'var s = defaultSurface(input);\n    return');
-				const [update] = await change('src/tint.wgsl', brighter);
+				const [update] = await change('src/tint.wgsl', brighter(surface));
 				expect(update?.type).toBe('custom');
 				expect(update?.event).toBe(WGSL_UPDATE_EVENT);
 				const updates = (data: unknown) =>
@@ -775,10 +799,13 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 						({ key, shader }) => [key, shader.kind],
 					);
 				expect(updates(update?.data)).toEqual([['src/tint.wgsl', 'material']]);
-				const [literalUpdate] = await change('src/tint.ts', sketch.replace(surface, brighter));
+				const [literalUpdate] = await change('src/tint.ts', script(brighter(other)));
 				expect(updates(literalUpdate?.data)).toEqual([['src/tint.ts#0', 'material']]);
 
-				const [error] = await change('src/tint.wgsl', brighter.replace('input);', 'input) 2.0;'));
+				const [error] = await change(
+					'src/tint.wgsl',
+					brighter(surface).replace('input);', 'input) 2.0;'),
+				);
 				expect(error?.type).toBe('error');
 				expect(error?.err?.message).toContain(
 					'null3D could not compile the WGSL:\nsrc/tint.wgsl:2:',
@@ -786,6 +813,54 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 				// Code that changes outside the WGSL runs again, so Vite updates or reloads the page.
 				const moved = await change('src/tint.ts', `${sketch}export const more = 1;\n`);
 				expect(moved.some(({ type }) => type === 'custom')).toBe(false);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
+		'sends an edit of a WGSL file that two modules import to the pages without a reload',
+		async () => {
+			// The file is one place, whatever imports it, so every material made from it takes the
+			// edit.
+			const importer = "import tint from './tint.wgsl';\nexport default tint;\n";
+			const { server, change } = await hotServer({
+				'src/tint.wgsl': surface,
+				'src/a.ts': importer,
+				'src/b.ts': importer,
+			});
+			try {
+				await server.transformRequest('/src/a.ts');
+				await server.transformRequest('/src/b.ts');
+				await server.transformRequest('/src/tint.wgsl');
+				const [update] = await change('src/tint.wgsl', brighter(surface));
+				expect(update?.type).toBe('custom');
+				const sent = update?.data as { updates: { key: string }[] } | undefined;
+				expect(sent?.updates.map(({ key }) => key)).toEqual(['src/tint.wgsl']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
+		'reloads the page for an edit of WGSL that another place holds too',
+		async () => {
+			// Equal WGSL shares one template, so a swap of the file's WGSL would change the materials of
+			// the literal too.
+			const { server, change } = await hotServer({
+				'src/tint.wgsl': surface,
+				'src/tint.ts': script(surface),
+			});
+			try {
+				await server.transformRequest('/src/tint.wgsl');
+				await server.transformRequest('/src/tint.ts');
+				const sent = await change('src/tint.wgsl', brighter(surface));
+				expect(sent[0]?.type).toBe('full-reload');
+				expect(sent.some(({ type }) => type === 'custom')).toBe(false);
 			} finally {
 				await server.close();
 			}
