@@ -1,0 +1,159 @@
+// Replacements in a finished file, and the source map that follows them. A built file is mostly
+// one long line, so a replacement of another length moves every later position on its line. The
+// map's columns move with it, or each position after the replacement names another function's
+// source: a profile of the build would then charge one function's work to its neighbour.
+
+/** A replacement on one line of a file: the columns where it starts and ends, and its change of length. */
+export interface LineEdit {
+	readonly line: number;
+	readonly start: number;
+	readonly end: number;
+	readonly delta: number;
+}
+
+/**
+ * `text` with each match of `pattern`, which must be global, replaced by what `replace` gives
+ * for it, and the edits that the replacements made. No replacement may hold a line break.
+ */
+export function replaceOnLines(
+	text: string,
+	pattern: RegExp,
+	replace: (match: RegExpExecArray) => string,
+): { text: string; edits: LineEdit[] } {
+	const edits: LineEdit[] = [];
+	const parts: string[] = [];
+	let line = 0;
+	let lineStart = 0;
+	let last = 0;
+	for (const match of text.matchAll(pattern)) {
+		const at = match.index;
+		for (let next = text.indexOf('\n', lineStart); next !== -1 && next < at; ) {
+			line++;
+			lineStart = next + 1;
+			next = text.indexOf('\n', lineStart);
+		}
+		const replacement = replace(match);
+		parts.push(text.slice(last, at), replacement);
+		last = at + match[0].length;
+		edits.push({
+			line,
+			start: at - lineStart,
+			end: last - lineStart,
+			delta: replacement.length - match[0].length,
+		});
+	}
+	if (edits.length === 0) return { text, edits };
+	parts.push(text.slice(last));
+	return { text: parts.join(''), edits };
+}
+
+/** The digits of a source map's base64 numbers. */
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const DIGITS = new Map([...BASE64].map((char, digit) => [char, digit]));
+
+/** The first number of a segment, and where the rest of the segment starts. */
+function firstNumber(segment: string): [number, number] {
+	let value = 0;
+	let shift = 0;
+	for (let at = 0; at < segment.length; at++) {
+		const digit = DIGITS.get(segment[at] as string);
+		if (digit === undefined)
+			throw new Error(`a source map holds "${segment[at]}", which is not base64`);
+		value += (digit & 31) << shift;
+		if (digit & 32) {
+			shift += 5;
+			continue;
+		}
+		return [value & 1 ? -(value >>> 1) : value >>> 1, at + 1];
+	}
+	throw new Error(`a source map's segment "${segment}" ends inside a number`);
+}
+
+/** A number in a source map's base64 form. */
+function base64Number(value: number): string {
+	let rest = value < 0 ? (-value << 1) | 1 : value << 1;
+	let text = '';
+	do {
+		const digit = rest & 31;
+		rest >>>= 5;
+		text += BASE64[rest > 0 ? digit | 32 : digit];
+	} while (rest > 0);
+	return text;
+}
+
+/**
+ * A source map's `mappings` after `edits`, in the order of the text. Each segment after an edit on
+ * its line moves by the edit's change of length, and a segment inside a replaced span moves to the
+ * span's start. Only the first number of a segment, its column, changes. The other numbers carry
+ * on from segment to segment across lines, so they keep their text.
+ */
+export function shiftedMappings(mappings: string, edits: readonly LineEdit[]): string {
+	if (edits.length === 0) return mappings;
+	const byLine = new Map<number, LineEdit[]>();
+	for (const edit of edits) {
+		const list = byLine.get(edit.line);
+		if (list === undefined) byLine.set(edit.line, [edit]);
+		else list.push(edit);
+	}
+	const lines = mappings.split(';');
+	for (const [line, lineEdits] of byLine) {
+		const text = lines[line];
+		if (text === undefined || text === '') continue;
+		let column = 0;
+		let previous = 0;
+		lines[line] = text
+			.split(',')
+			.map((segment) => {
+				if (segment === '') return segment;
+				const [step, rest] = firstNumber(segment);
+				column += step;
+				let shift = 0;
+				let moved: number | undefined;
+				for (const edit of lineEdits) {
+					if (column >= edit.end) shift += edit.delta;
+					else {
+						if (column > edit.start) moved = edit.start + shift;
+						break;
+					}
+				}
+				moved ??= column + shift;
+				const out = base64Number(moved - previous) + segment.slice(rest);
+				previous = moved;
+				return out;
+			})
+			.join(',');
+	}
+	return lines.join(';');
+}
+
+/** A source map's JSON text after `edits`, in the order of the text that it maps. */
+export function shiftedMapText(json: string, edits: readonly LineEdit[]): string {
+	if (edits.length === 0) return json;
+	const map = JSON.parse(json) as { mappings: string };
+	map.mappings = shiftedMappings(map.mappings, edits);
+	return JSON.stringify(map);
+}
+
+/** The comment that carries a whole source map in base64, as a bundler ends a file with it. */
+const INLINE_MAP =
+	/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/]*=*)/y;
+
+/**
+ * `text` with the source map that its last comment carries moved by `edits`, which `text` already
+ * holds. A text that does not end with such a comment comes back as it is.
+ */
+export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): string {
+	if (edits.length === 0) return text;
+	const at = text.lastIndexOf('sourceMappingURL=data:');
+	if (at === -1) return text;
+	INLINE_MAP.lastIndex = at;
+	const match = INLINE_MAP.exec(text);
+	if (match === null) return text;
+	const end = at + match[0].length;
+	const tail = text.slice(end).trim();
+	if (tail !== '' && tail !== '*/') return text;
+	const data = match[1] as string;
+	const json = Buffer.from(data, 'base64').toString('utf8');
+	const moved = Buffer.from(shiftedMapText(json, edits), 'utf8').toString('base64');
+	return `${text.slice(0, end - data.length)}${moved}${text.slice(end)}`;
+}

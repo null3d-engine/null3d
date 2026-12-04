@@ -125,11 +125,24 @@ A production build then copies only the builds of the listed words. A shader fil
 
 The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 
+A production build writes each set of a custom shader's variants as a file of its own beside the bundle. The bundler never reads these files, so they cost the build no memory of their size. The build prints what it wrote, such as:
+
+```text
+null3D: wrote 484 files of custom shader builds, 361 MB: the builds of the 285 permutation words of shader-permutations.txt.
+```
+
 An add-on package can ship its custom materials, effects and tone curves already compiled, with every variant, as the null3D add-ons do. A build with a list keeps only the listed variants of each, too. An add-on that ships `.wgsl` files is compiled with your own shaders, for the listed words alone.
 
-The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB. The list also cuts its add-ons' compiled materials from 118 MB to 64 MB.
+The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It also cuts its add-ons' compiled materials from 118 MB to 64 MB.
 
-It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
+With its list, the website's build peaks at 4.3 GB of memory with no shader cache. With the engine's shader set already cached, it peaks at 4.4 GB. The plugin of release 0.1.8 peaked at 10.6 GB and 7.7 GB for the same build, with the same list.
+
+Two parts of the build make the difference:
+
+- The sets beside the bundle keep the custom shaders' text out of the bundler's memory.
+- The engine's shader set streams to disk one file at a time, so the build never holds the whole set. That is most of the difference between the two cases.
+
+The build takes the engine's set from the release asset, or from the folder that `NULL3D_ENGINE_SHADERS` names.
 
 The dev server serves the whole set, so a recording sees every word. It compares each word that a page draws with against the list, as [When the list lacks a word](#when-the-list-lacks-a-word) says.
 
@@ -157,7 +170,7 @@ A listed word that no shader build of the project holds stops the build, and the
 
 A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. A later pass that reads a skipped pass's target draws from a blank target, so that part of the scene can be lost. The engine reports the word once and keeps drawing.
 
-Your own custom materials, effects and tone curves work the same way, because a build has no variant of theirs for a word outside the list.
+Your own custom materials, effects and tone curves work the same way. A build has no variant of theirs for a word outside the list. So a page that draws one of them with an unlisted word gets the engine's message for that word, as for the engine's own shaders. The message names the custom material, such as `custom material 137`.
 
 A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 

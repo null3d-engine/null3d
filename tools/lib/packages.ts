@@ -26,6 +26,7 @@ import { CompilerPool } from '../../packages/vite-plugin/src/compile-pool.ts';
 import { CORE_FILES } from '../../packages/vite-plugin/src/index.ts';
 import {
 	buildSets,
+	importOf,
 	loadBuilds,
 	ModuleBuilds,
 } from '../../packages/vite-plugin/src/material-builds.ts';
@@ -542,7 +543,7 @@ export async function compileShaders(
 		for (const set of sets) writeFileSync(join(folder, `${base}-${set.name}.js`), set.code);
 		writeFileSync(
 			to,
-			`export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => `./${base}-${set}.js`)}`,
+			`export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => importOf(`./${base}-${set}.js`))}`,
 		);
 	}
 }

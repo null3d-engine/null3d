@@ -241,13 +241,24 @@ function numberIn<T>(table: Map<T, number>, value: T): number {
 	return n;
 }
 
+/** A JavaScript literal that gives a text: the form in which a pack writes its JSON text. */
+export type TextLiteral = (text: string) => string;
+
+/**
+ * `text` as a template literal. JSON text holds a quote around every key and string, which a
+ * string literal in quotes escapes one by one, so this form of the same text is smaller. It is the
+ * form that a minifier gives a module's long strings, for files that the bundle never minifies.
+ */
+export const templateLiteral: TextLiteral = (text) =>
+	`\`${text.replace(/\\|`|\$\{/g, (escaped) => `\\${escaped}`)}\``;
+
 /** The JSON text of the tables of `sources`: each distinct block once, and each source's blocks. */
-function tablesOf(sources: Map<string, number>): string {
+function tablesOf(sources: Map<string, number>, literal: TextLiteral): string {
 	const blocks = new Map<string, number>();
 	const lists = [...sources.keys()].map((source) =>
 		blocksOf(source).map((block) => numberIn(blocks, block)),
 	);
-	return JSON.stringify(JSON.stringify({ blocks: [...blocks.keys()], lists }));
+	return literal(JSON.stringify({ blocks: [...blocks.keys()], lists }));
 }
 
 /** The compiled shaders of one module, with the tables of text that they share. */
@@ -256,6 +267,15 @@ export class ShaderPack {
 	private readonly wgsl = new Map<string, number>();
 	private readonly glsl = new Map<string, number>();
 	private used = false;
+	/**
+	 * The literal of each JSON text that the module holds. Quotes, the default, are the form that
+	 * the plugin reads back from a package's module.
+	 */
+	private readonly literal: TextLiteral;
+
+	constructor(literal: TextLiteral = JSON.stringify) {
+		this.literal = literal;
+	}
 
 	/** Whether the module holds no compiled shader, and so needs no function. */
 	get empty(): boolean {
@@ -276,7 +296,7 @@ export class ShaderPack {
 			if (key !== SOURCE || typeof value !== 'string') return value;
 			return WGSL_FIELD in this ? numberIn(wgsl, value) : -1 - numberIn(glsl, value);
 		});
-		const args = [JSON.stringify(packed)];
+		const args = [this.literal(packed)];
 		if (hot !== undefined || builds !== undefined)
 			args.push(hot === undefined ? 'undefined' : JSON.stringify(hot));
 		if (builds !== undefined) args.push(`${LOAD_BUILDS}, ${builds}, ${JSON.stringify(kind ?? '')}`);
@@ -289,7 +309,7 @@ export class ShaderPack {
 	 * tables the first time a getter needs a source of that path.
 	 */
 	unpacker(): string {
-		const tables = `[${tablesOf(this.wgsl)}, ${tablesOf(this.glsl)}]`;
+		const tables = `[${tablesOf(this.wgsl, this.literal)}, ${tablesOf(this.glsl, this.literal)}]`;
 		return `
 function ${UNPACK}(text, hot, load, index, kind) {
 	const paths = ${UNPACK}.paths || (${UNPACK}.paths = ${tables}.map((json) => ({ json })));

@@ -5,8 +5,15 @@ import { join } from 'node:path';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { moduleShare, wgslModules } from '../../../tools/lib/wgsl-modules';
 import { CompilerPool } from './compile-pool';
-import { buildSets, listedSetModule, loadBuilds, setModule } from './material-builds';
-import { LOAD_BUILDS, narrowShaderPack, ShaderPack, UNPACK, unpackShaderModule } from './pack';
+import { buildSets, importOf, listedSetModule, loadBuilds, setModule } from './material-builds';
+import {
+	LOAD_BUILDS,
+	narrowShaderPack,
+	ShaderPack,
+	templateLiteral,
+	UNPACK,
+	unpackShaderModule,
+} from './pack';
 import { ShaderCache, shaderCacheOff } from './shader-cache';
 import type { ShaderCompiler } from './shader-compiler';
 import type {
@@ -130,6 +137,29 @@ describe('ShaderPack', () => {
 		expect(await builds?.('glsl', 0)).toEqual({});
 	});
 
+	it('gives back the same values from template literals, whatever characters the text holds', async () => {
+		const pack = new ShaderPack(templateLiteral);
+		const shader = material(3);
+		// Each character that a template literal treats as its own: a backtick, a substitution's
+		// start, a backslash, and line ends.
+		const odd = ['let a = `b $', '{c}`; // \\ \\` $ {d} \u2028\r\n\t"e"'].join('');
+		const built = variant(1);
+		const changed: CompiledMaterial = {
+			...shader,
+			variants: {
+				...shader.variants,
+				standard_1: { ...built, wgsl: { source: odd, pipelines: built.wgsl?.pipelines ?? {} } },
+			},
+		};
+		const code = `export default ${pack.value(changed)};\n${pack.unpacker()}`;
+		expect(code).not.toContain('\\"blocks\\"');
+		expect(await run(code)).toEqual(changed);
+		const json = new ShaderPack();
+		expect(code.length).toBeLessThan(
+			`export default ${json.value(changed)};\n${json.unpacker()}`.length,
+		);
+	});
+
 	it('needs no function in a module without compiled shaders', () => {
 		const pack = new ShaderPack();
 		expect(pack.empty).toBe(true);
@@ -170,7 +200,7 @@ describe('narrowShaderPack', () => {
 
 	it('removes the loader entries of the GLSL sets, so their modules are never imported', () => {
 		const sets = buildSets([{ kind: 'material', variants: material(2).variants }]);
-		const loader = loadBuilds(sets, (name) => `./${name}.js`);
+		const loader = loadBuilds(sets, (name) => importOf(`./${name}.js`));
 		expect(loader).toContain('"material glsl ');
 		const pack = new ShaderPack();
 		const code = `export default ${pack.value(material(1))};\n${pack.unpacker()}${loader}`;

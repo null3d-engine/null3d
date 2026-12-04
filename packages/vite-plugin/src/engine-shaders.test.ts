@@ -1,12 +1,36 @@
 // The release asset's tar: the plugin reads it itself, so a header it misreads would leave a
 // project with the wrong shaders or none. These tests build archives by hand and read them back.
-import { afterEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
+import { createHash } from 'node:crypto';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readArtifact, tarEntries, unpackInto } from './engine-shaders.ts';
+import { brotliCompressSync } from 'node:zlib';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
+import {
+	engineShadersRoot,
+	ensureEngineShaders,
+	partialPath,
+	readArtifact,
+	type ShaderArtifact,
+	TarReader,
+	tarEntries,
+	unpackInto,
+} from './engine-shaders.ts';
 
 const folders: string[] = [];
+
+const HOUR = 60 * 60 * 1000;
 
 function scratch(): string {
 	const folder = mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
@@ -100,27 +124,271 @@ describe('tarEntries', () => {
 		const withJunk = Buffer.concat([tar, Buffer.from('not a header')]);
 		expect([...tarEntries(withJunk)].map((entry) => entry.name)).toEqual(['a.ts']);
 	});
+
+	it('refuses an archive that stops inside a file', () => {
+		const tar = tarOf({ 'a.ts': 'x'.repeat(2000) });
+		expect(() => tarEntries(tar.subarray(0, 1024))).toThrow(/ends inside a\.ts/);
+	});
 });
 
+describe('TarReader', () => {
+	it('reads an empty file and a folder whose headers each end a piece', () => {
+		const pieces = [
+			header('empty.ts', 0, '0'),
+			header('folder/', 0, '5'),
+			Buffer.concat([...entry('folder/a.ts', Buffer.from('one'), '0'), Buffer.alloc(1024)]),
+		];
+		const reader = new TarReader();
+		const read = pieces.flatMap((piece) =>
+			reader
+				.push(piece)
+				.map((found) => [found.name, found.directory, found.bytes.toString('utf8')]),
+		);
+		reader.end();
+		expect(read).toEqual([
+			['empty.ts', false, ''],
+			['folder', true, ''],
+			['folder/a.ts', false, 'one'],
+		]);
+	});
+
+	it('reads the same entries from pieces of any size as from the whole archive', () => {
+		const long = `shaders-${'area-lights-and-'.repeat(8)}glsl.js`;
+		const tar = tarOf({ [long]: 'y'.repeat(1300), 'a.ts': 'one', 'b.js': 'z'.repeat(511) });
+		const whole = tarEntries(tar).map((entry) => [entry.name, entry.bytes.toString('utf8')]);
+		for (const size of [1, 7, 512, 513, 4096]) {
+			const reader = new TarReader();
+			const read: string[][] = [];
+			for (let at = 0; at < tar.length; at += size)
+				for (const entry of reader.push(tar.subarray(at, at + size)))
+					read.push([entry.name, entry.bytes.toString('utf8')]);
+			reader.end();
+			expect(read).toEqual(whole);
+		}
+	});
+});
+
+/** The bytes of `tar` in pieces of `size` bytes, as a download hands them over. */
+async function* pieces(tar: Buffer, size = 700): AsyncGenerator<Uint8Array> {
+	for (let at = 0; at < tar.length; at += size) yield tar.subarray(at, at + size);
+}
+
 describe('unpackInto', () => {
-	it('writes every file of the archive', () => {
+	it('writes every file of the archive', async () => {
 		const folder = join(scratch(), 'set');
-		unpackInto(folder, tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' }));
+		await unpackInto(folder, pieces(tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' })));
 		expect(readFileSync(join(folder, 'shaders.ts'), 'utf8')).toBe('main');
 		expect(readFileSync(join(folder, 'shaders-wgsl.js'), 'utf8')).toBe('device');
 	});
 
-	it('writes each file with a long name under its whole name, and no long-name entry', () => {
+	it('writes each file with a long name under its whole name, and no long-name entry', async () => {
 		const folder = join(scratch(), 'set');
 		const long = `shaders-${'coverage-and-'.repeat(9)}wgsl.js`;
-		unpackInto(folder, tarOf({ [long]: 'device', 'shaders.ts': 'main' }));
+		await unpackInto(folder, [tarOf({ [long]: 'device', 'shaders.ts': 'main' })]);
 		expect(readFileSync(join(folder, long), 'utf8')).toBe('device');
 		expect(existsSync(join(folder, '@LongLink'))).toBe(false);
 	});
 
-	it('refuses a name that leaves the folder', () => {
+	it('refuses a name that leaves the folder', async () => {
 		const folder = join(scratch(), 'set');
-		expect(() => unpackInto(folder, tarOf({ '../escape.ts': 'no' }))).toThrow(/leaves its folder/);
+		await expect(unpackInto(folder, [tarOf({ '../escape.ts': 'no' })])).rejects.toThrow(
+			/leaves its folder/,
+		);
+	});
+
+	it('puts no file in place when the archive stops inside a file', async () => {
+		const folder = join(scratch(), 'set');
+		const tar = tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'd'.repeat(3000) });
+		await expect(unpackInto(folder, pieces(tar.subarray(0, 2048)))).rejects.toThrow(/ends inside/);
+		expect(existsSync(folder)).toBe(false);
+		expect(readdirSync(join(folder, '..')).filter((name) => name.includes('.incoming-'))).toEqual(
+			[],
+		);
+	});
+});
+
+describe('unpackInto over a long unpack', () => {
+	afterEach(() => setSystemTime());
+
+	it('marks its unpacking folder and its sources as changed, so no build takes them for stale', async () => {
+		const root = scratch();
+		const folder = join(root, 'set');
+		const source = join(root, 'set.download-source');
+		writeFileSync(source, '');
+		const old = (Date.now() - 2 * HOUR) / 1000;
+		utimesSync(source, old, old);
+		const later = Date.now() + 2 * 60 * 1000;
+		const seen: number[] = [];
+		const tar = tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'd'.repeat(3000) });
+		async function* slow(): AsyncGenerator<Uint8Array> {
+			yield tar.subarray(0, 1024);
+			// Minutes pass before the next piece arrives.
+			setSystemTime(new Date(later));
+			yield tar.subarray(1024, 2048);
+			const staging = readdirSync(root).find((name) => name.includes('.incoming-')) as string;
+			seen.push(statSync(join(root, staging)).mtimeMs, statSync(source).mtimeMs);
+			yield tar.subarray(2048);
+		}
+		await unpackInto(folder, slow(), [source]);
+		expect(seen.map((time) => Math.abs(time - later) < 1000)).toEqual([true, true]);
+		expect(readFileSync(join(folder, 'shaders.ts'), 'utf8')).toBe('main');
+	});
+});
+
+describe('ensureEngineShaders', () => {
+	const fetched = globalThis.fetch;
+	const cache = process.env.NULL3D_BUILD_CACHE;
+
+	afterEach(() => {
+		globalThis.fetch = fetched;
+		if (cache === undefined) delete process.env.NULL3D_BUILD_CACHE;
+		else process.env.NULL3D_BUILD_CACHE = cache;
+	});
+
+	/** An artifact whose server answers `bytes`, in pieces, and whose record names `sha256`. */
+	function served(bytes: Buffer, sha256: string): ShaderArtifact {
+		process.env.NULL3D_BUILD_CACHE = scratch();
+		globalThis.fetch = (async () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						for (let at = 0; at < bytes.length; at += 100)
+							controller.enqueue(bytes.subarray(at, at + 100));
+						controller.close();
+					},
+				}),
+			)) as unknown as typeof fetch;
+		return { tag: 'v0', file: 'v0-shaders.tar.br', url: 'https://example.test/v0', sha256 };
+	}
+
+	it('unpacks the archive into the cache once its hash matches, and keeps no download', async () => {
+		const archive = brotliCompressSync(
+			tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' }),
+		);
+		const sha256 = createHash('sha256').update(archive).digest('hex');
+		const reports: string[] = [];
+		const folder = await ensureEngineShaders(served(archive, sha256), (message) =>
+			reports.push(message),
+		);
+		expect(folder).toBe(join(engineShadersRoot(), sha256));
+		// The build says how long the download and the unpack each took, so a slow one shows which.
+		expect(reports.at(-1)).toMatch(
+			/downloaded the engine's shaders in [\d.]+ s and unpacked them in [\d.]+ s/,
+		);
+		expect(readFileSync(join(folder ?? '', 'shaders-wgsl.js'), 'utf8')).toBe('device');
+		expect(readdirSync(engineShadersRoot())).toEqual([sha256]);
+	});
+
+	it('unpacks nothing from an archive with another hash, and says which hash it got', async () => {
+		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+		const reports: string[] = [];
+		const folder = await ensureEngineShaders(served(archive, 'a'.repeat(64)), (message) =>
+			reports.push(message),
+		);
+		expect(folder).toBeUndefined();
+		expect(reports.at(-1)).toContain(createHash('sha256').update(archive).digest('hex'));
+		expect(readdirSync(engineShadersRoot())).toEqual([]);
+	});
+
+	it('removes partial files that have not changed for an hour, whoever made them, and keeps fresh ones', async () => {
+		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+		const sha256 = createHash('sha256').update(archive).digest('hex');
+		const artifact = served(archive, sha256);
+		const root = engineShadersRoot();
+		const other = join(root, 'b'.repeat(64));
+		mkdirSync(root, { recursive: true });
+		// Names in this plugin's form and in the forms of earlier plugins, which held a process id
+		// and a host name. A build in another container may still write any of them.
+		const names = [
+			partialPath(other, 'download'),
+			partialPath(other, 'incoming'),
+			`${other}.download-4242`,
+			`${other}.incoming-buildkitsandbox-4242`,
+		];
+		const [fresh, old] = [names.slice(0, 2), names.slice(2)];
+		const almost = (Date.now() - 50 * 60 * 1000) / 1000;
+		const stale = (Date.now() - 2 * HOUR) / 1000;
+		for (const [k, path] of names.entries()) {
+			if (path.includes('.incoming-')) mkdirSync(join(path, 'nested'), { recursive: true });
+			else writeFileSync(path, 'part');
+			const time = k < 2 ? (k === 0 ? almost : Date.now() / 1000) : stale;
+			utimesSync(path, time, time);
+		}
+		expect(await ensureEngineShaders(artifact, () => {})).toBe(join(root, sha256));
+		const left = readdirSync(root);
+		expect(left.sort()).toEqual(
+			[sha256, ...fresh.map((path) => path.slice(root.length + 1))].sort(),
+		);
+		for (const path of old) expect(existsSync(path)).toBe(false);
+	});
+
+	it(
+		'fails a download that stalls without a byte, and keeps no download file',
+		async () => {
+			const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+			const sha256 = createHash('sha256').update(archive).digest('hex');
+			const artifact = served(archive, sha256);
+			// The server sends a first piece and then nothing, until the fetch gives up.
+			globalThis.fetch = (async (_url: string, init?: RequestInit) =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(archive.subarray(0, 10));
+							init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+						},
+					}),
+				)) as unknown as typeof fetch;
+			const reports: string[] = [];
+			const started = performance.now();
+			const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), 100);
+			expect(folder).toBeUndefined();
+			expect(performance.now() - started).toBeLessThan(scaledBudget(1000));
+			expect(reports.at(-1)).toContain('no bytes arrived');
+			expect(readdirSync(engineShadersRoot())).toEqual([]);
+		},
+		scaledBudget(3000),
+	);
+
+	it(
+		'keeps a slow download that sends a byte within each wait, however long it takes in all',
+		async () => {
+			const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main', 'b.js': 'b'.repeat(4000) }));
+			const sha256 = createHash('sha256').update(archive).digest('hex');
+			const artifact = served(archive, sha256);
+			// Eight pieces, each a quarter of the wait apart, take twice the wait in all.
+			const idle = scaledBudget(300);
+			const pieces = 8;
+			const size = Math.ceil(archive.length / pieces);
+			globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+				let at = 0;
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+						},
+						async pull(controller) {
+							await new Promise((done) => setTimeout(done, idle / 4));
+							if (at >= archive.length) return controller.close();
+							controller.enqueue(archive.subarray(at, at + size));
+							at += size;
+						},
+					}),
+				);
+			}) as unknown as typeof fetch;
+			const reports: string[] = [];
+			const started = performance.now();
+			const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), idle);
+			expect(performance.now() - started).toBeGreaterThan(idle);
+			expect(reports.at(-1)).toMatch(/downloaded the engine's shaders/);
+			expect(folder).toBe(join(engineShadersRoot(), sha256));
+		},
+		scaledBudget(10_000),
+	);
+
+	it('gives two builds with the same host name and process id their own partial files', () => {
+		const folder = join(scratch(), 'a'.repeat(64));
+		for (const kind of ['download', 'incoming'] as const)
+			expect(partialPath(folder, kind)).not.toBe(partialPath(folder, kind));
 	});
 });
 
