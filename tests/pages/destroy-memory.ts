@@ -16,7 +16,9 @@
 // the measurement ends, so the count then holds the round's textures twice. So while the count
 // stands above the last checkpoint's, the page measures again, until the frees land or a time
 // limit passes. It waits only from the end of the test's warm-up, which `?warm=` gives, since the
-// figures may still grow before it. A leak never frees, so after a few waits that run out the page
+// figures may still grow before it. The warm-up's last checkpoint is the figure that the test
+// compares the later ones with, so there the page always measures until the figure has held still
+// for a while: a reference that held a round's textures twice would hide a small leak under them. A leak never frees, so after a few waits that run out the page
 // stops waiting, and the test fails on the figures it has.
 import { createEngine } from '@null3d/engine';
 import { progress, run } from './lib/result';
@@ -26,6 +28,10 @@ const FREE_WAIT_MS = 2000;
 
 /** The waits that may run out before the page stops waiting. */
 const MISSED_WAITS = 3;
+
+/** How long the figure must hold at the warm-up's last checkpoint, and the most that wait takes. */
+const SETTLE_MS = 1000;
+const SETTLE_LIMIT_MS = 3000;
 
 interface Checkpoint {
 	round: number;
@@ -63,7 +69,26 @@ run('destroy-memory', async () => {
 				const bytes = stats.textures?.gpuBytes ?? null;
 				return last != null && (bytes === null || bytes > last);
 			};
-			if (checkpoint.round >= warmRounds && above() && missed < MISSED_WAITS) {
+			if (checkpoint.round === warmRounds) {
+				const start = performance.now();
+				let held = start;
+				let bytes = stats.textures?.gpuBytes ?? null;
+				while (
+					performance.now() - held < SETTLE_MS &&
+					performance.now() - start < SETTLE_LIMIT_MS
+				) {
+					stats = await engine.measure(0.1);
+					const now = stats.textures?.gpuBytes ?? null;
+					if (now !== bytes || now === null) held = performance.now();
+					bytes = now;
+				}
+				const settled = performance.now() - held >= SETTLE_MS;
+				waits.push({
+					round: checkpoint.round,
+					ms: Math.round(performance.now() - start),
+					freed: settled,
+				});
+			} else if (checkpoint.round > warmRounds && above() && missed < MISSED_WAITS) {
 				const start = performance.now();
 				while (above() && performance.now() - start < FREE_WAIT_MS)
 					stats = await engine.measure(0.1);

@@ -34,7 +34,10 @@ interface MemoryResult {
 	error?: string;
 	done: { hits?: number; error?: string };
 	checkpoints: Checkpoint[];
-	/** The checkpoints that waited for the thread that draws to free a round's textures. */
+	/**
+	 * The checkpoints that waited for the thread that draws to free a round's textures. The warm-up's
+	 * last checkpoint always waits until the figure holds still.
+	 */
 	waits: { round: number; ms: number; freed: boolean }[];
 	failures: string[];
 }
