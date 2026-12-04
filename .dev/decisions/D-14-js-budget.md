@@ -41,7 +41,9 @@ The gzip and uncompressed figures stop a start that grows on a gzip host, or on 
 
 ### Files that load later
 
-Each file of engine code that no thread mode downloads at its start may take 18.5 KB after Brotli, 24 KB after gzip and 64 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The owner raised the Brotli figure from 18 KB to 18.5 KB for the glTF worker: the parser's notes on the extensions and the light map entries that it leaves out take that worker to 18,442 bytes, against 18,397 without them. The size report lists each one apart from the start, with its share of the budget.
+Each file of engine code that no thread mode downloads at its start may take 18.5 KB after Brotli, 24 KB after gzip and 64 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The size report lists each one apart from the start, with its share of the budget.
+
+The Brotli figure is 18.5 KB because of the glTF worker. With the parser's notes on the extensions and light map entries that it leaves out, the worker takes 18,442 bytes.
 
 The glTF worker is the only file near the line. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
 
