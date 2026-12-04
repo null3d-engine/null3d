@@ -696,7 +696,9 @@ describe('a scene', () => {
 			['scene', 'scene', 'copyBytes', 'rgba8', true],
 		]);
 		expect(result.pass).toBe(false);
-		expect(budgetLines(result)).toContain('  FAIL  prop, whole scene, placed triangles: 4 over 3');
+		expect(budgetLines(result)).toContain(
+			'  FAIL  prop, whole scene, placed triangles: 4 over 3 by 1',
+		);
 		const out = join(scratch, 'out/report.json');
 		const code = await assets([
 			'budget',
@@ -708,6 +710,33 @@ describe('a scene', () => {
 		]);
 		expect(code).toBe(1);
 		expect(JSON.parse(readFileSync(out, 'utf8')).total.scene.files).toBe(9);
+	});
+
+	it('prints a limit that fails by a few bytes in MiB, with the bytes over it', async () => {
+		const scene = sceneOf(
+			JSON.parse(readFileSync(join(folder, 'scene.json'), 'utf8')),
+			'scene.json',
+		);
+		const figures = await sceneBudget(join(folder, 'scene.json'), scene, undefined);
+		const astc = figures.total.firstView.residentBytes.astc;
+		const result = await sceneBudget(
+			join(folder, 'scene.json'),
+			scene,
+			budgetOf(
+				{
+					classes: [{ name: 'room', models: 'room/**' }],
+					load: { firstView: { residentBytes: { astc: astc - 3, default: astc } } },
+				},
+				join(folder, 'budget.json'),
+			),
+		);
+		const shown = `${(astc / 2 ** 20).toFixed(1)} MiB`;
+		expect(budgetLines(result)).toContain(
+			`  FAIL  scene, first view, textures in GPU memory on astc: ${shown} over ${shown} by 3 bytes`,
+		);
+		expect(budgetLines(result)).toContain(
+			`  pass  scene, first view, textures in GPU memory on bc7: ${(figures.total.firstView.residentBytes.bc7 / 2 ** 20).toFixed(1)} MiB within ${shown}`,
+		);
 	});
 
 	it('names a file that cannot be read, and exits with 1', async () => {

@@ -26,7 +26,7 @@ import {
 import { imageOf, readGltfFile } from './glb-patch.js';
 import { lodOf } from './lod-extension.js';
 import { glTFIO } from './pipeline.js';
-import { budgetWarnings, shownBytes } from './report.js';
+import { budgetWarnings } from './report.js';
 import { drawsOf, pipelineKeysOf } from './shaders.js';
 
 /** @import { Budget, GpuPath, LoadLimit, LoadLimits, LoadLimitSet } from './budget-file.js' */
@@ -1052,6 +1052,12 @@ const shownCount = (/** @type {number} */ count) => count.toLocaleString('en-US'
 const shownMiB = (/** @type {number} */ bytes) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
 
 /**
+ * Bytes past a limit: in MiB, or in bytes below one MiB, which a tenth of a MiB would round away.
+ */
+const shownExcess = (/** @type {number} */ bytes) =>
+	bytes < 2 ** 20 ? `${shownCount(bytes)} ${bytes === 1 ? 'byte' : 'bytes'}` : shownMiB(bytes);
+
+/**
  * The lines of one part's figures.
  *
  * @param {string} label
@@ -1104,10 +1110,13 @@ export function budgetLines(report) {
 		for (const entry of report.checks) {
 			const bytes =
 				PATH_LIMITS.includes(/** @type {any} */ (entry.limit)) || entry.limit === 'downloadBytes';
-			const shown = (/** @type {number} */ value) =>
-				bytes ? shownBytes(value) : shownCount(value);
+			const shown = (/** @type {number} */ value) => (bytes ? shownMiB(value) : shownCount(value));
+			const excess = entry.value - entry.max;
+			const result = entry.pass
+				? `${shown(entry.value)} within ${shown(entry.max)}`
+				: `${shown(entry.value)} over ${shown(entry.max)} by ${bytes ? shownExcess(excess) : shownCount(excess)}`;
 			lines.push(
-				`  ${entry.pass ? 'pass' : 'FAIL'}  ${entry.scope}, ${PART_NAMES[entry.part]}, ${LIMIT_NAMES[entry.limit]}${entry.path ? ` on ${entry.path}` : ''}: ${shown(entry.value)} ${entry.pass ? 'within' : 'over'} ${shown(entry.max)}`,
+				`  ${entry.pass ? 'pass' : 'FAIL'}  ${entry.scope}, ${PART_NAMES[entry.part]}, ${LIMIT_NAMES[entry.limit]}${entry.path ? ` on ${entry.path}` : ''}: ${result}`,
 			);
 		}
 	}
