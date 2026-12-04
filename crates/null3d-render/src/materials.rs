@@ -39,9 +39,16 @@
 //!
 //! # Destroyed materials
 //!
-//! A destroyed material draws nothing from then on. Objects may still name it, so its id stays
-//! taken until a rebuild of the draw tables finds no object or batch that uses it. The id then
-//! goes back to the table, and the next material created takes it.
+//! A destroyed material draws nothing from then on. The table counts the users of each material:
+//! objects, batches, levels of meshes and the override material. A destroyed material keeps its
+//! id while any of them uses it, and gives the id back when the last one leaves, or at its destroy
+//! when none uses it. The next material created takes the lowest free id.
+//!
+//! The sketch counts an object's change of material when it makes the call, but the scene applies
+//! the change only at the next frame's start. A frame that applied its changes and still has to
+//! record could therefore draw an object that names an id the sketch freed since. So while a frame
+//! is open, from the apply of its changes to the end of its record, the ids that come free wait in
+//! a short list, and the frame's end gives them back.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -1171,6 +1178,10 @@ pub struct MaterialTable {
     free: BinaryHeap<Reverse<u32>>,
     /// The destroyed materials that something still uses, whose ids wait for their last user.
     waiting: u32,
+    /// True while a frame is open: from the apply of its changes to the end of its record.
+    holding: bool,
+    /// The ids that came free while a frame was open, which its end gives back.
+    held: Vec<u32>,
     /// True when a material was destroyed since the last rebuild of the draw tables took the flag.
     destroyed_since_rebuild: bool,
     capacity: u32,
@@ -1230,6 +1241,8 @@ impl MaterialTable {
             users: Vec::with_capacity(capacity as usize),
             free: BinaryHeap::with_capacity(capacity as usize),
             waiting: 0,
+            holding: false,
+            held: Vec::new(),
             destroyed_since_rebuild: false,
             capacity,
             changed: 0..0,
@@ -1273,7 +1286,7 @@ impl MaterialTable {
             }
             None => {
                 return Err(MaterialError::Full {
-                    waiting: self.waiting,
+                    waiting: self.waiting(),
                 });
             }
         };
@@ -1377,10 +1390,55 @@ impl MaterialTable {
         self.users.get(id as usize).copied().unwrap_or(0)
     }
 
-    /// Puts an id that nothing uses back among the free ones, where the lowest goes first.
+    /// Moves one user from material `from` to material `to`, either `None` for none, as one step:
+    /// it checks both before it changes either count.
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] when `to` is not live or `from` has no user to lose, which
+    /// changes nothing.
+    pub fn move_user(&mut self, from: Option<u32>, to: Option<u32>) -> Result<(), MaterialError> {
+        if let Some(id) = to
+            && !self.is_live(id)
+        {
+            return Err(MaterialError::Unknown(id));
+        }
+        if let Some(id) = from
+            && self.users(id) == 0
+        {
+            return Err(MaterialError::Unknown(id));
+        }
+        if let Some(id) = to {
+            self.users[id as usize] += 1;
+        }
+        if let Some(id) = from {
+            self.remove_user(id)?;
+        }
+        Ok(())
+    }
+
+    /// Puts an id that nothing uses back among the free ones, where the lowest goes first. While
+    /// a frame is open, the id waits for the frame's end instead.
     fn give_back(&mut self, id: u32) {
         self.states[id as usize] = State::Free;
-        self.free.push(Reverse(id));
+        if self.holding {
+            self.held.push(id);
+        } else {
+            self.free.push(Reverse(id));
+        }
+    }
+
+    /// Opens a frame: the ids that come free from now on wait until [`MaterialTable::end_frame`],
+    /// because the frame's record may still draw objects that name them.
+    pub fn begin_frame(&mut self) {
+        self.holding = true;
+    }
+
+    /// Closes the frame, if one is open, and gives back the ids that came free while it was open.
+    pub fn end_frame(&mut self) {
+        self.holding = false;
+        for id in self.held.drain(..) {
+            self.free.push(Reverse(id));
+        }
     }
 
     /// True once after a material was destroyed, so the rebuild of the draw tables frees the
@@ -1389,15 +1447,17 @@ impl MaterialTable {
         std::mem::take(&mut self.destroyed_since_rebuild)
     }
 
-    /// The ids that materials hold: the live ones, and the destroyed ones that something still
-    /// uses. A new material fails once this reaches the capacity.
+    /// The ids that materials hold: the live ones, the destroyed ones that something still uses,
+    /// and the ones that wait for the open frame's end. A new material fails once this reaches the
+    /// capacity.
     pub fn taken(&self) -> u32 {
         self.len() - self.free.len() as u32
     }
 
-    /// The destroyed materials that something still uses, whose ids wait for their last user.
+    /// The destroyed materials that something still uses, whose ids wait for their last user,
+    /// and the ids that wait for the open frame's end.
     pub fn waiting(&self) -> u32 {
-        self.waiting
+        self.waiting + self.held.len() as u32
     }
 
     /// True when a material with this id lives: created, and not destroyed.
@@ -2325,6 +2385,54 @@ mod tests {
             .map(|_| table.create(Shading::Lit, 0, [1.0; 4]).unwrap())
             .collect();
         assert_eq!(reused, vec![ids[1], ids[2], ids[4], ids[5]]);
+    }
+
+    #[test]
+    fn an_id_freed_while_a_frame_is_open_waits_for_the_frames_end() {
+        let mut table = MaterialTable::with_capacity(4);
+        let old = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.add_user(old).unwrap();
+        // The frame applied its changes, and the object that names the old id waits to draw.
+        table.begin_frame();
+        let fresh = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.move_user(Some(old), Some(fresh)).unwrap();
+        table.destroy(old).unwrap();
+        assert_eq!((table.taken(), table.waiting()), (2, 1));
+        let spare = table.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
+        assert_ne!(
+            spare, old,
+            "no new material takes an id that the open frame may draw"
+        );
+        table.end_frame();
+        assert_eq!((table.taken(), table.waiting()), (2, 0));
+        assert_eq!(table.create(Shading::Lit, 0, [1.0; 4]).unwrap(), old);
+        // Outside a frame, an id comes back at its destroy.
+        table.destroy(spare).unwrap();
+        assert_eq!(table.create(Shading::Lit, 0, [1.0; 4]).unwrap(), spare);
+    }
+
+    #[test]
+    fn a_move_that_fails_changes_no_count() {
+        let mut table = MaterialTable::with_capacity(4);
+        let a = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let b = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let gone = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.add_user(a).unwrap();
+        table.destroy(gone).unwrap();
+        // A material with no user to lose, and a material that is not live.
+        assert_eq!(
+            table.move_user(Some(b), Some(a)),
+            Err(MaterialError::Unknown(b))
+        );
+        assert_eq!(
+            table.move_user(Some(a), Some(gone)),
+            Err(MaterialError::Unknown(gone))
+        );
+        assert_eq!((table.users(a), table.users(b)), (1, 0));
+        table.move_user(Some(a), Some(b)).unwrap();
+        assert_eq!((table.users(a), table.users(b)), (0, 1));
+        table.move_user(Some(b), None).unwrap();
+        assert_eq!((table.taken(), table.waiting()), (2, 0));
     }
 
     #[test]

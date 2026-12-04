@@ -57,6 +57,16 @@ The options look the same, because they change only what the engine reports.
   reports the change to the core as the call runs, and the core keeps the only count. A setup that
   gives a model's objects new materials and destroys the old ones as it goes never holds both
   sets.
+- A count at the call was chosen over two other ways. One applies the ring when a new material
+  finds the table full, which changes the scene in the middle of the sketch's own steps. The other
+  sends the destroy through the ring. That keeps every place of a setup until the first frame,
+  which is the failure this rule removes.
+- A frame applies its ring before the sketch's late update and records after it. A place that
+  comes free in between could go to a new material while the frame still draws an object that
+  names it. So freed places wait in a short list while a frame is open: from its ring apply to the
+  end of its record. The record's end gives them back.
+- A setup, and its first query that applies the ring, open no frame. So a place freed there comes
+  back at once.
 - The places taken count live materials and the destroyed ones that something still uses. The
   count shows the second kind as `waiting`, and E1501's message names them.
 - A freed place reaches a new material without a wait for the GPU. A frame copies the rows that
@@ -64,13 +74,14 @@ The options look the same, because they change only what the engine reports.
   on WebGPU's queue and on WebGL2's data texture alike. A new material's row therefore reaches the
   GPU after every earlier frame's draws.
 - Every destroy and every change of a material's users rebuilds the draw tables, which records
-  the bundles again. No cache keys on a material's place, so no draw names a freed place after
-  that rebuild.
+  the bundles again. No cache keys on a material's place. A rebuild can name a freed place only
+  through an object whose change the ring has not applied yet. The open frame's list keeps such a
+  place from a new material until the record ends.
 - Freeing places only at a rebuild of the draw tables was rejected. A setup runs before any
   frame. A setup that replaces several hundred of a model's materials would then fill the table
   with destroyed ones and fail with E1501.
 - A scene swap destroys the old scene's objects before its materials, so their places are free
-  before the new setup runs.
+  before the new setup runs. The swap runs between frames, where no frame is open.
 - The warning comes from the frame step, which reads the places already, so a material's creation
   costs no extra core call. It names the sketch module's address, which a swap replaces. The mark
   of three quarters leaves 256 places, room for a scene to see the warning before a load fails.

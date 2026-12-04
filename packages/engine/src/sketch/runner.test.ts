@@ -1088,7 +1088,7 @@ describe('SketchRunner', () => {
 				expect(Atomics.load(control.slots, Slot.MaterialsTaken)).toBe(900);
 				expect(warn).toHaveBeenCalledTimes(1);
 				expect(String(warn.mock.calls[0]?.[0])).toContain(
-					'the sketch http://localhost/sketch.ts nears the limit of the material table (768 of 1,024 places taken, 3 of them by destroyed materials that objects, batches or levels still use).',
+					'the sketch http://localhost/sketch.ts nears the limit of the material table (768 of 1,024 places taken, 3 of them by destroyed materials that objects, batches, levels or the override material still use).',
 				);
 				// A swap's sketch is another sketch, which hears of the table once itself.
 				await runner.swap(

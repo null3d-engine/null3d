@@ -263,7 +263,8 @@ export interface MaterialTableStats {
 	used: number;
 	/**
 	 * The places of `used` that destroyed materials hold because something still uses them. Each
-	 * comes back the moment the last user lets its material go, with no frame between.
+	 * comes back the moment the last user lets its material go, with no frame between. A place
+	 * that comes free in `onLateUpdate` comes back once that frame is drawn.
 	 */
 	waiting: number;
 	/**

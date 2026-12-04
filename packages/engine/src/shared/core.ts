@@ -125,9 +125,10 @@ export interface CoreGlue extends CoreErrors {
 	prepareJobs(): void;
 	/**
 	 * Starts a frame, with the sketch time in whole milliseconds and the step since the frame
-	 * before in whole microseconds, and applies every pending command.
+	 * before in whole microseconds, and applies every pending command. With `records` true, a
+	 * `recordFrame` follows, and material places that come free until its end wait for it.
 	 */
-	beginFrame(frame: number, timeMs: number, stepUs: number): number;
+	beginFrame(frame: number, timeMs: number, stepUs: number, records: boolean): number;
 	updateTransforms(): number;
 	/**
 	 * Updates the objects that the sketch moved after `updateTransforms`, and the objects below

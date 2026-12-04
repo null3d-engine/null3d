@@ -910,6 +910,24 @@ describe('material users', () => {
 		expect(materialUsers.get(9)).toBe(0);
 	});
 
+	test('a copy whose mesh step throws still counts every object that it published', () => {
+		const { core, scene, take, materialUsers } = fakeCore();
+		const prefab = chainPrefab(core, 3);
+		const drawn = spyOn(MeshGeometry.prototype, 'drawnWith').mockImplementation(() => {
+			throw new Error('out of memory');
+		});
+		try {
+			expect(() => scene.instantiate(prefab)).toThrow('out of memory');
+		} finally {
+			drawn.mockRestore();
+		}
+		// The core applies the copy's commands at the next frame, so its three meshes name the
+		// material there.
+		const named = take().filter((r) => r[0] === C.COMMAND_SET_MATERIAL);
+		expect(named).toHaveLength(3);
+		expect(materialUsers.get(4)).toBe(3);
+	});
+
 	test('a swap leaves no object as a user of any material', () => {
 		const { core, scene, materialUsers } = fakeCore();
 		scene.instantiate(chainPrefab(core, 4));

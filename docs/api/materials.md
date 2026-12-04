@@ -665,6 +665,7 @@ One more material throws [E1501](../errors/E1501.md), and its message gives the 
 
 - A destroyed material keeps its place only while something uses it: an object, an instance batch, a mesh's level or the override material. The place comes back when the last of them lets the material go, with no frame between. A user lets go through `setMaterial`, its own `destroy`, or a change of the levels or the override.
 - So a setup can give each object of a model a new material and destroy the old one as it goes. It never holds both sets. Change a material with `set` where you can.
+- A place that comes free in `onLateUpdate` comes back once that frame is drawn, because the frame may still draw an object with it.
 - A scene swap destroys the old scene's objects before its materials, so their places come back before the new setup runs.
 - A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind.
 - Some features that the sketch uses make materials of their own and take places too, such as `scene.createVertexDraw` and the draws of add-ons.

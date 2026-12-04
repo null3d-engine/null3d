@@ -169,7 +169,7 @@ The number of objects and instance rows one scene can draw depends on the GPU pa
 
 One engine holds up to 1,024 materials, on both GPU paths and on every device, and no option changes it (`api/materials`). A material past it fails with E1501.
 
-A destroyed material holds its place only while an object, a batch, a mesh's level or the override uses it. The place comes back when the last user lets go, with no frame between. So a setup that replaces materials and destroys the old ones never holds both sets. `engine.swapScene()` frees the old scene's places before the new setup runs.
+A destroyed material holds its place only while an object, a batch, a mesh's level or the override uses it. The place comes back when the last user lets go, with no frame between. So a setup that replaces materials and destroys the old ones never holds both sets. A place freed in `onLateUpdate` comes back once that frame is drawn. `engine.swapScene()` frees the old scene's places before the new setup runs.
 
 A loaded model takes a place for each of its file's materials. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, and development builds warn once at 768.
 

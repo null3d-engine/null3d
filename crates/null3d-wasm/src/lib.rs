@@ -1204,16 +1204,25 @@ pub fn command_ring(field: u32) -> u32 {
 
 // --- The frame ---
 
+// The material places that came free while an earlier frame was open go back once the ring has
+// applied the changes that let them go, also when that frame's record never ended.
 /// Starts a frame and applies every pending command. Frames count from 1. The sketch time in
 /// milliseconds and the step since the frame before in microseconds come as whole numbers, which
 /// cross into WebAssembly without a new number object each frame; shaders read them as seconds.
+/// `records` is true when `recordFrame` follows: material places that come free from then on wait
+/// for the record's end, because the record may still draw objects that name them.
 #[wasm_bindgen(js_name = beginFrame)]
-pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32) -> u32 {
+pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32 {
     with_engine(|e| {
         let time = time_ms as f32 / 1000.0;
         let step = step_us as f32 / 1_000_000.0;
         e.renderer.settings_mut().set_clock(time, step, frame);
         let applied = e.scene.apply_ring(&e.ring, frame);
+        let materials = e.renderer.settings_mut().materials_mut();
+        materials.end_frame();
+        if records {
+            materials.begin_frame();
+        }
         grow_ahead(e);
         if !e.retired_matrices.is_empty() {
             e.retired_matrices
@@ -1320,6 +1329,10 @@ pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32)
     if heap_reserve_spent() {
         let failed = reserve_spent_failure();
         take_back_reserve();
+        with_engine(|e| {
+            e.renderer.settings_mut().materials_mut().end_frame();
+            0
+        });
         return failed;
     }
     let Some(jobs) = JOBS.get() else {
@@ -1331,6 +1344,7 @@ pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32)
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
+        renderer.settings_mut().materials_mut().end_frame();
         let pick_recorded = picked && !renderer.settings().picking();
         let pick_covered = pick_recorded && renderer.pick_covers_scene();
         e.lines.clear();
@@ -3151,23 +3165,19 @@ pub fn destroy_material(material: u32) -> u32 {
 // An object's material changes in the command ring, which applies only at the next frame, so the
 // sketch reports the change here, at once, for the count of the materials' users.
 /// Moves one object from material `from` to material `to`, both by engine id counting from 1, or 0
-/// for none: `to` counts one more user, then `from` one fewer. A destroyed material whose last
-/// user leaves gives its place back.
+/// for none, as one step: a failure changes neither count. A destroyed material whose last user
+/// leaves gives its place back.
 #[wasm_bindgen(js_name = moveMaterialUser)]
 pub fn move_material_user(from: u32, to: u32) -> u32 {
-    with_engine(|e| {
-        let settings = e.renderer.settings_mut();
-        let moved = settings
-            .add_material_user(to)
-            .and_then(|()| settings.remove_material_user(from));
-        match moved {
+    with_engine(
+        |e| match e.renderer.settings_mut().move_material_user(from, to) {
             Ok(()) => {
                 e.structure_changed = true;
                 0
             }
             Err(error) => material_failure(error),
-        }
-    })
+        },
+    )
 }
 
 /// The places of the material table that materials hold: the live ones, and the destroyed ones that

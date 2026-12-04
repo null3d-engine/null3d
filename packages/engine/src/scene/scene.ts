@@ -1704,8 +1704,8 @@ export class Mesh extends Object3D {
 	override destroy(): void {
 		const held = this.destroyedFrame < 0 ? this.material : undefined;
 		super.destroy();
-		this.scene.releaseMorph(this);
 		this.scene.moveMaterialUser(held, undefined, 'destroy');
+		this.scene.releaseMorph(this);
 	}
 
 	/** Changes the material from the next frame. */
@@ -4955,15 +4955,17 @@ export class Scene implements ViewHolder {
 			objects.push(object);
 		}
 		this.publishCommands(write);
+		// Each object of the copy uses its material from the moment its commands are out, before
+		// any step below that can throw.
+		for (const object of objects)
+			if (object instanceof Mesh) this.moveMaterialUser(undefined, object.material, call);
 		for (const object of objects) {
 			this.remember(object);
 			if (DEV) this.unmarkedWrites?.watch(object, (object.flags & C.FLAG_DYNAMIC) === 0);
 		}
-		// Each object of the copy uses its material, and draws its mesh, which counts toward the
-		// mesh's automatic levels and facing pieces as any other draw does.
+		// Each object of the copy draws its mesh, which counts toward the mesh's automatic levels
+		// and facing pieces as any other draw does.
 		for (let k = 0; k < count; k++) {
-			const object = objects[k];
-			if (object instanceof Mesh) this.moveMaterialUser(undefined, object.material, call);
 			const n = node(k);
 			if (n.mesh && n.material) n.mesh.drawnWith(n.material, 1, call);
 		}
@@ -6242,7 +6244,7 @@ export class Scene implements ViewHolder {
 		const { core } = this;
 		const { glue } = core;
 		const frame = nextFrame(this.time.frame);
-		core.checkGrowth(glue.beginFrame(frame, 0, 0), QUEUED_CHANGE, undefined, true);
+		core.checkGrowth(glue.beginFrame(frame, 0, 0, false), QUEUED_CHANGE, undefined, true);
 		core.checkGrowth(glue.updateTransforms(), 'the first query', undefined, true);
 		core.checkGrowth(glue.updateBatches(frame), 'the first query', undefined, true);
 	}

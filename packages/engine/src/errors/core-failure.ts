@@ -78,7 +78,7 @@ export function materialPlaces(taken: number, waiting: number): string {
 	const count = (n: number) => n.toLocaleString('en-US');
 	const held =
 		waiting > 0
-			? `, ${count(waiting)} of them by destroyed materials that objects, batches or levels still use`
+			? `, ${count(waiting)} of them by destroyed materials that objects, batches, levels or the override material still use`
 			: '';
 	return `${count(taken)} of ${count(SIZE_MAX_MATERIALS)} places taken${held}`;
 }

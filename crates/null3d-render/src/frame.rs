@@ -1744,6 +1744,17 @@ impl SceneSettings {
         }
     }
 
+    /// Moves one user from material `from` to material `to`, by engine ids counting from 1, either
+    /// [`NO_MATERIAL`] for none, as one step.
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] when `to` is not live or `from` has no user to lose, which
+    /// changes nothing.
+    pub fn move_material_user(&mut self, from: u32, to: u32) -> Result<(), MaterialError> {
+        self.materials
+            .move_user(from.checked_sub(1), to.checked_sub(1))
+    }
+
     /// Counts one user fewer of a material by engine id, counting from 1, or of none for
     /// [`NO_MATERIAL`]. A destroyed material whose last user leaves gives its place back.
     ///
