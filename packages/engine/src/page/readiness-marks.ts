@@ -39,7 +39,7 @@ const ENTRIES = Object.fromEntries(
 ) as Record<ReadinessMark, string>;
 
 /** The canvas attribute that holds how many pipelines the first frame built. */
-export const PIPELINE_COUNT_ATTRIBUTE = 'data-null3d-pipeline-count';
+export const PIPELINES_COUNT_ATTRIBUTE = 'data-null3d-pipelines-count';
 
 /** The part of the canvas that the marks write on. */
 type MarkedCanvas = Pick<Element, 'setAttribute' | 'removeAttribute'>;
@@ -59,7 +59,7 @@ export class ReadinessMarks {
 		startedAt: number,
 	) {
 		for (const name of READINESS_MARKS) canvas.removeAttribute(ATTRIBUTES[name]);
-		canvas.removeAttribute(PIPELINE_COUNT_ATTRIBUTE);
+		canvas.removeAttribute(PIPELINES_COUNT_ATTRIBUTE);
 		this.mark('engine-start', startedAt);
 	}
 
@@ -92,7 +92,7 @@ export class ReadinessMarks {
 			const count = header.firstFramePipelines;
 			if (count !== null) {
 				this.countWritten = true;
-				this.canvas.setAttribute(PIPELINE_COUNT_ATTRIBUTE, String(count));
+				this.canvas.setAttribute(PIPELINES_COUNT_ATTRIBUTE, String(count));
 			}
 		}
 		this.epoch('upload-done', header.uploadDoneTime);

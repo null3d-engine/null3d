@@ -24,13 +24,13 @@ A game's timing harness must time a start without knowing the app's UI or callin
 | `engine-start` | `createEngine` began the start, after any wait for an engine before on the canvas | The page, at the start of the start, the same moment that `load.coreMs` counts from |
 | `core-ready` | The core downloaded and compiled | The page, when the core's load resolves |
 | `setup-start` | The setup function started | The sketch thread, in the metrics header (existing) |
-| `decode-done` | Every texture load of the setup decoded or failed | The sketch thread: the time of the last decode, kept by the texture load counts (new header slot) |
+| `decode-done` | The textures that the first frame waits for decoded or failed. Today these are every texture load of the setup | The sketch thread: the time of the last decode, kept by the texture load counts (new header slot) |
 | `setup-end` | The setup function returned | The sketch thread: the setup's start plus its length (existing) |
 | `pipelines-ready` | The first frame's pipelines are built | The thread that draws: the end of the warm-up that `load.warmUpMs` measures (existing) |
 | `upload-done` | The GPU holds the textures that the first frame waits for | The sketch thread, at the gate of the first frame (new header slot) |
 | `first-frame` | The GPU finished the first frame | The thread that draws, as `engine.firstFrame` reads it (existing) |
 | `textures-resident` | Every texture holds its texels on the GPU | The sketch thread, as it tells the page of residency (new header slot) |
-| `data-null3d-pipeline-count` | How many pipelines the first frame built | `load.firstFramePipelines` (existing) |
+| `data-null3d-pipelines-count` | How many pipelines the first frame built | `load.firstFramePipelines` (existing) |
 
 The work on the page's thread: nine attribute writes and nine performance marks per start, and one more attribute. The page already checks for the first frame once per animation frame until that frame. That check now also reads eight numbers of the header, and skips the marks that it wrote.
 
@@ -58,9 +58,9 @@ The sketch thread and the thread that draws keep their steps' times in the metri
 
 A time that the page took when a message arrived could land after a later step of another thread. For example, the last decode's report can arrive after the setup has returned. A harness could then find the steps out of order.
 
-`upload-done` follows the gate of the first frame. The runner writes it where it decides that the first frame no longer waits for textures. The first frame waits for every texture of the setup, so the mark comes with `textures-resident`.
+`decode-done` and `upload-done` follow the gate of the first frame. The runner writes them where it decides that the first frame no longer waits for textures. The first frame waits for every texture of the setup, so `upload-done` comes with `textures-resident`.
 
-A gate that waits for fewer textures moves the mark with it. Residency groups (D-437) make that gate the first view's group.
+A gate that waits for fewer textures moves both marks with it. Residency groups (D-437) make that gate the first view's group.
 
 The marks describe one start, once each. A scene swap leaves them, because the header keeps its times once per engine. A swap has its own promise and progress stages.
 

@@ -224,11 +224,11 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-engine-start` | `createEngine` began the start. A start on the canvas of an engine that is still stopping begins once that engine has stopped |
 | `data-null3d-core-ready` | The WebAssembly core has downloaded and compiled |
 | `data-null3d-setup-start` | The sketch's setup function started |
-| `data-null3d-decode-done` | Every texture load that the setup started has decoded or failed. A setup that loads no texture marks it when it returns |
+| `data-null3d-decode-done` | The textures that the first frame waits for have decoded, or failed to load. These are every texture that the setup loads. A setup that loads no texture marks it when it returns |
 | `data-null3d-setup-end` | The setup function returned, so the scene is built |
 | `data-null3d-pipelines-ready` | The first frame's pipelines are built |
-| `data-null3d-pipeline-count` | How many pipelines the first frame built, as a whole number. It is a count, not a time, and has no performance mark |
-| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for, which are every texture that the setup loads. It has the same time as `data-null3d-textures-resident` |
+| `data-null3d-pipelines-count` | How many pipelines the first frame built, as a whole number. It is a count, not a time, and has no performance mark |
+| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for. While these are every texture that the setup loads, it has the same time as `data-null3d-textures-resident` |
 | `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
 | `data-null3d-textures-resident` | Every texture of the scene holds its texels on the GPU, when `engine.texturesResident` resolves |
 
@@ -241,7 +241,7 @@ const canvas = page.locator('canvas');
 for (const step of ['first-frame', 'textures-resident'])
   await expect(canvas).toHaveAttribute(`data-null3d-${step}`, /\d/, { timeout: 60_000 });
 const marks = await canvas.evaluate((element) => ({ ...(element as HTMLElement).dataset }));
-// { null3dEngineStart: '212.4', null3dCoreReady: '640.1', ..., null3dPipelineCount: '23' }
+// { null3dEngineStart: '212.4', null3dCoreReady: '640.1', ..., null3dPipelinesCount: '23' }
 ```
 
 The table gives the order of a start whose setup awaits its texture loads and runs no warm-up, with a fixed preset. These orders hold for every start:
@@ -268,7 +268,7 @@ With several engines on one page, each canvas holds its own start's attributes. 
 
 The page writes `engine-start` and `core-ready` itself. The sketch thread and the thread that draws keep the times of the other steps in the shared metrics header, once per engine ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The page reads them in its check for the first frame, once per animation frame until that frame, and again when the textures are resident. Each mark is written once per start, so the page's thread does no work for the marks in the frames after the first.
 
-`pipelines-ready` is the end of the warm-up that `load.warmUpMs` measures, and `data-null3d-pipeline-count` is `load.firstFramePipelines`.
+`pipelines-ready` is the end of the warm-up that `load.warmUpMs` measures, and `data-null3d-pipelines-count` is `load.firstFramePipelines`.
 
 </details>
 

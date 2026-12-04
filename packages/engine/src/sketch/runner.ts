@@ -1607,6 +1607,7 @@ export class SketchRunner {
 		const loads = this.textureLoads;
 		if (loads !== undefined && !loads.decodesSettled) return;
 		const decodedAt = loads?.decodesSettledAt ?? -1;
+		// The first frame waits for every texture of the setup, so its decodes end with the setup's.
 		this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
 		if (loads !== undefined && !loads.settled) return;
 		if (this.textures.pendingUploads > 0) return;

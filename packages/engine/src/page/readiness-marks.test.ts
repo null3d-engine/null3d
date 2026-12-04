@@ -6,7 +6,7 @@ import {
 	MetricsReader,
 	Role,
 } from '../shared/metrics';
-import { PIPELINE_COUNT_ATTRIBUTE, READINESS_MARKS, ReadinessMarks } from './readiness-marks';
+import { PIPELINES_COUNT_ATTRIBUTE, READINESS_MARKS, ReadinessMarks } from './readiness-marks';
 
 /** A canvas that keeps its attributes in a map, in the order that they were set. */
 function fakeCanvas() {
@@ -43,13 +43,13 @@ describe('readiness marks', () => {
 			'first-frame',
 			'textures-resident',
 		]);
-		expect(PIPELINE_COUNT_ATTRIBUTE).toBe('data-null3d-pipeline-count');
+		expect(PIPELINES_COUNT_ATTRIBUTE).toBe('data-null3d-pipelines-count');
 	});
 
 	it('mark the start at once, and remove the marks of an engine before on the canvas', () => {
 		const canvas = fakeCanvas();
 		canvas.attributes.set('data-null3d-first-frame', '900.0');
-		canvas.attributes.set(PIPELINE_COUNT_ATTRIBUTE, '7');
+		canvas.attributes.set(PIPELINES_COUNT_ATTRIBUTE, '7');
 		canvas.attributes.set('data-app', 'kept');
 		new ReadinessMarks(canvas, 12.34);
 		expect([...canvas.attributes]).toEqual([
@@ -111,12 +111,12 @@ describe('readiness marks', () => {
 			'data-null3d-decode-done',
 			'data-null3d-setup-end',
 			'data-null3d-pipelines-ready',
-			PIPELINE_COUNT_ATTRIBUTE,
+			PIPELINES_COUNT_ATTRIBUTE,
 			'data-null3d-upload-done',
 			'data-null3d-first-frame',
 			'data-null3d-textures-resident',
 		]);
-		expect(canvas.attributes.get(PIPELINE_COUNT_ATTRIBUTE)).toBe('4');
+		expect(canvas.attributes.get(PIPELINES_COUNT_ATTRIBUTE)).toBe('4');
 		expect(timeOf(canvas, 'first-frame')).toBeCloseTo(
 			header.firstFrameDoneTime - performance.timeOrigin,
 			0,
