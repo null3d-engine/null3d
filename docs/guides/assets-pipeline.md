@@ -233,6 +233,8 @@ Before the encoder makes the mip levels, the command fills that space. It reads 
 
 Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
 
+An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The fill copies outward every texel that a triangle touches, except a pure black one that the triangles cover only in part. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space.
+
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 
 Base color, normal, metal-rough and every other map take the same fill. Color maps, such as base color and emissive maps, average in linear light, as their mip levels do. So two far colors do not mix into a darker one.
@@ -255,7 +257,7 @@ The command places the islands as the engine samples them. For a map with a text
 
 `assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
 
-It runs the same fill, and it does not copy outward a pure black texel that the triangles cover only in part. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
+It runs the same fill on the same islands. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
 
 ### The roughness bake
 

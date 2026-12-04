@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
-import { coverageMask, gutterChanged, padImage } from './padding.js';
+import { gutterChanged, gutterShare, islandMasks, padImage } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
@@ -239,9 +239,10 @@ async function sourcePixels(bytes, mimeType) {
 }
 
 /**
- * A source image at a texture's size with its gutter filled. The shrink mixes only the island
- * texels under each texel, so no gutter texel darkens an island's edge, and the fill then works
- * at the texture's size, which costs far less memory than at a large source's.
+ * A source image at a texture's size with its gutter filled. The shrink mixes only the texels
+ * that the fill copies outward, so no gutter texel darkens an island's edge, and the fill then
+ * works at the texture's size, which costs far less memory than at a large source's. The share of
+ * gutter counts the texels whose centers no triangle covers.
  *
  * @param {Pixels} image The source image, which the fill may change.
  * @param {TextureJob} job
@@ -256,13 +257,11 @@ function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const mask = coverageMask(job.coverage, image.width, image.height);
-	let island = 0;
-	for (let i = 0; i < mask.length; i++) island += /** @type {number} */ (mask[i]);
-	if (island === 0) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
+	const { islands, mask } = islandMasks(job.coverage, image);
+	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	padImage(shrunk.image, shrunk.mask, job.padding, kind);
-	return { pixels: shrunk.image, gutter: 1 - island / mask.length, mask: shrunk.mask };
+	return { pixels: shrunk.image, gutter: gutterShare(islands) ?? 1, mask: shrunk.mask };
 }
 
 /**

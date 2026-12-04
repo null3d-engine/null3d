@@ -290,6 +290,22 @@ describe('texture padding', () => {
 		expect(darkest.at(-1)).toBeLessThan(DARK);
 	});
 
+	it('pads the black texels that an island edge covers only in part', async () => {
+		// Quads that reach part way into the black texels past each island's right and bottom edge,
+		// as quantized texture coordinates or an edge inside a texel do.
+		const reach = 0.4 / SIDE;
+		const quads = ISLANDS.map((island) => ({ ...island, size: island.size + reach }));
+		const path = await writeModel('partial-edges', quads, { base: islandPng(ISLANDS) });
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		const { record, ktx2 } = textureFile(model, 'base');
+		const { out } = await transcodeLevel(ktx2, 0);
+		let black = 0;
+		for (let i = 0; i < SIDE * SIDE * 4; i += 4)
+			if (out[i] === 0 && out[i + 1] === 0 && out[i + 2] === 0) black++;
+		expect(black).toBe(0);
+		expect(record.gutter).toBeCloseTo(GUTTER, 6);
+	});
+
 	it('reports the padding and the share of the texture that is gutter', async () => {
 		const model = await padded;
 		const { record } = textureFile(model, 'base');

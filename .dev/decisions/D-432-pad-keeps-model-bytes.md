@@ -54,6 +54,8 @@ An island is the texels whose centers the triangles cover. The fill copies outwa
 
 Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black over the texels whose centers no triangle covers.
 
+The rule lives in `islandMasks` in `padding.js`. The optimize command uses it too, so both commands find the same islands. Its output changes on such edges, whose gutter no longer turns black.
+
 A PNG stays a lossless PNG with its color type, bit depth, transparency key and ancillary chunks. Its island texels keep their values, at 16 bits too. A texel between islands that the fill gives the key's color moves one step off it. A palette PNG, or one of fewer than 8 bits a sample, becomes 8-bit, since the fill makes colors that its palette or depth lacks.
 
 That 8-bit PNG keeps the ancillary chunks that do not depend on its layout.

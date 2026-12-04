@@ -405,6 +405,49 @@ function renormalize(pixels, mask) {
 }
 
 /**
+ * The masks of an image's islands, the one rule that every padding of the tool uses. The first
+ * holds the texels whose centers the triangles cover, which the report counts as island. The
+ * second holds the texels that the fill copies outward: every texel that a triangle touches,
+ * except a pure black one with a corner that no triangle covers. Such a texel is the black space
+ * at an island's edge, which quantized texture coordinates and edges inside texels touch, and the
+ * fill would carry its black into the gutter.
+ *
+ * @param {readonly CoverageGroup[]} coverage
+ * @param {Pixels} source
+ * @returns {{ islands: Uint8Array, mask: Uint8Array }}
+ */
+export function islandMasks(coverage, source) {
+	const { width, height, data } = source;
+	const mask = coverageMask(coverage, width, height);
+	const islands = coverageMask(coverage, width, height, 0.5);
+	const corners = coverageMask(coverage, width, height, 0);
+	for (let y = 0; y < height; y++) {
+		const row = y * width;
+		const next = ((y + 1) % height) * width;
+		for (let x = 0; x < width; x++) {
+			const t = row + x;
+			const i = t * 4;
+			if (mask[t] !== 1 || data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) continue;
+			const right = (x + 1) % width;
+			if (!(corners[t] && corners[row + right] && corners[next + x] && corners[next + right]))
+				mask[t] = 0;
+		}
+	}
+	return { islands, mask };
+}
+
+/**
+ * The share of a mask's texels that are gutter, or null when none is island.
+ *
+ * @param {Uint8Array} mask
+ */
+export function gutterShare(mask) {
+	let island = 0;
+	for (let i = 0; i < mask.length; i++) island += at(mask, i);
+	return island === 0 ? null : 1 - island / mask.length;
+}
+
+/**
  * Fills an image's gutter in place: `ring` texels around each island copy the island's edge, and
  * every texel past them takes the averages of the islands nearby, so no texel of the gutter keeps
  * its own color. A color map averages in linear light, and a normal map's filled texels take unit

@@ -23,7 +23,7 @@ import {
 	withKeyValue,
 } from './encoder.js';
 import { decodeImage, MAX_TEXTURE_SIDE, pngPixels, textureSize } from './images.js';
-import { coverageMask, gutterChanged, padImage, pureBlackShare } from './padding.js';
+import { gutterChanged, gutterShare, islandMasks, padImage, pureBlackShare } from './padding.js';
 import { basisCodec } from './textures.js';
 
 /** @import { TextureKind } from './encoder.js' */
@@ -104,47 +104,6 @@ function sameShares(pixels, mask) {
 		black: { before: all, after: all },
 		gutterBlack: { before: gutter, after: gutter },
 	};
-}
-
-/**
- * The masks of an image's islands: the texels whose centers the triangles cover, which keep
- * their values and which the report counts as island, and the texels that the fill copies
- * outward. Those are every texel that a triangle touches, except a pure black one with a corner
- * that no triangle covers.
- *
- * @param {CoverageGroup[]} coverage
- * @param {Pixels} source
- * @returns {{ islands: Uint8Array, mask: Uint8Array }}
- */
-function islandMasks(coverage, source) {
-	const { width, height, data } = source;
-	const mask = coverageMask(coverage, width, height);
-	const islands = coverageMask(coverage, width, height, 0.5);
-	const corners = coverageMask(coverage, width, height, 0);
-	for (let y = 0; y < height; y++) {
-		const row = y * width;
-		const next = ((y + 1) % height) * width;
-		for (let x = 0; x < width; x++) {
-			const t = row + x;
-			const i = t * 4;
-			if (mask[t] !== 1 || data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) continue;
-			const right = (x + 1) % width;
-			if (!(corners[t] && corners[row + right] && corners[next + x] && corners[next + right]))
-				mask[t] = 0;
-		}
-	}
-	return { islands, mask };
-}
-
-/**
- * The share of a mask's texels that are gutter, or null when none is island.
- *
- * @param {Uint8Array} mask
- */
-function gutterShare(mask) {
-	let island = 0;
-	for (let i = 0; i < mask.length; i++) island += /** @type {number} */ (mask[i]);
-	return island === 0 ? null : 1 - island / mask.length;
 }
 
 /**
