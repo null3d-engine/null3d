@@ -105,9 +105,9 @@
       "category": "Renderer and loop",
       "three": "renderer.info.memory.textures",
       "status": "changed",
-      "target": "quality.textureMemory; textures.memoryBytes; the quality setting textureMemoryMiB; debug.frameStats().gpuTextureBytes and gpuBufferBytes",
+      "target": "quality.textureMemory; textures.memoryBytes; the quality setting textureMemoryMiB; engine.measure().textures; debug.frameStats().gpuTextureBytes and gpuBufferBytes",
       "notes": "three.js counts the textures it holds and sets no byte budget. null3D reports the textures' GPU bytes and holds them under the preset's budget. Past it, textures from files drop their largest mip levels, which load again when room returns.",
-      "details": "`debug.frameStats()` gives the bytes of every GPU texture and buffer that the engine holds. Render targets and shadow maps are included.",
+      "details": "`debug.frameStats()` gives the bytes of every GPU texture and buffer that the engine holds. Render targets and shadow maps are included. On the page, `engine.measure()` gives `textures`: the bytes that the scene's textures use and hold against the budget, split into 2D maps, cube textures and 3D textures.",
       "docs": "concepts/quality-presets",
       "detect": "\\.info\\.memory\\b"
     },
