@@ -50,9 +50,9 @@
 // changes a uniform of each every frame. `--canvas` follows an OffscreenCanvas with a texture and
 // refreshes a rectangle of it every frame, so the sample holds the browser's image data and the
 // upload that the refresh makes. `--groups` names as many residency groups as a scene takes, and
-// gives new texels to a texture of the last group in every frame and to one of the group before
-// it in every other frame, while the sketch waits for the last group. The residency check then
-// reads and keeps the masks of the highest groups in every frame. `--environment` lights S1 with
+// gives new texels to a texture of the last group in every frame and to a half-float one of the
+// group before it, from full floats, in every other frame, while the sketch waits for the last
+// group. The residency check then reads and keeps the masks of the highest groups in every frame. `--environment` lights S1 with
 // the built-in room, and
 // turns it and changes its intensity every frame. `--hemisphere` adds two hemisphere lights to S1,
 // one of them tilted, and changes their intensities every frame. `--area-lights` adds eight

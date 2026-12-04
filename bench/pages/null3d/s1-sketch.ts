@@ -1058,26 +1058,39 @@ const RESIDENCY_GROUPS = 30;
  * changes in every frame, so it waits to upload at each residency check. From the first step on,
  * the sketch waits for that group, a wait that never resolves, so the check reads the groups in
  * every frame rather than returning once every group is resident. The texture of the group before
- * it changes in every other frame, so the mask of the waiting groups changes in every frame. The
- * textures are never drawn: the sample is of the check, which reads the groups whatever draws.
+ * it holds half floats and takes full floats in every other frame, so the mask of the waiting
+ * groups changes in every frame, and the sample covers the conversion's copy as well as the 8-bit
+ * one. The textures are never drawn: the sample is of the check and the copies, which run whatever
+ * draws.
  */
 function createResidencyGroups({ textures, engine }: SketchContext): () => void {
-	const made: Texture[] = [];
-	for (let group = 1; group < RESIDENCY_GROUPS; group++)
-		made.push(
-			textures.fromData({ width: 1, height: 1, data: new Uint8Array(4), group: `group-${group}` }),
-		);
-	const last = made[made.length - 1];
-	const before = made[made.length - 2];
-	if (!last || !before) throw new Error('a scene takes fewer than three residency groups');
-	// One texel, changed in place, so the step allocates nothing of its own.
+	for (let group = 1; group < RESIDENCY_GROUPS - 2; group++)
+		textures.fromData({ width: 1, height: 1, data: new Uint8Array(4), group: `group-${group}` });
+	const before = textures.fromData({
+		width: 1,
+		height: 1,
+		format: 'rgba16float',
+		data: new Float32Array(4),
+		group: `group-${RESIDENCY_GROUPS - 2}`,
+	});
+	const last = textures.fromData({
+		width: 1,
+		height: 1,
+		data: new Uint8Array(4),
+		group: `group-${RESIDENCY_GROUPS - 1}`,
+	});
+	// One texel of each kind, changed in place, so the step allocates nothing of its own.
 	const texel = new Uint8Array(4);
+	const floats = new Float32Array(4);
 	let step = 0;
 	return () => {
 		step++;
 		texel[0] = step & 255;
 		last.update(texel);
-		if ((step & 1) === 0) before.update(texel);
+		if ((step & 1) === 0) {
+			floats[0] = step;
+			before.update(floats);
+		}
 		// The wait starts once the last group's texture waits, so the check never finds it resident.
 		if (step === 1) void engine.resident(`group-${RESIDENCY_GROUPS - 1}`);
 	};
