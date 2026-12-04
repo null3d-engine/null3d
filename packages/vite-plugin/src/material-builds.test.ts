@@ -14,10 +14,11 @@ import {
 	ModuleBuilds,
 	SKIN,
 	setsOf,
+	shaderKey,
 	TONE_MAP,
 	withoutGlsl,
 } from './material-builds';
-import { ShaderPack } from './pack';
+import { LOAD_BUILDS, ShaderPack } from './pack';
 import type {
 	CompiledEffect,
 	CompiledMaterial,
@@ -306,8 +307,29 @@ describe("a module's custom materials", () => {
 		const pack = new ShaderPack();
 		const moduleBuilds = new ModuleBuilds();
 		const shader = { kind: 'shader', webgpu: build('wgsl', 0), webgl2: null } as const;
-		expect(moduleBuilds.value(pack, shader)).toBe(new ShaderPack().value(shader));
+		expect(moduleBuilds.value(pack, shader)).toBe(
+			new ShaderPack().value({ ...shader, key: shaderKey(shader) }),
+		);
 		expect(new MaterialBuilds().finish('c.ts', moduleBuilds)).toBe('');
+	});
+
+	it('give each value the key of its content, a shader whose builds load on first use too', () => {
+		const pack = new ShaderPack();
+		const moduleBuilds = new ModuleBuilds();
+		const values = [
+			material(builds()),
+			material(builds()),
+			{ ...material(builds()), functions: ['surface', 'vertexOffset'] },
+		].map((shader) => moduleBuilds.value(pack, shader));
+		const run = new Function(
+			`const ${LOAD_BUILDS} = () => undefined;\n${pack.unpacker()}\nreturn [${values.join(', ')}];`,
+		);
+		const keys = (run() as { key?: string }[]).map((shader) => shader.key);
+		// A literal that compiles to the same shader as another gets its key, which the engine
+		// shares templates by, and a value keeps no builds but still names their content.
+		expect(keys[0]).toBe(shaderKey(material(builds())));
+		expect(keys[1]).toBe(keys[0]);
+		expect(keys[2]).not.toBe(keys[0]);
 	});
 });
 

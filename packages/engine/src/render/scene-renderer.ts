@@ -5,6 +5,7 @@
 // first prepared. Each path's renderers are in a file of their own, which a thread downloads only
 // for the path that it draws with.
 
+import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
@@ -61,8 +62,8 @@ interface SceneBackend {
 	readSink: ReadSink | undefined;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
-	/** Ends the list of the pipelines that the frames before the first one created, and returns it. */
-	takeListing(): Uint32Array | undefined;
+	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
+	takeListing(): ListedPipelines | undefined;
 }
 
 /**
@@ -138,10 +139,15 @@ export class FrameReplay {
 	private complete = false;
 	/** The first frame of the last hold that a prepared frame reached. */
 	private held = 0;
-	/** True until the first frame has drawn: the backend lists the pipelines that it builds. */
+	/**
+	 * True until the first frame that draws has replayed: the backend lists the pipelines that it
+	 * builds. A load-only frame draws nothing, so the listing goes on through it.
+	 */
 	private listing = true;
-	/** Hears the pipelines that the first frame built, once that frame has drawn. */
+	/** Hears the pipelines that the first drawn frame built, once that frame has drawn. */
 	private listBuilds: ((list: Uint32Array) => void) | undefined;
+	/** The pipelines that the first drawn frame built, as `firstFramePipelines` gives them. */
+	private builtFirst = 0;
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
@@ -159,6 +165,14 @@ export class FrameReplay {
 		backend.joins.onFailed = (template) => Atomics.store(this.slots, Slot.JoinFailed, template);
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
+	}
+
+	/**
+	 * The distinct pipelines that the backend built up to and including the first frame that drew,
+	 * or 0 before it: the count of the list that `listBuilds` hears, the ones past its limit too.
+	 */
+	get firstFramePipelines(): number {
+		return this.builtFirst;
 	}
 
 	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */
@@ -188,17 +202,18 @@ export class FrameReplay {
 		const words = this.views.heap(Uint32Array);
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
 		if (!this.backend.building) this.complete = true;
-		if (this.listing) this.endListing();
+		if (this.listing && draws) this.endListing();
 	}
 
 	/**
-	 * Ends the backend's list of the first frame's pipelines, once that frame has drawn, and gives
-	 * it to its listener.
+	 * Ends the backend's list of the pipelines built up to the first frame that draws, once that
+	 * frame has drawn, counts them, and gives the list to its listener.
 	 */
 	private endListing(): void {
 		this.listing = false;
-		const list = this.backend.takeListing();
-		if (this.listBuilds && list) this.listBuilds(list);
+		const listed = this.backend.takeListing();
+		this.builtFirst = listed?.pipelines ?? 0;
+		if (this.listBuilds && listed?.list) this.listBuilds(listed.list);
 		this.listBuilds = undefined;
 	}
 

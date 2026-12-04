@@ -6,6 +6,7 @@
 // changes what the page keeps of a material, such as its uniforms, reloads the page as before.
 // In a project with a shader list, the same client sends the server each permutation word that
 // the page draws with, and shows the server's warning about a word that the list lacks.
+import { shaderKey } from './material-builds.ts';
 import type { CompiledWgsl } from './shader-types.ts';
 import { findTaggedWgsl, type TaggedWgsl } from './wgsl.ts';
 
@@ -158,22 +159,35 @@ export function changedLiterals(
 export class HotState {
 	/** The contract of each key's WGSL as the page runs it. */
 	private readonly contracts = new Map<string, string | null>();
+	/** The content key of each key's WGSL as the page runs it. */
+	private readonly contents = new Map<string, string>();
 	/** The code of each script with tagged WGSL, as the page runs it, by file. */
 	readonly scripts = new Map<string, string>();
 
 	/** Notes the WGSL that the page runs under a key. */
 	remember(key: string, shader: CompiledWgsl): void {
 		this.contracts.set(key, contractOf(shader));
+		this.contents.set(key, shaderKey(shader));
 	}
 
 	/**
 	 * True when the page can swap the WGSL under a key for `shader` without a reload: both are
-	 * custom materials with the same contract.
+	 * custom materials with the same contract, and no WGSL under another key has the content of
+	 * the WGSL under this one. The engine gives WGSL of one content one template, so a swap there
+	 * would change the other key's materials too.
 	 */
 	swaps(key: string, shader: CompiledWgsl): boolean {
 		const before = this.contracts.get(key);
 		const after = contractOf(shader);
-		return before !== undefined && before !== null && before === after;
+		return before !== undefined && before !== null && before === after && !this.shared(key);
+	}
+
+	/** True when WGSL under another key has the same content as the WGSL under `key`. */
+	private shared(key: string): boolean {
+		const content = this.contents.get(key);
+		for (const [other, otherContent] of this.contents)
+			if (other !== key && otherContent === content) return true;
+		return false;
 	}
 }
 

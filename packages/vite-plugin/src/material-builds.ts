@@ -140,6 +140,23 @@ function isBuildKind(kind: string): kind is BuildKind {
 	return kind === 'material' || kind === 'effect' || kind === 'toneCurve';
 }
 
+/** The content key of each compiled shader that this process gave one, by the shader. */
+const contentKeys = new WeakMap<CompiledWgsl, string>();
+
+/**
+ * The key of a compiled shader's content: a hash of its records and every build's text. WGSL that
+ * compiles to the same shader gets the same key, on the dev server and in a production build
+ * alike, and the engine shares templates by it. It hashes each shader once.
+ */
+export function shaderKey(shader: CompiledWgsl): string {
+	let key = contentKeys.get(shader);
+	if (key === undefined) {
+		key = createHash('sha256').update(JSON.stringify(shader)).digest('base64url').slice(0, 22);
+		contentKeys.set(shader, key);
+	}
+	return key;
+}
+
 /** The shaders of one module whose builds go to sets, in the order that the module holds them. */
 export class ModuleBuilds {
 	readonly sources: BuildSource[] = [];
@@ -154,16 +171,18 @@ export class ModuleBuilds {
 
 	/**
 	 * The JavaScript expression of `shader` in a module that `pack` packs, as `ShaderPack.value`
-	 * gives it. The value of a shader whose builds load on first use keeps none: it gets a
-	 * function that imports a set.
+	 * gives it, with the key of its content. The value of a shader whose builds load on first use
+	 * keeps none: it gets a function that imports a set.
 	 */
 	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string): string {
 		const kept = this.glsl ? shader : withoutGlsl(shader);
+		const key = shaderKey(kept);
 		const kind = kept.kind;
 		const variants = isBuildKind(kind)
 			? (kept as { readonly variants?: Builds }).variants
 			: undefined;
-		if (variants === undefined || Object.keys(variants).length === 0) return pack.value(kept, hot);
+		if (variants === undefined || Object.keys(variants).length === 0)
+			return pack.value({ ...kept, key }, hot);
 		const index = this.counts.get(kind as BuildKind) ?? 0;
 		this.counts.set(kind as BuildKind, index + 1);
 		this.sources.push({ kind: kind as BuildKind, variants });
@@ -172,7 +191,7 @@ export class ModuleBuilds {
 		// pieces to an effect that declares textures or reads bloom's chain, which draws its own pass.
 		const permutations =
 			(kept as { readonly permutations?: number }).permutations ?? permutationsOf(variants);
-		return pack.value({ ...kept, variants: {}, permutations }, hot, index, kind as BuildKind);
+		return pack.value({ ...kept, key, variants: {}, permutations }, hot, index, kind as BuildKind);
 	}
 }
 

@@ -84,6 +84,16 @@ describe('hot state', () => {
 		expect(hot.swaps('b.wgsl', material(tint))).toBe(false);
 	});
 
+	it('reloads for a material whose WGSL another key holds too, which shares its template', () => {
+		const hot = new HotState();
+		const tint = [{ name: 'tint', type: 'vec3f', offset: 0 }] as const;
+		hot.remember('src/a.ts#0', material(tint));
+		hot.remember('src/a.ts#1', material(tint));
+		hot.remember('src/b.ts#0', { ...material(tint), functions: ['surface', 'other'] });
+		expect(hot.swaps('src/a.ts#0', material(tint))).toBe(false);
+		expect(hot.swaps('src/b.ts#0', material(tint))).toBe(true);
+	});
+
 	it('never swaps a whole shader, which code outside the engine draws', () => {
 		const shader = { kind: 'shader', webgpu: {}, webgl2: null } as unknown as CompiledShader;
 		expect(contractOf(shader)).toBeNull();

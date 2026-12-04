@@ -38,7 +38,7 @@ export type { PassReadRegion, PassReadResult } from './pass-reads';
 import type { CompiledWgsl } from './resources';
 import type { Camera, Scene, Vec3 } from './scene';
 import type { ShaderPreloads } from './shader-preloads';
-import type { ShaderTemplates } from './shader-templates';
+import type { ShaderTemplates, TemplateKeys } from './shader-templates';
 import type { Texture } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
 
@@ -1295,11 +1295,10 @@ const Z = 64;
 const WORKGROUPS = 65_535;
 
 /** The whole shader that a compiled compute pass holds. */
-interface CompiledCompute extends CompiledWgsl {
+interface CompiledCompute extends CompiledWgsl, TemplateKeys {
 	readonly kind: 'shader';
 	readonly webgpu: ShaderVariants[string];
 	readonly webgl2: ShaderVariants[string] | null;
-	readonly hot?: string;
 }
 
 /**

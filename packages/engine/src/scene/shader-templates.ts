@@ -1,9 +1,11 @@
 // The render pipeline templates of the sketch's compiled WGSL. Custom materials, custom effects and
 // custom tone curves each draw with templates of their own, from the first custom template up.
-// One counter gives them out, so no two compiled shaders share a template. The shaders of each
-// template go to the thread that draws once, the first time a sketch uses the compiled WGSL. On the
-// dev server, compiled WGSL under one hot update key shares its templates, and a hot update sends
-// their new shaders, which the thread that draws swaps in.
+// One counter gives them out. Compiled WGSL of the same content shares its templates: the null3D
+// Vite plugin gives each compiled shader a key of its content, on the dev server and in production
+// builds alike, so a literal that a function evaluates on every call takes one template, and both
+// builds build the same pipelines. The shaders of each template go to the thread that draws once,
+// the first time a sketch uses the compiled WGSL. On the dev server, a hot update sends the new
+// shaders under a hot update key to that key's templates, which the thread that draws swaps in.
 //
 // The thread that draws gets the builds of its GPU path only, so it never holds the other path's
 // text. A custom material's builds load on first use, in sets by the permutation bits that a
@@ -38,10 +40,20 @@ function only<T extends { readonly wgsl: unknown; readonly glsl: unknown }>(
 	return kept;
 }
 
+/** What the templates read of compiled WGSL, as the null3D Vite plugin gives it. */
+export interface TemplateKeys {
+	/** The key of the compiled shader's content. */
+	readonly key?: string;
+	/** On the dev server, the key that the plugin sends the WGSL's hot updates under. */
+	readonly hot?: string;
+}
+
 /** The templates of the sketch's compiled WGSL, and the shaders that go with them. */
 export class ShaderTemplates {
 	/** The first template of each compiled WGSL that the sketch used. */
 	private readonly firsts = new WeakMap<object, number>();
+	/** The first template of the compiled WGSL of each content key. */
+	private readonly keyed = new Map<string, number>();
 	/** The template of each shader that the engine joins, by its key. */
 	private readonly joined = new Map<string, number>();
 	private next = SHADING_CUSTOM_FIRST;
@@ -68,28 +80,34 @@ export class ShaderTemplates {
 	) {}
 
 	/**
-	 * The first template of `compiled`. The first call for it takes a template for each shader that
-	 * `shaders` gives, in order, and sends each one to the thread that draws. On the dev server,
-	 * WGSL under the hot update key `hot` shares the templates of the first WGSL under it, and the
-	 * newest shaders under it go first. `later` imports the sets of the builds of the shaders that
-	 * load on first use: the first set of each starts to load at once.
+	 * The first template of `compiled`. The first call for its content key takes a template for
+	 * each shader that `shaders` gives, in order, and sends each one to the thread that draws;
+	 * compiled WGSL of the same key shares them. Compiled WGSL without a key, which a version of the
+	 * plugin before content keys made, shares only with itself. On the dev server, WGSL of a new
+	 * content under a hot update key that has templates shares them, and the newest shaders under
+	 * the key go first. `later` imports the sets of the builds of the shaders that load on first
+	 * use: the first set of each starts to load at once.
 	 */
 	of(
-		compiled: object,
+		compiled: TemplateKeys & object,
 		shaders: () => readonly CustomShader[],
-		hot?: string,
 		later?: BuildsLoader,
 	): number {
 		let first = this.firsts.get(compiled);
 		if (first !== undefined) return first;
-		const key = DEV ? hot : undefined;
-		first = key === undefined ? undefined : this.hotFirsts.get(key);
+		const { key } = compiled;
+		const hot = DEV ? compiled.hot : undefined;
+		first = key === undefined ? undefined : this.keyed.get(key);
+		// After an edit, a module that runs again holds new WGSL under the same hot update key, and
+		// its materials take the key's templates, which hold the newest shaders.
+		if (first === undefined && hot !== undefined) first = this.hotFirsts.get(hot);
 		if (first === undefined) {
 			first = this.next;
-			const made = (key === undefined ? undefined : this.hotShaders.get(key)) ?? shaders();
+			const made = (hot === undefined ? undefined : this.hotShaders.get(hot)) ?? shaders();
 			this.next += made.length;
 			for (let k = 0; k < made.length; k++) this.give(first + k, made[k] as CustomShader);
-			if (key !== undefined) this.hotFirsts.set(key, first);
+			if (key !== undefined) this.keyed.set(key, first);
+			if (hot !== undefined) this.hotFirsts.set(hot, first);
 			if (later)
 				for (let k = 0; k < made.length; k++) {
 					const shader = made[k] as CustomShader;

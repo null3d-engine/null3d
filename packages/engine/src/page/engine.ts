@@ -427,7 +427,7 @@ export interface EngineOptions {
 	 * and `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. The
 	 * engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
-	 * the server announced.
+	 * the server announced, and for `first-frame` the GPU pipelines that the first frame built.
 	 *
 	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
 	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
@@ -560,8 +560,11 @@ export interface StartupProgress {
 	 * announced no length, or a stage whose work is not counted. A page shows no fraction for it.
 	 */
 	total: number;
-	/** What `done` and `total` count. */
-	unit: 'bytes' | 'textures';
+	/**
+	 * What `done` and `total` count. `first-frame` counts the pipelines that the first frame built,
+	 * as `load.firstFramePipelines` gives them, with `done` equal to `total`.
+	 */
+	unit: 'bytes' | 'textures' | 'pipelines';
 	/**
 	 * Textures that a texture stage finished each second, measured over its recent reports. Absent
 	 * while the stage has too few reports to measure a rate.
@@ -3672,7 +3675,8 @@ async function startEngine(
 		const check = () => {
 			if (Atomics.load(slots, Slot.Running) === 0) return;
 			if (firstFrameDone()) {
-				onProgress('first-frame');
+				const pipelines = header?.firstFramePipelines ?? 0;
+				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
 				return;
 			}
