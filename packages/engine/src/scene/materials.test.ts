@@ -607,6 +607,24 @@ describe('Material.set', () => {
 		expect(intensity(1)).toBe(0);
 	});
 
+	test("a custom material takes its 8-bit light map's scale in every write", () => {
+		const { table, materials } = fakeCore();
+		const scaled = { handle: 5, uvSet: 0, bakeScale: 0.25 } as unknown as Texture;
+		const intensity = () => table[0]?.[MATERIAL_PARAM_LIGHT_MAP_INTENSITY];
+		// A sketch in plain JavaScript can give a custom material a light map.
+		const options = { wgsl: compiledMaterial(), lightMap: scaled } as Parameters<
+			typeof materials.shader
+		>[0];
+		const material = materials.shader(options);
+		expect(intensity()).toBe(0.25);
+		material.set({ lightMapIntensity: 2 });
+		expect(intensity()).toBe(0.5);
+		material.setUniform('lightMapIntensity', 4);
+		expect(intensity()).toBe(1);
+		material.writeUniform('lightMapIntensity', 0.5);
+		expect(intensity()).toBe(0.125);
+	});
+
 	test('warns once per material of a light map strength that half precision cannot keep', () => {
 		const warnings: string[] = [];
 		const warn = spyOn(console, 'warn').mockImplementation((text: string) => {

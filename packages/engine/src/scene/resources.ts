@@ -1918,7 +1918,10 @@ export interface StandardValues extends MaterialOptions {
 	displacementBias?: number;
 	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
-	/** The factor of the light map's light: 0 or more. The default is 1. */
+	/**
+	 * The factor of the light map's light: 0 or more. The default is 1. A baked light map's scale
+	 * multiplies it where the shader reads it, and reading it back gives the value set here.
+	 */
 	lightMapIntensity?: number;
 	/**
 	 * The index of refraction of the surface's non-metallic part, 1 or more. It sets how much
@@ -4993,7 +4996,7 @@ export class Materials {
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
-		const { id, wholeOnly, facesBoth } = this.createId(
+		const { id, wholeOnly, facesBoth, bakeScale } = this.createId(
 			shading,
 			{
 				...options,
@@ -5021,6 +5024,7 @@ export class Materials {
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;
+		material.bakeScale = bakeScale;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
 		const { core } = this;
 		writeUniforms(core, id, uniforms, uniformValues, call);
