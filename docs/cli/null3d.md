@@ -909,7 +909,7 @@ A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memor
 
 Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.
 
-Loaded alone on WebGPU, the classes of that scene took 5 to 138 MiB above their sums. Larger model files took more, but by no fixed ratio. The figure also changes from one load to the next, so the command does not count it. When a margin is small, measure the page's peak with `engine.measure().memory.wasmBytes` ([Memory figures](../api/stats.md#memory-figures)).
+Loaded alone on WebGPU, the model classes of that scene took 5 to 138 MiB above their sums, and the light maps 0.1 MiB. Larger model files took more, but by no fixed ratio. The figure also changes from one load to the next, so the command does not count it. When a margin is small, measure the page's peak with `engine.measure().memory.wasmBytes` ([Memory figures](../api/stats.md#memory-figures)).
 
 #### Pipelines
 
