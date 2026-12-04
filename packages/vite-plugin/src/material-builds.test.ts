@@ -331,6 +331,28 @@ describe("a module's custom materials", () => {
 		expect(keys[1]).toBe(keys[0]);
 		expect(keys[2]).not.toBe(keys[0]);
 	});
+
+	it('key a shader by every text of its builds, and alike after its JSON is read again', () => {
+		const long = (letter: string) => `// ${letter.repeat(4096)}\n`;
+		/** A material whose two builds hold the texts `a` and `b`. */
+		const twoTexts = (a: string, b: string) =>
+			material({
+				webgpu: { permutation: 0, wgsl: { source: a, pipelines: {} }, glsl: null },
+				webgpu_1: { permutation: 1, wgsl: { source: b, pipelines: {} }, glsl: null },
+			} as unknown as Record<string, ShaderVariant>);
+		const same = shaderKey(twoTexts(long('a'), long('a')));
+		// A long text that comes again counts as that text, not as any other.
+		expect(shaderKey(twoTexts(long('a'), long('a')))).toBe(same);
+		expect(shaderKey(twoTexts(long('a'), long('b')))).not.toBe(same);
+		expect(shaderKey(twoTexts(long('b'), long('a')))).not.toBe(
+			shaderKey(twoTexts(long('a'), long('b'))),
+		);
+		expect(shaderKey(twoTexts('a', 'b'))).not.toBe(shaderKey(twoTexts('ab', '')));
+		// A shader that the cache read from its JSON keys as the shader that the compiler gave, whose
+		// records can hold undefined members that JSON leaves out.
+		const compiled = { ...twoTexts(long('a'), long('b')), warnings: undefined };
+		expect(shaderKey(JSON.parse(JSON.stringify(compiled)))).toBe(shaderKey(compiled));
+	});
 });
 
 describe('a build that ships WebGPU alone', () => {
