@@ -54,8 +54,8 @@ export interface BakedLightMapFile {
 	readonly height: number;
 	readonly encoding: LightMapEncoding;
 	/**
-	 * The factor of the radiance's linear values. A value other than 1 makes the engine store the
-	 * map as `rgba16float`, so values above 1 keep their range.
+	 * The factor of the radiance's linear values. An `rgb8` map keeps its bytes and applies the
+	 * factor where materials sample it. An `rgba16float` map stores its values times the factor.
 	 */
 	readonly scale: number;
 	/** The texels across and down of the direction payload. */
@@ -101,6 +101,12 @@ export interface LightMapData {
 	readonly width: number;
 	/** The texels down. */
 	readonly height: number;
+	/**
+	 * The file's `scale`: the factor of the radiance's linear values. An `rgb8` map keeps its 8-bit
+	 * texture. Each material that takes it as `lightMap` multiplies its `lightMapIntensity` by this
+	 * factor where it samples the map. An `rgba16float` map holds its values already scaled.
+	 */
+	readonly scale: number;
 	/** The radiance, as a texture that a material takes as `lightMap`. */
 	readonly texture: Texture;
 	/**

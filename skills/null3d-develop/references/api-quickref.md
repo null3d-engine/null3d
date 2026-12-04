@@ -541,7 +541,7 @@ const skyLight = await assets.skyEnvironment();                 // the light of 
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground
 const lut = await assets.loadLut('/grade.cube');                // .cube or .3dl; lut.size, lut.title, lut.destroy()
 const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a probe grid baked elsewhere, ready for scene.setLightProbeGrid
-const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection
+const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { scale, texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection. An rgb8 map stays an 8-bit texture at any scale: the material multiplies its lightMapIntensity by the file's scale
 const file = await assets.lightProbeGridFile(grid);              // the same file format, from a grid that bakeProbes made
 const made = await assets.lutFromData({ size: 17, data });      // 3 or 4 floats (0-1) per texel, red fastest as in .cube; domainMin, domainMax, title
 ship.destroy();   // frees its meshes, materials, textures, skeleton and clips; destroy its copies first, else E1111
