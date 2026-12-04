@@ -821,6 +821,32 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 	);
 
 	it(
+		'sends an edit of a WGSL file that two modules import to the pages without a reload',
+		async () => {
+			// The file is one place, whatever imports it, so every material made from it takes the
+			// edit.
+			const importer = "import tint from './tint.wgsl';\nexport default tint;\n";
+			const { server, change } = await hotServer({
+				'src/tint.wgsl': surface,
+				'src/a.ts': importer,
+				'src/b.ts': importer,
+			});
+			try {
+				await server.transformRequest('/src/a.ts');
+				await server.transformRequest('/src/b.ts');
+				await server.transformRequest('/src/tint.wgsl');
+				const [update] = await change('src/tint.wgsl', brighter(surface));
+				expect(update?.type).toBe('custom');
+				const sent = update?.data as { updates: { key: string }[] } | undefined;
+				expect(sent?.updates.map(({ key }) => key)).toEqual(['src/tint.wgsl']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
 		'reloads the page for an edit of WGSL that another place holds too',
 		async () => {
 			// Equal WGSL shares one template, so a swap of the file's WGSL would change the materials of
