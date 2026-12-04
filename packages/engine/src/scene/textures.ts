@@ -1653,8 +1653,8 @@ export class Textures {
 		const texels = width * height * depth;
 		const values = texels * 4;
 		const sourceValues = sourceFormat === 'rgb8' ? texels * 3 : values;
+		const half = format === 'rgba16float';
 		if (DEV) {
-			const half = format === 'rgba16float';
 			const fits = half
 				? data instanceof Uint16Array || data instanceof Float32Array
 				: data instanceof Uint8Array || data instanceof Uint8ClampedArray;
@@ -1663,17 +1663,24 @@ export class Textures {
 					call,
 					`got a ${data?.constructor?.name ?? typeof data} for ${format} data. Give ${half ? 'a Uint16Array of half floats or a Float32Array' : 'a Uint8Array or a Uint8ClampedArray'}.`,
 				);
-			if (data.length !== sourceValues)
-				throw invalid(
-					call,
-					`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${sourceValues}: give ${sourceFormat === 'rgb8' ? 'three' : 'four'} per texel.`,
-				);
 		}
+		// Every build checks the count, because the copy below writes into the core's memory with
+		// no bound of its own: data that is too long would overwrite whatever follows the texels.
+		if (data.length !== sourceValues)
+			throw invalid(
+				call,
+				`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${sourceValues}: give ${sourceFormat === 'rgb8' ? 'three' : 'four'} per texel.`,
+			);
 		const address = this.texelAddress(texture, width, height, call);
 		const { core } = this;
 		// The whole memory's views take the texels, so a texture that changes in every frame
-		// allocates nothing for its copy.
-		if (sourceFormat === 'rgb8') {
+		// allocates nothing for its copy. The texture's format picks the view, so data of another
+		// type, which only a development build refuses, still writes no more than the texels' bytes.
+		if (half) {
+			const out = core.heap(Uint16Array);
+			if (data instanceof Float32Array) toHalfFloats(data, out, address / 2);
+			else out.set(data, address / 2);
+		} else if (sourceFormat === 'rgb8') {
 			const out = core.heap(Uint8Array);
 			for (let texel = 0, from = 0, at = address; texel < texels; texel++, from += 3, at += 4) {
 				out[at] = data[from] as number;
@@ -1681,10 +1688,7 @@ export class Textures {
 				out[at + 2] = data[from + 2] as number;
 				out[at + 3] = 255;
 			}
-		} else if (data instanceof Float32Array)
-			toHalfFloats(data, core.view(Uint16Array, address, values));
-		else if (data instanceof Uint16Array) core.heap(Uint16Array).set(data, address / 2);
-		else core.heap(Uint8Array).set(data, address);
+		} else core.heap(Uint8Array).set(data, address);
 		if (fromCanvas || flipY) {
 			// Each layer turns over on its own, so a texture array keeps its layers in order.
 			const row = width * (format === 'rgba16float' ? 8 : 4);
