@@ -827,7 +827,7 @@ The tool cannot see what the page does, so the scene file says it. It is JSON:
 | --- | --- |
 | `preset` | The quality preset that the page runs. `--preset` wins over it. Without either, `medium` |
 | `probeGrid` | A light probe grid lights the scene |
-| `sunShadows` | The sun, the scene's first directional light, casts shadows. Without it, `false`, as a light that the engine makes casts none by default |
+| `sunShadows` | The sun, the scene's first directional light, casts shadows. Without it, `false`, as a light that the engine makes casts none by default. Its contact shadows also need its `contactDistance` above 0, which it is by default |
 | `shadowLights` | A light of the scene casts shadows. Without it, the value of `sunShadows` |
 | `post` | The effects that the page turns on with `post.set` and that read the depth prepass: `"ao"` for ambient occlusion and `"ssr"` for screen-space reflections. Without it, none, as both are off by default |
 | `models` | Each model file that the page places |

@@ -8,6 +8,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -103,6 +104,27 @@ describe('the CDN build', () => {
 		}
 		expect([...imported].sort()).toEqual(['levels', 'quality', 'textures', 'vendor']);
 		for (const folder of imported) expect(CDN_FOLDERS).toContain(folder);
+	});
+
+	it('carries each folder that the engine package ships, but its docs', () => {
+		// The package's files name each folder that a page of an installed engine can load, so the
+		// CDN build carries the same folders. The docs are for readers, and no page loads them.
+		const engine = join(import.meta.dirname, '../../packages/engine');
+		const { files } = JSON.parse(readFileSync(join(engine, 'package.json'), 'utf8')) as {
+			files: string[];
+		};
+		const folders = files.filter(
+			(entry) =>
+				!/[!*]/.test(entry) && entry !== 'docs' && statSync(join(engine, entry)).isDirectory(),
+		);
+		expect(folders).toContain('quality');
+		for (const folder of folders) expect(CDN_FOLDERS).toContain(folder);
+		// The WebAssembly builds ship by pattern, from the one folder that the build copies.
+		expect(files.filter((entry) => entry.startsWith('dist/'))).toEqual([
+			'dist/wasm/*/*.js',
+			'dist/wasm/*/*.wasm',
+		]);
+		expect(CDN_FOLDERS).toContain('dist/wasm');
 	});
 });
 

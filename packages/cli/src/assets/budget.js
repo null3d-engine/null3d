@@ -186,7 +186,8 @@ first view and in all. The scene file is JSON:
                  "medium" by default, and --preset wins over it
   probeGrid      true when a light probe grid lights the scene
   sunShadows     true when the sun, the scene's first directional light, casts shadows; false by
-                 default, as for the engine's lights
+                 default, as for the engine's lights. Its contact shadows also need its
+                 contactDistance above 0, which it is by default
   shadowLights   true when a light of the scene casts shadows; sunShadows by default
   post           the effects that the page turns on and that read the depth prepass: "ao" for
                  ambient occlusion and "ssr" for screen-space reflections; none by default
