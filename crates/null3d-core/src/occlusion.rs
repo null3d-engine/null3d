@@ -76,6 +76,10 @@ const WORD_PIXELS: u32 = 32;
 pub const TARGET_PIXELS: u32 = 256 * 144;
 /// The most triangles that one blocker mesh may have. A larger mesh blocks nothing.
 pub const MAX_BLOCKER_TRIANGLES: u32 = 4096;
+
+/// The work of one blocker triangle, counted as the rows of an instance batch's update that take
+/// as long on one thread, in the core's benchmarks. The host counts handed-out work in rows.
+const TRIANGLE_WORK: u32 = 8;
 /// Bits of a corner id in an edge's sort key: a blocker has at most three corners per triangle.
 const CORNER_BITS: u32 = 14;
 const _: () = assert!(3 * MAX_BLOCKER_TRIANGLES <= 1 << CORNER_BITS);
@@ -664,7 +668,14 @@ impl OcclusionBuffer {
         let polygons = SharedMut::new(&mut self.polygons);
         let segments = SharedMut::new(&mut self.segments);
         let drawn = SharedMut::new(&mut self.drawn);
-        jobs.parallel_for(blockers.len() as u32, 4, &|range, _| {
+        let triangles: usize = blockers
+            .iter()
+            .map(|blocker| meshes[blocker.mesh as usize].triangles.len())
+            .sum();
+        let work = u32::try_from(triangles)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(TRIANGLE_WORK);
+        jobs.parallel_for_work(blockers.len() as u32, 4, work, &|range, _| {
             for k in range {
                 let blocker = &blockers[k as usize];
                 let mesh = &meshes[blocker.mesh as usize];

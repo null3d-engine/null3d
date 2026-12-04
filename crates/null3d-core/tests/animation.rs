@@ -2775,3 +2775,23 @@ fn more_dead_blends_than_the_pool_holds_grow_it() {
     let high = settled.iter().copied().fold(f32::MIN, f32::max);
     assert!(high - low < 1e-3, "the crowd drifts from {low} to {high}");
 }
+
+#[test]
+fn a_frame_step_hands_out_its_joints_as_its_work() {
+    // A crowd of 400 characters of 48 joints: 400 instances, but each poses all its joints.
+    const JOINTS: u32 = 48;
+    const CHARACTERS: u32 = 400;
+    let (skeleton, clips) = character(JOINTS);
+    let pool = Workers::start(2);
+    let jobs = pool.jobs();
+    let mut animations = Animations::new(jobs, CHARACTERS, CHARACTERS * JOINTS).unwrap();
+    let id = animations.add_skeleton(skeleton).unwrap();
+    let clip = animations.add_clip(id, clips[0].clone()).unwrap();
+    for i in 0..CHARACTERS {
+        animations.add_instance(id).unwrap();
+        animations.set_sample(i, 0, clip, 0.0, 1.0);
+    }
+    jobs.take_handed_work();
+    animations.update(jobs, 1.0 / 60.0);
+    assert_eq!(jobs.take_handed_work(), CHARACTERS * JOINTS);
+}

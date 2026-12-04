@@ -1482,9 +1482,11 @@ impl Animations {
                 dropped: &self.events_dropped,
             };
             let this = &*self;
-            jobs.parallel_for(
+            // The work is the joints, which the frame step samples, blends and composes.
+            jobs.parallel_for_work(
                 this.instances,
                 INSTANCE_CHUNK,
+                this.joints,
                 &|range, worker: WorkerId| {
                     // SAFETY: see `ThreadScratch`: only this thread's chunks use this scratch.
                     let scratch = unsafe { &mut *this.scratch[worker.index()].0.get() };

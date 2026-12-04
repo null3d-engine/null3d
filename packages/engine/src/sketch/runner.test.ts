@@ -192,10 +192,11 @@ function fakeGlue(
 type RecordedWindow = [asked: number, work: number, us: number, asked: 0 | 1];
 
 /**
- * The windows that the benchmark scenes and the showcase apps recorded on a Mac with an Apple GPU,
- * in order, up to the window that asks for the most job workers: S1 to S6 at their own sizes, S1 at
- * the allocation check's size in CI's mode, and the apps that start with fewer job workers than the
- * most. A window that did not ask is followed by a pause, which the recording leaves out.
+ * The windows that the benchmark scenes and the examples recorded on a Mac with an Apple GPU, in
+ * order, up to the window that asks for the most job workers: S1 to S6 at their own sizes, S1 at
+ * the allocation check's size in CI's mode, the showcase apps that start with fewer job workers
+ * than the most, and the skinned-character demos. A window that did not ask is followed by a
+ * pause, which the recording leaves out.
  */
 const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 	'S1, 1,000 boxes, WebGPU': [
@@ -325,15 +326,20 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 		[2, 5219, 28, 0],
 	],
 	'S5, WebGPU': [
-		[2, 6004, 264, 1],
-		[4, 6004, 231, 1],
-		[8, 6004, 219, 1],
+		[2, 31004, 232, 1],
+		[4, 31004, 199, 0],
+		[4, 31004, 222, 1],
+		[8, 31004, 250, 1],
 	],
 	'S5, WebGL2': [
-		[2, 6004, 255, 1],
-		[4, 6004, 210, 1],
-		[8, 6004, 184, 0],
-		[8, 6004, 232, 1],
+		[2, 31004, 180, 0],
+		[2, 31004, 165, 0],
+		[2, 31004, 160, 0],
+		[2, 31004, 221, 1],
+		[4, 31004, 186, 0],
+		[4, 31004, 184, 0],
+		[4, 31004, 149, 0],
+		[4, 31004, 144, 0],
 	],
 	'S6, WebGPU': [
 		[4, 19089, 83, 0],
@@ -389,6 +395,46 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 		[4, 0, 0, 0],
 		[4, 10948, 14, 0],
 		[4, 0, 0, 0],
+	],
+	'Character, WebGPU': [
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+	],
+	'Character, WebGL2': [
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+		[2, 0, 0, 0],
+	],
+	'Look-at, WebGPU': [
+		[2, 357, 30, 0],
+		[2, 357, 13, 0],
+		[2, 357, 14, 0],
+		[2, 357, 14, 0],
+		[2, 357, 12, 0],
+		[2, 357, 13, 0],
+		[2, 357, 14, 0],
+		[2, 357, 14, 0],
+	],
+	'Look-at, WebGL2': [
+		[2, 357, 29, 0],
+		[2, 357, 15, 0],
+		[2, 357, 15, 0],
+		[2, 357, 14, 0],
+		[2, 357, 14, 0],
+		[2, 357, 14, 0],
+		[2, 357, 15, 0],
+		[2, 357, 18, 0],
 	],
 	"S1 in CI's mode, WebGPU": [
 		[0, 1088, 16, 0],
@@ -995,6 +1041,24 @@ describe('SketchRunner', () => {
 		for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
 		expect(runs.timing).toEqual([true]);
 		expect(runs.asked).toEqual([2, 4]);
+	});
+
+	it('times the loops of skinned characters, whose work is their joints', async () => {
+		// Island's 12 skinned objects of 237 joints alone, and a crowd of 400 characters of 48 joints
+		// in one instanced batch: few items, many joints.
+		for (const work of [12 * 237, 400 * 48]) {
+			const crowd = {
+				most: 6,
+				handedMs: 0.28,
+				work,
+				asked: [] as number[],
+				timing: [] as boolean[],
+			};
+			const { runner } = await start(() => ({}), undefined, { jobs: crowd });
+			for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
+			expect(crowd.timing, `${work} joints`).toEqual([true]);
+			expect(crowd.asked, `${work} joints`).toEqual([2]);
+		}
 	});
 
 	it('asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones', async () => {

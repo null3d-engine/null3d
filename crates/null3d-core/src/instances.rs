@@ -1021,7 +1021,7 @@ impl InstanceBatch {
         let rows = RowSource::of(self);
         if let Some(kernel) = self.prepare(frame, cells, &rows) {
             let words = kernel.words();
-            jobs.parallel_for(words, WORDS_PER_CHUNK, &|range, _| {
+            jobs.parallel_for_work(words, WORDS_PER_CHUNK, words * 64, &|range, _| {
                 // SAFETY: chunks cover disjoint word ranges, hence disjoint rows.
                 unsafe { kernel.run(range) };
             });

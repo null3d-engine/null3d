@@ -428,7 +428,7 @@ const JOB_PAUSE_SECONDS = 4.5;
  * only once a frame hands out enough work for the timing to matter. Counting the work reads no
  * clock, so a scene whose frames hand out less reads none.
  */
-export const JOB_TIMED_WORK = 4096;
+export const JOB_TIMED_WORK = 2048;
 
 /**
  * The assets API, whose loader loads with the first call that reads a file: a sketch that loads no
