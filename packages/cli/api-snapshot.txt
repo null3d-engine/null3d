@@ -99,7 +99,8 @@ export function encoderPool(size: number): {
 };
 
 export function namedFiles(path: string): string[];
-export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>): Promise<OptimizedModel>;
+export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>, images?: RunImages): Promise<OptimizedModel>;
+export function readRunImages(paths: readonly string[]): Promise<RunImages>;
 export function reportLines(report: ModelReport): string[];
 
 export function shaderList(doc: Document, { lodOf }: {
@@ -455,6 +456,12 @@ type RoughnessBake = {
 	scale: number;
 };
 
+type RunImages = {
+	add: (doc: Document) => void;
+	coverageOf: (image: Uint8Array) => CoverageGroup[] | undefined;
+	keyOf: (image: Uint8Array) => string;
+};
+
 const SIMPLIFY_MAX_ERROR: 0.01;
 
 type ShaderList = {
@@ -497,6 +504,7 @@ type TextureJob = {
 	bytes: Uint8Array;
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
+	imageKey?: string | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;

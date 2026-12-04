@@ -3,7 +3,8 @@
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
 import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
-import { encodeOnce } from './encoder-pool.js';
+import { encodeOnce, groupHash } from './encoder-pool.js';
+import { decodeImage } from './images.js';
 import { WRAP } from './padding.js';
 
 /** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -259,12 +260,15 @@ export function planBakes(doc, kinds, { ktx2 = false, coverage } = {}) {
 	return { bakes, skipped };
 }
 
+/** @param {Uint8Array} bytes */
+const bytesHash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
 /**
  * The file name of a texture: its content's hash, so equal files share a name.
  *
  * @param {Uint8Array} bytes
  */
-const fileName = (bytes) => `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.ktx2`;
+const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
 
 /**
  * Encodes every PNG and JPEG texture of a model as a KTX2 file, and gives the model each file's
@@ -287,13 +291,15 @@ const fileName = (bytes) => `${createHash('sha256').update(bytes).digest('hex').
  * @param {number} [options.padding] The texels of ring around each UV island, or 0 for none.
  * @param {Map<Texture, CoverageGroup[]>} [options.coverage] The triangles that read each
  *   texture, as `textureCoverage` gives them.
+ * @param {RunImages} [options.images] The images of the whole run, whose keys name equal pictures
+ *   alike, so their encodes run once.
  * @returns {Promise<{ files: Map<string, Uint8Array>, records: TextureRecord[], uris: Map<Texture, string>, skipped: BakeSkip[] }>}
  *   The texture files by name, a record of each texture, each texture's file address, and the
  *   materials whose maps could take the bake but did not.
  */
 export async function encodeTextures(
 	doc,
-	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map() },
+	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map(), images },
 ) {
 	const kinds = textureKinds(doc, coverage);
 	/** @type {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }} */
@@ -350,6 +356,7 @@ export async function encodeTextures(
 				bake,
 				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
+				...(images && { imageKey: images.keyOf(image) }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
 			/** @type {TextureRecord} */
@@ -392,6 +399,94 @@ export async function encodeTextures(
 		records.push({ ...result.record, uri });
 	}
 	return { files, records, uris, skipped };
+}
+
+/**
+ * The images that the models of one run read, each under a key of its content, with the triangles
+ * that read it in every model.
+ *
+ * @typedef {object} RunImages
+ * @property {(doc: Document) => void} add Takes a model's images and the triangles that read them.
+ * @property {(image: Uint8Array) => string} keyOf The key of an image's content: equal pictures
+ *   that a model added share one.
+ * @property {(image: Uint8Array) => CoverageGroup[] | undefined} coverageOf The triangles that read
+ *   the image in every model added, or undefined for an image that no added triangle reads.
+ */
+
+/**
+ * The images of one run. Models that read one picture then pad it around the islands of all of
+ * them, so they share one texture file: a model's own islands keep their texels, and only texels
+ * that no model reads take the fill. A PNG's key is the hash of its decoded pixels, so models that
+ * each hold their own PNG file of one picture share it too. A JPEG or KTX2 image's key is the hash
+ * of its file, since two encodes of a lossy picture differ in their pixels as well.
+ *
+ * @returns {RunImages}
+ */
+export function runImages() {
+	/** @type {Map<string, string>} The content key of each file's hash. */
+	const keys = new Map();
+	/** @type {Map<string, CoverageGroup[]>} */
+	const coverage = new Map();
+	/** @type {Map<string, Set<string>>} The groups that each image's triangles hold already. */
+	const held = new Map();
+	/** @param {Uint8Array} image */
+	const keyOf = (image) => {
+		const hash = bytesHash(image);
+		return keys.get(hash) ?? hash;
+	};
+	/**
+	 * @param {Uint8Array} image
+	 * @param {string} mimeType
+	 */
+	const contentKey = (image, mimeType) => {
+		const hash = bytesHash(image);
+		let key = keys.get(hash);
+		if (key === undefined) {
+			key = mimeType === 'image/png' ? pixelsHash(image) : hash;
+			keys.set(hash, key);
+		}
+		return key;
+	};
+	return {
+		add(doc) {
+			for (const [texture, groups] of textureCoverage(doc)) {
+				const image = texture.getImage();
+				if (!image) continue;
+				const key = contentKey(image, texture.getMimeType());
+				const all = coverage.get(key) ?? [];
+				const seen = held.get(key) ?? new Set();
+				coverage.set(key, all);
+				held.set(key, seen);
+				for (const group of groups) {
+					const hash = groupHash(group);
+					if (seen.has(hash)) continue;
+					seen.add(hash);
+					all.push(group);
+				}
+			}
+		},
+		keyOf,
+		coverageOf: (image) => coverage.get(keyOf(image)),
+	};
+}
+
+/**
+ * The hash of a PNG file's decoded pixels, or of the file itself when it does not decode, which the
+ * model's own encode then reports.
+ *
+ * @param {Uint8Array} png
+ */
+function pixelsHash(png) {
+	let pixels;
+	try {
+		pixels = decodeImage(png, 'image/png');
+	} catch {
+		return bytesHash(png);
+	}
+	return createHash('sha256')
+		.update(`${pixels.width} ${pixels.height} `)
+		.update(pixels.data)
+		.digest('hex');
 }
 
 /** The bytes of a KTX2 file's header, up to its supercompression scheme. */

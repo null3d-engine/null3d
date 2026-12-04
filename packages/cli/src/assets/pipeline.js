@@ -41,12 +41,12 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, TEXTURE_FOLDER, textureCoverage } from './textures.js';
+import { encodeTextures, runImages, TEXTURE_FOLDER, textureCoverage } from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
 /** @import { ModelReport } from './report.js' */
-/** @import { TextureQuality } from './textures.js' */
+/** @import { RunImages, TextureQuality } from './textures.js' */
 
 /**
  * @typedef {object} OptimizeOptions
@@ -362,15 +362,40 @@ function chunk(data, type) {
 }
 
 /**
+ * Reads the images of a run's models and the triangles that read them, before any model
+ * optimizes. A model that the tool cannot read adds nothing, and its own optimize names the fault.
+ *
+ * @param {readonly string[]} paths
+ * @returns {Promise<RunImages>}
+ */
+export async function readRunImages(paths) {
+	const io = await glTFIO();
+	const images = runImages();
+	for (const path of paths) {
+		let doc;
+		try {
+			doc = await readModel(io, path);
+		} catch {
+			continue;
+		}
+		images.add(doc);
+	}
+	return images;
+}
+
+/**
  * Optimizes one model.
  *
  * @param {string} path A `.glb` or `.gltf` file.
  * @param {OptimizeOptions} options
  * @param {(job: TextureJob) => Promise<EncodedTexture>} encode Encodes a texture, as a pool of
  *   encoder threads does.
+ * @param {RunImages} [images] The images of the run that the model is part of, as
+ *   `readRunImages` gives them. With padding, each image that other models of the run read too
+ *   takes the islands of them all, so the models share its texture file.
  * @returns {Promise<OptimizedModel>}
  */
-export async function optimizeModel(path, options, encode) {
+export async function optimizeModel(path, options, encode, images) {
 	const start = performance.now();
 	const io = await glTFIO();
 	const doc = await readModel(io, path);
@@ -398,6 +423,12 @@ export async function optimizeModel(path, options, encode) {
 	// The triangles that mark each texture's UV islands, before simplification and the levels of
 	// detail cut them or move the finest ones to stage files.
 	const coverage = options.texturePadding > 0 ? textureCoverage(doc) : new Map();
+	if (options.texturePadding > 0 && images)
+		for (const texture of doc.getRoot().listTextures()) {
+			const image = texture.getImage();
+			const all = image && images.coverageOf(image);
+			if (all) coverage.set(texture, all);
+		}
 	if (options.simplify < 1) await simplifyMeshes(doc, options.simplify, options.simplifyError);
 	await reorderMeshes(doc);
 	quantizeMeshes(doc);
@@ -437,6 +468,7 @@ export async function optimizeModel(path, options, encode) {
 		roughnessBake: options.roughnessBake,
 		padding: options.texturePadding,
 		coverage,
+		images,
 	});
 	// glTF names a KTX2 image only through KHR_texture_basisu. Readers that follow the rules, such
 	// as three.js's GLTFLoader, refuse a KTX2 image that a texture names directly.

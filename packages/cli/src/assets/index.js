@@ -3,7 +3,13 @@
 
 export { VERSION } from '../version.js';
 export { defaultJobs, encodeOnce, encoderPool } from './encoder-pool.js';
-export { DEFAULT_OPTIONS, GENERATOR, namedFiles, optimizeModel } from './pipeline.js';
+export {
+	DEFAULT_OPTIONS,
+	GENERATOR,
+	namedFiles,
+	optimizeModel,
+	readRunImages,
+} from './pipeline.js';
 export { reportLines } from './report.js';
 export {
 	ASSET_PERMUTATIONS,

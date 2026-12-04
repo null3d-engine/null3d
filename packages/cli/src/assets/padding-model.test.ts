@@ -1,11 +1,12 @@
-import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { KHRTextureBasisu, KHRTextureTransform } from '@gltf-transform/extensions';
 import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { main } from '../cli.js';
 import { encodePng } from '../png.js';
 import { encodePixels, keyValue, PADDING_KEY } from './encoder.js';
 import { encodeOnce, encoderPool } from './encoder-pool.js';
@@ -94,6 +95,28 @@ const islandKtx2 = async (
 		bytes: await encodePixels(islandPixels(islands, color), kind, codec),
 		mimeType: 'image/ktx2',
 	}) as const;
+
+/**
+ * A PNG file with a text chunk after its header: the same pixels in other bytes, as each export of
+ * a model may write its own file of one picture.
+ */
+function withText(png: Uint8Array, text: string) {
+	const body = new TextEncoder().encode(`Comment\0${text}`);
+	const chunk = new Uint8Array(12 + body.length);
+	const view = new DataView(chunk.buffer);
+	view.setUint32(0, body.length);
+	chunk.set(new TextEncoder().encode('tEXt'), 4);
+	chunk.set(body, 8);
+	let crc = 0xffffffff;
+	for (const byte of chunk.subarray(4, 8 + body.length)) {
+		crc ^= byte;
+		for (let k = 0; k < 8; k++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+	}
+	view.setUint32(8 + body.length, (crc ^ 0xffffffff) >>> 0);
+	// The signature and the header chunk.
+	const header = 33;
+	return Uint8Array.from([...png.subarray(0, header), ...chunk, ...png.subarray(header)]);
+}
 
 /** An image file and its type. */
 interface ImageFile {
@@ -482,5 +505,57 @@ describe('texture padding', () => {
 		expect(await islandColorChange(ktx2, islands)).toBeLessThan(12);
 		for (const value of await darkestOverIslands(ktx2, islands))
 			expect(value).toBeGreaterThan(DARK);
+	});
+
+	it('pads one picture once for the levels of a run whose triangles differ, and names the models that share it', async () => {
+		// The levels of one model as a simplifier makes them: the same picture, each level with
+		// its own file of it, and islands that shrink or drop as the triangles go.
+		const [small, large] = ISLANDS as [Island, Island];
+		const levels: Island[][] = [ISLANDS, [{ ...small, size: small.size / 2 }, large], [large]];
+		const input = join(scratch, 'levels');
+		const output = join(scratch, 'levels-out');
+		mkdirSync(input, { recursive: true });
+		const picture = encodePng(islandPixels(ISLANDS));
+		const paths = await Promise.all(
+			levels.map((islands, k) =>
+				writeModel(`level${k}`, islands, {
+					base: { bytes: withText(picture, `level ${k}`), mimeType: 'image/png' },
+				}),
+			),
+		);
+		for (const [k, path] of paths.entries())
+			writeFileSync(join(input, `level${k}.glb`), readFileSync(path));
+		// Each model alone pads the picture around its own islands, into a file of its own.
+		const alone = await Promise.all(
+			paths.map(async (path) =>
+				textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base'),
+			),
+		);
+		expect(new Set(alone.map(({ record }) => record.uri)).size).toBe(3);
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		const report = join(scratch, 'levels-report.json');
+		let lines: unknown[];
+		try {
+			expect(await main(['assets', 'optimize', input, output, '--report', report])).toBe(0);
+		} finally {
+			lines = log.mock.calls.flat();
+			log.mockRestore();
+		}
+		const files = readdirSync(join(output, 'textures'));
+		expect(files).toHaveLength(1);
+		const file = `textures/${files[0]}`;
+		const models = ['level0.glb', 'level1.glb', 'level2.glb'];
+		expect(lines).toContain(`texture ${file} shared by 3 models: ${models.join(', ')}`);
+		const json = JSON.parse(readFileSync(report, 'utf8'));
+		expect(json.sharedTextures).toEqual([{ file, models }]);
+		// The file pads around the islands of every level, so each keeps its own texels and none
+		// shows a dark texel at any mip level.
+		const ktx2 = readFileSync(join(output, file));
+		for (const islands of levels)
+			for (const value of await darkestOverIslands(ktx2, islands))
+				expect(value).toBeGreaterThan(DARK);
+		expect(
+			json.models.map((m: { textures: { gutter: number }[] }) => m.textures[0]!.gutter),
+		).toEqual(models.map(() => expect.closeTo(GUTTER, 6)));
 	});
 });

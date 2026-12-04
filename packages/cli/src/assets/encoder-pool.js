@@ -102,10 +102,16 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
  */
 function coverageHash(groups) {
 	const digest = createHash('sha256');
-	for (const { wrapS, wrapT, uvs } of groups)
-		digest.update(`${wrapS} ${wrapT} ${trianglesHash(uvs)}\n`);
+	for (const group of groups) digest.update(`${groupHash(group)}\n`);
 	return digest.digest('hex');
 }
+
+/**
+ * A hash of one group of triangles that read a texture: its wrap modes and its triangles.
+ *
+ * @param {import('./padding.js').CoverageGroup} group
+ */
+export const groupHash = ({ wrapS, wrapT, uvs }) => `${wrapS} ${wrapT} ${trianglesHash(uvs)}`;
 
 /** The hash of each triangle array, which the maps of one material share. */
 const triangleHashes = new WeakMap();
@@ -130,7 +136,8 @@ function trianglesHash(uvs) {
 /**
  * An encode that runs once for each image and setting: a second texture with the same image,
  * kind, format, largest side, bake and padding of the same UV islands, in this model or another,
- * takes the first one's result.
+ * takes the first one's result. A job's image key, where it has one, names its image in place of
+ * the file's bytes, so two files of one picture encode once.
  *
  * @param {(job: TextureJob) => Promise<EncodedTexture>} encode
  * @returns {(job: TextureJob) => Promise<EncodedTexture>}
@@ -143,7 +150,7 @@ export function encodeOnce(encode) {
 		const baked = bake ? ` ${hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
 		const padded =
 			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
-		const key = `${hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
+		const key = `${job.imageKey ?? hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
 		let pending = started.get(key);
 		if (!pending) {
 			pending = encode(job);

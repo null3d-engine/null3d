@@ -55,6 +55,8 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
+ * @property {string} [imageKey] A key of the image's content, which images of equal pixels share,
+ *   so the encode of one serves the others.
  */
 
 /**

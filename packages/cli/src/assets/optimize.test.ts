@@ -708,6 +708,12 @@ describe('the command', () => {
 		).toBe(true);
 		const json = JSON.parse(readFileSync(join(scratch, 'report.json'), 'utf8'));
 		expect(json.models.map((m: { name: string }) => m.name)).toEqual(['a.glb', 'b.glb']);
+		// Both models read every texture file, and the report names them for each.
+		expect(json.sharedTextures.map((t: { file: string }) => t.file).sort()).toEqual(
+			textures.map((name) => `textures/${name}`),
+		);
+		for (const shared of json.sharedTextures)
+			expect(shared.models).toEqual(['a.glb', 'props/b.glb']);
 		// A second run into the same folder skips the files it wrote.
 		expect(findModels(input, output)).toHaveLength(2);
 	});

@@ -249,7 +249,25 @@ A metal-rough map that the command baked on an earlier run keeps its bake, and t
 
 The report gives each texture's ring and the share of its source image that lay between islands. In the file that `--report` writes, they are each texture's `padding` and `gutter` fields and the model's `texturePadding` field. The report also names each texture that it did not pad. No triangle reads such a texture, or the command keeps its KTX2 file.
 
-The command reads islands from every kind of primitive: triangle lists, strips and fans, and the texels under points and lines. It also reads the primitives that draw a material only as one of their variants. A texture that two models read with different islands becomes one file for each model.
+The command reads islands from every kind of primitive: triangle lists, strips and fans, and the texels under points and lines. It also reads the primitives that draw a material only as one of their variants.
+
+### Models that share a picture
+
+The models of one run that read one picture share one texture file, even when their islands differ. The levels of detail of one model are the usual case: each level reads the same atlas through other triangles. Before any texture encodes, the command reads the triangles of every model in the run. It then pads each picture once, around the islands of every model that reads it.
+
+Each model's own islands keep their texels, and only the texels that no model reads take the fill. So the shared file holds no seam for any of the models.
+
+A PNG counts as the same picture when its pixels match, so models that each hold their own PNG file of one picture share it too. A JPEG or KTX2 image counts as the same picture only when its file matches, because two encodes of a lossy image differ in their pixels as well.
+
+After the models, the report prints a line for each texture file that several models read:
+
+```text
+texture textures/09bed82dc47a5a79.ktx2 shared by 3 models: chair-lod0.glb, chair-lod1.glb, chair-lod2.glb
+```
+
+The file that `--report` writes lists them in its `sharedTextures` field, each with its `file` and its `models`.
+
+The share covers one run. A texture that models of two runs read with different islands becomes one file for each run. The [Vite plugin](#in-a-vite-project) optimizes each imported model by itself, so there a texture that two models read with different islands becomes one file for each model. Optimize such models together with the command, into one folder.
 
 The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
 
@@ -438,7 +456,9 @@ The command writes the report ([report.js](https://github.com/null3d-engine/null
 | `no blocker` | Each mesh that could block but got no blocker, with the reason |
 | `stored trees` | The mesh parts whose trees the file stores, and their bytes before compression |
 
-`--report` writes the same figures as JSON, with each texture's source size, output size and encode time.
+After the models, a run of several models prints a line for each texture file that two or more of them read, with the models that read it ([Models that share a picture](#models-that-share-a-picture)).
+
+`--report` writes the same figures as JSON, with each texture's source size, output size and encode time. Its `sharedTextures` field lists the shared texture files.
 
 The warning is a guide: a scene that loads several models adds their texture memory together.
 
