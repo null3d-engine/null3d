@@ -102,6 +102,6 @@ export class ReadinessMarks {
 
 	/** Writes a mark from an epoch time in milliseconds, which 0 leaves unset. */
 	private epoch(name: ReadinessMark, epochMs: number): void {
-		if (epochMs > 0 && !this.written.has(name)) this.mark(name, epochMs - performance.timeOrigin);
+		if (epochMs > 0) this.mark(name, epochMs - performance.timeOrigin);
 	}
 }
