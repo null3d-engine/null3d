@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench, mcp, check-addon, assets (including impostor), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench, mcp, check-addon, assets (including impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -29,7 +29,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | [`bench`](#bench) | Run the benchmark protocol on a page. |
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
-| [`assets`](#assets) | Optimize and convert models and textures, and bake impostor atlases. |
+| [`assets`](#assets) | Optimize and convert models and textures, bake impostor atlases, and audit a model's images. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
 | [Where the commands draw](#where-the-commands-draw) | Which GPU and browser each command uses. |
@@ -532,7 +532,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js) and [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js) and [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -703,6 +703,90 @@ It has these limits:
 - The input folder is the folder that the command reads, or the model's own folder for a model file.
 
 It exits with 1 when a model fails, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
+
+### assets audit
+
+`assets audit` lists the images of a model or a folder of models, and checks them against a budget file. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets audit public/models/ --budget texture-budget.json --report audit.json
+bunx @null3d/cli assets audit public/models/room/room.glb --budget texture-budget.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--budget <file.json>` | Checks each model's images against the classes and limits of the file | The images are listed, and nothing is checked |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+| `--root <folder>` | The folder that paths start from, for the report and for the budget file's globs. It must hold the input | The budget file's folder, or with no budget file the input folder or a model file's own folder |
+
+The input is a `.glb` or `.gltf` file, or a folder. In a folder, the command reads the models of every subfolder, and follows links. For each image it gives these facts:
+
+- Its type, from its first bytes: PNG, JPEG, WebP, AVIF or KTX2.
+- Its size from its header, and its bytes.
+- Whether the model holds it, in a buffer or a data address, or names a file of its own.
+- For a KTX2 file, its mip levels and its Basis Universal format, ETC1S or UASTC.
+- The material slots that read it, and the light maps that a Needle file lists for its nodes in `NEEDLE_lightmaps`. An image that nothing reads is named.
+- For a base color map, the share of its texels between UV islands, as `assets pad` measures it.
+- For a base color map, the share of its texels that are pure black: red, green and blue 0, and alpha not 0.
+
+The black share decodes a PNG or JPEG image, and a KTX2 file through the engine's Basis Universal transcoder. It reads the first mip level, and divides by all its texels. The tool cannot decode a WebP or AVIF image, so it gives no black share for one, and says why.
+
+A fully transparent texel never counts as black here. A cut-out map, such as a leaf card, holds such texels inside its UV islands by design. The black figures of `assets pad` count them, since mip levels blend their color into the visible texels beside them. So the two commands can give a cut-out map different shares.
+
+In a folder, the command also lists the loose files that no model names. Those are each PNG, JPEG, WebP, AVIF or KTX2 image, and each light map in the engine's [baked-light format](../guides/baked-light-data.md). A light map's images are its light page and its direction page, at the sizes that its metadata gives. Each page must hold the bytes of its size, as the engine's reader checks.
+
+After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats and the images inside the models. They count the stored images by the map role that reads them, such as `baseColor` or `clearcoat`.
+
+The totals also give the images that nothing in their model reads. An image that only an extension's slot reads, such as a clearcoat map, counts as read. The totals name those images apart, since a tool that reads glTF's five own slots alone calls them unread. They count the images of loose files apart too.
+
+A budget file is JSON. This one gives the tables 2,048 texels a side, and the room 1,024 with 512 for normal maps. The room's stone and floor materials take 2,048, and every other model takes 512.
+
+The room's light map takes 4,096 for its light page and 2,048 for its direction page. The file allows KTX2 images only:
+
+```json
+{
+  "rules": { "imageTypes": ["image/ktx2"], "embeddedImages": false, "maxBlackShare": 0.005 },
+  "classes": [
+    { "name": "table", "models": "**/tables/**", "maxSize": 2048 },
+    {
+      "name": "room",
+      "models": ["**/room/**", "**/light/room-light.json"],
+      "maxSize": { "default": 1024, "normal": 512, "lightMap": 4096, "lightMapDirection": 2048 },
+      "materials": [{ "names": ["*stone*", "*floor*"], "maxSize": 2048 }],
+      "maxImageBytes": 52428800
+    },
+    { "name": "prop", "models": "**", "maxSize": 512 }
+  ],
+  "exceptions": [
+    { "rule": "maxBlackShare", "models": "**/room/**", "images": "granite_*", "reason": "the granite's black grains are painted" }
+  ]
+}
+```
+
+A model or a loose file takes the first class whose `models` globs match its path. Paths start from the budget file's folder, or from the `--root` folder. So a model given alone takes the same class as in a run over its folder. A file that no class takes is checked against `rules` alone.
+
+In a glob, `*` matches inside a folder, and `?` matches one character. A `**/` matches no folder or any number of them, and a `**` at the end matches everything below. Path globs keep their letter case, as a web server's paths do.
+
+`rules` sets the limits of every class, and a class may set its own in their place. These are the limits:
+
+| Limit | Fails when |
+| --- | --- |
+| `maxSize` | The larger side of an image is over the limit. It takes a number, or an object of numbers by map role, with `default` for the other roles. The roles are the slot names without `Texture`, such as `baseColor`, `normal` and `metallicRoughness`. A light map's roles are `lightMap` and `lightMapDirection` |
+| `maxImageBytes` | The class's stored images, with its loose files' images, take more bytes than the limit |
+| `imageTypes` | An image's type is not in the list, from `image/png`, `image/jpeg`, `image/webp`, `image/avif` and `image/ktx2`. A light map's pages are raw texels, and this limit passes over them |
+| `embeddedImages` | With `false`, a model holds an image instead of naming a file |
+| `unreferencedImages` | With `false`, nothing in its model reads an image. A loose image passes |
+| `maxBlackShare` | A base color map's pure black share is over the limit, a share from 0 to 1. A map that the tool cannot decode fails too |
+
+A class's `materials` list sets `maxSize` or `maxBlackShare` for the materials whose names match its globs, in either letter case. For each map role, the first entry that matches the material and sets that role's limit gives it. An entry sets a role's limit by naming the role, or with a `default` or a single number. For the other roles, the class's limit holds.
+
+An image that several slots read takes the largest limit of those slots. An image that nothing reads, and a loose image, take the class's `default` size.
+
+Each exception waives one limit of an image for the models that its globs match. Its `images` globs match image names, and without them it waives every image of the models. It needs a `reason`, which the report prints. An exception cannot waive `maxImageBytes`: raise the class's limit instead.
+
+The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
+
+The command exits with 1 when a limit fails, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
 
 ## shaders record
 
