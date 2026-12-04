@@ -153,7 +153,7 @@ Keep the original's standard options (color, roughness, metalness, emissive) on 
 | `material.fragmentNode` | Unlit function, `fn unlit`, which returns the color with no lighting |
 | `material.outputNode`, `mrtNode` | Full shader; a post-processing `outputNode` becomes a post effect (`post.addEffect`); `mrtNode` has no equivalent |
 
-On an `InstancedMesh`, three.js r186 applies the instance matrix before `positionNode` runs, so `positionLocal` there already holds the instanced vertex. In null3D, `input.position` is always the mesh's own vertex, and the engine applies the instance transform after `vertexOffset`. A displacement that three.js scaled by that `positionLocal` changes size after the port. Write it from `input.position` and the instance's own data, and check the project's three.js version before you port a `positionNode`.
+On an `InstancedMesh`, three.js r186 and r187 apply the instance matrix before `positionNode` runs, so `positionLocal` there already holds the instanced vertex. In null3D, `input.position` is always the mesh's own vertex, and the engine applies the instance transform after `vertexOffset`. A displacement that three.js scaled by that `positionLocal` changes size after the port. Write it from `input.position` and the instance's own data, and check the project's three.js version before you port a `positionNode`.
 
 ## 8. Vertex displacement and displacement maps
 

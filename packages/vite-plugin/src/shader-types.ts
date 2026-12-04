@@ -89,6 +89,11 @@ export interface CompiledShader {
 	readonly webgl2: ShaderVariant | null;
 	/** On the dev server, the key that the plugin sends this WGSL's hot updates under. */
 	readonly hot?: string;
+	/**
+	 * The key of the compiled shader's content. Compiled WGSL with the same key holds the same
+	 * shaders, so the engine gives every value of it the same templates and pipelines.
+	 */
+	readonly key?: string;
 }
 
 /** A type that a uniform of a custom material can have, as a field of its `struct Uniforms`. */
@@ -187,6 +192,11 @@ export interface CompiledMaterial<
 	 * swaps the shader of each material made from it when an update comes.
 	 */
 	readonly hot?: string;
+	/**
+	 * The key of the compiled shader's content. Compiled WGSL with the same key holds the same
+	 * shaders, so the engine gives every value of it the same templates and pipelines.
+	 */
+	readonly key?: string;
 }
 
 /** The top-level items that a custom effect's or tone curve's piece adds to a WGSL host. */
@@ -265,6 +275,11 @@ export interface CompiledEffect<
 	) => Promise<Readonly<Record<string, ShaderVariant>>>;
 	/** The pieces that the engine joins into its hosts: none for an effect with textures. */
 	readonly pieces: EffectPieces;
+	/**
+	 * The key of the compiled shader's content. Compiled WGSL with the same key holds the same
+	 * shaders, so the engine gives every value of it the same templates and pipelines.
+	 */
+	readonly key?: string;
 }
 
 /**
@@ -291,6 +306,11 @@ export interface CompiledToneCurve {
 	) => Promise<Readonly<Record<string, ShaderVariant>>>;
 	/** The pieces that the engine folds into the final pass. */
 	readonly pieces: EffectPieces;
+	/**
+	 * The key of the compiled shader's content. Compiled WGSL with the same key holds the same
+	 * shaders, so the engine gives every value of it the same templates and pipelines.
+	 */
+	readonly key?: string;
 }
 
 /**
@@ -308,4 +328,9 @@ export interface CompiledSkyLayer {
 	 * the sky's environment map, which make its reflections and its diffuse light.
 	 */
 	readonly map: Readonly<Record<string, ShaderVariant>>;
+	/**
+	 * The key of the compiled shader's content. Compiled WGSL with the same key holds the same
+	 * shaders, so the engine gives every value of it the same templates and pipelines.
+	 */
+	readonly key?: string;
 }

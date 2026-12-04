@@ -2,7 +2,8 @@
 // keeps and what it frees: one engine and its workers, a correct first frame each time, the old
 // scene's objects gone, texture memory back at its baseline after a round trip, progress stages
 // with texture counts, and clean failures. The cameras look straight at an unlit marker, so the
-// center pixel names the scene that draws.
+// center pixel names the scene that draws. It also reads the readiness marks on the canvas after
+// the start, after the swaps, and after a new engine starts on the same canvas.
 import { createEngine, type Engine } from '@null3d/engine';
 import { liveWorkers, progress, run } from './lib/result';
 
@@ -30,6 +31,15 @@ interface Center {
 	r: number;
 	g: number;
 	b: number;
+}
+
+/** The readiness marks that the engine wrote on a canvas, by attribute name. */
+function readinessMarks(canvas: HTMLCanvasElement): Record<string, string> {
+	return Object.fromEntries(
+		[...canvas.attributes]
+			.filter((attribute) => attribute.name.startsWith('data-null3d-'))
+			.map((attribute) => [attribute.name, attribute.value]),
+	);
 }
 
 /** Waits until `what` holds, or throws when the page's own time limit passes. */
@@ -95,6 +105,8 @@ run('scene-swap', async () => {
 			.map((message) => message.data as Partial<SceneMessage> & { name?: string })
 			.find((data) => data?.name === name) as SceneMessage | undefined;
 	await waitFor(() => sceneOf('a') !== undefined, 30_000, 'the first scene');
+	await Promise.all([engine.firstFrame, engine.texturesResident]);
+	const startMarks = readinessMarks(canvas);
 	const firstA = sceneOf('a') as SceneMessage;
 	const workers = liveWorkers();
 	const red = await center(engine);
@@ -274,6 +286,7 @@ run('scene-swap', async () => {
 	const creationsBeforeColdStart = creations;
 	const finalScene = sceneOf('a') as SceneMessage;
 	const swapWasmBytes = afterSwap.memory.wasmBytes;
+	const swapMarks = readinessMarks(canvas);
 
 	// The same scene from a cold start, for the cost that a swap saves: destroy this engine, then
 	// create another on the same canvas with the same sketch and time it to its first frame.
@@ -288,6 +301,7 @@ run('scene-swap', async () => {
 	});
 	await engine.firstFrame;
 	const coldMs = performance.now() - coldStartedAt;
+	const restartMarks = readinessMarks(canvas);
 	const coldMeasure = await engine.measure(0.2);
 	const coldScene = await center(engine);
 	progress('a cold start of the same scene measured');
@@ -337,5 +351,8 @@ run('scene-swap', async () => {
 		pausedFailure,
 		pausedCode,
 		canvas: { width: canvas.width, height: canvas.height },
+		startMarks,
+		swapMarks,
+		restartMarks,
 	};
 });

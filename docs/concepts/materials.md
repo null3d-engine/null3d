@@ -137,7 +137,11 @@ Blended objects cost more than opaque ones. The job workers cull and sort them i
 
 Custom materials take a surface function, a vertex offset, their uniforms and up to 6 textures of their own, or a full shader. They take none of the standard texture maps. [Custom shaders](../guides/custom-shaders.md) shows how to write one.
 
-Reuse one WGSL for materials that differ only in their values. A custom material's WGSL becomes a shader of its own: the standard material's shader with the surface function in it. Every material made from the same WGSL shares that shader, and its pipelines, whatever its values. Its uniforms are values too: they sit beside the material's row, so `set()` changes them without a compile. The fixed options above choose its variants and states, as they do for a standard material. Each new WGSL therefore costs its own pipeline compiles.
+Reuse one WGSL for materials that differ only in their values. A custom material's WGSL becomes a shader of its own: the standard material's shader with the surface function in it. Every material made from the same WGSL shares that shader, and its pipelines, whatever its values.
+
+Equal compiled text counts as the same WGSL. A function that makes a material from one literal at each call shares one shader, and so does equal text in two files. Development and production builds share it alike.
+
+Its uniforms are values too: they sit beside the material's row, so `set()` changes them without a compile. The fixed options above choose its variants and states, as they do for a standard material. Each new WGSL therefore costs its own pipeline compiles.
 
 ## Why a new combination can appear late
 

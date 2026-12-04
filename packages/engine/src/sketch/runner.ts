@@ -596,6 +596,10 @@ export class SketchRunner {
 	private readonly textureLoads: TextureLoadProgress | undefined;
 	/** True once the setup's textures all reached the GPU and the host heard of it. */
 	private residentSignalled = false;
+	/** True once the metrics header holds when the setup's texture loads decoded, once per engine. */
+	private decodesMarked = false;
+	/** When the latest setup function returned, on the `performance.now()` clock. */
+	private setupEndedAt = 0;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
 	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
@@ -1283,7 +1287,8 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.record.markSetupDone(performance.now() - growing);
+			this.setupEndedAt = performance.now();
+			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
@@ -1501,7 +1506,8 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.record.markSetupDone(performance.now() - growing);
+			this.setupEndedAt = performance.now();
+			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
 			this.setUp = true;
 		} finally {
@@ -1612,13 +1618,29 @@ export class SketchRunner {
 	/**
 	 * Tells the host once every texture of the setup holds its texels on the GPU: every load that
 	 * started has decoded or failed, and no texture waits to upload. A scene whose sketch loads no
-	 * texture reports at its first frame, so a host that waits for it adds no delay there.
+	 * texture reports at its first frame, so a host that waits for it adds no delay there. The
+	 * metrics header keeps when the decodes and the uploads ended, for the page's readiness marks; a
+	 * setup with no texture load counts its decodes as done when it returned. A texture that uploads
+	 * in every frame, such as a canvas texture that refreshes, keeps this check running in every
+	 * frame, so the decodes' time is written once and later frames do no number work here.
 	 */
 	private checkTexturesResident(): void {
 		if (this.residentSignalled || !this.setUp) return;
-		if (this.textureLoads !== undefined && !this.textureLoads.settled) return;
+		const loads = this.textureLoads;
+		if (loads !== undefined && !loads.decodesSettled) return;
+		if (!this.decodesMarked) {
+			this.decodesMarked = true;
+			const decodedAt = loads?.decodesSettledAt ?? -1;
+			// The first frame waits for every texture of the setup, so its decodes end with the setup's.
+			this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+		}
+		if (loads !== undefined && !loads.settled) return;
 		if (this.textures.pendingUploads > 0) return;
 		this.residentSignalled = true;
+		// The first frame waits for every texture of the setup, so its uploads end with residency.
+		const now = performance.now();
+		this.record.markUploadDone(now);
+		this.record.markTexturesResident(now);
 		this.sketch.texturesResident?.();
 	}
 

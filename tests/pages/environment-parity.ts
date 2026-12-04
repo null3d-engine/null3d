@@ -1,8 +1,8 @@
 // Reads three.js's prefiltered environment (PMREMGenerator) of an HDR file, for the parity test of
 // the asset tool's environment maps. The page offers `pmremLight(request)`: three.js loads the file
-// with HDRLoader, as its examples do, prefilters it with PMREMGenerator.fromEquirectangular, and
-// samples the result with textureCubeUV, the lookup that its standard material uses, in each
-// direction at each roughness. Floats come back exactly, through a float render target. With
+// with HDRLoader, as its examples do, prefilters it with PMREMGenerator.fromEquirectangular into a
+// cube map with a blurred mip level per roughness, and samples the result as its standard material
+// does: one cube map lookup at the mip level of the roughness, in each direction at each roughness. Floats come back exactly, through a float render target. With
 // `room` in place of a file's address, it prefilters its RoomEnvironment instead, with
 // `fromScene(room, sigma)` at the request's blur.
 import {
@@ -49,16 +49,19 @@ declare global {
 const FRAGMENT = /* glsl */ `
 precision highp float;
 precision highp int;
-uniform sampler2D envMap;
+uniform samplerCube envMap;
 uniform sampler2D directions;
 uniform float roughness;
 out vec4 color;
-#define ENVMAP_TYPE_CUBE_UV
-#include <cube_uv_reflection_fragment>
+// The standard material's mip level of a roughness: the inverse of PMREMGenerator.lodToRoughness.
+float roughnessToMip(float r) {
+	r = clamp(r, 0.0, 1.0);
+	return ENVMAP_MAX_LOD * r * (2.0 - r);
+}
 void main() {
 	ivec2 at = ivec2(gl_FragCoord.xy);
 	vec3 direction = texelFetch(directions, at, 0).xyz;
-	color = vec4(textureCubeUV(envMap, direction, roughness).rgb, 1.0);
+	color = vec4(textureLod(envMap, direction, roughnessToMip(roughness)).rgb, 1.0);
 }`;
 
 run('environment-parity', async () => {
@@ -83,11 +86,7 @@ run('environment-parity', async () => {
 			glslVersion: GLSL3,
 			vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
 			fragmentShader: FRAGMENT,
-			defines: {
-				CUBEUV_TEXEL_WIDTH: 1 / pmrem.width,
-				CUBEUV_TEXEL_HEIGHT: 1 / pmrem.height,
-				CUBEUV_MAX_MIP: `${Math.log2(pmrem.height / 4)}.0`,
-			},
+			defines: { ENVMAP_MAX_LOD: `${pmrem.texture.mipmaps.length - 1}.0` },
 			uniforms: {
 				envMap: { value: pmrem.texture },
 				directions: { value: directionTexture },
@@ -116,7 +115,7 @@ run('environment-parity', async () => {
 		for (const disposable of [hdr, pmrem, directionTexture, target, material, quad.geometry])
 			disposable?.dispose();
 		generator.dispose();
-		return { cubeSize: pmrem.height / 4, light };
+		return { cubeSize: pmrem.width, light };
 	};
 	return {};
 });

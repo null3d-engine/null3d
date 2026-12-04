@@ -10,7 +10,13 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
-import { type EarlyBuild, EarlyBuilds, keyOf, PipelineListing } from '../early-builds';
+import {
+	type EarlyBuild,
+	EarlyBuilds,
+	keyOf,
+	type ListedPipelines,
+	PipelineListing,
+} from '../early-builds';
 import { JoinedBuilds, joinedReady } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
@@ -1230,11 +1236,11 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * Ends the list of the pipelines that the frames before the first one created, and returns it,
-	 * once: the first frame has drawn. The builds of the last start's list that no command took
+	 * Ends the list of the pipelines that the frames up to the first drawn one created, and returns
+	 * it, once: that frame has drawn. The builds of the last start's list that no command took
 	 * stop.
 	 */
-	takeListing(): Uint32Array | undefined {
+	takeListing(): ListedPipelines | undefined {
 		this.early?.stop();
 		this.early = undefined;
 		this.ahead.clear();

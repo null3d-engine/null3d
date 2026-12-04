@@ -315,7 +315,7 @@ describe('WebGPUBackend', () => {
 			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
 		);
 		backend.prepare(words, 0, words.length);
-		expect(Array.from(backend.takeListing() ?? [])).toEqual([
+		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
 			G.OP_CREATE_COMPUTE_PIPELINE,
 			G.TEMPLATE_SKIN,
 			0,
@@ -474,7 +474,7 @@ describe('WebGPUBackend', () => {
 			'dispatch 1 x 1 x 1',
 		]);
 		// The list of the first frame names the pipeline once.
-		expect(Array.from(backend.takeListing() ?? [])).toEqual([
+		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
 			G.OP_CREATE_COMPUTE_PIPELINE,
 			G.TEMPLATE_SKIN,
 			0,

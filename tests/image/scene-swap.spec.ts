@@ -72,7 +72,23 @@ interface SwapResult {
 	beforeFps: number;
 	afterFps: number;
 	coldScene: Center;
+	startMarks: Record<string, string>;
+	swapMarks: Record<string, string>;
+	restartMarks: Record<string, string>;
 }
+
+/** The readiness marks that a start writes on its canvas, in the order of this page's start. */
+const START_MARKS = [
+	'data-null3d-engine-start',
+	'data-null3d-core-ready',
+	'data-null3d-setup-start',
+	'data-null3d-decode-done',
+	'data-null3d-setup-end',
+	'data-null3d-pipelines-ready',
+	'data-null3d-upload-done',
+	'data-null3d-first-frame',
+	'data-null3d-textures-resident',
+];
 
 const isRed = (center: Center) => center.r > 160 && center.g < 90 && center.b < 90;
 const isGreen = (center: Center) => center.g > 160 && center.r < 90 && center.b < 90;
@@ -156,6 +172,18 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		// The frame rate comes back after the swap, rather than staying lower with the old scene's load.
 		expect(result.beforeFps).toBeGreaterThan(0);
 		expect(result.afterFps).toBeGreaterThan(result.beforeFps * 0.5);
+
+		// The readiness marks describe the start: the swaps leave them as they were, and a new
+		// engine on the same canvas replaces them with its own, so no mark of the old start stays.
+		expect(Object.keys(result.startMarks).sort()).toEqual(
+			[...START_MARKS, 'data-null3d-pipelines-count'].sort(),
+		);
+		expect(result.swapMarks).toEqual(result.startMarks);
+		const restarted = Number(result.restartMarks['data-null3d-engine-start']);
+		expect(restarted).toBeGreaterThan(Number(result.startMarks['data-null3d-textures-resident']));
+		for (const name of START_MARKS.filter((mark) => mark in result.restartMarks))
+			expect(Number(result.restartMarks[name])).toBeGreaterThanOrEqual(restarted);
+		expect(Number(result.restartMarks['data-null3d-first-frame'])).toBeGreaterThan(restarted);
 
 		// The swap and a cold start of the same scene, for the figures that the docs publish.
 		expect(isGreen(result.coldScene)).toBe(true);

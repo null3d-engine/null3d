@@ -114,6 +114,8 @@ class WebGPURenderer implements Renderer {
 	}
 
 	readonly building = false;
+	/** A renderer without a scene builds no pipeline of its own. */
+	readonly firstFramePipelines = 0;
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
@@ -237,6 +239,10 @@ class WebGPUSceneRenderer implements Renderer {
 	/** A frame draws once its pipelines and the device's first pass are built. */
 	prepare(frame: number): boolean {
 		return this.frames.prepare(frame) && this.firstPass.ready;
+	}
+
+	get firstFramePipelines(): number {
+		return this.frames.firstFramePipelines;
 	}
 
 	get building(): boolean {

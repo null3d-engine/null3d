@@ -7,9 +7,9 @@
 // The pipeline counts only the main view's triangles in `info.triangles`. The study's server
 // patches it to keep each shadow pass's latest count in `info.shadowTriangles`, by culling record.
 // Switches: `?view=walk|aerial`, `?shadows=1` for the one shadow map of the benchmark page.
-import { GLTFLoader } from 'three-r187/addons/loaders/GLTFLoader.js';
-import { MeshletDrawingPipeline } from 'three-r187/addons/pipelines/MeshletDrawingPipeline.js';
-import * as THREE from 'three-r187/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshletDrawingPipeline } from 'three/addons/pipelines/MeshletDrawingPipeline.js';
+import * as THREE from 'three/webgpu';
 import {
 	DESERT_CAMERA,
 	DESERT_CANVAS,
@@ -62,7 +62,7 @@ gpu.setSize(DESERT_CANVAS.width, DESERT_CANVAS.height);
 gpu.toneMapping = THREE.NoToneMapping;
 gpu.shadowMap.enabled = shadows;
 const pipeline = new MeshletDrawingPipeline({ ...THREE_MESHLETS });
-(gpu as unknown as { drawingPipeline: unknown }).drawingPipeline = pipeline;
+gpu.drawingPipeline = pipeline;
 const info = pipeline.info as { triangles: number; shadowTriangles?: Map<unknown, number> };
 /** The shadow map's triangles in a frame: the latest count of each of its culling records, summed. */
 const shadowTriangles = () =>

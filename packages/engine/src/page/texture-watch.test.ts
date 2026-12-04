@@ -152,7 +152,7 @@ describe('the engine texture watch', () => {
 		Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
 		try {
 			const start = createEngine({
-				canvas: {} as HTMLCanvasElement,
+				canvas: { setAttribute() {}, removeAttribute() {} } as unknown as HTMLCanvasElement,
 				sketch: 'https://example.com/sketch.js',
 			});
 			const error = await start.then(

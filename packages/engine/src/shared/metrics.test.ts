@@ -184,18 +184,21 @@ describe('frame records', () => {
 		]);
 	});
 
-	it('keep the time and the draw time of the first frame only', () => {
+	it('keep the time, the draw time and the pipelines of the first frame only', () => {
 		const buffer = createMetricsBuffer(true, 0);
 		const render = new FrameRecorder(buffer, Role.Render);
 		const reader = new MetricsReader(buffer);
 		expect(reader.firstFrameTime).toBe(0);
 		expect(reader.firstDrawMs).toBeNull();
-		render.markFirstFrame(12.5);
+		expect(reader.firstFramePipelines).toBeNull();
+		render.markFirstFrame(12.5, 68);
 		const first = reader.firstFrameTime;
-		render.markFirstFrame(3);
+		// A device that replaced a lost one draws a first frame of its own, which counts for nothing.
+		render.markFirstFrame(3, 74);
 		expect(first).toBeGreaterThan(0);
 		expect(reader.firstFrameTime).toBe(first);
 		expect(reader.firstDrawMs).toBe(12.5);
+		expect(reader.firstFramePipelines).toBe(68);
 	});
 
 	it('keep the start and the length of the sketch setup, and the first builds, once', () => {
@@ -212,12 +215,35 @@ describe('frame records', () => {
 		sketch.markSetupDone(5);
 		expect(reader.setupStart).toBe(started);
 		expect(reader.setupMs).toBe(1200);
+		expect(reader.setupEnd).toBe(started + 1200);
+		expect(reader.warmUpEnd).toBe(0);
 		sketch.markWarmUp(true);
 		const warmUp = reader.warmUpStart;
+		expect(reader.warmUpEnd).toBe(0);
 		sketch.markWarmUp(false);
 		expect(warmUp).toBeGreaterThan(0);
 		expect(reader.warmUpStart).toBe(warmUp);
 		expect(reader.warmUpMs).not.toBeNull();
+		expect(reader.warmUpEnd).toBeCloseTo(warmUp + (reader.warmUpMs as number), 6);
+	});
+
+	it('keep when the setup’s textures decoded, uploaded and became resident, once', () => {
+		const buffer = createMetricsBuffer(true, 0);
+		const sketch = new FrameRecorder(buffer, Role.Sketch);
+		const reader = new MetricsReader(buffer);
+		expect([reader.setupEnd, reader.texturesDecodedTime]).toEqual([0, 0]);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([0, 0]);
+		sketch.markTexturesDecoded(250);
+		sketch.markTexturesDecoded(900);
+		expect(reader.texturesDecodedTime).toBe(performance.timeOrigin + 250);
+		sketch.markUploadDone(300);
+		sketch.markTexturesResident(400);
+		sketch.markUploadDone(500);
+		sketch.markTexturesResident(600);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([
+			performance.timeOrigin + 300,
+			performance.timeOrigin + 400,
+		]);
 	});
 
 	it('keep the first time of each start step of the thread that draws, noted before and after the buffer', () => {

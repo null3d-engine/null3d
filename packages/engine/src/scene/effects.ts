@@ -429,7 +429,6 @@ export class EffectChain {
 				},
 				{ kind: 'finalBloom', variants: curve.variants, locations: [], textures: 0, ...later },
 			],
-			undefined,
 			curve.builds,
 		);
 		core.check(core.glue.setToneCurve(template), call, undefined, true);
@@ -579,7 +578,6 @@ export function effectTemplate(templates: ShaderTemplates, compiled: CompiledEff
 				...firstUse(compiled.builds),
 			},
 		],
-		undefined,
 		compiled.builds,
 	);
 }

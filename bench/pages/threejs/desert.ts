@@ -1,5 +1,4 @@
-// The three.js side of the desert, on r187 through the bench's `three-r187` alias, apart from the
-// r186 that every other twin runs. WebGPURenderer draws with MSAA at a pixel ratio of 1, from the
+// The three.js side of the desert. WebGPURenderer draws with MSAA at a pixel ratio of 1, from the
 // raw model files, through the meshlet drawing pipeline: each copy picks a whole level, then the GPU
 // culls each 64-triangle meshlet by frustum, normal cone and two-phase occlusion and draws the kept
 // ones by vertex pulling. The page times its frames with the loop that every twin uses, and reads
@@ -10,10 +9,10 @@
 // camera. `?csm=on` draws them in n cascades through three.js's cascaded shadow node instead, which
 // the meshlet pipeline drew as an empty frame. `?pipeline=standard` draws with the standard pipeline,
 // with no meshlets.
-import { CSMShadowNode } from 'three-r187/addons/csm/CSMShadowNode.js';
-import { GLTFLoader } from 'three-r187/addons/loaders/GLTFLoader.js';
-import { MeshletDrawingPipeline } from 'three-r187/addons/pipelines/MeshletDrawingPipeline.js';
-import * as THREE from 'three-r187/webgpu';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshletDrawingPipeline } from 'three/addons/pipelines/MeshletDrawingPipeline.js';
+import * as THREE from 'three/webgpu';
 import { median } from '../../../packages/cli/src/protocol.js';
 import { run } from '../../../tests/pages/lib/result';
 import {
@@ -94,8 +93,7 @@ run(pageReport(params), async () => {
 	gpu.toneMapping = THREE.NoToneMapping;
 	gpu.shadowMap.enabled = shadows !== null;
 	const pipeline = meshlets ? new MeshletDrawingPipeline({ ...THREE_MESHLETS }) : null;
-	// r186's types do not have the drawing pipeline, which r187 adds.
-	if (pipeline) (gpu as unknown as { drawingPipeline: unknown }).drawingPipeline = pipeline;
+	if (pipeline) gpu.drawingPipeline = pipeline;
 
 	const scene = new THREE.Scene();
 	scene.background = linear(DESERT_SKY.color);

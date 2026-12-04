@@ -43,7 +43,7 @@ The download phase covers every file that the loading calls fetch, whatever its 
 
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
 
-`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
+`onProgress` also reports `sketch` after the setup. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
 The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise. Those frames draw nothing. `?load-frames=off`, or a frame that must draw, makes the uploads follow again.
 
@@ -515,6 +515,8 @@ Restart the engine instead when the page needs a different engine option, such a
 `engine.measure()` reports the first frame's warm-up in its `load` figures, which [Measure a start](start-time.md#measure-a-start) lists. The [LoadFigures reference](../api/reference/stats.md#loadfigures) gives each figure.
 
 Where a browser compiles WebGL2 programs without the extension, `load.warmUpMs` is about 0, and `load.firstDrawMs` holds the compile time instead. Their sum is the time that the pipelines hold up the first frame on every browser.
+
+A test or a timing tool that reads the page alone finds the same steps in the canvas's [readiness marks](testing.md#readiness-marks), such as `data-null3d-pipelines-ready` and `data-null3d-first-frame`. The page needs no test hook for them.
 
 ## Related pages
 

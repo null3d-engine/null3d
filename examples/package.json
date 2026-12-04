@@ -15,8 +15,8 @@
 		"@null3d/terrain": "workspace:*",
 		"@null3d/water": "workspace:*",
 		"@null3d/wind": "workspace:*",
-		"@types/three": "0.186.0",
+		"@types/three": "0.187.0",
 		"@webgpu/types": "0.1.74",
-		"three": "0.186.1"
+		"three": "0.187.0"
 	}
 }

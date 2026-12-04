@@ -1,0 +1,89 @@
+{
+	"run": {
+		"compare": "battle",
+		"engine": "threejs",
+		"gpu": "webgpu",
+		"pipeline": "meshlets"
+	},
+	"seconds": 19.377,
+	"problems": [
+		"failed to load http://localhost:6271/__null3d/report?name=compare: net::ERR_ABORTED"
+	],
+	"report": {
+		"page": "compare",
+		"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+		"url": "http://localhost:6271/tests/pages/compare.html?compare=battle&engine=threejs&gpu=webgpu&ramp=full&size=1280x720&pipeline=meshlets&still-camera=off",
+		"calibrationMs": 0.6700000166893005,
+		"ok": true,
+		"engine": "threejs",
+		"label": "three.js 0.187.0, WebGPURenderer, WebGPU, meshlets",
+		"tier": "webgpu",
+		"mode": {
+			"hold": null
+		},
+		"ramp": {
+			"floorFps": 20,
+			"held": 597,
+			"drew": 860,
+			"skipped": [],
+			"stopReason": "below-floor",
+			"steps": [
+				{
+					"step": 0,
+					"count": 200,
+					"fps": 71.40802745241945,
+					"cpuMs": 13.91937499990066
+				},
+				{
+					"step": 1,
+					"count": 240,
+					"fps": 56,
+					"cpuMs": 17.667410714285715
+				},
+				{
+					"step": 2,
+					"count": 288,
+					"fps": 45.00022500112497,
+					"cpuMs": 22.01111110978656
+				},
+				{
+					"step": 3,
+					"count": 346,
+					"fps": 37.002405156335115,
+					"cpuMs": 26.814324325806385
+				},
+				{
+					"step": 4,
+					"count": 415,
+					"fps": 30.509353659342718,
+					"cpuMs": 32.5248333354791
+				},
+				{
+					"step": 5,
+					"count": 498,
+					"fps": 26.241156225714327,
+					"cpuMs": 37.68269230769231
+				},
+				{
+					"step": 6,
+					"count": 597,
+					"fps": 22.392313329533437,
+					"cpuMs": 44.37000000205907
+				},
+				{
+					"step": 7,
+					"count": 717,
+					"fps": 18.620818074607413,
+					"cpuMs": 53.36416666706403
+				},
+				{
+					"step": 8,
+					"count": 860,
+					"fps": 15.65214669191881,
+					"cpuMs": 63.28833334445953
+				}
+			],
+			"seconds": 16.53246500003338
+		}
+	}
+}

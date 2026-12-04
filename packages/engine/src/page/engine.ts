@@ -58,7 +58,7 @@ import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import { type Build, type CoreGlue, loadGlue, startCore } from '../shared/core';
-import { URL_SWITCHES } from '../shared/dev';
+import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
 import { drawingSenders, ImageTable } from '../shared/images';
@@ -148,6 +148,7 @@ import { PermutationRecording } from './permutation-recording';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
+import { ReadinessMarks } from './readiness-marks';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -161,9 +162,9 @@ import {
 	type GpuSwitch,
 	jobWorkerCount,
 	type LatencyMode,
-	parseSwitches,
 	type SketchThread,
 	type Switches,
+	startSwitches,
 } from './switches';
 import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
@@ -180,7 +181,9 @@ export interface EngineOptions {
 	 * The canvas to draw into, sized by CSS. On a canvas that no CSS sizes, the engine sets the CSS
 	 * width and height that it shows when the engine starts. One engine draws on a canvas at a time:
 	 * a start on the canvas of an engine that is stopping, or still starting and then destroyed,
-	 * waits for that engine to stop. A canvas whose engine runs on fails with E1419.
+	 * waits for that engine to stop. A canvas whose engine runs on fails with E1419. The engine
+	 * writes the start's readiness marks on it as `data-null3d-` attributes, which a timing tool
+	 * reads ([Testing your sketch](../../guides/testing.md#readiness-marks)).
 	 */
 	canvas: HTMLCanvasElement;
 	/** The sketch module, which runs in the sketch worker; `new URL('./sketch.ts', import.meta.url)`. */
@@ -427,7 +430,7 @@ export interface EngineOptions {
 	 * and `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. The
 	 * engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
-	 * the server announced.
+	 * the server announced, and for `first-frame` the GPU pipelines that the first frame built.
 	 *
 	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
 	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
@@ -560,8 +563,11 @@ export interface StartupProgress {
 	 * announced no length, or a stage whose work is not counted. A page shows no fraction for it.
 	 */
 	total: number;
-	/** What `done` and `total` count. */
-	unit: 'bytes' | 'textures';
+	/**
+	 * What `done` and `total` count. `first-frame` counts the pipelines that the first frame built,
+	 * as `load.firstFramePipelines` gives them, with `done` equal to `total`.
+	 */
+	unit: 'bytes' | 'textures' | 'pipelines';
 	/**
 	 * Textures that a texture stage finished each second, measured over its recent reports. Absent
 	 * while the stage has too few reports to measure a rate.
@@ -798,6 +804,9 @@ let warnedFallback = false;
 
 /** True once an engine on the page has warned that a service worker's page lost its isolation. */
 let warnedIsolation = false;
+
+/** True once an engine on the page has warned that the build ignores the address's switches. */
+let warnedSwitches = false;
 
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
@@ -2191,7 +2200,15 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const switches = parseSwitches(URL_SWITCHES ? (globalThis.location?.search ?? '') : '');
+	const { switches, warning } = startSwitches(
+		globalThis.location?.search ?? '',
+		URL_SWITCHES_OPTION,
+		DEV,
+	);
+	if (warning && !warnedSwitches) {
+		warnedSwitches = true;
+		console.warn(warning);
+	}
 	resetMissingWords();
 	const holding =
 		options.hold !== undefined || switches.hold !== undefined || switches.replay !== undefined;
@@ -2339,6 +2356,8 @@ async function startEngine(
 ): Promise<Engine> {
 	const { hold, holdScript } = modes;
 	const startedAt = performance.now();
+	/** The start's readiness marks, which a timing tool reads from the canvas. */
+	const marks = new ReadinessMarks(options.canvas, startedAt);
 	/** Ends a development build's hearing of add-ons for a runner that does not exist yet. */
 	let stopEarlyAddons: (() => void) | undefined;
 	/** Set once the start reaches the try whose failure stops the engine. */
@@ -2431,7 +2450,9 @@ async function startEngine(
 			// the scene's files and names what it counts.
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
 		).then((loaded) => {
-			coreMs = performance.now() - startedAt;
+			const ready = performance.now();
+			coreMs = ready - startedAt;
+			marks.mark('core-ready', ready);
 			return loaded;
 		}),
 	);
@@ -2635,6 +2656,7 @@ async function startEngine(
 		},
 		texturesResident: () => {
 			textureWatch.resident();
+			if (header) marks.update(header);
 			texturesResident.reached();
 		},
 		textureStall: (error) => {
@@ -3668,11 +3690,13 @@ async function startEngine(
 		const engineStartMs = performance.now() - startedAt;
 		onProgress('sketch');
 		// The thread that draws writes the time the GPU finished the first frame; the page checks for
-		// it once per animation frame until it appears, or until the engine stops drawing.
+		// it once per animation frame until it appears, or until the engine stops drawing. Each check
+		// also writes the readiness marks whose times the threads have recorded since.
 		const check = () => {
 			if (Atomics.load(slots, Slot.Running) === 0) return;
-			if (firstFrameDone()) {
-				onProgress('first-frame');
+			if (header && marks.firstFrameDone(header)) {
+				const pipelines = header.firstFramePipelines ?? 0;
+				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
 				return;
 			}

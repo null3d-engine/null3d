@@ -18,8 +18,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { glTFIO } from '../../../../packages/cli/src/assets/pipeline.js';
-import { MeshoptClusterizer } from '../../../node_modules/three-r187/examples/jsm/libs/meshopt_clusterizer.module.js';
-import { MeshoptSimplifier } from '../../../node_modules/three-r187/examples/jsm/libs/meshopt_simplifier.module.js';
+import { MeshoptClusterizer } from '../../../node_modules/three/examples/jsm/libs/meshopt_clusterizer.module.js';
+import { MeshoptSimplifier } from '../../../node_modules/three/examples/jsm/libs/meshopt_simplifier.module.js';
 import {
 	DESERT_CAMERA,
 	DESERT_CANVAS,

@@ -20,10 +20,18 @@ export function operandsAfterId(op: number): number {
 /** The most pipelines that a list holds. A scene's first frame builds well under a hundred. */
 export const PIPELINE_LIST_LIMIT = 512;
 
+/** The pipelines that a device built up to and including the first frame that it drew. */
+export interface ListedPipelines {
+	/** How many distinct pipelines it built, the ones past the list's limit too. */
+	readonly pipelines: number;
+	/** Their create commands as a pipeline list, up to its limit, or undefined for none. */
+	readonly list: Uint32Array | undefined;
+}
+
 /**
- * The create commands of the pipelines that a thread builds before its first frame, as a pipeline
- * list: each command's op, then its operands after its id. Commands of equal operands, such as an
- * add-on's compute passes of one shader, are listed once.
+ * The create commands of the pipelines that a thread builds up to its first drawn frame, as a
+ * pipeline list: each command's op, then its operands after its id. Commands of equal operands,
+ * such as an add-on's compute passes of one shader, are listed once, and count once.
  */
 export class PipelineListing {
 	private words: number[] | undefined = [];
@@ -37,21 +45,24 @@ export class PipelineListing {
 	/** Lists the command `op` whose operands start with its id at `a`. */
 	add(op: number, words: Uint32Array, a: number): void {
 		const listed = this.words;
-		if (!listed || this.keys.size >= PIPELINE_LIST_LIMIT) return;
+		if (!listed) return;
 		const key = keyOf(op, words, a);
 		if (this.keys.has(key)) return;
 		this.keys.add(key);
+		if (this.keys.size > PIPELINE_LIST_LIMIT) return;
 		listed.push(op);
 		const operands = operandsAfterId(op);
 		for (let k = 1; k <= operands; k++) listed.push(words[a + k] as number);
 	}
 
-	/** Ends the listing and returns its list, or undefined after the first call or for no pipeline. */
-	take(): Uint32Array | undefined {
+	/** Ends the listing and returns what it listed, or undefined after the first call. */
+	take(): ListedPipelines | undefined {
 		const listed = this.words;
+		if (!listed) return undefined;
+		const pipelines = this.keys.size;
 		this.words = undefined;
 		this.keys.clear();
-		return listed && listed.length > 0 ? Uint32Array.from(listed) : undefined;
+		return { pipelines, list: listed.length > 0 ? Uint32Array.from(listed) : undefined };
 	}
 }
 

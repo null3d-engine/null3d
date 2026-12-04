@@ -65,7 +65,7 @@ function fakeBackend() {
 		},
 		takeListing() {
 			this.listings++;
-			return this.listings === 1 ? Uint32Array.of(1) : undefined;
+			return this.listings === 1 ? { pipelines: 1, list: Uint32Array.of(1) } : undefined;
 		},
 	};
 }
@@ -97,6 +97,30 @@ describe('FrameReplay', () => {
 		replay.prepare(2);
 		replay.replay(2);
 		expect(heard).toEqual([[1]]);
+		expect(backend.listings).toBe(1);
+	});
+
+	it('lists the pipelines up to the first frame that draws, past the load-only frames before it', () => {
+		const control = createControlBuffer(false);
+		const backend = fakeBackend();
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const heard: number[][] = [];
+		const replay = new FrameReplay(backend, memory, control, {
+			listBuilds: (list) => heard.push(Array.from(list)),
+		});
+		replay.prepare(1);
+		replay.replay(1, false);
+		replay.prepare(2);
+		replay.replay(2, false);
+		// A load-only frame draws nothing, so the list and its count wait for a frame that does.
+		expect(backend.listings).toBe(0);
+		expect(replay.firstFramePipelines).toBe(0);
+		replay.prepare(3);
+		replay.replay(3);
+		expect(backend.listings).toBe(1);
+		expect(heard).toEqual([[1]]);
+		expect(replay.firstFramePipelines).toBe(1);
+		replay.replay(4);
 		expect(backend.listings).toBe(1);
 	});
 

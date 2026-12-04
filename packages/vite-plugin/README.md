@@ -83,8 +83,10 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   `shaders.list`.
 - `urlSwitches` lets the page's address set the engine's test switches, such as `?gpu=`, in a
   production build too. Leave it out for a shipped game. Development builds then read the
-  switches and production builds do not, so a link cannot change how the game runs. An explicit
-  `false` turns them off in every build, the dev server's and the `null3d` command's included.
+  switches and production builds do not, so a link cannot change how the game runs. Such a
+  production build warns in the console when the address holds switches, a game's own setting
+  with a switch's name included. An explicit `false` turns them off in every build, the dev
+  server's and the `null3d` command's included, without the warning.
 
 ## Costs and limits
 
