@@ -2,7 +2,7 @@
 
 Status: decided and built. Lists of words for each custom material wait for the owner. Task: none.
 
-Summary: A production build writes the build sets of a project's custom materials, effects and tone curves as files beside the bundle, which the bundler never reads. It also streams the engine's shader archive to disk and unpacks it one file at a time. On the null3D website's build, peak memory falls from 10.6 GB to 4.3 GB with no cache, and from 7.7 GB to 4.4 GB with the engine's shaders cached. The build ships the same builds, in files of nearly the same size.
+Summary: A production build writes the build sets of a project's custom shaders as files beside the bundle, which the bundler never reads. It streams the engine's shader archive to disk and unpacks it one file at a time. The website's peak build memory falls from 10.6 GB to 4.3 GB with no cache, and from 7.7 GB to 4.4 GB with a cache. It ships the same builds.
 
 ## Question
 
@@ -36,24 +36,38 @@ The website's production build reaches its host's memory limit, and one build wa
 | Before: download, decompress in memory, unpack | about 4 s | 8.6 GB |
 | After: stream to a file, check, stream through the decompressor to the files | 3.7 to 5.0 s | 0.1 to 0.2 GB |
 
-How the data was produced: an Apple M5 Max with 18 cores and 128 GB. The website at release 0.1.8 with its list of 285 words, built with `bunx --bun vite build`. "Before" is the published plugin of release 0.1.8, and "after" is this branch's plugin, built and copied into the website's `node_modules`. Each run cleared the project's shader cache, so each compiled every custom shader. A run with no cache also started with an empty engine shader cache, so it downloaded the archive. Peak memory is the maximum resident set size that `/usr/bin/time -l` gives. A sample of the build's processes every two seconds gives the memory over time. Other checkouts' jobs ran beside the runs, at the load averages given, so CPU time varies by about a quarter between runs. The archive's figures come from a script that runs the plugin's fetch alone, in Bun and in Node. The unpacked files are the same as those of the cache.
+How the data was produced: an Apple M5 Max with 18 cores and 128 GB. The website at release 0.1.8 with its list of 285 words, built with `bunx --bun vite build`.
+
+"Before" is the published plugin of release 0.1.8, and "after" is this branch's plugin, built and copied into the website's `node_modules`. Each run cleared the project's shader cache, so each compiled every custom shader. A run with no cache also started with an empty engine shader cache, so it downloaded the archive.
+
+Peak memory is the maximum resident set size that `/usr/bin/time -l` gives. A sample of the build's processes every two seconds gives the memory over time. Other checkouts' jobs ran beside the runs, at the load averages given, so CPU time varies by about a quarter between runs.
+
+The archive's figures come from a script that runs the plugin's fetch alone, in Bun and in Node. The unpacked files are the same as those of the cache.
 
 ## Look
 
-The options look the same. A page loads the same builds, and the build only writes them in another way. Fourteen of the website's demos drew from the build, thirteen of them with custom materials or effects, on WebGPU and on WebGL2, in Chrome on a Mac's GPU. The only message was that of a word that the website's list lacks: the island's custom material 137 asks for the shadow caster build of `0x03000010`. The list holds `0x01000010` without the caster bit, and this change does not change which words a build compiles.
+The options look the same. A page loads the same builds, and the build only writes them in another way. Fourteen of the website's demos drew from the build on WebGPU and on WebGL2, in Chrome on a Mac's GPU. Thirteen of them have custom materials or effects.
+
+The only message was that of a word that the website's list lacks: the island's custom material 137 asks for the shadow caster build of `0x03000010`. The list holds `0x01000010` without the caster bit, and this change does not change which words a build compiles.
 
 ## Decision
 
-The list already narrows the website's custom shaders: a car paint material builds 480 variants and 74 MB of text without the list, and 228 variants and 34 MB with it. The file count stays at 478 because each set keeps the builds of the word without any bit, for each value of the bits that a device fixes. The compiler itself takes about 50 MB on each worker. Two other costs held the memory:
+The list already narrows the website's custom shaders. A car paint material builds 480 variants and 74 MB of text without the list, and 228 variants and 34 MB with it. The file count stays at 478, because each set keeps the builds of the word without any bit. It keeps them for each value of the bits that a device fixes.
+
+The compiler itself takes about 50 MB on each worker. Two other costs held the memory:
 
 - The fetch decompressed the archive into one buffer of 4.26 GB, then read the files from it. The build peaked at 8.6 GB in the first seconds, and the process kept about 6.4 GB resident for the rest of the build.
 - The bundler took in each custom set as a module. It parsed and minified 361 MB of text and held it until it wrote the bundle. The build's memory climbed from 2.8 GB to 5.5 GB as the sets came in, and peaked at 7.7 GB.
 
-So a production build writes each set as a file of its own. The plugin packs a set's builds as before, writes the module to a temporary folder, and copies it to the output with the engine's shader copies. Its name holds a hash of its bytes, the importing module names it by its place in the output, and the offline list names it. The module's text is a template literal, the form that the minifier gave it before, so the files keep their size. The build adds each set's words to the words that the list checks, so a listed word that only a custom shader holds still counts. The build prints what it wrote.
+So a production build writes each set as a file of its own. The plugin packs a set's builds as before and writes the module to a temporary folder. Then it copies the module to the output with the engine's shader copies. Its name holds a hash of its bytes. The importing module names it by its place in the output, and the offline list names it.
+
+The module's text is a template literal, the form that the minifier gave it before, so the files keep their size. The build adds each set's words to the words that the list checks, so a listed word that only a custom shader holds still counts. The build prints what it wrote.
 
 The fetch writes the archive to a file beside the cache and hashes it as it arrives. Once the hash matches, it streams the file through the decompressor into a tar reader, which writes each file in turn. It holds one piece of the archive at a time. It prints how long the download and the unpack each took.
 
-The website reported that the fetch took 747 s on a Mac. Here it took 3.8 s before the change and 5.3 s after it, as one call. The bundler that the website uses lists calls that overlap without a time, so the figure is not a sum of waits. A slow network or a swap of the 8.6 GB that the old fetch held could explain it. The fetch now holds 0.2 GB, and its message shows the download and the unpack apart.
+The website reported that the fetch took 747 s on a Mac. Here it took 3.8 s before the change and 5.3 s after it, as one call.
+
+The bundler that the website uses lists calls that overlap without a time, so the figure is not a sum of waits. A slow network or a swap of the 8.6 GB that the old fetch held could explain it. The fetch now holds 0.2 GB, and its message shows the download and the unpack apart.
 
 Options rejected:
 

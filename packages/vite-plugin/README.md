@@ -46,9 +46,10 @@ of `.wgsl` and `?optimized` imports, add `@null3d/vite-plugin/client` to the `ty
   core and drops the engine's development checks. It copies the engine's compiled shader files
   beside the page: all of them, or only the builds that the `shaders.list` option names. It
   writes the builds of your custom materials, effects and tone curves beside the page too, in
-  files that the bundler never reads. Each built page that loads the engine gets a
-  small script that starts the core's download at once. The build also writes the third-party
-  notices and a list of its files (`null3d-files.json`) for offline play.
+  files that the bundler never reads.
+- Each built page that loads the engine gets a small script that starts the core's download at
+  once. The build also writes the third-party notices and a list of its files
+  (`null3d-files.json`) for offline play.
 
 ## Options
 

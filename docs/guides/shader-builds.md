@@ -133,7 +133,9 @@ null3D: wrote 484 files of custom shader builds, 361 MB: the builds of the 285 p
 
 An add-on package can ship its custom materials, effects and tone curves already compiled, with every variant, as the null3D add-ons do. A build with a list keeps only the listed variants of each, too. An add-on that ships `.wgsl` files is compiled with your own shaders, for the listed words alone.
 
-The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB. The list also cuts its add-ons' compiled materials from 118 MB to 64 MB. Writing the sets beside the bundle, and streaming the engine's shader set to disk, cut the peak memory of the same build from 10.6 GB to 4.3 GB.
+The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB. The list also cuts its add-ons' compiled materials from 118 MB to 64 MB.
+
+The build writes the sets beside the bundle and streams the engine's shader set to disk. These cut the peak memory of the same build from 10.6 GB to 4.3 GB.
 
 It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
 
