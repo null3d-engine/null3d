@@ -7,7 +7,7 @@
 // bundle, and it decompresses nothing that failed the check. A failed download falls back to
 // building the modules locally, so this is an accelerator and never a dependency.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
 	createReadStream,
 	createWriteStream,
@@ -18,9 +18,10 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
+	utimesSync,
 	writeFileSync,
 } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress } from 'node:zlib';
@@ -161,7 +162,7 @@ export async function ensureEngineShaders(
 		await pipeline(
 			createReadStream(archive, { highWaterMark: UNPACK_CHUNK }),
 			createBrotliDecompress({ chunkSize: UNPACK_CHUNK }),
-			(tar: AsyncIterable<Uint8Array>) => unpackInto(folder, tar),
+			(tar: AsyncIterable<Uint8Array>) => unpackInto(folder, tar, [archive]),
 		);
 		const seconds = (from: number, to: number) => ((to - from) / 1000).toFixed(1);
 		report(
@@ -179,56 +180,31 @@ export async function ensureEngineShaders(
 }
 
 /**
- * This build's host as the partial files name it: the machine's name, or in a container the
- * container's own, kept to the characters that every file system takes in a name.
+ * The path of a fetch's partial file beside `folder`: its download, or the folder it unpacks into.
+ * Builds on several machines or containers can share one cache, and neither a host name nor a
+ * process id is unique across them, so each name holds a random part of its own.
  */
-const HOST = hostname().replace(/[^A-Za-z0-9.-]/g, '_') || 'host';
+export function partialPath(folder: string, kind: 'download' | 'incoming'): string {
+	return `${folder}.${kind}-${randomUUID()}`;
+}
+
+/** A partial file's name, in this form or in a form that an earlier plugin wrote. */
+const PARTIAL = /\.(?:download|incoming)-[^/]+$/;
 
 /**
- * The path of a fetch's partial file beside `folder`: its download, or the folder it unpacks into.
- * Machines and containers can share one cache, and a process id is unique only on its own host, so
- * the name holds both.
+ * How long a partial file may go unchanged before a fetch removes it. A fetch takes seconds, and a
+ * live one changes its files far more often than this.
  */
-export function partialPath(
-	folder: string,
-	kind: 'download' | 'incoming',
-	host = HOST,
-	pid = process.pid,
-): string {
-	return `${folder}.${kind}-${host}-${pid}`;
-}
+const PARTIAL_AGE_MS = 60 * 60 * 1000;
 
-/** A partial file's name, with its host and its process id. */
-const PARTIAL = /\.(?:download|incoming)-(?:(.+)-)?(\d+)$/;
-
-/** How old another host's partial file must be before a fetch removes it: no fetch takes that long. */
-const FOREIGN_PARTIAL_AGE_MS = 24 * 60 * 60 * 1000;
-
-/** True while the process with `pid` runs, as far as this user can see. */
-function running(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		// A process of another user refuses the signal, but it runs.
-		return (error as NodeJS.ErrnoException).code === 'EPERM';
-	}
-}
-
-/** True when the file or folder at `path` last changed before `time`, in milliseconds. */
-function changedBefore(path: string, time: number): boolean {
-	try {
-		return statSync(path).mtimeMs < time;
-	} catch {
-		return false;
-	}
-}
+/** How often a long unpack marks its partial files as changed, well inside the age above. */
+const TOUCH_MS = 60 * 1000;
 
 /**
  * Removes the partial files in `root` that no fetch still writes, such as those of a build that was
  * killed while it fetched: a download of tens of megabytes and a folder of up to a few gigabytes.
- * A file of this host goes once its process has ended. This host cannot see another host's
- * processes, so another host's file goes only once it is older than any fetch takes.
+ * No build can see whether a build in another container still runs, so a file goes only once it
+ * has not changed for longer than any fetch takes, whoever made it.
  */
 export function removeStalePartials(root: string): void {
 	let names: string[];
@@ -237,13 +213,15 @@ export function removeStalePartials(root: string): void {
 	} catch {
 		return;
 	}
-	const cutoff = Date.now() - FOREIGN_PARTIAL_AGE_MS;
+	const cutoff = Date.now() - PARTIAL_AGE_MS;
 	for (const name of names) {
-		const match = PARTIAL.exec(name);
-		if (match === null) continue;
+		if (!PARTIAL.test(name)) continue;
 		const path = join(root, name);
-		const stale = match[1] === HOST ? !running(Number(match[2])) : changedBefore(path, cutoff);
-		if (stale) rmSync(path, { recursive: true, force: true });
+		try {
+			if (statSync(path).mtimeMs < cutoff) rmSync(path, { recursive: true, force: true });
+		} catch {
+			// Another build removed it first, or holds it open where the system refuses a removal.
+		}
 	}
 }
 
@@ -251,15 +229,18 @@ export function removeStalePartials(root: string): void {
  * Writes the files of a tar, whose bytes arrive in `chunks`, into `folder`, which appears whole or
  * not at all: the files go to a folder beside it first, and one rename puts them in place after the
  * last chunk. A file whose name leaves the folder is refused, so an archive can never write outside
- * it. Only the file being read is held in memory.
+ * it. Only the file being read is held in memory. A long unpack marks the folder beside `folder`
+ * and the `sources` it reads from as changed now and then, so no other build takes them for a
+ * killed build's files.
  */
 export async function unpackInto(
 	folder: string,
 	chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+	sources: readonly string[] = [],
 ): Promise<void> {
 	const staging = partialPath(folder, 'incoming');
-	rmSync(staging, { recursive: true, force: true });
 	mkdirSync(staging, { recursive: true });
+	let touched = Date.now();
 	try {
 		const reader = new TarReader();
 		const write = (entry: TarEntry) => {
@@ -273,7 +254,13 @@ export async function unpackInto(
 			mkdirSync(join(target, '..'), { recursive: true });
 			writeFileSync(target, entry.bytes);
 		};
-		for await (const chunk of chunks) for (const entry of reader.push(chunk)) write(entry);
+		for await (const chunk of chunks) {
+			for (const entry of reader.push(chunk)) write(entry);
+			const now = Date.now();
+			if (now - touched < TOUCH_MS) continue;
+			touched = now;
+			for (const path of [staging, ...sources]) utimesSync(path, now / 1000, now / 1000);
+		}
 		reader.end();
 		writeFileSync(join(staging, MARKER), '');
 		rmSync(folder, { recursive: true, force: true });

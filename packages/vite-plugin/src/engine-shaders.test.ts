@@ -1,6 +1,6 @@
 // The release asset's tar: the plugin reads it itself, so a header it misreads would leave a
 // project with the wrong shaders or none. These tests build archives by hand and read them back.
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
 	existsSync,
@@ -9,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	utimesSync,
 	writeFileSync,
 } from 'node:fs';
@@ -27,6 +28,8 @@ import {
 } from './engine-shaders.ts';
 
 const folders: string[] = [];
+
+const HOUR = 60 * 60 * 1000;
 
 function scratch(): string {
 	const folder = mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
@@ -177,7 +180,37 @@ describe('unpackInto', () => {
 		const tar = tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'd'.repeat(3000) });
 		await expect(unpackInto(folder, pieces(tar.subarray(0, 2048)))).rejects.toThrow(/ends inside/);
 		expect(existsSync(folder)).toBe(false);
-		expect(existsSync(partialPath(folder, 'incoming'))).toBe(false);
+		expect(readdirSync(join(folder, '..')).filter((name) => name.includes('.incoming-'))).toEqual(
+			[],
+		);
+	});
+});
+
+describe('unpackInto over a long unpack', () => {
+	afterEach(() => setSystemTime());
+
+	it('marks its unpacking folder and its sources as changed, so no build takes them for stale', async () => {
+		const root = scratch();
+		const folder = join(root, 'set');
+		const source = join(root, 'set.download-source');
+		writeFileSync(source, '');
+		const old = (Date.now() - 2 * HOUR) / 1000;
+		utimesSync(source, old, old);
+		const later = Date.now() + 2 * 60 * 1000;
+		const seen: number[] = [];
+		const tar = tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'd'.repeat(3000) });
+		async function* slow(): AsyncGenerator<Uint8Array> {
+			yield tar.subarray(0, 1024);
+			// Minutes pass before the next piece arrives.
+			setSystemTime(new Date(later));
+			yield tar.subarray(1024, 2048);
+			const staging = readdirSync(root).find((name) => name.includes('.incoming-')) as string;
+			seen.push(statSync(join(root, staging)).mtimeMs, statSync(source).mtimeMs);
+			yield tar.subarray(2048);
+		}
+		await unpackInto(folder, slow(), [source]);
+		expect(seen.map((time) => Math.abs(time - later) < 1000)).toEqual([true, true]);
+		expect(readFileSync(join(folder, 'shaders.ts'), 'utf8')).toBe('main');
 	});
 });
 
@@ -236,45 +269,42 @@ describe('ensureEngineShaders', () => {
 		expect(readdirSync(engineShadersRoot())).toEqual([]);
 	});
 
-	it("removes the partial files of a fetch whose process ended, and keeps a running fetch's", async () => {
+	it('removes partial files that have not changed for an hour, whoever made them, and keeps fresh ones', async () => {
 		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
 		const sha256 = createHash('sha256').update(archive).digest('hex');
 		const artifact = served(archive, sha256);
 		const root = engineShadersRoot();
 		const other = join(root, 'b'.repeat(64));
-		// A process that has ended stands for a killed build, and this test's parent for a build that
-		// still fetches.
-		const ended = Bun.spawnSync(['true']).pid;
-		const live = process.ppid;
-		const endedFolder = partialPath(other, 'incoming', undefined, ended);
-		mkdirSync(join(endedFolder, 'nested'), { recursive: true });
-		writeFileSync(join(endedFolder, 'nested', 'shaders.ts'), 'part');
-		writeFileSync(partialPath(other, 'download', undefined, ended), 'part');
-		const kept = [partialPath(other, 'incoming', undefined, live)];
-		mkdirSync(kept[0] as string);
-		kept.push(partialPath(other, 'download', undefined, live));
-		writeFileSync(kept[1] as string, 'part');
-		// This host sees no process of another host, so another host's fresh files stay whatever
-		// their process id is here, and its files older than a day go even when the id runs here.
-		const foreign = partialPath(other, 'download', 'another-host', ended);
-		writeFileSync(foreign, 'part');
-		kept.push(foreign);
-		const old = partialPath(other, 'incoming', 'another-host', live);
-		mkdirSync(old);
-		const twoDaysAgo = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000;
-		utimesSync(old, twoDaysAgo, twoDaysAgo);
+		mkdirSync(root, { recursive: true });
+		// Names in this plugin's form and in the forms of earlier plugins, which held a process id
+		// and a host name. A build in another container may still write any of them.
+		const names = [
+			partialPath(other, 'download'),
+			partialPath(other, 'incoming'),
+			`${other}.download-4242`,
+			`${other}.incoming-buildkitsandbox-4242`,
+		];
+		const [fresh, old] = [names.slice(0, 2), names.slice(2)];
+		const almost = (Date.now() - 50 * 60 * 1000) / 1000;
+		const stale = (Date.now() - 2 * HOUR) / 1000;
+		for (const [k, path] of names.entries()) {
+			if (path.includes('.incoming-')) mkdirSync(join(path, 'nested'), { recursive: true });
+			else writeFileSync(path, 'part');
+			const time = k < 2 ? (k === 0 ? almost : Date.now() / 1000) : stale;
+			utimesSync(path, time, time);
+		}
 		expect(await ensureEngineShaders(artifact, () => {})).toBe(join(root, sha256));
-		expect(readdirSync(root).sort()).toEqual(
-			[sha256, ...kept.map((path) => path.slice(root.length + 1))].sort(),
+		const left = readdirSync(root);
+		expect(left.sort()).toEqual(
+			[sha256, ...fresh.map((path) => path.slice(root.length + 1))].sort(),
 		);
+		for (const path of old) expect(existsSync(path)).toBe(false);
 	});
 
-	it('gives two builds with the same process id on two hosts their own partial files', () => {
+	it('gives two builds with the same host name and process id their own partial files', () => {
 		const folder = join(scratch(), 'a'.repeat(64));
 		for (const kind of ['download', 'incoming'] as const)
-			expect(partialPath(folder, kind, 'host-a', 7)).not.toBe(
-				partialPath(folder, kind, 'host-b', 7),
-			);
+			expect(partialPath(folder, kind)).not.toBe(partialPath(folder, kind));
 	});
 });
 
