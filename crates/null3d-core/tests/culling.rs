@@ -460,6 +460,42 @@ fn a_run_of_copied_spheres_in_several_cells_panics() {
 }
 
 #[test]
+fn a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work() {
+    // A static scene of two full runs, culled while the job workers are awake: the loop hands
+    // out two items, and its work is their rows.
+    let rows = 2 * CULL_CHUNK;
+    let [xs, ys, zs, rs] = random_spheres(rows as usize, 41);
+    let cells = vec![0; rows as usize];
+    let mut runs = Vec::new();
+    runs_of(0, rows, 0, 0, ROW_CELLS, &mut runs);
+    assert_eq!(runs.len(), 2);
+    let pool = Workers::start(2);
+    let jobs = pool.jobs();
+    jobs.prepare_frame();
+    jobs.parallel_for(1000, 10, &|_, _| {});
+    assert!(jobs.workers_busy_this_frame());
+    jobs.take_handed_work();
+    let mut out = BucketedCull::default();
+    out.try_reserve(rows, runs.len() as u32, 0, 1).unwrap();
+    let frustum = Frustum::from_view_projection(&perspective(1.0, 1.0, 0.1, 10.0));
+    let view = CullView {
+        frustum: &frustum,
+        offsets: &OFFSETS,
+        layers: ALL_LAYERS,
+        occlusion: None,
+    };
+    let set = |_| CullSet {
+        spheres: SphereArrays::new(&xs, &ys, &zs, &rs),
+        cells: &cells,
+        order: SetOrder::Rows,
+        layers: SetLayers::All(ALL_LAYERS),
+    };
+    // The copy of the visible rows is too short to hand out, so the cull's rows are all the work.
+    cull_into_buckets(jobs, view, &set, &runs, &[], 1, None, &mut out);
+    assert_eq!(jobs.take_handed_work(), rows);
+}
+
+#[test]
 fn a_frustum_moved_into_a_cell_sees_what_the_camera_sees() {
     let [xs, ys, zs, rs] = random_spheres(20_000, 33);
     for frustum in frusta() {

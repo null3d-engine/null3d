@@ -107,6 +107,7 @@ fn the_caller_times_the_loops_it_hands_out_even_before_any_job_worker_joins() {
         clock: Some(clock_ms),
         ..JobConfig::default()
     });
+    jobs.time_handed_loops(true);
     jobs.parallel_for(20, 1, &|_, _| {
         spin_for(Duration::from_secs_f64(CHUNK_MS / 1000.0));
     });
@@ -132,6 +133,56 @@ fn the_caller_times_the_loops_it_hands_out_even_before_any_job_worker_joins() {
     });
     untimed.parallel_for(20, 1, &|_, _| spin_for(Duration::from_micros(50)));
     assert_eq!(untimed.take_handed_us(), 0, "no clock, no handed time");
+}
+
+/// Readings of [`counting_clock`].
+static CLOCK_READS: AtomicU32 = AtomicU32::new(0);
+
+/// A clock that counts its readings.
+fn counting_clock() -> f64 {
+    CLOCK_READS.fetch_add(1, Ordering::Relaxed);
+    clock_ms()
+}
+
+#[test]
+fn the_caller_counts_the_work_it_hands_out_and_reads_no_clock_until_the_host_times_its_loops() {
+    // Room for four job workers, none of which has joined: the caller runs every chunk, and only
+    // the timing of its handed-out loops reads the clock.
+    let jobs = JobSystem::with_config(JobConfig {
+        workers: 4,
+        clock: Some(counting_clock),
+        ..JobConfig::default()
+    });
+    // A plain loop's work is its items. A loop of 3 runs of rows gives its rows.
+    jobs.parallel_for(20, 1, &|_, _| {});
+    jobs.parallel_for(7, 2, &|_, _| {});
+    jobs.parallel_for_work(3, 1, 9000, &|_, _| {});
+    assert_eq!(
+        CLOCK_READS.load(Ordering::Relaxed),
+        0,
+        "the timing starts off"
+    );
+    assert_eq!(jobs.take_handed_us(), 0);
+    assert_eq!(jobs.take_handed_work(), 9027, "the three loops' work");
+    assert_eq!(jobs.take_handed_work(), 0, "the total starts again");
+
+    // A loop of one chunk runs inline, and hands nothing out.
+    jobs.parallel_for(4, 4, &|_, _| {});
+    jobs.parallel_for_work(1, 1, 5000, &|_, _| {});
+    assert_eq!(jobs.take_handed_work(), 0, "an inline loop");
+
+    jobs.time_handed_loops(true);
+    jobs.parallel_for(20, 1, &|_, _| {});
+    assert_eq!(
+        CLOCK_READS.load(Ordering::Relaxed),
+        2,
+        "a timed loop reads the clock twice"
+    );
+    assert_eq!(
+        jobs.take_handed_work(),
+        20,
+        "a timed loop counts its work too"
+    );
 }
 
 #[test]

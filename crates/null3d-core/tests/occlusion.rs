@@ -629,3 +629,44 @@ fn a_wall_hides_what_stands_behind_it_and_nothing_in_front() {
         assert_eq!(buffer.hides([0.0, 0.0, 30.0], 1.0), hides);
     }
 }
+
+/// A blocker triangle costs more than a row of an instance batch's update, so the blockers'
+/// step counts each triangle as the rows that take as long. The bands' step counts its pixels.
+#[test]
+fn the_blockers_hand_out_each_triangle_as_8_rows() {
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let shape = unit_box();
+    let mesh = BlockerMesh::build(&IndexedTriangles {
+        positions: &shape.positions,
+        indices: &shape.indices,
+    })
+    .unwrap();
+    let triangles = (shape.indices.len() / 3) as u32;
+    let (view, _) = camera(0.0, 0.0);
+    let view_proj = multiply(&perspective(1.0, 16.0 / 9.0), &view);
+    // Six walls side by side, ahead of the camera: more than one chunk of blockers.
+    let blockers: Vec<Blocker> = (0..6)
+        .map(|k| {
+            let wall = world_matrix(
+                rotation([0.0, 0.0, 0.0, 1.0]),
+                [2.0, 2.0, 1.0],
+                [k as f32 * 3.0 - 7.5, 0.0, -10.5],
+            );
+            Blocker {
+                mesh: 0,
+                clip: clip_matrix(&view_proj, &wall, [0.0; 3]),
+                double_sided: false,
+            }
+        })
+        .collect();
+    let mut buffer = OcclusionBuffer::new();
+    buffer.resize(1280, 720).unwrap();
+    jobs.take_handed_work();
+    buffer.draw(jobs, &view_proj, &[mesh], &blockers).unwrap();
+    let (width, height) = buffer.size();
+    assert_eq!(
+        jobs.take_handed_work(),
+        blockers.len() as u32 * triangles * 8 + width * height
+    );
+}

@@ -226,7 +226,7 @@ pub fn cull_and_sort<'a>(
             }
         };
         if parallel {
-            jobs.parallel_for(runs.len() as u32, 1, &|range, _| {
+            jobs.parallel_for_work(runs.len() as u32, 1, rows as u32, &|range, _| {
                 for index in range {
                     cull(index as usize);
                 }
@@ -273,7 +273,7 @@ pub fn cull_and_sort<'a>(
             }
         };
         if parallel {
-            jobs.parallel_for(runs.len() as u32, 1, &|range, _| {
+            jobs.parallel_for_work(runs.len() as u32, 1, rows as u32, &|range, _| {
                 for index in range {
                     pack(index as usize);
                 }
@@ -363,7 +363,7 @@ fn radix_pass(jobs: &JobSystem, out: &mut DepthSorted, shift: u32, parallel: boo
                 histogram[digit(key)] += 1;
             }
         };
-        run_chunks(jobs, chunks, parallel, &count);
+        run_chunks(jobs, chunks, n, parallel, &count);
     }
     let mut place = 0;
     for d in 0..DIGITS {
@@ -395,16 +395,23 @@ fn radix_pass(jobs: &JobSystem, out: &mut DepthSorted, shift: u32, parallel: boo
                 *at += 1;
             }
         };
-        run_chunks(jobs, chunks, parallel, &scatter);
+        run_chunks(jobs, chunks, n, parallel, &scatter);
     }
     std::mem::swap(&mut out.keys, &mut out.spare_keys);
     std::mem::swap(&mut out.items, &mut out.spare_items);
 }
 
-/// Runs `f` on each chunk: on the job workers too when `parallel` is set, else on this thread.
-fn run_chunks(jobs: &JobSystem, chunks: usize, parallel: bool, f: &(dyn Fn(usize) + Sync)) {
+/// Runs `f` on each chunk of the `keys` keys: on the job workers too when `parallel` is set, else
+/// on this thread.
+fn run_chunks(
+    jobs: &JobSystem,
+    chunks: usize,
+    keys: usize,
+    parallel: bool,
+    f: &(dyn Fn(usize) + Sync),
+) {
     if parallel {
-        jobs.parallel_for(chunks as u32, 1, &|range, _| {
+        jobs.parallel_for_work(chunks as u32, 1, keys as u32, &|range, _| {
             for chunk in range {
                 f(chunk as usize);
             }
