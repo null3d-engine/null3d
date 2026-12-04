@@ -27,6 +27,7 @@ import { encodePng } from '../png.js';
 import {
 	type BudgetReport,
 	budgetLines,
+	DEFAULT_MEMORY_MAXIMUM_MIB,
 	lightMapTexture,
 	parseBudgetArgs,
 	sceneBudget,
@@ -98,6 +99,7 @@ describe('the arguments and the scene file', () => {
 			probeGrid: false,
 			shadowLights: false,
 			depthPrepass: false,
+			memoryMaximumMiB: 1024,
 			models: [
 				{
 					file: 'a.glb',
@@ -131,6 +133,20 @@ describe('the arguments and the scene file', () => {
 		expect(mistake({ models: [{ file: 'a.glb', materials: 'baked' }] })).toContain(
 			'models[0].materials takes "file", or "light-mapped", or "unlit", not "baked"',
 		);
+		expect(mistake({ memoryMaximumMiB: '1 GiB' })).toContain(
+			'memoryMaximumMiB takes a whole number from 0, not "1 GiB"',
+		);
+	});
+
+	it("takes the engine's memory maximum by default, as every quality preset gives it", () => {
+		const presets = /memoryMaximumMiB:\s*\{\s*presets:\s*\[([^\]]+)\]/.exec(
+			readFileSync(new URL('../../../engine/src/quality/presets.ts', import.meta.url), 'utf8'),
+		);
+		const values = String(presets?.[1])
+			.split(',')
+			.map((value) => Number(value.trim()));
+		expect(values.length).toBe(4);
+		for (const value of values) expect(value).toBe(DEFAULT_MEMORY_MAXIMUM_MIB);
 	});
 });
 
@@ -241,6 +257,8 @@ describe('the bytes of a texture on each GPU path', () => {
 		expect(made.levels).toBe(4);
 		expect(made.gpuBytes).toEqual({ bc7: chain, astc: chain, etc2: chain, rgba8: chain });
 		expect(made.copyBytes).toEqual({ bc7: 0, astc: 32 * 4, etc2: 32 * 4, rgba8: 0 });
+		// The decoded image waits outside engine memory.
+		expect(made.engineBytes).toEqual({ bc7: 0, astc: 0, etc2: 0, rgba8: 0 });
 		expect(textureOf(encodePng(plainPixels(8, 4)), false).gpuBytes.bc7).toBe(32 * 4);
 	});
 
@@ -263,6 +281,8 @@ describe('the bytes of a texture on each GPU path', () => {
 			etc2: made.gpuBytes.etc2,
 			rgba8: 0,
 		});
+		// The transcoded levels wait in engine memory on every path.
+		expect(made.engineBytes).toEqual(made.gpuBytes);
 		expect(textureOf(uastc, false).gpuBytes.astc).toBe(128 * 16);
 		for (const path of Object.keys(GPU_PATHS) as (keyof typeof GPU_PATHS)[])
 			expect(made.gpuBytes[path]).toBe(
@@ -282,6 +302,7 @@ describe('the bytes of a texture on each GPU path', () => {
 		expect([made.levels, made.formats.astc]).toEqual([2, 'rgba8unorm']);
 		expect(made.gpuBytes.bc7).toBe((32 + 8) * 4);
 		expect(made.copyBytes.astc).toBe((32 + 8) * 4);
+		expect(made.engineBytes).toEqual(made.gpuBytes);
 		expect(
 			lightMapTexture({ format: 'rgba16float', width: 8, height: 4 }, false).gpuBytes.bc7,
 		).toBe(32 * 8);
@@ -646,6 +667,91 @@ describe('a scene', () => {
 		});
 		const cup = (32 + 8 + 2 + 1) * 4;
 		expect(result.total.scene.residentBytes.bc7).toBe(wood + lightMap + 1000 + cup);
+	});
+
+	it("counts the KTX2 and light map data in engine memory, and an image's copy outside it", async () => {
+		const result = await report();
+		const wood = result.textures[0]?.gpuBytes;
+		const lightMap = (32 + 8) * 4;
+		const upload = {
+			bc7: Number(wood?.bc7) + lightMap,
+			astc: Number(wood?.astc) + lightMap,
+			etc2: Number(wood?.etc2) + lightMap,
+			rgba8: Number(wood?.rgba8) + lightMap,
+		};
+		// The cup's PNG and the made texture take no engine memory.
+		expect(result.total.scene.engineBytes).toEqual({
+			upload,
+			copies: { bc7: 0, astc: upload.astc, etc2: upload.etc2, rgba8: 0 },
+		});
+		// The phone keeps the cup's decoded image as the browser's.
+		expect(result.total.scene.copyBytes.astc).toBe(upload.astc + 32 * 4);
+		expect(result.engineChecks.every((entry) => entry.pass)).toBe(true);
+		expect(
+			result.engineChecks.map((entry) => `${entry.part} ${entry.figure} ${entry.path}`),
+		).toEqual([
+			'firstView upload bc7',
+			'firstView upload astc',
+			'firstView upload etc2',
+			'firstView upload rgba8',
+			'firstView copies astc',
+			'firstView copies etc2',
+			'scene upload bc7',
+			'scene upload astc',
+			'scene upload etc2',
+			'scene upload rgba8',
+			'scene copies astc',
+			'scene copies etc2',
+		]);
+	});
+
+	it("warns of engine memory past the page's maximum, with the bytes over it", async () => {
+		// A light map of 512 x 512 texels with its direction: 1.25 MiB of data on every path.
+		const light = join(folder, 'big-light');
+		mkdirSync(light, { recursive: true });
+		writeFileSync(
+			join(light, 'big.json'),
+			JSON.stringify({
+				format: 'null3d.baked-light',
+				version: 2,
+				kind: 'light-map',
+				encoding: 'rgb8',
+				width: 512,
+				height: 512,
+				radianceFile: 'big.bin',
+				directionFile: 'big-dir.bin',
+			}),
+		);
+		writeFileSync(join(light, 'big.bin'), new Uint8Array(512 * 512 * 3));
+		writeFileSync(join(light, 'big-dir.bin'), new Uint8Array(512 * 512 * 3));
+		const budgetOfMaximum = (memoryMaximumMiB: number) =>
+			sceneBudget(
+				join(folder, 'scene.json'),
+				sceneOf(
+					{ memoryMaximumMiB, lightMaps: [{ file: 'big-light/big.json', firstView: true }] },
+					'scene.json',
+				),
+				undefined,
+			);
+		const over = await budgetOfMaximum(1);
+		expect(over.errors).toEqual([]);
+		expect(over.engineChecks.filter((entry) => !entry.pass)).toHaveLength(12);
+		expect(over.pass).toBe(true);
+		const lines = budgetLines(over);
+		expect(lines).toContain(
+			"engine memory of the textures, against the page's maximum of 1 MiB, which the meshes and the engine's own data share",
+		);
+		expect(lines).toContain(
+			'  whole scene, the copies that phones keep: astc 1.3 MiB (262,144 bytes over), etc2 1.3 MiB (262,144 bytes over)',
+		);
+		expect(lines).toContain(
+			"warning: the first view's texture data takes 1.3 MiB of engine memory on bc7, 262,144 bytes past the page's maximum of 1 MiB, where the engine stops with E1109",
+		);
+		const within = budgetLines(await budgetOfMaximum(2));
+		expect(within).toContain(
+			'  first view, the texture data that waits for the upload: bc7 1.3 MiB (0.8 MiB left for the rest), astc 1.3 MiB (0.8 MiB left for the rest), etc2 1.3 MiB (0.8 MiB left for the rest), rgba8 1.3 MiB (0.8 MiB left for the rest)',
+		);
+		expect(within.some((line) => line.startsWith('warning:'))).toBe(false);
 	});
 
 	it('counts the placed triangles and draws, and every level apart', async () => {

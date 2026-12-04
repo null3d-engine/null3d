@@ -46,6 +46,9 @@ first view and in all. The scene file is JSON:
   probeGrid      true when a light probe grid lights the scene
   shadowLights   true when a light of the scene casts shadows
   depthPrepass   true when the scene draws a depth prepass, as WebGL2 does on every preset
+  memoryMaximumMiB
+                 the engine memory that the page asks for with createEngine's memory option,
+                 1024 by default
   models         each model file, with the copies that the scene places, whether the first view
                  draws it, whether it casts and receives shadows, the materials it draws with,
                  and its class when the budget file's globs do not give it:
@@ -62,8 +65,10 @@ first view and in all. The scene file is JSON:
 For each class it gives the files that the scene downloads, each once, and their bytes. It gives
 the GPU memory of the textures on each GPU path, the format sets of devices: bc7 for desktop GPUs,
 astc for phones and tablets with ASTC and ETC2, etc2 for those with ETC2 alone, and rgba8 for
-devices without compressed formats. That counts each texture's mip levels. Beside it, it gives the
-copies of the textures' texels that phones and tablets keep after the upload. It counts the
+devices without compressed formats. That counts each texture's mip levels. It gives the texture
+data that waits in engine memory until it reaches the GPU, and the copies of the textures' texels
+that phones and tablets keep after the upload. It checks the scene's texture data and the copies
+in engine memory against the page's maximum, which warns and does not fail. It counts the
 pipelines that the models' draws need in the main pass, the shadow pass and the depth prepass, by
 the engine's own keys; the engine's other pipelines, such as compute, post effects and the sky,
 are not counted. It counts the triangles and draws of each file's placed scene, and of every
@@ -159,6 +164,7 @@ export function parseBudgetArgs(args) {
  * @property {boolean} probeGrid
  * @property {boolean} shadowLights
  * @property {boolean} depthPrepass
+ * @property {number} memoryMaximumMiB The most memory that the page gives the engine.
  * @property {SceneModel[]} models
  * @property {SceneLightMap[]} lightMaps
  * @property {SceneTexture[]} generated
@@ -166,6 +172,13 @@ export function parseBudgetArgs(args) {
 
 /** The materials that a model of the scene may draw with. */
 const SCENE_MATERIALS = /** @type {const} */ (['file', 'light-mapped', 'unlit']);
+
+/**
+ * The engine memory in MiB that a page gets without the `memory` option of `createEngine()`: each
+ * quality preset's `memoryMaximumMiB` (`packages/engine/src/quality/presets.ts`). A test keeps the
+ * two equal.
+ */
+export const DEFAULT_MEMORY_MAXIMUM_MIB = 1024;
 
 /** The class of a texture that the scene makes, when its entry names none. */
 export const GENERATED_CLASS = 'generated';
@@ -250,6 +263,7 @@ export function sceneOf(json, path) {
 		'probeGrid',
 		'shadowLights',
 		'depthPrepass',
+		'memoryMaximumMiB',
 		'models',
 		'lightMaps',
 		'generated',
@@ -303,6 +317,10 @@ export function sceneOf(json, path) {
 		probeGrid: flag('probeGrid', top.probeGrid),
 		shadowLights: flag('shadowLights', top.shadowLights),
 		depthPrepass: flag('depthPrepass', top.depthPrepass),
+		memoryMaximumMiB:
+			top.memoryMaximumMiB === undefined
+				? DEFAULT_MEMORY_MAXIMUM_MIB
+				: whole('memoryMaximumMiB', top.memoryMaximumMiB),
 		models,
 		lightMaps,
 		generated,
@@ -340,25 +358,29 @@ const perPath = (of) =>
  * @property {number} levels The mip levels that it takes on the GPU.
  * @property {Record<GpuPath, string>} formats
  * @property {PathBytes} gpuBytes
+ * @property {PathBytes} engineBytes The bytes that wait in engine memory until the upload: a KTX2
+ *   file's levels in the path's format, and a light map's texels. An image waits as the browser's
+ *   decoded image, outside engine memory.
  * @property {PathBytes} copyBytes The bytes that the devices of each path keep after the upload:
- *   none where they keep no copies.
+ *   none where they keep no copies. A copy stays where the texels waited.
  */
 
 /** @typedef {Omit<TextureRecord, 'name' | 'class' | 'firstView'>} TextureSize */
 
 /**
- * A texture's record from its size and its format on each path. `copyOf` gives the bytes of its
- * copy from its GPU bytes, on a path whose devices keep one.
+ * A texture's record from its size and its format on each path. Data, such as a KTX2 file's levels,
+ * waits in engine memory as the GPU will hold it, and a phone's copy keeps all of it there. An image
+ * waits as the browser's decoded image, and a phone's copy is that image: `imageBytes`.
  *
  * @param {number} width
  * @param {number} height
  * @param {number} layers
  * @param {number} levels
  * @param {(path: GpuPath) => string} formatOf
- * @param {(gpuBytes: number) => number} copyOf
+ * @param {number | null} imageBytes The bytes of an image's decoded top level, or null for data.
  * @returns {TextureSize}
  */
-function sized(width, height, layers, levels, formatOf, copyOf) {
+function sized(width, height, layers, levels, formatOf, imageBytes) {
 	const formats = perPath(formatOf);
 	const gpuBytes = perPath((path) =>
 		textureBytes(/** @type {any} */ (formats[path]), width, height, layers, levels),
@@ -369,7 +391,8 @@ function sized(width, height, layers, levels, formatOf, copyOf) {
 		levels,
 		formats,
 		gpuBytes,
-		copyBytes: perPath((path) => (GPU_PATHS[path].copies ? copyOf(gpuBytes[path]) : 0)),
+		engineBytes: perPath((path) => (imageBytes === null ? gpuBytes[path] : 0)),
+		copyBytes: perPath((path) => (GPU_PATHS[path].copies ? (imageBytes ?? gpuBytes[path]) : 0)),
 	};
 }
 
@@ -416,7 +439,11 @@ function sized(width, height, layers, levels, formatOf, copyOf) {
  * @property {number} files
  * @property {number} downloadBytes
  * @property {PathBytes} residentBytes The textures' GPU bytes on each path.
- * @property {PathBytes} copyBytes The copies that the devices of each path keep.
+ * @property {{ upload: PathBytes, copies: PathBytes }} engineBytes The engine memory that the
+ *   textures take on each path: their data that waits for the upload, and the copies that stay there
+ *   after it on the paths whose devices keep copies.
+ * @property {PathBytes} copyBytes The copies that the devices of each path keep, in engine memory and
+ *   as the browser's decoded images.
  * @property {{ main: number, shadow: number, prepass: number, total: number }} pipelines The
  *   distinct keys of each pass. The total counts the prepass only where the scene draws one.
  * @property {number} triangles The placed triangles, at full detail.
@@ -438,13 +465,26 @@ function sized(width, height, layers, levels, formatOf, copyOf) {
  */
 
 /**
+ * A figure of engine memory as checked against the page's maximum.
+ *
+ * @typedef {object} EngineCheck
+ * @property {'firstView' | 'scene'} part
+ * @property {'upload' | 'copies'} figure The texture data that waits for the upload, or the copies
+ *   that stay after it.
+ * @property {GpuPath} path
+ * @property {number} value
+ * @property {number} max
+ * @property {boolean} pass
+ */
+
+/**
  * The report of a scene.
  *
  * @typedef {object} BudgetReport
  * @property {string} scene
  * @property {string | null} budget
  * @property {string} root
- * @property {{ probeGrid: boolean, shadowLights: boolean, depthPrepass: boolean }} choices
+ * @property {{ probeGrid: boolean, shadowLights: boolean, depthPrepass: boolean, memoryMaximumMiB: number }} choices
  * @property {Record<GpuPath, { devices: string, copies: boolean }>} paths
  * @property {{ name: string, firstView: Figures, scene: Figures }[]} classes
  * @property {{ firstView: Figures, scene: Figures }} total
@@ -452,6 +492,8 @@ function sized(width, height, layers, levels, formatOf, copyOf) {
  * @property {FileRecord[]} files
  * @property {TextureRecord[]} textures
  * @property {Check[]} checks
+ * @property {EngineCheck[]} engineChecks The scene's engine memory against the page's maximum,
+ *   which warns and does not fail the command.
  * @property {string[]} warnings
  * @property {string[]} errors
  * @property {boolean} pass
@@ -661,7 +703,7 @@ export function textureOf(bytes, mipmaps) {
 			header.layers,
 			mipmaps ? header.levels : 1,
 			(path) => ktx2Format(GPU_PATHS[path].families, header),
-			(gpuBytes) => gpuBytes,
+			null,
 		);
 	}
 	const size = headerSize(bytes);
@@ -673,7 +715,7 @@ export function textureOf(bytes, mipmaps) {
 		1,
 		mipmaps ? fullChain(width, height) : 1,
 		() => 'rgba8unorm',
-		() => textureBytes('rgba8unorm', width, height, 1, 1),
+		textureBytes('rgba8unorm', width, height, 1, 1),
 	);
 }
 
@@ -682,7 +724,7 @@ export function textureOf(bytes, mipmaps) {
  * direction page, one texture of two levels, the light at level 0 and the direction at level 1, in
  * 8-bit sRGB color for an `rgb8` map or half floats for an `rgba16float` one. A map of one texel
  * has no second level, so its direction takes a texture of its own, of one texel too. Its texels
- * are data, which a phone keeps as the GPU holds them.
+ * are data, which wait in engine memory, and which a phone keeps there as the GPU holds them.
  *
  * @param {{ format?: string, width: number, height: number }} radiance
  * @param {boolean} direction
@@ -698,7 +740,7 @@ export function lightMapTexture(radiance, direction) {
 		direction && !mipDirection ? 2 : 1,
 		mipDirection ? 2 : 1,
 		() => format,
-		(gpuBytes) => gpuBytes,
+		null,
 	);
 }
 
@@ -904,6 +946,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			levels: 0,
 			formats: perPath(() => 'stated'),
 			gpuBytes: perPath(() => entry.bytes),
+			engineBytes: perPath(() => 0),
 			copyBytes: perPath(() => 0),
 		}));
 	});
@@ -918,9 +961,10 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 	const figuresOf = (take) => {
 		const taken = fileList.filter(take);
 		const made = textureList.filter(take);
-		/** @param {'gpuBytes' | 'copyBytes'} field */
+		/** @param {'gpuBytes' | 'engineBytes' | 'copyBytes'} field */
 		const sum = (field) =>
 			perPath((path) => made.reduce((total, one) => total + one[field][path], 0));
+		const upload = sum('engineBytes');
 		const placed = models.filter((model) => take(model) && model.placements > 0);
 		/** @param {'main' | 'shadow' | 'prepass'} pass */
 		const keys = (pass) => new Set(placed.flatMap((model) => model.pipelines[pass])).size;
@@ -934,6 +978,10 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			files: taken.length,
 			downloadBytes: taken.reduce((total, file) => total + file.bytes, 0),
 			residentBytes: sum('gpuBytes'),
+			engineBytes: {
+				upload,
+				copies: perPath((path) => (GPU_PATHS[path].copies ? upload[path] : 0)),
+			},
 			copyBytes: sum('copyBytes'),
 			pipelines: {
 				main,
@@ -1007,6 +1055,21 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		({ preset, limitMiB, bytes, figure }) =>
 			`the scene's textures take ${shownMiB(bytes)} of GPU memory on ${figure === 'etc2' ? 'a phone' : 'a desktop GPU'}, past the ${limitMiB} MiB that the ${preset} preset gives textures, so the engine drops their top mip levels there`,
 	);
+	const maxEngineBytes = scene.memoryMaximumMiB * 2 ** 20;
+	/** @type {EngineCheck[]} */
+	const engineChecks = LOAD_PARTS.flatMap((part) =>
+		ENGINE_FIGURES.flatMap((figure) =>
+			PATHS.filter((path) => figure === 'upload' || GPU_PATHS[path].copies).map((path) => {
+				const value = total[part].engineBytes[figure][path];
+				return { part, figure, path, value, max: maxEngineBytes, pass: value <= maxEngineBytes };
+			}),
+		),
+	);
+	for (const entry of engineChecks)
+		if (!entry.pass)
+			warnings.push(
+				`${entry.figure === 'upload' ? `the ${PART_NAMES[entry.part]}'s texture data takes` : `the copies that phones keep of the ${PART_NAMES[entry.part]}'s textures take`} ${shownMiB(entry.value)} of engine memory on ${entry.path}, ${shownExcess(entry.value - entry.max)} past the page's maximum of ${scene.memoryMaximumMiB} MiB, where the engine stops with E1109`,
+			);
 	return {
 		scene: shownPath(scenePath),
 		budget: budget ? shownPath(budget.path) : null,
@@ -1015,6 +1078,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			probeGrid: scene.probeGrid,
 			shadowLights: scene.shadowLights,
 			depthPrepass: scene.depthPrepass,
+			memoryMaximumMiB: scene.memoryMaximumMiB,
 		},
 		paths: perPath((path) => ({
 			devices: GPU_PATHS[path].devices,
@@ -1026,6 +1090,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		files: fileList,
 		textures: textureList,
 		checks,
+		engineChecks,
 		warnings,
 		errors,
 		pass: errors.length === 0 && checks.every((entry) => entry.pass),
@@ -1044,6 +1109,15 @@ const LIMIT_NAMES = /** @type {Record<LoadLimit, string>} */ ({
 
 /** The name of a part of the load in the report. */
 const PART_NAMES = { firstView: 'first view', scene: 'whole scene' };
+
+/** The figures of engine memory that the report checks against the page's maximum. */
+const ENGINE_FIGURES = /** @type {const} */ (['upload', 'copies']);
+
+/** The name of each figure of engine memory in the report. */
+const ENGINE_FIGURE_NAMES = {
+	upload: 'the texture data that waits for the upload',
+	copies: 'the copies that phones keep',
+};
 
 /** A count with its thousands marked. */
 const shownCount = (/** @type {number} */ count) => count.toLocaleString('en-US');
@@ -1064,14 +1138,17 @@ const shownExcess = (/** @type {number} */ bytes) =>
  * @param {Figures} figures
  */
 function figureLines(label, figures) {
-	const resident = PATHS.map((path) => `${path} ${shownMiB(figures.residentBytes[path])}`);
-	const copies = PATHS.filter((path) => GPU_PATHS[path].copies).map(
-		(path) => `${path} ${shownMiB(figures.copyBytes[path])}`,
-	);
+	/** @param {PathBytes} bytes @param {boolean} [copying] */
+	const byPath = (bytes, copying = false) =>
+		PATHS.filter((path) => !copying || GPU_PATHS[path].copies)
+			.map((path) => `${path} ${shownMiB(bytes[path])}`)
+			.join(', ');
 	const { main, shadow, prepass, total } = figures.pipelines;
 	return [
 		`  ${label}: ${counted(figures.files, 'file')}, ${shownMiB(figures.downloadBytes)} to download`,
-		`    textures in GPU memory: ${resident.join(', ')}; copies kept: ${copies.join(', ')}`,
+		`    textures in GPU memory: ${byPath(figures.residentBytes)}`,
+		`    texture data in engine memory until the upload: ${byPath(figures.engineBytes.upload)}`,
+		`    copies kept after the upload: ${byPath(figures.copyBytes, true)}; in engine memory: ${byPath(figures.engineBytes.copies, true)}`,
 		`    pipelines: ${total} (${main} main, ${shadow} shadow, ${prepass} prepass)`,
 		`    placed: ${shownCount(figures.triangles)} triangles in ${shownCount(figures.draws)} draws; every level: ${shownCount(figures.allLevels.triangles)} triangles in ${shownCount(figures.allLevels.draws)} draws`,
 	];
@@ -1105,6 +1182,21 @@ export function budgetLines(report) {
 		`GPU paths: ${PATHS.map((path) => `${path} for ${report.paths[path].devices}`).join('; ')}.`,
 		`Pipelines count the keys of the models' own draws: the main pass${probeGrid ? ' with the probe grid' : ''}, the shadow pass${shadowLights ? '' : ', which no light draws here'}, and the depth prepass, which counts in the total ${depthPrepass ? 'since the scene draws it' : 'only where the scene draws it'}. Compute, post effects, the sky, lines, particles, copies and custom materials are not counted.`,
 	);
+	lines.push(
+		'',
+		`engine memory of the textures, against the page's maximum of ${report.choices.memoryMaximumMiB} MiB, which the meshes and the engine's own data share`,
+	);
+	for (const part of LOAD_PARTS)
+		for (const figure of ENGINE_FIGURES) {
+			const own = report.engineChecks.filter(
+				(entry) => entry.part === part && entry.figure === figure,
+			);
+			const shown = own.map(
+				(entry) =>
+					`${entry.path} ${shownMiB(entry.value)} (${entry.pass ? `${shownMiB(entry.max - entry.value)} left for the rest` : `${shownExcess(entry.value - entry.max)} over`})`,
+			);
+			lines.push(`  ${PART_NAMES[part]}, ${ENGINE_FIGURE_NAMES[figure]}: ${shown.join(', ')}`);
+		}
 	if (report.checks.length > 0) {
 		lines.push('', 'limits');
 		for (const entry of report.checks) {
