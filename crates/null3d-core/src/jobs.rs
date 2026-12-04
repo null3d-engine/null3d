@@ -85,10 +85,13 @@
 //! waits until each worker has run it, and a worker that never does stalls the measurement, and
 //! with it the whole page. While the yield word ([`JobSystem::yield_word`]) is not zero, an idle
 //! worker returns [`LoopExit::Yielded`] in place of spinning or blocking, whenever no frame chunk
-//! is left to claim. The host lets the thread run its tasks, waits a moment on the wake word
-//! without blocking, and calls the loop again, so the worker still helps with the frame jobs.
-//! Such a wait does not register as a sleeper, so while the yield word is not zero every new
-//! frame job wakes the wake word's waiters whether or not a sleeper is registered.
+//! is left to claim. Before it returns, it runs at most one queued background task, so the tasks
+//! go on while the browser holds its answer, which can take a garbage collection's wait of many
+//! seconds, and the thread still runs its own tasks between them. The host lets the thread run
+//! its tasks, waits a moment on the wake word without blocking, and calls the loop again, so the
+//! worker still helps with the frame jobs and the background tasks. Such a wait does not register
+//! as a sleeper, so while the yield word is not zero every new frame job and background task
+//! wakes the wake word's waiters whether or not a sleeper is registered.
 //! The host that measures adds one to the word, bumps the wake word and wakes every sleeper, as
 //! for a stop, and takes the one off again when the measurement ends.
 //!
@@ -459,7 +462,7 @@ impl JobSystem {
         {
             want();
         }
-        self.wake_workers(false, false);
+        self.wake_workers(false, true);
         Ok(())
     }
 
@@ -507,10 +510,11 @@ impl JobSystem {
     }
 
     /// The body of job worker `worker_index` (from 0 to the worker count minus 1). It runs frame
-    /// chunks first. When no chunk is left, it leaves for the host's calls and for the yield word,
-    /// then runs background tasks, and blocks when idle. It returns [`LoopExit::Called`] for a
-    /// call, [`LoopExit::Yielded`] while the yield word is not zero, and [`LoopExit::Stopped`]
-    /// after [`JobSystem::shutdown`] or at once for an index past the worker count.
+    /// chunks first. When no chunk is left, it leaves for the host's calls, then runs background
+    /// tasks, and blocks when idle. While the yield word is not zero it runs at most one background
+    /// task per call and then leaves for the host. It returns [`LoopExit::Called`] for a call,
+    /// [`LoopExit::Yielded`] while the yield word is not zero, and [`LoopExit::Stopped`] after
+    /// [`JobSystem::shutdown`] or at once for an index past the worker count.
     pub fn worker_loop(&self, worker_index: u32) -> LoopExit {
         let Some(calls) = self.calls.get(worker_index as usize) else {
             return LoopExit::Stopped;
@@ -519,6 +523,8 @@ impl JobSystem {
         let me = WorkerId::job_worker(worker_index);
         let previous = CURRENT_WORKER.with(|c| c.replace(me.0));
         let mut idle_rounds = 0;
+        // True once this call ran a background task while the yield word was set.
+        let mut ran_while_yielding = false;
         let mut exit = LoopExit::Stopped;
         while !self.shutdown.load(Ordering::Acquire) {
             if let Some(chunk) = self.try_claim() {
@@ -533,14 +539,18 @@ impl JobSystem {
                 break;
             }
             if !frame_work && self.yielding.0.load(Ordering::Acquire) != 0 {
+                // One task per call keeps the queue moving while the thread still runs the host's
+                // tasks between them, such as the browser's measurement.
+                if !ran_while_yielding && let Some(task) = self.background.pop() {
+                    self.run_background(task, me);
+                    ran_while_yielding = true;
+                    continue;
+                }
                 exit = LoopExit::Yielded;
                 break;
             }
             if !frame_work && let Some(task) = self.background.pop() {
-                self.refresh_memory();
-                let started = self.work_started(me);
-                (task.run)(task.arg, me);
-                self.work_finished(me, started);
+                self.run_background(task, me);
                 idle_rounds = 0;
                 continue;
             }
@@ -682,6 +692,14 @@ impl JobSystem {
         self.done.0.fetch_add(1, Ordering::Release);
     }
 
+    /// Runs one background task on a job worker, and adds its time to the worker's busy time.
+    fn run_background(&self, task: BackgroundTask, worker: WorkerId) {
+        self.refresh_memory();
+        let started = self.work_started(worker);
+        (task.run)(task.arg, worker);
+        self.work_finished(worker, started);
+    }
+
     /// The clock's time when a job worker starts a piece of work, or `None` when the work is not
     /// timed: on the calling thread, whose own timers cover it, or without a clock.
     #[inline]
@@ -708,12 +726,12 @@ impl JobSystem {
     /// Makes new work visible to sleeping workers: bumps the wake word, then wakes one or all
     /// sleepers when any are registered. While the host lets idle workers leave the loop, each such
     /// worker waits on the wake word too, without blocking and without registering. So a wake for
-    /// a frame job (`frame_job`) goes out then as well: without it, a worker that left would miss
-    /// the job until its host's wait times out. Other wakes leave such workers waiting, as a worker
-    /// that left takes no work but a frame job's.
-    fn wake_workers(&self, all: bool, frame_job: bool) {
+    /// work that such a worker takes (`for_leavers`), a frame job or a background task, goes out
+    /// then as well: without it, a worker that left would miss the work until its host's wait times
+    /// out. Other wakes leave such workers waiting.
+    fn wake_workers(&self, all: bool, for_leavers: bool) {
         self.wake.0.fetch_add(1, Ordering::SeqCst);
-        let left = frame_job && self.yielding.0.load(Ordering::SeqCst) != 0;
+        let left = for_leavers && self.yielding.0.load(Ordering::SeqCst) != 0;
         if left || self.sleepers.load(Ordering::SeqCst) > 0 {
             if all {
                 wait::wake_all(&self.wake.0);
@@ -1136,5 +1154,74 @@ mod tests {
         }
         waiter.join().expect("the waiter panicked");
         assert!(woke, "the frame job left the waiting worker asleep");
+    }
+
+    /// While the browser measures the page's memory, a worker that leaves for the host still runs
+    /// the queued background tasks, one per return, so a load that waits on one, such as a clip's
+    /// resampling, does not wait for the measurement to end.
+    #[test]
+    fn a_worker_that_leaves_for_the_host_runs_one_background_task_per_return() {
+        static RUNS: AtomicU32 = AtomicU32::new(0);
+        fn count(_: u64, _: WorkerId) {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+        }
+        let jobs = JobSystem::with_config(JobConfig {
+            workers: 1,
+            spin_rounds: 0,
+            ..JobConfig::default()
+        });
+        jobs.yield_word().fetch_add(1, Ordering::SeqCst);
+        for arg in 0..2 {
+            jobs.spawn_background(BackgroundTask { run: count, arg })
+                .expect("the queue has room");
+        }
+        for runs in 1..=2 {
+            assert_eq!(jobs.worker_loop(0), LoopExit::Yielded);
+            assert_eq!(RUNS.load(Ordering::SeqCst), runs);
+        }
+        assert_eq!(jobs.worker_loop(0), LoopExit::Yielded);
+        assert_eq!(RUNS.load(Ordering::SeqCst), 2);
+        assert_eq!(jobs.pending_background(), 0);
+    }
+
+    /// A background task wakes a worker that left for the host, as a frame job does, so the task
+    /// does not wait for the host's wait to time out.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // The test runs the waiting host on a native thread.
+    fn a_background_task_wakes_a_worker_that_left_for_the_host() {
+        use std::time::Duration;
+        fn nothing(_: u64, _: WorkerId) {}
+        let jobs = std::sync::Arc::new(JobSystem::with_config(JobConfig {
+            workers: 1,
+            spin_rounds: 0,
+            ..JobConfig::default()
+        }));
+        jobs.yield_word().fetch_add(1, Ordering::SeqCst);
+        let (sent, got) = std::sync::mpsc::channel();
+        let waiter = {
+            let jobs = std::sync::Arc::clone(&jobs);
+            std::thread::spawn(move || {
+                let (wake, _) = jobs.stop_words();
+                let seen = wake.load(Ordering::SeqCst);
+                sent.send(()).expect("the test listens");
+                crate::wait::wait(wake, seen);
+                sent.send(()).expect("the test listens");
+            })
+        };
+        got.recv().expect("the waiter starts");
+        // Time for the waiter to block, so the task's wake is what ends its wait.
+        std::thread::sleep(Duration::from_millis(50));
+        jobs.spawn_background(BackgroundTask {
+            run: nothing,
+            arg: 0,
+        })
+        .expect("the queue has room");
+        let woke = got.recv_timeout(Duration::from_secs(5)).is_ok();
+        if !woke {
+            let (wake, _) = jobs.stop_words();
+            crate::wait::wake_all(wake);
+        }
+        waiter.join().expect("the waiter panicked");
+        assert!(woke, "the background task left the waiting worker asleep");
     }
 }
