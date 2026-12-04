@@ -1,6 +1,6 @@
-// Runs the destroy memory sketch and reads the engine's WebAssembly memory at each of its
-// checkpoints, while the sketch waits. Reports what each checkpoint found, and the failures that
-// the engine heard.
+// Runs the destroy memory sketch and reads, at each of its checkpoints while the sketch waits, the
+// engine's WebAssembly memory and the texture bytes that the thread that draws holds. Reports what
+// each checkpoint found, and the failures that the engine heard.
 //
 // The preset is fixed, as the engine's other measurement pages fix it. An engine that chooses its
 // own preset starts on a heavier one and runs the preset check, which lowers it a moment after the
@@ -18,6 +18,7 @@ interface Checkpoint {
 	meshBytes: number;
 	textureBytes: number;
 	wasmBytes?: number | null;
+	gpuTextureBytes?: number | null;
 }
 
 run('destroy-memory', async () => {
@@ -39,7 +40,11 @@ run('destroy-memory', async () => {
 			const checkpoint = data as Checkpoint;
 			progress(`checkpoint after round ${checkpoint.round}`);
 			const stats = await engine.measure(0.1);
-			checkpoints.push({ ...checkpoint, wasmBytes: stats.memory.wasmBytes });
+			checkpoints.push({
+				...checkpoint,
+				wasmBytes: stats.memory.wasmBytes,
+				gpuTextureBytes: stats.textures?.gpuBytes ?? null,
+			});
 			engine.postToSketch('go');
 		}),
 	);

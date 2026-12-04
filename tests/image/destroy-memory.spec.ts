@@ -2,9 +2,12 @@
 // texture, a face with morph targets, and a scene with stored raycast trees, with copies, an
 // instance batch and raycasts each round. Two rules judge the memory:
 //
-// - The GPU memory of meshes and of textures may not grow past its figure at the end of a short
-//   warm-up of fixed length. Each kind is judged on its own, every round, so a leak that also grows
-//   the heap every round still fails here, at the round where its own figure first grows.
+// - Three GPU memory figures may not grow past their figures at the end of a short warm-up of fixed
+//   length: the core's count of mesh bytes and of texture bytes, and the texture bytes that the
+//   thread that draws holds. Each kind is judged on its own, every round, so a leak that also grows
+//   the heap every round still fails here, at the round where its own figure first grows. The
+//   thread that draws reports no figure for a measurement in which it drew no frame, which a slow
+//   software GPU can give, so the check skips such a checkpoint.
 // - The WebAssembly heap may grow only at the allocator's pace. The engine's start-up takes longer
 //   than a few rounds on a slow machine, and the heap never gives a page back, so it is bounded by
 //   its growth over the run, not by a round from which it must hold.
@@ -24,6 +27,7 @@ interface Checkpoint {
 	meshBytes: number;
 	textureBytes: number;
 	wasmBytes: number | null;
+	gpuTextureBytes: number | null;
 }
 
 interface MemoryResult {
@@ -39,11 +43,13 @@ const ROUNDS = 400;
 /**
  * The most pages that the heap may add over the run, per hundred rounds. The heap does not grow
  * every round: it steps up two pages, 131,072 bytes, when an allocation's temporary peak passes the
- * pages it holds, and then holds that figure for dozens of rounds. WebGL2's 400 rounds stepped five
- * times, 10 pages, and WebGPU's twice, four pages, with the mesh and texture sets flat on both. A
- * page-a-round leak would add 400. So this bound sits well above the steps and far below a leak. The
- * round of the heap's last step, its settle, stays in the log as context, not as a verdict: it is
- * the allocator's clock, and it moves between runs of the same code.
+ * pages it holds, and then holds that figure for dozens of rounds. Most steps come where a table
+ * that grows to a bound doubles: the texture slots' table and, on WebGL2, the batch slots' clusters.
+ * Over 400 rounds WebGL2 stepped two to four times, four to eight pages, and WebGPU twice, four
+ * pages, with the GPU figures flat on both. A page-a-round leak would add 400. So this bound sits
+ * well above the steps and far below a leak. The round of the heap's last step, its settle, stays in
+ * the log as context, not as a verdict: it is the allocator's clock, and it moves between runs of
+ * the same code.
  */
 const GROWTH_PAGES_PER_100_ROUNDS = 4;
 
@@ -51,9 +57,10 @@ const GROWTH_PAGES_PER_100_ROUNDS = 4;
 const PAGE_BYTES = 65_536;
 
 /**
- * The rounds after which the mesh and texture figures must hold. Both figures hold from the first
- * round on every machine measured, slow ones included, because the engine's start-up adds to the
- * heap and not to them. A few rounds give the first loads' uploads time to land.
+ * The rounds after which the GPU memory figures must hold. The core's mesh and texture figures hold
+ * from the first round on every machine measured, slow ones included, because the engine's start-up
+ * adds to the heap and not to them. The drawing thread's texture figure holds from the first round
+ * on WebGPU and from the second on WebGL2. A few rounds give the first loads' uploads time to land.
  */
 const WARM_ROUNDS = 5;
 
@@ -61,23 +68,38 @@ const WARM_ROUNDS = 5;
 const GPU_KINDS = [
 	['meshBytes', 'mesh'],
 	['textureBytes', 'texture'],
+	['gpuTextureBytes', 'drawing thread texture'],
 ] as const;
+
+type GpuField = (typeof GPU_KINDS)[number][0];
+
+/** The checkpoints that hold a figure of a memory kind, with that figure. */
+function measured(checkpoints: readonly Checkpoint[], field: GpuField | 'wasmBytes') {
+	return checkpoints.flatMap((point) => {
+		const bytes = point[field];
+		return bytes === null ? [] : [{ round: point.round, bytes }];
+	});
+}
 
 /**
  * Each GPU memory kind that grew past its figure at the end of the warm-up: the kind, the first
- * round that holds more, and both figures.
+ * round that holds more, and both figures. A kind with no figure after the warm-up fails too.
  */
 function gpuGrowth(checkpoints: readonly Checkpoint[], warmRounds: number): string[] {
-	const reference = checkpoints.find((point) => point.round === warmRounds);
-	if (!reference) return [`no checkpoint after round ${warmRounds}, the end of the warm-up`];
 	const grown: string[] = [];
 	for (const [field, kind] of GPU_KINDS) {
-		const first = checkpoints.find(
-			(point) => point.round > warmRounds && point[field] > reference[field],
+		const figures = measured(checkpoints, field);
+		const reference = figures.find((point) => point.round >= warmRounds);
+		if (!reference) {
+			grown.push(`${kind} memory has no figure after round ${warmRounds}, the end of the warm-up`);
+			continue;
+		}
+		const first = figures.find(
+			(point) => point.round > reference.round && point.bytes > reference.bytes,
 		);
 		if (first)
 			grown.push(
-				`${kind} memory grew at round ${first.round}: ${first[field]} bytes, against ${reference[field]} after round ${warmRounds}`,
+				`${kind} memory grew at round ${first.round}: ${first.bytes} bytes, against ${reference.bytes} after round ${reference.round}`,
 			);
 	}
 	return grown;
@@ -86,13 +108,19 @@ function gpuGrowth(checkpoints: readonly Checkpoint[], warmRounds: number): stri
 /** The most steps of a GPU memory kind that the log names: a leak steps every round. */
 const LOGGED_STEPS = 16;
 
-/** The rounds where a GPU memory kind's figure changes, as `round: bytes`, from the first round. */
-function steps(checkpoints: readonly Checkpoint[], field: (typeof GPU_KINDS)[number][0]): string {
-	const all = checkpoints
-		.filter((point, k) => k === 0 || point[field] !== checkpoints[k - 1]?.[field])
-		.map((point) => `${point.round}: ${point[field]}`);
+/**
+ * The rounds where a memory kind's figure changes, as `round: bytes`, from its first figure, and
+ * the number of checkpoints without one.
+ */
+function steps(checkpoints: readonly Checkpoint[], field: GpuField | 'wasmBytes'): string {
+	const figures = measured(checkpoints, field);
+	const missing = checkpoints.length - figures.length;
+	const all = figures
+		.filter((point, k) => k === 0 || point.bytes !== figures[k - 1]?.bytes)
+		.map((point) => `${point.round}: ${point.bytes}`);
 	const more = all.length - LOGGED_STEPS;
-	return `${all.slice(0, LOGGED_STEPS).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+	const shown = `${all.slice(0, LOGGED_STEPS).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+	return missing > 0 ? `${shown}; no figure at ${missing} checkpoints` : shown;
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
@@ -144,6 +172,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		console.log(
 			`${gpu}: the heap settled at round ${settled.round} and added ${added} pages over ${ROUNDS} rounds`,
 		);
+		console.log(`${gpu}: heap bytes by round, ${steps(checkpoints, 'wasmBytes')}`);
 		expect(first.wasmBytes).toBeGreaterThan(0);
 		// The heap's steps are the allocator's, two pages at a time; only a growth at a leak's rate
 		// fails.
