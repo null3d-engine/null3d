@@ -68,7 +68,9 @@ The count attribute follows the official figure, `load.firstFramePipelines`. Whe
 
 The marks describe one start, once each. A scene swap leaves them, because the header keeps its times once per engine. A swap has its own promise and progress stages.
 
-A new engine on the same canvas removes the old attributes when its start begins, and writes its own. The old performance marks stay on the page's timeline, so a tool reads the newest entry of each name. A GPU loss after the first frame moves no time in the header.
+A new engine on the same canvas removes the old attributes when its start begins, and writes its own.
+
+The old performance marks stay on the page's timeline. Once the canvas holds the new start's marks, a tool reads the entries after the newest `null3d-engine-start`. When several engines share the page, it reads the canvas attributes. A GPU loss after the first frame moves no time in the header.
 
 The rejected options:
 
@@ -77,7 +79,7 @@ The rejected options:
 - Attributes on the document's root element: two engines on one page would overwrite each other. The canvas is the element that the engine owns.
 - The page's time of each thread's message: the order of steps on different threads can flip, as the paragraph on the threads' times says.
 - Marks for each swap: a swap's marks would replace the start's, and a harness that times the start would read a swap.
-- Clearing the old start's performance marks when a new engine starts: the engines of one page share one timeline. A new start would remove the marks of another engine that still runs. A tool reads the newest entry of each name instead.
+- Clearing the old start's performance marks when a new engine starts: the engines of one page share one timeline. A new start would remove the marks of another engine that still runs. A tool instead reads the entries after the newest `null3d-engine-start`, once the canvas holds the new start's marks. When several engines share the page, it reads the canvas attributes.
 - Marks for each texture or frame: they would make the page's thread work in every frame. A harness needs the stages, and the texture progress counts already give them.
 
 ## Consequences

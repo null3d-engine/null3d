@@ -267,9 +267,9 @@ Some starts change the rest of the order:
 
 The marks describe one start. A scene swap with `engine.swapScene` leaves them as they are: time a swap with its promise and its `onProgress` stages. A destroyed engine leaves its marks on the canvas.
 
-A new engine on the same canvas removes them when its start begins, and writes its own. The page's timeline keeps the old performance marks beside the new ones, so read the newest entry of each name. A GPU loss after the first frame changes no mark.
+A new engine on the same canvas removes them when its start begins, and writes its own. A GPU loss after the first frame changes no mark.
 
-With several engines on one page, each canvas holds its own start's attributes. The performance marks of every engine share the page's timeline.
+The page's timeline keeps the old performance marks beside the new ones. So once the canvas holds the new start's first-frame and textures-resident attributes, read the entries that come after the newest `null3d-engine-start`. With several engines on one page, read each canvas's attributes, since the timeline mixes the engines' marks.
 
 <details>
 <summary>Technical details: where the marks come from</summary>
