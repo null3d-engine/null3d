@@ -172,9 +172,10 @@ This time comes from the handing out, so more job workers do not shorten it. Lea
 
 - `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays each scene's and each example's windows through the frame loop. It stops at the window that asks for the most job workers.
   - It checks that the loop asks for the same job workers, and that the check's frames stay under the cut-off. Runs whose frames stay under it must never time a loop.
-  - With the cut-off at 1,088 it fails on the check's frames, and at 43,984 on skyway's.
-- `times the loops of a static scene whose frames hand out two heavy runs to cull` checks that 2 runs of 4,096 rows start the timing.
-  - `times the loops of skinned characters, whose work is 6 rows for each joint` checks the same for island's 2,844 joints, and for crowds of 42 and 400 characters of 48 joints. With the cut-off at 43,983 both tests fail.
+  - It holds the cut-off from 1,089 to 43,983. At 1,088 it fails on the check's frames, and at 43,984 on skyway's.
+- `times the loops of a static scene whose frames hand out two heavy runs to cull` checks that 2 runs of 4,096 rows start the timing. It fails with the cut-off at 8,193 or more.
+  - `times the loops of skinned characters, whose work is 6 rows for each joint` checks the same for island's 2,844 joints, and for crowds of 42 and 400 characters of 48 joints. The 42 characters count 12,096 rows, so it fails with the cut-off at 12,097 or more.
+  - Together the tests hold the cut-off from 1,089 to 8,192.
   - The core's test `a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work` checks the work of such a cull.
   - `a_transform_update_hands_out_each_object_as_3_rows`, `a_frame_step_hands_out_each_joint_as_6_rows`, `a_ray_batch_hands_out_each_ray_as_370_rows` and `the_blockers_hand_out_each_triangle_as_8_rows` check the four row weights. Each fails without its weight.
 - `asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones` replays heavy frames every other frame. They take 420, 400 and 380 µs, heavy first and empty first, and 400 µs is the threshold's edge. Both rules ask in their first window at 420 and 400 µs, and neither asks at 380.
