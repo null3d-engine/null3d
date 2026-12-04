@@ -1,9 +1,13 @@
 // Loads and destroys models 400 times on each GPU path: a skinned and animated fox with a
 // texture, a face with morph targets, and a scene with stored raycast trees, with copies, an
-// instance batch and raycasts each round. The engine's start-up takes longer than a few rounds on
-// a slow machine, and the heap never gives a page back, so the test finds the round from which the
-// WebAssembly memory holds one figure — within a bounded warm-up — and requires it and the GPU
-// memory of meshes and textures to stay there to the last round.
+// instance batch and raycasts each round. Two rules judge the memory:
+//
+// - The GPU memory of meshes and of textures may not grow past its figure at the end of a short
+//   warm-up of fixed length. Each kind is judged on its own, every round, so a leak that also grows
+//   the heap every round still fails here, at the round where its own figure first grows.
+// - The WebAssembly heap may grow only at the allocator's pace. The engine's start-up takes longer
+//   than a few rounds on a slow machine, and the heap never gives a page back, so it is bounded by
+//   its growth over the run, not by a round from which it must hold.
 //
 // Each checkpoint's measurement also asks Chrome for the page's memory, which Chrome answers at its
 // next garbage collection, many seconds later. The job workers leave their loop for it meanwhile,
@@ -37,15 +41,59 @@ const ROUNDS = 400;
  * every round: it steps up two pages, 131,072 bytes, when an allocation's temporary peak passes the
  * pages it holds, and then holds that figure for dozens of rounds. WebGL2's 400 rounds stepped five
  * times, 10 pages, and WebGPU's twice, four pages, with the mesh and texture sets flat on both. A
- * page-a-round leak would add 400. So this bound sits well above the steps and far below a leak, and
- * the settle is kept in the result as context, not as the verdict: it names the round of the last
- * step, which is the allocator's clock. Drawn at the landed head, one run passed both paths where
- * CI's run failed WebGPU at round 395, which is the same code and the same head.
+ * page-a-round leak would add 400. So this bound sits well above the steps and far below a leak. The
+ * round of the heap's last step, its settle, stays in the log as context, not as a verdict: it is
+ * the allocator's clock, and it moves between runs of the same code.
  */
 const GROWTH_PAGES_PER_100_ROUNDS = 4;
 
 /** The bytes of one page of the engine's WebAssembly memory. */
 const PAGE_BYTES = 65_536;
+
+/**
+ * The rounds after which the mesh and texture figures must hold. Both figures hold from the first
+ * round on every machine measured, slow ones included, because the engine's start-up adds to the
+ * heap and not to them. A few rounds give the first loads' uploads time to land.
+ */
+const WARM_ROUNDS = 5;
+
+/** The GPU memory kinds that the test judges each round, with the names its failures give. */
+const GPU_KINDS = [
+	['meshBytes', 'mesh'],
+	['textureBytes', 'texture'],
+] as const;
+
+/**
+ * Each GPU memory kind that grew past its figure at the end of the warm-up: the kind, the first
+ * round that holds more, and both figures.
+ */
+function gpuGrowth(checkpoints: readonly Checkpoint[], warmRounds: number): string[] {
+	const reference = checkpoints.find((point) => point.round === warmRounds);
+	if (!reference) return [`no checkpoint after round ${warmRounds}, the end of the warm-up`];
+	const grown: string[] = [];
+	for (const [field, kind] of GPU_KINDS) {
+		const first = checkpoints.find(
+			(point) => point.round > warmRounds && point[field] > reference[field],
+		);
+		if (first)
+			grown.push(
+				`${kind} memory grew at round ${first.round}: ${first[field]} bytes, against ${reference[field]} after round ${warmRounds}`,
+			);
+	}
+	return grown;
+}
+
+/** The most steps of a GPU memory kind that the log names: a leak steps every round. */
+const LOGGED_STEPS = 16;
+
+/** The rounds where a GPU memory kind's figure changes, as `round: bytes`, from the first round. */
+function steps(checkpoints: readonly Checkpoint[], field: (typeof GPU_KINDS)[number][0]): string {
+	const all = checkpoints
+		.filter((point, k) => k === 0 || point[field] !== checkpoints[k - 1]?.[field])
+		.map((point) => `${point.round}: ${point[field]}`);
+	const more = all.length - LOGGED_STEPS;
+	return `${all.slice(0, LOGGED_STEPS).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`loading and destroying models 400 times keeps the memory flat, on ${gpu}`, async ({
@@ -81,28 +129,23 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		// Every round's rays met the models, so each round built the meshes' trees.
 		expect(result.done.hits).toBeGreaterThan(100);
 		const checkpoints = result.checkpoints;
-		const last = checkpoints.at(-1);
-		expect(last?.round).toBe(ROUNDS);
-		// The first round whose heap figure is the last one: from there the engine held one figure.
-		const settled = checkpoints.findIndex((point) => point.wasmBytes === last?.wasmBytes);
-		expect(settled).toBeGreaterThanOrEqual(0);
-		const warm = checkpoints[settled] as Checkpoint;
-		// The settle names the round of the last step, kept as the allocator's clock beside the growth.
-		const added =
-			((last?.wasmBytes ?? 0) - ((checkpoints[0] as Checkpoint).wasmBytes ?? 0)) / PAGE_BYTES;
+		const first = checkpoints[0] as Checkpoint;
+		const last = checkpoints.at(-1) as Checkpoint;
+		expect(last.round).toBe(ROUNDS);
+		for (const [field, kind] of GPU_KINDS)
+			console.log(`${gpu}: ${kind} bytes by round, ${steps(checkpoints, field)}`);
+		expect(first.meshBytes).toBeGreaterThan(0);
+		expect(first.textureBytes).toBeGreaterThan(0);
+		// Soft, so a run that also breaks the heap bound reports both.
+		expect.soft(gpuGrowth(checkpoints, WARM_ROUNDS)).toEqual([]);
+		// The round of the heap's last step, kept as the allocator's clock beside its growth.
+		const settled = checkpoints.find((point) => point.wasmBytes === last.wasmBytes) as Checkpoint;
+		const added = ((last.wasmBytes ?? 0) - (first.wasmBytes ?? 0)) / PAGE_BYTES;
 		console.log(
-			`${gpu}: the heap settled at round ${warm.round} and added ${added} pages over ${ROUNDS} rounds`,
+			`${gpu}: the heap settled at round ${settled.round} and added ${added} pages over ${ROUNDS} rounds`,
 		);
+		expect(first.wasmBytes).toBeGreaterThan(0);
 		// The heap's steps are the allocator's, two pages at a time; only a growth at a leak's rate
-		// fails. The settle above the first figure stays in the log as the allocator's clock.
-		expect(
-			(last?.wasmBytes ?? 0) - ((checkpoints[0] as Checkpoint).wasmBytes ?? 0),
-		).toBeLessThanOrEqual(GROWTH_PAGES_PER_100_ROUNDS * (ROUNDS / 100) * PAGE_BYTES);
-		expect(warm.meshBytes).toBeGreaterThan(0);
-		expect(warm.textureBytes).toBeGreaterThan(0);
-		expect(warm.wasmBytes).toBeGreaterThan(0);
-		const steady = checkpoints.slice(settled);
-		expect(new Set(steady.map((point) => point.wasmBytes)).size).toBe(1);
-		expect(new Set(steady.map((point) => point.meshBytes)).size).toBe(1);
-		expect(new Set(steady.map((point) => point.textureBytes)).size).toBe(1);
+		// fails.
+		expect(added).toBeLessThanOrEqual(GROWTH_PAGES_PER_100_ROUNDS * (ROUNDS / 100));
 	});
