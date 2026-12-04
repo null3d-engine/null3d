@@ -169,5 +169,6 @@ Options rejected:
 
 - `packages/cli/src/assets/budget.js` holds the command, registered beside `assets audit` in `packages/cli/src/assets.js`. `shaders.js` gives each draw's keys in the main, shadow, prepass and occluder passes, for each kind of prepass.
 - `packages/engine/quality/settings.js` holds the shared rows, exported as `@null3d/engine/quality-presets`. The engine's `presetValue` reads every row with its `settingValue`.
+- The engine's code imports `textures/` and `quality/` by relative address, so the engine package ships both folders, and so does the CDN build (`tools/lib/cdn.ts`). A test of the CDN build checks that it carries each folder that the engine's code imports from.
 - The budget file of `assets audit` takes `load` limits at the top and in each class, for the first view and the whole scene. Its top `load` also takes `memoryMaximumMiB`.
 - [The command's docs](../../docs/cli/null3d.md#assets-budget) and the skill's `references/performance.md` describe the command, which bytes count as GPU memory, and which as engine memory. [Textures](../../docs/api/textures.md) names `@null3d/engine/texture-memory`, and [Quality presets](../../docs/concepts/quality-presets.md#the-depth-prepass) names `@null3d/engine/quality-presets`.
