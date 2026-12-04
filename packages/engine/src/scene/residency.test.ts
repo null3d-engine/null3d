@@ -57,7 +57,7 @@ describe('residency groups', () => {
 		expect(groups.named).toBe(0b1111);
 		for (let k = groups.named.toString(2).length; k < TEXTURE_RESIDENCY_GROUPS; k++)
 			groups.id(`group ${k}`, 'assets.loadTexture');
-		expect(groups.named).toBe(0xffffffff);
+		expect(groups.named).toBe(2 ** TEXTURE_RESIDENCY_GROUPS - 1);
 		expect(() => groups.id('one too many', 'assets.loadTexture')).toThrow('E1226');
 		groups.beginSetup();
 		expect(groups.named).toBe(0b1);

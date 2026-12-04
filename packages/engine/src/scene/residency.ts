@@ -129,6 +129,11 @@ export class ResidencyGroups {
 	private readonly ids = new Map<string, number>([[FIRST_VIEW_GROUP, 0]]);
 	/** The loads of each group that run, by id. */
 	private readonly running: number[] = [0];
+	/**
+	 * Every group that a load or a texture of the scene named, with bit `n` for group `n`. It
+	 * changes only as a group is named, so a frame that reads it computes nothing.
+	 */
+	private namedGroups = 1;
 	/** Each group's texture progress, by id, when the page reads progress. */
 	private readonly progress: (TextureLoadProgress | undefined)[] = [];
 	/** The groups whose progress waits for an upload, with bit `n` for group `n`. */
@@ -167,6 +172,7 @@ export class ResidencyGroups {
 		this.names.push(name);
 		this.ids.set(name, id);
 		this.running.push(0);
+		this.namedGroups = (this.namedGroups | (1 << id)) >>> 0;
 		this.onNamed?.(name, id);
 		return id;
 	}
@@ -183,8 +189,7 @@ export class ResidencyGroups {
 
 	/** Every group that a load or a texture of the scene named, with bit `n` for group `n`. */
 	get named(): number {
-		const count = this.names.length;
-		return count >= 32 ? 0xffffffff : ((1 << count) - 1) >>> 0;
+		return this.namedGroups;
 	}
 
 	/**
@@ -286,6 +291,7 @@ export class ResidencyGroups {
 		for (const progress of this.progress) progress?.abandon();
 		this.progress.length = 0;
 		this.names.length = 1;
+		this.namedGroups = 1;
 		this.ids.clear();
 		this.ids.set(FIRST_VIEW_GROUP, 0);
 		this.running.length = 1;

@@ -310,12 +310,12 @@ const DOCS = {
 	E1226: {
 		title: 'Invalid residency group',
 		cause:
-			"A texture load, a texture made in code, or a wait for residency named a residency group that the engine cannot take: a name that is not a non-empty string, or a 33rd group in one scene. A scene takes 32 groups, the first view's among them, in the order that its loads and textures name them.",
+			"A texture load, a texture made in code, or a wait for residency named a residency group that the engine cannot take: a name that is not a non-empty string, or a 31st group in one scene. A scene takes 30 groups, the first view's among them, in the order that its loads and textures name them.",
 		example:
 			"E1226: assets.loadTexture() got the group '', which names no group. Name a group with a non-empty string, or leave it out for 'first-view'.",
 		cases: [
 			'The `group` option, or the name that `resident()` waits for, is not a non-empty string.',
-			"The scene already names 32 groups, the first view's among them, and a load or a texture names another. A wait names no group: it waits until a load names it.",
+			"The scene already names 30 groups, the first view's among them, and a load or a texture names another. A wait names no group: it waits until a load names it.",
 		],
 		see: ['guides/loading-screens', 'api/assets'],
 	},

@@ -77,6 +77,9 @@ export interface Null3dPageOptions {
  *   its front faces, and `one` draws both in one draw.
  * - `alpha=hash` draws S2's boxes with the alpha hash.
  * - `effects` adds two custom effects to S1, whose uniforms change every frame.
+ * - `groups` makes S1 name every residency group that a scene takes, and change the textures of
+ *   the two last groups while it waits for the last, for the allocation sample of the residency
+ *   check.
  * - `decode` makes S1 load KTX2 textures and a meshopt model without end, for the frame times of
  *   the decoders' work in the engine's workers.
  * - `sky` draws a background behind S1, and `backgroundFirst` makes it draw before S1's objects.
@@ -137,6 +140,7 @@ const SKETCH_SWITCHES = [
 	'alpha',
 	'effects',
 	'canvas',
+	'groups',
 	'decode',
 	'sky',
 	'backgroundFirst',

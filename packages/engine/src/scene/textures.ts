@@ -157,8 +157,8 @@ export interface TextureOptions {
 	 * The residency group that the texture belongs to, a name of your choice. The first frame waits
 	 * only for the textures of `'first-view'`, the default. A later group's textures upload after
 	 * those of each group that the scene named before it, and `engine.resident(group)` resolves once
-	 * they are on the GPU. A scene names at most 32 groups, the first view among them. Throws E1226
-	 * for a name that is not a non-empty string, and for a 33rd group.
+	 * they are on the GPU. A scene names at most 30 groups, the first view among them. Throws E1226
+	 * for a name that is not a non-empty string, and for a 31st group.
 	 */
 	group?: string;
 }
@@ -1671,9 +1671,11 @@ export class Textures {
 		}
 		const address = this.texelAddress(texture, width, height, call);
 		const { core } = this;
+		// The whole memory's views take the texels, so a texture that changes in every frame
+		// allocates nothing for its copy.
 		if (sourceFormat === 'rgb8') {
-			const out = core.view(Uint8Array, address, values);
-			for (let texel = 0, from = 0, at = 0; texel < texels; texel++, from += 3, at += 4) {
+			const out = core.heap(Uint8Array);
+			for (let texel = 0, from = 0, at = address; texel < texels; texel++, from += 3, at += 4) {
 				out[at] = data[from] as number;
 				out[at + 1] = data[from + 1] as number;
 				out[at + 2] = data[from + 2] as number;
@@ -1681,8 +1683,8 @@ export class Textures {
 			}
 		} else if (data instanceof Float32Array)
 			toHalfFloats(data, core.view(Uint16Array, address, values));
-		else if (data instanceof Uint16Array) core.view(Uint16Array, address, values).set(data);
-		else core.view(Uint8Array, address, values).set(data);
+		else if (data instanceof Uint16Array) core.heap(Uint16Array).set(data, address / 2);
+		else core.heap(Uint8Array).set(data, address);
 		if (fromCanvas || flipY) {
 			// Each layer turns over on its own, so a texture array keeps its layers in order.
 			const row = width * (format === 'rgba16float' ? 8 : 4);

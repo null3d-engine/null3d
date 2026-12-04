@@ -124,9 +124,11 @@ const NO_GROUP: u32 = u32::MAX;
 pub const DEFAULT_UPLOAD_BUDGET: u32 = 4 * 1024 * 1024;
 /// The largest anisotropy that samplers use, until the quality preset caps it lower.
 pub const DEFAULT_MAX_ANISOTROPY: u32 = 16;
-/// The residency groups that textures may belong to, the first view's group 0 among them: the bits
-/// of a `u32` mask, one per group.
-pub const RESIDENCY_GROUPS: u32 = 32;
+/// The residency groups that textures may belong to, the first view's group 0 among them, one bit
+/// of a mask each. Every mask of them, and its complement, stays a small integer in the browsers'
+/// JavaScript engines. V8's small integers hold 31 bits, so a mask with either of the two highest
+/// bits of a `u32` set would be a boxed number, allocated at each read of it in a frame.
+pub const RESIDENCY_GROUPS: u32 = 30;
 
 /// The GPU ids that the store gives its objects, which the frame builder keeps free for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

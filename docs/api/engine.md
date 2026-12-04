@@ -87,7 +87,7 @@ The `texture-decode` and `texture-upload` stages of `onProgress` give their grou
 
 A development build warns once of a wait for a group that no load or texture names, on the page or in the sketch. The warning comes after 30 seconds of the scene's time. The count starts at the first frame, or at the wait when the wait comes later. Without the warning, a misspelled name would wait for ever.
 
-The loads and textures of one scene name at most 32 groups, the first view among them. A load or a texture that names a 33rd group throws [E1226](../errors/E1226.md). A call that gets a name that is not a non-empty string throws it too.
+The loads and textures of one scene name at most 30 groups, the first view among them. A load or a texture that names a 31st group throws [E1226](../errors/E1226.md). A call that gets a name that is not a non-empty string throws it too.
 
 Both waits take options as their second parameter, and no option exists. A development build refuses any option with [E1213](../errors/E1213.md).
 

@@ -49,7 +49,11 @@
 // `--effects` adds two custom effects to S1, one of which reads the scene's depth, and
 // changes a uniform of each every frame. `--canvas` follows an OffscreenCanvas with a texture and
 // refreshes a rectangle of it every frame, so the sample holds the browser's image data and the
-// upload that the refresh makes. `--environment` lights S1 with the built-in room, and
+// upload that the refresh makes. `--groups` names as many residency groups as a scene takes, and
+// gives new texels to a texture of the last group in every frame and to one of the group before
+// it in every other frame, while the sketch waits for the last group. The residency check then
+// reads and keeps the masks of the highest groups in every frame. `--environment` lights S1 with
+// the built-in room, and
 // turns it and changes its intensity every frame. `--hemisphere` adds two hemisphere lights to S1,
 // one of them tilted, and changes their intensities every frame. `--area-lights` adds eight
 // rectangle lights, two with images, and four tube lights to S1, which circle the swarm and change
@@ -856,6 +860,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	{ flag: '--setters', query: '&setters', budgets: [SETTER_BUDGETS, BACKGROUND_BUDGETS] },
 	{ flag: '--effects', query: '&effects', passes: 2 },
 	{ flag: '--canvas', query: '&canvas', budgets: CANVAS_BUDGETS },
+	{ flag: '--groups', query: '&groups' },
 	{ flag: '--sky', query: '&sky' },
 	{ flag: '--sky-environment', query: '&sky=light', budgets: SKY_ENVIRONMENT_BUDGETS },
 	{ flag: '--atmosphere', query: '&sky=physical' },

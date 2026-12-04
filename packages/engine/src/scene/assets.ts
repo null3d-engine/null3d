@@ -68,8 +68,8 @@ export interface LoadGroupOptions {
 	 * group's downloads start once no other download runs, a few at a time; from it on, at once.
 	 * They fetch at low priority, and their textures upload after the first view's.
 	 * `engine.resident(group)` resolves once the group's textures are on the GPU. A scene names at
-	 * most 32 groups, the first view among them. Throws E1226 for a name that is not a non-empty
-	 * string, and for a 33rd group.
+	 * most 30 groups, the first view among them. Throws E1226 for a name that is not a non-empty
+	 * string, and for a 31st group.
 	 */
 	group?: string;
 }

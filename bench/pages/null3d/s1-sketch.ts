@@ -38,6 +38,9 @@
 // automatic exposure and the meter's steps. The `fog` switch gives the scene height fog with the
 // volumetric fog on, and changes the volumetric fog's intensity every frame, for the allocation
 // sample of scene.setFog and the fog's steps, whose block the core writes again in every frame.
+// The `groups` switch names as many residency groups as a scene takes, and gives new texels in
+// every frame to a texture of the last group and in every other frame to one of the group before
+// it, for the allocation sample of the residency check while the highest groups change state.
 // The `reflection` switch puts rippled water under the swarm, which a reflection pass mirrors the
 // swarm and the background into, for the allocation sample of the pass and for its cost: the
 // camera orbits, so the mirrored view moves every frame, and the ripples move with the sketch
@@ -159,6 +162,7 @@ export default defineSketch(async (context) => {
 	const morph = createMorphedRow(context, readMorphed(import.meta.url));
 	createLabels(context, Number(switches.get('labels') ?? 0));
 	const refreshCanvas = switches.has('canvas') ? createCanvasRefresh(context) : undefined;
+	const changeGroups = switches.has('groups') ? createResidencyGroups(context) : undefined;
 	const grading = switches.has('grading');
 	const outlined = switches.has('outline');
 	if (outlined) createOutlined(context);
@@ -346,6 +350,7 @@ export default defineSketch(async (context) => {
 			makeCalls?.();
 			moveDay?.();
 			refreshCanvas?.();
+			changeGroups?.();
 			for (let k = 0; k < particles.length; k++) particles[k]?.update();
 		},
 	};
@@ -1041,6 +1046,40 @@ function createCanvasRefresh({ textures }: SketchContext): () => void {
 		rect.x = x;
 		rect.y = y;
 		screen.refresh(rect);
+	};
+}
+
+/** The residency groups that a scene takes at most, the first view's among them. */
+const RESIDENCY_GROUPS = 30;
+
+/**
+ * Names every residency group that a scene takes, each with a texture of one texel, and returns
+ * the step that gives new texels to the textures of the two last groups. The last group's texture
+ * changes in every frame, so it waits to upload at each residency check. From the first step on,
+ * the sketch waits for that group, a wait that never resolves, so the check reads the groups in
+ * every frame rather than returning once every group is resident. The texture of the group before
+ * it changes in every other frame, so the mask of the waiting groups changes in every frame. The
+ * textures are never drawn: the sample is of the check, which reads the groups whatever draws.
+ */
+function createResidencyGroups({ textures, engine }: SketchContext): () => void {
+	const made: Texture[] = [];
+	for (let group = 1; group < RESIDENCY_GROUPS; group++)
+		made.push(
+			textures.fromData({ width: 1, height: 1, data: new Uint8Array(4), group: `group-${group}` }),
+		);
+	const last = made[made.length - 1];
+	const before = made[made.length - 2];
+	if (!last || !before) throw new Error('a scene takes fewer than three residency groups');
+	// One texel, changed in place, so the step allocates nothing of its own.
+	const texel = new Uint8Array(4);
+	let step = 0;
+	return () => {
+		step++;
+		texel[0] = step & 255;
+		last.update(texel);
+		if ((step & 1) === 0) before.update(texel);
+		// The wait starts once the last group's texture waits, so the check never finds it resident.
+		if (step === 1) void engine.resident(`group-${RESIDENCY_GROUPS - 1}`);
 	};
 }
 

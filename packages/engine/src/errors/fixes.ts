@@ -69,7 +69,7 @@ export const ERROR_FIXES = {
 	E1225:
 		"Give each add-on a namespace of its own: one name at declareAddonNamespace(), claimed once where the add-on's module loads, with the package that owns it. Let its shader library default to that name, keep its error codes inside 2000 to 9999, and give its quality keys names that the engine's table lacks. Give each feature, output and lighting slot a name that no other add-on registers. Two add-ons that share a name cannot load together.",
 	E1226:
-		"Name a residency group with a non-empty string, such as 'detail', or leave the option out for 'first-view', the group that the first frame waits for. Give one group to the loads that arrive together, so a scene names at most 32 groups: name the groups by what the player sees, not by file.",
+		"Name a residency group with a non-empty string, such as 'detail', or leave the option out for 'first-view', the group that the first frame waits for. Give one group to the loads that arrive together, so a scene names at most 30 groups: name the groups by what the player sees, not by file.",
 	E1301:
 		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings.',
 	E1302:

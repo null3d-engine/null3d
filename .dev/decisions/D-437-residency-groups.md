@@ -69,10 +69,11 @@ Rejected:
 - A warning of an unnamed wait as soon as every named group was resident. It fired for a correct name whose loads start at the first frame. It now waits for the texture stall's period of 30 seconds. The count starts at the first frame, or at the wait when it comes later.
 - Later downloads that wait for any other download for the life of the scene. One long download after the start, such as a music file, held back every later group.
 - A shared texture in the group of the load that claimed it first. The first view could then wait for a later group's download.
+- 32 groups, the bits of a `u32` mask. V8's small integers hold 31 bits, so a mask with group 30 or 31 set is a boxed number. With 32 groups, the allocation check's `--groups` switch found 11.6 bytes per frame on a Mac in the read of the core's waiting mask. With 30, every mask and its complement stay small integers.
 
 ## Consequences
 
-- Public: `group` in `LoadGroupOptions` (`loadGltf`, `loadTexture`, `loadEnvironment`, `loadCubemap`, `loadLightMap`, `loadLut`, `loadLightProbeGrid`) and in `TextureOptions`. `engine.resident(group, options)` on the page and in the sketch, with `ResidentOptions`, which takes no option: a development build refuses any with E1213. `StartupProgress.group`. E1226 for a name that is not a non-empty string, and for a 33rd group.
+- Public: `group` in `LoadGroupOptions` (`loadGltf`, `loadTexture`, `loadEnvironment`, `loadCubemap`, `loadLightMap`, `loadLut`, `loadLightProbeGrid`) and in `TextureOptions`. `engine.resident(group, options)` on the page and in the sketch, with `ResidentOptions`, which takes no option: a development build refuses any with E1213. `StartupProgress.group`. E1226 for a name that is not a non-empty string, and for a 31st group.
 - The core: each texture carries its residency group beside its bind-group field. The store keeps a waiting count per group, and a texture's reload copy keeps its owner's group.
 - The sketch thread: `scene/residency.ts` counts each load from its call to its end, per group. The runner, `sketch/runner.ts`, reports each group as it becomes resident. A development build warns once of a wait whose group no load names.
 - Docs: [Page API: createEngine](../../docs/api/engine.md#residency-groups) holds the rules. The sketch, assets and textures pages follow them, with the loading-screens, start-time and testing guides and the backends page. The agent skill's loader rule, quick reference, recipes and performance notes name the groups.
