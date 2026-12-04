@@ -551,17 +551,20 @@ export function sharesVertices(
  * `NULL3D_lod_error`, or its share of the screen's height from `MSFT_screencoverage`. A measured
  * error changes the picture by under a pixel at its switch, so the level switches at once; a
  * hand-set error or a coverage keeps a fading band. A level that names another material than the
- * node's primitive draws with it. Levels whose meshes have other primitives are left out, and so
- * are levels that a mesh cannot take, with a note. A node that gives neither an error nor a coverage
- * gives the mesh no levels.
+ * node's primitive, or draws it another way, such as without normals, draws with its own copy.
+ * Levels whose meshes have other primitives are left out, and so are levels that a mesh cannot
+ * take, with a note. A node that gives neither an error nor a coverage gives the mesh no levels.
+ *
+ * @internal
  */
-function setFileLevels(
+export function setFileLevels(
 	base: readonly MeshGeometry[],
 	levels: NodeLevels,
 	data: GltfData,
 	levelOf: (k: number) => MeshGeometry[],
 	materials: FileMaterials,
 	primitives: readonly PrimitiveData[],
+	lightMap: NodeLightMap | undefined,
 ): void {
 	const count = base.length;
 	if (levels.meshes.some((k) => (data.meshes[k] as MeshData).primitives.length !== count)) return;
@@ -577,11 +580,14 @@ function setFileLevels(
 					const level = (data.meshes[levels.meshes[j] as number] as MeshData).primitives[
 						p
 					] as PrimitiveData;
-					const material = own && level.material !== own.material ? materials.of(level) : undefined;
+					// A level draws its own copy where it names another material, or where it differs from
+					// the base primitive in a way that changes the copy, such as tangents with a normal map.
+					const material = own && materials.of(level, lightMap);
+					const drawsOwn = own && material !== materials.of(own, lightMap);
 					return {
 						mesh: meshes[p] as MeshGeometry,
 						...fileLevelMeasure(errors, coverage, j),
-						...(material && { material }),
+						...(drawsOwn && { material }),
 					};
 				}),
 			);
@@ -1080,6 +1086,7 @@ async function buildPrefab(
 		const visible = n.visible !== false;
 		const mesh = n.mesh < 0 ? undefined : (data.meshes[n.mesh] as MeshData);
 		const made = n.mesh < 0 ? [] : meshOf(n.mesh);
+		const lightMap = nodeLightMap(n.lightMap, lightMaps);
 		if (n.levels)
 			setFileLevels(
 				made,
@@ -1088,6 +1095,7 @@ async function buildPrefab(
 				(k) => levelOf(n.mesh, k),
 				materials,
 				mesh?.primitives ?? [],
+				lightMap,
 			);
 		// A staged mesh draws the level that the file holds, and takes the finer ones as they
 		// download. Only a mesh whose primitives all name their triangles can take another list.
@@ -1106,7 +1114,6 @@ async function buildPrefab(
 				stages: n.stages.levels,
 				bands: n.stages.bands ?? [],
 			});
-		const lightMap = nodeLightMap(n.lightMap, lightMaps);
 		const parts = [
 			...(mesh?.primitives ?? []).map((p, k) => ({
 				mesh: made[k] as MeshGeometry,
@@ -1605,7 +1612,10 @@ function variantKey(
 	return `${k} ${vertexColors} ${flat} ${tangents}${lightMap ? ` ${lightMap.key}` : ''}`;
 }
 
-/** True when a material draws otherwise on a primitive without tangents: it has a normal map. */
+/**
+ * True when a material draws otherwise on a primitive without tangents: it has a normal map or a
+ * coat normal map.
+ */
 function turnsNormals(m: MaterialData | undefined): boolean {
 	return m?.maps.normalMap !== undefined || m?.maps.clearcoatNormalMap !== undefined;
 }
@@ -1615,8 +1625,8 @@ function turnsNormals(m: MaterialData | undefined): boolean {
  * materials, as three.js's GLTFLoader makes them, each made when a primitive first draws it. A
  * primitive with vertex colors turns them on, one without normals shades flat, and one without
  * tangents turns its normal map's green channel over, as three.js does where it finds tangents from
- * screen derivatives. A material with no normal map draws the same either way, so it takes no
- * copy for primitives without tangents.
+ * screen derivatives. A material with neither a normal map nor a coat normal map draws the same
+ * either way, so it takes no copy for primitives without tangents.
  */
 export class FileMaterials {
 	private readonly made = new Map<string, Material>();
@@ -1632,26 +1642,27 @@ export class FileMaterials {
 	) {}
 
 	/**
-	 * One material for each of the file's materials, in its order: the one that draws it with
-	 * tangents and no other change where a primitive drew that, or else the first that a primitive
-	 * drew. A material that no primitive drew is made here, so the list holds every one.
+	 * One material for each of the file's materials, in its order: the plain one where a primitive
+	 * draws the material without vertex colors, flat shading, a light map or a turned-over normal
+	 * map, or else the first other one that a primitive drew, with that kind's change.
 	 */
 	list(): Material[] {
-		return this.data.materials.map((_, k) => {
-			const plain = this.made.get(variantKey(k, false, false, true));
-			if (plain) return plain;
-			for (const [key, material] of this.made) if (key.startsWith(`${k} `)) return material;
-			return this.variant(k, false, false, true);
-		});
+		return this.data.materials.map(
+			(_, k) =>
+				this.made.get(variantKey(k, false, false, true)) ?? (this.variants(k)[0] as Material),
+		);
 	}
 
 	/**
-	 * Every material that draws the file's material `k`: the material itself, and each variant of
-	 * it that a primitive asked for. A property animation writes them all.
+	 * Every material that draws the file's material `k`, one for each way that a primitive draws
+	 * it, or none when the file has no such material. A material that no primitive draws gets its
+	 * plain one here, so a property animation, which writes them all, and the model's list both
+	 * reach it.
 	 */
 	variants(k: number): Material[] {
 		const out: Material[] = [];
 		for (const [key, material] of this.made) if (key.startsWith(`${k} `)) out.push(material);
+		if (out.length === 0 && this.data.materials[k]) out.push(this.variant(k, false, false, true));
 		return out;
 	}
 
@@ -1701,7 +1712,8 @@ export class FileMaterials {
 		lightMap?: NodeLightMap,
 	): Material {
 		const m = this.data.materials[k];
-		// Without tangents, only a normal map draws otherwise, so a material without one shares.
+		// Without tangents, only a normal map or a coat normal map draws otherwise, so a material
+		// without either shares.
 		const withTangents = tangents || !turnsNormals(m);
 		const key = variantKey(k, vertexColors, flat, withTangents, lightMap);
 		let material = this.made.get(key);
