@@ -730,23 +730,24 @@ describe('SketchRunner', () => {
 		expect(light.asked).toEqual([]);
 		// A window with too little work stops the timing for 4.5 s of sketch time, then it times again.
 		expect(light.timing).toEqual([true, false]);
-		for (let frame = 200; frame < 311; frame++) quiet.runner.step(frame * 16);
+		for (let frame = 200; frame < 312; frame++) quiet.runner.step(frame * 16);
 		expect(light.timing).toEqual([true, false]);
-		quiet.runner.step(311 * 16);
+		quiet.runner.step(312 * 16);
 		expect(light.timing).toEqual([true, false, true]);
 		light.handedMs = 0.3;
-		for (let frame = 312; frame < 342; frame++) quiet.runner.step(frame * 16);
+		for (let frame = 313; frame < 343; frame++) quiet.runner.step(frame * 16);
 		expect(light.asked).toEqual([2]);
 	});
 
 	it('asks for job workers on a deadline when a slow page draws too few frames to fill the window', async () => {
 		const busy = { most: 6, handedMs: 0.25, asked: [] as number[], timing: [] as boolean[] };
 		const { runner } = await start(() => ({}), undefined, { jobs: busy });
-		// A frame a second: the runner caps a step at a quarter second, so the first frame and eight
-		// slow ones carry two seconds of its own time, too few for the 30-frame window.
-		for (let frame = 0; frame < 8; frame++) runner.step(frame * 1000);
+		// A frame a second: the runner caps a step at a quarter second. The first frame starts the
+		// timing, and the window's first frame and eight slow ones carry two seconds of its own time,
+		// too few for the 30-frame window.
+		for (let frame = 0; frame < 9; frame++) runner.step(frame * 1000);
 		expect(busy.asked).toEqual([]);
-		runner.step(8 * 1000);
+		runner.step(9 * 1000);
 		expect(busy.asked).toEqual([2]);
 	});
 
@@ -754,15 +755,15 @@ describe('SketchRunner', () => {
 		// About 9 frames a second, as CI's software GPU draws some pages. The first window has too
 		// little work, as a page's first frames before its heavy work starts, so it ends at the two
 		// seconds of the runner's time, about its twentieth frame, and the loops pause for 4.5 s of
-		// that time: the pause ends at about 6.6 s, its sixty-first frame.
+		// that time: the pause ends at about 6.7 s, its sixty-second frame.
 		const slow = { most: 2, handedMs: 0.1, asked: [] as number[], timing: [] as boolean[] };
 		const { runner } = await start(() => ({}), undefined, { jobs: slow });
-		for (let frame = 0; frame < 60; frame++) runner.step(frame * 111);
+		for (let frame = 0; frame < 61; frame++) runner.step(frame * 111);
 		expect(slow.timing).toEqual([true, false]);
-		runner.step(60 * 111);
+		runner.step(61 * 111);
 		expect(slow.timing).toEqual([true, false, true]);
 		slow.handedMs = 5;
-		for (let frame = 61; frame < 101; frame++) runner.step(frame * 111);
+		for (let frame = 62; frame < 102; frame++) runner.step(frame * 111);
 		expect(slow.asked).toEqual([2]);
 	});
 
@@ -809,7 +810,12 @@ describe('SketchRunner', () => {
 				},
 			};
 			const { runner } = await start(() => ({}), undefined, { jobs, answers });
-			for (let frame = 0; windowFrames < windows.length * 30 && frame < 20_000; frame++)
+			// A run whose frames never reach the cut-off never times a frame, so it stops at a frame count.
+			for (
+				let frame = 0;
+				windowFrames < windows.length * 30 && frame < windows.length * 400;
+				frame++
+			)
 				runner.step(frame * 16);
 			const asks = windows
 				.filter((window) => window[3] === 1)
@@ -818,6 +824,33 @@ describe('SketchRunner', () => {
 			if (windows.every(([, items]) => items < JOB_TIMED_ITEMS))
 				expect(jobs.timing, scene).not.toContain(true);
 		}
+	});
+
+	it('asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones', async () => {
+		/** Whether timing every frame asks in the first window of 30 frames: their mean against 0.2 ms. */
+		const everyFrameAsks = (heavyUs: number, heavyFirst: boolean) => {
+			let us = 0;
+			for (let frame = 0; frame < 30; frame++)
+				if (frame % 2 === (heavyFirst ? 0 : 1)) us += heavyUs;
+			return us >= 200 * 30;
+		};
+		for (const heavyUs of [420, 400])
+			for (const heavyFirst of [true, false]) {
+				const jobs = { most: 6, handedMs: 0, asked: [] as number[], timing: [] as boolean[] };
+				let frame = 0;
+				const heavy = () => frame % 2 === (heavyFirst ? 0 : 1);
+				const answers: GlueAnswers = {
+					takeHandedItems: () => (heavy() ? JOB_TIMED_ITEMS : 0),
+					takeHandedUs: () => (jobs.timing.at(-1) && heavy() ? heavyUs : 0),
+				};
+				const { runner } = await start(() => ({}), undefined, { jobs, answers });
+				// The first heavy frame starts the timing, so the window ends at most two frames after the
+				// first 30.
+				for (; frame < 32; frame++) runner.step(frame * 16);
+				const label = `${heavyUs} µs, ${heavyFirst ? 'heavy' : 'empty'} frame first`;
+				expect(everyFrameAsks(heavyUs, heavyFirst), label).toBe(true);
+				expect(jobs.asked, label).toEqual([2]);
+			}
 	});
 
 	it('updates no transforms a second time for a sketch without a late update', async () => {

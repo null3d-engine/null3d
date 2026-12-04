@@ -51,9 +51,11 @@ The browser's optimizing compiler takes a function after 3,000 calls by default,
 
 The sketch thread times the parallel loops that it hands out, to decide when to ask for job workers ([D-126](D-126-lazy-job-workers.md)). Each timed loop reads the browser's clock twice through the wasm glue's clock wrapper (`__wbg_now`), which makes a number object below the top tier. In CI's `--middle-tier` step on WebGPU the wrapper read 7.5 bytes per frame against 4, and 10.7 in its other sample.
 
-By the owner's choice, the sketch thread times a frame's loops only when the frame before handed out at least 3 items (`JOB_TIMED_ITEMS` in `packages/engine/src/sketch/runner.ts`). The core counts the items with no clock. A frame with fewer counts as no parallel work in its window. S1 with the check's 1,000 boxes hands out 2 items a frame, so its frames read no clock. With the change, the wrapper read nothing in CI's mode on either path. On a Mac, S1 with 100,000 boxes hands out 98 items a frame and still times its loops, where the top tier makes no object: 0.5 bytes per frame.
+By the owner's choice, the loops stay untimed until a frame hands out at least 8 items (`JOB_TIMED_ITEMS` in `packages/engine/src/sketch/runner.ts`). The core counts the items with no clock. From the next frame on, the sketch thread times every frame, and each window judges 30 timed frames, as the old rule did, which timed every frame. S1 with the check's 1,000 boxes hands out 2 items a frame, so it reads no clock: with the change, CI's middle-tier step showed no allocation at the wrapper on either path. On a Mac with an Apple GPU, S1 with 100,000 boxes hands out 98 items a frame and still times its loops, where the top tier makes no object: 0.5 bytes per frame.
 
-The cut-off keeps every decision of the old rule, which timed every frame. On a Mac, with every frame timed, each benchmark scene recorded its windows of 30 frames: the items that each frame handed out, the time that each frame spent in its loops, and whether the window asked for job workers. The showcase plan plays S4, S5 and S6 ([Devices](../devices.md#the-showcase-plan)).
+### The cut-off keeps the decisions
+
+On a Mac with an Apple GPU, with every frame timed, each benchmark scene and each showcase app recorded its windows of 30 frames: the items that each frame handed out, the time that each frame spent in its loops, and whether the window asked for job workers.
 
 | Scene | Windows | Items a frame | Loop time a frame (µs) | Windows that asked |
 | --- | --- | --- | --- | --- |
@@ -68,12 +70,40 @@ The cut-off keeps every decision of the old rule, which timed every frame. On a 
 | S5, WebGPU | 3 | 6,004 | 232 to 404 | 3 |
 | S5, WebGL2 | 9 | 6,004 | 129 to 241 | 3 |
 | S6, WebGPU | 10 | 18,148 to 19,089 (most 19,135) | 29 to 626 | 1 |
+| Creek, WebGPU | 12 | 0 to 6,572 | 0 to 5,391 | 1 |
+| Creek, WebGL2 | 12 | 0 to 5,036 | 0 to 2,086 | 1 |
+| Island, WebGPU | 21 | 29,244 to 160,870 | 352 to 2,741 | 21 |
+| Island, WebGL2 | 14 | 1,761 to 16,268 | 1,107 to 3,333 | 14 |
+| Skyway, WebGPU | 12 | 0 to 1,924 | 0 to 395 | 1 |
+| Skyway, WebGL2 | 12 | 0 to 1,925 | 0 to 348 | 1 |
 
-How the data was produced: a build that counted each frame's handed-out items in the core and logged each window, at the head of #747 before the change; one `bench:allocation` run of each scene on an 18-core Mac, Chrome for Testing, and the two CI-mode runs with `CI=1 --setters --middle-tier`. Other benchmark runs shared the processor during the nine full-size runs, which makes their loop times higher, the first windows most of all.
+How the data was produced: builds that counted each frame's handed-out items in the core and logged each window, at the head of #747 before the change; one run of each benchmark scene with `bench:allocation`, and of each showcase app from the examples build, on an 18-core Mac with an Apple GPU in Chrome for Testing; and the two CI-mode runs with `CI=1 --setters --middle-tier`. Other benchmark runs shared the processor during the nine full-size scene runs, which makes their loop times higher, the first windows most of all. A showcase app's windows go on after every job worker has been asked for, so each app gave at least 12.
 
-- The fewest items in a window that asked was 98, and every window whose frames handed out fewer than 98 did not ask. So any cut-off from 3 to 98 keeps all 91 decisions. The engine takes 3, the smallest that leaves the check's frames untimed, so that the most frames keep their timing.
-- The time of an item varies by more than 300 times between scenes: about 0.03 µs in S5 and S6, and 2.5 to 10 µs in S1. A device several times slower than this Mac reaches the 200 µs a frame that asks for job workers with fewer of S1's items, which a cut-off near 98 would hide. Below 3, the check's frames, with 2 items each, took 7 to 25 µs a frame in CI's mode on this Mac.
-- The unit test `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays these windows through the frame loop and checks that it asks for the same job workers, and that the CI-mode runs never time a loop. With the cut-off at 99 it fails on S1. A second test checks that frames below the cut-off never start the timing, and the core's test that its untimed loops read no clock.
+- No window of a showcase app that asked for job workers handed out fewer than 1,761 items a frame, on island with WebGL2. Each other app asked first in a window at load, with 1,924 items a frame or more. The slowest frame of the showcase that handed out fewer than 8 items took 19 µs, with 7 items, on island with WebGL2.
+- On a Mac with an Apple GPU, any cut-off from 3 to 98 keeps every recorded decision: 3 is the smallest that leaves the check's frames, with 2 items each, untimed.
+- The engine takes 8. The time of an item varies by more than 300 times between scenes: about 0.03 µs in S5 and S6, and 2.5 to 10 µs in S1, 2.5 in its steady windows. A phone 3 to 4 times slower spends 7.5 to 10 µs on one of S1's items, so it reaches the 200 µs a frame that asks for job workers at 20 to 27 items, which a cut-off near 98 would hide. A frame below 8 hands out at most 7 such items, at most 70 µs on that phone: under the threshold by about 3 times. The cut-off also sits 4 times above the check's 2 items, whose frames took 7 to 25 µs in CI's mode.
+
+### Frames that alternate
+
+A scene whose heavy loops run every other frame must be judged on its heavy frames too. So once a frame reaches the cut-off, every later frame is timed, and the window starts on the next frame: it always holds 30 consecutive timed frames. A rule that counted untimed light frames as no work and left out the untimed heavy frame would read 16 light frames for every 14 heavy ones when a light frame comes first: with 420 µs heavy frames, 196 µs a frame, against the 210 that timing every frame reads, so it would not ask for job workers.
+
+### Loops with few heavy items
+
+A loop that hands out one item for each run of rows, each mesh or each band can take long with few items. On a Mac with an Apple GPU, loops of this kind were timed on each call, at each place that calls them, on the benchmark scenes and the showcase:
+
+| Loop | Calls with fewer than 8 items | Slowest call with fewer than 8 items |
+| --- | --- | --- |
+| The bucket cull, one item for each run of up to 4,096 rows (`culling.rs`) | 6,206 of 8,191 | 3,069 µs with 5 items, S6 with WebGL2 |
+| The mesh trees' build, one item for each mesh (`bvh/query.rs`) | 16 of 35 | 5,635 µs with 2 items, at load |
+| The batches' row update, one item for each 1,024 rows (`instances.rs`) | 14 of 1,060 | 100 µs with 7 items, island with WebGPU |
+
+A frame of the bucket cull with 2 to 7 runs can take 3 ms on a Mac with an Apple GPU, far over the threshold, and yet hand out fewer than 8 items. A cut-off in items cannot tell these frames from the check's frames. The other one-item loops did not run below 8 items, or no frame ran them in the recorded scenes: the light grid's slices, the depth sort's runs and chunks, the occlusion bands, and the tasks of the scene's spatial tree.
+
+### Tests
+
+- `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays the recorded windows through the frame loop. It checks that the loop asks for the same job workers, and that the runs whose frames stay under the cut-off never time a loop. With the cut-off at 99 it fails on S1.
+- `asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones` replays heavy frames of 420 and 400 µs, 400 being the threshold's edge, every other frame, heavy first and empty first. In each case both rules ask in their first window. A rule that timed only the frames after a frame with enough items fails it.
+- `times no parallel loops, and so reads no clock, while each frame hands out too few items` checks that frames under the cut-off never start the timing. The core's test checks that its untimed loops read no clock.
 
 ## Consequences
 

@@ -423,14 +423,11 @@ const JOB_GROW_US = 200;
  */
 const JOB_PAUSE_SECONDS = 4.5;
 /**
- * The fewest items that a frame hands out to parallel loops for the sketch thread to time the next
- * frame's loops. Counting the items reads no clock, so a frame with less parallel work reads none
- * and counts as no parallel work in its window. On every benchmark scene, no window whose frames
- * handed out fewer items asked for job workers: the fewest in one that asked was 98, and those
- * frames took 2.5 to 10 microseconds an item, so frames below this cut-off stay far under the time
- * that asks for job workers.
+ * The fewest items that a frame hands out to parallel loops for the sketch thread to start timing
+ * its loops: it reads the loops' time only once a frame hands out enough items for the timing to
+ * matter. Counting the items reads no clock, so a scene whose frames hand out fewer reads none.
  */
-export const JOB_TIMED_ITEMS = 3;
+export const JOB_TIMED_ITEMS = 8;
 
 /**
  * The assets API, whose loader loads with the first call that reads a file: a sketch that loads no
@@ -1885,10 +1882,11 @@ export class SketchRunner {
 	 * Adds a frame's parallel work to the window, and at the window's end asks the page for twice
 	 * the `asked` job workers, and at least 2, when the frames handed out enough work to share.
 	 * The window ends at its frame count, or at its deadline once it holds enough frames, so a
-	 * slow GPU asks as a fast one does. Only a frame that follows one with `JOB_TIMED_ITEMS` or
-	 * more items of parallel work times its loops, so a scene with less reads no clock. After a
-	 * window with too little work, the loops go untimed for a while; once every job worker has been
-	 * asked for, for good.
+	 * slow GPU asks as a fast one does. The loops stay untimed until a frame hands out
+	 * `JOB_TIMED_ITEMS` or more items, so a scene with less reads no clock. From the next frame on,
+	 * every frame is timed and the window runs, so it judges the same frames, all timed, whatever
+	 * the work of each. After a window with too little work, the loops go untimed for a while, then
+	 * wait for such a frame again; once every job worker has been asked for, for good.
 	 */
 	private growJobs(glue: CoreGlue, asked: number): void {
 		if (asked >= this.jobRecords.length) {
@@ -1896,11 +1894,13 @@ export class SketchRunner {
 			return;
 		}
 		// Read in every frame, so that the count covers one frame.
-		const timeNext = glue.takeHandedItems() >= JOB_TIMED_ITEMS;
+		const enoughItems = glue.takeHandedItems() >= JOB_TIMED_ITEMS;
 		if (this.jobPauseUntil >= 0) {
 			if (this.clock.now < this.jobPauseUntil) return;
 			this.jobPauseUntil = -1;
-			this.timeHandedLoops(glue, timeNext);
+		}
+		if (!this.timingHanded) {
+			if (enoughItems) this.timeHandedLoops(glue, true);
 			return;
 		}
 		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.now;
@@ -1910,18 +1910,16 @@ export class SketchRunner {
 		const byDeadline =
 			this.jobWindowFrames >= JOB_WINDOW_MIN_FRAMES &&
 			this.clock.now - this.jobWindowStart >= JOB_WINDOW_SECONDS;
-		if (byFrames || byDeadline) {
-			const enough = this.jobWindowUs >= JOB_GROW_US * this.jobWindowFrames;
-			this.jobWindowUs = 0;
-			this.jobWindowFrames = 0;
-			if (!enough) {
-				this.jobPauseUntil = this.clock.now + JOB_PAUSE_SECONDS;
-				this.timeHandedLoops(glue, false);
-				return;
-			}
+		if (!byFrames && !byDeadline) return;
+		const enough = this.jobWindowUs >= JOB_GROW_US * this.jobWindowFrames;
+		this.jobWindowUs = 0;
+		this.jobWindowFrames = 0;
+		if (enough) {
 			this.sketch.wantJobs(Math.max(2, asked * 2));
+		} else {
+			this.jobPauseUntil = this.clock.now + JOB_PAUSE_SECONDS;
+			this.timeHandedLoops(glue, false);
 		}
-		this.timeHandedLoops(glue, timeNext);
 	}
 
 	/** Starts or stops the core's timing of the parallel loops that this thread hands out. */
