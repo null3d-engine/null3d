@@ -381,10 +381,6 @@ pub mod feature {
     /// `KHR_materials_anisotropy` does: highlights spread across the direction instead of around,
     /// as brushed metal shows. It takes the builds of the layers above the base ([`COAT_SHEEN`]).
     pub const ANISOTROPY: u32 = 1 << 26;
-    /// The light map holds RGBM texels, as Needle's viewer reads its light maps: each texel's
-    /// color is multiplied by its alpha times 8, then the sRGB transfer turns it linear. The
-    /// texture is uploaded as linear texels, so the shader makes that decode itself.
-    pub const LIGHT_MAP_RGBM: u32 = 1 << 27;
     /// The surface writes depth and no color, so it shows nothing itself and hides what lies
     /// behind it, as three.js's `colorWrite: false` does. Its objects draw before the opaque
     /// objects that write color, so the depth it writes holds their color back. With
@@ -430,7 +426,6 @@ pub mod feature {
         | SCENE_DEPTH
         | IRIDESCENCE
         | ANISOTROPY
-        | LIGHT_MAP_RGBM
         | NO_COLOR_WRITE
         | MOVING_VERTICES
         | STILL_CASTER
@@ -554,9 +549,6 @@ const fn row_flags(features: u32) -> u32 {
     }
     if features & feature::ANISOTROPY != 0 {
         flags |= flag::ANISOTROPY;
-    }
-    if features & feature::LIGHT_MAP_RGBM != 0 {
-        flags |= flag::LIGHT_MAP_RGBM;
     }
     flags
 }
@@ -2678,8 +2670,9 @@ mod tests {
     #[test]
     fn features_are_kept_and_flat_shading_and_no_fog_are_flags_in_the_row() {
         let mut table = MaterialTable::with_capacity(4);
-        // Every bit of the word names a feature, so a material keeps the bits it gives.
-        assert_eq!(feature::ALL, u32::MAX);
+        // Every bit of the word but one names a feature, so a material keeps the bits it gives.
+        // The free bit is left for a new feature.
+        assert_eq!(feature::ALL.count_zeros(), 1);
         let flat = feature::FLAT_SHADING | feature::DOUBLE_SIDED;
         table.create(Shading::Lit, flat, [1.0; 4]).unwrap();
         table

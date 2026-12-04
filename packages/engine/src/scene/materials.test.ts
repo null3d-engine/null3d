@@ -40,7 +40,6 @@ import {
 	MATERIAL_FEATURE_DOUBLE_SIDED,
 	MATERIAL_FEATURE_FLAT_SHADING,
 	MATERIAL_FEATURE_IRIDESCENCE,
-	MATERIAL_FEATURE_LIGHT_MAP_RGBM,
 	MATERIAL_FEATURE_MULTIPLY,
 	MATERIAL_FEATURE_NO_COLOR_WRITE,
 	MATERIAL_FEATURE_NO_CONTACT_SHADOWS,
@@ -59,6 +58,7 @@ import {
 	MATERIAL_FEATURE_VERTEX_COLORS,
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
+	MATERIAL_FLAG_LIGHT_MAP_RGBM,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -579,10 +579,20 @@ describe('Material.set', () => {
 		expect(row[MATERIAL_PARAM_LIGHT_MAP_OFFSET + 1]).toBe(0.5);
 	});
 
-	test('a light map that holds RGBM texels takes the decode feature', () => {
-		const { features, materials } = fakeCore();
-		materials.standard({ lightMap: texture(5), lightMapDecode: 'rgbm' });
-		expect(features).toEqual([MATERIAL_FEATURE_LIGHT_MAP_RGBM]);
+	test('a light map that holds RGBM texels sets the decode flag, which set changes', () => {
+		const { features, flags, materials } = fakeCore();
+		const material = materials.standard({ lightMap: texture(5), lightMapDecode: 'rgbm' });
+		expect(features).toEqual([0]);
+		material.set({ lightMapDecode: 'srgb' });
+		expect(flags).toEqual([
+			[1, MATERIAL_FLAG_LIGHT_MAP_RGBM, 1],
+			[1, MATERIAL_FLAG_LIGHT_MAP_RGBM, 0],
+		]);
+		const error = thrown(() =>
+			material.set({ lightMapDecode: 'rgbe' } as unknown as { lightMapDecode: 'srgb' }),
+		);
+		expect(error.message).toStartWith('E1217: materials.standard.set() got the lightMapDecode');
+		expect(flags).toHaveLength(2);
 	});
 
 	test("an 8-bit light map's scale multiplies the light map intensity in every write", () => {
@@ -1525,6 +1535,19 @@ describe('Material.setMaps', () => {
 		expect(new Set(swapped.maps.map((map) => map.join()))).toEqual(
 			new Set(made.maps.map((map) => map.join())),
 		);
+	});
+
+	test('swaps a light map for one of the other coding, with its decode', () => {
+		const made = fakeCore();
+		const swapped = fakeCore();
+		const needle = texture(7, 1);
+		made.materials.standard({ map: texture(3), lightMap: needle, lightMapDecode: 'rgbm' });
+		const material = swapped.materials.standard({ map: texture(3), lightMap: lightMap(6) });
+		material.setMaps({ lightMap: needle });
+		material.set({ lightMapDecode: 'rgbm' });
+		expect(swapped.table).toEqual(made.table);
+		expect(swapped.flags).toEqual(made.flags);
+		expect(swapped.maps.at(-1)).toEqual(made.maps.at(-1));
 	});
 
 	test("writes the light map strength again with a new map's bake scale", () => {

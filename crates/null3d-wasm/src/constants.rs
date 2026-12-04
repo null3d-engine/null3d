@@ -1126,7 +1126,13 @@ pub fn typescript() -> String {
             ],
         ),
         // The row flags that a material may change after its creation.
-        ("MATERIAL_FLAG", &[("NO_PROBES", flag::NO_PROBES)]),
+        (
+            "MATERIAL_FLAG",
+            &[
+                ("NO_PROBES", flag::NO_PROBES),
+                ("LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
+            ],
+        ),
         // The features that `createMaterial` takes, fixed from then on.
         (
             "MATERIAL_FEATURE",
@@ -1159,7 +1165,6 @@ pub fn typescript() -> String {
                 ("SCENE_DEPTH", feature::SCENE_DEPTH),
                 ("IRIDESCENCE", feature::IRIDESCENCE),
                 ("ANISOTROPY", feature::ANISOTROPY),
-                ("LIGHT_MAP_RGBM", feature::LIGHT_MAP_RGBM),
                 ("MOVING_VERTICES", feature::MOVING_VERTICES),
                 ("STILL_CASTER", feature::STILL_CASTER),
                 ("CASTER_COVERAGE", feature::CASTER_COVERAGE),

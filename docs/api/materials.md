@@ -71,7 +71,7 @@ Roughness and metalness.
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. A new material needs a `lightMap` with it |
 | `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. A new material needs a `lightMap` with it |
-| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Needs a `lightMap`. It is fixed when the material is created, so a light map that [`setMaps`](#changing-the-maps) gives later reads the same way |
+| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. A new material needs a `lightMap` with it. Change it with a light map of the other kind that [`setMaps`](#changing-the-maps) gives |
 | `ior` | 1 or more | 1.5 | The index of refraction of the non-metallic part. It sets how much light the surface reflects head on |
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
@@ -182,7 +182,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 ## Changing a material
 
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table but `lightMapDecode`, which is fixed when the material is created.
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table.
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
@@ -216,7 +216,7 @@ It takes the maps of the Texture maps table and `lightMapDirection`. The bump ma
 - A map that comes to fill a slot takes its own entry of `mapUvTransforms`, or else `uvTransform`.
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
 - A development build throws [E1217](../errors/E1217.md) for such a map, and for a normal map on a material created with a bump map. It also throws for a map that a new material refuses, such as `lightMapDirection` without a `lightMap`. The call then changes nothing, and a production build keeps the old map.
-- A light map reads its texels as `lightMapDecode` gave them at creation. A material created without a light map reads them as sRGB.
+- A light map reads its texels as the material's `lightMapDecode` says, as sRGB unless you gave `rgbm`. To swap a plain light map for an RGBM one, also call `set({ lightMapDecode: 'rgbm' })`.
 - An unlit material, a shadow catcher and a custom material keep the maps that they were created with. Their `setMaps` throws E1217 in development builds.
 
 A material whose first map comes with `setMaps` draws with the pipeline of a material with maps, as a new one would. Until a map's image reaches the GPU, the material draws as without that map.

@@ -422,7 +422,7 @@ const brick = materials.standard({   // setMaps changes the maps later; the mesh
                                               // map's own texture with the direction in its level 1;
                                               // bends the baked light with the normal map
   lightMapOffset: [0, 0], lightMapRepeat: [1, 1],  // a bake's own placement of the light map; set() changes it
-  lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8; fixed at creation
+  lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8; set() changes it
   specularIntensityMap: spec, specularColorMap: tint,  // intensity in linear alpha; color in sRGB
   envIntensity: 1,                   // the scene environment's light on this material
   probeReflections: true,            // the scene's reflection probes light it in their boxes
@@ -455,7 +455,7 @@ worn.destroy();   // objects that still use it draw nothing; its place frees onc
 - `material.destroy()` frees a material that no object needs. Objects that still use it draw nothing, and later calls with it throw E1101. Its textures stay: destroy them apart.
 - `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. With `probeReflections: false`, a surface keeps the environment's light where it lies in a reflection probe's box, and `set()` changes it. A ground plane made with `materials.shadowCatcher({ color, opacity })` shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
 - `set()` changes values cheaply at any time. A standard material's or a decal's maps change in place with `setMaps()`, which takes no new place in the table of 1,024 materials. A layer's maps need the layer at creation (`clearcoat: 0` and so on). The bump map, the displacement map and `parallax` stay as created, and a light map of another `scale` keeps the material's `lightMapIntensity`.
-- Other options that change the shader or the pipeline are fixed when you create the material. They are `lightMapDecode`, `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
+- Other options that change the shader or the pipeline are fixed when you create the material. They are `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
 
 ## 10. Textures (`api/textures`)
 

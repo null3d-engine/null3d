@@ -55,7 +55,6 @@ import {
 	MATERIAL_FEATURE_DOUBLE_SIDED,
 	MATERIAL_FEATURE_FLAT_SHADING,
 	MATERIAL_FEATURE_IRIDESCENCE,
-	MATERIAL_FEATURE_LIGHT_MAP_RGBM,
 	MATERIAL_FEATURE_MOVING_VERTICES,
 	MATERIAL_FEATURE_MULTIPLY,
 	MATERIAL_FEATURE_NO_COLOR_WRITE,
@@ -75,6 +74,7 @@ import {
 	MATERIAL_FEATURE_VERTEX_COLORS,
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
+	MATERIAL_FLAG_LIGHT_MAP_RGBM,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -1936,6 +1936,14 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	lightMapRepeat?: readonly [number, number];
 	/**
+	 * How the engine reads the light map's texels: `srgb` (the default) takes the texture as sRGB
+	 * color, which the sampler turns linear, or `rgbm` multiplies each texel's color by its alpha
+	 * times 8 and then decodes it as sRGB, as Needle's viewer reads its light maps. With `rgbm`,
+	 * give a texture in linear color, whose raw bytes the shader decodes. A light map of the other
+	 * kind that `setMaps` gives needs this value changed with it.
+	 */
+	lightMapDecode?: 'srgb' | 'rgbm';
+	/**
 	 * The index of refraction of the surface's non-metallic part, 1 or more. It sets how much
 	 * light the surface reflects when seen head on: `((ior - 1) / (ior + 1))^2`. The default is
 	 * 1.5, which reflects 4%, as glTF's metallic-roughness model does.
@@ -2336,15 +2344,6 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	 */
 	flatShading?: boolean;
 	/**
-	 * How the engine reads the light map's texels: `srgb` (the default) takes the texture as sRGB
-	 * color, which the sampler turns linear, or `rgbm` multiplies each texel's color by its alpha
-	 * times 8 and then decodes it as sRGB, as Needle's viewer reads its light maps. With `rgbm`,
-	 * give a texture in linear color, whose raw bytes the shader decodes. It needs a `lightMap`,
-	 * and is fixed when the material is created: a light map that `setMaps` gives later reads the
-	 * same way, and as sRGB on a material created without a light map.
-	 */
-	lightMapDecode?: 'srgb' | 'rgbm';
-	/**
 	 * The direction of the light that a directional light map stores at each texel, in linear
 	 * color: red, green and blue map the direction's x, y and z from -1 to 1. A normal map then
 	 * bends the light that the bake stored, instead of lighting it evenly. Give the texture that
@@ -2398,6 +2397,7 @@ export interface DecalValues
 		| 'lightMapIntensity'
 		| 'lightMapOffset'
 		| 'lightMapRepeat'
+		| 'lightMapDecode'
 		| 'probeReflections'
 		| 'transmission'
 		| 'thickness'
@@ -2505,7 +2505,8 @@ type MapValues =
 	| 'displacementScale'
 	| 'displacementBias'
 	| 'lightMapOffset'
-	| 'lightMapRepeat';
+	| 'lightMapRepeat'
+	| 'lightMapDecode';
 
 /**
  * Options of `materials.shader`: the material's WGSL, the first values of its uniforms, and the
@@ -3107,9 +3108,18 @@ function checkNumbers(values: AnyValues, call: string): void {
 		);
 }
 
-/** Throws E1108 for each number of `values` outside its range. Call it inside `if (DEV)`. */
+/**
+ * Throws E1108 for each number of `values` outside its range, and E1217 for a light map decode
+ * that the engine does not know. Call it inside `if (DEV)`.
+ */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
+	const decode = (values as StandardValues).lightMapDecode;
+	if (decode !== undefined && decode !== 'srgb' && decode !== 'rgbm')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the lightMapDecode ${JSON.stringify(decode)}; it takes 'srgb' or 'rgbm'.`,
+		);
 	for (const [name, pair] of [
 		['lightMapOffset', values.lightMapOffset],
 		['lightMapRepeat', values.lightMapRepeat],
@@ -3292,6 +3302,14 @@ function writeValues(
 		const value = values.probeReflections;
 		if (value !== undefined) {
 			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, value ? 0 : 1);
+			core.check(status, call, undefined, true);
+		}
+	}
+	if ('lightMapDecode' in values) {
+		const value = values.lightMapDecode;
+		if (value !== undefined) {
+			const rgbm = value === 'rgbm' ? 1 : 0;
+			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_LIGHT_MAP_RGBM, rgbm);
 			core.check(status, call, undefined, true);
 		}
 	}
@@ -3808,15 +3826,6 @@ function checkFeatures(options: StandardOptions, call: string): void {
 				`${call}() got ${name} without lightMap; it sets how the engine reads a light map that the material does not have. Give the material a lightMap.`,
 			);
 	}
-	if (
-		options.lightMapDecode !== undefined &&
-		options.lightMapDecode !== 'srgb' &&
-		options.lightMapDecode !== 'rgbm'
-	)
-		throw new EngineError(
-			'E1217',
-			`${call}() got the lightMapDecode ${JSON.stringify(options.lightMapDecode)}; it takes 'srgb' or 'rgbm'.`,
-		);
 	checkMaps(options, features, hasLayers(options), call);
 	if (options.diffuseTransmission !== undefined && hasLayers(options))
 		throw new EngineError(
@@ -4007,8 +4016,7 @@ function featureBits(options: StandardOptions): number {
 		(takesIridescence(options) ? MATERIAL_FEATURE_IRIDESCENCE : 0) |
 		(takesAnisotropy(options) ? MATERIAL_FEATURE_ANISOTROPY : 0) |
 		(options.wireframe ? MATERIAL_FEATURE_WIREFRAME : 0) |
-		(options.parallax ? MATERIAL_FEATURE_PARALLAX : 0) |
-		(options.lightMapDecode === 'rgbm' ? MATERIAL_FEATURE_LIGHT_MAP_RGBM : 0)
+		(options.parallax ? MATERIAL_FEATURE_PARALLAX : 0)
 	);
 }
 

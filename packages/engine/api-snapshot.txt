@@ -419,7 +419,7 @@ export type DebugViewName = (string & {}) | DebugView;
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -2671,7 +2671,6 @@ export interface SsrSettings {
 export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	contactShadows?: boolean;
 	flatShading?: boolean;
-	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapDirection?: Texture;
 }
 
@@ -2726,6 +2725,7 @@ export interface StandardValues extends MaterialOptions {
 	iridescence?: number;
 	iridescenceIor?: number;
 	iridescenceThicknessRange?: readonly [number, number];
+	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapIntensity?: number;
 	lightMapOffset?: readonly [number, number];
 	lightMapRepeat?: readonly [number, number];
@@ -3755,7 +3755,7 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
-type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
+type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [
