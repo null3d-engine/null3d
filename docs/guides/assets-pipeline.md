@@ -1,7 +1,7 @@
 ---
 id: guides/assets-pipeline
 title: "The asset pipeline (the `assets` command)"
-summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor; LODs; texture compression; blockers and stored trees; budget reports."
+summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor, pad, audit; LODs; texture compression; blockers and stored trees; budget reports; texture budget files."
 ---
 
 # The asset pipeline (the `assets` command)
@@ -30,6 +30,8 @@ The command's sub-commands:
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
+- [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
+- [`audit`](#audit-the-images-of-your-models): lists the images of your models and checks them against a budget file.
 
 ## Optimize a model
 
@@ -474,6 +476,30 @@ A run of several models then prints a line for each texture file that two or mor
 
 The warning is a guide: a scene that loads several models adds their texture memory together.
 
+## Audit the images of your models
+
+`assets audit` reads the models that you publish and lists each image: its type, size, bytes and place. For a KTX2 file it gives the mip levels and the format, ETC1S or UASTC.
+
+It names each image that no material reads. For each base color map it gives the share of texels between UV islands and the share of pure black.
+
+```sh
+bunx @null3d/cli assets audit public/models/ --budget texture-budget.json
+```
+
+A budget file sorts your models into classes by globs of their paths, such as tables, a room and small props. It gives each class its limits:
+
+- the largest side of an image, by map role and by material if needed;
+- the bytes of the class's images;
+- the image types it takes, such as KTX2 alone;
+- no images inside a model, and no image that no material reads;
+- the largest share of pure black in a base color map.
+
+The command exits with 1 when a limit fails, so a script or a CI job can run it after `assets optimize`. Its `--report` JSON holds every image and failure for your own tools.
+
+Pure black in a base color map is often space between UV islands that no fill reached. The texture filter blends it into the surface at a distance, as dark seams. Run [`assets pad`](../cli/null3d.md#assets-pad) on the model, or name the image in an exception with its reason when the black is painted.
+
+[assets audit](../cli/null3d.md#assets-audit) gives the budget file's format and every limit.
+
 ## The shader list
 
 A feature that changes what a shader costs is a permutation bit, so a pipeline without the feature does not pay for it. The engine builds a pipeline the first time an object that needs it draws. The files of some features load on first use instead of with the engine's start. A page that never uses the feature downloads none of it ([Loading screens and warm-up](loading-screens.md#loading-everything-up-front) lists them).
@@ -658,3 +684,4 @@ A production build copies the engine's whole shader set unless you name a list o
 - [Levels of detail](../concepts/lod.md): what the runtime does with the levels that the tool plans.
 - [Loading screens and warm-up](loading-screens.md): when a staged level or a pipeline arrives.
 - [Impostors API](../api/impostors.md#load-a-baked-atlas): the atlas that `assets impostor` bakes.
+- [assets audit](../cli/null3d.md#assets-audit): the budget file and its limits.

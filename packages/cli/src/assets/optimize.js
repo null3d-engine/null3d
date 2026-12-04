@@ -194,11 +194,12 @@ export const MODEL_FILE = /\.(glb|gltf)$/i;
 
 /**
  * The models to optimize: the input file, or every model file in the input folder and its
- * subfolders, in name order, each with its path from the folder. Files in the output folder stay
- * out, so a second run into a folder inside the input does not take its own output.
+ * subfolders, in name order, each with its path from the folder. Files in the output folder, when
+ * there is one, stay out, so a second run into a folder inside the input does not take its own
+ * output.
  *
  * @param {string} input
- * @param {string} output
+ * @param {string} [output]
  * @returns {{ path: string, place: string }[]}
  */
 export function findModels(input, output) {
@@ -218,7 +219,7 @@ export function findModels(input, output) {
 	const models = readdirSync(input, { recursive: true, encoding: 'utf8' })
 		.filter((name) => MODEL_FILE.test(name))
 		.map((name) => ({ path: join(input, name), place: name }))
-		.filter(({ path }) => !path.startsWith(output + sep))
+		.filter(({ path }) => output === undefined || !path.startsWith(output + sep))
 		.sort((a, b) => (a.place < b.place ? -1 : a.place > b.place ? 1 : 0));
 	if (models.length === 0)
 		throw new UsageError(`its input folder ${shownPath(input)} has no .glb or .gltf file`);

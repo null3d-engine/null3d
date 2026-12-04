@@ -1,0 +1,757 @@
+// null3d assets audit: lists the images of a model or a folder of models, with what the download
+// and the GPU pay for each, and checks them against a budget file. Nothing is written but the
+// report.
+import { mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { readArguments, UsageError } from '../args.js';
+import { counted, shownPath } from '../text.js';
+import { imageHeader } from './audit-image.js';
+import {
+	classOf,
+	exceptionFor,
+	maxBlackShareOf,
+	maxSizeOf,
+	readBudgetFile,
+} from './budget-file.js';
+import { defaultJobs, workerPool } from './encoder-pool.js';
+import { imageOf, readGltfFile } from './glb-patch.js';
+import { imageType } from './image-files.js';
+import { findModels } from './optimize.js';
+import { readIslands } from './pad.js';
+import { glTFIO } from './pipeline.js';
+import { shownBytes } from './report.js';
+
+/** @import { NodeIO } from '@gltf-transform/core' */
+/** @import { Codec } from './encoder.js' */
+/** @import { MeasureJob, Measures } from './audit-image.js' */
+/** @import { Budget, BudgetClass, ImageRule, Rules } from './budget-file.js' */
+/** @import { GltfFile } from './glb-patch.js' */
+/** @import { CoverageGroup } from './padding.js' */
+
+const OPTIONS = /** @type {const} */ ({
+	budget: { type: 'string' },
+	report: { type: 'string' },
+	help: { type: 'boolean', short: 'h', default: false },
+});
+
+export const HELP = `Usage: bunx @null3d/cli assets audit <input> [options]
+
+Lists the images of each model, and checks them against a budget file. The input is a .glb or
+.gltf file, or a folder, whose .glb and .gltf files it takes with those in its subfolders.
+
+For each image it gives its type, its size, its bytes, and whether the model holds it or names a
+file of its own. A KTX2 file also gives its mip levels and its Basis Universal format, ETC1S or
+UASTC. It names each image that no material reads. For each base color map it gives the share
+of its texels between UV islands and the share of pure black texels.
+
+A budget file sorts the models into classes by globs of their paths from the input folder, and
+sets each class's limits: the largest side of an image, by map role if needed, the bytes of the
+class's images, the image types, no images inside a model, no image that no material reads, and
+the largest black share of a base color map. Its exceptions waive a limit for named images, each
+with its reason. The command exits with 1 when a limit fails or a model cannot be read.
+
+Options:
+  --budget <file.json>   The classes and limits to check
+  --report <file.json>   Also write the report as a JSON file`;
+
+/**
+ * @typedef {object} AuditArgs
+ * @property {string} input
+ * @property {string} [budget]
+ * @property {string} [report]
+ * @property {boolean} help
+ */
+
+/**
+ * The arguments that `args` gives the command.
+ *
+ * @param {readonly string[]} args
+ * @returns {AuditArgs}
+ */
+export function parseAuditArgs(args) {
+	const { values, positionals } = readArguments(args, OPTIONS, true);
+	if (values.help) return { input: '', help: true };
+	if (positionals.length !== 1)
+		throw new UsageError(
+			`it takes one model file or folder, not ${counted(positionals.length, 'argument')}`,
+		);
+	for (const option of /** @type {const} */ (['budget', 'report'])) {
+		const value = values[option];
+		if (value !== undefined && !/\.json$/i.test(value))
+			throw new UsageError(`--${option} must name a .json file, not "${value}"`);
+	}
+	return {
+		input: resolve(/** @type {string} */ (positionals[0])),
+		...(values.budget !== undefined && { budget: resolve(values.budget) }),
+		...(values.report !== undefined && { report: resolve(values.report) }),
+		help: false,
+	};
+}
+
+/**
+ * A slot of a material that reads an image.
+ *
+ * @typedef {object} ImageUse
+ * @property {string} role The slot's name without its `Texture` ending, such as `baseColor`.
+ * @property {string} material The material's name, or `material <index>`.
+ */
+
+/**
+ * An image of a model in the report.
+ *
+ * @typedef {object} ImageRecord
+ * @property {number} index The image's index in the model.
+ * @property {string} name Its name, or else its file's address, or else `image <index>`.
+ * @property {string} mimeType Its type, from its first bytes, or from the model when they give
+ *   none.
+ * @property {'view' | 'data' | 'file'} place Where its bytes live: a buffer view, a data address, or
+ *   a file of its own.
+ * @property {string} [file] Its file's path from the input folder.
+ * @property {number} width 0 when its header gives no size.
+ * @property {number} height
+ * @property {number} levels The mip levels that it stores.
+ * @property {Codec} [codec] A KTX2 file's Basis Universal format.
+ * @property {number} bytes
+ * @property {ImageUse[]} uses The material slots that read it, none for an unreferenced image.
+ * @property {number | null} gutter For a base color map, the share of its texels whose centers no
+ *   triangle of the model covers; else null.
+ * @property {number | null} black For a base color map, the share of its texels that are pure
+ *   black and not fully transparent; else null.
+ * @property {string} [unmeasured] Why a base color map has no black share or no gutter share.
+ */
+
+/**
+ * A model in the report.
+ *
+ * @typedef {object} ModelRecord
+ * @property {string} path Its path from the input folder, with `/` between folders.
+ * @property {string | null} class The class that took it, or null.
+ * @property {number} bytes The model file's size.
+ * @property {ImageRecord[]} images
+ * @property {string[]} errors Why the model, or an image of it, could not be read.
+ */
+
+/**
+ * A limit that an image or a class failed.
+ *
+ * @typedef {object} Failure
+ * @property {ImageRule | 'maxImageBytes'} rule
+ * @property {string | null} class
+ * @property {string} [model] The model's path, for a rule of an image.
+ * @property {number} [index] The image's index in the model.
+ * @property {string} [image] The image's name.
+ * @property {number | string | null} value What the image or class has: the largest side, a
+ *   share, bytes or a type.
+ * @property {number | string | readonly string[] | boolean} limit
+ * @property {string} message
+ * @property {string} [reason] Why the budget file waives the failure, for a waived one.
+ */
+
+/**
+ * The count and bytes of a set of images.
+ *
+ * @typedef {{ count: number, bytes: number }} Tally
+ */
+
+/**
+ * The figures of a class, or of every model.
+ *
+ * @typedef {object} ClassFigures
+ * @property {string | null} name The class's name, or null for the models that no class takes.
+ * @property {number} models
+ * @property {number} images The images of its models, one for each model that holds or names one.
+ * @property {number} textures The stored images: each file once, and each image inside a model.
+ * @property {number} bytes The stored images' bytes.
+ * @property {Tally} embedded The images inside the models.
+ * @property {Tally} unreferenced The images that no material reads.
+ * @property {Record<string, Tally>} types The stored images by type.
+ * @property {Partial<Record<Codec, Tally>>} codecs The stored KTX2 images by Basis Universal
+ *   format.
+ * @property {{ rule: string, checked: number, failed: number, waived: number }[]} rules How each
+ *   limit that the class sets fared.
+ */
+
+/**
+ * The audit's report.
+ *
+ * @typedef {object} AuditReport
+ * @property {string} input
+ * @property {string | null} budget
+ * @property {boolean} pass True when no limit failed and every model could be read.
+ * @property {ModelRecord[]} models
+ * @property {ClassFigures[]} classes Each class of the budget file in its order, then the models
+ *   that no class takes, when there are any.
+ * @property {Omit<ClassFigures, 'name' | 'rules'>} totals Every model, each stored image once.
+ * @property {Failure[]} failures
+ * @property {Failure[]} waived
+ */
+
+/**
+ * The material slots that read each image of a model: each slot of each material, glTF's own and
+ * every extension's, that names a texture, for each image that the texture names as its source or
+ * as an extension's source. Each slot that names a texture with no image adds an error.
+ *
+ * @param {any} json
+ * @param {string[]} errors
+ * @returns {Map<number, ImageUse[]>}
+ */
+function imageUses(json, errors) {
+	/** @type {Map<number, ImageUse[]>} */
+	const uses = new Map();
+	(json.materials ?? []).forEach((/** @type {any} */ material, /** @type {number} */ m) => {
+		const name = typeof material?.name === 'string' ? material.name : `material ${m}`;
+		/** @param {any} object */
+		const walk = (object) => {
+			for (const [key, value] of Object.entries(object)) {
+				if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+				if (!key.endsWith('Texture') || !Number.isInteger(value.index)) {
+					walk(value);
+					continue;
+				}
+				const role = key.slice(0, -'Texture'.length);
+				const texture = json.textures?.[value.index];
+				const sources = [
+					texture?.source,
+					...Object.values(texture?.extensions ?? {}).map((/** @type {any} */ e) => e?.source),
+				].filter((source) => Number.isInteger(source) && json.images?.[source] !== undefined);
+				if (sources.length === 0)
+					errors.push(
+						`material "${name}" reads texture ${value.index} in its ${role} slot, and that texture has no image`,
+					);
+				for (const source of sources) {
+					const list = uses.get(source) ?? [];
+					list.push({ role, material: name });
+					uses.set(source, list);
+				}
+			}
+		};
+		if (typeof material === 'object' && material !== null) walk(material);
+	});
+	return uses;
+}
+
+/** A path with `/` between its folders. */
+const posix = (/** @type {string} */ path) => path.split(sep).join('/');
+
+/** True for a use of an image as a base color map. */
+const asBaseColor = (/** @type {ImageUse} */ use) => use.role === 'baseColor';
+
+/**
+ * A base color map to measure, which several models or images may share, and the records that
+ * take its figures.
+ *
+ * @typedef {object} Measure
+ * @property {MeasureJob} job
+ * @property {ImageRecord[]} records One for each entry of the job's coverages.
+ * @property {(string | undefined)[]} notes Why an entry's triangles could not be read.
+ */
+
+/**
+ * Reads one model and its images, and adds its base color maps to the measures.
+ *
+ * @param {string} path
+ * @param {string} base The folder that the report's paths start from.
+ * @param {Map<string, Measure>} measures The base color maps so far, by where their bytes live.
+ * @param {() => Promise<NodeIO>} reader
+ * @returns {Promise<{ record: ModelRecord, keys: string[] }>} The model's record, and where each
+ *   of its images' bytes live, in its images' order.
+ */
+async function readModel(path, base, measures, reader) {
+	/** @type {ModelRecord} */
+	const record = {
+		path: posix(relative(base, path)),
+		class: null,
+		bytes: statSync(path).size,
+		images: [],
+		errors: [],
+	};
+	/** @type {string[]} */
+	const keys = [];
+	/** @type {GltfFile} */
+	let file;
+	try {
+		file = readGltfFile(path);
+	} catch (error) {
+		record.errors.push(
+			`it cannot be read: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return { record, keys };
+	}
+	const uses = imageUses(file.json, record.errors);
+	/** @type {{ index: number, record: ImageRecord, measure: Measure }[]} */
+	const bases = [];
+	const images = /** @type {any[]} */ (file.json.images ?? []);
+	images.forEach((image, index) => {
+		let found;
+		try {
+			found = imageOf(file, index);
+		} catch (error) {
+			record.errors.push(
+				`its image ${index} cannot be read: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return;
+		}
+		const { bytes, place } = found;
+		const name =
+			typeof image?.name === 'string' && image.name !== ''
+				? image.name
+				: place.in === 'file'
+					? place.uri
+					: `image ${index}`;
+		const mimeType = imageType(bytes, name) ?? found.mimeType;
+		const header = imageHeader(bytes, mimeType);
+		const filePath = place.in === 'file' ? resolve(dirname(path), place.uri) : undefined;
+		/** @type {ImageRecord} */
+		const entry = {
+			index,
+			name,
+			mimeType,
+			place: place.in,
+			...(filePath !== undefined && { file: posix(relative(base, filePath)) }),
+			width: header.width,
+			height: header.height,
+			levels: header.levels,
+			...(header.codec && { codec: header.codec }),
+			bytes: bytes.byteLength,
+			uses: uses.get(index) ?? [],
+			gutter: null,
+			black: null,
+		};
+		// A file counts once by its real path, so two links to it are one stored image.
+		const key =
+			filePath === undefined
+				? `${realpathSync(path)} ${place.in === 'view' ? `view ${place.view}` : `image ${index}`}`
+				: realpathSync(filePath);
+		record.images.push(entry);
+		keys.push(key);
+		if (!entry.uses.some(asBaseColor)) return;
+		let measure = measures.get(key);
+		if (!measure) {
+			measure = {
+				job: { bytes, mimeType, width: header.width, height: header.height, coverages: [] },
+				records: [],
+				notes: [],
+			};
+			measures.set(key, measure);
+		}
+		bases.push({ index, record: entry, measure });
+	});
+	if (bases.length === 0) return { record, keys };
+	/** @type {(CoverageGroup[] | undefined)[]} */
+	let coverage = [];
+	/** @type {string | undefined} */
+	let note;
+	try {
+		coverage = (await readIslands(await reader(), file)).coverage;
+	} catch (error) {
+		note = `its triangles cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+	}
+	for (const { index, record: entry, measure } of bases) {
+		measure.job.coverages.push(coverage[index] ?? null);
+		measure.records.push(entry);
+		measure.notes.push(note ?? (coverage[index] ? undefined : 'no triangle reads it'));
+	}
+	return { record, keys };
+}
+
+/**
+ * Measures every base color map at once, one on each worker thread, and writes the figures into
+ * the records that read it.
+ *
+ * @param {Iterable<Measure>} measures
+ */
+async function measureAll(measures) {
+	const list = [...measures];
+	if (list.length === 0) return;
+	const pool = /** @type {ReturnType<typeof workerPool<MeasureJob, Measures>>} */ (
+		workerPool(Math.min(defaultJobs(), list.length), new URL('./audit-worker.js', import.meta.url))
+	);
+	try {
+		await Promise.all(
+			list.map(async ({ job, records, notes }) => {
+				/** @type {Measures} */
+				let result;
+				try {
+					result = await pool.encode(job);
+				} catch (error) {
+					const unmeasured = `it cannot be measured: ${error instanceof Error ? error.message : String(error)}`;
+					result = { black: null, unmeasured, gutters: records.map(() => null) };
+				}
+				records.forEach((record, k) => {
+					record.black = result.black;
+					record.gutter = result.gutters[k] ?? null;
+					const unmeasured = [result.unmeasured, notes[k]].filter(Boolean).join('; ');
+					if (unmeasured) record.unmeasured = unmeasured;
+				});
+			}),
+		);
+	} finally {
+		await pool.close();
+	}
+}
+
+/** A share as a percentage with two decimals. */
+const percent = (/** @type {number} */ share) => `${(100 * share).toFixed(2)}%`;
+
+/** The short names of the image types in the printed report. */
+const TYPE_NAMES = new Map([
+	['image/png', 'PNG'],
+	['image/jpeg', 'JPEG'],
+	['image/webp', 'WebP'],
+	['image/avif', 'AVIF'],
+	['image/ktx2', 'KTX2'],
+]);
+
+/** An image type as the printed report names it. */
+const typeName = (/** @type {string} */ type) => TYPE_NAMES.get(type) ?? (type || 'no type');
+
+/** A class as a message names it. */
+const className = (/** @type {string | null} */ name) =>
+	name === null ? 'the budget file' : `class ${name}`;
+
+/**
+ * Checks each image of a model against its class's limits, and adds each failure, or each
+ * failure that an exception waives, to the report.
+ *
+ * @param {ModelRecord} model
+ * @param {Budget} budget
+ * @param {BudgetClass | undefined} budgetClass
+ * @param {Map<string, { checked: number, failed: number, waived: number }>} tally Each limit's
+ *   figures for the model's class, which this adds to.
+ * @param {Pick<AuditReport, 'failures' | 'waived'>} report
+ */
+function checkImages(model, budget, budgetClass, tally, report) {
+	const rules = budgetClass?.rules ?? budget.rules;
+	const materials = budgetClass?.materials ?? [];
+	const owner = className(model.class);
+	for (const image of model.images) {
+		/**
+		 * Counts a check of a limit, and adds its failure, or the failure that an exception waives.
+		 *
+		 * @param {ImageRule} rule
+		 * @param {boolean} passes
+		 * @param {Pick<Failure, 'value' | 'limit' | 'message'>} failure
+		 */
+		const check = (rule, passes, failure) => {
+			const figures = tally.get(rule) ?? { checked: 0, failed: 0, waived: 0 };
+			tally.set(rule, figures);
+			figures.checked++;
+			if (passes) return;
+			const entry = {
+				rule,
+				class: model.class,
+				model: model.path,
+				index: image.index,
+				image: image.name,
+				...failure,
+			};
+			const exception = exceptionFor(budget, rule, model.path, image.name);
+			if (exception) {
+				figures.waived++;
+				report.waived.push({ ...entry, reason: exception.reason });
+			} else {
+				figures.failed++;
+				report.failures.push(entry);
+			}
+		};
+		if (rules.embeddedImages === false)
+			check('embeddedImages', image.place === 'file', {
+				value: image.place,
+				limit: false,
+				message: `${image.name} is stored inside the model; write it to a file of its own, as assets optimize does`,
+			});
+		if (rules.imageTypes)
+			check('imageTypes', rules.imageTypes.includes(image.mimeType), {
+				value: image.mimeType,
+				limit: rules.imageTypes,
+				message: `the type of ${image.name} is ${typeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(typeName).join(', ')} only`,
+			});
+		if (rules.unreferencedImages === false)
+			check('unreferencedImages', image.uses.length > 0, {
+				value: image.bytes,
+				limit: false,
+				message: `no material reads ${image.name}, which takes ${shownBytes(image.bytes)}; remove it from the model`,
+			});
+		const maxSize = maxSizeOf(rules, materials, image.uses);
+		if (maxSize !== undefined) {
+			const side = Math.max(image.width, image.height);
+			check('maxSize', side > 0 && side <= maxSize, {
+				value: side > 0 ? side : null,
+				limit: maxSize,
+				message:
+					side > 0
+						? `${image.name} is ${image.width} x ${image.height} texels, larger than the ${maxSize} a side that ${owner} allows`
+						: `the header of ${image.name} gives no size, so its limit of ${maxSize} a side cannot be checked`,
+			});
+		}
+		const readers = image.uses.filter(asBaseColor).map((use) => use.material);
+		const maxBlack = readers.length > 0 ? maxBlackShareOf(rules, materials, readers) : undefined;
+		if (maxBlack !== undefined)
+			check('maxBlackShare', image.black !== null && image.black <= maxBlack, {
+				value: image.black,
+				limit: maxBlack,
+				message:
+					image.black !== null
+						? `${image.name} is ${percent(image.black)} pure black, more than the ${percent(maxBlack)} that ${owner} allows; fill the space between its UV islands with assets pad`
+						: `the black share of ${image.name} cannot be measured, since ${image.unmeasured}`,
+			});
+	}
+}
+
+/**
+ * The figures of a set of models, each stored image once.
+ *
+ * @param {readonly { record: ModelRecord, keys: string[] }[]} models
+ * @returns {Omit<ClassFigures, 'name' | 'rules'>}
+ */
+function figuresOf(models) {
+	/** @type {Map<string, ImageRecord>} */
+	const stored = new Map();
+	const embedded = { count: 0, bytes: 0 };
+	const unreferenced = { count: 0, bytes: 0 };
+	let images = 0;
+	for (const { record, keys } of models)
+		record.images.forEach((image, k) => {
+			images++;
+			stored.set(/** @type {string} */ (keys[k]), image);
+			if (image.place !== 'file') {
+				embedded.count++;
+				embedded.bytes += image.bytes;
+			}
+			if (image.uses.length === 0) {
+				unreferenced.count++;
+				unreferenced.bytes += image.bytes;
+			}
+		});
+	/** @type {Record<string, Tally>} */
+	const types = {};
+	/** @type {Partial<Record<Codec, Tally>>} */
+	const codecs = {};
+	let bytes = 0;
+	/**
+	 * Adds an image to the tally under a key of a table.
+	 *
+	 * @template {string} K
+	 * @param {Partial<Record<K, Tally>>} table
+	 * @param {K} key
+	 * @param {number} size
+	 */
+	const add = (table, key, size) => {
+		const tally = table[key] ?? { count: 0, bytes: 0 };
+		tally.count++;
+		tally.bytes += size;
+		table[key] = tally;
+	};
+	for (const image of stored.values()) {
+		bytes += image.bytes;
+		add(types, image.mimeType, image.bytes);
+		if (image.codec) add(codecs, image.codec, image.bytes);
+	}
+	return {
+		models: models.length,
+		images,
+		textures: stored.size,
+		bytes,
+		embedded,
+		unreferenced,
+		types,
+		codecs,
+	};
+}
+
+/**
+ * Audits the models of a file or folder against a budget, with no budget checking nothing. The
+ * images of every model are read first, then every base color map is measured at once.
+ *
+ * @param {string} input
+ * @param {Budget} [budget]
+ * @returns {Promise<AuditReport>}
+ */
+export async function auditModels(input, budget) {
+	const paths = findModels(input);
+	/** @type {Map<string, Measure>} */
+	const measures = new Map();
+	/** @type {Promise<NodeIO> | undefined} */
+	let io;
+	const reader = () => {
+		io ??= glTFIO();
+		return io;
+	};
+	const base = statSync(input).isFile() ? dirname(input) : input;
+	const models = [];
+	for (const { path } of paths) models.push(await readModel(path, base, measures, reader));
+	await measureAll(measures.values());
+	/** @type {Pick<AuditReport, 'failures' | 'waived'>} */
+	const outcome = { failures: [], waived: [] };
+	/** @type {Map<BudgetClass | undefined, typeof models>} */
+	const groups = new Map((budget?.classes ?? []).map((budgetClass) => [budgetClass, []]));
+	/** @type {Map<BudgetClass | undefined, Map<string, { checked: number, failed: number, waived: number }>>} */
+	const tallies = new Map();
+	for (const model of models) {
+		const budgetClass = budget ? classOf(budget, model.record.path) : undefined;
+		model.record.class = budgetClass?.name ?? null;
+		const group = groups.get(budgetClass) ?? [];
+		groups.set(budgetClass, group);
+		group.push(model);
+		const tally = tallies.get(budgetClass) ?? new Map();
+		tallies.set(budgetClass, tally);
+		if (budget) checkImages(model.record, budget, budgetClass, tally, outcome);
+	}
+	/** @type {ClassFigures[]} */
+	const classes = [];
+	for (const [budgetClass, group] of groups) {
+		if (!budgetClass && group.length === 0) continue;
+		const figures = figuresOf(group);
+		/** @type {Rules} */
+		const rules = budgetClass?.rules ?? budget?.rules ?? {};
+		const tally = tallies.get(budgetClass) ?? new Map();
+		const name = budgetClass?.name ?? null;
+		if (rules.maxImageBytes !== undefined) {
+			const passes = figures.bytes <= rules.maxImageBytes;
+			tally.set('maxImageBytes', { checked: 1, failed: passes ? 0 : 1, waived: 0 });
+			if (!passes)
+				outcome.failures.push({
+					rule: 'maxImageBytes',
+					class: name,
+					value: figures.bytes,
+					limit: rules.maxImageBytes,
+					message: `the images of ${className(name)} take ${shownBytes(figures.bytes)}, more than its ${shownBytes(rules.maxImageBytes)}`,
+				});
+		}
+		classes.push({
+			name,
+			...figures,
+			rules: [...tally].map(([rule, counts]) => ({ rule, ...counts })),
+		});
+	}
+	const records = models.map((model) => model.record);
+	return {
+		input,
+		budget: budget?.path ?? null,
+		pass: outcome.failures.length === 0 && records.every((record) => record.errors.length === 0),
+		models: records,
+		classes,
+		totals: figuresOf(models),
+		...outcome,
+	};
+}
+
+/**
+ * The printed line of an image.
+ *
+ * @param {ImageRecord} image
+ */
+function imageLine(image) {
+	const roles = [...new Set(image.uses.map((use) => use.role))];
+	const format = [
+		typeName(image.mimeType),
+		image.codec?.toUpperCase(),
+		image.width > 0 ? `${image.width} x ${image.height}` : 'size unknown',
+		image.levels > 1 ? `${image.levels} levels` : undefined,
+	]
+		.filter(Boolean)
+		.join(' ');
+	const where = image.file === undefined ? 'inside the model' : `in ${image.file}`;
+	const facts = [];
+	if (image.gutter !== null)
+		facts.push(`${(100 * image.gutter).toFixed(1)}% of its texels between UV islands`);
+	if (image.black !== null) facts.push(`${percent(image.black)} pure black`);
+	if (image.unmeasured) facts.push(`not measured: ${image.unmeasured}`);
+	return `  ${image.name} (${roles.length > 0 ? roles.join(', ') : 'no material reads it'}; ${format}; ${shownBytes(image.bytes)} ${where})${facts.length > 0 ? `: ${facts.join(', ')}` : ''}`;
+}
+
+/**
+ * The printed line of a failure, or of a waived failure with its reason.
+ *
+ * @param {Failure} failure
+ */
+const failureLine = (failure) =>
+	failure.reason === undefined
+		? `    fails ${failure.rule}: ${failure.message}`
+		: `    waived ${failure.rule}: ${failure.message}; ${failure.reason}`;
+
+/**
+ * The printed lines of the report.
+ *
+ * @param {AuditReport} report
+ * @returns {string[]}
+ */
+export function auditLines(report) {
+	/** @type {Map<string, Failure[]>} */
+	const byImage = new Map();
+	for (const failure of [...report.failures, ...report.waived]) {
+		if (failure.model === undefined) continue;
+		const key = `${failure.model}\n${failure.index}`;
+		byImage.set(key, [...(byImage.get(key) ?? []), failure]);
+	}
+	const lines = [];
+	for (const model of report.models) {
+		const inClass = model.class === null ? '' : ` (class ${model.class})`;
+		lines.push(
+			`${model.path}${inClass}: ${counted(model.images.length, 'image')}, ${shownBytes(model.images.reduce((sum, image) => sum + image.bytes, 0))}`,
+		);
+		for (const error of model.errors) lines.push(`  error: ${error}`);
+		for (const image of model.images) {
+			lines.push(imageLine(image));
+			for (const failure of byImage.get(`${model.path}\n${image.index}`) ?? [])
+				lines.push(failureLine(failure));
+		}
+	}
+	/** @param {Omit<ClassFigures, 'name' | 'rules'>} figures */
+	const summary = (figures) =>
+		[
+			`${counted(figures.models, 'model')}, ${counted(figures.images, 'image')} in ${counted(figures.textures, 'stored image')}, ${shownBytes(figures.bytes)}`,
+			`${figures.embedded.count} inside the models (${shownBytes(figures.embedded.bytes)})`,
+			`${figures.unreferenced.count} that no material reads (${shownBytes(figures.unreferenced.bytes)})`,
+		].join('; ');
+	for (const figures of report.classes) {
+		lines.push(
+			`${figures.name === null ? 'models that no class takes' : `class ${figures.name}`}: ${summary(figures)}`,
+		);
+		for (const { rule, checked, failed, waived } of figures.rules)
+			lines.push(
+				`  ${rule}: ${failed > 0 ? `fails, ${failed} of ${checked}` : `passes, ${checked} checked`}${waived > 0 ? `, ${waived} waived` : ''}`,
+			);
+		for (const failure of report.failures)
+			if (failure.model === undefined && failure.class === figures.name)
+				lines.push(failureLine(failure));
+	}
+	const errors = report.models.reduce((sum, model) => sum + model.errors.length, 0);
+	const verdict = report.pass
+		? report.budget === null
+			? 'no budget file to check'
+			: 'every limit passes'
+		: [
+				report.failures.length > 0 && counted(report.failures.length, 'failure'),
+				errors > 0 && `${counted(errors, 'model error')}`,
+			]
+				.filter(Boolean)
+				.join(' and ');
+	lines.push(`${summary(report.totals)}: ${verdict}`);
+	return lines;
+}
+
+/**
+ * Runs the command, and returns its exit code.
+ *
+ * @param {readonly string[]} args
+ * @returns {Promise<number>}
+ */
+export async function run(args) {
+	const { input, budget, report, help } = parseAuditArgs(args);
+	if (help) {
+		console.log(HELP);
+		return 0;
+	}
+	const result = await auditModels(
+		input,
+		budget === undefined ? undefined : readBudgetFile(budget),
+	);
+	console.log(auditLines(result).join('\n'));
+	if (report) {
+		mkdirSync(dirname(report), { recursive: true });
+		writeFileSync(report, `${JSON.stringify(result, null, '\t')}\n`);
+		console.log(`report written to ${shownPath(report)}`);
+	}
+	return result.pass ? 0 : 1;
+}

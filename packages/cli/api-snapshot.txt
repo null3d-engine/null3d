@@ -147,6 +147,10 @@ export function writeWordList(file: string, words: Iterable<number>, options?: {
 
 // The null3d command: each command, with the options that it takes
 
+null3d assets audit <arguments>
+	--budget: string
+	--help, -h: boolean = false
+	--report: string
 null3d assets convert <arguments>
 	--compression: string
 	--help, -h: boolean = false

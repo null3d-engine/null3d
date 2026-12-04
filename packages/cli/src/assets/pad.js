@@ -187,7 +187,7 @@ function asOlderMeshopt(json) {
  * @param {GltfFile} file
  * @returns {Promise<{ coverage: (CoverageGroup[] | undefined)[], kinds: TextureKind[] }>}
  */
-async function readIslands(io, file) {
+export async function readIslands(io, file) {
 	if ((file.json.extensionsUsed ?? []).includes(DRACO)) await useDraco(io);
 	let doc;
 	try {
