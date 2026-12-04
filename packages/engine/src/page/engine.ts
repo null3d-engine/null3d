@@ -159,6 +159,7 @@ import {
 import {
 	type DepthMode,
 	type GpuSwitch,
+	ignoredSwitchesWarning,
 	jobWorkerCount,
 	type LatencyMode,
 	parseSwitches,
@@ -801,6 +802,9 @@ let warnedFallback = false;
 
 /** True once an engine on the page has warned that a service worker's page lost its isolation. */
 let warnedIsolation = false;
+
+/** True once an engine on the page has warned that the build ignores the address's switches. */
+let warnedSwitches = false;
 
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
@@ -2194,7 +2198,15 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const switches = parseSwitches(URL_SWITCHES ? (globalThis.location?.search ?? '') : '');
+	const search = globalThis.location?.search ?? '';
+	const switches = parseSwitches(URL_SWITCHES ? search : '');
+	if (!URL_SWITCHES && !warnedSwitches) {
+		const warning = ignoredSwitchesWarning(search);
+		if (warning) {
+			warnedSwitches = true;
+			console.warn(warning);
+		}
+	}
 	resetMissingWords();
 	const holding =
 		options.hold !== undefined || switches.hold !== undefined || switches.replay !== undefined;

@@ -305,7 +305,7 @@ To read the numbers, open the stats overlay with `?stats=open`:
 
 ## Switches for tests
 
-The engine reads these switches from the page's address in development builds ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)): the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them.
+The engine reads these switches from the page's address in development builds ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)): the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them. When the page's address holds any, such a build writes one warning to the console at start, with their names. The warning names only words that the engine reads, so a game's own setting such as `?mode=` gets none.
 
 To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 
