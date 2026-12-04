@@ -514,17 +514,60 @@ pub mod flag {
     /// color map's slot then holds its anisotropy map, the direction in red and green and the
     /// strength in blue, where the row's layer maps are its family's.
     pub const ANISOTROPY: u32 = 1 << 23;
+
+    /// The `SECOND_UV` bits of every map slot.
+    pub const SECOND_UV_SLOTS: u32 = SECOND_UV * ((1 << super::MAP_SLOTS) - 1);
+
+    /// Every row flag: the bits that it takes, and the name of the constant by which the lit
+    /// shader or the shared mesh code reads it. The constant holds the flag's lowest bit, which
+    /// for `SECOND_UV` is the first slot's. The build checks that each flag lies below
+    /// [`super::EXACT_IN_ROW`] and apart from the others, and the tests set each one in a row and
+    /// read each one's constant in the shaders.
+    pub const EVERY: &[(u32, &str)] = &[
+        (FLAT_SHADING, "FLAT_SHADING"),
+        (BLEND, "BLEND_FLAG"),
+        (NO_FOG, "NO_FOG"),
+        (MAP_PREMULTIPLIED, "MAP_PREMULTIPLIED_FLAG"),
+        (MAP_LINEAR, "MAP_LINEAR_FLAG"),
+        (BUMP, "BUMP_MAP"),
+        (HEIGHT_NORMALS, "HEIGHT_NORMALS"),
+        (SHADOW_CATCHER, "SHADOW_CATCHER_FLAG"),
+        (SECOND_UV_SLOTS, "SECOND_UV"),
+        (LIGHT_MAP_RGBM, "LIGHT_MAP_RGBM"),
+        (NO_PROBES, "NO_PROBES_FLAG"),
+        (NO_CONTACT_SHADOWS, "NO_CONTACT_SHADOWS_FLAG"),
+        (NO_TONE_MAP, "NO_TONE_MAP"),
+        (IRIDESCENCE, "IRIDESCENCE_FLAG"),
+        (ANISOTROPY, "ANISOTROPY_FLAG"),
+    ];
 }
 
 /// The whole numbers up to this one keep every bit in a float of the row, so each bit of the
-/// row's flags and of its layer map kinds lies below it. The highest of each joins the check.
+/// row's flags and of its layer map kinds lies below it.
 pub const EXACT_IN_ROW: u32 = 1 << f32::MANTISSA_DIGITS;
+
+/// Stops the build unless each entry's bits lie below [`EXACT_IN_ROW`] and apart from the other
+/// entries' bits.
+const fn check_row_bits(entries: &[(u32, &str)]) {
+    let mut taken = 0;
+    let mut k = 0;
+    while k < entries.len() {
+        let bits = entries[k].0;
+        assert!(
+            bits < EXACT_IN_ROW,
+            "a row bit lies where a float rounds it"
+        );
+        assert!(bits & taken == 0, "two row bits overlap");
+        taken |= bits;
+        k += 1;
+    }
+}
+// The second coordinates' bits cover only the slots that have a binding of their own. A volume
+// map's row slot comes after them, and its bit sits in the layer map kinds instead, so the bits
+// past the last slot belong to other flags.
 const _: () = {
-    assert!(flag::ANISOTROPY < EXACT_IN_ROW && SHEEN_ROUGHNESS_MAP < EXACT_IN_ROW);
-    // The second texture coordinates' bits of the slots that have a binding of their own end below
-    // the flags after them. A volume map's row slot comes after those slots, and its bit sits in
-    // the layer map kinds instead.
-    assert!(flag::SECOND_UV << (MAP_SLOTS - 1) < flag::LIGHT_MAP_RGBM);
+    check_row_bits(flag::EVERY);
+    check_row_bits(LAYER_MAP_BITS);
 };
 
 /// The row flags (`flag::*` bits) of a material with `features` (`feature::*` bits). The base
@@ -982,6 +1025,16 @@ pub const SHEEN_COLOR_MAP: u32 = 1 << 10;
 /// The bit of a row's layer map kinds that says the alpha of the sheen map multiplies the sheen's
 /// roughness.
 pub const SHEEN_ROUGHNESS_MAP: u32 = 1 << 11;
+/// Every bit of a row's layer map kinds above the families, with the name of the lit shader's
+/// constant for it. The build checks them as it checks the row flags.
+pub const LAYER_MAP_BITS: &[(u32, &str)] = &[
+    (TRANSMISSION_SECOND_UV, "TRANSMISSION_SECOND_UV"),
+    (THICKNESS_SECOND_UV, "THICKNESS_SECOND_UV"),
+    (COAT_MAP, "COAT_MAP"),
+    (COAT_ROUGHNESS_MAP, "COAT_ROUGHNESS_MAP"),
+    (SHEEN_COLOR_MAP, "SHEEN_COLOR_MAP"),
+    (SHEEN_ROUGHNESS_MAP, "SHEEN_ROUGHNESS_MAP"),
+];
 
 /// The number of map slots in a row: the texture bindings that a material's maps sample.
 pub const MAP_SLOTS: usize = sizes::MAP_SLOTS as usize;
@@ -2735,28 +2788,10 @@ mod tests {
         table.set_flag(0, flag::NO_PROBES, false);
         assert_eq!(table.flags(0), set & !flag::NO_PROBES);
         // Every flag at once, then each one off and on again while the others stay.
-        let second_uv = (0..MAP_SLOTS).fold(0, |bits, slot| bits | flag::SECOND_UV << slot);
-        let every = [
-            flag::FLAT_SHADING,
-            flag::BLEND,
-            flag::NO_FOG,
-            flag::MAP_PREMULTIPLIED,
-            flag::MAP_LINEAR,
-            flag::BUMP,
-            flag::HEIGHT_NORMALS,
-            flag::SHADOW_CATCHER,
-            second_uv,
-            flag::LIGHT_MAP_RGBM,
-            flag::NO_PROBES,
-            flag::NO_CONTACT_SHADOWS,
-            flag::NO_TONE_MAP,
-            flag::IRIDESCENCE,
-            flag::ANISOTROPY,
-        ];
-        let all = every.iter().fold(0, |bits, bit| bits | bit);
+        let all = flag::EVERY.iter().fold(0, |taken, &(bits, _)| taken | bits);
         table.set_flag(0, all, true);
         assert_eq!(table.flags(0), all);
-        for bit in every {
+        for &(bit, _) in flag::EVERY {
             table.set_flag(0, bit, false);
             assert_eq!(table.flags(0), all & !bit);
             table.set_flag(0, bit, true);
@@ -2776,9 +2811,6 @@ mod tests {
             row(&table, unmapped)[param::FLAGS],
             flag::NO_TONE_MAP as f32
         );
-        // The flag stays exact in the row's float, and clear of the map slots' bits.
-        const { assert!(flag::NO_TONE_MAP < EXACT_IN_ROW) };
-        const { assert!(flag::NO_TONE_MAP > flag::SECOND_UV << (MAP_SLOTS - 1)) };
         // The table counts the live materials that keep their display color, so the HDR path's
         // mask is built only while one lives.
         assert!(table.any_keeps_display_color());
@@ -2823,9 +2855,6 @@ mod tests {
             row(&table, without)[param::FLAGS],
             flag::NO_CONTACT_SHADOWS as f32
         );
-        // The flag must stay exact in the row's float, and clear of the map slots' bits.
-        const { assert!(flag::NO_CONTACT_SHADOWS < EXACT_IN_ROW) };
-        const { assert!(flag::NO_CONTACT_SHADOWS > flag::SECOND_UV << (MAP_SLOTS - 1)) };
     }
 
     #[test]
@@ -2860,7 +2889,7 @@ mod tests {
         assert_eq!(kinds & 0xf00, channels);
         let flags = row(&table, id)[param::FLAGS] as u32;
         assert_eq!(
-            flags & !(flag::SECOND_UV * 0xff),
+            flags & !flag::SECOND_UV_SLOTS,
             0,
             "the channels stay out of the flags"
         );
@@ -2970,7 +2999,7 @@ mod tests {
         let kinds = row(&table, id)[param::LAYER_MAPS_KIND] as u32;
         assert_eq!(kinds, THICKNESS_SECOND_UV);
         assert_eq!(
-            row(&table, id)[param::FLAGS] as u32 & (flag::SECOND_UV * 0xff),
+            row(&table, id)[param::FLAGS] as u32 & flag::SECOND_UV_SLOTS,
             0,
             "a volume map sets no row flag"
         );
@@ -3364,54 +3393,32 @@ mod tests {
     fn the_shaders_read_each_row_flag_at_the_cores_bit() {
         let mesh = include_str!("../../null3d-shaders/wgsl/lib/mesh.wgsl");
         let lit = include_str!("../../null3d-shaders/wgsl/lit.wgsl");
-        let flags = [
-            (lit, "FLAT_SHADING", flag::FLAT_SHADING),
-            (mesh, "BLEND_FLAG", flag::BLEND),
-            (mesh, "NO_FOG", flag::NO_FOG),
-            (mesh, "MAP_PREMULTIPLIED_FLAG", flag::MAP_PREMULTIPLIED),
-            (mesh, "MAP_LINEAR_FLAG", flag::MAP_LINEAR),
-            (lit, "BUMP_MAP", flag::BUMP),
-            (lit, "HEIGHT_NORMALS", flag::HEIGHT_NORMALS),
-            (lit, "SHADOW_CATCHER_FLAG", flag::SHADOW_CATCHER),
-            (lit, "LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
-            (mesh, "NO_PROBES_FLAG", flag::NO_PROBES),
-            (lit, "NO_CONTACT_SHADOWS_FLAG", flag::NO_CONTACT_SHADOWS),
-            (mesh, "NO_TONE_MAP", flag::NO_TONE_MAP),
-            (lit, "IRIDESCENCE_FLAG", flag::IRIDESCENCE),
-            (lit, "ANISOTROPY_FLAG", flag::ANISOTROPY),
-            (lit, "TRANSMISSION_SECOND_UV", TRANSMISSION_SECOND_UV),
-            (lit, "THICKNESS_SECOND_UV", THICKNESS_SECOND_UV),
-            (lit, "COAT_MAP", COAT_MAP),
-            (lit, "COAT_ROUGHNESS_MAP", COAT_ROUGHNESS_MAP),
-            (lit, "SHEEN_COLOR_MAP", SHEEN_COLOR_MAP),
-            (lit, "SHEEN_ROUGHNESS_MAP", SHEEN_ROUGHNESS_MAP),
-            (lit, "SECOND_UV", flag::SECOND_UV),
-            (
-                include_str!("../../null3d-shaders/wgsl/shadow_depth.wgsl"),
-                "SECOND_UV",
-                flag::SECOND_UV,
-            ),
-            (
-                include_str!("../../null3d-shaders/wgsl/pick.wgsl"),
-                "SECOND_UV",
-                flag::SECOND_UV,
-            ),
-            (
-                include_str!("../../null3d-shaders/wgsl/motion.wgsl"),
-                "SECOND_UV",
-                flag::SECOND_UV,
-            ),
-            (
-                include_str!("../../null3d-shaders/wgsl/unlit_map.wgsl"),
-                "SECOND_UV",
-                flag::SECOND_UV,
-            ),
+        // A constant holds its flag's lowest bit, once, in the lit shader or the shared mesh code.
+        let lit_or_mesh = [lit, mesh];
+        let mut constants: Vec<(&[&str], &str, u32)> = flag::EVERY
+            .iter()
+            .chain(LAYER_MAP_BITS)
+            .map(|&(bits, name)| (&lit_or_mesh[..], name, bits.isolate_lowest_one()))
+            .collect();
+        // The other shaders that sample a map read the first slot's second coordinates' bit.
+        let others = [
+            include_str!("../../null3d-shaders/wgsl/shadow_depth.wgsl"),
+            include_str!("../../null3d-shaders/wgsl/pick.wgsl"),
+            include_str!("../../null3d-shaders/wgsl/motion.wgsl"),
+            include_str!("../../null3d-shaders/wgsl/unlit_map.wgsl"),
         ];
-        for (shader, name, bit) in flags {
+        for shader in &others {
+            constants.push((std::slice::from_ref(shader), "SECOND_UV", flag::SECOND_UV));
+        }
+        for (shaders, name, bit) in constants {
             let line = format!("const {name}: u32 = {bit}u;");
-            assert!(shader.contains(&line), "a shader lacks {line}");
-            let count = shader.matches(&format!("const {name}: u32 =")).count();
-            assert_eq!(count, 1, "a shader gives {name} {count} values");
+            let declared = format!("const {name}: u32 =");
+            let count: usize = shaders.iter().map(|s| s.matches(&declared).count()).sum();
+            assert_eq!(count, 1, "the shaders give {name} {count} values");
+            assert!(
+                shaders.iter().any(|s| s.contains(&line)),
+                "no shader holds {line}"
+            );
         }
     }
 

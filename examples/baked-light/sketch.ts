@@ -1,10 +1,10 @@
-// Baked light: a room lit by light maps that the sketch bakes at its start. The room is a glTF model
-// that room.ts makes in code and the sketch loads like a file, so the loader makes its materials.
-// prefab.materialValues lists the file's materials, each with the materials made from it, so one
-// loop reaches them all. The Baked light button gives each of them the day bake, the evening bake
-// or no light map with material.setMaps, which changes a material's maps in place. The labels give
-// the file's materials and the engine's count of materials in use, which stays the same with each
-// bake: a swap makes no new material. bake.ts works out the light of each texel.
+// Baked light: a room lit by light maps that the sketch bakes at its start. The room is a glTF
+// model that room.ts makes in code and the sketch loads like a file, so the loader makes its
+// materials. prefab.materialValues lists the file's materials, each with the materials made from
+// it, so one loop reaches them all. The Baked light button gives each of them the day bake, the
+// evening bake or no light map with material.setMaps, which changes a material's maps in place. The
+// labels give the file's materials and the engine's count of materials in use, which stays the same
+// with each bake: a swap makes no new material. bake.ts works out the light of each texel.
 import { defineSketch, type Texture } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';

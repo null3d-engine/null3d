@@ -1,9 +1,10 @@
 // Light maps swapped in place on a loaded model's materials (sketches/lightmap-swap-sketch.ts): the
 // page reads the venue as loaded, after one light map, after a light map brightness, after a second
-// light map in place, and after the same scene with a new material for each file material. Each step gives its frame,
-// which the engine reads back, and the count of materials in use that `engine.measure` reports.
-// The page gives how far the in-place frame lies from the new materials' frame, and from the
-// frames before it, so the test can require a match that is not of two unlit frames.
+// light map in place, and after the same scene with a new material for each file material. Each
+// step gives its frame, which the engine reads back, and the count of materials in use that
+// `engine.measure` reports. The page gives how far the in-place frame lies from the new materials'
+// frame, and from the frames before it, so the test can require a match that is not of two unlit
+// frames.
 import { createEngine } from '@null3d/engine';
 import { changedShare, difference, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';

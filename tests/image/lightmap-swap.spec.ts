@@ -5,10 +5,10 @@
 // new material per file material, from the values and maps that `prefab.materialValues` gives, with
 // the second light map and the brightness. The test requires the in-place frame to match the new
 // materials' frame within the frames' own noise, so the swap draws as a material created with the
-// map, its bake scale and the brightness that the material had before the swap included. It requires the swaps
-// to keep the count of materials in use, where the new materials add one per seat. Each light map
-// must move the frame, so the match is not of two unlit frames. The page makes the model and the
-// light maps in code, so the test keeps no image reference.
+// map, its bake scale and the brightness that the material had before the swap included. It
+// requires the swaps to keep the count of materials in use, where the new materials add one per
+// seat. Each light map must move the frame, so the match is not of two unlit frames. The page makes
+// the model and the light maps in code, so the test keeps no image reference.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 

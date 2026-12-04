@@ -2,13 +2,13 @@
 // environment, so a chrome surface sees only the probe's light. With the default, the ball reflects
 // the bright walls; with `probeReflections: false` it stays black. The chrome floor keeps the
 // default in both runs, so each picture proves that the probe lights the same frame and that the
-// ball's option alone changed. Two panes of dark glass at half opacity also opt out of the probes and
-// decode RGBM light maps, one from its options and one through `set`. Those two flags sit highest in
-// a material's row, beside its blend, flat shading and fog flags. A pane that lost its blend flag
-// would draw opaque, and one that gained the no-fog flag would skip the fog that covers part of it.
-// So in every room, the panes with the two flags draw as panes with the default flags draw in the
-// room with no probe, and those are brighter than panes that skip the fog. Panes that skip the fog
-// show half of the wall behind them, so the panes blend.
+// ball's option alone changed. Two panes of dark glass at half opacity also opt out of the probes
+// and decode RGBM light maps, one from its options and one through `set`. Those two flags share one
+// float of a material's row with its blend, flat shading and fog flags. A pane that lost its blend
+// flag would draw opaque, and one that gained the no-fog flag would skip the fog that covers part
+// of it. So in every room, the panes with the two flags draw as panes with the default flags draw
+// in the room with no probe, and those are brighter than panes that skip the fog. Panes that skip
+// the fog show half of the wall behind them, so the panes blend.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
