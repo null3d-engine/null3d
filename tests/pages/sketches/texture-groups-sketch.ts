@@ -26,11 +26,19 @@ const QUAD: MeshArrays = {
 /** When the later group's loads start, as the file's header describes. */
 export type GroupsMode = 'all' | 'first-view' | 'first-frame';
 
+/**
+ * How each load's address keeps it apart from the others: a fragment, or the query that a production
+ * build breaks when it inlines the map as a data URL. The page gives the query only as the
+ * production test's control.
+ */
+export type GroupsAddress = 'fragment' | 'query';
+
 /** The page's start data: the textures, the first view's share, and the grid that the page reads. */
 export interface GroupsData {
 	total: number;
 	firstView: number;
 	mode: GroupsMode;
+	address?: GroupsAddress;
 	columns: number;
 	rows: number;
 }
@@ -56,7 +64,7 @@ export default defineSketch<GroupsData>(
 		quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 		post.set({ toneMapping: 'none' });
 		scene.setBackground('#000000');
-		const { total, firstView, mode, columns, rows } = data as GroupsData;
+		const { total, firstView, mode, address = 'fragment', columns, rows } = data as GroupsData;
 		const camera = scene.createOrthographicCamera({
 			left: 0,
 			right: columns,
@@ -78,9 +86,13 @@ export default defineSketch<GroupsData>(
 			});
 		// Every load has its own address, so each load decodes its own texture. A fragment keeps the
 		// addresses apart without changing the bytes fetched, which a production build needs when it
-		// inlines the small map as a data URL: a query would make that URL unreadable.
+		// inlines the small map as a data URL: a query would make that URL unreadable. The page asks
+		// for the query only to prove the production test would fail without the fragment.
 		const load = (k: number) =>
-			assets.loadTexture(new URL(`#texture=${k}`, MAP), k < firstView ? {} : { group: 'detail' });
+			assets.loadTexture(
+				new URL(address === 'query' ? `?texture=${k}` : `#texture=${k}`, MAP),
+				k < firstView ? {} : { group: 'detail' },
+			);
 		/** The later group's loads that have landed. */
 		let landed = 0;
 		/** Starts the load of cell `k`, which counts as it lands when it is the later group's. */

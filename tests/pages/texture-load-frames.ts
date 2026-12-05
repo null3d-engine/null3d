@@ -20,7 +20,13 @@ run('texture-load-frames', async () => {
 	const fresh = Date.now().toString(36);
 	const urls = (await textureAddresses(files)).map((address) => {
 		const url = new URL(address);
-		if (params.has('fresh')) url.searchParams.set('fresh', fresh);
+		if (params.has('fresh')) {
+			// A production build inlines a small test file as a data URL, which a query makes
+			// unreadable. There is no cached answer to fetch fresh again then, so the fragment keeps
+			// the addresses apart instead, as it does for the residency groups page.
+			if (url.protocol === 'data:') url.hash = `fresh=${fresh}`;
+			else url.searchParams.set('fresh', fresh);
+		}
 		return url.href;
 	});
 	progress(`${urls.length} textures to load`);
