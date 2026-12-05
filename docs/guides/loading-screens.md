@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -324,9 +324,13 @@ It also rejects when a texture waits to upload while every frame fails for engin
 
 A texture returns at once, and its texels go to the GPU over the frames that follow. Each frame uploads no more texel bytes than the preset's upload budget, so a scene with many large textures does not stall a frame. A large texture of the first view still makes `engine.texturesResident`, and with it the loading screen, wait longer, so keep the first view's textures small. [Textures](../api/textures.md) says how uploads work.
 
-A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until the first view's textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map of the first view. This holds on a GPU and on a software renderer.
+A drawn frame carries a texture upload at the preset's pace. So a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing. It does so until every texture of the first view holds its first map on the GPU.
 
-Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map of the first view is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
+The engine resolves `engine.firstFrame` at the first frame that draws. That frame holds a map for every texture of the first view, at the reduced level where the texture is progressive. This holds on a GPU and on a software renderer.
+
+Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every texture of the first view has its first map. Every material of that picture then draws with its map.
+
+A visitor sees that background behind the loading screen until the upload span ends.
 
 That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 
@@ -353,7 +357,19 @@ void engine.resident('detail').then(hideDetailBar); // the later textures are on
 
 `engine.texturesResident` covers every load that the setup calls, in every group. So a loader that waits for it also waits for the later group. When the later loads start at the first frame, the promise resolves with the first view, before they start.
 
-Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call.
+Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call. To show the later group whole when it arrives, see [A later loading stage](#a-later-loading-stage).
+
+### A reduced first map
+
+A first view's large surface can draw at a lower level of detail at first. Set `progressive: true` on its load, and its first map leaves out the largest levels:
+
+```ts
+const ground = assets.loadTexture('/textures/ground.ktx2', { progressive: true, holdBackLevels: 1 });
+```
+
+The first frame draws the reduced chain, and the full chain swaps in behind it from the same download. `holdBackLevels` takes 1, 2 or 3. One level halves the width and height, which is a quarter of the texels; two levels take a quarter of each, and three an eighth. The engine keeps a copy of the data until the full chain is up, so the file downloads once. [Textures](../api/textures.md#options) gives the option and its error.
+
+A page that hides its loader at `engine.firstFrame` and `engine.resident()` draws the reduced chains. The full chains arrive after it. `engine.resident(group, { full: true })` waits for them, and `engine.texturesResident` waits for every full chain of every group. So a loader that waits for the second promise holds the screen longer than the first picture needs.
 
 ## The preset check
 

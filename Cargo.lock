@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-assets-wasm"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "exr",
  "half",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-core"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "atomic-wait",
  "null3d-core",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-fuzz"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "null3d-assets-wasm",
  "null3d-core",
@@ -337,11 +337,11 @@ dependencies = [
 
 [[package]]
 name = "null3d-gpu"
-version = "0.1.8"
+version = "0.2.0"
 
 [[package]]
 name = "null3d-render"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "null3d-core",
  "null3d-gpu",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-shaders"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "naga",
  "naga_oil",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-shaders-wasm"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "null3d-shaders",
  "serde",
@@ -370,28 +370,28 @@ dependencies = [
 
 [[package]]
 name = "null3d-sound"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "null3d-splats"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "null3d-terrain"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "null3d-wasm"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "dlmalloc",
  "null3d-core",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-wind-wasm"
-version = "0.1.8"
+version = "0.2.0"
 
 [[package]]
 name = "num-traits"

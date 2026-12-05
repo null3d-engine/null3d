@@ -1,7 +1,7 @@
 ---
 id: guides/deploying
 title: Deploying
-summary: "Headers on common hosts; asset caching; size budgets."
+summary: "Headers on common hosts; HTTP/2; asset caching; size budgets."
 ---
 
 # Deploying
@@ -99,6 +99,14 @@ Vite names the files in `assets/` with a hash of their content, so a file under 
 ## Compress with Brotli
 
 Brotli shrinks the engine's files more than gzip does, because the engine's shader text repeats far apart. Compress every file of the build, `.wasm` included ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives each host's settings and the sizes that a start downloads.
+
+## Serve over HTTP/2
+
+Over HTTP/1.1, a browser opens at most six connections to a host. The page, every engine worker and every download share them, and one large model holds a connection while the rest wait. Over HTTP/2 or HTTP/3, one connection carries every request at once.
+
+Cloudflare Pages, Netlify, Vercel and most CDNs serve HTTP/2. On a host of your own, turn on HTTP/2 or HTTP/3. The browser's network panel shows `h2` or `h3` in each request's Protocol column.
+
+The null3D Vite plugin serves its dev server over HTTP/1.1, because Safari on an iPad can stall over HTTP/2. Its `http2: true` option serves HTTP/2 there for other browsers ([During development](../getting-started/hosting.md#during-development)). [A fast start](start-time.md#serve-over-http2) gives the gain that HTTP/2 made on a simulated phone link.
 
 ## Size budgets
 

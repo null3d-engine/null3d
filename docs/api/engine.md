@@ -105,7 +105,7 @@ Both waits take an options object, which holds `full` alone. A development build
 
 ### Progressive detail
 
-A load can draw a reduced first map, so the first frame shows every first-view texture at a lower level of detail. Set `progressive: true` on `loadTexture` or `loadGltf`. The load uploads a chain without its largest `holdBackLevels` levels first, and the full chain follows from the same download and swaps in ([Textures](textures.md#options)).
+A load can draw a reduced first map, so the first frame shows that texture at a lower level of detail. Set `progressive: true` on `loadTexture` or `loadGltf`. The load uploads a chain without its largest `holdBackLevels` levels first, and the full chain follows from the same download and swaps in ([Textures](textures.md#options)).
 
 It acts on the file loads alone, through those two calls. A KTX2 file's data counts as a file load. `textures.fromData` brings one level and holds nothing. `fromImageBitmap`, `fromCanvas` and `fromVideo` make one whole image or follow a live source. There the option does nothing.
 

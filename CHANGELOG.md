@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.2.0 - 2026-12-05
+
+### Features
+
+#### @null3d/engine
+
+- Stream a later residency group whole in a production build ([#759](https://github.com/null3d-engine/null3d/pull/759), [ed0df96dc](https://github.com/null3d-engine/null3d/commit/ed0df96dc403168b53c727ca1b3686adbbdc3326))
+- Draw a reduced first map and order texture uploads ([#761](https://github.com/null3d-engine/null3d/pull/761), [03e686e88](https://github.com/null3d-engine/null3d/commit/03e686e88f4b9d908fcec7cc0b480b2fef93ad60))
+- Change a material's maps in place and give a prefab's material values ([#756](https://github.com/null3d-engine/null3d/pull/756), [dc09e12d5](https://github.com/null3d-engine/null3d/commit/dc09e12d56e86c46922914740028f0e874a443d4))
+- Residency groups, so the first frame waits only for the first view's textures ([#751](https://github.com/null3d-engine/null3d/pull/751), [9577a7837](https://github.com/null3d-engine/null3d/commit/9577a7837e45d5dbb952f31b3ad665cd782dcbdd))
+- Mark each step of a start on the canvas and the page's timeline ([#752](https://github.com/null3d-engine/null3d/pull/752), [917901420](https://github.com/null3d-engine/null3d/commit/9179014203375198dda3e19200dbe5b1a0183e25))
+- Report texture memory in measure() ([#742](https://github.com/null3d-engine/null3d/pull/742), [f297d2dfa](https://github.com/null3d-engine/null3d/commit/f297d2dfa35e9ab42e578c94ccf1707622a0c44f))
+- Keep 8-bit light maps when the bake has a scale ([#740](https://github.com/null3d-engine/null3d/pull/740), [96564d236](https://github.com/null3d-engine/null3d/commit/96564d2363fc93eab724b18dc72658c76b620d44))
+
+#### @null3d/cli
+
+- Time a page's cold start under phone and desktop profiles with bench start ([#758](https://github.com/null3d-engine/null3d/pull/758), [49792bfaf](https://github.com/null3d-engine/null3d/commit/49792bfaf07ee810807f5deeb15eaf5dba8379ce))
+- Report a scene's load by class with assets budget ([#757](https://github.com/null3d-engine/null3d/pull/757), [8493f9757](https://github.com/null3d-engine/null3d/commit/8493f9757ec98298acb96e25aaf81f01b358fc59))
+- Audit a model's images against a texture budget file ([5b7b775c8](https://github.com/null3d-engine/null3d/commit/5b7b775c816e09285d41efe10a56bf55aafa8620))
+- Share one texture between models that use the same image ([#744](https://github.com/null3d-engine/null3d/pull/744), [6ecc14a33](https://github.com/null3d-engine/null3d/commit/6ecc14a33bf7bc2447988c1f169d3fdce283768e))
+- Pad a model's textures without touching its geometry ([#741](https://github.com/null3d-engine/null3d/pull/741), [8f2b3fd01](https://github.com/null3d-engine/null3d/commit/8f2b3fd0185699a3e0bb29faf948f09845407039))
+
+#### Examples
+
+- Run the three.js comparisons on three.js 0.187.0 and WebGPURenderer ([#749](https://github.com/null3d-engine/null3d/pull/749), [98f014a03](https://github.com/null3d-engine/null3d/commit/98f014a03df2c213f60bb7e960bd25cee2156d3c))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- List and count the same first-frame pipelines in dev and production builds ([#753](https://github.com/null3d-engine/null3d/pull/753), [f3acd27a7](https://github.com/null3d-engine/null3d/commit/f3acd27a7465bcb57a85974e99411184259154f9))
+- Set a custom material's values without garbage ([#747](https://github.com/null3d-engine/null3d/pull/747), [f934bdae4](https://github.com/null3d-engine/null3d/commit/f934bdae47142b2ef6d527a937a06a3358e0f7a3))
+- Refuse malformed material extensions and sizes in model and environment files ([#748](https://github.com/null3d-engine/null3d/pull/748), [9ef93f21b](https://github.com/null3d-engine/null3d/commit/9ef93f21bd323f286a34e3095145531710a2709b))
+- Give a destroyed material's place back at once ([#743](https://github.com/null3d-engine/null3d/pull/743), [62ed5211d](https://github.com/null3d-engine/null3d/commit/62ed5211d7feba4b44ceb2871a02214d59a0f7fd))
+- Keep running background tasks while the browser measures the page's memory ([#746](https://github.com/null3d-engine/null3d/pull/746), [2a2dc4d04](https://github.com/null3d-engine/null3d/commit/2a2dc4d040d19885626f6bc75f9253a5982d81a6))
+
+#### Repository and tooling
+
+- Load the groups page's textures in a production build ([#760](https://github.com/null3d-engine/null3d/pull/760), [631ab9370](https://github.com/null3d-engine/null3d/commit/631ab9370b7832ec4c57af0f959c65f9ef911b14))
+
+#### Across the project
+
+- Free a destroyed batch's WebGL2 clusters and send the last of two quick WGSL saves ([#750](https://github.com/null3d-engine/null3d/pull/750), [e2fecdefc](https://github.com/null3d-engine/null3d/commit/e2fecdefc2dc00741e2e172bd5805f1c4926bbcd))
+
+### Performance
+
+#### @null3d/vite-plugin
+
+- Write custom shader sets beside the bundle and stream the shader archive ([#745](https://github.com/null3d-engine/null3d/pull/745), [b92b6e1dd](https://github.com/null3d-engine/null3d/commit/b92b6e1ddaeb6596670916ce0e70caa30daeec31))
+
+### Documentation
+
+#### @null3d/engine
+
+- Budget a start and add the loading limits and skill gates ([#762](https://github.com/null3d-engine/null3d/pull/762), [4a3806e2a](https://github.com/null3d-engine/null3d/commit/4a3806e2a46d8f5ad4a56c55dcbfa4c88eefb194))
+
+#### Other parts
+
+- **agents:** Ship every command-line tool as a `null3d` subcommand ([#739](https://github.com/null3d-engine/null3d/pull/739), [c8ae65e90](https://github.com/null3d-engine/null3d/commit/c8ae65e9013e70e306e71719b8c346389695d639))
+
+### Build and tooling
+
+- Run no jobs on a draft pull request ([#755](https://github.com/null3d-engine/null3d/pull/755), [8d6938422](https://github.com/null3d-engine/null3d/commit/8d69384221b792140bc8c983652854cb9cfba0e0))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.8...0.2.0
+
 ## 0.1.8 - 2026-12-04
 
 ### Features

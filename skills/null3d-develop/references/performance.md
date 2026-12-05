@@ -48,6 +48,31 @@ At 60 frames per second a frame has 16.7 ms. Plan to use at most about 70% of it
 
 These numbers are starting points. The engine docs page `guides/performance` holds the measured values for each release.
 
+### Start gates
+
+A start has gates of its own, beside the frame gates. They are hard lines. A first view past one does not meet its budget, and the fix is the scene's.
+
+| Gate | Phone, Low |
+| --- | --- |
+| First frame from navigation | 20 s at 20 Mbit/s; 22 s at 10 Mbit/s when the first view downloads 10 MiB or less |
+| First view's download, its own files only | 20 MiB; 10 MiB at 10 Mbit/s |
+| First view's textures on the GPU | 80 MiB; 64 MiB at 10 Mbit/s |
+| First frame's pipelines | 24 |
+| Placed triangles | 750,000 |
+| Draw calls | 200 at most |
+
+A tablet starts at Medium and keeps the 1,008 MiB texture cap. The phone's first-view gates apply to it; the engine has no separate tablet limit.
+
+A desktop starts at High, where the larger texture budget holds the first view. Its pipelines build far faster, so its gate is 10 s on a developer's computer with a GPU of its own. The engine's demos meet it.
+
+The first view's 80 MiB is a share of Low's 256 MiB texture budget. The rest of the scene loads after the first frame in later residency groups. The 24 pipelines are the first frame's count, not the scene's.
+
+Choose the first-view set when you plan the scene, at the mock-up stage, before the final assets are made. A set chosen after the bake is a cut. The props and surfaces that made the mock-up read are already in the atlas.
+
+Splitting them then costs the picture or the schedule. The plan names the first view's models, textures, materials and pipelines, and the later groups take the rest.
+
+`bunx @null3d/cli assets budget` checks a scene file's download, resident textures, pipelines, triangles and draws before the page runs (`cli/null3d`, "assets budget"). It cannot check a time. `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's first-frame time, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Its `maxFirstFrameBytes` counts every request before the first frame, the engine's files too, so it is larger than the first view's own download. Read the budget model and its rates in `guides/start-time#budget-a-start`.
+
 ## 3. How to measure
 
 Time a production build, never a development build. Development builds run checks in every frame. Some read every static object, so a large scene times slower than it ships. Find out which build the page runs before you trust a figure:
@@ -172,7 +197,7 @@ A scene's engine memory peaks in its first frame, which copies every mesh. E1109
 
 A texture that waits to upload holds the scene's materials back while the frames fail for memory. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with E1109. The engine keeps running, and the uploads finish when memory frees. A page that waits for the signal shows the failure instead of waiting for ever.
 
-The engine uploads the first view's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map of the first view. This holds on a GPU and on a software renderer.
+The engine uploads the first view's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame. That frame holds a map for every texture of the first view, at the reduced level where the texture is progressive. This holds on a GPU and on a software renderer.
 
 Put the textures that the first view does not need in a later residency group, with `{ group: 'detail' }` on their loads. The first frame does not wait for them, and they upload after it, over frames that draw (`api/engine`, "Residency groups").
 

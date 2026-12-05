@@ -38,7 +38,7 @@ On WebGPU, the GPU culls the scene itself. The engine records one draw for each 
 
 On WebGL2 there are no compute shaders, so the job workers cull on the CPU ([Culling](culling.md#how-each-path-culls)). Where the browser has the `WEBGL_multi_draw` extension, one call draws each group with the same shading, texture maps and mesh buffer. Firefox lacks the extension, so there each group takes one call.
 
-While textures still upload, the engine records frames after the setup that run the scene's resource commands without drawing, on every device. Uploads then reach the GPU at the budget's pace, rather than once per drawn frame. The first drawn frame holds every map of the first view. The textures of a later [residency group](../api/engine.md#residency-groups) upload after it, over frames that draw.
+While textures still upload, the engine records frames after the setup that run the scene's resource commands without drawing, on every device. Uploads then reach the GPU at the budget's pace, rather than once per drawn frame. The first drawn frame holds a map for every texture of the first view, at the reduced level where the texture is progressive. The textures of a later [residency group](../api/engine.md#residency-groups) upload after it, over frames that draw.
 
 Every resource creation, upload, copy and mip generation still runs; only the draws, dispatches and render bundles do not. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on.
 

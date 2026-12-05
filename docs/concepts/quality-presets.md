@@ -225,13 +225,13 @@ Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on 
 
 ### Texture filtering and uploads
 
-The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget limits the texel bytes that one frame sends to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ maxAnisotropy, uploadBytesPerFrame })` changes either during play.
+The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget sets the texel bytes that one frame sends to the GPU. [Hard limits on each device](#hard-limits-on-each-device) gives its values and the option that changes it. `quality.set({ maxAnisotropy })` changes the cap during play.
 
 ### Texture memory
 
 The texture memory budget caps the GPU memory of the scene's textures. A phone or a tablet closes a tab that uses too much memory, with no warning, so the budget keeps textures well below that point. Each preset's budget stays under half the lowest point that the engine's tab memory test measured on the devices that the preset serves. The budget is in [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs).
 
-Phones and tablets take at most 1,008 MiB on any preset: half the 2,016 MiB at which an iPad Pro's tab closed. The page's `textureMemoryMiB` option replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play.
+Phones and tablets take at most 1,008 MiB on any preset, and the page can replace that cap and the preset's budget. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers and the option.
 
 ```mermaid
 flowchart LR
@@ -324,6 +324,29 @@ High and Ultra turn it on for desktops. Phones and tablets keep it off on every 
 The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It does not run on the direct-draw path, even where the setting reads true ([When it is on](culling.md#when-it-is-on)).
 
 It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
+
+## Hard limits on each device
+
+The engine sets these limits. The texture budget, the upload budget and the memory maximum can change; the material table cannot. Read them before you plan a scene's memory and its start.
+
+| Limit | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Texture memory | 256 MiB | 512 MiB | 1,024 MiB | 2,048 MiB |
+| Texel bytes that one frame uploads | 2 MiB | 4 MiB | 8 MiB | 16 MiB |
+| Engine memory maximum | 1,024 MiB | 1,024 MiB | 1,024 MiB | 1,024 MiB |
+| Places in the material table | 1,024 | 1,024 | 1,024 | 1,024 |
+
+Phones start at Low, tablets at Medium and desktops at High. A tablet can name High, and a page can name a preset, though the GPU path caps it.
+
+- **Texture memory.** The budget caps the GPU memory of the scene's textures. On a phone or a tablet it is at most 1,008 MiB on any preset. That is half the 2,016 MiB at which an iPad Pro's tab closed.
+- **Changing the texture budget.** The `textureMemoryMiB` option of `createEngine` replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play. A page that sets a larger value on a phone removes the ceiling that keeps the tab open. Raise it only for a scene that needs it, and measure the page on the phone.
+- **Upload bytes a frame.** A frame sends at most this many texel bytes to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ uploadBytesPerFrame })` changes the budget during play.
+- **Engine memory maximum.** The engine's WebAssembly memory is 1,024 MiB on every preset, and 1,024 MiB is the supported maximum. The `memory` option of `createEngine` takes up to 4,096 MiB, a measurement on each device. A scene that needs more memory than it has stops with [E1109](../errors/E1109.md).
+- **Recovery copies.** On a phone or a tablet the engine keeps a copy of each image and data texture after upload. The texture then draws with its map again after the browser takes the GPU away. The copy costs about the texture's size in engine memory again, and it does not count toward the texture memory budget.
+- **Turning copies off.** The `keepTextureCopies` option of `createEngine` turns it off. A texture without a copy draws without its map until the sketch gives it texels again ([When the browser takes the GPU away](../api/textures.md#when-the-browser-takes-the-gpu-away)).
+- **Material table.** One engine holds 1,024 materials on both GPU paths and on every device, and no option changes it. A material past it fails with [E1501](../errors/E1501.md). A destroyed material keeps its place while an object, a batch, a mesh's level or the override uses it.
+
+Plan the first view against these limits. [A fast start](../guides/start-time.md#budget-a-start) gives the time that each byte adds to the start.
 
 ## Dynamic resolution
 
