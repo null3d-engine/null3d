@@ -33,6 +33,10 @@ export interface GroupsData {
 	mode: GroupsMode;
 	columns: number;
 	rows: number;
+	/** True to upload a reduced first map and the full chain behind it. */
+	progressive?: boolean;
+	/** The mip levels that a progressive first map leaves out. */
+	holdBackLevels?: number;
 }
 
 /** The loads of the second wave into the later group, at addresses that no quad's map has. */
@@ -56,7 +60,15 @@ export default defineSketch<GroupsData>(
 		quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 		post.set({ toneMapping: 'none' });
 		scene.setBackground('#000000');
-		const { total, firstView, mode, columns, rows } = data as GroupsData;
+		const {
+			total,
+			firstView,
+			mode,
+			columns,
+			rows,
+			progressive: wanted,
+			holdBackLevels,
+		} = data as GroupsData;
 		const camera = scene.createOrthographicCamera({
 			left: 0,
 			right: columns,
@@ -69,16 +81,32 @@ export default defineSketch<GroupsData>(
 		});
 		scene.setActiveCamera(camera);
 		const quad = geometry.fromArrays(QUAD);
+		/** The map that each cell's quad draws, as its load lands. */
+		const maps: (Texture | undefined)[] = [];
 		/** Cell `k` counts from the top left, row by row. */
-		const place = (k: number, map: Texture) =>
+		const place = (k: number, map: Texture) => {
+			maps[k] = map;
 			scene.createMesh({
 				mesh: quad,
 				material: materials.unlit({ color: '#ff00ff', map }),
 				position: [(k % columns) + 0.5, rows - Math.floor(k / columns) - 0.5, 0],
 			});
-		// Every file has its own address, so each load downloads and decodes its own texture.
+		};
+		// Every file has its own address, so each load downloads and decodes its own texture. A
+		// production build inlines the image as a data URL, which takes a fragment rather than a
+		// query for the address to differ.
+		const textureUrl = (k: number): URL => {
+			const address = new URL(MAP);
+			if (address.protocol === 'data:') address.hash = String(k);
+			else address.searchParams.set('texture', String(k));
+			return address;
+		};
+		const progressive = wanted ? { progressive: true, holdBackLevels } : {};
 		const load = (k: number) =>
-			assets.loadTexture(new URL(`?texture=${k}`, MAP), k < firstView ? {} : { group: 'detail' });
+			assets.loadTexture(textureUrl(k), {
+				...(k < firstView ? {} : { group: 'detail' }),
+				...progressive,
+			});
 		/** The later group's loads that have landed. */
 		let landed = 0;
 		/** Starts the load of cell `k`, which counts as it lands when it is the later group's. */
@@ -95,9 +123,20 @@ export default defineSketch<GroupsData>(
 		);
 		const report = (name: string) => () =>
 			page.post(name, { frame: time.frame, waiting: textures.pendingUploads });
-		void engine.firstFrame.then(report('first-frame'));
+		/** The mip levels that the quads' maps hold back from the GPU, one entry for each map set. */
+		const dropped = () => maps.map((map) => map?.droppedLevels ?? -1);
+		void engine.firstFrame.then(() =>
+			page.post('first-frame', {
+				frame: time.frame,
+				waiting: textures.pendingUploads,
+				dropped: maps.slice(0, firstView).map((map) => map?.droppedLevels ?? -1),
+			}),
+		);
 		void engine.resident().then(report('first-view'));
 		void engine.resident('detail').then(report('detail'));
+		void engine
+			.resident('detail', { full: true })
+			.then(() => page.post('full', { frame: time.frame, dropped: dropped() }));
 		if (mode === 'all') {
 			for (const [k, map] of (await Promise.all(loads)).entries()) place(k, map);
 			return {};
@@ -128,7 +167,7 @@ export default defineSketch<GroupsData>(
 		if (mode === 'first-view')
 			for (const [k, map] of loads.entries())
 				if (k >= firstView) void map.then((texture) => place(k, texture));
-		page.post('setup', { landed });
+		page.post('setup', { landed, mapProtocol: MAP.protocol });
 		return {};
 	},
 );

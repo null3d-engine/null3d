@@ -3588,6 +3588,55 @@ pub fn set_texture_group(texture: u32, group: u32) -> u32 {
     })
 }
 
+// Sets a texture's order among its residency group's own: a higher priority uploads earlier, from
+// -128 to 127. A waiting texture moves at once, and a hidden full chain takes the texture's
+// priority.
+/// Sets a texture's upload priority.
+#[wasm_bindgen(js_name = setTexturePriority)]
+pub fn set_texture_priority(texture: u32, priority: i32) -> u32 {
+    with_engine(|e| {
+        let Ok(priority) = i8::try_from(priority) else {
+            return texture_failure(TextureError::Unsupported);
+        };
+        let textures = e.renderer.settings_mut().textures_mut();
+        match textures.set_priority(Handle::from_raw(texture), priority) {
+            Ok(()) => 0,
+            Err(error) => texture_failure(error),
+        }
+    })
+}
+
+// Makes a texture's first upload progressive: it draws a chain without its largest `hold_back`
+// levels, and a hidden texture uploads the full chain behind it and swaps in. The texture's texels
+// must be waiting, from data or a 2D image. `textureStat`'s `DROPPED_LEVELS` then gives the levels
+// held back: 0 leaves the texture as it was. Returns 0, or the failure code.
+/// Makes a texture's first upload progressive.
+#[wasm_bindgen(js_name = setTextureProgressive)]
+pub fn set_texture_progressive(texture: u32, hold_back: u32) -> u32 {
+    with_engine(|e| {
+        let textures = e.renderer.settings_mut().textures_mut();
+        match textures.set_progressive(Handle::from_raw(texture), hold_back) {
+            Ok(_) => {
+                e.structure_changed = true;
+                0
+            }
+            Err(error) => texture_failure(error),
+        }
+    })
+}
+
+// Holds or releases every hidden full chain. While held, a scene's first frame draws every reduced
+// first map, and the full chains upload after it.
+/// Holds or releases the hidden full chains.
+#[wasm_bindgen(js_name = setTextureFullChains)]
+pub fn set_texture_full_chains(held: bool) -> u32 {
+    with_engine(|e| {
+        let textures = e.renderer.settings_mut().textures_mut();
+        textures.set_hold_full_chains(held);
+        0
+    })
+}
+
 // Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
 // Only such a texture drops levels under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
@@ -3643,6 +3692,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::USED_CUBE_BYTES => bytes(textures.used_bytes().cubes),
             texture_stat::USED_VOLUME_BYTES => bytes(textures.used_bytes().volumes),
             texture_stat::WAITING_GROUPS => f64::from(textures.waiting_groups()),
+            texture_stat::WAITING_FULL_GROUPS => f64::from(textures.waiting_full_groups()),
             texture_stat::TEXTURE_BYTES => match textures.bytes(Handle::from_raw(texture)) {
                 Ok(b) => bytes(b),
                 Err(error) => return texture_failure(error),

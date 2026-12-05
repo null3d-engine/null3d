@@ -34,6 +34,13 @@ function emptyAt(pixels: Uint8Array, width: number, x: number, y: number): boole
 	return (pixels[at] as number) + (pixels[at + 1] as number) + (pixels[at + 2] as number) < 30;
 }
 
+/** A hash of every pixel of a capture, which two runs that drew the same picture share. */
+function pixelHash(capture: { pixels: Uint8Array }): number {
+	let hash = 0x811c9dc5;
+	for (const byte of capture.pixels) hash = Math.imul(hash ^ byte, 0x01000193);
+	return hash >>> 0;
+}
+
 /**
  * The cells of a capture whose quad draws its map, of the first view's group and of the later one,
  * and those that draw magenta or nothing. Each cell reads its quad's top left quarter, a colored
@@ -56,6 +63,8 @@ run('texture-groups', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const mode = (params.get('mode') ?? 'first-view') as GroupsMode;
+	const progressive = params.get('progressive') === '1';
+	const holdBackLevels = Number(params.get('holdBack')) || undefined;
 	const sketchReports: Record<string, unknown> = {};
 	/** When each sketch report arrived, in ms from the start. */
 	const arrived: Record<string, number> = {};
@@ -70,7 +79,15 @@ run('texture-groups', async () => {
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/texture-groups-sketch.ts', import.meta.url),
-		sketchData: { total: TOTAL, firstView: FIRST_VIEW, mode, columns: COLUMNS, rows: ROWS },
+		sketchData: {
+			total: TOTAL,
+			firstView: FIRST_VIEW,
+			mode,
+			columns: COLUMNS,
+			rows: ROWS,
+			progressive,
+			holdBackLevels,
+		},
 		maxPixelRatio: 1,
 		preset: 'low',
 		onProgress(stage, figures?: StartupProgress) {
@@ -97,21 +114,30 @@ run('texture-groups', async () => {
 		};
 	});
 	const detail = engine.resident('detail').then(at('detail'));
+	const detailFull = engine.resident('detail', { full: true }).then(at('detailFull'));
 	const all = engine.texturesResident.then(at('all'));
 	await engine.firstFrame;
 	at('firstFrame')();
 	const first = await engine.captureFrame();
-	await Promise.all([firstView, detail, all, mode === 'first-frame' ? wave : undefined]);
+	await Promise.all([
+		firstView,
+		detail,
+		detailFull,
+		all,
+		mode === 'first-frame' ? wave : undefined,
+	]);
 	const last = await engine.captureFrame();
 	const engineMode = engine.mode;
 	await engine.destroy();
 	return {
 		mode: engineMode,
 		groupsMode: mode,
+		progressive: { enabled: progressive, holdBackLevels: holdBackLevels ?? (progressive ? 1 : 0) },
 		times,
 		arrived,
 		atFirstFrame: { frame: first.frame, ...textured(first) },
 		atEnd: { frame: last.frame, ...textured(last) },
+		endHash: pixelHash(last),
 		detailAtFirstView,
 		progress,
 		sketch: sketchReports,

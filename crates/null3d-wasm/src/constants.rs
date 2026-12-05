@@ -440,6 +440,10 @@ pub mod texture_stat {
     /// The residency groups that hold a texture whose texels are not on the GPU yet, as a mask
     /// with bit `n` for group `n`.
     pub const WAITING_GROUPS: u32 = 20;
+    /// The residency groups that hold a texture whose full chain is not on the GPU yet, as a mask
+    /// with bit `n` for group `n`: those whose first map waits, and those that still draw a
+    /// reduced chain.
+    pub const WAITING_FULL_GROUPS: u32 = 21;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1502,6 +1506,7 @@ pub fn typescript() -> String {
                 ("USED_CUBE_BYTES", texture_stat::USED_CUBE_BYTES),
                 ("USED_VOLUME_BYTES", texture_stat::USED_VOLUME_BYTES),
                 ("WAITING_GROUPS", texture_stat::WAITING_GROUPS),
+                ("WAITING_FULL_GROUPS", texture_stat::WAITING_FULL_GROUPS),
             ],
         ),
         (

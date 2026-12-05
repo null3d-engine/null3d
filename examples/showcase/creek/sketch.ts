@@ -154,9 +154,11 @@ const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean)
 const GROWN = params.has('grown');
 /**
  * The load options of a live page's models: a later residency group, whose textures upload after
- * those of the land and the cliff, and whose counts the bar under the demo's title shows.
+ * those of the land and the cliff, and whose counts the bar under the demo's title shows. Each
+ * model's first map holds back a mip level, so a model that the garden stands after the first frame
+ * draws sooner, and its full chain follows.
  */
-const LATER = { group: 'detail' } as const;
+const LATER = { group: 'detail', progressive: true } as const;
 /**
  * True holds the route at its opening shot and draws every cascade in every frame, so a probe can
  * time each cascade's pass on one view.

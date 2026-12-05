@@ -483,10 +483,12 @@ type GlueAnswers = Partial<Record<keyof CoreGlue, (field: number) => number>>;
 function waitingTextures(
 	waiting: () => number,
 	groups: () => number = () => (waiting() > 0 ? 1 : 0),
+	full: () => number = groups,
 ): (field: number) => number {
 	return (field) => {
 		if (field === C.TEXTURE_STAT_WAITING) return waiting();
 		if (field === C.TEXTURE_STAT_WAITING_GROUPS) return groups();
+		if (field === C.TEXTURE_STAT_WAITING_FULL_GROUPS) return full();
 		return 0;
 	};
 }
@@ -597,6 +599,7 @@ async function start(
 		data,
 		resident,
 		groupResident,
+		groupResidentFull,
 		stall,
 		textureProgress,
 	}: {
@@ -642,6 +645,8 @@ async function start(
 		resident?: () => void;
 		/** How the page hears that one residency group's textures reached the GPU. */
 		groupResident?: (group: string) => void;
+		/** How the page hears that one residency group's full chains reached the GPU. */
+		groupResidentFull?: (group: string) => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
 		/** How the page hears of each residency group's texture loads. */
@@ -735,6 +740,7 @@ async function start(
 			data,
 			texturesResident: resident,
 			resident: groupResident,
+			residentFull: groupResidentFull,
 			textureStall: stall,
 			textureProgress,
 		},
@@ -1097,6 +1103,72 @@ describe('SketchRunner', () => {
 		expect(() => ctx?.engine.resident('')).toThrow('E1226');
 	});
 
+	it('signals a group’s full chains after its first maps, and keeps the every-texture signal for them', async () => {
+		let waiting = 0;
+		let groups = 0;
+		let full = 0;
+		const heard: string[] = [];
+		let ctx: SketchContext | undefined;
+		const { runner } = await start(
+			(context) => {
+				ctx = context;
+				context.textures.residency.begin('detail', 'assets.loadGltf').end();
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					textureStat: waitingTextures(
+						() => waiting,
+						() => groups,
+						() => full,
+					),
+				},
+				device: { softwareRenderer: true },
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+				groupResidentFull: (group) => heard.push(`${group}-full`),
+			},
+		);
+		const detail = ctx?.engine.resident('detail');
+		const detailFull = ctx?.engine.resident('detail', { full: true });
+		let detailHeard = false;
+		let fullHeard = false;
+		void detail?.then(() => {
+			detailHeard = true;
+		});
+		void detailFull?.then(() => {
+			fullHeard = true;
+		});
+		// Nothing is on the GPU yet.
+		waiting = 3;
+		groups = 0b11;
+		full = 0b11;
+		runner.step(0);
+		expect(heard).toEqual([]);
+		// The first view's first maps are up while every full chain still uploads.
+		waiting = 0;
+		groups = 0b10;
+		runner.step(16);
+		expect(heard).toEqual(['first-view']);
+		expect(detailHeard).toBe(false);
+		expect(fullHeard).toBe(false);
+		// Every first map is up, and the first view's full chains with them.
+		groups = 0;
+		full = 0b10;
+		runner.step(32);
+		expect(heard).toEqual(['first-view', 'detail', 'first-view-full']);
+		await detail;
+		expect(detailHeard).toBe(true);
+		expect(fullHeard).toBe(false);
+		// The later group's full chains finish last, and the every-texture signal follows them.
+		full = 0;
+		runner.step(48);
+		expect(heard).toEqual(['first-view', 'detail', 'first-view-full', 'detail-full', 'all']);
+		await detailFull;
+		expect(fullHeard).toBe(true);
+	});
+
 	it('resolves a wait in the sketch from the state at its call: a new wave of loads into a resident group waits again', async () => {
 		let waiting = 0;
 		let groups = 0;
@@ -1237,7 +1309,7 @@ describe('SketchRunner', () => {
 			]).toEqual([1, 1]);
 			expect(warnings).toHaveLength(4);
 			// A development build refuses an option that the wait does not take.
-			const options = { full: true } as ResidentOptions;
+			const options = { everything: true } as unknown as ResidentOptions;
 			expect(() => ctx!.engine.resident('detail', options)).toThrow('E1213');
 		} finally {
 			console.warn = warn;

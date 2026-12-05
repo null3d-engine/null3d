@@ -47,6 +47,7 @@ import {
 	TEXTURE_STAT_UPLOAD_BUDGET,
 	TEXTURE_STAT_UPLOADING,
 	TEXTURE_STAT_WAITING,
+	TEXTURE_STAT_WAITING_FULL_GROUPS,
 	TEXTURE_STAT_WAITING_GROUPS,
 	TEXTURE_WRAP_CLAMP,
 	TEXTURE_WRAP_MIRROR,
@@ -121,11 +122,50 @@ export type CompressedTextureFormat =
 export type TextureDataArray = Uint8Array | Uint8ClampedArray | Uint16Array | Float32Array;
 
 /**
+ * The order that a load's textures take among their residency group's own. A higher priority
+ * uploads earlier, before lower-priority textures of the same group and stage.
+ *
+ * @category api/textures
+ */
+export interface UploadOrderOptions {
+	/**
+	 * A whole number from -128 to 127, higher first. The default is 0. The queue keeps the first
+	 * view's first maps before later groups and full chains whatever the priority; among the
+	 * textures that share a group and stage, it orders by this number. Throws E1208 for a value out
+	 * of range.
+	 */
+	priority?: number;
+}
+
+/**
+ * How a texture's first map uploads before its full chain, so the first frame draws reduced
+ * detail.
+ *
+ * @category api/textures
+ */
+export interface ProgressiveOptions {
+	/**
+	 * True to upload a chain without its largest levels first, and the full chain behind it: the
+	 * first frame draws the reduced detail, and `engine.resident(group, { full: true })` resolves
+	 * once every full chain is up. The default is false. A texture of one mip level, or an image
+	 * with `mipmaps: false`, holds back nothing and uploads whole.
+	 */
+	progressive?: boolean;
+	/**
+	 * The largest mip levels that the first map leaves out: a whole number from 1 to 3, or 1 by
+	 * default. `2` holds back levels 0 and 1, so the first map is a quarter of the size each way.
+	 * A small texture holds back what it can. Throws E1208 for a value out of range, and for this
+	 * option without `progressive: true`.
+	 */
+	holdBackLevels?: number;
+}
+
+/**
  * How a texture stores and samples its texels. Every call that makes a texture takes them.
  *
  * @category api/textures
  */
-export interface TextureOptions {
+export interface TextureOptions extends UploadOrderOptions, ProgressiveOptions {
 	/**
 	 * `srgb` for color maps, such as a base color, and `linear` for data maps, such as normal,
 	 * roughness, metalness and occlusion maps. The default is `srgb` for images and `linear` for
@@ -407,6 +447,47 @@ const BLOCK_BYTES: Partial<Record<AnyTextureFormat, number>> = {
 /** The mip levels of a full chain down to one texel. */
 function mipLevels(width: number, height: number): number {
 	return Math.floor(Math.log2(Math.max(1, width, height))) + 1;
+}
+
+/** The mip levels that a progressive first map leaves out, as the core clamps them. */
+function heldBackLevels(
+	width: number,
+	height: number,
+	mipmapped: boolean,
+	requested: number,
+): number {
+	const chain = mipmapped ? mipLevels(width, height) : 1;
+	if (chain < 2) return 0;
+	return Math.min(requested, 3, chain - 1);
+}
+
+/** The held-back levels that the options ask for: none unless progressive, and 1 by default. */
+function requestedHoldBack(options: ProgressiveOptions): number {
+	return options.progressive ? (options.holdBackLevels ?? 1) : 0;
+}
+
+/** The size of a mip level's side, from the size of level 0. */
+function levelSide(size: number, level: number): number {
+	return Math.max(1, size >> level);
+}
+
+/**
+ * @internal A smaller copy of a decoded image for a progressive texture's first map, with the
+ * levels it holds back, or undefined when the image holds back none. The copy is made while the
+ * load runs, never in a frame.
+ */
+export async function reduceImageForFirstMap(
+	image: ImageBitmap,
+	requested: number,
+): Promise<{ held: number; reduced: ImageBitmap } | undefined> {
+	const held = heldBackLevels(image.width, image.height, true, requested);
+	if (held === 0) return undefined;
+	const reduced = await createImageBitmap(image, {
+		resizeWidth: levelSide(image.width, held),
+		resizeHeight: levelSide(image.height, held),
+		resizeQuality: 'high',
+	});
+	return { held, reduced };
 }
 
 /**
@@ -893,12 +974,46 @@ export class Textures {
 		if (id < texture.residency) this.setGroup(texture, id, call);
 	}
 
+	/** @internal Sets a texture's order among its group's own: higher uploads earlier. */
+	setPriority(texture: Texture, priority: number, call: string): void {
+		this.core.check(
+			this.core.glue.setTexturePriority(texture.handle, priority),
+			call,
+			'a texture',
+			true,
+		);
+	}
+
+	/**
+	 * @internal Makes a texture's first upload progressive, and returns the levels held back: 0
+	 * for a texture that holds back none, which then uploads as it was.
+	 */
+	setProgressive(texture: Texture, requested: number, call: string): number {
+		if (requested <= 0) return 0;
+		this.core.check(
+			this.core.glue.setTextureProgressive(texture.handle, requested),
+			call,
+			'a texture',
+			true,
+		);
+		return this.droppedLevelsOf(texture);
+	}
+
 	/**
 	 * @internal The residency groups that hold a texture whose texels are not on the GPU yet, with
 	 * bit `n` for group `n`.
 	 */
 	get waitingGroups(): number {
 		return this.stat(TEXTURE_STAT_WAITING_GROUPS);
+	}
+
+	/**
+	 * @internal The residency groups that hold a texture whose full chain is not on the GPU yet,
+	 * with bit `n` for group `n`: those whose first map waits, and those that still draw a reduced
+	 * chain while their hidden full chain uploads.
+	 */
+	get waitingFullGroups(): number {
+		return this.stat(TEXTURE_STAT_WAITING_FULL_GROUPS);
 	}
 
 	/**
@@ -1257,6 +1372,85 @@ export class Textures {
 	}
 
 	/**
+	 * @internal A texture from a decoded image and a smaller copy of it for the first map. The
+	 * image uploads the full chain into a hidden texture; `reduced`, made at the held levels'
+	 * size, uploads first, and the two swap once the full chain is up. A texture that holds back
+	 * no level takes the full image alone, and `reduced` is closed.
+	 */
+	fromImageProgressive(
+		image: ImageBitmap,
+		reduced: ImageBitmap,
+		heldBack: number,
+		options: TextureOptions,
+		premultiplied: 0 | 1,
+		call: string,
+	): Texture {
+		if (DEV) {
+			checkImage(image, call);
+			checkImage(reduced, call);
+		}
+		const texture = this.create(image.width, image.height, 1, 'rgba8unorm', options, 'image', call);
+		this.setImage(texture, image, premultiplied, call);
+		const held = this.setProgressive(texture, heldBack, call);
+		if (held === 0) {
+			reduced.close();
+			return texture;
+		}
+		this.setProgressiveImage(texture, reduced, premultiplied, call);
+		return texture;
+	}
+
+	/**
+	 * @internal A texture from a decoded image, progressive when the options ask. The reduced copy
+	 * of the first map is made here, while the load runs, never in a frame: one decode of the
+	 * file, and one resize of the decoded image.
+	 */
+	async fromImageLoaded(
+		image: ImageBitmap,
+		options: TextureOptions,
+		premultiplied: 0 | 1,
+		call: string,
+	): Promise<Texture> {
+		const requested = requestedHoldBack(options);
+		if (requested > 0 && options.mipmaps !== false) {
+			const reduced = await reduceImageForFirstMap(image, requested);
+			if (reduced)
+				return this.fromImageProgressive(
+					image,
+					reduced.reduced,
+					reduced.held,
+					options,
+					premultiplied,
+					call,
+				);
+		}
+		return this.fromImage(image, options, premultiplied, call);
+	}
+
+	/**
+	 * @internal Gives a progressive texture the image of its first map, which is smaller than the
+	 * texture's own size. The texture's size and full chain stay as they were.
+	 */
+	private setProgressiveImage(
+		texture: Texture,
+		image: ImageBitmap,
+		premultiplied: 0 | 1,
+		call: string,
+	): void {
+		const id = this.core.checkGrowth(
+			this.core.glue.setTextureImage(
+				texture.handle,
+				image.width,
+				image.height,
+				premultiplied * TEXTURE_PREMULTIPLIED_ALPHA,
+			),
+			call,
+			'a texture',
+		);
+		this.send(id, image);
+	}
+
+	/**
 	 * @internal A texture from texels that a file brought, with their mip levels, such as a KTX2
 	 * file's once transcoded. The texels move into engine memory at once.
 	 */
@@ -1274,6 +1468,7 @@ export class Textures {
 		);
 		const address = this.texelAddress(texture, width, height, call);
 		this.core.view(Uint8Array, address, texels.length).set(texels);
+		this.setProgressive(texture, requestedHoldBack(options), call);
 		return texture;
 	}
 
@@ -1367,6 +1562,7 @@ export class Textures {
 			made.destroy();
 			throw error;
 		}
+		this.setProgressive(made, requestedHoldBack(options), call);
 		return made;
 	}
 
@@ -1544,9 +1740,37 @@ export class Textures {
 			anisotropy = 1,
 			uvSet = 0,
 			group,
+			priority,
+			progressive,
+			holdBackLevels,
 		} = options;
 		const residency = this.residency.id(group, call);
 		const [wrapU, wrapV] = typeof wrap === 'string' ? [wrap, wrap] : wrap;
+		// These carry no development-only cost, so every build refuses a value it cannot use.
+		if (
+			priority !== undefined &&
+			!(Number.isInteger(priority) && priority >= -128 && priority <= 127)
+		)
+			throw invalid(call, `got the priority ${priority}: give a whole number from -128 to 127.`);
+		if (progressive !== undefined && typeof progressive !== 'boolean')
+			throw invalid(call, `got progressive ${quote(progressive)}: give true or false.`);
+		if (holdBackLevels !== undefined) {
+			if (!progressive)
+				throw invalid(
+					call,
+					`got holdBackLevels ${holdBackLevels} without progressive: true. Give progressive: true with it, or leave it out.`,
+				);
+			if (!(Number.isInteger(holdBackLevels) && holdBackLevels >= 1 && holdBackLevels <= 3))
+				throw invalid(
+					call,
+					`got the holdBackLevels ${holdBackLevels}: give a whole number from 1 to 3.`,
+				);
+		}
+		if (requestedHoldBack(options) > 0 && depth > 1)
+			throw invalid(
+				call,
+				`got progressive: true for a texture of ${depth} layers. Give it to a texture of one layer.`,
+			);
 		if (DEV) {
 			if (!COLOR_SPACES[colorSpace as TextureColorSpace])
 				throw invalid(call, `got the colorSpace ${quote(colorSpace)}. Use 'srgb' or 'linear'.`);
@@ -1604,6 +1828,7 @@ export class Textures {
 		this.decodedTotal += texture.decodedBytes;
 		this.made.add(texture);
 		if (residency !== 0) this.setGroup(texture, residency, call);
+		if (priority !== undefined) this.setPriority(texture, priority, call);
 		return texture;
 	}
 

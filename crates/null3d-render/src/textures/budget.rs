@@ -285,6 +285,7 @@ impl TextureStore {
             return;
         };
         let incoming = std::mem::replace(&mut slot.incoming, Handle::NONE);
+        slot.full_pending = false;
         if slot.reload.take().is_none() {
             return;
         }
@@ -357,6 +358,17 @@ impl TextureStore {
         self.projected_bytes()
     }
 
+    /// Notes that a hidden texture will swap a texture's full chain in, and counts the mip levels
+    /// that the texture holds back until then. The hidden texture follows the texture's place in
+    /// the queue and swaps in through [`Self::swap_incoming`].
+    pub(super) fn begin_full_chain(&mut self, texture: Handle, held: u32) {
+        if let Ok(index) = self.handles.resolve(texture) {
+            self.set_dropped(index as usize, held);
+        }
+        self.memory.reloads.push(texture);
+        self.memory.epoch = self.memory.epoch.wrapping_add(1);
+    }
+
     /// Swaps each texture with its hidden texture once the hidden one's texels are on the GPU, and
     /// destroys the hidden one with the texture's old layer. Returns true when any swapped, which
     /// changes the draw tables.
@@ -383,6 +395,7 @@ impl TextureStore {
                 (hidden.array, hidden.layer, hidden.group);
             (visible.state, visible.levels) = (hidden.state, hidden.levels);
             (visible.incoming, visible.reload) = (Handle::NONE, None);
+            visible.full_pending = false;
             let old = &mut self.textures[hidden_index as usize];
             (old.array, old.layer, old.group) = (slot.array, slot.layer, slot.group);
             (old.state, old.levels) = (slot.state, slot.levels);

@@ -182,6 +182,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 						group,
 					) => replyToPage({ type: 'asset-progress', group, phase, done, total, ...figures }),
 					resident: (group) => replyToPage({ type: 'resident', group }),
+					residentFull: (group) => replyToPage({ type: 'resident-full', group }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),

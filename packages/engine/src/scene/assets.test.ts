@@ -102,6 +102,10 @@ function fakeTextures() {
 			made.push([image, options, premultiplied]);
 			return { width: image.width } as Texture;
 		},
+		fromImageLoaded(image: ImageBitmap, options: TextureOptions, premultiplied: number) {
+			made.push([image, options, premultiplied]);
+			return Promise.resolve({ width: image.width } as Texture);
+		},
 		fromData(texture: TextureData) {
 			datas.push(texture);
 			return {

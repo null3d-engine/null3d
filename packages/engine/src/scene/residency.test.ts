@@ -23,6 +23,8 @@ function groupsOf() {
 	groups.textures = {
 		setGroup: (texture, id) => moves.push(`set ${texture.handle} ${id}`),
 		joinGroup: (texture, id) => moves.push(`join ${texture.handle} ${id}`),
+		setPriority: (texture, priority) => moves.push(`priority ${texture.handle} ${priority}`),
+		waitingGroups: 0,
 	};
 	return { groups, reports, moves };
 }
@@ -155,10 +157,103 @@ describe('residency groups', () => {
 	test('a wait for a group refuses options that it does not take', () => {
 		expect(() => checkResidentOptions(undefined, 'engine.resident')).not.toThrow();
 		expect(() => checkResidentOptions({}, 'engine.resident')).not.toThrow();
-		expect(() => checkResidentOptions({ full: true }, 'engine.resident')).toThrow(
-			'E1213: engine.resident() got the option "full", which a wait for a residency group does not take.',
+		expect(() => checkResidentOptions({ full: true }, 'engine.resident')).not.toThrow();
+		expect(() => checkResidentOptions({ full: false }, 'engine.resident')).not.toThrow();
+		expect(() => checkResidentOptions({ full: 'yes' }, 'engine.resident')).toThrow(
+			'E1213: engine.resident() got full yes: give true for the full chains, or leave it out for the first maps.',
+		);
+		expect(() => checkResidentOptions({ everything: true }, 'engine.resident')).toThrow(
+			'E1213: engine.resident() got the option "everything", which a wait for a residency group does not take.',
 		);
 		expect(() => checkResidentOptions(3, 'engine.resident')).toThrow('E1213');
 		expect(() => checkResidentOptions(null, 'engine.resident')).toThrow('E1213');
+	});
+
+	describe('a later group’s turn', () => {
+		/** Groups whose uploads the test sets, and whether a load of the first view runs. */
+		function turnGroups() {
+			const groups = new ResidencyGroups();
+			let uploading = 0;
+			groups.textures = {
+				setGroup: () => {},
+				joinGroup: () => {},
+				setPriority: () => {},
+				get waitingGroups() {
+					return uploading;
+				},
+			};
+			return {
+				groups,
+				set uploading(mask: number) {
+					uploading = mask;
+				},
+			};
+		}
+
+		/** True after the promise has settled, without waiting a real frame. */
+		async function settled(promise: Promise<void>): Promise<boolean> {
+			let done = false;
+			void promise.then(() => {
+				done = true;
+			});
+			await Promise.resolve();
+			return done;
+		}
+
+		test('the first view and the setup never wait', async () => {
+			const { groups } = turnGroups();
+			const first = groups.begin(undefined, 'assets.loadTexture');
+			expect(await settled(first.waitForTurn())).toBe(true);
+			first.end();
+			groups.beginSetup();
+			const later = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(later.waitForTurn())).toBe(true);
+			later.end();
+		});
+
+		test('a load waits while an earlier group loads, and goes when it ends', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			const earlier = groups.begin(undefined, 'assets.loadTexture');
+			const later = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(later.waitForTurn())).toBe(false);
+			earlier.end();
+			expect(await settled(later.waitForTurn())).toBe(true);
+			later.end();
+		});
+
+		test('a load waits while an earlier group uploads, and goes when its uploads end', async () => {
+			const context = turnGroups();
+			const { groups } = context;
+			groups.endSetup();
+			const later = groups.begin('detail', 'assets.loadTexture');
+			context.uploading = 0b1;
+			expect(await settled(later.waitForTurn())).toBe(false);
+			context.uploading = 0;
+			groups.poll();
+			expect(await settled(later.waitForTurn())).toBe(true);
+			later.end();
+		});
+
+		test('a load of a group waits for no load of its own group', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			const one = groups.begin('detail', 'assets.loadTexture');
+			const two = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(two.waitForTurn())).toBe(true);
+			one.end();
+			two.end();
+		});
+
+		test('hold mode never waits', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			groups.holdsFrames = true;
+			const earlier = groups.begin(undefined, 'assets.loadTexture');
+			const later = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(later.waitForTurn())).toBe(true);
+			earlier.end();
+			later.end();
+		});
 	});
 });

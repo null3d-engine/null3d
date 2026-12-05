@@ -1379,13 +1379,13 @@ export interface LoadFigures {
 	warmUpMs: null | number;
 }
 
-export interface LoadGltfOptions extends LoadGroupOptions {
+export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	decodedMemoryMiB?: number;
 	maxLevels?: number;
 	rewriteUrl?: (address: URL) => URL | null | string;
 }
 
-export interface LoadGroupOptions {
+export interface LoadGroupOptions extends UploadOrderOptions {
 	group?: string;
 }
 
@@ -2042,6 +2042,11 @@ export declare class ProbeBake {
 
 export type ProgressHandler = (loaded: number, total: number, url: string) => void;
 
+export interface ProgressiveOptions {
+	holdBackLevels?: number;
+	progressive?: boolean;
+}
+
 declare class PropertyAnimation {
 	get loop(): boolean;
 	get playing(): boolean;
@@ -2294,6 +2299,7 @@ export interface ReplayResult {
 }
 
 export interface ResidentOptions {
+	full?: boolean;
 }
 
 export interface RingOptions extends ShapeLevels {
@@ -2843,7 +2849,7 @@ export interface TextureMemoryStats {
 	usedBytes: number;
 }
 
-export interface TextureOptions {
+export interface TextureOptions extends UploadOrderOptions, ProgressiveOptions {
 	anisotropy?: number;
 	colorSpace?: TextureColorSpace;
 	filter?: TextureFilter;
@@ -2999,6 +3005,10 @@ export interface UnlitValues extends MaterialOptions {
 }
 
 export type UpdatableAttribute = 'colors' | 'normals' | 'positions' | 'tangents' | 'targets' | 'uvs' | 'uvs1';
+
+export interface UploadOrderOptions {
+	priority?: number;
+}
 
 export interface UvTransform {
 	offset?: readonly [number, number];

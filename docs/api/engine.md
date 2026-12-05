@@ -38,7 +38,9 @@ try {
 
 While the first view's textures still upload, the engine first records frames that run the scene's texture uploads and creations without drawing, on every device. The promise then waits for the first frame with draws. The `?load-frames=off` switch makes every frame draw instead. The textures of a later [residency group](#residency-groups) upload after the first frame, over frames that draw.
 
-`engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame. Its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. The upload frames draw nothing, so this promise can resolve just before `engine.firstFrame`.
+`engine.texturesResident` resolves once every texture of the scene holds its full mip chain on the GPU. A large compressed texture uploads a band of rows per frame. Its material draws with its base color alone until the first map ends, which can follow the first frame by several frames.
+
+A progressive texture's full chain follows its reduced first map, so the promise waits for that too. The upload frames draw nothing, so this promise can resolve just before `engine.firstFrame`.
 
 Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
@@ -71,9 +73,13 @@ await engine.resident(); // the first view's maps are on the GPU: remove the loa
 await engine.resident('detail'); // the props' maps are on the GPU too
 ```
 
-The first frame, and the upload-only frames before it, wait for the first view's textures alone. The textures of a later group upload after them, over frames that draw. The groups upload in the order that the scene first named them. Until its texels arrive, a later texture draws as if its material had no map.
+The first frame, and the upload-only frames before it, wait for the first view's first maps alone. The textures of a later group upload after them, over frames that draw. The groups upload in the order that the scene first named them.
 
-`engine.resident(group)` resolves the first time that the group's textures are all on the GPU. Then no load of the group runs, and none of its textures waits to upload. With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
+Inside a group, a texture's first map uploads before any full chain, then by the load's `priority`, higher first. Until its first map arrives, a later texture draws as if its material had no map.
+
+`engine.resident(group)` resolves the first time that the group's first maps are all on the GPU. Then no load of the group runs, and none of its textures waits for its first map. A progressive texture's hidden full chain does not hold the wait. With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
+
+`engine.resident(group, { full: true })` resolves when every full chain of the group is up, so no texture of the group still draws a reduced first map. Each group keeps one wait of each kind.
 
 A group that no load has named yet waits until a load names it and its textures arrive. So a group whose loads start after the first frame resolves too. Each group resolves once, for the start, and a later load of the group does not reopen it. The promise rejects as `engine.texturesResident` does.
 
@@ -89,7 +95,30 @@ A development build warns once of a wait for a group that no load or texture nam
 
 The loads and textures of one scene name at most 30 groups, the first view among them. A load or a texture that names a 31st group throws [E1226](../errors/E1226.md). A call that gets a name that is not a non-empty string throws it too.
 
-Both waits take options as their second parameter, and no option exists. A development build refuses any option with [E1213](../errors/E1213.md).
+Both waits take an options object, which holds `full` alone. A development build refuses any other option, or a `full` that is not a boolean, with [E1213](../errors/E1213.md).
+
+### Progressive detail
+
+A load can draw a reduced first map, so the first frame shows every first-view texture at a lower level of detail. Set `progressive: true` on `loadTexture` or `loadGltf`, or on a texture that the sketch makes in code. The load uploads a chain without its largest `holdBackLevels` levels first, and the full chain follows from the same download and swaps in ([Textures](textures.md#options)).
+
+```ts
+const prop = assets.loadTexture('/textures/prop.png', {
+  group: 'detail',
+  progressive: true,
+  holdBackLevels: 2,
+});
+```
+
+The default holds back one level, so the first map is half the size each way. A page that waits for `engine.resident()` draws the reduced chains. A page that waits for `engine.texturesResident` draws the full ones. A load's `priority`, from -128 to 127, orders its textures among one group's own; the first view's first maps still go first.
+
+<details>
+<summary>Technical details: the full chain and engine memory</summary>
+
+The full chain comes from the data that the load already has. A KTX2 or data texture keeps its copy in engine memory, and its first map reads the levels past the held ones. An image file's first map is a resize of the decoded image, made once while the load runs, and the full chain uploads the original decode. A progressive texture downloads its file once.
+
+After the setup, a later group's load waits until no earlier group has a load that runs or a first map that uploads. So a group's decoded data leaves engine memory before the next group's data arrives, and the peak follows the largest group rather than the whole scene. The setup's own loads and hold mode are not gated.
+
+</details>
 
 <details>
 <summary>Technical details: downloads and shared textures</summary>

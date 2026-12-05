@@ -25,7 +25,15 @@ import type { Prefab } from './prefab';
 import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
-import type { Texture, TextureColorSpace, TextureOptions, Textures } from './textures';
+import type {
+	ProgressiveOptions,
+	Texture,
+	TextureColorSpace,
+	TextureOptions,
+	Textures,
+	UploadOrderOptions,
+} from './textures';
+import { reduceImageForFirstMap } from './textures';
 
 /**
  * @internal The thread that runs a live sketch makes the downloads of its list from this module,
@@ -61,7 +69,7 @@ export interface LoadTextureOptions extends TextureOptions {
  *
  * @category api/assets
  */
-export interface LoadGroupOptions {
+export interface LoadGroupOptions extends UploadOrderOptions {
 	/**
 	 * The residency group of the textures that the load makes, a name of your choice. The first
 	 * frame waits only for the group `'first-view'`, the default. Until the first frame, a later
@@ -111,7 +119,7 @@ export interface LoadImageOptions {
  *
  * @category api/assets
  */
-export interface LoadGltfOptions extends LoadGroupOptions {
+export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	/**
 	 * Checks or changes each address that the file names, for a buffer or an image, before it
 	 * downloads. It gets the address resolved against the file's own, and returns the address to
@@ -331,13 +339,14 @@ export class Assets {
 	async loadTexture(url: string | URL, options: LoadTextureOptions = {}): Promise<Texture> {
 		const call = 'assets.loadTexture';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		load.expect(address.href);
 		try {
+			await load.waitForTurn();
 			const blob = await this.downloads.load(address, call, load.group !== 0);
 			const texture = (await isKtx2(blob))
 				? await loadKtx2(this.textures, blob, address, options, call)
-				: this.textures.fromImage(
+				: await this.textures.fromImageLoaded(
 						await decode(blob, address, options, call, this.textures.maxSize),
 						options,
 						options.premultipliedAlpha ? 1 : 0,
@@ -419,9 +428,10 @@ export class Assets {
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		const later = load.group !== 0;
 		try {
+			await load.waitForTurn();
 			return await this.gltf(address, options, makers, load, later, call);
 		} finally {
 			load.end();
@@ -456,6 +466,7 @@ export class Assets {
 				rewrite: (at, during) => rewritten(at, address, options, during),
 				decode: (blob, at, colorSpace, during) =>
 					decode(blob, at, { colorSpace, flipY: false }, during, this.textures.maxSize),
+				reduceImage: reduceImageForFirstMap,
 				reloadsFrom: (texture, source, colorSpace, during) => {
 					// A load again reads the address that the first load read, as rewriteUrl gave it.
 					const url = source.url.href === address.href ? address : source.url;
@@ -514,9 +525,10 @@ export class Assets {
 		const limit = Math.min(this.textures.maxSize, CUBE_FACE_LIMIT);
 		// The six faces make one texture, so the load carries the first face's address.
 		const faceAddress = this.resolve(urls[0] as string | URL).href;
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		load.expect(faceAddress);
 		try {
+			await load.waitForTurn();
 			const faces = await Promise.all(
 				urls.map(async (url) => {
 					const address = this.resolve(url);
@@ -557,9 +569,10 @@ export class Assets {
 	async loadLut(url: string | URL, options: LoadGroupOptions = {}): Promise<Lut> {
 		const call = 'assets.loadLut';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		load.expect(address.href);
 		try {
+			await load.waitForTurn();
 			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
 			const files = await lutMakers(`${call}() of ${address}`);
 			let table: import('./lut-files').LutTable;
@@ -628,10 +641,11 @@ export class Assets {
 	async loadEnvironment(url: string | URL, options: LoadGroupOptions = {}): Promise<Environment> {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
 		load.expect(address.href);
 		try {
+			await load.waitForTurn();
 			const environment = await this.environment(address, call, load.group !== 0);
 			load.decodedTexture(environment.texture, address.href);
 			return environment;
@@ -763,9 +777,10 @@ export class Assets {
 	): Promise<LightProbeGridOptions> {
 		const call = 'assets.loadLightProbeGrid';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		load.expect(address.href);
 		try {
+			await load.waitForTurn();
 			const text = await (await this.downloads.load(address, call, load.group !== 0)).text();
 			const file = await bakedLightFile(text, address, call, 'probe-grid');
 			const { grid } = file;
@@ -808,8 +823,9 @@ export class Assets {
 		if (DEV && uvSet !== 0 && uvSet !== 1)
 			throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call);
+		const load = this.groups.begin(options.group, call, options.priority);
 		try {
+			await load.waitForTurn();
 			return await this.lightMap(address, uvSet, load, call);
 		} finally {
 			load.end();

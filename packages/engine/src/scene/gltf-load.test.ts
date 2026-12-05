@@ -49,7 +49,15 @@ const use = (image: number): TextureUse => ({
 /** A first view's load of a model that counts in `progress`. */
 function loadOf(progress: TextureLoadProgress): TextureLoad {
 	const groups = new ResidencyGroups();
-	return new TextureLoad(groups, 0, 'first-view', progress, groups.scene, 'assets.loadGltf');
+	return new TextureLoad(
+		groups,
+		0,
+		'first-view',
+		progress,
+		groups.scene,
+		'assets.loadGltf',
+		undefined,
+	);
 }
 
 test('a load refuses a decoded memory budget outside its range before it starts a worker', async () => {
@@ -482,6 +490,8 @@ test('a first view’s model that waits for a later group’s shared image hurri
 		joinGroup: (texture, id) => {
 			if (id < (residency.get(texture) ?? 0)) residency.set(texture, id);
 		},
+		setPriority: () => {},
+		waitingGroups: 0,
 	};
 	const hurried: string[] = [];
 	const hurry = (at: URL) => hurried.push(at.pathname);

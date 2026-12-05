@@ -83,7 +83,13 @@ interface GroupCells {
 interface GroupsResult {
 	error?: string;
 	groupsMode: 'all' | 'first-view' | 'first-frame';
-	times: { firstFrame: number; firstView: number; detail: number; all: number };
+	times: {
+		firstFrame: number;
+		firstView: number;
+		detail: number;
+		detailFull: number;
+		all: number;
+	};
 	/** When each sketch report reached the page, in ms from the start. */
 	arrived: Record<string, number>;
 	atFirstFrame: GroupCells;
