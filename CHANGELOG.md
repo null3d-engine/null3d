@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 - 2026-12-05
+
+### Bug fixes
+
+#### @null3d/cli
+
+- Settle the bench start's log and steady the later-groups test ([#763](https://github.com/null3d-engine/null3d/pull/763), [75ba74f86](https://github.com/null3d-engine/null3d/commit/75ba74f865e986d080ea5fe01fc8ecbc48d32727))
+
+#### Repository and tooling
+
+- Draw ten frames before the whole start's reference ([#765](https://github.com/null3d-engine/null3d/pull/765), [7a09a7453](https://github.com/null3d-engine/null3d/commit/7a09a745339214f6b4e2c7aaab54e4d5dda066ac))
+
+### Performance
+
+#### Examples
+
+- Load the demos' detail behind the first view ([#764](https://github.com/null3d-engine/null3d/pull/764), [238c52ebf](https://github.com/null3d-engine/null3d/commit/238c52ebf1aaae1a27f60671b1c000995e1c3936))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.0...0.2.1
+
 ## 0.2.0 - 2026-12-05
 
 ### Features
