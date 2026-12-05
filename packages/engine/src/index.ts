@@ -411,6 +411,7 @@ export type {
 	CanvasRect,
 	CanvasTextureOptions,
 	CompressedTextureFormat,
+	ProgressiveOptions,
 	Texture,
 	TextureColorSpace,
 	TextureData,
@@ -422,6 +423,7 @@ export type {
 	TextureSourceFormat,
 	Textures,
 	TextureWrap,
+	UploadOrderOptions,
 } from './scene/textures';
 export type {
 	TimeOfDay,

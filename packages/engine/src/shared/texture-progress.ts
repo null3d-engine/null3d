@@ -42,11 +42,12 @@ export function unnamedGroupWarning(call: string, group: string): string {
 }
 
 /** The options that a wait for a residency group takes. */
-const RESIDENT_OPTIONS: readonly string[] = [];
+const RESIDENT_OPTIONS: readonly string[] = ['full'];
 
 /**
  * Throws E1213 for options of `call`, a wait for a residency group, that are not an object, or
- * that hold an option that the wait does not take. Development builds only.
+ * that hold an option that the wait does not take, or a `full` that is not a boolean. Development
+ * builds only.
  */
 export function checkResidentOptions(options: unknown, call: string): void {
 	if (options === undefined) return;
@@ -55,12 +56,18 @@ export function checkResidentOptions(options: unknown, call: string): void {
 			'E1213',
 			`${call}() got ${String(options)}, which is not an object of options.`,
 		);
-	for (const key of Object.keys(options))
+	for (const [key, value] of Object.entries(options)) {
 		if (!RESIDENT_OPTIONS.includes(key))
 			throw new EngineError(
 				'E1213',
-				`${call}() got the option "${key}", which a wait for a residency group does not take. It takes no option: leave the options out.`,
+				`${call}() got the option "${key}", which a wait for a residency group does not take. It takes \`full\`: leave the options out for the first maps.`,
 			);
+		if (key === 'full' && typeof value !== 'boolean')
+			throw new EngineError(
+				'E1213',
+				`${call}() got full ${String(value)}: give true for the full chains, or leave it out for the first maps.`,
+			);
+	}
 }
 
 /** The milliseconds between two reports of a running load, even while its counts hold still. */

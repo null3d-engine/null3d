@@ -92,11 +92,12 @@ export class TexturesResident extends StartSignal {
 
 /**
  * The signals of the residency groups, by group name: each resolves once every texture of its
- * group holds its texels on the GPU. A group's signal exists from the first time that the page asks
- * for it or the sketch thread reports it.
+ * group holds its texels on the GPU, and its full-chain signal once every full chain is up. A
+ * group's signals exist from the first time that the page asks for it or the sketch thread
+ * reports it.
  */
 export class ResidentGroups {
-	private readonly signals = new Map<string, TexturesResident>();
+	private readonly signals = new Map<string, { first: TexturesResident; full: TexturesResident }>();
 	/** The stop that ended the frames, once one has: a signal made after it fails at once. */
 	private ended: { failure?: EngineError } | undefined;
 
@@ -107,29 +108,40 @@ export class ResidentGroups {
 	constructor(private readonly waits?: (group: string) => void) {}
 
 	/** The signal of `group`, which the page waits for. */
-	of(group: string): TexturesResident {
+	of(group: string, full = false): TexturesResident {
 		const known = this.signals.has(group);
-		const signal = this.signal(group);
+		const signal = full ? this.signal(group).full : this.signal(group).first;
 		if (!known) this.waits?.(group);
 		return signal;
 	}
 
-	/** Every texture of `group` holds its texels on the GPU. */
+	/** Every texture of `group` holds its first map on the GPU. */
 	reached(group: string): void {
-		this.signal(group).reached();
+		this.signal(group).first.reached();
+	}
+
+	/** Every texture of `group` holds its full chain on the GPU. */
+	reachedFull(group: string): void {
+		this.signal(group).full.reached();
 	}
 
 	/** A texture stayed waiting to upload while the engine memory was full: every waiting signal fails. */
 	stalled(error: EngineError): void {
-		for (const signal of this.signals.values()) signal.stalled(error);
+		for (const { first, full } of this.signals.values()) {
+			first.stalled(error);
+			full.stalled(error);
+		}
 	}
 
-	/** The signal of `group`, made the first time that the page or the sketch thread names it. */
-	private signal(group: string): TexturesResident {
+	/** The signals of `group`, made the first time that the page or the sketch thread names it. */
+	private signal(group: string): { first: TexturesResident; full: TexturesResident } {
 		let signal = this.signals.get(group);
 		if (!signal) {
-			signal = new TexturesResident();
-			if (this.ended) signal.stopped(this.ended.failure);
+			signal = { first: new TexturesResident(), full: new TexturesResident() };
+			if (this.ended) {
+				signal.first.stopped(this.ended.failure);
+				signal.full.stopped(this.ended.failure);
+			}
 			this.signals.set(group, signal);
 		}
 		return signal;
@@ -138,6 +150,9 @@ export class ResidentGroups {
 	/** The engine draws no more frames: every waiting signal fails, as `TexturesResident` does. */
 	stopped(failure?: EngineError): void {
 		this.ended = { failure };
-		for (const signal of this.signals.values()) signal.stopped(failure);
+		for (const { first, full } of this.signals.values()) {
+			first.stopped(failure);
+			full.stopped(failure);
+		}
 	}
 }

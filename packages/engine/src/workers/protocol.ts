@@ -298,6 +298,8 @@ export type WorkerReply =
 	| { type: 'textures-resident' }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
+	/** Every texture of one residency group holds its full chain on the GPU. */
+	| { type: 'resident-full'; group: string }
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
 	 * running, so the uploads resume when memory frees. The page reports the error and fails its

@@ -286,6 +286,13 @@ export interface SketchCore {
 	 */
 	resident?(group: string): void;
 	/**
+	 * Tells the page that every texture of a residency group holds its full chain on the GPU: no
+	 * load of the group runs, and no texture of it still draws a reduced first map. It reports
+	 * once for each group of each setup, from the first frame after the setup on, after
+	 * `resident` for that group.
+	 */
+	residentFull?(group: string): void;
+	/**
 	 * Tells the page that every texture of every residency group holds its texels on the GPU, so a
 	 * host can wait for the scene's materials before it reports the scene ready. It reports once for
 	 * each setup.
@@ -432,14 +439,14 @@ export const UPLOAD_STALL_SECONDS = 10;
 /** Frames over which the sketch thread averages its parallel work before it asks for job workers. */
 const JOB_WINDOW = 30;
 /**
- * The longest a window waits for its frames, in seconds of the sketch's own time, and the fewest
- * frames it judges: a software GPU draws so few frames a second that a window of frames alone
- * would never end inside a page's run, so the deadline ends the window once it holds the fewest
- * frames. The runner reads no clock for this and allocates nothing per frame: its own step time
- * carries the deadline, and a step is capped at a quarter second, so the deadline takes as few as
- * eight frames. The mean over the frames it has then decides as it does for a full window.
+ * The longest a window waits for its frames, in whole milliseconds of the sketch's own time, and
+ * the fewest frames it judges: a software GPU draws so few frames a second that a window of frames
+ * alone would never end inside a page's run, so the deadline ends the window once it holds the
+ * fewest frames. The runner reads no clock for this and allocates nothing per frame: its own step
+ * time carries the deadline, and a step is capped at a quarter second, so the deadline takes as few
+ * as eight frames. The mean over the frames it has then decides as it does for a full window.
  */
-const JOB_WINDOW_SECONDS = 2;
+const JOB_WINDOW_MS = 2000;
 /** The fewest frames a window needs before the deadline may end it. */
 const JOB_WINDOW_MIN_FRAMES = 2;
 /**
@@ -448,12 +455,13 @@ const JOB_WINDOW_MIN_FRAMES = 2;
  */
 const JOB_GROW_US = 200;
 /**
- * Seconds of sketch time that the sketch thread leaves its parallel loops untimed after a window
- * with too little work, before it times them again. Each timing reads the browser's clock, which
- * allocates a number. It is a time, so a slow frame rate holds the job workers back no longer than
- * a fast one does.
+ * Whole milliseconds of sketch time that the sketch thread leaves its parallel loops untimed after
+ * a window with too little work, before it times them again. Each timing reads the browser's clock,
+ * which allocates a number. It is a time, so a slow frame rate holds the job workers back no longer
+ * than a fast one does. The check keeps whole milliseconds in its fields, because a fraction there
+ * allocates a number object at each store on some browsers.
  */
-const JOB_PAUSE_SECONDS = 4.5;
+const JOB_PAUSE_MS = 4500;
 /**
  * The least work that a frame hands out to parallel loops, in the loops' base units such as rows,
  * keys or triangles, for the sketch thread to start timing its loops: it reads the loops' time
@@ -645,31 +653,46 @@ export class SketchRunner {
 	private callbacks: SketchCallbacks = {};
 	/** The scene's residency groups: their names, their loads and their texture progress. */
 	private readonly residency: ResidencyGroups;
-	/** The residency groups whose textures all reached the GPU, which the host heard of. */
+	/** The residency groups whose first maps all reached the GPU, which the host heard of. */
 	private residentGroups = 0;
-	/** True once every group's textures reached the GPU and the host heard of it. */
-	private allResident = false;
+	/** The residency groups whose full chains all reached the GPU, which the host heard of. */
+	private residentFullGroups = 0;
+	/** True once every group's full chains reached the GPU and the host heard of it. */
+	private allFullResident = false;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
 	 * for group `n`.
 	 */
 	private waitingGroups = 0;
-	/** The promises of `ctx.engine.resident` that wait, by group id. */
+	/** The same for a texture whose full chain is not up, with bit `n` for group `n`. */
+	private waitingFullGroups = 0;
+	/** The promises of `ctx.engine.resident` that wait for a group's first maps, by group id. */
 	private readonly residentWaits: (ResidentWait | undefined)[] = [];
+	/** The promises of `ctx.engine.resident` that wait for a group's full chains, by group id. */
+	private readonly residentFullWaits: (ResidentWait | undefined)[] = [];
 	/**
-	 * The promises of `ctx.engine.resident` that wait for a group that no load or texture has named,
-	 * by name. The group's first name moves its promise to `residentWaits`.
+	 * The promises of `ctx.engine.resident` that wait for a group's first maps, for a group that no
+	 * load or texture has named, by name. The group's first name moves its promise to
+	 * `residentWaits`.
 	 */
 	private readonly unnamedWaits = new Map<string, ResidentWait>();
+	/** The same for the waits for a group's full chains. */
+	private readonly unnamedFullWaits = new Map<string, ResidentWait>();
 	/** The groups that a promise of `ctx.engine.resident` waits for, with bit `n` for group `n`. */
 	private waitedGroups = 0;
+	/** The groups that a promise waits to see fully resident, with bit `n` for group `n`. */
+	private waitedFullGroups = 0;
 	/**
 	 * In a development build, the groups that a wait in the sketch names and that no load or texture
 	 * has named, which a warning has not called out yet, with the scene time when the wait began.
 	 */
 	private readonly sketchUnnamed = new Map<string, number>();
+	/** The same for the waits for a group's full chains. */
+	private readonly sketchUnnamedFull = new Map<string, number>();
 	/** The same for the waits of the page's `engine.resident`, which the page names to the thread. */
 	private readonly pageUnnamed = new Map<string, number>();
+	/** The same for the page's waits for a group's full chains. */
+	private readonly pageUnnamedFull = new Map<string, number>();
 	/** In a development build, the scene time of the first frame. */
 	private firstFrameAt = 0;
 	/** In a development build, the scene time at which the next unnamed wait is due for a warning. */
@@ -1698,6 +1721,8 @@ export class SketchRunner {
 	private reachFirstFrame(): void {
 		if (!this.firstFramePending) return;
 		this.firstFramePending = false;
+		// The first frame has drawn its reduced maps, so the hidden full chains may upload now.
+		this.sketch.glue.setTextureFullChains(false);
 		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
 	}
@@ -1705,19 +1730,29 @@ export class SketchRunner {
 	/** Starts a setup's residency groups, with none resident and no wait. */
 	private beginResidency(): void {
 		this.residency.beginSetup();
+		this.residency.holdsFrames = this.holdsFrames;
+		// The first frame draws the reduced first maps; the full chains follow it.
+		this.sketch.glue.setTextureFullChains(true);
 		this.residentGroups = 0;
-		this.allResident = false;
+		this.residentFullGroups = 0;
+		this.allFullResident = false;
 		this.waitingGroups = 0;
+		this.waitingFullGroups = 0;
 		this.dropResidentWaits();
 	}
 
 	/** Forgets the waits of `ctx.engine.resident`, whose scene ended: they never resolve. */
 	private dropResidentWaits(): void {
 		this.residentWaits.length = 0;
+		this.residentFullWaits.length = 0;
 		this.unnamedWaits.clear();
+		this.unnamedFullWaits.clear();
 		this.waitedGroups = 0;
+		this.waitedFullGroups = 0;
 		this.sketchUnnamed.clear();
+		this.sketchUnnamedFull.clear();
 		this.pageUnnamed.clear();
+		this.pageUnnamedFull.clear();
 	}
 
 	/** Moves the waits for a group that a load or a texture first named to the group's id. */
@@ -1728,29 +1763,47 @@ export class SketchRunner {
 			this.residentWaits[id] = wait;
 			this.waitedGroups |= 1 << id;
 		}
+		const full = this.unnamedFullWaits.get(name);
+		if (full) {
+			this.unnamedFullWaits.delete(name);
+			this.residentFullWaits[id] = full;
+			this.waitedFullGroups |= 1 << id;
+		}
 		if (DEV) {
 			this.sketchUnnamed.delete(name);
+			this.sketchUnnamedFull.delete(name);
 			this.pageUnnamed.delete(name);
+			this.pageUnnamedFull.delete(name);
 		}
 	}
 
 	/**
 	 * Reads which residency groups are resident: a group that a load or a texture named, with no
-	 * load of it running and none of its textures waiting to upload. It resolves the sketch's waits
-	 * for those groups. It tells the host of each group the first time that the group is resident,
-	 * then, once every group that the scene named is, that all are. A scene whose sketch loads no
-	 * texture reports at its first frame, so a host that waits for it adds no delay there. It keeps
-	 * the start's times for the readiness marks in the metrics header, once per engine: when the
-	 * first view's loads of the setup decoded, when the first view's group was resident, which ends
-	 * the uploads that the first frame waits for, and when every group was. A frame calls it; once
-	 * every named group is resident and no wait remains, it reads two numbers.
+	 * load of it running and none of its first maps waiting to upload. It also reads which groups
+	 * are fully resident: no load of them runs and no texture of them still draws a reduced chain.
+	 * It resolves the sketch's waits for those groups. It tells the host of each group the first
+	 * time that it is resident, and of its full chains, then, once every group that the scene named
+	 * is fully resident, that all are. A scene whose sketch loads no texture reports at its first
+	 * frame, so a host that waits for it adds no delay there. It keeps the start's times for the
+	 * readiness marks in the metrics header, once per engine: when the first view's loads of the
+	 * setup decoded, when the first view's group was resident, which ends the uploads that the
+	 * first frame waits for, and when every group was fully resident. A frame calls it; once every
+	 * named group is fully resident and no wait remains, it reads two numbers.
 	 */
 	private checkResidency(): void {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
-		if (DEV && (this.sketchUnnamed.size > 0 || this.pageUnnamed.size > 0)) this.watchUnnamed();
-		if (this.residentGroups === named && this.waitedGroups === 0) return;
+		if (
+			DEV &&
+			(this.sketchUnnamed.size > 0 ||
+				this.sketchUnnamedFull.size > 0 ||
+				this.pageUnnamed.size > 0 ||
+				this.pageUnnamedFull.size > 0)
+		)
+			this.watchUnnamed();
+		if (this.residentFullGroups === named && this.waitedGroups === 0 && this.waitedFullGroups === 0)
+			return;
 		if (!this.decodesMarked) {
 			const decodedAt = groups.setupDecodedAt();
 			if (decodedAt !== undefined) {
@@ -1760,9 +1813,41 @@ export class SketchRunner {
 				this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
 			}
 		}
+		const loads = groups.loads;
 		this.waitingGroups = this.textures.waitingGroups;
-		const idle = named & ~(groups.loads | this.waitingGroups);
-		let ready = this.waitedGroups & idle;
+		this.waitingFullGroups = this.textures.waitingFullGroups;
+		const idle = named & ~(loads | this.waitingGroups);
+		const idleFull = named & ~(loads | this.waitingFullGroups);
+		this.resolveWaits(idle);
+		this.resolveFullWaits(idleFull);
+		// One timestamp serves both marks when they fall in the same frame.
+		let now = -1;
+		const fresh = idle & ~this.residentGroups;
+		if (fresh !== 0) {
+			this.residentGroups = (this.residentGroups | fresh) >>> 0;
+			now = performance.now();
+			// The first frame waits for the first view's first maps alone, so its uploads end with
+			// that group's residency, which the header holds before the host hears of the group.
+			if ((fresh & 1) !== 0) this.record.markUploadDone(now);
+			// The host hears of the groups in their order, the first view's first.
+			this.announce(fresh, 'resident');
+		}
+		const freshFull = idleFull & ~this.residentFullGroups;
+		if (freshFull !== 0) {
+			this.residentFullGroups = (this.residentFullGroups | freshFull) >>> 0;
+			this.announce(freshFull, 'residentFull');
+		}
+		if (!this.allFullResident && this.residentFullGroups === named) {
+			this.allFullResident = true;
+			if (now < 0) now = performance.now();
+			this.record.markTexturesResident(now);
+			this.sketch.texturesResident?.();
+		}
+	}
+
+	/** Resolves the sketch's waits for the groups in `mask`. */
+	private resolveWaits(mask: number): void {
+		let ready = this.waitedGroups & mask;
 		this.waitedGroups &= ~ready;
 		while (ready !== 0) {
 			const bit = ready & -ready;
@@ -1772,23 +1857,31 @@ export class SketchRunner {
 			this.residentWaits[id] = undefined;
 			wait?.resolve();
 		}
-		let fresh = idle & ~this.residentGroups;
-		if (fresh === 0) return;
-		this.residentGroups = (this.residentGroups | fresh) >>> 0;
-		const now = performance.now();
-		// The first frame waits for the first view's textures alone, so its uploads end with that
-		// group's residency, which the header holds before the host hears of the group.
-		if ((fresh & 1) !== 0) this.record.markUploadDone(now);
-		// The host hears of the groups in their order, the first view's first.
+	}
+
+	/** Resolves the sketch's waits for the full chains of the groups in `mask`. */
+	private resolveFullWaits(mask: number): void {
+		let ready = this.waitedFullGroups & mask;
+		this.waitedFullGroups &= ~ready;
+		while (ready !== 0) {
+			const bit = ready & -ready;
+			ready ^= bit;
+			const id = 31 - Math.clz32(bit);
+			const wait = this.residentFullWaits[id];
+			this.residentFullWaits[id] = undefined;
+			wait?.resolve();
+		}
+	}
+
+	/** Tells the host of each group in `mask`, in their order, that it reached the state. */
+	private announce(mask: number, state: 'resident' | 'residentFull'): void {
+		let fresh = mask;
 		while (fresh !== 0) {
 			const bit = fresh & -fresh;
 			fresh ^= bit;
-			this.sketch.resident?.(groups.nameOf(31 - Math.clz32(bit)));
-		}
-		if (!this.allResident && this.residentGroups === named) {
-			this.allResident = true;
-			this.record.markTexturesResident(now);
-			this.sketch.texturesResident?.();
+			const name = this.residency.nameOf(31 - Math.clz32(bit));
+			if (state === 'resident') this.sketch.resident?.(name);
+			else this.sketch.residentFull?.(name);
 		}
 	}
 
@@ -1814,7 +1907,9 @@ export class SketchRunner {
 			}
 		};
 		look(this.sketchUnnamed, 'ctx.engine.resident');
+		look(this.sketchUnnamedFull, 'ctx.engine.resident');
 		look(this.pageUnnamed, 'engine.resident');
+		look(this.pageUnnamedFull, 'engine.resident');
 		this.unnamedDue = due;
 	}
 
@@ -1828,15 +1923,19 @@ export class SketchRunner {
 	/**
 	 * The promise of `ctx.engine.resident`: it resolves at the first frame after the call, from the
 	 * first frame after the setup on, where the residency group that `group` names is resident, as
-	 * `checkResidency` reads it then. A wait after a group was resident therefore waits for the
-	 * loads that run at its call, and a wait for a group that no load has named waits until one
-	 * does. Throws E1226 for a name that is not a non-empty string.
+	 * `checkResidency` reads it then. With `full`, it waits for the group's full chains instead of
+	 * its first maps. A wait after a group was resident therefore waits for the loads that run at
+	 * its call, and a wait for a group that no load has named waits until one does. Throws E1226
+	 * for a name that is not a non-empty string.
 	 */
 	residentOf(group?: string, options?: ResidentOptions): Promise<void> {
 		const name = groupName(group, 'engine.resident');
 		if (DEV) checkResidentOptions(options, 'engine.resident');
+		const full = options?.full === true;
 		const id = this.residency.known(name);
-		let wait = id === undefined ? this.unnamedWaits.get(name) : this.residentWaits[id];
+		const waits = full ? this.residentFullWaits : this.residentWaits;
+		const unnamed = full ? this.unnamedFullWaits : this.unnamedWaits;
+		let wait = id === undefined ? unnamed.get(name) : waits[id];
 		if (wait) return wait.promise;
 		let resolve = () => {};
 		const promise = new Promise<void>((done) => {
@@ -1844,11 +1943,12 @@ export class SketchRunner {
 		});
 		wait = { promise, resolve };
 		if (id === undefined) {
-			this.unnamedWaits.set(name, wait);
-			if (DEV) this.watchWait(this.sketchUnnamed, name);
+			unnamed.set(name, wait);
+			if (DEV) this.watchWait(full ? this.sketchUnnamedFull : this.sketchUnnamed, name);
 		} else {
-			this.residentWaits[id] = wait;
-			this.waitedGroups |= 1 << id;
+			waits[id] = wait;
+			if (full) this.waitedFullGroups |= 1 << id;
+			else this.waitedGroups |= 1 << id;
 		}
 		return promise;
 	}
@@ -2075,12 +2175,13 @@ export class SketchRunner {
 		}
 		if (this.uploadStallReported || now - this.uploadStallSince < UPLOAD_STALL_SECONDS) return;
 		this.uploadStallReported = true;
-		this.sketch.textureStall?.(
-			new EngineError(
-				'E1109',
-				`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
-			),
+		const error = new EngineError(
+			'E1109',
+			`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
 		);
+		// A later group's load that waits for this upload fails with the stall, not for ever.
+		this.residency.failTurns(error);
+		this.sketch.textureStall?.(error);
 	}
 
 	/**
@@ -2134,20 +2235,20 @@ export class SketchRunner {
 		// Read in every frame, so that the count covers one frame.
 		const enoughWork = glue.takeHandedWork() >= JOB_TIMED_WORK;
 		if (this.jobPauseUntil >= 0) {
-			if (this.clock.now < this.jobPauseUntil) return;
+			if (this.clock.ms < this.jobPauseUntil) return;
 			this.jobPauseUntil = -1;
 		}
 		if (!this.timingHanded) {
 			if (enoughWork) this.timeHandedLoops(glue, true);
 			return;
 		}
-		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.now;
+		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.ms;
 		this.jobWindowUs += glue.takeHandedUs();
 		this.jobWindowFrames++;
 		const byFrames = this.jobWindowFrames >= JOB_WINDOW;
 		const byDeadline =
 			this.jobWindowFrames >= JOB_WINDOW_MIN_FRAMES &&
-			this.clock.now - this.jobWindowStart >= JOB_WINDOW_SECONDS;
+			this.clock.ms - this.jobWindowStart >= JOB_WINDOW_MS;
 		if (!byFrames && !byDeadline) return;
 		const enough = this.jobWindowUs >= JOB_GROW_US * this.jobWindowFrames;
 		this.jobWindowUs = 0;
@@ -2155,7 +2256,7 @@ export class SketchRunner {
 		if (enough) {
 			this.sketch.wantJobs(Math.max(2, asked * 2));
 		} else {
-			this.jobPauseUntil = this.clock.now + JOB_PAUSE_SECONDS;
+			this.jobPauseUntil = this.clock.ms + JOB_PAUSE_MS;
 			this.timeHandedLoops(glue, false);
 		}
 	}

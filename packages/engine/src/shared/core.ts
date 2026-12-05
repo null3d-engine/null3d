@@ -746,6 +746,12 @@ export interface CoreGlue extends CoreErrors {
 	 * wait behind every earlier group's. A texture whose texels wait moves to its group's place.
 	 */
 	setTextureGroup(texture: number, group: number): number;
+	/** Sets a texture's order among its residency group's own: a higher number uploads earlier. */
+	setTexturePriority(texture: number, priority: number): number;
+	/** Makes a texture's first upload progressive; `holdBack` is the levels it may leave out. */
+	setTextureProgressive(texture: number, holdBack: number): number;
+	/** Holds every hidden full chain while `held` is true, so the first frame draws reduced maps. */
+	setTextureFullChains(held: boolean): number;
 	/** Notes that the page can load a texture's texels again from its file, at any mip level. */
 	setTextureReloadable(texture: number): number;
 	/**
@@ -1596,6 +1602,9 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'destroyTexture',
 	'syncTextures',
 	'setTextureGroup',
+	'setTexturePriority',
+	'setTextureProgressive',
+	'setTextureFullChains',
 	'setTextureReloadable',
 	'takeTextureReload',
 	'failTextureReload',

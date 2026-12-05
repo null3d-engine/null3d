@@ -42,6 +42,12 @@ export interface GroupSetter {
 	setGroup(texture: GroupedTexture, id: number, call: string): void;
 	/** Puts `texture` into group `id` when that group comes before the texture's own. */
 	joinGroup(texture: GroupedTexture, id: number, call: string): void;
+	/** Sets `texture`'s order among its group's own: higher uploads earlier. */
+	setPriority(texture: GroupedTexture, priority: number, call: string): void;
+	/** The residency groups that hold a texture whose first map is not on the GPU yet. */
+	readonly waitingGroups: number;
+	/** The residency groups that hold a texture whose full chain is not on the GPU yet. */
+	readonly waitingFullGroups: number;
 }
 
 /**
@@ -65,6 +71,8 @@ export class TextureLoad {
 		/** The scene that the load belongs to: a load of a scene that a swap freed counts nothing. */
 		private readonly scene: number,
 		private readonly call: string,
+		/** The order that the load's textures take among their group's own, or undefined. */
+		private readonly priority: number | undefined,
 	) {}
 
 	/** True while the load's counts still reach its scene's progress. */
@@ -91,6 +99,8 @@ export class TextureLoad {
 	trackUpload(texture: GroupedTexture, address = ''): void {
 		if (this.groups.scene !== this.scene) return;
 		this.groups.textures?.setGroup(texture, this.group, this.call);
+		if (this.priority !== undefined)
+			this.groups.textures?.setPriority(texture, this.priority, this.call);
 		if (this.counts) this.progress?.trackUpload(texture, address);
 	}
 
@@ -108,6 +118,14 @@ export class TextureLoad {
 	decodedTexture(texture: GroupedTexture, address = ''): void {
 		this.decodeFinished(address);
 		this.trackUpload(texture, address);
+	}
+
+	/**
+	 * The promise that this later group's load waits for before it reads its files, so its data
+	 * does not arrive while an earlier group still loads or uploads.
+	 */
+	waitForTurn(): Promise<void> {
+		return this.groups.waitForTurn(this.group);
 	}
 
 	/** Ends the load, which frees its group to be resident. Later calls change nothing. */
@@ -144,6 +162,11 @@ export class ResidencyGroups {
 	private waitingCalls = 0;
 	/** True while the setup runs, when the first view's progress takes new loads. */
 	private setupRunning = false;
+	/** True in hold mode, where a load after the setup is not gated. */
+	holdsFrames = false;
+	/** The later groups' loads that wait for an earlier group to go quiet before they read files. */
+	private readonly turns: { id: number; resolve: () => void; reject: (error: Error) => void }[] =
+		[];
 	/** @internal The number of the scene: a swap gives the next scene another. */
 	scene = 0;
 	/** @internal Moves textures between groups in the core, once the textures exist. */
@@ -204,14 +227,24 @@ export class ResidencyGroups {
 	 * Starts a load of the group that `name` names, from its call. Throws E1226 for a name that
 	 * `id` refuses.
 	 */
-	begin(name: unknown, call: string): TextureLoad {
+	begin(name: unknown, call: string, priority?: number): TextureLoad {
+		// The loader's priority reaches the core after the texture is made, so it is checked here,
+		// before the load reads a file, and in every build. The options carry the same check.
+		if (
+			priority !== undefined &&
+			!(Number.isInteger(priority) && priority >= -128 && priority <= 127)
+		)
+			throw new EngineError(
+				'E1208',
+				`${call}() got the priority ${priority}: give a whole number from -128 to 127.`,
+			);
 		const id = this.id(name, call);
 		this.running[id] = (this.running[id] ?? 0) + 1;
 		this.loading |= 1 << id;
 		// The first view's progress takes the setup's loads, and later groups' progress takes loads
 		// at any time, since their textures arrive after the first frame.
 		const progress = id === 0 && !this.setupRunning ? undefined : this.progressOf(id);
-		return new TextureLoad(this, id, this.nameOf(id), progress, this.scene, call);
+		return new TextureLoad(this, id, this.nameOf(id), progress, this.scene, call, priority);
 	}
 
 	/** @internal Ends one load of group `id`, of scene `scene`. */
@@ -220,6 +253,48 @@ export class ResidencyGroups {
 		const left = (this.running[id] ?? 1) - 1;
 		this.running[id] = left;
 		if (left === 0) this.loading &= ~(1 << id);
+		this.openTurns();
+	}
+
+	/**
+	 * The promise that a later group's load waits for before it reads its files, so a later
+	 * group's data does not arrive in engine memory while an earlier group still loads or
+	 * uploads. It resolves at once during the setup, in hold mode, and for the first view, since a
+	 * gate there would wait for frames that the setup does not run.
+	 */
+	waitForTurn(id: number): Promise<void> {
+		if (id === 0 || this.setupRunning || this.holdsFrames || this.earlierIdle(id))
+			return Promise.resolve();
+		return new Promise<void>((resolve, reject) => this.turns.push({ id, resolve, reject }));
+	}
+
+	/**
+	 * Fails every later group's waiting turn with `error`, as a stalled earlier upload does. The
+	 * load that waits then fails with the engine's stall error rather than waiting for ever.
+	 */
+	failTurns(error: Error): void {
+		for (const turn of this.turns.splice(0)) turn.reject(error);
+	}
+
+	/**
+	 * Resolves the later groups' loads whose earlier groups hold no load and no texture that waits
+	 * to upload. A frame calls it, and a load that ends opens the next.
+	 */
+	private openTurns(): void {
+		if (this.turns.length === 0) return;
+		for (let k = this.turns.length - 1; k >= 0; k--) {
+			const turn = this.turns[k];
+			if (!turn || !this.earlierIdle(turn.id)) continue;
+			this.turns.splice(k, 1);
+			turn.resolve();
+		}
+	}
+
+	/** True when no group before `id` has a load running or a texture whose full chain waits. */
+	private earlierIdle(id: number): boolean {
+		const earlier = (1 << id) - 1;
+		const uploading = (this.textures?.waitingGroups ?? 0) | (this.textures?.waitingFullGroups ?? 0);
+		return (this.loading & earlier) === 0 && (uploading & earlier) === 0;
 	}
 
 	/**
@@ -300,6 +375,8 @@ export class ResidencyGroups {
 		this.loading = 0;
 		this.waitingCalls = 0;
 		this.setupRunning = false;
+		for (const turn of this.turns) turn.resolve();
+		this.turns.length = 0;
 		this.scene++;
 	}
 
@@ -316,5 +393,6 @@ export class ResidencyGroups {
 			progress?.poll();
 			if (!progress?.uploading) this.uploading &= ~(1 << id);
 		}
+		this.openTurns();
 	}
 }

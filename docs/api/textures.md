@@ -63,6 +63,17 @@ Every call that makes a texture takes these options:
 | `anisotropy` | A whole number from 1 to 16 | 1, which is off |
 | `uvSet` | 0 or 1: the set of texture coordinates that materials read the texture at | 0 |
 | `group` | The name of the texture's [residency group](engine.md#residency-groups). The first frame waits only for `'first-view'` | `'first-view'` |
+| `priority` | A whole number from -128 to 127, higher first, among the textures of one group and stage | 0 |
+| `progressive` | True to upload a reduced first map, and the full chain behind it | false |
+| `holdBackLevels` | The mip levels that a progressive first map leaves out: 1, 2 or 3 | 1 |
+
+A `priority` orders the textures of one group and stage. The first view's first maps go before every later group and full chain whatever their priority, so it orders the loads within one group.
+
+A `progressive` texture uploads a chain without its largest `holdBackLevels` levels first, so the first frame draws reduced detail. Its full chain uploads behind it and swaps in, from the same download or data. The visible chain starts at level `holdBackLevels`: a 64 x 64 texture with `holdBackLevels: 1` first draws a 32 x 32 chain.
+
+A small texture, or one with a single mip level, holds back what it can. An image with `mipmaps: false` holds back none, because it has no level to leave. `texture.heldBackLevels` gives the levels that the first map leaves out, and it is 0 once the full chain is up. `droppedLevels` keeps its meaning of the memory budget's drops. A progressive hold is not a drop, and the budget neither restores it nor counts it.
+
+`holdBackLevels` without `progressive: true`, or a value outside 1 to 3, throws [E1208](../errors/E1208.md) in every build. So does a `priority` outside -128 to 127.
 
 `loadTexture` also takes `flipY` and `premultipliedAlpha`, which say how the image decodes:
 
@@ -303,11 +314,11 @@ An image file larger than the limit throws [E1412](../errors/E1412.md) from `ass
 
 The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset).
 
-The first view's textures upload first. Each later [residency group](engine.md#residency-groups) follows, in the order that the scene first named the groups. In a group, textures upload in the order that they got their texels.
+The first view's first maps upload first. Then each later [residency group](engine.md#residency-groups) follows, in the order that the scene named the groups. Inside a group, a texture's first map uploads before any full chain, then by `priority`, higher first, then in the order that the textures got their texels. A progressive texture's common case is its reduced chain first and its full chain later; a texture without progressive has one chain, at its first-map place.
 
-Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU.
+Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its first map is on the GPU.
 
-A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture of the setup's loads waits. So its first frame holds every map. A scene with a later group waits for `engine.resident()` instead, which covers the first view alone.
+A page that reports the scene fully detailed waits for `engine.texturesResident`, which resolves once every full chain of the setup's loads is up. So its first frame holds every map, and every progressive texture has swapped in its full chain. A scene with a later group waits for `engine.resident()` instead, which covers the first view's first maps alone, or `engine.resident(group, { full: true })` for a group's full chains.
 
 When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
 
@@ -322,6 +333,8 @@ When the engine memory is full, a frame can stop before it uploads the textures 
 An image decodes off the main thread into an `ImageBitmap`, and then moves to the thread that draws without a copy. In the default pipelined mode, that thread is the render worker. Data goes into the engine's memory, which that thread reads.
 
 A large texture goes up in bands of rows, one band per frame. The engine frees its copy of data once the upload is done. Texels from a KTX2 file go into the engine's memory as data does. They go up in bands of rows of blocks, each mip level in turn. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
+
+A progressive data texture keeps its copy in engine memory until the full chain is up, because the kept levels read past the held ones and the full chain reads the whole copy. The hidden full texture uploads a frame after the first map lands, so the drawn frame after the first map shows the reduced chain. The swap frees the copy, unless the device keeps a recovery copy for a new GPU device.
 
 </details>
 
@@ -347,7 +360,7 @@ The asset tool counts texture bytes with the engine's own rules, which the packa
 
 On the page, `engine.measure()` gives the same counts as `textures`: the bytes that textures use, the bytes that they hold with the free layers, and the budget. It splits the used bytes into 2D maps, cube textures and 3D textures ([Texture memory](stats.md#texture-memory)).
 
-The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
+The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. A progressive texture's held-back levels are not a drop: `heldBackLevels` gives them, and the budget neither counts nor restores them. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
 
 ## Both GPU paths
 

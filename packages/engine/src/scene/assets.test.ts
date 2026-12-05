@@ -102,6 +102,10 @@ function fakeTextures() {
 			made.push([image, options, premultiplied]);
 			return { width: image.width } as Texture;
 		},
+		fromImageLoaded(image: ImageBitmap, options: TextureOptions, premultiplied: number) {
+			made.push([image, options, premultiplied]);
+			return Promise.resolve({ width: image.width } as Texture);
+		},
 		fromData(texture: TextureData) {
 			datas.push(texture);
 			return {
@@ -232,6 +236,63 @@ describe('assets', () => {
 		);
 		expect(bitmap.height).toBe(2);
 		expect(fetched).toEqual(Array(3).fill('https://game.example/levels/tex/brick.png'));
+	});
+
+	test('a load whose priority is out of range throws E1208 before it downloads', async () => {
+		const { textures } = fakeTextures();
+		const assets = new Assets(textures, PAGE);
+		fetched.length = 0;
+		expect(await codeOf(assets.loadTexture('/a.png', { priority: 200 }))).toStartWith(
+			'E1208: assets.loadTexture() got the priority 200: give a whole number from -128 to 127.',
+		);
+		expect(await codeOf(assets.loadTexture('/a.png', { priority: 1.5 }))).toStartWith(
+			'E1208: assets.loadTexture() got the priority 1.5',
+		);
+		expect(fetched).toEqual([]);
+		// A model's load takes the same check, before it reads its file.
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		expect(await codeOf(model.loadGltf('/model.gltf', { priority: -200 }))).toStartWith(
+			'E1208: assets.loadGltf() got the priority -200: give a whole number from -128 to 127.',
+		);
+		expect(fetched).toEqual([]);
+	});
+
+	test('a model with no textures still checks its progressive options', async () => {
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		fetched.length = 0;
+		expect(
+			await codeOf(model.loadGltf('/model.gltf', { progressive: true, holdBackLevels: 4 })),
+		).toStartWith(
+			'E1208: assets.loadGltf() got the holdBackLevels 4: give a whole number from 1 to 3.',
+		);
+		expect(await codeOf(model.loadGltf('/model.gltf', { holdBackLevels: 1 }))).toStartWith(
+			'E1208: assets.loadGltf() got holdBackLevels 1 without progressive: true.',
+		);
+		expect(
+			await codeOf(
+				model.loadGltf('/model.gltf', {
+					progressive: 'yes' as unknown as boolean,
+				}),
+			),
+		).toStartWith("E1208: assets.loadGltf() got progressive 'yes': give true or false.");
+		expect(fetched).toEqual([]);
+	});
+
+	test('the environment, cube, LUT, light probe and light map loads check the priority too', async () => {
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		fetched.length = 0;
+		const calls: [string, Promise<unknown>][] = [
+			['assets.loadCubemap', assets.loadCubemap(Array(6).fill('/a.png'), { priority: 200 })],
+			['assets.loadLut', assets.loadLut('/a.cube', { priority: 200 })],
+			['assets.loadEnvironment', assets.loadEnvironment('/a.hdr', { priority: 200 })],
+			['assets.loadLightProbeGrid', assets.loadLightProbeGrid('/a.json', { priority: 200 })],
+			['assets.loadLightMap', assets.loadLightMap('/a.json', { priority: 200 })],
+		];
+		for (const [call, load] of calls)
+			expect(await codeOf(load)).toStartWith(
+				`E1208: ${call}() got the priority 200: give a whole number from -128 to 127.`,
+			);
+		expect(fetched).toEqual([]);
 	});
 
 	test('loads JSON and bytes', async () => {

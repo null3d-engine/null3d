@@ -895,39 +895,43 @@ export interface Engine {
 	 */
 	readonly firstFrame: Promise<void>;
 	/**
-	 * Resolves once every texture of the scene holds its texels on the GPU, so each material draws
-	 * with its maps rather than with its base color alone. It resolves no later than the frame
-	 * after the last texture uploads. With upload-only frames, which run by default, this can be
-	 * just before the first frame. With `?load-frames=off`, or a frame that must draw, a large
-	 * compressed texture can still upload over the frames that follow. A start with no texture
-	 * resolves with the first frame. It rejects when the engine stops drawing first, with the
-	 * failure that ended its frames. It also rejects with E1109 when a texture waits to upload
-	 * while every frame fails for engine memory for 10 seconds: the engine keeps running, and the
-	 * uploads finish when memory frees. Await it together with `firstFrame` before a page reports
-	 * the scene ready or removes its loading screen: a scene whose first frames still upload would
-	 * otherwise appear with plain materials. It covers every texture load that the setup calls, in
-	 * every residency group, whether the setup awaits it or not, so it waits for the later groups
-	 * too. A load that starts after the setup counts if it starts before the promise resolves; a
-	 * later one does not reopen it. It describes the start: a scene that `swapScene` brings in
-	 * waits in its sketch, with `ctx.engine.resident`.
+	 * Resolves once every texture of the scene holds its full mip chain on the GPU, so a
+	 * progressive first map has swapped for the full chain and every material draws with every
+	 * level it holds. A scene without progressive textures reaches it with the last upload. It
+	 * resolves no later than the frame after the last full chain uploads. With upload-only frames,
+	 * which run by default, this can be just before the first frame; with `?load-frames=off`, or a
+	 * frame that must draw, a large compressed texture can still upload over the frames that
+	 * follow. A start with no texture resolves with the first frame. It rejects when the engine
+	 * stops drawing first, with the failure that ended its frames. It also rejects with E1109 when
+	 * a texture waits to upload while every frame fails for engine memory for 10 seconds: the
+	 * engine keeps running, and the uploads finish when memory frees. Await it together with
+	 * `firstFrame` before a page reports the scene fully detailed. It covers every texture load
+	 * that the setup calls, in every residency group, whether the setup awaits it or not, so it
+	 * waits for the later groups too. A load that starts after the setup counts if it starts
+	 * before the promise resolves; a later one does not reopen it. It describes the start: a scene
+	 * that `swapScene` brings in waits in its sketch, with `ctx.engine.resident(group, { full:
+	 * true })`.
 	 */
 	readonly texturesResident: Promise<void>;
 	/**
-	 * Resolves the first time that every texture of a residency group holds its texels on the GPU:
-	 * no load that names the group runs, and none of its textures waits to upload. `group` defaults
-	 * to `'first-view'`, the group of every load that names none, which the first frame and its
-	 * upload-only frames wait for. A later group's downloads start behind the first view's, and its
-	 * textures upload after the first view's, over frames that draw. The promise covers every load
-	 * of the group that the setup calls, awaited or not. A group that no load has named yet waits
-	 * until a load names it and its textures arrive, so a group whose loads start after the first
-	 * frame resolves too. A development build warns of a wait whose group no load has named for 30
-	 * seconds of the scene's time, counted from the first frame or from the wait when it comes
-	 * later, since a misspelled name would wait for ever. Each group resolves once, and a load of
-	 * the group after that does not reopen it: the sketch's `ctx.engine.resident(group)` waits for
-	 * such loads. It describes the start, as `texturesResident` does. It rejects as
-	 * `texturesResident` does: when the engine stops drawing first, and with E1109 when a texture
-	 * waits to upload while every frame fails for engine memory. Throws E1226 for a name that is
-	 * not a non-empty string, and in a development build E1213 for an option that it does not take.
+	 * Resolves the first time that every texture of a residency group holds its first map on the
+	 * GPU: no load that names the group runs, and none of its textures waits to upload its first
+	 * map. A progressive texture's hidden full chain does not hold the wait. `group` defaults to
+	 * `'first-view'`, the group of every load that names none, which the first frame and its
+	 * upload-only frames wait for. With `{ full: true }`, it waits instead for every full chain of
+	 * the group: no texture of it still draws a reduced first map. A later group's downloads start
+	 * behind the first view's, and its textures upload after the first view's, over frames that
+	 * draw. The promise covers every load of the group that the setup calls, awaited or not. A
+	 * group that no load has named yet waits until a load names it and its textures arrive, so a
+	 * group whose loads start after the first frame resolves too. A development build warns of a
+	 * wait whose group no load has named for 30 seconds of the scene's time, counted from the first
+	 * frame or from the wait when it comes later, since a misspelled name would wait for ever. Each
+	 * group resolves once for each kind of wait, and a load of the group after that does not reopen
+	 * it: the sketch's `ctx.engine.resident(group)` waits for such loads. It describes the start,
+	 * as `texturesResident` does. It rejects as `texturesResident` does: when the engine stops
+	 * drawing first, and with E1109 when a texture waits to upload while every frame fails for
+	 * engine memory. Throws E1226 for a name that is not a non-empty string, and in a development
+	 * build E1213 for an option that it does not take.
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**
@@ -1368,6 +1372,8 @@ interface WorkerEvents {
 	): void;
 	/** Every texture of one residency group holds its texels on the GPU. */
 	resident?(group: string): void;
+	/** Every texture of one residency group holds its full chain on the GPU. */
+	residentFull?(group: string): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
 	/**
@@ -1566,6 +1572,9 @@ export class EngineWorker {
 						return;
 					case 'resident':
 						events.resident?.(reply.group);
+						return;
+					case 'resident-full':
+						events.residentFull?.(reply.group);
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
@@ -2712,6 +2721,10 @@ async function startEngine(
 			if (header) marks.update(header);
 			residentGroups.reached(group);
 		},
+		residentFull: (group) => {
+			if (header) marks.update(header);
+			residentGroups.reachedFull(group);
+		},
 		texturesResident: () => {
 			textureWatch.resident();
 			if (header) marks.update(header);
@@ -3653,6 +3666,7 @@ async function startEngine(
 						group,
 					) => events.assetProgress?.(phase, done, total, figures, group),
 					resident: (group) => events.resident?.(group),
+					residentFull: (group) => events.residentFull?.(group),
 					texturesResident: () => events.texturesResident?.(),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -3952,7 +3966,7 @@ async function startEngine(
 			resident: (group?: string, options?: ResidentOptions) => {
 				const name = groupName(group, 'engine.resident');
 				if (DEV) checkResidentOptions(options, 'engine.resident');
-				return residentGroups.of(name).promise;
+				return residentGroups.of(name, options?.full === true).promise;
 			},
 			presetChecked,
 			swapScene,
