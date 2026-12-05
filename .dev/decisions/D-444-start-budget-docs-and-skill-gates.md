@@ -42,7 +42,7 @@ The first view's gates on a phone:
 | Placed triangles | 750,000 |
 | Draw calls | 200 at most |
 
-The first-view gates come from the game's request to the engine. It allows 20 MiB downloaded and 80 MiB resident for the first view, and at most 24 pipelines. The first frame comes within 20 s at 20 Mbit/s, and within 22 s at 10 Mbit/s. It also allows 800,000 placed triangles and under 200 draws.
+The first-view gates come from the game's request to the engine and from its loading plan. It allows 20 MiB downloaded and 80 MiB resident for the first view, and at most 24 pipelines. The first frame comes within 20 s at 20 Mbit/s, and within 22 s at 10 Mbit/s. It also allows 800,000 placed triangles and at most 200 draws.
 
 The start gate takes the 750,000-triangle phone budget of the `3d-objects-textures-aaa` skill, which is the stricter triangle count. A tablet starts at Medium and keeps the 1,008 MiB cap. The engine has no separate tablet measurement, so the phone's gates apply to it.
 
