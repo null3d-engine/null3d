@@ -447,7 +447,9 @@ flowchart LR
 
 `bench start` times the start of your page, from its navigation to the engine's first frame ([start.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench/start.js)). It builds your project for production with your Vite config, as `bench frames` does, and serves the build with Vite's preview. The build has no URL switches, as it ships.
 
-Each run loads the page cold, in a new headless browser with an empty profile. No browser cache, stored pipeline list or compiled script helps the start. Your computer's GPU driver can still keep compiled shaders between runs ([Time a start fairly](#time-a-start-fairly)). Before the page loads, the run applies a named profile of a device, its network and a CPU slowdown. It then reads the engine's [readiness marks](../guides/testing.md#readiness-marks) from the canvas, until the canvas holds `first-frame` and `textures-resident`. It records every request of the page and its workers. Your page needs no timing code.
+Each run loads the page cold, in a new headless browser with an empty profile. No browser cache, stored pipeline list or compiled script helps the start. Your computer's GPU driver can still keep compiled shaders between runs ([Time a start fairly](#time-a-start-fairly)). Before the page loads, the run applies a named profile of a device, its network and a CPU slowdown. It then reads the engine's [readiness marks](../guides/testing.md#readiness-marks) from the canvas, until the canvas holds `first-frame` and `textures-resident`. It records every request of the page and its workers. A request that starts after the last mark, such as a module that play loads, is followed until it answers, so the log holds its bytes and its protocol.
+
+A start waits up to 30 s for a request that has not answered. A request that never answers fails the run, and the error names its address. A request that has answered and stays open, such as an event stream or a long poll, does not hold the run. Your page needs no timing code.
 
 ```sh
 bunx @null3d/cli bench start --profile phone-20,desktop

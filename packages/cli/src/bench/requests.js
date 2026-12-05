@@ -198,6 +198,29 @@ export class RequestLog {
 		return this.#requests.filter((logged) => logged.ended === null).length;
 	}
 
+	/**
+	 * How many requests wait for an answer: no response and no failure yet, and still running. A
+	 * request that has answered but stays open, such as an event stream or a long poll, has a
+	 * protocol and does not wait, so it never holds a post-start settle.
+	 */
+	get awaiting() {
+		return this.#waiting().length;
+	}
+
+	/** The addresses of the requests that wait for an answer, in the order they started. */
+	get awaitingUrls() {
+		return this.#waiting().map((logged) => logged.record.url);
+	}
+
+	#waiting() {
+		return this.#requests.filter(
+			(logged) =>
+				logged.ended === null &&
+				logged.record.protocol === null &&
+				logged.record.failed === undefined,
+		);
+	}
+
 	/** How many requests the log holds, ended or not. */
 	get count() {
 		return this.#requests.length;
@@ -220,6 +243,42 @@ export class RequestLog {
 				endMs: ended === null ? null : round(startMs + (ended - started) * 1000),
 			};
 		});
+	}
+}
+
+/**
+ * Waits until the page's network has settled: no request waits for an answer and no request has
+ * started for `quietMs`. A request that starts restarts the quiet time, so a lazy request that
+ * begins after the last mark is followed to its answer instead of being read mid-flight. A request
+ * that has answered but stays open, such as an event stream, does not wait. Returns true when the
+ * network settled within `maxMs`, and false when that limit passed with a request still waiting or
+ * one just started. `now` and `sleep` are given for tests.
+ *
+ * @param {{ readonly count: number, readonly awaiting: number }} log
+ * @param {{ quietMs: number, maxMs: number, pollMs?: number, now?: () => number, sleep?: (ms: number) => Promise<void> }} options
+ * @returns {Promise<boolean>}
+ */
+export async function waitForNetworkQuiet(
+	log,
+	{
+		quietMs,
+		maxMs,
+		pollMs = 100,
+		now = Date.now,
+		sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+	},
+) {
+	const until = now() + maxMs;
+	let counted = log.count;
+	let quietSince = now();
+	for (;;) {
+		if (log.awaiting === 0 && now() - quietSince >= quietMs) return true;
+		if (now() >= until) return false;
+		await sleep(pollMs);
+		if (log.count !== counted) {
+			counted = log.count;
+			quietSince = now();
+		}
 	}
 }
 

@@ -24,8 +24,12 @@ const SETTLE_WINDOWS = 20;
 const FRAMES_AFTER = 10;
 /** The windows in a row that must build no pipeline before the page stops measuring. */
 const QUIET_WINDOWS = 2;
-/** The most windows that watch the frames after the reveal. */
-const WATCH_WINDOWS = 16;
+/**
+ * The most windows that watch the frames after the reveal. A slow software path may draw fewer
+ * than one frame in a half-second window, so the cap allows the ten-frame wait to finish at that
+ * rate; on a real GPU the quiet-window rule stops the watch far sooner.
+ */
+const WATCH_WINDOWS = 60;
 /** The most readbacks that wait for the scene to settle after the reveal. */
 const SETTLE_CAPTURES = 40;
 /** The longest wait for the scene to settle, in ms. A software GPU draws slowly, so it is long. */
@@ -47,6 +51,25 @@ function picture(capture: { width: number; height: number; pixels: Uint8Array; f
 		frame: capture.frame,
 		pixels: toBase64(capture.pixels),
 	};
+}
+
+/** Captures frames until two in a row hold the same pixels, within the page's limit. */
+async function settledCapture(engine: Engine) {
+	const started = performance.now();
+	let previous = await engine.captureFrame();
+	let current = previous;
+	let captures = 1;
+	let settledOk = false;
+	while (captures < SETTLE_CAPTURES && performance.now() - started < SETTLE_LIMIT_MS) {
+		current = await engine.captureFrame();
+		captures++;
+		if (settledBy(previous, current)) {
+			settledOk = true;
+			break;
+		}
+		previous = current;
+	}
+	return { capture: current, captures, ms: performance.now() - started, settledOk };
 }
 
 /** Captures frames until one comes after the sketch frame `frame`, and gives its picture. */
@@ -104,17 +127,21 @@ run('later-groups', async () => {
 			steps.set(name, resolve);
 			steps.set('failed', (reason) => reject(new Error(`the sketch failed: ${String(reason)}`)));
 		});
+	/** The probe's texture figures: the group's last pending uploads, and when they rested. */
+	const textureWatch: { pending?: number; restedFrame?: number; fullFrame?: number } = {};
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/later-groups-sketch.ts', import.meta.url),
 		sketchData: { mode },
 		maxPixelRatio: 1,
 		preset: 'low',
-		// The quality governor lowers a preset's settings when frames fall below its target, and a
-		// step rebuilds pipelines. A target of one frame a second keeps it still, so the test
-		// measures the reveal's own pipeline builds.
-		targetFps: 1,
 		onSketchMessage(name, data) {
+			if (name === 'textures') {
+				textureWatch.pending = (data as { pending: number }).pending;
+				return;
+			}
+			if (name === 'textures-rested') textureWatch.restedFrame = (data as { frame: number }).frame;
+			else if (name === 'textures-full') textureWatch.fullFrame = (data as { frame: number }).frame;
 			steps.get(name)?.(data as Step);
 		},
 	});
@@ -129,9 +156,27 @@ run('later-groups', async () => {
 		quietStart = await engine.measure(SECONDS);
 	const tier = engine.capabilities.tier;
 	if (mode === 'whole') {
-		const reference = picture(await engine.captureFrame());
+		// The first view's first maps are resident when `texturesResident` resolves; its later mip
+		// levels follow. Wait for the full chains, then settle, so the reference is the scene at the
+		// detail that the streamed reveal shows.
+		await engine.resident('first-view', { full: true });
+		const referenceSettled = await settledCapture(engine);
+		const reference = picture(referenceSettled.capture);
+		const textureAtCapture = textureWatch.pending;
 		await engine.destroy();
-		return { tier, mode, settledPipelines: quietStart.pipelines, reference, failures };
+		return {
+			tier,
+			mode,
+			settledPipelines: quietStart.pipelines,
+			reference,
+			wholeSettled: {
+				captures: referenceSettled.captures,
+				ms: referenceSettled.ms,
+				settledOk: referenceSettled.settledOk,
+				textureAtCapture,
+			},
+			failures,
+		};
 	}
 	const before = picture(await engine.captureFrame());
 	const ready = stepOf('ready');
@@ -150,16 +195,18 @@ run('later-groups', async () => {
 	if (mode === 'streamed') await quietHidden(engine);
 	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
 	const revealed = stepOf('revealed');
+	const textureWaits =
+		mode === 'streamed' ? [stepOf('textures-full'), stepOf('textures-rested')] : [];
 	const watching = engine.measure(SECONDS * 2);
 	const buildsBefore = pipelineBuilds();
 	engine.postToSketch('reveal');
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
-	// The engine's shadow distance holds the fit from before the reveal for a step, and a far
-	// cascade redraws in turn. This measurement draws through the step, and the watch keeps drawing
-	// until at least ten frames have come after the reveal, so the fit and every cascade have taken
-	// the group in before the readbacks compare. The windows count every pipeline that a late build
-	// puts after the reveal.
+	// The automatic shadow fit follows the visible receivers, and the group is nearer than the
+	// floor's far corner, so the reveal does not move it. A far cascade still redraws in turn, and
+	// the watch keeps drawing until at least ten frames have come after the reveal, so every cascade
+	// has drawn the group before the readbacks compare. The windows count every pipeline that a late
+	// build puts after the reveal.
 	const hold = await engine.measure(SECONDS);
 	const windows: FrameMetrics[] = [await watching, hold];
 	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
@@ -170,24 +217,16 @@ run('later-groups', async () => {
 		windows.push(stats);
 		quiet = stats.pipelines === 0 ? quiet + 1 : 0;
 	}
+	// A group's first map is resident before the reveal, but its later mip levels and maps upload in
+	// the frames that follow. Wait for the full chain and for the uploads to rest for two frames, so
+	// the readbacks compare the maps that the whole start has, not a level that is still arriving.
+	await Promise.all(textureWaits);
 	// The picture is settled when two readbacks in a row come from different frames and hold the
 	// same pixels; a scene that never settles fails the page's time limit instead of being compared.
-	const settleStarted = performance.now();
-	let previous = await engine.captureFrame();
-	let current = previous;
-	let settleCaptures = 1;
-	let settledOk = false;
-	while (settleCaptures < SETTLE_CAPTURES && performance.now() - settleStarted < SETTLE_LIMIT_MS) {
-		current = await engine.captureFrame();
-		settleCaptures++;
-		if (settledBy(previous, current)) {
-			settledOk = true;
-			break;
-		}
-		previous = current;
-	}
-	const settled = picture(current);
-	const settleMs = performance.now() - settleStarted;
+	const settle = await settledCapture(engine);
+	const settled = picture(settle.capture);
+	const { captures: settleCaptures, ms: settleMs, settledOk } = settle;
+	const textureAtSettle = textureWatch.pending;
 	const buildsAfter = pipelineBuilds();
 	const sum = (figure: (stats: FrameMetrics) => number) =>
 		windows.reduce((total, stats) => total + figure(stats), 0);
@@ -205,6 +244,7 @@ run('later-groups', async () => {
 		settleCaptures,
 		settleMs,
 		builds: { before: buildsBefore, after: buildsAfter },
+		textureWatch: { ...textureWatch, atSettle: textureAtSettle },
 		skippedDraws: sum((stats) => stats.skippedDraws),
 		pipelines: sum((stats) => stats.pipelines),
 		memory: {

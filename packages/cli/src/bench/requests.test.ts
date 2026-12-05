@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { extensionOf, RequestLog, summarizeRequests } from './requests.js';
+import { extensionOf, RequestLog, summarizeRequests, waitForNetworkQuiet } from './requests.js';
 
 /** The page's navigation, on the clock of 1970, in milliseconds. */
 const ORIGIN = 1_700_000_000_000;
@@ -191,6 +191,19 @@ describe('RequestLog', () => {
 		expect(records[3]?.failed).toBe('net::ERR_FAILED');
 		expect(log.running).toBe(1);
 	});
+
+	it('does not treat a request that answered but has not ended as awaiting an answer', () => {
+		const log = new RequestLog('page');
+		log.read('Network.requestWillBeSent', sent('9', 'https://x.test/events', 0), 'page');
+		expect(log.running).toBe(1);
+		expect(log.awaiting).toBe(1);
+		expect(log.awaitingUrls).toEqual(['https://x.test/events']);
+		// An event stream answers with its headers and then stays open.
+		log.read('Network.responseReceived', answer('9', 'h2'), 'page');
+		expect(log.running).toBe(1);
+		expect(log.awaiting).toBe(0);
+		expect(log.awaitingUrls).toEqual([]);
+	});
 });
 
 describe('summarizeRequests', () => {
@@ -245,5 +258,112 @@ describe('summarizeRequests', () => {
 		expect(extensionOf('https://x.test/models/')).toBe('none');
 		expect(extensionOf('https://x.test/.hidden')).toBe('none');
 		expect(extensionOf('https://x.test/v1.2/data')).toBe('none');
+	});
+});
+
+describe('waitForNetworkQuiet', () => {
+	/**
+	 * A network whose state changes at the script's times, in milliseconds from the wait's start:
+	 * `count` requests seen, `awaiting` of them without an answer. The clock moves only when the
+	 * wait sleeps.
+	 */
+	const scripted = (script: { at: number; count: number; awaiting: number }[]) => {
+		let time = 0;
+		let index = 0;
+		let count = 0;
+		let awaiting = 0;
+		const advance = () => {
+			while (index < script.length && (script[index]?.at ?? Infinity) <= time) {
+				count = script[index]?.count ?? count;
+				awaiting = script[index]?.awaiting ?? awaiting;
+				index++;
+			}
+		};
+		advance();
+		return {
+			log: {
+				get count() {
+					return count;
+				},
+				get awaiting() {
+					return awaiting;
+				},
+			},
+			now: () => time,
+			sleep: async (step: number) => {
+				time += step;
+				advance();
+			},
+			time: () => time,
+		};
+	};
+	const QUIET = { quietMs: 250, maxMs: 5000, pollMs: 100 };
+
+	it('settles once nothing runs and no request has started for the quiet time', async () => {
+		const network = scripted([
+			{ at: 0, count: 1, awaiting: 1 },
+			{ at: 400, count: 1, awaiting: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(400);
+	});
+
+	it('follows a request that starts after the last mark to its answer', async () => {
+		const network = scripted([
+			{ at: 300, count: 1, awaiting: 1 },
+			{ at: 900, count: 1, awaiting: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(900);
+	});
+
+	it('restarts the quiet time when another request starts', async () => {
+		const network = scripted([
+			{ at: 0, count: 1, awaiting: 1 },
+			{ at: 200, count: 1, awaiting: 0 },
+			{ at: 300, count: 2, awaiting: 1 },
+			{ at: 500, count: 2, awaiting: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(600);
+	});
+
+	it('does not wait for a request that has answered and stays open', async () => {
+		const network = scripted([{ at: 0, count: 1, awaiting: 0 }]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(300);
+	});
+
+	it('fails at its limit while a request waits for an answer', async () => {
+		const network = scripted([{ at: 0, count: 1, awaiting: 1 }]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			quietMs: 250,
+			maxMs: 1000,
+			pollMs: 100,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(false);
+		expect(network.time()).toBe(1000);
 	});
 });

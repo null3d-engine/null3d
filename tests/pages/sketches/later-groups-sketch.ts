@@ -109,14 +109,14 @@ export default defineSketch<LaterData>(async (context) => {
 	quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#60666e');
-	// The sun casts no shadows: a stated fixture that isolates the pipeline pattern from the
-	// engine's automatic shadow fit, which can ask for more pipelines after a group shows. The
-	// whole start, the streamed start and the reference share this scene.
+	// The sun casts shadows. The automatic shadow fit follows the visible receivers, and the group
+	// lies nearer than the scene's farthest receiver, so showing it moves neither the fit nor the
+	// shadow pass. The whole start, the streamed start and the reference share this scene.
 	scene.createDirectionalLight({
 		direction: [-1, -2, -1],
 		color: '#ffffff',
 		intensity: 3,
-		castShadows: false,
+		castShadows: true,
 	});
 	scene.createAmbientLight({ color: '#ffffff', intensity: 0.4 });
 	scene.setActiveCamera(
@@ -145,7 +145,12 @@ export default defineSketch<LaterData>(async (context) => {
 	const { mode } = data as LaterData;
 	if (mode === 'whole') {
 		place(context, await loadParts(context, 'first-view'), true);
-		return {};
+		return {
+			onUpdate() {
+				if (time.frame % 4 === 0)
+					page.post('textures', { frame: time.frame, pending: textures.pendingUploads });
+			},
+		};
 	}
 	/** Tells the page a step, with the frame and the uploads that still wait. */
 	const report = (name: string) =>
@@ -165,6 +170,11 @@ export default defineSketch<LaterData>(async (context) => {
 		}
 		report('ready');
 	};
+	// Probe: after the reveal, follow the group's texture uploads until they rest, and report when
+	// the group's full chain is resident.
+	let watchTextures = false;
+	let texturesStill = 0;
+	let texturesRested = false;
 	page.onMessage((type) => {
 		if (type === 'stream')
 			stream().catch((error) =>
@@ -173,7 +183,23 @@ export default defineSketch<LaterData>(async (context) => {
 		if (type === 'reveal') {
 			reveal();
 			report('revealed');
+			watchTextures = true;
+			void engine
+				.resident(LATER, { full: true })
+				.then(() => page.post('textures-full', { frame: time.frame }));
 		}
 	});
-	return {};
+	return {
+		onUpdate() {
+			if (!watchTextures) return;
+			const pending = textures.pendingUploads;
+			if (time.frame % 4 === 0 || pending === 0)
+				page.post('textures', { frame: time.frame, pending });
+			texturesStill = pending === 0 ? texturesStill + 1 : 0;
+			if (!texturesRested && texturesStill >= 2) {
+				texturesRested = true;
+				page.post('textures-rested', { frame: time.frame, pending });
+			}
+		},
+	};
 });

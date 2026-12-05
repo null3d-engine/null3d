@@ -6,9 +6,8 @@
 // which hides by its active row count. Over the frames from the reveal on, no draw is skipped and no
 // pipeline builds. The settled picture after the reveal matches the reference with no changed
 // pixel after the scene settles: the same scene built whole in the setup, whose first frame waits
-// for every texture. The page settles the picture by a measurement that draws through the shadow
-// distance's hold and a watch of ten frames, then two identical readbacks in a row, within a time
-// limit. The group is
+// for every texture. The page settles the picture by a watch of ten frames after the reveal, then
+// two identical readbacks in a row, within a time limit. The group is
 // invisible while it waits: its picture matches the scene before the stream, its instance-batch rows
 // and its code-made batch included. The scene before the stream differs from the reference, so the
 // comparison can fail. Two control modes break the pattern: objects that show before any frame built
@@ -45,6 +44,8 @@ interface LaterResult {
 	settleCaptures?: number;
 	settleMs?: number;
 	builds?: { before: number | null; after: number | null };
+	textureWatch?: { pending?: number; restedFrame?: number; fullFrame?: number; atSettle?: number };
+	wholeSettled?: { captures: number; ms: number; settledOk: boolean; textureAtCapture?: number };
 	skippedDraws?: number;
 	pipelines?: number;
 	memory?: { before: number | null; after: number | null; peak: number };
@@ -82,7 +83,10 @@ function changedShare(a: Picture, b: Picture): number {
 
 /** Starts the page in `mode` on `gpu`, and gives its result once the start passed. */
 async function start(page: Page, gpu: string, mode: string): Promise<LaterResult> {
-	await page.goto(`later-groups.html?gpu=${gpu}&mode=${mode}&shader-tools`);
+	// ?tier=off keeps the governor out of the lowest quality tier, whose sun-shadow cut would clear
+	// the scene's shadows and rebuild pipelines during the measurement. The test then measures the
+	// presets alone, with the sun's shadows and the automatic shadow fit on.
+	await page.goto(`later-groups.html?gpu=${gpu}&mode=${mode}&shader-tools&tier=off`);
 	const result = await pageResult<LaterResult>(page, 150_000);
 	expect(result.error, mode).toBeUndefined();
 	expect(result.failures, mode).toEqual([]);
@@ -109,6 +113,7 @@ function figures(result: LaterResult, reference: Picture) {
 		ready,
 		revealed,
 		builds: result.builds,
+		textureWatch: result.textureWatch,
 		capturedFrame: after?.frame,
 		settledFrame: settled?.frame,
 		framesAfter,
@@ -128,9 +133,11 @@ function figures(result: LaterResult, reference: Picture) {
 for (const gpu of ['webgpu', 'webgl2'])
 	test(`a later group shown after its warm-up and residency draws whole at its reveal on ${gpu}`, async ({
 		page,
-	}) => {
+	}, testInfo) => {
 		test.setTimeout(600_000);
 		const whole = await start(page, gpu, 'whole');
+		console.log('WHOLE_PROBE', JSON.stringify(whole.wholeSettled));
+		expect(whole.wholeSettled?.settledOk, 'the whole start settled before its capture').toBe(true);
 		const reference = whole.reference as Picture;
 		const streamed = await start(page, gpu, 'streamed');
 		expect(streamed.settledPipelines, 'the engine settled before the stream').toBe(0);
@@ -156,10 +163,36 @@ for (const gpu of ['webgpu', 'webgl2'])
 		expect(streamed.framesAfter, 'frames measured after the reveal').toBeGreaterThanOrEqual(10);
 		// The picture is compared only once two readbacks in a row are identical, within the page's limit.
 		expect(streamed.settledOk, 'the scene settled after the reveal').toBe(true);
-		// The picture check compares the settled picture: once the shadow distance's hold has
-		// released, the streamed reveal matches the whole start at 0 changed pixels on both GPU
-		// paths, on a real GPU and on a software path. The reveal frame's own checks are above.
+		// The picture check compares the settled picture: once the scene has settled after the
+		// reveal, the streamed reveal matches the whole start at 0 changed pixels on both GPU paths,
+		// on a real GPU and on a software path. The reveal frame's own checks are above.
 		const settledShare = changedShare(streamed.settled as Picture, reference);
+		if (settledShare > MATCH) {
+			// A failure gives the pair: the whole start's reference and the streamed settled picture.
+			const settled = streamed.settled as Picture;
+			await testInfo.attach('whole-reference', {
+				body: Buffer.from(reference.pixels, 'base64'),
+				contentType: 'application/octet-stream',
+			});
+			await testInfo.attach('streamed-settled', {
+				body: Buffer.from(settled.pixels, 'base64'),
+				contentType: 'application/octet-stream',
+			});
+			await testInfo.attach('pictures.json', {
+				body: JSON.stringify({
+					width: reference.width,
+					height: reference.height,
+					shared: settledShare,
+					whole: whole.wholeSettled,
+					streamed: {
+						settledFrame: settled.frame,
+						afterFrame: streamed.after?.frame,
+						textureWatch: streamed.textureWatch,
+					},
+				}),
+				contentType: 'application/json',
+			});
+		}
 		expect(settledShare, 'the settled reveal differs from the whole start').toBeLessThanOrEqual(
 			MATCH,
 		);
