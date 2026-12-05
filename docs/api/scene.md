@@ -82,6 +82,8 @@ The [glTF models demo](https://github.com/null3d-engine/null3d/tree/main/example
 
 The instance batches of nodes with instancing of their own, in `copy.batches`, take their place in the world when the copy is made. They do not follow the group. To move them, write their rows again and call `markDirty`, or make a new copy.
 
+`copy.setVisible(false)` hides the whole copy: its group, every object that the copy holds, and the rows of its instance batches. Each batch keeps the row count that it drew with, and `copy.setVisible(true)` draws that count again.
+
 `destroy()` on the copy's group removes the whole copy, with its instance batches. Objects that you put under it later become roots.
 
 ```ts

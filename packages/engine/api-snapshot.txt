@@ -2010,6 +2010,7 @@ declare class PrefabInstance extends Group {
 	destroy(): void;
 	find(name: string): Object3D | undefined;
 	setOutlined(outlined: boolean): void;
+	setVisible(visible: boolean): void;
 }
 export type { PrefabInstance };
 

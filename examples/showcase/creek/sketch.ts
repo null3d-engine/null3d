@@ -12,10 +12,11 @@
 // route that is made for this scene (see SHOTS); `c` hands it to the user. For held frames, the
 // sketch's address takes the mood too: `?mood=Night&dslr`.
 //
-// A live page draws the garden first, then downloads every model file at once and stands the models
-// as they land. The models load in a later residency group, so their textures upload after the
-// land's, and the bar under the demo's title counts them. A held frame, a replay and `?grown` start
-// the downloads with the setup and wait for them, so their first frame shows the finished garden.
+// A live page draws the garden first, then downloads every model file at once. Each group joins
+// hidden, waits for its pipelines and its textures, and shows in one frame. The models load in a
+// later residency group, so their textures upload after the land's, and the bar under the demo's
+// title counts them. A held frame, a replay and `?grown` start the downloads with the setup and wait
+// for them, so their first frame shows the finished garden.
 import {
 	type Camera,
 	defineSketch,
@@ -34,6 +35,7 @@ import {
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
 import { type CameraBounds, createCinematic, type Shot } from '../../lib/cinematic';
+import { collectCreations, withScene } from '../../lib/collected';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
@@ -319,7 +321,7 @@ function createCreekWater(
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, quality, page, time } = ctx;
+	const { scene, assets, engine, post, quality, page, time } = ctx;
 	page.post('loading', 'Shaping the cliff');
 	reportLoading(ctx);
 	/**
@@ -416,8 +418,8 @@ export default defineSketch(async (ctx) => {
 		'loading',
 		grownFirst ? 'Setting the statue, the gate and the stones' : 'Setting the stones',
 	);
-	// On a live page the model groups stand as they land, and the bar under the demo's title counts
-	// them.
+	// On a live page the model groups stand once their group's textures are on the GPU, and the bar
+	// under the demo's title counts them.
 	const groups = WITHOUT.has('plants') ? 1 : 2;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
@@ -428,8 +430,15 @@ export default defineSketch(async (ctx) => {
 	const gardenModels = grownFirst ? await garden : undefined;
 	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
 	else
-		void garden.then((models) => {
-			createGarden(ctx, models, detail.rock, detail.texture);
+		void garden.then(async (models) => {
+			// The garden joins hidden, so its pipelines and its group's textures are ready before it
+			// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
+			// can move for a frame or two; the picture references are drawn from the settled scene.
+			const collected = collectCreations(scene);
+			createGarden(withScene(ctx, collected.scene), models, detail.rock, detail.texture);
+			collected.hide();
+			await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
+			collected.show();
 			stood();
 		}, failed);
 	createSteps(ctx, detail.rock, detail.texture);
@@ -447,8 +456,15 @@ export default defineSketch(async (ctx) => {
 		} else
 			void firstFrame
 				.then(() => loadPlants(ctx, LATER))
-				.then((models) => {
-					plants = createPlants(ctx, wind, placeValley(), models);
+				.then(async (models) => {
+					// The plants join hidden, so their pipelines and their group's textures are ready
+					// before they show in one frame.
+					const collected = collectCreations(scene);
+					const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+					collected.hide();
+					await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
+					collected.show();
+					plants = made;
 					stood();
 				}, failed);
 	}

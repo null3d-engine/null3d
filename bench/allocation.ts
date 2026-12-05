@@ -52,7 +52,9 @@
 // upload that the refresh makes. `--groups` names as many residency groups as a scene takes, and
 // gives new texels to a texture of the last group in every frame and to a half-float one of the
 // group before it, from full floats, in every other frame, while the sketch waits for the last
-// group. The residency check then reads and keeps the masks of the highest groups in every frame. `--environment` lights S1 with
+// group. The residency check then reads and keeps the masks of the highest groups in every frame.
+// `--shader-tools` turns on the live loading state that the shader tools read, which writes the
+// canvas attribute only when a group, a load or a pipeline build changes it. `--environment` lights S1 with
 // the built-in room, and
 // turns it and changes its intensity every frame. `--hemisphere` adds two hemisphere lights to S1,
 // one of them tilted, and changes their intensities every frame. `--area-lights` adds eight
@@ -861,6 +863,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	{ flag: '--effects', query: '&effects', passes: 2 },
 	{ flag: '--canvas', query: '&canvas', budgets: CANVAS_BUDGETS },
 	{ flag: '--groups', query: '&groups' },
+	{ flag: '--shader-tools', query: '&shader-tools' },
 	{ flag: '--sky', query: '&sky' },
 	{ flag: '--sky-environment', query: '&sky=light', budgets: SKY_ENVIRONMENT_BUDGETS },
 	{ flag: '--atmosphere', query: '&sky=physical' },

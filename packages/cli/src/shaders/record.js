@@ -94,8 +94,8 @@ Options:
   --steps <file>            A module whose default export, or steps export, is a function of
                             { page, log, path } that drives the page through its states. Use it
                             for action-gated and time-based states, instead of the HUD sweep
-  --settle-ms <ms>          How long the word set must stay unchanged before the recorder stops the
-                            page (5000)
+  --settle-ms <ms>          How long the word set and the pipeline builds must stay unchanged
+                            before the recorder stops the page (5000)
   --max-ms <ms>             The longest time that a live page draws (60000)
   --extra <words>           Words to add by hand, as hexadecimal numbers joined by commas, such as
                             0x10,0x14, for a state that no page reaches while it records
