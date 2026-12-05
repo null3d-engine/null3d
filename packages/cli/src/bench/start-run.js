@@ -451,7 +451,10 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 		});
 		if (!settled) {
 			const waiting = log.awaitingUrls;
-			error ??= `the page's network did not settle within ${SETTLE_MS / 1000} s: no answer yet from ${waiting.join(', ')}`;
+			error ??=
+				waiting.length > 0
+					? `the page's network did not settle within ${SETTLE_MS / 1000} s: no answer yet from ${waiting.join(', ')}`
+					: `the page's network did not settle within ${SETTLE_MS / 1000} s: ${log.count} requests started and the network never went quiet`;
 		}
 		const wallMs = Date.now() - started;
 		const read = readMarks(attributes ?? {});

@@ -191,6 +191,19 @@ describe('RequestLog', () => {
 		expect(records[3]?.failed).toBe('net::ERR_FAILED');
 		expect(log.running).toBe(1);
 	});
+
+	it('does not treat a request that answered but has not ended as awaiting an answer', () => {
+		const log = new RequestLog('page');
+		log.read('Network.requestWillBeSent', sent('9', 'https://x.test/events', 0), 'page');
+		expect(log.running).toBe(1);
+		expect(log.awaiting).toBe(1);
+		expect(log.awaitingUrls).toEqual(['https://x.test/events']);
+		// An event stream answers with its headers and then stays open.
+		log.read('Network.responseReceived', answer('9', 'h2'), 'page');
+		expect(log.running).toBe(1);
+		expect(log.awaiting).toBe(0);
+		expect(log.awaitingUrls).toEqual([]);
+	});
 });
 
 describe('summarizeRequests', () => {
