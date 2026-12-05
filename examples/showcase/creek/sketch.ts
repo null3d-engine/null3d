@@ -317,7 +317,7 @@ function createCreekWater(
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, quality, page, time } = ctx;
+	const { scene, assets, engine, post, quality, page, time } = ctx;
 	page.post('loading', 'Shaping the cliff');
 	reportLoading(ctx);
 	/**
@@ -414,8 +414,8 @@ export default defineSketch(async (ctx) => {
 		'loading',
 		grownFirst ? 'Setting the statue, the gate and the stones' : 'Setting the stones',
 	);
-	// On a live page the model groups stand as they land, and the bar under the demo's title counts
-	// them.
+	// On a live page the model groups stand once their group's textures are on the GPU, and the bar
+	// under the demo's title counts them.
 	const groups = WITHOUT.has('plants') ? 1 : 2;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
@@ -426,7 +426,10 @@ export default defineSketch(async (ctx) => {
 	const gardenModels = grownFirst ? await garden : undefined;
 	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
 	else
-		void garden.then((models) => {
+		void garden.then(async (models) => {
+			// The group's textures are on the GPU before the garden stands, so it appears with its
+			// maps rather than with the rock's base color.
+			await engine.resident(LATER.group);
 			createGarden(ctx, models, detail.rock, detail.texture);
 			stood();
 		}, failed);
@@ -445,7 +448,9 @@ export default defineSketch(async (ctx) => {
 		} else
 			void firstFrame
 				.then(() => loadPlants(ctx, LATER))
-				.then((models) => {
+				.then(async (models) => {
+					// The plants' textures reach the GPU before their batches stand.
+					await engine.resident(LATER.group);
 					plants = createPlants(ctx, wind, placeValley(), models);
 					stood();
 				}, failed);

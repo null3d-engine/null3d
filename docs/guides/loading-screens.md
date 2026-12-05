@@ -391,19 +391,27 @@ So build the whole first view in the setup, with its textures. The check measure
 
 ## A later loading stage
 
-Objects created during play need pipelines too, when their shading model and vertex format are new to the scene. To show a new stage complete, create its objects hidden, warm up, then show them:
+Objects created during play need pipelines too, when their shading model and vertex format are new to the scene. A stage that downloads after the first frame needs its textures as well. To show a new stage complete, load its files in a later [residency group](../api/engine.md#residency-groups), create its objects hidden, wait for the warm-up and for the group, then show them:
 
 ```ts
 // sketch.ts, during play
-const pieces = level.map((part) =>
-  scene.createMesh({ mesh: part.mesh, material: part.material, position: part.position }),
-);
-for (const piece of pieces) piece.setVisible(false);
-await scene.warmUp(); // every pipeline that the scene needs is built
-for (const piece of pieces) piece.setVisible(true);
+const group = 'detail';
+const model = await assets.loadGltf('/venue/detail.glb', { group });
+const copy = scene.instantiate(model, { position: [4, 0, 0] });
+copy.setVisible(false);
+await Promise.all([scene.warmUp(), engine.resident(group)]);
+copy.setVisible(true);
 ```
 
-`scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. The scene keeps drawing while it waits. Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
+`scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
+
+A copy of a model hides the rows of its own instance batches with `setVisible`, as [Models and copies](../api/scene.md#models-and-copies) says. So a hidden copy draws nothing while it waits.
+
+The pattern works in a development build and in a production build. A production build compiles the sketch's module, finds the shader files that the scene needs, and loads them on first use like the dev server. Warm up after every file of the stage has arrived: a pipeline whose shader file has not arrived waits in a parked state, and the warm-up waits with it.
+
+Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
+
+A group's load names the group, so start the load when the stage begins. A page that records its shader words follows the groups it names: a live recording waits for every group, and shows a group that arrives after the first frame in its list. A held recording warns about the groups that its held frame could not make resident. [shaders record](../cli/null3d.md#shaders-record) gives the command.
 
 <details>
 <summary>Technical details: how many pipelines one new object adds</summary>
@@ -412,7 +420,7 @@ An object of a new kind can need more than one pipeline. Where the scene draws t
 
 </details>
 
-In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once.
+In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. A later group's textures do not upload in hold mode, so a held picture shows the stages that the setup awaited.
 
 A warm-up shares the GPU with the frames that the scene draws while it waits. So warm up the stages of cheap objects before a heavy stage shows. On a slow GPU, each frame of a heavy stage can take seconds, and every warm-up after it waits that long too.
 
