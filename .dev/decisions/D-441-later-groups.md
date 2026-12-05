@@ -2,7 +2,7 @@
 
 Status: decided and built. A group that a scene adds after the first frame follows one documented pattern: create its objects hidden, wait for `scene.warmUp()` and `engine.resident(group)` together, then show them. The pattern works in a production build. The engine writes a live loading state on the canvas while a page records its shader words or a check drives it, and `bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` wait for the groups the page names, its loads and its pipeline builds. A group that a page names and never makes resident fails the run with E1231, and the command exits with 1 without a partial list.
 
-Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up skips 5 draws and builds 4 pipelines on WebGPU, and skips 16 and builds 7 on WebGL2; the reveal's live state counts every build, including one between two measured windows. A reveal before the group's textures are resident changes 6.2 per cent of the pixels on a Mac with an Apple GPU and 10.6 per cent on a software GPU. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
+Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up skips 5 draws and builds 4 pipelines on WebGPU, and skips 16 and builds 7 on WebGL2; the reveal's live state counts every build, including one between two measured windows. A reveal before the group's textures are resident changes 6.2 per cent of the pixels on a Mac with an Apple GPU and 10.0 to 10.6 per cent on a software GPU. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
 
 ## Question
 
@@ -18,7 +18,11 @@ A game streams a group of models and their textures after the first frame. The d
 
 ## Data
 
-The page is `tests/pages/later-groups.ts`, its sketch `tests/pages/sketches/later-groups-sketch.ts`, and its test `tests/image/later-groups.spec.ts`. The first view is a lit floor and a box. The later group loads `asset-scene.glb`, whose Posts node places 4 rows with `EXT_mesh_gpu_instancing`, a clear-coat sphere mapped with a 1024-square checker made in code, which uploads at 64 KiB a frame, and a batch of six boxes made in code with `createInstances`. The sun casts shadows, and the page keeps the default quality target. The test keeps the quality governor out of the lowest tier with `?tier=off`: the tier clears the sun's cast shadows, which changes the shadow state and rebuilds the scene's pipelines during a slow measurement. The fit's picture is the same with the group hidden and shown, so the reveal does not move it. The whole start, the streamed start and the reference share the scene. Four modes: `whole` builds both parts in the first-view group, and its picture is the reference; `streamed` follows the pattern; `no-warm-up` creates the objects only at the reveal; `no-wait` warms up but does not wait for the group's textures.
+The page is `tests/pages/later-groups.ts`, its sketch `tests/pages/sketches/later-groups-sketch.ts`, and its test `tests/image/later-groups.spec.ts`. The first view is a lit floor and a box. The later group loads `asset-scene.glb`, whose Posts node places 4 rows with `EXT_mesh_gpu_instancing`, a clear-coat sphere mapped with a 1024-square checker made in code, which uploads at 64 KiB a frame, and a batch of six boxes made in code with `createInstances`.
+
+The sun casts shadows, and the page keeps the default quality target. The test keeps the quality governor out of the lowest tier with `?tier=off`: the tier clears the sun's cast shadows, which changes the shadow state and rebuilds the scene's pipelines during a slow measurement. The fit's picture is the same with the group hidden and shown, so the reveal does not move it.
+
+The whole start, the streamed start and the reference share the scene. Four modes: `whole` builds both parts in the first-view group, and its picture is the reference; `streamed` follows the pattern; `no-warm-up` creates the objects only at the reveal; `no-wait` warms up but does not wait for the group's textures.
 
 The test runs in the main project on the dev server and in the production build project, on both GPU paths. The figures below are the final test scene's, on the production build project and the dev server.
 
@@ -33,9 +37,9 @@ The test runs in the main project on the dev server and in the production build 
 | No warm-up: skipped draws, pipelines built after the reveal | 5, 4 | 16, 7 |
 | No wait: textures that wait at the reveal, changed pixels at the reveal | 4, 6.21% | 4, 6.22% |
 
-On CI's software path the same scene differs more: the scene before the stream differs from the whole start by 11.9 per cent, and the no-wait reveal by 10.6 per cent. Both GPU paths still settle at 0 there.
+On CI's software path the scene before the stream differs from the whole start by 11.9 per cent, and the no-wait reveal by 10.0 to 10.6 per cent. Both GPU paths still settle at 0 there.
 
-On the software path the no-warm-up control skipped 26 to 30 draws and built 3 pipelines.
+On the software path the no-warm-up control skipped 41 to 43 draws and built 4 pipelines on WebGPU, and built 7 pipelines on WebGL2.
 
 The group stands hidden while it waits: its picture matches the scene before the stream exactly, so the instance-batch rows of a hidden copy and the code-made batch are hidden too. Before the fix that hides them, the Posts rows drew in the hidden copy's picture.
 
