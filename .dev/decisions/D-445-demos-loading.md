@@ -2,7 +2,7 @@
 
 Status: decided and built. Task K of the Velvet Pool first-frame work.
 
-Summary: The demos that load files use the loading features of 0.2.0 where they help. The glTF demo's model takes a progressive first map. The environment demo's studio map and the island's streamed models load in later groups. The held pictures are unchanged, and every demo's first frame stays under ten seconds.
+Summary: The demos that load files use the loading features of 0.2.0 where they help. The glTF demo's model takes a progressive first map. The environment demo's studio map and the island's streamed models load in later groups. The held pictures stay within their references' tolerance, and every demo's first frame stays under ten seconds.
 
 ## Question
 
@@ -14,7 +14,7 @@ Which demos in `examples/` have detail that their first view does not need? Whic
 - A large first-view texture takes `progressive: true` where the upload time is worth a softer first moment.
 - Streamed content loads in a later residency group. Its textures then upload behind the first view's, and its progress shows under the demo's title.
 - A demo that a benchmark or a three.js comparison runs loads everything before it starts. The owner set that rule for task K, and it covers `compare/`.
-- A held frame, a replay and `?grown` load the models in the first view. Their picture and their reference stay unchanged.
+- A held frame, a replay and `?grown` load the models in the first view. Their picture stays within the reference's tolerance, and the reference stays unchanged.
 
 ## Data
 
@@ -72,7 +72,9 @@ The readiness marks need no loader code. `createEngine` writes each mark on the 
 
 ## Look
 
-The held pictures are unchanged. The image tests `demo-gltf-model`, `demo-environment` and `demo-island` pass on WebGPU, WebGL2 and compatibility mode: 9 of 9.
+The image tests `demo-gltf-model`, `demo-environment` and `demo-island` pass on WebGPU, WebGL2 and compatibility mode: 9 of 9, and their references stay unchanged. The reviewer drew the three held frames at the base and at the branch. The environment shot is byte-identical. The glTF shot is byte-identical once hold mode loads every level. 
+
+The island shot differs on 18.71 per cent of its pixels: 12.03 per cent at 1-2 levels, 6.26 per cent at 3-8 levels and 0.42 per cent past 8 levels, largest 27 of 255. Two base draws in different sessions differ by up to 50 levels, so the island's held frame is not repeatable across sessions; its difference sits within the image test's tolerance.
 
 The glTF demo's live first moment is a little softer until the full chains swap. That is the progressive first map's trade. A held frame loads the model without the progressive option, so its picture matches its reference.
 
@@ -93,5 +95,5 @@ Rejected:
 ## Consequences
 
 - The demos: the three sketches above, and the island's four model files and two loaders, take the options. No engine, public API, docs page or skill changes.
-- The held pictures and their references stay. The nine picture tests pass.
+- The references stay unchanged and the nine picture tests pass. The held frames stay within their references' tolerance.
 - The measured starts: the glTF demo 6.14 s and the environment demo 3.97 s on `phone-20`, the island 4.51 s. All are under the ten-second bar.
