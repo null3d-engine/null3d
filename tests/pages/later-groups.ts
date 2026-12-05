@@ -10,6 +10,7 @@
 // counted. It reports the skipped draws and the pipelines that those windows counted, the engine
 // memory before the stream and after it, and the pictures.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
+import { settledBy } from '../lib/settle';
 import { run, toBase64 } from './lib/result';
 import type { LaterMode } from './sketches/later-groups-sketch';
 
@@ -55,13 +56,6 @@ async function pictureAfter(engine: Engine, frame: number) {
 		if (capture.frame > frame) return picture(capture);
 	}
 	throw new Error(`no capture came after the sketch frame ${frame}`);
-}
-
-/** True when two captures hold the same pixels. */
-function samePixels(a: { pixels: Uint8Array }, b: { pixels: Uint8Array }): boolean {
-	if (a.pixels.length !== b.pixels.length) return false;
-	for (let k = 0; k < a.pixels.length; k++) if (a.pixels[k] !== b.pixels[k]) return false;
-	return true;
 }
 
 run('later-groups', async () => {
@@ -112,8 +106,9 @@ run('later-groups', async () => {
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
 	// The engine's shadow fit follows the scene's bounds, so it reaches the whole start's fit over
-	// the frames after the reveal. The picture is settled when two readbacks in a row hold the same
-	// pixels; a scene that never settles fails the page's time limit instead of being compared.
+	// the frames after the reveal. The picture is settled when two readbacks in a row come from
+	// different frames and hold the same pixels; a scene that never settles fails the page's time
+	// limit instead of being compared.
 	const settleStarted = performance.now();
 	let previous = await engine.captureFrame();
 	let current = previous;
@@ -122,7 +117,7 @@ run('later-groups', async () => {
 	while (settleCaptures < SETTLE_CAPTURES && performance.now() - settleStarted < SETTLE_LIMIT_MS) {
 		current = await engine.captureFrame();
 		settleCaptures++;
-		if (samePixels(previous, current)) {
+		if (settledBy(previous, current)) {
 			settledOk = true;
 			break;
 		}

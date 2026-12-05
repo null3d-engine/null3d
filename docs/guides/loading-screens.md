@@ -435,7 +435,7 @@ An object of a new kind can need more than one pipeline. Where the scene draws t
 
 </details>
 
-In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. A later group's textures do not upload in hold mode, so a held picture shows the stages that the setup awaited.
+In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. The held frame uploads every texture that the setup's loads made, so a held picture shows the whole scene the setup built. A group whose objects the held sketch never creates cannot reach the recording: no load names it there, and the recorder cannot warn about it.
 
 A warm-up shares the GPU with the frames that the scene draws while it waits. So warm up the stages of cheap objects before a heavy stage shows. On a slow GPU, each frame of a heavy stage can take seconds, and every warm-up after it waits that long too.
 

@@ -1196,7 +1196,7 @@ The command loads up to four pages at once in a headless browser, each with the 
 
 A live page may load later [residency groups](../guides/loading-screens.md#a-later-loading-stage), such as a model that streams in after the first frame. The recorder waits until every group that the page named is resident, no load runs, and no pipeline has built for `--settle-ms`. It reads the page's words only then, so a group that arrives after the first frame reaches the list. A page that names a group and never makes it resident fails the run with E1231, naming the group. The command exits with 1 without writing the list.
 
-A held page draws one frame, so a group whose objects join the scene after it cannot reach the recording. The recorder warns about the groups that the held frame did not make resident. The warning names them, so you can record that page live with `--live` instead.
+A held page draws one frame, and that frame uploads every texture that the setup's loads made, later groups included. So a later group whose objects the held sketch creates before its held frame is in the recording. A group whose objects the held sketch never creates cannot reach the recording or be named: record that page live with `--live`. The recorder also warns about a group that a held load names and the held frame does not make resident.
 
 The live loading state is a fixed contract for tools. While the page records or a check drives it, the engine writes `data-null3d-loading` on its canvas. The attribute holds a JSON text with `loading`, `groups`, `resident`, `running`, `builds` and `building`. A tool reads it without knowing the app's UI.
 
