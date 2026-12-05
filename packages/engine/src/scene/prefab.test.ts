@@ -78,6 +78,10 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 	const failure = { code: 0, details: [0, 0], lights: false, animations: false };
 	/** The layers each batch was given, by id. */
 	const batchLayers = new Map<number, number>();
+	/** Each part of a batch, by id: the id of the batch that owns its rows. */
+	const partSources = new Map<number, number>();
+	/** The active row count each batch and part was given, by id. */
+	const batchActive = new Map<number, number>();
 	/** The batches destroyed, by id. */
 	const destroyedBatches: number[] = [];
 	const calls = { reserveObjects: 0, reserveObject: 0, createLight: 0, copyLight: 0 };
@@ -153,13 +157,22 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 			mesh: number,
 			material: number,
 			part: Float32Array,
-		) => batches.push({ source, mesh, material, part: [...part] }),
+		) => {
+			const id = batches.push({ source, mesh, material, part: [...part] });
+			if (source !== 0) partSources.set(id, source);
+			return id;
+		},
 		batchArrays: (_id: number, field: number) => at.batch + field * 1024,
 		setBatchOrigin: (id: number, x: number, y: number, z: number) => {
 			origins.set(id, [x, y, z]);
 			return 0;
 		},
-		setBatchActiveCount: () => 0,
+		setBatchActiveCount: (id: number, count: number) => {
+			batchActive.set(id, count);
+			// The core makes each part follow its source's count, as its own test checks.
+			for (const [part, source] of partSources) if (source === id) batchActive.set(part, count);
+			return 0;
+		},
 		setBatchLayers: (id: number, layers: number) => {
 			batchLayers.set(id, layers);
 			return 0;
@@ -233,6 +246,8 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 		origins,
 		failure,
 		batchLayers,
+		partSources,
+		batchActive,
 		destroyedBatches,
 		destroyed,
 		materialUsers,
@@ -315,6 +330,31 @@ function instancedPrefab(core: CoreMemory): Prefab {
 		rotations: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
 		scales: new Float32Array([1, 1, 1, 1, 1, 1]),
 		parts: chain.parts.slice(0, 1),
+	};
+	return new Prefab(
+		core,
+		chain.url,
+		chain.template,
+		chain.parts,
+		[spec],
+		chain.bounds,
+		[],
+		[],
+		undefined,
+		NOT_OWNED,
+	);
+}
+
+/** The chain prefab with instancing of its own on its first link, over both of its primitives. */
+function severalPartsPrefab(core: CoreMemory): Prefab {
+	const chain = chainPrefab(core, 1);
+	const spec = {
+		node: 1,
+		count: 2,
+		positions: new Float32Array(6),
+		rotations: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
+		scales: new Float32Array([1, 1, 1, 1, 1, 1]),
+		parts: chain.parts,
 	};
 	return new Prefab(
 		core,
@@ -475,26 +515,27 @@ describe('far from the origin', () => {
 		expect(error(rows.slice(3), [-2, 0, 0.5])).toBeLessThan(1e-6);
 	});
 
-	test('hiding a copy hides the rows of its instance batches, and showing it returns them', () => {
-		const { core, scene } = fakeCore();
-		const copy = scene.instantiate(instancedPrefab(core));
+	test('hiding a copy hides every part of an instance batch, and showing it returns them', () => {
+		const { core, scene, partSources, batchActive } = fakeCore();
+		// The instanced node has two primitives, so its batch is a source and one part, and each has
+		// a draw count of its own in the core. A hide that reached the source alone would leave the
+		// part drawing.
+		const copy = scene.instantiate(severalPartsPrefab(core));
 		const [batch] = copy.batches;
-		expect(batch?.activeRows).toBe(2);
+		const source = batch?.id as number;
+		const parts = [...partSources.entries()]
+			.filter(([, owner]) => owner === source)
+			.map(([id]) => id);
+		expect(parts).toHaveLength(1);
 		copy.setVisible(false);
-		expect(batch?.activeRows).toBe(0);
+		expect([source, ...parts].map((id) => batchActive.get(id))).toEqual([0, 0]);
 		copy.setVisible(true);
-		expect(batch?.activeRows).toBe(2);
-	});
-
-	test('a hidden copy returns the row count that its batch drew with', () => {
-		const { core, scene } = fakeCore();
-		const copy = scene.instantiate(instancedPrefab(core));
-		const [batch] = copy.batches;
+		expect([source, ...parts].map((id) => batchActive.get(id))).toEqual([2, 2]);
+		// The copy returns the count each part drew with, not the batch's capacity.
 		batch?.setActiveCount(1);
 		copy.setVisible(false);
-		expect(batch?.activeRows).toBe(0);
 		copy.setVisible(true);
-		expect(batch?.activeRows).toBe(1);
+		expect([source, ...parts].map((id) => batchActive.get(id))).toEqual([1, 1]);
 	});
 });
 

@@ -405,11 +405,26 @@ copy.setVisible(true);
 
 `scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
 
-A copy of a model hides the rows of its own instance batches with `setVisible`, as [Models and copies](../api/scene.md#models-and-copies) says. So a hidden copy draws nothing while it waits.
+A copy of a model hides the rows of its own instance batches with `setVisible`, as [Models and copies](../api/scene.md#models-and-copies) says. So a hidden copy draws nothing while it waits. A batch that the sketch makes in code is no object, so it hides by its active row count. Record the count it draws with, show the group, and put the count back:
+
+```ts
+// sketch.ts, during play
+const batch = scene.createInstances(stone, STONES, { material, castShadows: true });
+batch.positions.set(packedPositions);
+batch.markDirty();
+const rows = batch.count;
+batch.setActiveCount(0);
+await Promise.all([scene.warmUp(), engine.resident(group)]);
+batch.setActiveCount(rows);
+```
+
+A group that mixes a model, meshes and code-made batches records each one's count and restores them together. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) hides its garden and plants this way through the demo helper in [collected.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/collected.ts).
 
 The pattern works in a development build and in a production build. A production build compiles the sketch's module, finds the shader files that the scene needs, and loads them on first use like the dev server. Warm up after every file of the stage has arrived: a pipeline whose shader file has not arrived waits in a parked state, and the warm-up waits with it.
 
 Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
+
+A group that casts shadows can move the sun's shadow edge for a frame or two after it shows. The light's shadow fit follows the scene's bounds, and it takes in the group when the group joins the visible scene. If that movement must not be seen, show the group under a cover, such as the loading screen or a fade, or wait for two identical frames before the cover goes. The engine has no signal for the fit itself, so compare readbacks. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) shows its garden after its loading overlay has gone, so the edge settles on screen; its picture references are drawn from the settled scene.
 
 A group's load names the group, so start the load when the stage begins. A page that records its shader words follows the groups it names: a live recording waits for every group, and shows a group that arrives after the first frame in its list. A held recording warns about the groups that its held frame could not make resident. [shaders record](../cli/null3d.md#shaders-record) gives the command.
 

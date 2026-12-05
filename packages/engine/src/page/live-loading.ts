@@ -1,12 +1,14 @@
 // A live loading state for tools: the residency groups that a scene has named and the ones whose
 // textures are on the GPU, the groups whose loads run, and the pipelines that the engine builds.
-// The page writes it on the canvas as `data-null3d-loading`, a JSON text, while a page records its
-// shader words or a check drives it, so `null3d shaders record` and `null3d shaders verify` wait for
-// a page's loads and pipelines to settle instead of guessing from its word count. The state is read
-// each animation frame, because a pipeline build can start and end between two reads: its `builds`
-// count only grows, so a tool sees each build and a settle period after the last one.
+// The page writes it on the canvas as `data-null3d-loading`, a JSON text, only while a shader tool
+// drives the page, so `bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` wait
+// for a page's loads and pipelines to settle instead of guessing from its word count. The state is
+// read each animation frame, because a pipeline build can start and end between two reads: its
+// `builds` count only grows, so a tool sees each build and a settle period after the last one. A
+// frame with no change compares a few numbers and makes nothing.
 import { Slot } from '../shared/control';
 import { FIRST_VIEW_GROUP } from '../shared/texture-progress';
+import type { Switches } from './switches';
 
 /** The canvas attribute that holds the live loading state. */
 export const LIVE_LOADING_ATTRIBUTE = 'data-null3d-loading';
@@ -31,6 +33,16 @@ export interface LiveLoadingState {
 type MarkedCanvas = Pick<Element, 'setAttribute' | 'removeAttribute'>;
 
 /**
+ * Whether a page writes its live loading state: only the shader tools' own switches do, so no
+ * benchmark page and no demo runs the frame loop or makes its garbage.
+ */
+export function writesLiveLoading(
+	switches: Pick<Switches, 'permutations' | 'shaderTools'>,
+): boolean {
+	return switches.permutations === 'record' || switches.shaderTools;
+}
+
+/**
  * Follows the page's loads and pipelines, and writes them on the canvas for a tool. A group named
  * by a load or a texture arrives from the sketch thread with its id; the first view's group holds id
  * 0 from the start. The state is written when it changes, and each frame while a read changes it.
@@ -42,6 +54,17 @@ export class LiveLoading {
 	private loading = 0;
 	private running = false;
 	private written = '';
+	/**
+	 * The numbers of the last read, compared in each frame before anything is made. A named group
+	 * and a resident group bump their own count, so a message between frames writes the state.
+	 */
+	private lastBuilds = -1;
+	private lastBuilding = false;
+	private lastLoading = -1;
+	private lastNamed = -1;
+	private lastResident = -1;
+	private namedCount = 0;
+	private residentCount = 0;
 
 	constructor(
 		private readonly canvas: MarkedCanvas,
@@ -65,18 +88,23 @@ export class LiveLoading {
 
 	/** Notes a group that a load or a texture named, with the id it took. */
 	named(group: string, id: number): void {
+		if (this.names.get(id) === group) return;
 		this.names.set(id, group);
+		this.namedCount++;
 		this.write();
 	}
 
 	/** Notes that every texture of a group holds its texels on the GPU. */
 	resident(group: string): void {
+		if (this.residentGroups.has(group)) return;
 		this.residentGroups.add(group);
+		this.residentCount++;
 		this.write();
 	}
 
 	/** Notes the groups whose loads run, with bit `n` for group `n`. */
 	loads(loading: number): void {
+		if (loading === this.loading) return;
 		this.loading = loading;
 		this.write();
 	}
@@ -93,9 +121,27 @@ export class LiveLoading {
 		requestAnimationFrame(this.tick);
 	};
 
-	/** Writes the live state on the canvas when the text differs from the one last written. */
+	/**
+	 * Writes the live state on the canvas when it changed. A frame with no change reads two atomic
+	 * slots and compares five numbers, so a page that draws steadily makes no array and no text.
+	 */
 	private write(): void {
 		if (!this.running) return;
+		const builds = Atomics.load(this.slots, Slot.PipelinesStarted);
+		const building = Atomics.load(this.slots, Slot.PipelinesBuilding) !== 0;
+		if (
+			builds === this.lastBuilds &&
+			building === this.lastBuilding &&
+			this.loading === this.lastLoading &&
+			this.namedCount === this.lastNamed &&
+			this.residentCount === this.lastResident
+		)
+			return;
+		this.lastBuilds = builds;
+		this.lastBuilding = building;
+		this.lastLoading = this.loading;
+		this.lastNamed = this.namedCount;
+		this.lastResident = this.residentCount;
 		const named = [...this.names.entries()].sort(([a], [b]) => a - b);
 		const groups = named.map(([, group]) => group);
 		const resident = named
@@ -104,13 +150,12 @@ export class LiveLoading {
 		const running = named
 			.filter(([id]) => (this.loading & (1 << id)) !== 0)
 			.map(([, group]) => group);
-		const building = Atomics.load(this.slots, Slot.PipelinesBuilding) !== 0;
 		const state: LiveLoadingState = {
 			loading: building || running.length > 0 || resident.length < groups.length,
 			groups,
 			resident,
 			running,
-			builds: Atomics.load(this.slots, Slot.PipelinesStarted),
+			builds,
 			building,
 		};
 		const text = JSON.stringify(state);

@@ -1,8 +1,9 @@
 // A scene whose second part streams in after the first frame, in a later residency group, for the
 // test of the documented pattern in a production build. The first view stands in the setup: a lit
 // floor and a box under a sun that casts shadows. The later group holds a downloaded model, whose
-// file gives some of its meshes instancing of their own, and a sphere with a clear coat, whose
-// shaders load on first use, mapped with a checker made in code that takes many frames to upload.
+// file gives some of its meshes instancing of their own, a sphere with a clear coat, whose shaders
+// load on first use, mapped with a checker made in code that takes many frames to upload, and a
+// batch of boxes made in code, which hides by its active row count rather than with `setVisible`.
 // The start data's `mode` says how the later group comes in:
 // - 'whole': the setup builds both parts in the first view's group, so the first frame waits for
 //   every texture. Its picture is the reference of the others.
@@ -63,6 +64,9 @@ async function loadParts({ assets, textures }: SketchContext, group: string): Pr
 	return { model, map };
 }
 
+/** The code-made batch's rows: boxes in a row along the front, so its draws show in the picture. */
+const ROWS = 6;
+
 /** Places the later group's objects, shown or hidden, and gives the function that shows them. */
 function place(
 	{ scene, geometry, materials }: SketchContext,
@@ -81,9 +85,19 @@ function place(
 		position: [-1.6, 0.7, 0.6],
 		castShadows: true,
 	});
+	// A batch made in code: it is no object, so it hides by its active row count rather than with
+	// `setVisible`. Six boxes stand along the front of the floor.
+	const batch = scene.createInstances(geometry.box({ width: 0.2, height: 0.2, depth: 0.2 }), ROWS, {
+		material: materials.standard({ color: '#3f8f5a', roughness: 0.45 }),
+		castShadows: true,
+		receiveShadows: true,
+	});
+	for (let row = 0; row < ROWS; row++) batch.positions.set([-2.4 + row * 0.42, 0.1, 2.2], row * 3);
+	batch.markDirty();
 	const show = (shown: boolean) => {
 		copy.setVisible(shown);
 		sphere.setVisible(shown);
+		batch.setActiveCount(shown ? ROWS : 0);
 	};
 	show(visible);
 	return () => show(true);

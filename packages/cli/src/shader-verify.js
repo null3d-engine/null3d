@@ -141,7 +141,8 @@ export function parseVerifyArgs(args) {
 
 /**
  * The address that checks `path` on `tier`. The `bench` switch publishes the engine on the page,
- * so the check waits for the first frame instead of guessing when the page is ready.
+ * so the check waits for the first frame instead of guessing when the page is ready, and
+ * `shader-tools` turns on the engine's live loading state.
  *
  * @param {string} base
  * @param {string} path
@@ -150,7 +151,11 @@ export function parseVerifyArgs(args) {
 export function verifyUrl(base, path, tier) {
 	const address = new URL(`${base.replace(/\/$/, '')}${path.startsWith('/') ? '' : '/'}${path}`);
 	const switched = new URL(
-		switchedPath(`${address.pathname}${address.search}`, { gpu: tier, bench: '' }),
+		switchedPath(`${address.pathname}${address.search}`, {
+			gpu: tier,
+			bench: '',
+			'shader-tools': '',
+		}),
 		base,
 	);
 	return switched.href;

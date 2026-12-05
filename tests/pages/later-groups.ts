@@ -4,8 +4,8 @@
 // captures its picture, the reference of the other modes. Any other start captures the scene before
 // the later group, asks the sketch to stream the group, and once the sketch's wait has ended
 // captures the scene while the group stands hidden. It then starts a measurement, asks the sketch to
-// show the group, and captures the first frame after the reveal and, once the scene has settled, the
-// picture that compares with the whole start. The measurement keeps drawing until enough frames have
+// show the group, and captures the first frame after the reveal. It then reads frames back until two
+// in a row hold the same pixels, and that settled picture compares with the whole start. The measurement keeps drawing until enough frames have
 // come after the reveal and no window built a pipeline, so a build that arrives late is still
 // counted. It reports the skipped draws and the pipelines that those windows counted, the engine
 // memory before the stream and after it, and the pictures.
@@ -25,6 +25,10 @@ const FRAMES_AFTER = 10;
 const QUIET_WINDOWS = 2;
 /** The most windows that watch the frames after the reveal. */
 const WATCH_WINDOWS = 16;
+/** The most readbacks that wait for the scene to settle after the reveal. */
+const SETTLE_CAPTURES = 40;
+/** The longest wait for the scene to settle, in ms. A software GPU draws slowly, so it is long. */
+const SETTLE_LIMIT_MS = 20_000;
 /** The most captures that wait for a frame after a step. */
 const CAPTURES = 20;
 
@@ -51,6 +55,13 @@ async function pictureAfter(engine: Engine, frame: number) {
 		if (capture.frame > frame) return picture(capture);
 	}
 	throw new Error(`no capture came after the sketch frame ${frame}`);
+}
+
+/** True when two captures hold the same pixels. */
+function samePixels(a: { pixels: Uint8Array }, b: { pixels: Uint8Array }): boolean {
+	if (a.pixels.length !== b.pixels.length) return false;
+	for (let k = 0; k < a.pixels.length; k++) if (a.pixels[k] !== b.pixels[k]) return false;
+	return true;
 }
 
 run('later-groups', async () => {
@@ -101,10 +112,25 @@ run('later-groups', async () => {
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
 	// The engine's shadow fit follows the scene's bounds, so it reaches the whole start's fit over
-	// the frames after the reveal. The settled picture compares the group's full drawing.
-	const settling = await engine.measure(SECONDS);
-	const settled = picture(await engine.captureFrame());
-	const windows: FrameMetrics[] = [await watching, settling];
+	// the frames after the reveal. The picture is settled when two readbacks in a row hold the same
+	// pixels; a scene that never settles fails the page's time limit instead of being compared.
+	const settleStarted = performance.now();
+	let previous = await engine.captureFrame();
+	let current = previous;
+	let settleCaptures = 1;
+	let settledOk = false;
+	while (settleCaptures < SETTLE_CAPTURES && performance.now() - settleStarted < SETTLE_LIMIT_MS) {
+		current = await engine.captureFrame();
+		settleCaptures++;
+		if (samePixels(previous, current)) {
+			settledOk = true;
+			break;
+		}
+		previous = current;
+	}
+	const settled = picture(current);
+	const settleMs = performance.now() - settleStarted;
+	const windows: FrameMetrics[] = [await watching];
 	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
 	let quiet = windows.every((stats) => stats.pipelines === 0) ? windows.length : 0;
 	for (let k = 0; k < WATCH_WINDOWS; k++) {
@@ -125,6 +151,9 @@ run('later-groups', async () => {
 		ready: readyStep,
 		revealed: revealStep,
 		framesAfter: frames(),
+		settledOk,
+		settleCaptures,
+		settleMs,
 		skippedDraws: sum((stats) => stats.skippedDraws),
 		pipelines: sum((stats) => stats.pipelines),
 		memory: {

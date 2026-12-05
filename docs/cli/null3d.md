@@ -902,7 +902,7 @@ The command prints one line for each page and path, and exits with 1 when any pa
 
 On each page, the check asks the browser whether it offers the path: a WebGPU adapter, or a WebGL2 context. A path that the browser lacks is reported as skipped, and so is a start that the engine reports as [E1301](../errors/E1301.md). The other pages and paths still run. A run that skips every page and path exits with 1, because it checked nothing.
 
-The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
+The check finds each page's engine through the `?bench` switch, forces each GPU path with `?gpu=`, and turns on the engine's live loading state with `?shader-tools`. Its own build reads these switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
 
 After it drives a page's states, the check waits for the page's loads and pipelines. It waits until every residency group that the page named is resident, and no pipeline has built for `--settle-ms`. It then reads the words that the page's engine lacked. A group that a page names and never makes resident fails the check with E1231, naming the group. The check exits with 1.
 

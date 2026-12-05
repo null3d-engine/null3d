@@ -1,12 +1,14 @@
 // A residency group that streams in after the first frame, made hidden, warmed up and shown once its
 // textures are on the GPU, draws whole at its reveal, on both GPU paths. The test runs on the dev
 // server and in the production build project. The later group holds a downloaded model whose file
-// gives some meshes instancing of their own, and a sphere with a clear coat, whose shaders load on
-// first use, mapped with a texture that takes many frames to upload. Over the frames from the reveal
-// on, no draw is skipped and no pipeline builds. The settled picture after the reveal matches the
-// reference: the same scene built whole in the setup, whose first frame waits for every texture. The
-// group is invisible while it waits: its picture matches the scene before the stream, its
-// instance-batch rows included. The scene before the stream differs from the reference, so the
+// gives some meshes instancing of their own, a sphere with a clear coat, whose shaders load on first
+// use, mapped with a texture that takes many frames to upload, and a batch of boxes made in code,
+// which hides by its active row count. Over the frames from the reveal on, no draw is skipped and no
+// pipeline builds. The settled picture after the reveal matches the reference with no changed
+// pixel: the same scene built whole in the setup, whose first frame waits for every texture. The
+// page settles the picture by two identical readbacks in a row, within a time limit. The group is
+// invisible while it waits: its picture matches the scene before the stream, its instance-batch rows
+// and its code-made batch included. The scene before the stream differs from the reference, so the
 // comparison can fail. Two control modes break the pattern: objects that show before any frame built
 // their pipelines build pipelines after the reveal, and objects that show before their textures are
 // on the GPU draw another picture at the reveal.
@@ -37,6 +39,9 @@ interface LaterResult {
 	ready?: Step;
 	revealed?: Step;
 	framesAfter?: number;
+	settledOk?: boolean;
+	settleCaptures?: number;
+	settleMs?: number;
 	skippedDraws?: number;
 	pipelines?: number;
 	memory?: { before: number | null; after: number | null; peak: number };
@@ -49,8 +54,8 @@ interface LaterResult {
 /** A channel difference that counts a pixel as changed. */
 const CHANGED = 24;
 
-/** The share of pixels that may differ for two pictures to match. */
-const MATCH = 0.001;
+/** The share of pixels that may differ for two pictures to match: none. */
+const MATCH = 0;
 
 /** The share of pixels that must differ for a control to show that its break moved the picture. */
 const DIFFERS = 0.01;
@@ -108,6 +113,9 @@ function figures(result: LaterResult, reference: Picture) {
 		memory,
 		beforeChanged: before && changedShare(before, reference),
 		hiddenChangedFromBefore: before && hidden && changedShare(hidden, before),
+		settledOk: result.settledOk,
+		settleCaptures: result.settleCaptures,
+		settleMs: result.settleMs,
 		afterChanged: after && changedShare(after, reference),
 		settledChanged: settled && changedShare(settled, reference),
 	};
@@ -134,6 +142,8 @@ for (const gpu of ['webgpu', 'webgl2'])
 		expect(streamed.skippedDraws, 'draws skipped at the reveal').toBe(0);
 		expect(streamed.pipelines, 'pipelines built after the reveal').toBe(0);
 		expect(streamed.framesAfter, 'frames measured after the reveal').toBeGreaterThanOrEqual(10);
+		// The picture is compared only once two readbacks in a row are identical, within the page's limit.
+		expect(streamed.settledOk, 'the scene settled after the reveal').toBe(true);
 		const settledShare = changedShare(streamed.settled as Picture, reference);
 		expect(settledShare, 'the settled reveal differs from the whole start').toBeLessThanOrEqual(
 			MATCH,

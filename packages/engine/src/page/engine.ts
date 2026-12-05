@@ -138,7 +138,7 @@ import {
 	maxCanvasSize,
 	maxInstances,
 } from './limits';
-import { LiveLoading } from './live-loading';
+import { LiveLoading, writesLiveLoading } from './live-loading';
 import { expectedObjectCount, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
@@ -2811,9 +2811,10 @@ async function startEngine(
 	(globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics = metrics;
 	const views = controlViews(control);
 	const { slots } = views;
-	// A page that records its shader words or that a check drives writes its live loading state on
-	// the canvas, so the tool waits for the page's loads and pipelines rather than for its guesses.
-	if (switches.permutations === 'record' || switches.bench) {
+	// A page that records its shader words or that the shader tools check writes its live loading
+	// state on the canvas, so the tool waits for the page's loads and pipelines rather than for its
+	// guesses. No other page, benchmarks included, runs the loop.
+	if (writesLiveLoading(switches)) {
 		live = new LiveLoading(options.canvas, slots);
 		live.start();
 	}

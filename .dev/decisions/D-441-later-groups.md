@@ -2,7 +2,7 @@
 
 Status: decided and built. A group that a scene adds after the first frame follows one documented pattern: create its objects hidden, wait for `scene.warmUp()` and `engine.resident(group)` together, then show them. The pattern works in a production build. The engine writes a live loading state on the canvas while a page records its shader words or a check drives it, and `bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` wait for the groups the page names, its loads and its pipeline builds. A group that a page names and never makes resident fails the run with E1231, and the command exits with 1 without a partial list.
 
-Summary: The production-build test streams a model with its own instancing and a coated sphere after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The settled picture matches the same scene built whole to 0 changed pixels. A reveal without a warm-up builds 4 pipelines on WebGPU and 7 on WebGL2, with 6 and 16 skipped draws. A reveal before the group's textures are resident changes 5.5 to 7.1 per cent of the pixels. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named. A page whose group never becomes resident exits 1 with E1231 and writes no list.
+Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up builds 4 pipelines on WebGPU and 7 on WebGL2, with 6 and 16 skipped draws. A reveal before the group's textures are resident changes 5.5 to 7.1 per cent of the pixels. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
 
 ## Question
 
@@ -29,12 +29,12 @@ The test runs in the main project on the dev server and in the production build 
 | Streamed: hidden group against the scene before the stream, changed pixels | 0 | 0 |
 | Streamed: scene before the stream against the whole start | 7.1% | 7.1% |
 | Streamed: engine WebAssembly memory before, peak | 9.8 MB, 9.8 MB | 10.6 MB, 10.6 MB |
-| No warm-up: skipped draws, pipelines built after the reveal | 6, 4 | 16, 7 |
+| No warm-up: skipped draws, pipelines built after the reveal | 11 to 14, 4 | 16, 7 |
 | No wait: textures that wait at the reveal, changed pixels at the reveal | 4, 6.2% | 4, 5.5% |
 
 The group stands hidden while it waits: its picture matches the scene before the stream exactly, so the instance-batch rows of a hidden copy are hidden too. Before the fix that hides them, the Posts rows drew in the hidden copy's picture.
 
-The pictures compare the first frame after the reveal, and a settled picture taken one 0.5 s measurement later. The settled picture is the one that must match: the engine's shadow fit follows the scene's bounds, and the two starts reach the same fit over the frames after the reveal. Comparing the first frame instead left a 248-pixel difference on the shaded edges of the model, which the fit explains.
+The page reads the first frame after the reveal, then reads frames back until two in a row hold the same pixels, within a limit of 20 s and 40 readbacks. The settled picture is the one that must match. The engine's shadow fit follows the scene's bounds, and the two starts reach the same fit over the frames after the reveal. Comparing the first frame instead left a 248-pixel difference on the shaded edges of the model, which the fit explains. The settled pair came after 2 readbacks, about 30 to 46 ms, on both paths. The limit fails the page rather than comparing a scene that never settles.
 
 The scratch project is `/Users/ram/dev/vp-scratch/later/project`. It links the worktree's engine and Vite plugin, and a Vite config resolves their source under `null3d-source`. Its page loads a later group named `detail` from the setup and adds its objects after the first frame. A live recording of the page gives 21 words; the same page with `?later=off` gives 4, so 17 words come from the later group. A production build with the list passes the check on both GPU paths. A build with a list that lacks `0x40000000`, the group's coated-shader word, fails with:
 
@@ -45,14 +45,14 @@ MISSING / on webgl2: the permutation word 0x40000000
 
 and exit 1. A page with `?stuck`, whose 64 MiB code-made texture cannot upload inside a 3 s limit, fails the recording with E1231 naming the groups `stuck` and `detail`, exit 1, and writes no list. A held recording of the page warns that the group `detail` did not become resident, and its list holds 6 words against the live 21.
 
-The Creek showcase loads its garden and plants in a later group, `detail`. Both waits were already there from [D-437](D-437-residency-groups.md): its models load after the first frame, and the demo now waits for the group before its garden and plants stand, so they appear with their maps. Three cold starts of the demos page, in Chrome for Testing on this Mac's GPU, with the first start's cold Vite transform left out:
+The Creek showcase loads its garden and plants in a later group, `detail`, from [D-437](D-437-residency-groups.md). The demo now creates each group's content hidden, waits for `scene.warmUp()` and `engine.resident('detail')` together, then shows it, and restores each batch's row count. `examples/lib/collected.ts` records what the builders create, so the builders themselves did not change. Three cold starts of the dev server's demos page, in Chrome for Testing on this Mac's GPU, with the cold first start left out:
 
 | Measure | Before | After |
 | --- | --- | --- |
-| First frame | 1,548 and 1,564 ms | 1,564 and 1,588 ms |
-| The garden standing | 4,768 and 4,783 ms | 3,956 and 5,022 ms |
+| First frame | 1,548 and 1,564 ms | 2,050 and 2,377 ms |
+| The garden standing | 4,768 and 4,783 ms | 7,293 and 8,497 ms |
 
-The first frame stays under ten seconds. The garden's time is within run-to-run noise, because the group's textures were largely uploaded when its files arrived.
+The production build of the demos page gave 1,912 and 2,156 ms to its first frame and 7,650 and 8,053 ms to the standing garden; its cold first start took 2,400 ms and 10,196 ms. The first frame stays under ten seconds. The garden stands later because it waits for its pipelines and its group's textures, which is the trade the pattern makes: the group appears whole rather than with base colors and popping objects.
 
 ## Look
 
@@ -62,11 +62,11 @@ The streamed group looks the same as the group built whole, once the scene has s
 
 The documented pattern has two waits, and they run together: `scene.warmUp()` builds the pipelines of the hidden objects, and `engine.resident(group)` waits for the group's textures. A production build needs no other change: the sketch is bundled, its shader files load on first use, and a parked pipeline holds the warm-up until its file arrives.
 
-`PrefabInstance.setVisible` hides and shows its instance batches with its objects. A batch keeps the row count that it drew with, so a copy hidden with a reduced count shows that count again. The rows sit beside the group in the world, so the group's flag alone left them visible.
+`PrefabInstance.setVisible` hides and shows its instance batches with its objects. A batch keeps the row count that it drew with, so a copy hidden with a reduced count shows that count again. The rows sit beside the group in the world, so the group's flag alone left them visible. The copy sets the count on the batch that owns the rows, and the core makes every part of that batch follow its source. A unit test instantiates a node with two primitives and checks the source and every part.
 
-The live loading state is `data-null3d-loading` on the engine's canvas, a JSON text with `loading`, `groups`, `resident`, `running`, `builds` and `building`. The page writes it only when the page records its shader words (`?permutations=record`) or a check drives it (`?bench`), and removes it when the engine stops. The sketch thread reports each group as a load or a texture names it and the groups whose loads run. The drawing thread publishes a cumulative pipeline build count in two new control slots, `PipelinesBuilding` and `PipelinesStarted`, so a build that starts and ends between two reads is visible. The count is cumulative rather than a sampled flag because the alternative lost builds.
+The live loading state is `data-null3d-loading` on the engine's canvas, a JSON text with `loading`, `groups`, `resident`, `running`, `builds` and `building`. The page writes it only for the shader tools' own switches, `?permutations=record` for a recording and `?shader-tools` for a check. No benchmark page and no demo starts it, so no timing includes its work. The sketch thread reports each group as a load or a texture names it and the groups whose loads run. The drawing thread publishes a cumulative pipeline build count in two new control slots, `PipelinesBuilding` and `PipelinesStarted`, so a build that starts and ends between two reads is visible. The count is cumulative rather than a sampled flag because the alternative lost builds. A frame with no change compares two atomic slots and five numbers, and makes no array and no text.
 
-`bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` call `waitForLoads`: every group that the page named is resident, no load runs, and `builds` has not changed for `--settle-ms`. They read a page's words only after that. A page that writes no live state, such as a build that ignores the switch, keeps the old behavior. The held path reads the state once, after the words, and warns about the named groups that are not resident, the first view aside: the held frame draws the first view's objects, so their pipelines are asked for.
+`bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` call `waitForLoads`: every group that the page named is resident, no load runs, and `builds` has not changed for `--settle-ms`. They read a page's words only after that. The wait keys on the pipeline that is parked or building: a pipeline whose word the narrowed list lacks is skipped before any build starts, so it leaves `building` false and the wait clears. Verify then reports the missing word, not the time limit. A page that writes no live state, such as a build that ignores the switch, keeps the old behavior. The held path reads the state once, after the words, and warns about the named groups that are not resident, the first view aside: the held frame draws the first view's objects, so their pipelines are asked for.
 
 E1231 is the tools' error, not an engine runtime error. It names the group that stayed not resident, or the load or pipeline that kept the page loading, and both commands exit 1 without writing a list. A page that fails with E1231 gets no second try, since the second try waits the same time again.
 
@@ -78,11 +78,15 @@ Rejected:
 - Reporting a held recording's missed groups as an error. Hold mode cannot draw a later group by design, so the warning names the groups and the live command covers them.
 - A second try for a group that never becomes resident.
 - Hiding a copy's batches by giving each row a hidden layer, or by a parent group. Batch rows carry their own layers, and the prefab's batches are not children.
+- Starting the live state on the benchmark switch. Every benchmark page would then run its frame loop and make its garbage, and its timings would include both.
+- Settling a picture for a fixed time. A fixed wait is a sample: the page now waits for two readbacks in a row to hold the same pixels, within a limit that fails a scene that never settles.
+- A new API for hiding code-made content. `setVisible` hides objects and `setActiveCount` hides a batch, both public already. The Creek demo collects what its builders create and restores each batch's capacity.
 
 ## Consequences
 
 - Public: `PrefabInstance.setVisible` is in the API snapshot and in [Models and copies](../../docs/api/scene.md#models-and-copies). The canvas attribute `data-null3d-loading` is a tool contract in [shaders record](../../docs/cli/null3d.md#shaders-record). The two control slots are internal.
-- The engine: `scene/scene.ts` hides a copy's batch rows. `page/live-loading.ts` holds the state, `render/scene-renderer.ts` publishes the builds, and `sketch/runner.ts`, `workers/protocol.ts` and `workers/sketch-worker.ts` carry the group messages.
+- The engine: `scene/scene.ts` hides a copy's batch rows. `page/live-loading.ts` holds the state, `render/scene-renderer.ts` publishes the builds, and `sketch/runner.ts`, `workers/protocol.ts` and `workers/sketch-worker.ts` carry the group messages. `page/switches.ts` adds `?shader-tools`.
+- The demos: `examples/lib/collected.ts` records what a builder creates and hides or shows it. The Creek showcase hides its garden and plants, warms up and waits for the detail group, then shows them.
 - The tools: `packages/cli/src/shader-loading.js` holds the read and the wait; `shader-record.js` and `shader-verify.js` call it. E1231 is the tools' code.
 - Docs and skills: [A later loading stage](../../docs/guides/loading-screens.md#a-later-loading-stage) shows the pattern, the start-time guide names it, and the CLI page gives both commands' waits and the attribute. The agent skill's testing note names the later groups.
 - Task D (D-440) owns progressive mip upload and freeing a group's texture data after upload. This task reports the streamed test's engine memory only, which is small because its scene is small. The 438-texture page's peak is D-440's to give.
