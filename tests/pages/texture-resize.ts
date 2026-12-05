@@ -37,18 +37,28 @@ run('texture-resize', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	let report: { frame: number; heldBack: number[]; uploaded: boolean[] } | undefined;
+	let reported: () => void = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		reported = resolve;
+	});
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/texture-resize-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 		preset: 'low',
 		onSketchMessage(name, data) {
-			if (name === 'first-frame')
+			if (name === 'first-frame') {
 				report = data as { frame: number; heldBack: number[]; uploaded: boolean[] };
+				reported();
+			}
 		},
 	});
 	await engine.firstFrame;
+	// The capture is the frame after the first frame. The progressive full chains upload in that
+	// frame and swap in the next, so the quads still show the reduced first maps.
 	const capture = await engine.captureFrame();
+	// The sketch's report of the first frame gives the levels that the first maps held back.
+	await Promise.race([arrived, new Promise((resolve) => setTimeout(resolve, 2000))]);
 	const mode = engine.mode;
 	await engine.destroy();
 	// The capture's first row is the canvas top. The world's y grows up from the bottom.

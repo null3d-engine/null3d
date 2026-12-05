@@ -79,7 +79,7 @@ Inside a group, a texture's first map uploads before any full chain, then by the
 
 `engine.resident(group)` resolves the first time that the group's first maps are all on the GPU. Then no load of the group runs, and none of its textures waits for its first map. A progressive texture's hidden full chain does not hold the wait. With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
 
-`engine.resident(group, { full: true })` resolves when every full chain of the group is up, so no texture of the group still draws a reduced first map. Each group keeps one wait of each kind. The wait ignores the levels that the memory budget drops for its own reasons, and a later budget reload does not reopen it.
+`engine.resident(group, { full: true })` resolves when every full chain of the group is up, so no texture of the group still draws a reduced first map. Each group keeps one wait of each kind. The wait ignores the levels that the memory budget drops for its own reasons, and a later budget reload does not reopen it. A memory budget's load again of a texture counts as a full-chain wait: `resident(group, { full: true })` waits for its swap, and the wait for the first maps does not.
 
 A later group's first maps upload behind the first view's full chains, because group order comes first. So a later group's residency includes those full chains.
 

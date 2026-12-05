@@ -32,8 +32,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`the gate lowers the engine-memory peak of the later group, on ${gpu}`, async ({ page }) => {
 		test.setTimeout(300_000);
 		const base = `gpu=${gpu}&ktx2=1&memory=1&wave=0&upload=8388608`;
-		// Every load starts in the setup: the whole scene's data waits together.
-		const whole = await run(page, `${base}&mode=first-view&copies=off`);
+		// The whole-scene peak: every load starts in the setup and waits together.
+		const whole = await run(page, `${base}&mode=all&copies=off`);
 		expect(whole.error).toBeUndefined();
 		expect(whole.wasmBytes).not.toBeNull();
 		// The later group's loads start after the setup, and the gate holds them until the first

@@ -21,7 +21,10 @@ function quad(size: number, x: number, y: number): MeshArrays {
 
 export default defineSketch(
 	async ({ scene, materials, geometry, assets, page, post, quality, time, engine }) => {
-		quality.set({ minRenderScale: 1, maxRenderScale: 1 });
+		// The smallest upload budget. The progressive full chains upload in the frame after the
+		// first frame at this size, and the swap comes a frame later, so the capture after the first
+		// frame still draws the reduced first maps.
+		quality.set({ uploadBytesPerFrame: 65536, minRenderScale: 1, maxRenderScale: 1 });
 		post.set({ toneMapping: 'none' });
 		scene.setBackground('#000000');
 		const camera = scene.createOrthographicCamera({

@@ -69,7 +69,9 @@ Every call that makes a texture takes these options:
 
 A `priority` orders the textures of one group and stage. The first view's first maps go before every later group and full chain whatever their priority, so it orders the loads within one group.
 
-A `progressive` texture uploads a chain without its largest `holdBackLevels` levels first, so the first frame draws reduced detail. Its full chain uploads behind it and swaps in, from the same download or data. The visible chain starts at level `holdBackLevels`: a 64 x 64 texture with `holdBackLevels: 1` first draws a 32 x 32 chain. A small texture, or one with a single mip level, holds back what it can. An image with `mipmaps: false` holds back none, because it has no level to leave. `texture.heldBackLevels` gives the levels that the first map leaves out. It is 0 once the full chain is up. `droppedLevels` keeps its meaning of the memory budget's drops; a progressive hold is not a drop, and the budget neither restores it nor counts it.
+A `progressive` texture uploads a chain without its largest `holdBackLevels` levels first, so the first frame draws reduced detail. Its full chain uploads behind it and swaps in, from the same download or data. The visible chain starts at level `holdBackLevels`: a 64 x 64 texture with `holdBackLevels: 1` first draws a 32 x 32 chain.
+
+A small texture, or one with a single mip level, holds back what it can. An image with `mipmaps: false` holds back none, because it has no level to leave. `texture.heldBackLevels` gives the levels that the first map leaves out, and it is 0 once the full chain is up. `droppedLevels` keeps its meaning of the memory budget's drops. A progressive hold is not a drop, and the budget neither restores it nor counts it.
 
 `holdBackLevels` without `progressive: true`, or a value outside 1 to 3, throws [E1208](../errors/E1208.md) in every build. So does a `priority` outside -128 to 127.
 
@@ -358,7 +360,7 @@ The asset tool counts texture bytes with the engine's own rules, which the packa
 
 On the page, `engine.measure()` gives the same counts as `textures`: the bytes that textures use, the bytes that they hold with the free layers, and the budget. It splits the used bytes into 2D maps, cube textures and 3D textures ([Texture memory](stats.md#texture-memory)).
 
-The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
+The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. A progressive texture's held-back levels are not a drop: `heldBackLevels` gives them, and the budget neither counts nor restores them. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
 
 ## Both GPU paths
 
