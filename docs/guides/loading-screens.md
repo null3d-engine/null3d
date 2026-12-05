@@ -357,7 +357,7 @@ void engine.resident('detail').then(hideDetailBar); // the later textures are on
 
 `engine.texturesResident` covers every load that the setup calls, in every group. So a loader that waits for it also waits for the later group. When the later loads start at the first frame, the promise resolves with the first view, before they start.
 
-Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call.
+Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call. To show the later group whole when it arrives, see [A later loading stage](#a-later-loading-stage).
 
 ### A reduced first map
 

@@ -150,6 +150,8 @@ The loading screen hides at `engine.firstFrame` and `engine.resident()`. A small
 
 A scene without groups behaves as a single first view, because every load joins it without the option.
 
+To add a later group after the first frame, create its objects hidden. Wait for `scene.warmUp()` and `engine.resident(group)` together, then show them ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+
 ### Draw a reduced first map
 
 A first view's texture can skip its largest levels at first. Set `progressive: true` on `loadTexture` or `loadGltf`, and `holdBackLevels` names how many of the largest levels the first map leaves out:
