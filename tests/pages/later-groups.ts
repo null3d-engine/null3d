@@ -156,10 +156,12 @@ run('later-groups', async () => {
 		quietStart = await engine.measure(SECONDS);
 	const tier = engine.capabilities.tier;
 	if (mode === 'whole') {
-		// The first view's first maps are resident when `texturesResident` resolves; its later mip
-		// levels follow. Wait for the full chains, then settle, so the reference is the scene at the
-		// detail that the streamed reveal shows.
-		await engine.resident('first-view', { full: true });
+		// `texturesResident` has already waited for every full chain. A single capture can still land
+		// before a far shadow cascade has drawn, so draw the same ten frames that the streamed side
+		// draws, then capture the reference only after two frames in a row hold the same pixels.
+		let drawn = 0;
+		for (let k = 0; k < WATCH_WINDOWS && drawn < FRAMES_AFTER; k++)
+			drawn += (await engine.measure(SECONDS)).frames;
 		const referenceSettled = await settledCapture(engine);
 		const reference = picture(referenceSettled.capture);
 		const textureAtCapture = textureWatch.pending;
@@ -170,6 +172,7 @@ run('later-groups', async () => {
 			settledPipelines: quietStart.pipelines,
 			reference,
 			wholeSettled: {
+				frames: drawn,
 				captures: referenceSettled.captures,
 				ms: referenceSettled.ms,
 				settledOk: referenceSettled.settledOk,
