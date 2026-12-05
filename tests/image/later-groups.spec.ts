@@ -81,7 +81,10 @@ function changedShare(a: Picture, b: Picture): number {
 
 /** Starts the page in `mode` on `gpu`, and gives its result once the start passed. */
 async function start(page: Page, gpu: string, mode: string): Promise<LaterResult> {
-	await page.goto(`later-groups.html?gpu=${gpu}&mode=${mode}&shader-tools`);
+	// ?tier=off keeps the governor out of the lowest quality tier, whose sun-shadow cut would clear
+	// the scene's shadows and rebuild pipelines during the measurement. The test then measures the
+	// presets alone, with the sun's shadows and the automatic shadow fit on.
+	await page.goto(`later-groups.html?gpu=${gpu}&mode=${mode}&shader-tools&tier=off`);
 	const result = await pageResult<LaterResult>(page, 150_000);
 	expect(result.error, mode).toBeUndefined();
 	expect(result.failures, mode).toEqual([]);
