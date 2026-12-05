@@ -24,8 +24,12 @@ const SETTLE_WINDOWS = 20;
 const FRAMES_AFTER = 10;
 /** The windows in a row that must build no pipeline before the page stops measuring. */
 const QUIET_WINDOWS = 2;
-/** The most windows that watch the frames after the reveal. */
-const WATCH_WINDOWS = 16;
+/**
+ * The most windows that watch the frames after the reveal. A slow software path may draw fewer
+ * than one frame in a half-second window, so the cap allows the ten-frame wait to finish at that
+ * rate; on a real GPU the quiet-window rule stops the watch far sooner.
+ */
+const WATCH_WINDOWS = 60;
 /** The most readbacks that wait for the scene to settle after the reveal. */
 const SETTLE_CAPTURES = 40;
 /** The longest wait for the scene to settle, in ms. A software GPU draws slowly, so it is long. */
