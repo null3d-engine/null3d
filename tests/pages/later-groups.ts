@@ -114,10 +114,13 @@ run('later-groups', async () => {
 	engine.postToSketch('reveal');
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
-	// The engine's shadow fit follows the scene's bounds, so it reaches the whole start's fit over
-	// the frames after the reveal. The picture is settled when two readbacks in a row come from
-	// different frames and hold the same pixels; a scene that never settles fails the page's time
-	// limit instead of being compared.
+	// The engine's shadow distance holds the fit from before the reveal for one step, so a readback
+	// taken inside that step carries the old fit. This measurement draws through the step, so the
+	// fit releases before the readbacks compare. Its window counts any pipeline that a late build
+	// puts after the reveal.
+	const hold = await engine.measure(SECONDS);
+	// The picture is settled when two readbacks in a row come from different frames and hold the
+	// same pixels; a scene that never settles fails the page's time limit instead of being compared.
 	const settleStarted = performance.now();
 	let previous = await engine.captureFrame();
 	let current = previous;
@@ -134,7 +137,7 @@ run('later-groups', async () => {
 	}
 	const settled = picture(current);
 	const settleMs = performance.now() - settleStarted;
-	const windows: FrameMetrics[] = [await watching];
+	const windows: FrameMetrics[] = [await watching, hold];
 	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
 	let quiet = windows.every((stats) => stats.pipelines === 0) ? windows.length : 0;
 	for (let k = 0; k < WATCH_WINDOWS; k++) {

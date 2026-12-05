@@ -58,15 +58,6 @@ const CHANGED = 24;
 /** The share of pixels that may differ for two pictures to match: none. */
 const MATCH = 0;
 
-/**
- * The share that a casting group's sun-shadow fit may move the settled picture. The fit follows the
- * scene's bounds, so a group that joins after the first frame settles its shadow edge over the
- * following frames, and it can settle to a different state than the same scene built whole. The
- * measured share is 0.008506944 on a real GPU and on CI's software path, on both GPU paths, and it
- * can settle either way, so the allowance is 0.0086 everywhere: the worst case must pass.
- */
-const SHADOW_FIT_SHARE = 0.0086;
-
 /** The share of pixels that must differ for a control to show that its break moved the picture. */
 const DIFFERS = 0.01;
 
@@ -154,11 +145,12 @@ for (const gpu of ['webgpu', 'webgl2'])
 		expect(streamed.framesAfter, 'frames measured after the reveal').toBeGreaterThanOrEqual(10);
 		// The picture is compared only once two readbacks in a row are identical, within the page's limit.
 		expect(streamed.settledOk, 'the scene settled after the reveal').toBe(true);
-		// The picture check compares the settled picture, allowing the measured shadow-fit share on
-		// either path. The reveal frame's own checks are above.
+		// The picture check compares the settled picture: once the shadow distance's hold has
+		// released, the streamed reveal matches the whole start at 0 changed pixels on both GPU
+		// paths, on a real GPU and on a software path. The reveal frame's own checks are above.
 		const settledShare = changedShare(streamed.settled as Picture, reference);
 		expect(settledShare, 'the settled reveal differs from the whole start').toBeLessThanOrEqual(
-			SHADOW_FIT_SHARE,
+			MATCH,
 		);
 		// The comparison can fail: the scene before the stream lacks the group.
 		const beforeShare = changedShare(streamed.before as Picture, reference);
