@@ -11,7 +11,9 @@
 // controls pick a time of day (a summer morning at its start) and turn the effects on and off, among them a
 // "DSLR" lens with depth of field. For held frames, the sketch's address takes the mood:
 // `?mood=Midday&dslr`. `?grown` grows the trees before the first frame, as a held frame does, so a
-// test that compares live frames sees the whole scene from its first frame on.
+// test that compares live frames sees the whole scene from its first frame on. A live page loads
+// the trees, the town's models and the people in a later residency group, with progressive first
+// maps: the first frame does not wait for them, and their textures upload behind the first view's.
 import { defineSketch } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import { type CameraBounds, createCinematic, type Shot } from '../../lib/cinematic';
@@ -145,6 +147,14 @@ function hexOf(hex: string): [number, number, number] {
 }
 
 const params = new URL(import.meta.url).searchParams;
+
+/**
+ * The load options of the live page's models: a later residency group, whose textures upload after
+ * the first view's, and a progressive first map, so each model joins with reduced maps and gains its
+ * full detail over the frames that follow. A held frame, a replay and `?grown` load the models in
+ * the first view instead, so their first frame shows the finished scene.
+ */
+const LATER = { group: 'detail', progressive: true } as const;
 
 /** The places that the camera's route visits, where the island's people walk as models. */
 const WATCH = SHOTS.map((shot) => shot.position);
@@ -338,6 +348,7 @@ export default defineSketch(
 		const pool = askedPool === null ? undefined : Number(askedPool);
 		const town = createTown(ctx, {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
+			...(grownFirst ? {} : { load: LATER }),
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
 		const settleTown = (): Promise<void> =>
@@ -381,7 +392,7 @@ export default defineSketch(
 		// A live page loads the models after its first frame, so the load never holds the first frame.
 		// The placeholders move meanwhile, and they leave when the models stand.
 		const settleTraffic = (): Promise<void> =>
-			loadLifeModels(ctx).then(
+			loadLifeModels(ctx, LATER).then(
 				(models) => {
 					try {
 						const grown = createTraffic(ctx, models, trafficOptions);
@@ -421,7 +432,7 @@ export default defineSketch(
 		const landed = (): void => page.post('growing', { done: ++stood, total: batches });
 		if (!grownFirst) page.post('growing', { done: 0, total: batches });
 		const loadLater = (): void => {
-			void createTrees(ctx, camera, { spires: false, wind })
+			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
 				.then(
 					(grown) => {
 						trees = grown;

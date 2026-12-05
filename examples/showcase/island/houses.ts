@@ -8,7 +8,7 @@
 // its kind, so a form's hundreds of copies cost a few draw calls and each copy picks its own level.
 // A plot keeps its approved footprint, height and yaw: every form stands at its kind's own extents,
 // with the front toward +z, as the code-built house forms do.
-import type { InstanceBatch, SketchContext } from '@null3d/engine';
+import type { InstanceBatch, LoadGltfOptions, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 
@@ -85,10 +85,11 @@ function optionalPart(part: (name: string) => Part, name: string): Part | undefi
  * Loads the forms from the file. A form without its walls or its roof is left out, so the town
  * keeps that kind's code-built house instead of a broken one.
  */
-export async function loadHouses({
-	assets,
-}: SketchContext): Promise<readonly (HouseModel | undefined)[]> {
-	const part = partsOf(await assets.loadGltf(HOUSES_MODEL));
+export async function loadHouses(
+	{ assets }: SketchContext,
+	load?: LoadGltfOptions,
+): Promise<readonly (HouseModel | undefined)[]> {
+	const part = partsOf(await assets.loadGltf(HOUSES_MODEL, load));
 	return HOUSE_MODELS.map(({ kind, form }) => {
 		const walls = optionalPart(part, partName(form, 'walls'));
 		const roof = optionalPart(part, partName(form, 'roof'));
