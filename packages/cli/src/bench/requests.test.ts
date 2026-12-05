@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { extensionOf, RequestLog, summarizeRequests } from './requests.js';
+import { extensionOf, RequestLog, summarizeRequests, waitForNetworkQuiet } from './requests.js';
 
 /** The page's navigation, on the clock of 1970, in milliseconds. */
 const ORIGIN = 1_700_000_000_000;
@@ -245,5 +245,99 @@ describe('summarizeRequests', () => {
 		expect(extensionOf('https://x.test/models/')).toBe('none');
 		expect(extensionOf('https://x.test/.hidden')).toBe('none');
 		expect(extensionOf('https://x.test/v1.2/data')).toBe('none');
+	});
+});
+
+describe('waitForNetworkQuiet', () => {
+	/**
+	 * A network whose state changes at the script's times, in milliseconds from the wait's start:
+	 * `count` requests seen, `running` of them not ended. The clock moves only when the wait sleeps.
+	 */
+	const scripted = (script: { at: number; count: number; running: number }[]) => {
+		let time = 0;
+		let index = 0;
+		let count = 0;
+		let running = 0;
+		const advance = () => {
+			while (index < script.length && (script[index]?.at ?? Infinity) <= time) {
+				count = script[index]?.count ?? count;
+				running = script[index]?.running ?? running;
+				index++;
+			}
+		};
+		return {
+			log: {
+				get count() {
+					return count;
+				},
+				get running() {
+					return running;
+				},
+			},
+			now: () => time,
+			sleep: async (step: number) => {
+				time += step;
+				advance();
+			},
+			time: () => time,
+		};
+	};
+	const QUIET = { quietMs: 250, maxMs: 5000, pollMs: 100 };
+
+	it('settles once nothing runs and no request has started for the quiet time', async () => {
+		const network = scripted([
+			{ at: 0, count: 1, running: 1 },
+			{ at: 400, count: 1, running: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(400);
+	});
+
+	it('follows a request that starts after the last mark to its answer', async () => {
+		const network = scripted([
+			{ at: 300, count: 1, running: 1 },
+			{ at: 900, count: 1, running: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(900);
+	});
+
+	it('restarts the quiet time when another request starts', async () => {
+		const network = scripted([
+			{ at: 0, count: 1, running: 1 },
+			{ at: 200, count: 1, running: 0 },
+			{ at: 300, count: 2, running: 1 },
+			{ at: 500, count: 2, running: 0 },
+		]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(600);
+	});
+
+	it('fails at its limit while a request keeps running', async () => {
+		const network = scripted([{ at: 0, count: 1, running: 1 }]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			quietMs: 250,
+			maxMs: 1000,
+			pollMs: 100,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(false);
+		expect(network.time()).toBe(1000);
 	});
 });

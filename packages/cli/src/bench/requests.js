@@ -223,6 +223,41 @@ export class RequestLog {
 	}
 }
 
+/**
+ * Waits until the page's network has settled: no request is running and no request has started
+ * for `quietMs`. A request that starts restarts the quiet time, so a lazy request that begins after
+ * the last mark is followed to its answer instead of being read mid-flight. Returns true when the
+ * network settled within `maxMs`, and false when that limit passed with a request still running or
+ * one just started. `now` and `sleep` are given for tests.
+ *
+ * @param {{ readonly count: number, readonly running: number }} log
+ * @param {{ quietMs: number, maxMs: number, pollMs?: number, now?: () => number, sleep?: (ms: number) => Promise<void> }} options
+ * @returns {Promise<boolean>}
+ */
+export async function waitForNetworkQuiet(
+	log,
+	{
+		quietMs,
+		maxMs,
+		pollMs = 100,
+		now = Date.now,
+		sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+	},
+) {
+	const until = now() + maxMs;
+	let counted = log.count;
+	let quietSince = now();
+	for (;;) {
+		if (log.running === 0 && now() - quietSince >= quietMs) return true;
+		if (now() >= until) return false;
+		await sleep(pollMs);
+		if (log.count !== counted) {
+			counted = log.count;
+			quietSince = now();
+		}
+	}
+}
+
 /** The extension of an address's file, such as `ktx2`, or `none`. */
 export function extensionOf(/** @type {string} */ url) {
 	const name = new URL(url).pathname.split('/').pop() ?? '';
