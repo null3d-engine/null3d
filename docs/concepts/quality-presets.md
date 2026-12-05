@@ -225,7 +225,7 @@ Every layer then takes the size of the preset's `heroTileSize`: 1,024 texels on 
 
 ### Texture filtering and uploads
 
-The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget limits the texel bytes that one frame sends to the GPU, so loading many textures does not make one frame slow. A larger texture goes up over several frames. `quality.set({ maxAnisotropy, uploadBytesPerFrame })` changes either during play.
+The anisotropic filtering cap limits the `anisotropy` option of every texture, so surfaces seen at a slant cost fewer texture reads on the lighter presets. The upload budget sets the texel bytes that one frame sends to the GPU. [Hard limits on each device](#hard-limits-on-each-device) gives its values and the option that changes it. `quality.set({ maxAnisotropy })` changes the cap during play.
 
 ### Texture memory
 
@@ -327,7 +327,7 @@ It runs beside the depth prepass, which ambient occlusion and screen-space bounc
 
 ## Hard limits on each device
 
-The engine fixes these limits. They decide what a scene may hold and what it may load. Read them before you plan a scene's memory and its start.
+The engine sets these limits. The texture budget, the upload budget and the memory maximum can change; the material table cannot. Read them before you plan a scene's memory and its start.
 
 | Limit | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |

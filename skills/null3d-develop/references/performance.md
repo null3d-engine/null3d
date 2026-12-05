@@ -52,16 +52,18 @@ These numbers are starting points. The engine docs page `guides/performance` hol
 
 A start has gates of its own, beside the frame gates. They are hard lines. A first view past one does not meet its budget, and the fix is the scene's.
 
-| Gate | Phone, Low | Tablet, Medium |
-| --- | --- | --- |
-| First frame from navigation | 20 s at 20 Mbit/s; 22 s at 10 Mbit/s when the first view downloads 10 MiB or less | 20 s at 20 Mbit/s |
-| First view's download, its own files only | 20 MiB; 10 MiB at 10 Mbit/s | 20 MiB |
-| First view's textures on the GPU | 80 MiB; 64 MiB at 10 Mbit/s | 80 MiB |
-| First frame's pipelines | 24 | 24 |
-| Placed triangles | 800,000 | 800,000 |
-| Draw calls | 200 | 200 |
+| Gate | Phone, Low |
+| --- | --- |
+| First frame from navigation | 20 s at 20 Mbit/s; 22 s at 10 Mbit/s when the first view downloads 10 MiB or less |
+| First view's download, its own files only | 20 MiB; 10 MiB at 10 Mbit/s |
+| First view's textures on the GPU | 80 MiB; 64 MiB at 10 Mbit/s |
+| First frame's pipelines | 24 |
+| Placed triangles | 750,000 |
+| Draw calls | 200 at most |
 
-A desktop starts at High, where the larger texture budget holds the first view. Its pipelines build far faster, so the 10-second bar is its gate, and every demo meets it (SKILL.md section 3).
+A tablet starts at Medium and keeps the 1,008 MiB texture cap. The phone's first-view gates apply to it; the engine has no separate tablet limit.
+
+A desktop starts at High, where the larger texture budget holds the first view. Its pipelines build far faster, so its gate is 10 s on a developer's computer with a GPU of its own. The engine's demos meet it.
 
 The first view's 80 MiB is a share of Low's 256 MiB texture budget. The rest of the scene loads after the first frame in later residency groups. The 24 pipelines are the first frame's count, not the scene's.
 
@@ -69,7 +71,7 @@ Choose the first-view set when you plan the scene, at the mock-up stage, before 
 
 Splitting them then costs the picture or the schedule. The plan names the first view's models, textures, materials and pipelines, and the later groups take the rest.
 
-`bunx @null3d/cli assets budget` checks a scene file against these gates before the page runs (`cli/null3d`, "assets budget"). `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's marks, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Its `maxFirstFrameBytes` counts every request before the first frame, the engine's files too, so it is larger than the first view's own download. Read the budget model and its rates in `guides/start-time#budget-a-start`.
+`bunx @null3d/cli assets budget` checks a scene file's download, resident textures, pipelines, triangles and draws before the page runs (`cli/null3d`, "assets budget"). It cannot check a time. `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's first-frame time, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Its `maxFirstFrameBytes` counts every request before the first frame, the engine's files too, so it is larger than the first view's own download. Read the budget model and its rates in `guides/start-time#budget-a-start`.
 
 ## 3. How to measure
 

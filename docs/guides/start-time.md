@@ -119,7 +119,8 @@ The rates below are for a mid-range phone at Low. Measure your page for its own 
 | `R_d` | About 60 MiB/s for meshes and KTX2 files, about 12 MiB/s for PNG | Planning figures for the CPU decode, not measurements. A mesh's parse and a KTX2 decode both run on the CPU. PNG is the slowest of the common image decodes. Image decode runs beside the download, so the model counts the meshes here and the textures in `V` |
 | `R_u` | About 100 MiB/s | Low lets a frame upload 2 MiB, and frames that only upload run at about 50 per second |
 | `c` | About 0.12 s | A Pixel 9 built 45 to 63 pipelines in 3.1 to 6.7 s |
-| `t_engine` | About 5 s | The engine's small demo drew its first frame at 4.0 s on a Pixel 9, and a page adds its own scripts and UI || `t_draw` | About 0.3 s | One frame at the render scale that the first view pins |
+| `t_engine` | About 5 s | The engine's small demo drew its first frame at 4.0 s on a Pixel 9, and a page adds its own scripts and UI |
+| `t_draw` | About 0.3 s | One frame at the render scale that the first view pins |
 
 At those rates, the example below comes to about 19.8 s. It downloads 20 MiB and holds 40 MiB of meshes and 80 MiB of textures. It also builds 24 pipelines before a 1.8 s scene build.
 
@@ -168,16 +169,17 @@ A reduced first map saves bytes on the GPU and the upload time, but it downloads
 
 ### Read a model's materials once
 
-A page that reads a model's material data again pays a round trip for each model. A loader asks for the head of a glTF file by range request, often the first 128 KiB. When the JSON chunk runs past that range, the host answers with the whole file, and the page downloads the model twice. A large model can hold such a chunk.
+A page that reads a model's material data again pays a round trip for each model. A loader asks for the head of a glTF file by range request, often the first 128 KiB. When the JSON chunk runs past that range, the loader asks again for the whole file, and the page downloads the model twice. A large model can hold such a chunk.
 
 Read the materials from the parsed prefab instead. `prefab.materialValues` gives each material's name, values and maps in the file's order, and `prefab.mapsOf(material)` gives a material's textures:
 
 ```ts
+const hall = await assets.loadGltf('/models/hall.glb');
 const light = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
-for (const file of hall.materialValues) {
-  // file.name, file.values and file.maps hold the material as the file gives it.
-  if (file.unlit) continue;
-  for (const material of file.materials) material.setMaps({ lightMap: light.texture });
+for (const entry of hall.materialValues) {
+  // entry.name, entry.values and entry.maps hold the material as the file gives it.
+  if (entry.unlit) continue;
+  for (const material of entry.materials) material.setMaps({ lightMap: light.texture });
 }
 ```
 
