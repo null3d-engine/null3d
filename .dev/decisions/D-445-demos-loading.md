@@ -62,7 +62,11 @@ The shared-textures demo's three copies read one texture and all show at once. T
 
 The benchmarks and the three.js comparisons keep everything loaded, per the owner's exception. The Creek showcase already carries the later-group pattern from [D-441](D-441-later-groups.md).
 
-Every other demo loads no file, so no loading feature applies to it and its start does not change. The asset audit sized the models' images. The BoomBox carries four 2048-square maps, and the island's plants and people carry KTX2 atlases. The Knight carries one 1024-square map of 13.8 KB. No demo has a scene file for a load-budget report, so `bench start` gives their measured starts instead.
+The sound demo loads its rain, stream and two thunder files when the speaker button starts the sound. The skyway showcase loads its hover, passing, rain and thunder loops the same way. The creek and island showcases load their wind, water and leaf loops the same way, beside the models above. These are audio files, not textures or models, so no residency group, priority or progressive map applies, and their starts do not change.
+
+The remaining demos load no file, so no loading feature applies to them either.
+
+The asset audit sized the models' images. The BoomBox carries four 2048-square maps, and the island's plants and people carry KTX2 atlases. The Knight carries one 1024-square map of 13.8 KB. No demo has a scene file for a load-budget report, so `bench start` gives their measured starts instead.
 
 The readiness marks need no loader code. `createEngine` writes each mark on the demo's canvas. `bench start` read the marks in the table above from the pages alone. The examples loader already waits on `engine.firstFrame` and counts a later group's `texture-upload` reports.
 
