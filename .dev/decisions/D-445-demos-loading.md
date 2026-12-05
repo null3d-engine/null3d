@@ -20,7 +20,7 @@ Which demos in `examples/` have detail that their first view does not need? Whic
 
 Each start is a production build of `examples/`. `bench start` opened it cold in a new browser with `--page '/?demo=<name>' --profile phone-20,desktop --runs 3`. The table gives the median of the two runs after the first, in ms from navigation.
 
-The before runs ran at 22:37 to 22:41 with load averages 6.1 to 7.9. The after runs ran at 22:41 to 22:46 with 5.9 to 10.7. The machine has 14 cores. The JSON is in `/Users/ram/dev/vp-scratch/demos/`.
+The before runs ran at 22:37 to 22:41 with load averages 6.1 to 7.9. The after runs ran at 22:41 to 22:46 with 5.9 to 10.7. The machine has 14 cores. The JSON is in the task's evidence folder, in a scratch folder outside the repository.
 
 | Demo | Profile | Before: first frame | After: first frame | Change |
 | --- | --- | ---: | ---: | ---: |
@@ -68,11 +68,11 @@ The readiness marks need no loader code. `createEngine` writes each mark on the 
 
 The held pictures are unchanged. The image tests `demo-gltf-model`, `demo-environment` and `demo-island` pass on WebGPU, WebGL2 and compatibility mode: 9 of 9.
 
-The glTF demo's live first moment is a little softer until the full chains swap. That is the progressive first map's trade. Its held frame uploads every level and matches its reference.
+The glTF demo's live first moment is a little softer until the full chains swap. That is the progressive first map's trade. A held frame loads the model without the progressive option, so its picture matches its reference.
 
 ## Decision
 
-- `examples/gltf-model/sketch.ts` loads the model with `{ progressive: true }`.
+- `examples/gltf-model/sketch.ts` loads the model with `{ progressive: true }` in live play. A held frame loads every level, because it draws before a progressive full chain swaps in.
 - `examples/environment/sketch.ts` waits for the sunset and the generated sky. It then loads the studio map after `engine.firstFrame` in the group `studio`. A step whose map has not arrived shows the sunset.
 - `examples/showcase/island/` gives the live page's model loads the group `detail` and `progressive: true`. Its model loaders take an optional `LoadGltfOptions`. The live path passes it, and the held path leaves it out.
 
@@ -81,6 +81,7 @@ Rejected:
 - Progressive maps on the Knight, for a 13.8 KB texture. The reduction costs a softer map for a few frames of upload.
 - A residency group on the shared-textures demo. All three pots show at once, and one texture serves them.
 - Later groups on the benchmarks and comparisons. They measure a complete scene, and the owner's exception bars just-in-time loading there.
+- A progressive first map on the glTF demo's held frame. A held frame draws before the full chain swaps in. It drew the reduced map and moved the docs picture by 9.4 per cent of its pixels. The sketch leaves the option out in hold mode.
 - Loading the studio map in the setup in the later group. The filter runs in the next drawn frame, which is the first frame. The first frame would wait for it anyway.
 
 ## Consequences

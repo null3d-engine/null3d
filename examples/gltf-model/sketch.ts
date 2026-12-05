@@ -42,13 +42,15 @@ export default defineSketch(async (ctx) => {
 		vignette: { intensity: 0.8 },
 	});
 	// The model's four 2048-square maps upload over the start. A progressive first map leaves out the
-	// largest level, so the first frame draws the model with slightly softer maps; the full chains
-	// follow over the next frames. The held frame uploads every level, so its picture is unchanged.
+	// largest level, so the first frame draws the model with slightly softer maps, and the full
+	// chains follow over the next frames. A held frame draws before the full chains swap in, so it
+	// loads every level and keeps the reference picture.
 	const [room, boombox] = await Promise.all([
 		assets.builtinEnvironment('room'),
-		assets.loadGltf(sampleUrl('sources/khronos/BoomBox/glTF-Binary/BoomBox.glb'), {
-			progressive: true,
-		}),
+		assets.loadGltf(
+			sampleUrl('sources/khronos/BoomBox/glTF-Binary/BoomBox.glb'),
+			ctx.engine.held ? {} : { progressive: true },
+		),
 	]);
 	scene.setEnvironment(room);
 	scene.createDirectionalLight({
