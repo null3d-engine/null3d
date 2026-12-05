@@ -123,7 +123,7 @@ pub mod value {
     pub const SHADOW_MAP_SIZE: u32 = 8;
     /// The distance in meters from the camera, along its view, out to which a directional light's
     /// shadows fall. The default is [`super::SHADOW_DISTANCE_AUTO`], which follows the farthest
-    /// receiver in the view, shown or hidden. A value above 0 fixes it.
+    /// visible receiver. A value above 0 fixes it.
     pub const SHADOW_DISTANCE: u32 = 9;
     /// How far a directional light's contact shadows reach from each surface toward the light, in
     /// meters: short shadows found in the camera's depth, which close the lit gap that the
@@ -152,10 +152,10 @@ pub mod value {
     pub const LAST: u32 = SHADOW_INTENSITY;
 }
 
-/// The shadow distance that follows the farthest receiver in the view: the render worker finds the
-/// farthest receiver of the view that places the cascades each frame, shown or hidden, and rounds
-/// it up on a ladder of [`AUTO_LADDER`] times per step, holding it for one step before it falls. A
-/// directional light that names a distance above 0 keeps it.
+/// The shadow distance that follows the farthest visible receiver: the render worker finds the
+/// farthest visible receiver of the view that places the cascades each frame and rounds it up on a
+/// ladder of [`AUTO_LADDER`] times per step, holding it for one step before it falls. A directional
+/// light that names a distance above 0 keeps it.
 pub const SHADOW_DISTANCE_AUTO: f32 = 0.0;
 
 /// The shadow distance's ladder: each step is this many times the one before.
@@ -397,7 +397,7 @@ pub struct SunShadow {
     /// The distance along the camera's view out to which its shadows fall.
     pub distance: f32,
     /// True when the light names no distance, so [`LightTable::gather`] follows the farthest
-    /// receiver in the view, shown or hidden.
+    /// visible receiver.
     pub auto: bool,
     /// How far its contact shadows reach toward the light from each surface, in meters: 0 for
     /// none.
@@ -435,15 +435,12 @@ impl SunShadow {
     }
 }
 
-/// The distance from the view's camera to the farthest receiver's bounding sphere, plus its
-/// radius, in meters, or 0 when the view sees no receiver. A receiver counts while it stands in
-/// the camera's view, whether it is shown or hidden: a hidden group that a scene will show then
-/// keeps the distance and the shadow state that it has when shown. A receiver that receives no
-/// shadows, one on another layer, and a hidden one outside the view are left out. The sphere of a
-/// shown row is relative to its grid cell, so the offset from the camera's cell is added first; a
-/// hidden row's sphere comes from its local transforms and ancestors, since the update leaves its
-/// row alone. A sphere that is not in the frustum is left out too. The scene object table and the
-/// light table hold rows that fit on the calling thread, so this allocates nothing.
+/// The distance from the view's camera to the farthest visible receiver's bounding sphere, plus
+/// its radius, in meters, or 0 when the view sees no receiver. A hidden object, an object that
+/// receives no shadows, and one on another layer are left out. The sphere of each is relative to
+/// its grid cell, so the offset from the camera's cell is added first; a sphere that is not in the
+/// frustum is left out too. The scene object table and the light table hold rows that fit on the
+/// calling thread, so this allocates nothing.
 pub fn farthest_receiver_distance(scene: &SceneStorage, parity: usize, view: &LightView) -> f32 {
     let world = scene.world(parity);
     let object_flags = scene.flags();
@@ -451,53 +448,19 @@ pub fn farthest_receiver_distance(scene: &SceneStorage, parity: usize, view: &Li
     let cells = scene.cells();
     let table = scene.cell_table();
     let rows = world.rows().min(object_flags.len()).min(cells.len());
-    let created = scene.created();
-    let camera = view.camera.absolute();
+    let wanted = flags::VISIBLE | flags::RECEIVE_SHADOWS;
     let mut far: f32 = 0.0;
     for row in 0..rows {
-        // A destroyed row keeps its flags and bounds until its slot is reused.
-        if !created.get(row as u32) || object_flags[row] & flags::RECEIVE_SHADOWS == 0 {
+        let radius = world.radii()[row];
+        // A hidden row carries a negative radius, and an unculled one the unbounded radius that
+        // bounds nothing: neither sets the distance.
+        if !radius.is_finite() || radius < 0.0 || radius == UNBOUNDED_RADIUS {
+            continue;
+        }
+        if object_flags[row] & wanted != wanted {
             continue;
         }
         if !shares_layer(object_layers[row], view.layers) {
-            continue;
-        }
-        // An unculled object's bounds cover all of space, so they set no distance.
-        if object_flags[row] & flags::UNCULLED != 0 {
-            continue;
-        }
-        let radius = world.radii()[row];
-        if radius == HIDDEN_RADIUS {
-            // A hidden receiver may be shown later, so its place counts while it lies in the view.
-            // Its row is left alone while it is hidden, so its sphere comes from its local
-            // transforms, relative to the origin.
-            let Some((center, radius)) = scene.absolute_world_sphere(row as u32) else {
-                continue;
-            };
-            let (x, y, z) = (
-                (center[0] - camera[0]) as f32,
-                (center[1] - camera[1]) as f32,
-                (center[2] - camera[2]) as f32,
-            );
-            let radius = radius as f32;
-            if !radius.is_finite() || radius <= 0.0 {
-                continue;
-            }
-            if !view.frustum.contains_sphere(x, y, z, radius) {
-                continue;
-            }
-            let distance = (x * x + y * y + z * z).sqrt() + radius;
-            if distance > far {
-                far = distance;
-            }
-            continue;
-        }
-        // An unculled row carries the unbounded radius that bounds nothing, which sets no
-        // distance; one with another radius must be shown.
-        if object_flags[row] & flags::VISIBLE == 0 || radius == UNBOUNDED_RADIUS {
-            continue;
-        }
-        if !radius.is_finite() || radius < 0.0 {
             continue;
         }
         let offset = view.camera.offset_to(table.coords(cells[row]));
@@ -517,7 +480,7 @@ pub fn farthest_receiver_distance(scene: &SceneStorage, parity: usize, view: &Li
     far
 }
 
-/// The distance that follows the farthest receiver in the view: the smallest ladder step at or above
+/// The distance that follows the farthest visible receiver: the smallest ladder step at or above
 /// `raw`, held from `held` with one whole step of hysteresis. A rise happens at once. The held
 /// step stays while `raw` lies within the step under it too, so a raw distance that hovers at a
 /// step's boundary keeps one distance; it falls to the step at `raw` only once `raw` drops below

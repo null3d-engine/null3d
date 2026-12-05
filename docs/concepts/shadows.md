@@ -55,13 +55,11 @@ The quality preset gives the default cascade count and map size: the lighter pre
 
 A shorter `distance` gives the cascades smaller boxes, so shadows get sharper. Set it to the distance at which shadows still matter in your scene. The default, `'auto'`, does this for you.
 
-The engine finds the farthest surface that receives shadows within the camera's view each frame, shown or hidden. It rounds that distance up on a ladder of 1.25 times per step. Shadows in a small scene then get much finer texels than a fixed 200 m. The distance holds for one step before it falls, so a raw distance that moves across a step does not flicker.
+The engine finds the farthest surface that receives shadows in the camera's view each frame. It rounds that distance up on a ladder of 1.25 times per step. Shadows in a small scene then get much finer texels than a fixed 200 m. The distance holds for one step before it falls, so a raw distance that moves across a step does not flicker.
 
 A light that names a number keeps it, as a port of a scene with a fixed shadow distance does.
 
 `'auto'` grows with the farthest receiver in view. It measures to the far side of each receiver's bounding sphere. So one large ground mesh sets a long distance, even when the camera sees only a small part of it. Where the ground stretches far, such as a valley seen end to end, the shadows near the camera then turn coarse.
-
-A hidden receiver counts while it lies in the view, so a group that a scene shows later keeps the distance it already had. Content outside the view never extends the distance.
 
 Give far scenery that needs no shadows, such as distant hills, `receiveShadows: false`. Split a large ground into tiles, so that only the tiles in view count.
 

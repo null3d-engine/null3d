@@ -1,17 +1,12 @@
-# D-168: The shadow distance follows the farthest receiver in the view
+# D-168: The shadow distance follows the farthest visible receiver
 
 Status: decided and built. Task: M2-R10.
 
 Summary: A directional light that names no shadow distance follows the farthest surface that
-receives shadows within the camera's view, shown or hidden. It rounds that distance up on a ladder
-of 1.25 times per step, and holds it for one step. A light that names a distance keeps it, as a
-three.js port does.
-
+receives shadows in the camera's view. It rounds that distance up on a ladder of 1.25 times per
+step, and holds it for one step. A light that names a distance keeps it, as a three.js port does.
 The CPU computes the distance from the scene's world spheres and the camera that places the
 cascades. Both GPU paths then draw the same shadows.
-
-A hidden receiver counts while it lies in the view, so showing a hidden group does not move the fit
-or ask for new pipelines.
 
 ## Question
 
@@ -22,10 +17,8 @@ sees, without the shadows flickering as it moves?
 
 ## Rule
 
-- When no distance is named, follow the farthest receiver in the view. That is the farthest surface
-  that receives shadows and lies in the camera's view, measured to its sphere's far side. A hidden
-  receiver counts while its sphere lies in the view, because the scene may show it later. Showing
-  it then keeps the distance and the shadow state that the fit already gave.
+- When no distance is named, follow the farthest visible receiver. That is the farthest surface
+  that receives shadows, lies in the camera's view, and is measured to its sphere's far side.
 - Round that distance up to the next step of a ladder of 1.25 times per step, from 1 m.
 - Hold the held distance for one step, so a raw distance that moves across a step does not flicker.
 - A light that names a distance keeps it, on every preset.
@@ -87,30 +80,13 @@ A unit test swings the raw distance just above and just below a step's boundary 
 distance must never change after the first rise. The ladder's other test checks an immediate rise, a
 hold one step down, and a fall once the raw distance is a whole step lower.
 
-## Hidden receivers
-
-A group that a scene adds after the first frame follows the documented pattern: create its objects
-hidden, warm up, wait for residency, then show. While the group is hidden its receivers are still
-in the scene and in the camera's view, so the fit counts them. Showing the group then changes
-neither the distance nor the shadow pass, and the reveal asks for no pipeline variant.
-
-A hidden receiver that lies outside the view, on another layer, that receives no shadows, or whose
-bounds are unculled sets no distance. Content that the camera cannot see never extends the fit.
-
-A hidden row's bounds come from the object's local transforms and its ancestors, not from its world
-row. The update leaves the row alone while it is hidden. A receiver placed before it is hidden
-counts where it stands, and one moved while hidden counts where it moved to.
-
 ## Decision
 
 - Adopt the automatic distance as the default. A directional light that names no distance follows
-  the farthest receiver in the view, shown or hidden. It goes up the 1.25 times ladder with one
-  step of hold.
+  the farthest visible receiver, up the 1.25 times ladder with one step of hold.
 - The CPU computes the distance in `fit_shadows`. It reads the scene's world spheres and the camera
-  that places the cascades.
-- A hidden row's sphere comes from its local transforms and its ancestors. The transform update
-  leaves the row alone while it is hidden. `SunShadow` carries the `auto` flag. The resolved
-  distance reaches the cascade fit as a named one does.
+  that places the cascades. `SunShadow` carries the `auto` flag. The resolved distance reaches the
+  cascade fit as a named one does.
 - A light that names a distance keeps it, as a three.js port does. S6's sketch passes
   `S6_SHADOW_DISTANCE`, as its three.js twin does. The two engines then compare equal
   work. Without it the automatic distance sharpens S6's shadows by 0.5% of pixels. The
@@ -123,9 +99,7 @@ counts where it stands, and one moved while hidden counts where it moved to.
 
 - `crates/null3d-core/src/lights.rs` holds the ladder (`ladder_distance`, `AUTO_LADDER`,
   `AUTO_MIN_DISTANCE`, `AUTO_FALLBACK`) and `farthest_receiver_distance`. `SunShadow` carries `auto`.
-  `crates/null3d-core/src/scene.rs` gives a hidden object's world sphere from its local transforms,
-  `absolute_world_sphere`. `crates/null3d-render/src/frame.rs` resolves the distance and keeps the
-  held value.
+  `crates/null3d-render/src/frame.rs` resolves the distance and keeps the held value.
 - The API is `shadow: { distance: 'auto' }`, the default. A number fixes it.
 - [Shadows](../../docs/concepts/shadows.md#settings) and [Lights](../../docs/api/lights.md#shadows)
   describe the setting.

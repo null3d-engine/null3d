@@ -1612,33 +1612,6 @@ impl SceneStorage {
         Some(self.world_matrix64(slot))
     }
 
-    /// The world bounding sphere of the object in `slot`, relative to the world's origin, from
-    /// the local transforms of the object and its ancestors as they are now. Unlike the world
-    /// arrays, it is right for an object hidden by its own flag or an ancestor's, whose row the
-    /// update may leave alone. `None` for an object with no bounds.
-    pub(crate) fn absolute_world_sphere(&self, slot: u32) -> Option<([f64; 3], f64)> {
-        let s = slot as usize;
-        let local_radius = f64::from(self.local_radii[s]);
-        if !local_radius.is_finite() || local_radius <= 0.0 {
-            return None;
-        }
-        let m = self.world_matrix64(slot);
-        let center = [
-            self.local_centers[s * 3],
-            self.local_centers[s * 3 + 1],
-            self.local_centers[s * 3 + 2],
-        ]
-        .map(f64::from);
-        let world = [
-            m[0] * center[0] + m[1] * center[1] + m[2] * center[2] + m[3],
-            m[4] * center[0] + m[5] * center[1] + m[6] * center[2] + m[7],
-            m[8] * center[0] + m[9] * center[1] + m[10] * center[2] + m[11],
-        ];
-        let column = |k: usize| m[k] * m[k] + m[4 + k] * m[4 + k] + m[8 + k] * m[8 + k];
-        let scale = column(0).max(column(1)).max(column(2)).sqrt();
-        Some((world, local_radius * scale))
-    }
-
     /// The world transform that the next update gives the object in `slot`, relative to the
     /// origin, from the local transforms of the object and its ancestors as they are now. The
     /// identity for [`NO_PARENT`].

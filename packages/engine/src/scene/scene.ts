@@ -704,13 +704,12 @@ export interface DirectionalShadowOptions {
 	normalBias?: number;
 	/**
 	 * The distance from the camera in meters, along its view, out to which shadows fall, above 0,
-	 * or `'auto'`, the default. `'auto'` follows the farthest receiver in the view, shown or
-	 * hidden: the engine finds the farthest surface that receives shadows within the camera's view
-	 * each frame and rounds it up on a ladder of 1.25 times per step, so shadows in a small scene
-	 * get much finer texels. A hidden receiver counts while it lies in the view, so showing a
-	 * hidden group does not move the shadows. A number fixes the distance. The engine finds the
-	 * receiver on the CPU, in the frame that it draws. The camera's far plane ends the shadows
-	 * sooner, and they fade out over the last tenth of the distance.
+	 * or `'auto'`, the default. `'auto'` follows the farthest visible receiver: the engine finds the
+	 * farthest surface that receives shadows in the camera's view each frame and rounds it up on a
+	 * ladder of 1.25 times per step, so shadows in a small scene get much finer texels. A number
+	 * fixes the distance. The engine finds the receiver on the CPU, in the frame that it draws.
+	 * The camera's far plane ends the shadows sooner, and they fade out over the last tenth of the
+	 * distance.
 	 */
 	distance?: number | 'auto';
 	/**
