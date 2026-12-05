@@ -58,6 +58,12 @@ The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of
 
 The figures come from one run at the head that adds the ungated progressive run; the WebAssembly memory's capacity varies between runs, so a later run can report other values while the order holds. The gate lowers the peak by 22.5 MiB on WebGPU and 31.1 MiB on WebGL2. The progressive first view sits between the gated run and the whole scene, and its ungated run is above its gated run, which is what fails a return to the first-map gate. With recovery copies kept, the gate's peak rises to 82.3 MiB from 72.0 MiB, so the kept copies raise it; it stays below the whole scene's 94.5 MiB.
 
+### The Creek showcase
+
+The showcase's garden loads after the first frame under `LATER = { group: 'detail', progressive: true }`. Its picture tests passed on the three paths at this head: `creek-render-scale-opening` (hold 0.5 s) and `creek-render-scale-route` (hold 17 s), 6 of 6, in 4.2 minutes against the real-GPU reference set. The opening capture shows the garden's trees and the Buddha, which arrive from the later group's first maps after the first frame; the route capture shows the bank garden at full detail. The reduced maps live only between the first frame and the full chains' swap, and no held capture falls in that window.
+
+The start was measured with a cold browser at `http://localhost:7361/examples/index.html?demo=creek&gpu=webgpu`, on the real GPU, with load average 2.5 over the minute of the run: engine start 71.0 ms, core ready 117.5 ms, setup start 3585.5 ms, setup end 4470.9 ms, first frame 4959.1 ms, textures resident 8396.9 ms. The first frame is 4.96 s from navigation, within the ten-second bar; the garden's full residency is 8.40 s.
+
 ## Look
 
 The first frame draws a chain at level `holdBackLevels` for every first-view texture. It is a little softer than the full picture, and the page chooses this to draw sooner. The full chain swaps in with no change to the draw tables other than the layer. The fully resident picture is the same as without progressive.
