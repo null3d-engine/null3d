@@ -133,8 +133,21 @@ export function heldMissedGroups(state) {
 }
 
 /**
+ * The page's path without the switches that the recorder sets, so a command that the tool prints
+ * loads the page live rather than in hold mode on the GPU path and preset that the run chose.
+ *
+ * @param {string} path The page's path, as the run names it.
+ */
+export function recordingPath(path) {
+	const url = new URL(path, 'http://localhost');
+	for (const name of ['hold', 'gpu', 'preset']) url.searchParams.delete(name);
+	return `${url.pathname}${url.search}`;
+}
+
+/**
  * The warning that a held recording prints when its page names groups that its held frame did not
- * make resident, or an empty list when it names none.
+ * make resident, or an empty list when it names none. Its command names the page without the
+ * switches that made the page hold, so copying the command records the page live.
  *
  * @param {string} path The page's path, as the run names it.
  * @param {LoadingState | null} state
@@ -144,6 +157,6 @@ export function heldWarning(path, state) {
 	const groups = heldMissedGroups(state);
 	if (groups.length === 0) return [];
 	return [
-		`${path}: a held page draws one frame, so the residency group${groups.length === 1 ? '' : 's'} ${groups.map((group) => `"${group}"`).join(', ')} did not become resident and the page's words may be incomplete. Record it live with --live ${path} to cover the words of every group.`,
+		`${recordingPath(path)}: a held page draws one frame, so the residency group${groups.length === 1 ? '' : 's'} ${groups.map((group) => `"${group}"`).join(', ')} did not become resident and the page's words may be incomplete. Record it live with --live ${recordingPath(path)} to cover the words of every group.`,
 	];
 }

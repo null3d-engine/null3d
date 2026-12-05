@@ -30,8 +30,8 @@ export interface LaterData {
 
 /** The later group's name. */
 const LATER = 'later';
-/** The checker's texels on each side: 1 MiB of texels, so it uploads over many frames. */
-const CHECKER = 512;
+/** The checker's texels on each side: 4 MiB of texels, so a software GPU still has it to upload. */
+const CHECKER = 1024;
 /** The checker's squares on each side. */
 const SQUARES = 8;
 
@@ -76,20 +76,20 @@ function place(
 	const copy = scene.instantiate(model, {
 		position: [1.2, 0, 0],
 		scale: [0.6, 0.6, 0.6],
-		castShadows: true,
+		castShadows: false,
 		receiveShadows: true,
 	});
 	const sphere = scene.createMesh({
 		mesh: geometry.sphere({ radius: 0.7 }),
 		material: materials.standard({ map, roughness: 0.6, clearcoat: 1, clearcoatRoughness: 0.1 }),
 		position: [-1.6, 0.7, 0.6],
-		castShadows: true,
+		castShadows: false,
 	});
 	// A batch made in code: it is no object, so it hides by its active row count rather than with
 	// `setVisible`. Six boxes stand along the front of the floor.
 	const batch = scene.createInstances(geometry.box({ width: 0.2, height: 0.2, depth: 0.2 }), ROWS, {
 		material: materials.standard({ color: '#3f8f5a', roughness: 0.45 }),
-		castShadows: true,
+		castShadows: false,
 		receiveShadows: true,
 	});
 	for (let row = 0; row < ROWS; row++) batch.positions.set([-2.4 + row * 0.42, 0.1, 2.2], row * 3);

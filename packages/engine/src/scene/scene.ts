@@ -1593,36 +1593,41 @@ export class PrefabInstance extends Group {
 	 */
 	batches: readonly InstanceBatch[] = [];
 	/**
-	 * The rows each batch drew with when the copy was hidden, by the batch's place in `batches`, or
-	 * undefined while the copy shows.
+	 * The rows each batch drew with when the copy was hidden, by the batch's place in `batches`. The
+	 * array is made once, at the first hide of a copy that has batches, and kept, so a sketch that
+	 * toggles visibility every frame allocates nothing.
 	 */
 	private shownRows: number[] | undefined;
+	/** True while the copy's batch rows are hidden. */
+	private rowsHidden = false;
 
 	/**
 	 * Hides or shows the whole copy: this group, every object that it holds, and the rows of its
 	 * instance batches, which draw apart from the group. A batch draws the row count that it had
-	 * when the copy was hidden once the copy shows again.
+	 * when the copy was hidden once the copy shows again. A copy without instance batches, or one
+	 * that is already in this state, makes nothing.
 	 */
 	override setVisible(visible: boolean): void {
 		super.setVisible(visible);
-		if (visible) {
-			const shown = this.shownRows;
-			if (shown === undefined) return;
-			this.shownRows = undefined;
+		if (visible === !this.rowsHidden) return;
+		if (!visible) {
+			if (this.batches.length === 0) return;
+			let shown = this.shownRows;
+			if (shown === undefined) shown = this.shownRows = new Array<number>(this.batches.length);
 			for (let k = 0; k < this.batches.length; k++) {
 				const batch = this.batches[k] as InstanceBatch;
-				if (batch.destroyedFrame < 0) batch.setActiveCount(shown[k] ?? batch.count);
+				shown[k] = batch.activeRows;
+				if (batch.destroyedFrame < 0) batch.setActiveCount(0);
 			}
+			this.rowsHidden = true;
 			return;
 		}
-		if (this.shownRows !== undefined) return;
-		const shown = new Array<number>(this.batches.length);
+		this.rowsHidden = false;
+		const shown = this.shownRows as number[];
 		for (let k = 0; k < this.batches.length; k++) {
 			const batch = this.batches[k] as InstanceBatch;
-			shown[k] = batch.activeRows;
-			if (batch.destroyedFrame < 0) batch.setActiveCount(0);
+			if (batch.destroyedFrame < 0) batch.setActiveCount(shown[k] ?? batch.count);
 		}
-		this.shownRows = shown;
 	}
 
 	/**

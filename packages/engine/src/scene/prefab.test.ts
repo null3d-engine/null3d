@@ -566,6 +566,31 @@ describe('far from the origin', () => {
 		copy.setVisible(true);
 		expect([source, ...parts].map((id) => batchActive.get(id))).toEqual([1, 1]);
 	});
+
+	test('a copy that toggles visibility keeps one row-count array', () => {
+		const { core, scene } = fakeCore();
+		const copy = scene.instantiate(severalPartsPrefab(core));
+		// The private array of counts is made at the first hide and used by every later toggle, so a
+		// sketch that hides and shows a copy in each frame allocates nothing.
+		const rows = copy as unknown as { shownRows: number[] | undefined };
+		copy.setVisible(false);
+		const first = rows.shownRows;
+		expect(first).toBeInstanceOf(Array);
+		for (let k = 0; k < 5; k++) {
+			copy.setVisible(true);
+			copy.setVisible(false);
+		}
+		expect(rows.shownRows).toBe(first);
+	});
+
+	test('a copy without instance batches makes no row-count array', () => {
+		const { core, scene } = fakeCore();
+		const copy = scene.instantiate(chainPrefab(core, 1));
+		expect(copy.batches).toHaveLength(0);
+		const rows = copy as unknown as { shownRows: number[] | undefined };
+		for (let k = 0; k < 5; k++) copy.setVisible(false);
+		expect(rows.shownRows).toBeUndefined();
+	});
 });
 
 describe('scene.clone', () => {

@@ -9,6 +9,7 @@ import {
 	missedError,
 	missedGroups,
 	readLoading,
+	recordingPath,
 	waitForLoads,
 } from './shader-loading.js';
 
@@ -133,6 +134,14 @@ describe('missedError', () => {
 	});
 });
 
+describe('recordingPath', () => {
+	it("removes the hold, GPU and preset switches and keeps the page's own", () => {
+		expect(recordingPath('/?hold=&gpu=webgl2&preset=low&mode=night')).toBe('/?mode=night');
+		expect(recordingPath('/venue')).toBe('/venue');
+		expect(recordingPath('/venue?preset=high')).toBe('/venue');
+	});
+});
+
 describe('heldWarning', () => {
 	it('names the groups that a held page did not make resident', () => {
 		const state = {
@@ -148,6 +157,23 @@ describe('heldWarning', () => {
 		expect(lines[0]).toContain('"detail"');
 		expect(lines[0]).not.toContain('"first-view"');
 		expect(lines[0]).toContain('--live /venue');
+	});
+
+	it('prints the page without the switches that made it hold', () => {
+		const state = {
+			loading: true,
+			groups: ['first-view', 'detail'],
+			resident: [],
+			running: ['detail'],
+			builds: 2,
+			building: false,
+		};
+		// The recorder's path carries the hold, GPU and preset switches that it chose.
+		const lines = heldWarning('/?hold=&gpu=webgl2&preset=low&mode=night', state);
+		expect(lines[0]).toContain('--live /?mode=night');
+		expect(lines[0]).not.toContain('hold=');
+		expect(lines[0]).not.toContain('gpu=');
+		expect(lines[0]).not.toContain('preset=');
 	});
 
 	it('says nothing when every named group is resident, or the page writes no state', () => {

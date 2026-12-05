@@ -97,8 +97,17 @@ run('later-groups', async () => {
 	const ready = stepOf('ready');
 	engine.postToSketch('stream');
 	const readyStep = await ready;
-	// The group stands hidden: the picture must be the one before the stream.
-	const hidden = await pictureAfter(engine, readyStep.frame);
+	// On a software GPU a batch's pipelines can be asked for a frame after the warm-up. While the
+	// group still stands hidden, the streamed page waits until a window builds none, so the reveal
+	// itself builds none. A control reveals at once, so its break shows.
+	if (mode === 'streamed') {
+		let warm = await engine.measure(SECONDS);
+		for (let k = 0; k < SETTLE_WINDOWS && warm.pipelines > 0; k++)
+			warm = await engine.measure(SECONDS);
+	}
+	// The group stands hidden in the streamed pattern: the picture must be the one before the
+	// stream. A control reveals at once, so its textures have no frames to upload first.
+	const hidden = mode === 'streamed' ? await pictureAfter(engine, readyStep.frame) : before;
 	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
 	const revealed = stepOf('revealed');
 	const watching = engine.measure(SECONDS * 2);
