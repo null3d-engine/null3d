@@ -118,7 +118,7 @@ The default holds back one level, so the first map is half the size each way. A 
 
 The full chain comes from the data that the load already has. A KTX2 or data texture keeps its copy in engine memory, and its first map reads the levels past the held ones. An image file's first map is a resize of the decoded image, made once while the load runs, and the full chain uploads the original decode. A progressive texture downloads its file once.
 
-After the setup, a later group's load waits until no earlier group has a load that runs or a first map that uploads. So a group's decoded data leaves engine memory before the next group's data arrives, and the peak follows the largest group rather than the whole scene. The setup's own loads and hold mode are not gated. The gate bounds the engine's WebAssembly memory, not the page's or a worker's JavaScript heap. An image's decoded pixels travel to the render worker, so they are not part of that figure.
+After the setup, a later group's load waits until no earlier group has a load that runs or a full chain that is not up. So a group's decoded data leaves engine memory before the next group's data arrives, and the peak follows the largest group rather than the whole scene. The setup's own loads and hold mode are not gated. The gate bounds the engine's WebAssembly memory, not the page's or a worker's JavaScript heap. An image's decoded pixels travel to the render worker, so they are not part of that figure.
 
 </details>
 

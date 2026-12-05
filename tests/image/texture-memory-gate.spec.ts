@@ -59,9 +59,15 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		// gate waits for that full chain, so the later group's data follows the freed copy.
 		const progressive = await run(page, `${base}&mode=first-frame&copies=off&progressive=1`);
 		expect(progressive.error).toBeUndefined();
+		// The ungated progressive run starts every load in the setup, so its first view's copies and
+		// the later group's data wait together. A gate that read the first-map mask would let the
+		// later group in while the copies are held, and the gated run would not be lower.
+		const progressiveWhole = await run(page, `${base}&mode=all&copies=off&progressive=1`);
+		expect(progressiveWhole.error).toBeUndefined();
 		console.log(
-			`engine memory on ${gpu}, progressive on, recovery copies off: gated ${mib(progressive.wasmBytes)} MiB`,
+			`engine memory on ${gpu}, progressive on, recovery copies off: whole scene ${mib(progressiveWhole.wasmBytes)} MiB, gated ${mib(progressive.wasmBytes)} MiB`,
 		);
+		expect(progressive.wasmBytes as number).toBeLessThan(progressiveWhole.wasmBytes as number);
 		expect(progressive.atEnd).toMatchObject({ magenta: 0, empty: 0 });
 		// With recovery copies kept, a group's data stays after its upload, so the gate cannot
 		// lower the peak. The page reports the figure; the later group still completes.

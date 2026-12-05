@@ -208,6 +208,31 @@ describe('residency groups', () => {
 			return done;
 		}
 
+		test('a load’s priority reaches each texture that it tracks, and a load without one sets none', () => {
+			const groups = new ResidencyGroups();
+			const priorities: [unknown, number][] = [];
+			groups.textures = {
+				setGroup: () => {},
+				joinGroup: () => {},
+				setPriority: (texture, priority) => priorities.push([texture, priority]),
+				get waitingGroups() {
+					return 0;
+				},
+				get waitingFullGroups() {
+					return 0;
+				},
+			};
+			const texture = {} as never;
+			const load = groups.begin(undefined, 'assets.loadTexture', 12);
+			load.trackUpload(texture);
+			load.end();
+			expect(priorities).toEqual([[texture, 12]]);
+			const unset = groups.begin(undefined, 'assets.loadTexture');
+			unset.trackUpload(texture);
+			unset.end();
+			expect(priorities).toEqual([[texture, 12]]);
+		});
+
 		test('the first view and the setup never wait', async () => {
 			const { groups } = turnGroups();
 			const first = groups.begin(undefined, 'assets.loadTexture');

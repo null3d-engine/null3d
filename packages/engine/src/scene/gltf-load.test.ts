@@ -403,7 +403,31 @@ function sharingContext({ holdDecodes = false } = {}) {
 				made.push(texture);
 				return texture;
 			},
+			// A progressive image takes the smaller copy that `reduceImage` made, with the levels
+			// that it holds back.
+			fromImageProgressive: (
+				image: { name: string },
+				reduced: { name: string },
+				held: number,
+				options: { colorSpace: string },
+			) => {
+				const texture = {
+					name: `${image.name} progressive ${held} ${options.colorSpace}`,
+					live: true,
+					destroy() {
+						texture.live = false;
+						freed.push(texture.name);
+						share.forget(texture as unknown as Texture);
+					},
+				};
+				made.push(texture);
+				return texture;
+			},
 		},
+		reduceImage: async (bitmap: { name: string }, held: number) => ({
+			held,
+			reduced: { name: `${bitmap.name} reduced`, close: () => {} },
+		}),
 		download: async (address: URL) => {
 			if (address.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
 			if (address.pathname.includes('gate')) await gate;
@@ -435,6 +459,7 @@ function sharingContext({ holdDecodes = false } = {}) {
 		bitmaps: ImageBitmap[] = [],
 		rewrite?: (at: URL) => URL,
 		more: Partial<GltfContext> = {},
+		progressive?: Parameters<typeof makeTextures>[5],
 	) =>
 		makeTextures(
 			rewrite
@@ -452,6 +477,7 @@ function sharingContext({ holdDecodes = false } = {}) {
 			bitmaps,
 			new URL('https://example.com/model.gltf'),
 			'assets.loadGltf',
+			progressive,
 		);
 	return { share, made, downloads, freed, load, open, settle };
 }
@@ -480,6 +506,41 @@ test('models that name one image file share one texture, which frees with the la
 	const [again] = await load(['atlas.ktx2']);
 	expect(again).not.toBe(made[0] as unknown as Texture);
 	expect(made).toHaveLength(3);
+});
+
+test('a progressive glTF image takes a reduced copy with the levels it holds back', async () => {
+	const { made, load } = sharingContext();
+	const [texture] = (await load(
+		['atlas.png'],
+		undefined,
+		[],
+		undefined,
+		{},
+		{ progressive: true, holdBackLevels: 2 },
+	)) as Texture[];
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png progressive 2 srgb']);
+	expect(texture).toBeDefined();
+});
+
+test('a glTF load’s priority reaches each texture that it tracks', async () => {
+	const { load } = sharingContext();
+	const groups = new ResidencyGroups();
+	const priorities: [unknown, number][] = [];
+	groups.textures = {
+		setGroup: () => {},
+		joinGroup: () => {},
+		setPriority: (texture, priority) => priorities.push([texture, priority]),
+		get waitingGroups() {
+			return 0;
+		},
+		get waitingFullGroups() {
+			return 0;
+		},
+	};
+	await load(['atlas.png'], undefined, [], undefined, {
+		textureLoad: groups.begin('detail', 'assets.loadGltf', 9),
+	});
+	expect(priorities.map(([, priority]) => priority)).toEqual([9]);
 });
 
 test('a first view’s model that waits for a later group’s shared image hurries its file, joins the texture to the first view and keeps it there after it lets go', async () => {
