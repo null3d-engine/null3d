@@ -29,8 +29,9 @@ Before you call a scene done, check frame rate, memory and looks on `?gpu=webgpu
 | `bunx @null3d/cli test` | Type checks with the project's TypeScript, runs its `lint` script, and draws each image test in `null3d.json` headless on each of its tiers, against its reference. Prints one line per result with the image files, and exits with 1 when one fails |
 | `bunx @null3d/cli test --gpu webgpu,webgl2` | Draws the image tests on these GPU tiers only |
 | `bunx @null3d/cli test --update-references` | Keeps each new or changed image as its reference; check the images before committing them |
-| `bunx @null3d/cli bench [--gpu webgpu,webgl2] [--page /other.html]` | Builds the project for production and measures the page headless: 5 fresh runs of 30 seconds, each after 5 seconds of warm-up. Prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves every run's figures in `bench.json` |
-| `bunx @null3d/cli bench --runs 3 --seconds 10 --warmup 5 --size 390x844` | Measures with fewer or shorter runs, or in another window size in CSS pixels. Compare only runs made with the same options on the same computer |
+| `bunx @null3d/cli bench frames [--gpu webgpu,webgl2] [--page /other.html]` | Builds the project for production and measures the page headless: 5 fresh runs of 30 seconds, each after 5 seconds of warm-up. Prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves every run's figures in `bench.json` |
+| `bunx @null3d/cli bench frames --runs 3 --seconds 10 --warmup 5 --size 390x844` | Measures with fewer or shorter runs, or in another window size in CSS pixels. Compare only runs made with the same options on the same computer |
+| `bunx @null3d/cli bench start [--profile phone-20,desktop] [--budget budget.json] [--page /other.html]` | Builds the project for production and times 3 cold starts under each profile, each in a new browser: a phone at 20 or 10 Mbit/s with its page thread 4 or 6 times slower, `slow-4g`, or `desktop`. Reads the engine's readiness marks from the canvas and prints the median of each over the runs after the first, the first run apart, the first frame's pipelines on the canvas and in the stored list, and the requests' bytes, protocols and compression. A `FAULT` line marks counts that differ. Saves every run in `bench-start.json`. With `--budget`, exits with 1 when a start limit fails. The CPU slowdown reaches the page's thread alone, not the engine's workers |
 | `bunx @null3d/cli check-addon [folder] [--page /demo.html] [--skip-browser]` | Runs the engine's gates on one add-on package: its public imports, its plugin interface range, a build of its shaders for both GPU paths, the size of its first-use files (a file over budget warns, and does not fail), and, with a page, its start from another origin under the strict policy, its cost per quality preset, and the bytes per frame that its own code allocates. Prints one line per gate and exits with 1 when one fails |
 | `bunx @null3d/cli upgrade [--to 0.2.0] [--dry-run]` | Moves every `@null3d` package in `package.json` to one version: the installed engine's, or the one `--to` names. Writes the manifest only, and edits no code; run `bun install` after it |
 
@@ -101,7 +102,7 @@ Before you believe a picture that judges a change, prove the page read the chang
 
 ## 4. Testing on real devices
 
-URL switches for the dev server and other development builds, such as the CDN build's `lib-dev/index.js` (engine docs `guides/testing`). A production build ignores them, unless the Vite plugin's `urlSwitches: true` is set, as for builds of test and benchmark pages. Such a build names the switches it ignored in one console warning at start. The production build that `bunx @null3d/cli bench` makes sets it:
+URL switches for the dev server and other development builds, such as the CDN build's `lib-dev/index.js` (engine docs `guides/testing`). A production build ignores them, unless the Vite plugin's `urlSwitches: true` is set, as for builds of test and benchmark pages. Such a build names the switches it ignored in one console warning at start. The production build that `bunx @null3d/cli bench frames` makes sets it:
 
 | Switch | Effect |
 | --- | --- |
@@ -145,7 +146,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?stats=top-right`, `?stats=bottom-right` | Show the stats overlay in that corner of the canvas. A comma joins a start state and a corner: `?stats=collapsed,bottom-right` |
 | `?queue=3` | Let this many frames wait unfinished on the GPU instead of 2; `?queue=off` sets no limit, as browsers do on their own (`guides/performance`) |
 | `?hold=1.5` | Hold mode: step the sketch to 1.5 seconds, draw that one frame and publish it as `window.__null3dHold`; a bare `?hold` holds at the `hold` option's time, or at 0 |
-| `?bench` | Publish the running engine as `window.__null3dEngine`, where a benchmark tool calls `measure`; `bunx @null3d/cli bench` adds it |
+| `?bench` | Publish the running engine as `window.__null3dEngine`, where a benchmark tool calls `measure`; `bunx @null3d/cli bench frames` adds it |
 
 Reaching the dev server:
 
@@ -299,7 +300,7 @@ Startup:
 - An Electron app serves the build from a custom scheme with the two isolation headers, not from `file://`, and `engine.capabilities.threaded` is `true` in the packaged app (`guides/electron`).
 - With the build's files on a CDN, the CDN sends `Access-Control-Allow-Origin` on every file, and the page's policy allows `blob:` workers and the CDN (`getting-started/hosting`). The engine needs no `'unsafe-eval'`.
 - A game that plays offline caches the files of `null3d-files.json` in its own service worker: the `start` group and each feature that it uses or lists in `preload`. A preset can draw a feature that the sketch never asks for: High and Ultra, and WebGL2's Medium, draw screen-space bounce light, whose steps read `'ao'`'s and `'color_copy'`'s shaders from the first frame. WebGPU's High and Ultra also read `'occlusion'`'s for GPU occlusion culling, so cache those on those presets. A reload with the network off starts with `crossOriginIsolated` true (`guides/offline-play`).
-- A cold load on Chrome's Slow 4G profile, with the cache off, reaches `engine.firstFrame` in a time you accept. The loading screen stays up until then.
+- A cold load on Chrome's Slow 4G profile, with the cache off, reaches `engine.firstFrame` in a time you accept, and so does `bunx @null3d/cli bench start --profile phone-20`. The loading screen stays up until then.
 - `engine.measure(5)` reports no long tasks on the page's thread (`mainThread`) while the engine starts. A page control that you click then answers within a few milliseconds.
 - A first visit and a repeat visit are both timed, as `references/performance.md` section 11 says.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { UsageError } from './args.js';
+import { UsageError } from '../args.js';
+import { type EngineFigures, timedRun } from '../protocol.js';
 import {
 	type BenchOptions,
 	type BenchReport,
@@ -7,8 +8,7 @@ import {
 	benchSummary,
 	parseBenchArgs,
 	pathReports,
-} from './bench.js';
-import { type EngineFigures, timedRun } from './protocol.js';
+} from './frames.js';
 
 const DEFAULTS: BenchOptions = {
 	page: '/',

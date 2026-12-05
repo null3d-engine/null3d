@@ -99,7 +99,8 @@
 // the boxes levels of detail, for the allocation sample of the rows' choice of a level and of the
 // fading bands between levels. The `setters` switch calls, in every frame, each setter that a
 // sketch may call per frame, with fractions and colors: the lights', a standard and a custom
-// material's, a line batch's, the camera's field of view, the fog and the background color.
+// material's, a light map's strength, a line batch's, the camera's field of view, the fog and the
+// background color.
 import { createFlyControls, createOrbitControls } from '@null3d/controls';
 import {
 	defineSketch,
@@ -520,14 +521,15 @@ fn surface(input: SurfaceInput) -> Surface {
 
 /**
  * The `setters` switch: a point light, a spot light, a hemisphere light, a line batch, a standard
- * material and a custom one. Returns the frame's step, which calls the per-frame setters of the
- * lights, the materials, the camera's field of view, the line's width and dashes, the fog and the
- * background color with fractions and colors. The colors are an array changed in place, a hex
+ * material, a standard material with a light map and a custom one. Returns the frame's step, which
+ * calls the per-frame setters of the lights, the materials, the light map's strength, the camera's
+ * field of view, the line's width and dashes, the fog and the background color with fractions and
+ * colors. The colors are an array changed in place, a hex
  * number and a hex string. The calls sit in a small step of their own, as in a game's update
  * function, so the browser inlines them and no number crosses a call as an object of its own.
  */
 async function createSetters(
-	{ scene, materials, geometry }: SketchContext,
+	{ scene, materials, geometry, textures }: SketchContext,
 	camera: PerspectiveCamera,
 	now: Float64Array,
 ): Promise<() => void> {
@@ -542,10 +544,15 @@ async function createSetters(
 	});
 	const paint = materials.standard({ color: '#808080' });
 	const custom = materials.shader({ wgsl: TINTED, uniforms: { tint: [1, 1, 1], strength: 0.5 } });
+	// A light-mapped material keeps the strength that a sketch gives, before the bake's scale.
+	const gray = new Uint8Array(16).fill(160);
+	const lightMap = textures.fromData({ width: 2, height: 2, format: 'rgba8unorm', data: gray });
+	const baked = materials.standard({ color: '#808080', lightMap });
 	// A box of each material, so the frames upload and draw the values that the step sets.
 	const box = geometry.box({ width: 2, height: 2, depth: 2 });
 	scene.createMesh({ mesh: box, material: paint, position: [-3, 1, 0] });
 	scene.createMesh({ mesh: box, material: custom, position: [3, 1, 0] });
+	scene.createMesh({ mesh: box, material: baked, position: [0, 1, -3] });
 	const fov = camera.fov;
 	// Every options object and color is made once and changed in place. The materials' values go
 	// through setUniform in the frame, as a value that changes every frame does.
@@ -573,6 +580,7 @@ async function createSetters(
 		lines.material.set(lineValues);
 		paint.setUniform('roughness', 0.5 + 0.25 * s);
 		paint.setUniform('emissiveIntensity', 1 + 0.5 * c);
+		baked.setUniform('lightMapIntensity', 1 + 0.5 * s);
 		custom.setUniform('tint', color);
 		custom.setUniform('strength', 0.5 + 0.25 * c);
 		custom.setUniform('roughness', 0.5 + 0.25 * s);

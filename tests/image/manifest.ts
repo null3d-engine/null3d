@@ -3846,6 +3846,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// A projected picture's detail is fine, so its demo draws larger too, where the fine
 			// lines of the stained glass and the window's bars show at their own size.
 			...(demo.name === 'spot-cookies' && { size: [640, 360] as const }),
+			// The window bars' shadows in the baked sun are a few texels of the light map wide, so the
+			// baked light demo draws at that size too.
+			...(demo.name === 'baked-light' && { size: [640, 360] as const }),
 		};
 	}),
 	// Creek under a gust that its address sends, held on the route's near-bank view. The picture

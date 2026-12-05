@@ -1,7 +1,7 @@
 ---
 id: guides/start-time
 title: A fast start
-summary: "Where a page's start goes, on a simulated phone link and on real phones; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, and residency groups for the textures that the first view does not need; the preset check; pipelines on phones; testing and measuring a start."
+summary: "Where a page's start goes, on a simulated phone link and on real phones; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, and residency groups for the textures that the first view does not need; the preset check; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
 ---
 
 # A fast start
@@ -360,6 +360,12 @@ A timing tool that cannot call `engine.measure()` reads the start from the canva
 
 Each mark holds the step's time from the page's navigation. The marks go from the engine's start through the core, the setup, the texture decodes and uploads, and the pipelines, to the first frame.
 
+`bunx @null3d/cli bench start` reads those marks for you ([The `null3d` command](../cli/null3d.md#bench-start)). It builds your project for production and loads the page cold, in a new browser each time, under a named profile such as `phone-20`: a phone's screen and touch, 20 Mbit/s with 100 ms round trips, and the page's thread 4 times slower. It prints the median of each mark, the first frame's pipelines, and every request's bytes, protocol and compression. With a budget file, it fails when a mark comes too late:
+
+```sh
+bunx @null3d/cli bench start --profile phone-20,desktop --budget start-budget.json
+```
+
 In the browser's developer tools, pick the Slow 4G profile. Time a first visit with the cache turned off, then a repeat visit with it on:
 
 - In the network panel, check the transferred size of the core's `.wasm` file and of the shader files. A transferred size equal to the size means no compression.
@@ -369,12 +375,37 @@ In the browser's developer tools, pick the Slow 4G profile. Time a first visit w
 - On a repeat visit, every build file should come from the cache. A `304` answer is a round trip that immutable files avoid.
 - In the Performance panel, look for long tasks in the sketch worker before the setup's first message.
 
-Chrome's network throttling does not slow a service worker's own downloads. Its CPU throttling slows the page's thread, while the engine's setup and drawing run in workers. So time the setup's work and the pipeline builds on a real phone, through remote debugging.
+Chrome's network throttling does not slow a service worker's own downloads. Its CPU throttling slows the page's thread alone: Chrome refuses it in a worker, and the engine's setup and drawing run in workers. So time the setup's work and the pipeline builds on a real phone, through remote debugging.
+
+### Time a start on an Android phone
+
+Chrome on an Android phone runs the page with the phone's own CPU and GPU. Your computer's Chrome reads its timeline through USB:
+
+1. On the phone, turn on the developer options, then USB debugging in them. Connect the phone to your computer with a USB cable, and allow the computer on the phone.
+2. Build the project and serve the build: `bunx vite build`, then `bunx vite preview`. Run `adb reverse tcp:4173 tcp:4173`, so the phone's `localhost:4173` reaches the preview. A page on `localhost` is a secure context, so it gets WebGPU and its threads without a certificate. With the plugin's `https` option on, the preview serves HTTPS, and the phone must trust its certificate ([During development](../getting-started/hosting.md#during-development)).
+3. Open `localhost:4173` in Chrome on the phone. On the computer, open `chrome://inspect/#devices` in Chrome, and select **inspect** under the phone's tab.
+4. For a cold start, open the Application panel, select **Storage**, then **Clear site data**. That removes the stored pipeline list too. In the Network panel, turn on **Disable cache**. Chrome's own shader cache and the phone's GPU driver keep their compiled shaders, since they belong to the browser and not to the site. So after the first start, each start builds its pipelines from warm caches, as on a Mac ([Time a start fairly](../cli/null3d.md#time-a-start-fairly)). Read those starts as visits by someone whose phone has compiled the page's shaders before.
+5. Reload the page. In the Console, read the marks of the start:
+
+```js
+Object.fromEntries(
+  [...document.querySelector('canvas[data-null3d-engine-start]').attributes]
+    .filter((attribute) => attribute.name.startsWith('data-null3d-'))
+    .map((attribute) => [attribute.name.slice(12), attribute.value]),
+);
+```
+
+The Performance panel shows the same marks on its Timings track, as `null3d-first-frame` and the others. Record a reload there to see which thread took the time. Repeat steps 4 and 5 for each cold start.
+
+With `adb reverse`, every download crosses the USB cable from your computer's preview, not the phone's Wi-Fi or mobile network. These steps time the phone's CPU and GPU on a fast link. To time a phone network as well, do one of these:
+
+- In the inspector's Network panel, add a custom throttling profile of 20 Mbit/s down, 5 Mbit/s up and 100 ms of latency, and select it. Chrome applies it to the page and to every worker, as `bench start` applies its profiles, and a worker that a worker starts gets a link of its own at the same rate ([bench start](../cli/null3d.md#bench-start)).
+- Serve the build from a host that the phone reaches over its own network, such as a test deploy, and open that address on the phone.
 
 <details>
 <summary>Technical details: how the engine's own start is timed</summary>
 
-The engine's repository times its own start with `bun run bench:startup`. It loads the engine's test page cold and warm in Chrome, on Slow 4G by default. It prints the median of each stage, with the drawing thread's device, shader file and renderer.
+The engine's repository times its own start with `bun run bench:startup`. It loads the engine's test page cold and warm in Chrome, under the `slow-4g` profile by default. Its profiles are the ones that `bench start` uses, applied by the same code ([profiles.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench/profiles.js)). On a phone, only a profile's network applies. It prints the median of each stage, with the drawing thread's device, shader file and renderer.
 
 </details>
 

@@ -594,6 +594,21 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'baked-light',
+		group: 'Light, materials and effects',
+		sketch: new URL('./baked-light/sketch.ts', import.meta.url),
+		code: 'baked-light/',
+		title: 'Baked light',
+		scene: 'A room in the sun',
+		summary:
+			"A plaster room with an oak floor, lit by light maps that the sketch bakes at its start: the sun through the window, the sky, and the sunlight that the floor throws back. The Baked light button swaps the light map of the model's materials in place, for a day bake, an evening bake or none. The engine's count of materials in use stays the same with each bake.",
+		assets:
+			"Shows how a game reads a loaded model's materials and gives them light maps. The sketch makes the model in code and loads it from an address in memory.",
+		choices: [{ name: 'light', label: 'Baked light', options: ['Day', 'Evening', 'Off'] }],
+		hold: 2,
+		timeoutSeconds: 60,
+	},
+	{
 		name: 'auto-exposure',
 		group: 'Light, materials and effects',
 		sketch: new URL('./auto-exposure/sketch.ts', import.meta.url),

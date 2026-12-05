@@ -29,7 +29,7 @@
         "Per-frame allocations are removed, including vec3.create in the loop and bullets.filter",
         "Bullets use a pooled batch with a fixed capacity and setActiveCount instead of createMesh and destroy during play",
         "The per-frame page.post of all enemy positions is removed or replaced by event messages",
-        "The answer explains how to measure before and after with engine.measure, debug.stats or bunx @null3d/cli bench",
+        "The answer explains how to measure before and after with engine.measure, debug.stats or bunx @null3d/cli bench frames",
         "The answer mentions that many Android phones use the WebGL2 path and suggests testing with ?gpu=webgl2"
       ]
     },
@@ -166,7 +166,7 @@
         "evals/files/hero-page"
       ],
       "expectations": [
-        "Asks how 60 fps was measured, and recommends engine.measure or bunx @null3d/cli bench, which take the lower of the presented and completed rates",
+        "Asks how 60 fps was measured, and recommends engine.measure or bunx @null3d/cli bench frames, which take the lower of the presented and completed rates",
         "Asks for measurements on a real phone and on the WebGL2 path, at the presets that phones get",
         "Checks the page with JavaScript off, with a failed start and with the crash marker set, and checks that the headline text never hides while the scene loads",
         "Marks the canvas aria-hidden, pauses it off screen with an IntersectionObserver, and brings it to rest under reduced motion",

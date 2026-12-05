@@ -11,8 +11,8 @@
 // rows of blocks per frame as data does. The cache of derived data keeps them too, in its namespace
 // of transcoded textures (ktx2-cache.ts), so a later load of the same file skips the transcoder.
 //
-// The loader imports no engine module but constants, types, the reader of the file, the on-demand
-// loader and the cache of derived data, which no thread's first file shares with it. The
+// The loader imports no engine module but constants, types, the reader of the file, the KTX2
+// rules (textures/ktx2.js), the on-demand loader and the cache of derived data. The
 // bundler would move a module that this file shares with its thread's first file into a file of its
 // own, which every page would then download at its start. So the caller hands it the engine's
 // error class.
@@ -21,6 +21,7 @@
 // v2_50) by tools/build-basis-transcoder.ts, under the Apache License 2.0, in
 // packages/engine/vendor/basis with its licence and notice.
 
+import { ktx2Format } from '../../textures/ktx2.js';
 import type { EngineError } from '../errors/engine-error';
 import {
 	CAPABILITY_TEXTURE_ASTC,
@@ -36,7 +37,6 @@ import {
 	ASTC,
 	BC6H,
 	BC7,
-	BLOCK,
 	ETC2_RGB,
 	ETC2_RGBA,
 	type Ktx2Header,
@@ -64,42 +64,34 @@ const TRANSCODER: Task = {
 	],
 };
 
+/** The transcoder's target of each format that a file's data becomes. */
+const TARGET_OF: Readonly<Record<Ktx2Target['format'], Ktx2Target>> = {
+	'astc-4x4-unorm': ASTC,
+	'bc6h-rgb-ufloat': BC6H,
+	'bc7-rgba-unorm': BC7,
+	'etc2-rgb8unorm': ETC2_RGB,
+	'etc2-rgba8unorm': ETC2_RGBA,
+	rgba8unorm: RGBA8,
+	rgb9e5ufloat: RGB9E5,
+};
+
 /**
- * The format that a file's data becomes on a device with `capabilities`: UASTC keeps the most
- * detail in ASTC, then BC7, then ETC2. ETC1S data is ETC1, so it becomes ETC2 first, at half the
- * memory without alpha, then BC7 and ASTC. A device without these, or a texture whose size is not
- * a whole number of blocks, gets RGBA8. UASTC HDR data becomes BC6H on a device with BC, and
- * shared-exponent floats elsewhere, which every path filters: WebGPU and WebGL2 have no ASTC HDR.
- *
- * On WebGL2, a device with BC takes BC7 first for both codecs. Desktop GPUs have BC, and some
- * desktop drivers (Mesa on Linux) offer ETC2 and ASTC on GPUs that lack them, then decode such
- * textures in software on the page's thread. The choice reads the device's formats alone, never
- * its GPU's name, which some browsers hide. WebGPU offers each family only where the GPU has it.
+ * The format that a file's data becomes on a device with `capabilities`, by the rule that the
+ * asset tool shares (`ktx2Format` in textures/ktx2.js): ASTC, BC7 or ETC2 where the device
+ * has them, by the file's codec, and RGBA8 elsewhere or for a size that is not a whole number of
+ * blocks. UASTC HDR data becomes BC6H on a device with BC, and shared-exponent floats elsewhere.
  */
 export function ktx2Target(
 	capabilities: number,
-	{ codec, alpha, width, height }: Pick<Ktx2Header, 'codec' | 'alpha' | 'width' | 'height'>,
+	header: Pick<Ktx2Header, 'codec' | 'alpha' | 'width' | 'height'>,
 	webgl2 = false,
 ): Ktx2Target {
-	const blocks = width % BLOCK === 0 && height % BLOCK === 0;
-	if (codec === 'uastc-hdr') return blocks && capabilities & CAPABILITY_TEXTURE_BC ? BC6H : RGB9E5;
-	if (!blocks) return RGBA8;
-	if (webgl2 && capabilities & CAPABILITY_TEXTURE_BC) return BC7;
-	const etc2 = alpha ? ETC2_RGBA : ETC2_RGB;
-	const order: readonly [number, Ktx2Target][] =
-		codec === 'uastc'
-			? [
-					[CAPABILITY_TEXTURE_ASTC, ASTC],
-					[CAPABILITY_TEXTURE_BC, BC7],
-					[CAPABILITY_TEXTURE_ETC2, etc2],
-				]
-			: [
-					[CAPABILITY_TEXTURE_ETC2, etc2],
-					[CAPABILITY_TEXTURE_BC, BC7],
-					[CAPABILITY_TEXTURE_ASTC, ASTC],
-				];
-	for (const [flag, target] of order) if (capabilities & flag) return target;
-	return RGBA8;
+	const families = {
+		astc: (capabilities & CAPABILITY_TEXTURE_ASTC) !== 0,
+		bc: (capabilities & CAPABILITY_TEXTURE_BC) !== 0,
+		etc2: (capabilities & CAPABILITY_TEXTURE_ETC2) !== 0,
+	};
+	return TARGET_OF[ktx2Format(families, header, webgl2)];
 }
 
 declare const __NULL3D_DEV__: boolean | undefined;

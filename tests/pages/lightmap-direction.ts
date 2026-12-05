@@ -14,16 +14,9 @@
 // map's radiance alone against the same light stored as scaled half floats. Last, it asks for the
 // bytes that a large 8-bit map at that scale takes.
 import { createEngine } from '@null3d/engine';
+import { changedShare, difference, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';
 
-/** A channel that differs from another frame by more than this counts the pixel as changed. */
-const CHANNEL_STEP = 4;
-/** A frame that the page reads back, as the engine gives it. */
-interface Frame {
-	width: number;
-	height: number;
-	pixels: Uint8Array;
-}
 /** The sketch's first message: whether the direction shares the radiance's texture. */
 interface Ready {
 	sameTexture: boolean;
@@ -34,33 +27,6 @@ interface Ready {
 	scale: number;
 	scaledFormat: string;
 	scaledBytes: number;
-}
-
-/** The mean and the largest difference of a color channel between two frames, in 8-bit steps. */
-function difference(frame: Frame, other: Frame): { mean: number; max: number } {
-	let sum = 0;
-	let max = 0;
-	for (let at = 0; at < frame.pixels.length; at += 4)
-		for (let c = 0; c < 3; c++) {
-			const step = Math.abs((frame.pixels[at + c] as number) - (other.pixels[at + c] as number));
-			sum += step;
-			if (step > max) max = step;
-		}
-	return { mean: sum / ((frame.pixels.length / 4) * 3), max };
-}
-
-/** The pixels of `frame` that differ from `other`'s by more than a step. */
-function changed(frame: Frame, other: Frame): number {
-	let count = 0;
-	for (let at = 0; at < frame.pixels.length; at += 4)
-		for (let c = 0; c < 3; c++)
-			if (
-				Math.abs((frame.pixels[at + c] as number) - (other.pixels[at + c] as number)) > CHANNEL_STEP
-			) {
-				count++;
-				break;
-			}
-	return count;
 }
 
 run('lightmap-direction', async () => {
@@ -104,7 +70,7 @@ run('lightmap-direction', async () => {
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
 			if (next.width === before.width && next.height === before.height) {
-				const moved = changed(next, before) / (next.width * next.height);
+				const moved = changedShare(next, before);
 				if (moved < 0.001) return next;
 			}
 			before = next;
@@ -146,13 +112,13 @@ run('lightmap-direction', async () => {
 		sameTexture: ready?.sameTexture,
 		directionBytes: ready?.direction,
 		/** The share of the pixels that the direction moves. */
-		directionShare: changed(directional, plain) / (plain.width * plain.height),
+		directionShare: changedShare(directional, plain),
 		/** The share that the radiance read as a direction moves: the level-1 branch must differ. */
-		wrongShare: changed(directional, wrong) / (plain.width * plain.height),
+		wrongShare: changedShare(directional, wrong),
 		/** The share that the radiance read as a direction moves from plain. */
-		wrongPlainShare: changed(wrong, plain) / (plain.width * plain.height),
+		wrongPlainShare: changedShare(wrong, plain),
 		/** The share that the plain material moves when it comes back: rounding alone. */
-		returnShare: changed(plainAgain, plain) / (plain.width * plain.height),
+		returnShare: changedShare(plainAgain, plain),
 		scale: ready?.scale,
 		scaledFormat: ready?.scaledFormat,
 		scaledBytes: ready?.scaledBytes,
@@ -163,12 +129,10 @@ run('lightmap-direction', async () => {
 		 * The share of the pixels, and the mean channel difference, by which the scaled map moves the
 		 * frame of the same map at scale 1 and intensity 1: the scale must change the picture.
 		 */
-		unscaledShare: changed(scaled, directional) / (plain.width * plain.height),
+		unscaledShare: changedShare(scaled, directional),
 		unscaledMean: scaledFromUnscaled.mean,
 		/** The share of the pixels that the scaled map lights apart from black. */
-		scaledLit:
-			changed(scaled, { ...scaled, pixels: new Uint8Array(scaled.pixels.length) }) /
-			(plain.width * plain.height),
+		scaledLit: changedShare(scaled, { ...scaled, pixels: new Uint8Array(scaled.pixels.length) }),
 		/** The mean and largest channel difference of the scaled radiance from scaled half floats. */
 		halfMean: scaledFromHalf.mean,
 		halfMax: scaledFromHalf.max,

@@ -635,7 +635,7 @@ const MAP_PREMULTIPLIED_FLAG: u32 = 8u;
 const MAP_LINEAR_FLAG: u32 = 16u;
 /// The bit of a material's flags that leaves the surface the environment's light, without the
 /// scene's reflection probes.
-const NO_PROBES_FLAG: u32 = 33554432u;
+const NO_PROBES_FLAG: u32 = 131072u;
 
 /// A texel of a blended material's base color map with straight colors. A premultiplied sRGB
 /// map's image had its colors multiplied by their alpha while encoded, before sampling decoded

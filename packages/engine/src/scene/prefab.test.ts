@@ -370,6 +370,35 @@ function severalPartsPrefab(core: CoreMemory): Prefab {
 	);
 }
 
+test("a prefab gives its file's material values and the textures of each material it made", () => {
+	const { core } = fakeCore();
+	const chain = chainPrefab(core, 1);
+	const [material] = chain.materials as [Material];
+	const other = new Material(5, core, 'materials.standard.set');
+	const texture = {} as Texture;
+	const maps = { map: texture };
+	const values = [
+		{ name: 'iron', unlit: false, values: { metalness: 1 }, maps, materials: [material] },
+	];
+	const prefab = new Prefab(
+		core,
+		chain.url,
+		chain.template,
+		chain.parts,
+		[],
+		chain.bounds,
+		[material],
+		[texture],
+		undefined,
+		{ ...NOT_OWNED, maps: new Map([[material, maps]]), values },
+	);
+	expect(prefab.materialValues).toBe(values);
+	expect(prefab.mapsOf(material)).toBe(maps);
+	expect(prefab.mapsOf(other)).toBeUndefined();
+	expect(prefab.find('link 0')?.maps).toBe(maps);
+	// A prefab that its load gave no values lists none.
+	expect(chain.materialValues).toEqual([]);
+});
 test('a copy whose reserve grows the memory places its objects', () => {
 	const { core, scene, positionOf, take } = fakeCore(false, true);
 	const prefab = chainPrefab(core, 2);

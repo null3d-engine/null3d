@@ -115,12 +115,14 @@ export async function startDevServer({ plugins = [] } = {}) {
  * no address in the built files, so the page loads nothing more, and no source's text, which a map
  * would otherwise copy. The engine's shader builds stay as the files that the shared shader build
  * wrote, linked beside the script that names them, so the build passes no shader bytes through the
- * bundler.
+ * bundler. The build reads the engine's switches from the page's address, such as ?hold= and ?gpu=,
+ * unless `switches` is false: then it builds as the project ships. `configFile` names the project's
+ * Vite config, when it is not one that Vite finds in the folder.
  *
- * @param {{ sourcemap?: boolean }} [options]
+ * @param {{ sourcemap?: boolean, switches?: boolean, configFile?: string }} [options]
  * @returns {Promise<DevServer>}
  */
-export async function startBuildServer({ sourcemap = false } = {}) {
+export async function startBuildServer({ sourcemap = false, switches = true, configFile } = {}) {
 	const vite = await projectVite(process.cwd());
 	/** @type {string[]} */
 	const errors = [];
@@ -130,14 +132,15 @@ export async function startBuildServer({ sourcemap = false } = {}) {
 		clearScreen: false,
 		logLevel: /** @type {const} */ ('warn'),
 		customLogger: collectingLogger(errors),
+		...(configFile !== undefined && { configFile }),
 	};
 	try {
-		// The tools set the engine's switches through the page's address, such as ?hold= and ?gpu=,
-		// which a production build reads only when it asks for them.
+		// The tools set the engine's switches through the page's address, which a production build
+		// reads only when it asks for them.
 		await vite.build({
 			...shared,
 			plugins: [shaderFiles()],
-			define: { __NULL3D_URL_SWITCHES__: 'true' },
+			...(switches && { define: { __NULL3D_URL_SWITCHES__: 'true' } }),
 			build: {
 				outDir,
 				emptyOutDir: true,

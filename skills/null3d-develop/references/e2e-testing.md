@@ -2,7 +2,7 @@
 
 Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `api/engine`, `api/math`, `api/time`, `getting-started/hosting`, `getting-started/network-use`, `guides/phones`, `cli/null3d`.
 
-`bunx @null3d/cli shot`, `test` and `bench` cover held frames, image tests and timing. This reference covers the suite that starts a real app in a browser, waits until it is ready, drives it, and checks what it did. It runs the same way on another machine and in CI.
+`bunx @null3d/cli shot`, `test`, `bench frames` and `bench start` cover held frames, image tests, frame times and start times. This reference covers the suite that starts a real app in a browser, waits until it is ready, drives it, and checks what it did. It runs the same way on another machine and in CI.
 
 ## Contents
 
@@ -48,7 +48,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - In a held page (`?hold=<seconds>`), wait for `window.__null3dHold`. The engine sets it when the hold ends, with `ok: false` on a failure, so a failed page never costs a timeout.
 - A held page gets no message before its held frame. A page that reads its state from its own query and passes it as `createEngine`'s `sketchData` holds at that state, so `?hold=1&level=2` or `bunx @null3d/cli shot --page "/?level=2"` draws level 2.
 - Better still, wait for the app's own hook, which the page sets after `engine.firstFrame` and the app's own loading (section 4).
-- A timing tool, or a test that cannot reach the app's code, waits for the engine's readiness marks instead. They are data attributes on the canvas, such as `data-null3d-first-frame` and `data-null3d-textures-resident`. Each holds its step's time in milliseconds from the page's navigation. `guides/testing` lists every mark and the orders that hold.
+- A timing tool, or a test that cannot reach the app's code, waits for the engine's readiness marks instead. They are data attributes on the canvas, such as `data-null3d-first-frame` and `data-null3d-textures-resident`. Each holds its step's time in milliseconds from the page's navigation. `guides/testing` lists every mark and the orders that hold. `bunx @null3d/cli bench start` reads them from cold starts of a production build under phone and desktop profiles, with no test of your own (`cli/null3d`, "bench start").
 - Publish a failed start on the hook too, and fail the test with its error. A page that publishes only success makes each test wait out its whole timeout when the start fails.
 - Wait with `page.waitForFunction`, which polls until the value is true or the test's timeout ends.
 
@@ -202,7 +202,7 @@ bunx playwright test --grep-invert @visual
 ## 9. What stays out of CI
 
 - Real phones and tablets. Test them by hand on the devices, or on a device cloud such as BrowserStack. An emulated phone shows neither its GPU nor its heat (`guides/phones`).
-- Frame rates and frame times. A headless software GPU in CI says nothing about them. Measure on a real machine with a visible window, or with `bunx @null3d/cli bench` on a production build.
+- Frame rates and frame times. A headless software GPU in CI says nothing about them. Measure on a real machine with a visible window, or with `bunx @null3d/cli bench frames` on a production build.
 - Pictures on a real GPU. CI keeps the software GPU's references. Draw the real GPU's references on a developer's machine.
 
 ## 10. Record the shader words that the suite reaches

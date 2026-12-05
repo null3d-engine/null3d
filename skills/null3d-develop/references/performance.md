@@ -54,7 +54,7 @@ Time a production build, never a development build. Development builds run check
 
 | The page comes from | Build |
 | --- | --- |
-| `bunx vite build` with the null3D plugin, served by `bunx vite preview`; `bunx @null3d/cli bench` | Production |
+| `bunx vite build` with the null3D plugin, served by `bunx vite preview`; `bunx @null3d/cli bench frames` | Production |
 | The CDN build's `lib/index.js` | Production |
 | `bunx vite`, the dev server; `bunx @null3d/cli shot` and `test` | Development |
 | The CDN build's `lib-dev/index.js` | Development |
@@ -69,7 +69,7 @@ To check a page you did not build, call a setter on an object after its `destroy
    In the sketch, `debug.stats(true)` shows the frame rates and CPU time per thread and phase on the canvas. A click on its frame rate opens a card. It shows each thread's time and the GPU's time against the target frame rate, split into your code and the engine's work.
 
    A line names what holds the frame rate back. It also shows memory and the triangles and objects drawn. `?stats` in the page's address shows it too.
-2. Run the repeatable benchmark: `bunx @null3d/cli bench --gpu webgpu,webgl2`. It builds the project for production and runs the page 5 times for 30 seconds, each after a warm-up. It prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves each run's phases in `bench.json`. Use it before and after a change, on the same computer.
+2. Run the repeatable benchmark: `bunx @null3d/cli bench frames --gpu webgpu,webgl2`. It builds the project for production and runs the page 5 times for 30 seconds, each after a warm-up. It prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves each run's phases in `bench.json`. Use it before and after a change, on the same computer.
 3. Read numbers in the sketch: `debug.frameStats()` returns the overlay's figures, as means over the last half second. It allocates nothing, so a sketch can read it every frame, for example to log slow frames. A day cycle moves the time with `timeOfDay(hour, {}, day)`, which fills the `day` object of the first call instead of making one.
 4. Profile JavaScript in the browser's performance panel. Sketch code runs in the worker named `null3d-sketch`; look there, not on the main thread. With `sketchThread: 'main'` it runs on the main thread.
 5. Check the WebGL2 path: add `?gpu=webgl2` to the URL. Phones without WebGPU use this path, and it does more CPU work (culling on job workers).
@@ -138,6 +138,15 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 - The examples' shared textures demo (`examples/shared-textures/`) shows the texture memory of three levels with one shared texture, and with one texture per level.
 - To hold a scene to a texture budget, a test waits for `engine.texturesResident`. Then it checks `textures.residentBytes` of `engine.measure(1)` against the budget. The field is null when no frame ran during the measurement, as in a hidden tab. Its `kinds` split the used bytes into 2D maps, cube textures and 3D textures, never by material slot (`api/stats`).
 - To hold a folder of models to a texture budget before publishing, run `bunx @null3d/cli assets audit <folder> --budget <file.json>`. Its budget file sorts models, loose images and light maps into classes by path globs, each with a largest image side and a byte total. It can also refuse images inside a model, unread images, and pure black in base color maps. The command exits with 1 on a failure (`cli/null3d`, "assets audit").
+- To see what a scene costs to load before it runs, list its models in a scene file. Give their copies, the first view, shadows, and the materials that the page gives them. Then run `bunx @null3d/cli assets budget <scene.json> --budget <file.json>`. For each class and the whole scene, it gives the downloads, the textures' GPU memory on each GPU path, the pipelines, and the triangles and draws. Its GPU bytes are the figure that `textures.usedBytes` of `engine.measure()` gives.
+- The same report gives the engine memory of a load. It adds the meshes' vertex and index data, and the engine's base of about 10 MiB, to the texture data that waits for its upload. Phones keep the texture data there as copies.
+- It checks that sum against the engine's maximum: 1,024 MiB by default. When the `memory` option of `createEngine()` asks for more, up to 4,096, give the same figure as the budget file's `load.memoryMaximumMiB`. A page past the maximum stops with E1109.
+- With a budget file, a first view over the maximum fails the command, and so does a whole scene on the phone paths. Elsewhere a whole scene over it warns, as a page can load the rest in steps. Without a budget file the command only reports, and nothing fails.
+- The sum leaves out the page's own data and the buffers of loading, which took 139 to 218 MiB more in a measured game scene. A margin under 218 MiB shows as `warn`, never as a pass. Measure such a page's peak with `engine.measure().memory.wasmBytes`.
+- `assets budget` counts the pipelines at a preset on WebGPU and on WebGL2. The preset is `--preset`, or the scene file's `preset`. The engine's preset table decides where each API draws a depth prepass, and WebGL2 draws it on every preset.
+- From High, WebGPU draws the prepass for the page's ambient occlusion, the sun's contact shadows, or bounce light without a probe grid. From Medium, it draws it for screen-space reflections. The scene file states these facts of the page: `sunShadows`, `probeGrid` and `post`.
+- On desktops and laptops, WebGPU also runs occlusion culling on High and Ultra. Its occluders draw depth in pipelines of their own, one for each prepass depth key, and the WebGPU count holds them. Phones and tablets draw none.
+- `assets budget` counts no pipeline of the page's own meshes, post effects or compute passes. The budget file's `load` limits fail the command with exit code 1 (`cli/null3d`, "assets budget").
 - 4096 x 4096 textures cost sixteen times the texels of 2048. Give them only to the hero surfaces that the camera comes close to, and keep the set within the preset's `textureMemoryMiB` budget.
 - A 4096 texture takes about 21.3 MiB with BC7 or ASTC, so four material sets of three maps take about 256 MiB. Raise the page's budget only for a scene that needs it.
 - Texture memory budget: the preset's `textureMemoryMiB` caps the GPU memory of textures. It is 256 MiB on Low, and at most 1,008 MiB on any phone or tablet. Past it, the engine drops up to 3 of the largest mip levels of textures from files (`assets.loadTexture`, glTF). It drops first where no view needs the detail, then from the textures unseen the longest, then from the largest. It loads the levels again from the file once room returns. Textures from `fromImageBitmap` or `fromData` never drop, so keep big ones in files. Do not raise the budget on phones to stop the drops: the cap stays under half the memory at which an iPad's tab died (`concepts/quality-presets`).
@@ -183,7 +192,7 @@ One engine holds up to 1,024 materials, on both GPU paths and on every device, a
 
 A destroyed material holds its place only while an object, a batch, a mesh's level or the override uses it. The place comes back when the last user lets go, with no frame between. So a setup that replaces materials and destroys the old ones never holds both sets. A place freed in `onLateUpdate` comes back when the engine has recorded that frame's draws. `engine.swapScene()` frees the old scene's places before the new setup runs.
 
-A loaded model takes a place for each of its file's materials. A material takes more when its parts differ in vertex colors, flat shading or light maps. With a normal map or a coat normal map, tangents count too. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, and development builds warn once at 768.
+A loaded model takes a place for each of its file's materials. A material takes more when its parts differ in vertex colors, flat shading or light maps. With a normal map or a coat normal map, tangents count too. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, `debug.frameStats().materials` gives the places in use to the sketch, and development builds warn once at 768.
 
 ## 7. Quality presets, the governor and your own systems
 
@@ -364,7 +373,7 @@ Keep the network clear for the engine. Profile the whole page first, because the
 
 ### A slow first load
 
-For "the app is slow to load" or "make it start faster on phones", measure first. Time a production build, served as the user's host serves it, cold and then warm, on Chrome's Slow 4G profile. Never time a start on the Vite dev server. On a simulated phone link it took 27 to 85 s, where the production build took 4.6 to 25.7 s. Never time one in Chrome on a device that accepted the page's certificate after a warning: Chrome then keeps no file in its cache. Then read the network panel and `engine.measure()`'s `load` against this table (`guides/start-time`):
+For "the app is slow to load" or "make it start faster on phones", measure first. Time a production build, served as the user's host serves it, cold and then warm, on Chrome's Slow 4G profile. `bunx @null3d/cli bench start --profile phone-20,desktop` times cold starts of the project's production build by itself: it prints the median of each readiness mark, the first frame's pipelines, and every request's bytes, protocol and compression, and `--budget` fails a mark that comes too late (`cli/null3d`, "bench start"). Its CPU slowdown reaches the page's thread alone, never the engine's workers, and the GPU and its texture formats stay the computer's, so time the setup and the pipeline builds on a real phone too. Its medians leave out each profile's first run, which can compile shaders that later runs take from the GPU driver's cache, and print it apart (`guides/start-time`, "Time a start on an Android phone"). Never time a start on the Vite dev server. On a simulated phone link it took 27 to 85 s, where the production build took 4.6 to 25.7 s. Never time one in Chrome on a device that accepted the page's certificate after a warning: Chrome then keeps no file in its cache. Then read the network panel and `engine.measure()`'s `load` against this table (`guides/start-time`):
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
@@ -407,7 +416,7 @@ A repeat visit builds the last visit's first-frame pipelines from the engine's s
 
 The list holds every pipeline that the GPU built up to and including the first frame that draws, and `load.firstFramePipelines` counts the same pipelines. The dev server and a production build store the same list for one scene and preset. To compare them, set the preset in both: a production build ignores `?preset=` without the plugin's `urlSwitches` option, and says so in the console. `urlSwitches: false` keeps the switches off without the warning, for a game whose own address settings share a switch's name, such as `?fps=` (`guides/start-time`, "Pipelines on phones"; `guides/testing`).
 
-Inside the null3D repository, `bun run bench:startup` times the engine's own start on Slow 4G, with the drawing thread's device, shader file and renderer.
+Inside the null3D repository, `bun run bench:startup` times the engine's own start on Slow 4G, with the drawing thread's device, shader file and renderer. It applies the profiles of `bench start` through the same code.
 
 ## 12. Caching across visits
 
@@ -479,7 +488,7 @@ What browsers keep, and for how long (MDN, "Storage quotas and eviction criteria
 
 Ask these in order, because each answer changes what the next one means.
 
-1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.
+1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench frames`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.
 2. Which preset ran, and what did the governor lower? Read `engine.mode.preset`, `quality.renderScale` and `quality.governor.steps`. Measure with `quality.set({ governor: false })` to see the scene's own cost.
 3. How many passes walk the scene in a frame? Count the shadow cascades and tiles that draw, scene passes, the depth prepass, outlines and custom effects before you count triangles (`guides/performance`).
 4. What builds or rebuilds during play? `rebuilds`, `pipelines` or `skippedDraws` above zero points to section 9. A skipped draw is a pipeline still building.

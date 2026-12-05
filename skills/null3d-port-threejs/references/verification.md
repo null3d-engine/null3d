@@ -115,15 +115,15 @@ null3D checks its own parity with three.js r187 on scenes of each feature, on co
 
 ## 5. Compare performance
 
-Measure both apps on the same device, browser, window size and pixel ratio, with the refresh rate fixed at 60 Hz. Time a production build of each app: `bunx vite build`, then `bunx vite preview`. `bunx @null3d/cli bench` builds one for the null3D app. Never time null3D on the dev server, from the CDN build's `lib-dev/index.js`, or from engine code built without the null3D plugin. Those run the development checks in every frame, so the port looks slower than it ships. For a null3D page with no bundler, time the CDN build's `lib/index.js` (engine docs `getting-started/cdn`).
+Measure both apps on the same device, browser, window size and pixel ratio, with the refresh rate fixed at 60 Hz. Time a production build of each app: `bunx vite build`, then `bunx vite preview`. `bunx @null3d/cli bench frames` builds one for the null3D app. Never time null3D on the dev server, from the CDN build's `lib-dev/index.js`, or from engine code built without the null3D plugin. Those run the development checks in every frame, so the port looks slower than it ships. For a null3D page with no bundler, time the CDN build's `lib/index.js` (engine docs `getting-started/cdn`).
 
-1. Warm up for at least 5 seconds; this excludes shader compilation. `bunx @null3d/cli bench` warms up for 5 seconds by default.
+1. Warm up for at least 5 seconds; this excludes shader compilation. `bunx @null3d/cli bench frames` warms up for 5 seconds by default.
 2. Run 5 times for 30 seconds each. Report the median and the spread.
 3. On phones, add one 10-minute run, because phones slow down as they heat up.
 
 | Measure | three.js | null3D |
 | --- | --- | --- |
-| Frame time at the 50th, 95th and 99th percentile | Intervals between `requestAnimationFrame` timestamps of frames that drew, checked against the frames that the GPU finished (below) | `intervalMs` from `engine.measure(seconds)` on the page, or `bunx @null3d/cli bench`, with `completedFps` beside it |
+| Frame time at the 50th, 95th and 99th percentile | Intervals between `requestAnimationFrame` timestamps of frames that drew, checked against the frames that the GPU finished (below) | `intervalMs` from `engine.measure(seconds)` on the page, or `bunx @null3d/cli bench frames`, with `completedFps` beside it |
 | CPU time per frame on the busiest thread | `performance.now()` around update and render in the loop | `cpuMs`, and each thread's phases in `threads` |
 | Main-thread time per frame | Same as above: everything runs there | Close to zero; this is why pages stay responsive |
 | Memory | Browser task manager or memory panel | `memory` from `engine.measure(seconds)`: WebAssembly memory and the JavaScript heap |
