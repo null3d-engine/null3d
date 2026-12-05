@@ -2,7 +2,7 @@
 
 Status: decided and built. A group that a scene adds after the first frame follows one documented pattern: create its objects hidden, wait for `scene.warmUp()` and `engine.resident(group)` together, then show them. The pattern works in a production build. The engine writes a live loading state on the canvas while a page records its shader words or a check drives it, and `bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` wait for the groups the page names, its loads and its pipeline builds. A group that a page names and never makes resident fails the run with E1231, and the command exits with 1 without a partial list.
 
-Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up skips 5 draws and builds 4 pipelines, on both paths, as the reviewer measured; the reveal's live state counts every build, including one between two measured windows. A reveal before the group's textures are resident changes 6.2 per cent of the pixels on a Mac with an Apple GPU and 10.6 per cent on a software GPU. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
+Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up skips 16 draws and builds 6 pipelines on a Mac with an Apple GPU, and 26 to 30 draws and 3 pipelines on a software GPU; the reveal's live state counts every build, including one between two measured windows. A reveal before the group's textures are resident changes 6.2 per cent of the pixels on a Mac with an Apple GPU and 10.6 per cent on a software GPU. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
 
 ## Question
 
@@ -27,9 +27,10 @@ The test runs in the main project on the dev server and in the production build 
 | Streamed: skipped draws, pipelines built after the reveal | 0, 0 | 0, 0 |
 | Streamed: settled picture against the whole start, changed pixels | 0 | 0 |
 | Streamed: hidden group against the scene before the stream, changed pixels | 0 | 0 |
-| Streamed: scene before the stream against the whole start | 7.68% | 7.68% |
-| Streamed: engine WebAssembly memory before, after and peak | 8,650,752 and 12,976,128 bytes | 9,371,648 and 13,762,560 bytes |
-| No warm-up: skipped draws, pipelines built after the reveal | 5, 4 | 5, 4 |
+| Streamed: scene before the stream against the whole start | 7.19% | 7.19% |
+| Streamed: engine WebAssembly memory before, after and peak | 9,240,576 and 13,565,952 bytes | 9,240,576 and 13,565,952 bytes |
+| Streamed: pipeline builds before and after the reveal | 9 and 9 | 14 and 14 |
+| No warm-up: skipped draws, pipelines built after the reveal | 16, 6 | 26-30, 3 |
 | No wait: textures that wait at the reveal, changed pixels at the reveal | 4, 6.2% | 4, 6.2% |
 
 On CI's software path the same scene differs more: the scene before the stream differs from the whole start by 11.9 per cent, and the no-wait reveal by 10.6 per cent. Both GPU paths still settle at 0 there.
