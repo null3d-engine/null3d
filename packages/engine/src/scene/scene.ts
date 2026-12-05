@@ -1592,6 +1592,38 @@ export class PrefabInstance extends Group {
 	 * rows are placed in the world when the copy is created, and they do not move with the group.
 	 */
 	batches: readonly InstanceBatch[] = [];
+	/**
+	 * The rows each batch drew with when the copy was hidden, by the batch's place in `batches`, or
+	 * undefined while the copy shows.
+	 */
+	private shownRows: number[] | undefined;
+
+	/**
+	 * Hides or shows the whole copy: this group, every object that it holds, and the rows of its
+	 * instance batches, which draw apart from the group. A batch draws the row count that it had
+	 * when the copy was hidden once the copy shows again.
+	 */
+	override setVisible(visible: boolean): void {
+		super.setVisible(visible);
+		if (visible) {
+			const shown = this.shownRows;
+			if (shown === undefined) return;
+			this.shownRows = undefined;
+			for (let k = 0; k < this.batches.length; k++) {
+				const batch = this.batches[k] as InstanceBatch;
+				if (batch.destroyedFrame < 0) batch.setActiveCount(shown[k] ?? batch.count);
+			}
+			return;
+		}
+		if (this.shownRows !== undefined) return;
+		const shown = new Array<number>(this.batches.length);
+		for (let k = 0; k < this.batches.length; k++) {
+			const batch = this.batches[k] as InstanceBatch;
+			shown[k] = batch.activeRows;
+			if (batch.destroyedFrame < 0) batch.setActiveCount(0);
+		}
+		this.shownRows = shown;
+	}
 
 	/**
 	 * The copy's first object with `name`, in the file's order, which is not destroyed, or

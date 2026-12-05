@@ -474,6 +474,28 @@ describe('far from the origin', () => {
 		expect(error(rows, [0.001, 0, 0])).toBeLessThan(1e-6);
 		expect(error(rows.slice(3), [-2, 0, 0.5])).toBeLessThan(1e-6);
 	});
+
+	test('hiding a copy hides the rows of its instance batches, and showing it returns them', () => {
+		const { core, scene } = fakeCore();
+		const copy = scene.instantiate(instancedPrefab(core));
+		const [batch] = copy.batches;
+		expect(batch?.activeRows).toBe(2);
+		copy.setVisible(false);
+		expect(batch?.activeRows).toBe(0);
+		copy.setVisible(true);
+		expect(batch?.activeRows).toBe(2);
+	});
+
+	test('a hidden copy returns the row count that its batch drew with', () => {
+		const { core, scene } = fakeCore();
+		const copy = scene.instantiate(instancedPrefab(core));
+		const [batch] = copy.batches;
+		batch?.setActiveCount(1);
+		copy.setVisible(false);
+		expect(batch?.activeRows).toBe(0);
+		copy.setVisible(true);
+		expect(batch?.activeRows).toBe(1);
+	});
 });
 
 describe('scene.clone', () => {

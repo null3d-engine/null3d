@@ -1,0 +1,141 @@
+// Starts the later group scene in the mode that ?mode= names, as the sketch's header describes, and
+// reports what the page sees. The page waits for the first frame and every texture of the start,
+// then for the pipelines that the engine builds behind the first frame. A 'whole' start then
+// captures its picture, the reference of the other modes. Any other start captures the scene before
+// the later group, asks the sketch to stream the group, and once the sketch's wait has ended
+// captures the scene while the group stands hidden. It then starts a measurement, asks the sketch to
+// show the group, and captures the first frame after the reveal and, once the scene has settled, the
+// picture that compares with the whole start. The measurement keeps drawing until enough frames have
+// come after the reveal and no window built a pipeline, so a build that arrives late is still
+// counted. It reports the skipped draws and the pipelines that those windows counted, the engine
+// memory before the stream and after it, and the pictures.
+import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
+import { run, toBase64 } from './lib/result';
+import type { LaterMode } from './sketches/later-groups-sketch';
+
+const params = new URLSearchParams(location.search);
+
+/** Each measurement's seconds. */
+const SECONDS = 0.5;
+/** The most measurements that wait for the pipelines built behind the first frame. */
+const SETTLE_WINDOWS = 20;
+/** The frames that must draw after the reveal before the page stops measuring. */
+const FRAMES_AFTER = 10;
+/** The windows in a row that must build no pipeline before the page stops measuring. */
+const QUIET_WINDOWS = 2;
+/** The most windows that watch the frames after the reveal. */
+const WATCH_WINDOWS = 16;
+/** The most captures that wait for a frame after a step. */
+const CAPTURES = 20;
+
+/** A step that the sketch reports: its frame and the textures that still wait to upload. */
+interface Step {
+	frame: number;
+	waiting: number;
+}
+
+/** A capture's size, sketch frame and pixels in base64. */
+function picture(capture: { width: number; height: number; pixels: Uint8Array; frame: number }) {
+	return {
+		width: capture.width,
+		height: capture.height,
+		frame: capture.frame,
+		pixels: toBase64(capture.pixels),
+	};
+}
+
+/** Captures frames until one comes after the sketch frame `frame`, and gives its picture. */
+async function pictureAfter(engine: Engine, frame: number) {
+	for (let k = 0; k < CAPTURES; k++) {
+		const capture = await engine.captureFrame();
+		if (capture.frame > frame) return picture(capture);
+	}
+	throw new Error(`no capture came after the sketch frame ${frame}`);
+}
+
+run('later-groups', async () => {
+	const canvas = document.querySelector('canvas');
+	if (!canvas) throw new Error('the page has no canvas');
+	const mode = (params.get('mode') ?? 'streamed') as LaterMode;
+	const steps = new Map<string, (step: Step) => void>();
+	const stepOf = (name: string) =>
+		new Promise<Step>((resolve, reject) => {
+			steps.set(name, resolve);
+			steps.set('failed', (reason) => reject(new Error(`the sketch failed: ${String(reason)}`)));
+		});
+	const engine = await createEngine({
+		canvas,
+		sketch: new URL('./sketches/later-groups-sketch.ts', import.meta.url),
+		sketchData: { mode },
+		maxPixelRatio: 1,
+		preset: 'low',
+		onSketchMessage(name, data) {
+			steps.get(name)?.(data as Step);
+		},
+	});
+	const failures: string[] = [];
+	engine.onFailure((error) => failures.push(error.code));
+	await engine.firstFrame;
+	await engine.texturesResident;
+	// The engine builds its remaining pipelines behind the first frame: the stream starts once a
+	// measurement builds none, so every pipeline that the page counts later is the group's.
+	let quietStart = await engine.measure(SECONDS);
+	for (let k = 0; k < SETTLE_WINDOWS && quietStart.pipelines > 0; k++)
+		quietStart = await engine.measure(SECONDS);
+	const tier = engine.capabilities.tier;
+	if (mode === 'whole') {
+		const reference = picture(await engine.captureFrame());
+		await engine.destroy();
+		return { tier, mode, settledPipelines: quietStart.pipelines, reference, failures };
+	}
+	const before = picture(await engine.captureFrame());
+	const ready = stepOf('ready');
+	engine.postToSketch('stream');
+	const readyStep = await ready;
+	// The group stands hidden: the picture must be the one before the stream.
+	const hidden = await pictureAfter(engine, readyStep.frame);
+	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
+	const revealed = stepOf('revealed');
+	const watching = engine.measure(SECONDS * 2);
+	engine.postToSketch('reveal');
+	const revealStep = await revealed;
+	const after = await pictureAfter(engine, revealStep.frame);
+	// The engine's shadow fit follows the scene's bounds, so it reaches the whole start's fit over
+	// the frames after the reveal. The settled picture compares the group's full drawing.
+	const settling = await engine.measure(SECONDS);
+	const settled = picture(await engine.captureFrame());
+	const windows: FrameMetrics[] = [await watching, settling];
+	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
+	let quiet = windows.every((stats) => stats.pipelines === 0) ? windows.length : 0;
+	for (let k = 0; k < WATCH_WINDOWS; k++) {
+		if (frames() >= FRAMES_AFTER && quiet >= QUIET_WINDOWS) break;
+		const stats = await engine.measure(SECONDS);
+		windows.push(stats);
+		quiet = stats.pipelines === 0 ? quiet + 1 : 0;
+	}
+	const sum = (figure: (stats: FrameMetrics) => number) =>
+		windows.reduce((total, stats) => total + figure(stats), 0);
+	const last = windows[windows.length - 1] as FrameMetrics;
+	const memory = windows.map((stats) => stats.memory.wasmBytes ?? 0);
+	await engine.destroy();
+	return {
+		tier,
+		mode,
+		settledPipelines: quietStart.pipelines,
+		ready: readyStep,
+		revealed: revealStep,
+		framesAfter: frames(),
+		skippedDraws: sum((stats) => stats.skippedDraws),
+		pipelines: sum((stats) => stats.pipelines),
+		memory: {
+			before: quietStart.memory.wasmBytes,
+			after: last.memory.wasmBytes,
+			peak: Math.max(...memory),
+		},
+		before,
+		hidden,
+		after,
+		settled,
+		failures,
+	};
+});
