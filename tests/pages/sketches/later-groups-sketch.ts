@@ -109,8 +109,8 @@ export default defineSketch<LaterData>(async (context) => {
 	quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#60666e');
-	// The sun casts shadows, so the test also covers the automatic shadow fit: a hidden receiver in
-	// the view sets the distance while the group waits, so the reveal moves neither the fit nor the
+	// The sun casts shadows. The automatic shadow fit follows the visible receivers, and the group
+	// lies nearer than the scene's farthest receiver, so showing it moves neither the fit nor the
 	// shadow pass. The whole start, the streamed start and the reference share this scene.
 	scene.createDirectionalLight({
 		direction: [-1, -2, -1],

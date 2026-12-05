@@ -151,10 +151,11 @@ run('later-groups', async () => {
 	engine.postToSketch('reveal');
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
-	// The automatic shadow fit counts the hidden group, so the reveal should not move it. A far
-	// cascade still redraws in turn, and the watch keeps drawing until at least ten frames have come
-	// after the reveal, so every cascade has drawn the group before the readbacks compare. The
-	// windows count every pipeline that a late build puts after the reveal.
+	// The automatic shadow fit follows the visible receivers, and the group is nearer than the
+	// floor's far corner, so the reveal does not move it. A far cascade still redraws in turn, and
+	// the watch keeps drawing until at least ten frames have come after the reveal, so every cascade
+	// has drawn the group before the readbacks compare. The windows count every pipeline that a late
+	// build puts after the reveal.
 	const hold = await engine.measure(SECONDS);
 	const windows: FrameMetrics[] = [await watching, hold];
 	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
