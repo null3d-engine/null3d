@@ -58,14 +58,39 @@ async function pictureAfter(engine: Engine, frame: number) {
 	throw new Error(`no capture came after the sketch frame ${frame}`);
 }
 
-/** The live loading state's cumulative pipeline builds, or null when the page writes none. */
-function pipelineBuilds(): number | null {
+/** The live loading state's cumulative builds and whether one runs or waits to, or null. */
+function pipelineState(): { builds: number; building: boolean } | null {
 	const text = document.querySelector('canvas')?.getAttribute('data-null3d-loading');
 	if (text === null || text === undefined) return null;
 	try {
-		return (JSON.parse(text) as { builds: number }).builds;
+		const state = JSON.parse(text) as { builds: number; building: boolean };
+		return { builds: state.builds, building: state.building };
 	} catch {
 		return null;
+	}
+}
+
+/** The live loading state's cumulative pipeline builds, or null when the page writes none. */
+function pipelineBuilds(): number | null {
+	return pipelineState()?.builds ?? null;
+}
+
+/**
+ * Waits while the group stands hidden until two windows in a row build no pipeline, nothing builds
+ * or waits on a shader file, and the cumulative build count stands still: the tools' own quiet
+ * criterion. A parked pipeline can otherwise start to build after the reveal and skip its draws.
+ */
+async function quietHidden(engine: Engine): Promise<void> {
+	let builds = -1;
+	let quiet = 0;
+	for (let k = 0; k < SETTLE_WINDOWS && quiet < QUIET_WINDOWS; k++) {
+		const stats = await engine.measure(SECONDS);
+		const state = pipelineState();
+		const now = state?.builds ?? builds;
+		const settled =
+			stats.pipelines === 0 && (state === null || (!state.building && now === builds));
+		quiet = settled ? quiet + 1 : 0;
+		builds = now;
 	}
 }
 
@@ -108,17 +133,17 @@ run('later-groups', async () => {
 	const ready = stepOf('ready');
 	engine.postToSketch('stream');
 	const readyStep = await ready;
-	// On a software GPU a batch's pipelines can be asked for a frame after the warm-up. While the
-	// group still stands hidden, the streamed page waits until a window builds none, so the reveal
+	// On a software GPU a batch's pipelines can be asked for a frame after the warm-up, and one
+	// whose shader file is still arriving waits to build. While the group stands hidden, the
+	// streamed page waits until two windows build nothing and nothing waits to build, so the reveal
 	// itself builds none. A control reveals at once, so its break shows.
-	if (mode === 'streamed') {
-		let warm = await engine.measure(SECONDS);
-		for (let k = 0; k < SETTLE_WINDOWS && warm.pipelines > 0; k++)
-			warm = await engine.measure(SECONDS);
-	}
+	if (mode === 'streamed') await quietHidden(engine);
 	// The group stands hidden in the streamed pattern: the picture must be the one before the
 	// stream. A control reveals at once, so its textures have no frames to upload first.
 	const hidden = mode === 'streamed' ? await pictureAfter(engine, readyStep.frame) : before;
+	// The capture draws frames, and a shader file may arrive during them. The same quiet check just
+	// before the reveal makes sure that nothing waits to build when the group shows.
+	if (mode === 'streamed') await quietHidden(engine);
 	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
 	const revealed = stepOf('revealed');
 	const watching = engine.measure(SECONDS * 2);
