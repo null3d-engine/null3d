@@ -165,6 +165,11 @@ export default defineSketch<LaterData>(async (context) => {
 		}
 		report('ready');
 	};
+	// Probe: after the reveal, follow the group's texture uploads until they rest, and report when
+	// the group's full chain is resident.
+	let watchTextures = false;
+	let texturesStill = 0;
+	let texturesRested = false;
 	page.onMessage((type) => {
 		if (type === 'stream')
 			stream().catch((error) =>
@@ -173,7 +178,23 @@ export default defineSketch<LaterData>(async (context) => {
 		if (type === 'reveal') {
 			reveal();
 			report('revealed');
+			watchTextures = true;
+			void engine
+				.resident(LATER, { full: true })
+				.then(() => page.post('textures-full', { frame: time.frame }));
 		}
 	});
-	return {};
+	return {
+		onUpdate() {
+			if (!watchTextures) return;
+			const pending = textures.pendingUploads;
+			if (time.frame % 4 === 0 || pending === 0)
+				page.post('textures', { frame: time.frame, pending });
+			texturesStill = pending === 0 ? texturesStill + 1 : 0;
+			if (!texturesRested && texturesStill >= 2) {
+				texturesRested = true;
+				page.post('textures-rested', { frame: time.frame, pending });
+			}
+		},
+	};
 });

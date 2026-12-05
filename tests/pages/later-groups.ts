@@ -108,6 +108,8 @@ run('later-groups', async () => {
 			steps.set(name, resolve);
 			steps.set('failed', (reason) => reject(new Error(`the sketch failed: ${String(reason)}`)));
 		});
+	/** The probe's texture figures: the group's last pending uploads, and when they rested. */
+	const textureWatch: { pending?: number; restedFrame?: number; fullFrame?: number } = {};
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/later-groups-sketch.ts', import.meta.url),
@@ -115,6 +117,12 @@ run('later-groups', async () => {
 		maxPixelRatio: 1,
 		preset: 'low',
 		onSketchMessage(name, data) {
+			if (name === 'textures') {
+				textureWatch.pending = (data as { pending: number }).pending;
+				return;
+			}
+			if (name === 'textures-rested') textureWatch.restedFrame = (data as { frame: number }).frame;
+			else if (name === 'textures-full') textureWatch.fullFrame = (data as { frame: number }).frame;
 			steps.get(name)?.(data as Step);
 		},
 	});
@@ -150,6 +158,8 @@ run('later-groups', async () => {
 	if (mode === 'streamed') await quietHidden(engine);
 	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
 	const revealed = stepOf('revealed');
+	const textureWaits =
+		mode === 'streamed' ? [stepOf('textures-full'), stepOf('textures-rested')] : [];
 	const watching = engine.measure(SECONDS * 2);
 	const buildsBefore = pipelineBuilds();
 	engine.postToSketch('reveal');
@@ -170,6 +180,10 @@ run('later-groups', async () => {
 		windows.push(stats);
 		quiet = stats.pipelines === 0 ? quiet + 1 : 0;
 	}
+	// A group's first map is resident before the reveal, but its later mip levels and maps upload in
+	// the frames that follow. Wait for the full chain and for the uploads to rest for two frames, so
+	// the readbacks compare the maps that the whole start has, not a level that is still arriving.
+	await Promise.all(textureWaits);
 	// The picture is settled when two readbacks in a row come from different frames and hold the
 	// same pixels; a scene that never settles fails the page's time limit instead of being compared.
 	const settleStarted = performance.now();
@@ -188,6 +202,7 @@ run('later-groups', async () => {
 	}
 	const settled = picture(current);
 	const settleMs = performance.now() - settleStarted;
+	const textureAtSettle = textureWatch.pending;
 	const buildsAfter = pipelineBuilds();
 	const sum = (figure: (stats: FrameMetrics) => number) =>
 		windows.reduce((total, stats) => total + figure(stats), 0);
@@ -205,6 +220,7 @@ run('later-groups', async () => {
 		settleCaptures,
 		settleMs,
 		builds: { before: buildsBefore, after: buildsAfter },
+		textureWatch: { ...textureWatch, atSettle: textureAtSettle },
 		skippedDraws: sum((stats) => stats.skippedDraws),
 		pipelines: sum((stats) => stats.pipelines),
 		memory: {

@@ -44,6 +44,7 @@ interface LaterResult {
 	settleCaptures?: number;
 	settleMs?: number;
 	builds?: { before: number | null; after: number | null };
+	textureWatch?: { pending?: number; restedFrame?: number; fullFrame?: number; atSettle?: number };
 	skippedDraws?: number;
 	pipelines?: number;
 	memory?: { before: number | null; after: number | null; peak: number };
@@ -111,6 +112,7 @@ function figures(result: LaterResult, reference: Picture) {
 		ready,
 		revealed,
 		builds: result.builds,
+		textureWatch: result.textureWatch,
 		capturedFrame: after?.frame,
 		settledFrame: settled?.frame,
 		framesAfter,

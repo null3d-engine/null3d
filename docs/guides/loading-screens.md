@@ -421,6 +421,8 @@ copy.setVisible(true);
 
 `scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
 
+`engine.resident(group)` waits for each texture's first map. A picture compared later needs every mip level: `engine.resident(group, { full: true })` waits for the full chains.
+
 A copy of a model hides the rows of its own instance batches with `setVisible`, as [Models and copies](../api/scene.md#models-and-copies) says. So a hidden copy draws nothing while it waits. A batch that the sketch makes in code is no object, so it hides by its active row count. Record the count it draws with, show the group, and put the count back:
 
 ```ts
@@ -440,7 +442,9 @@ The pattern works in a development build and in a production build. A production
 
 Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
 
-A group that casts shadows can move the sun's shadow edge after it shows. The automatic shadow fit follows the receivers in the camera's view; a hidden group's receivers are not counted until it shows, so a group that reaches farther than the scene's visible receivers moves the distance when it appears. The fit holds the distance from before the reveal for one step, and the far cascades take the group in over later frames. A page that compares pictures lets at least ten frames draw after the reveal, then waits for two readbacks in a row to hold the same pixels. Count the wait in frames, not seconds: a software GPU draws few frames a second, and ten frames there can take several seconds. The settled picture matches the same scene built whole at 0 changed pixels, on both GPU paths, on a real GPU and on CI's software path. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) shows its garden after its loading overlay has gone, so the edge settles on screen; its picture references are drawn from the settled scene.
+A group that casts shadows can move the sun's shadow edge after it shows. The automatic shadow fit follows the receivers in the camera's view; a hidden group's receivers are not counted until it shows, so a group that reaches farther than the scene's visible receivers moves the distance when it appears. The fit holds the distance from before the reveal for one step, and the far cascades take the group in over later frames.
+
+A group's first map is resident before its later mip levels and maps finish uploading. A page that compares pictures waits for the group's full chain with `engine.resident(group, { full: true })`, lets at least ten frames draw after the reveal, and then waits for two readbacks in a row to hold the same pixels. Count the wait in frames, not seconds: a software GPU draws few frames a second, and ten frames there can take several seconds. The settled picture matches the same scene built whole at 0 changed pixels, on both GPU paths, on a real GPU and on CI's software path. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) shows its garden after its loading overlay has gone, so the edge settles on screen; its picture references are drawn from the settled scene.
 
 The later-groups test page's group is nearer than the farthest receiver in its view, so its reveal does not move the fit. The page keeps the lowest quality tier out with `?tier=off`, so a slow device's quality step does not rebuild the scene during the measurement.
 
