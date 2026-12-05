@@ -251,27 +251,29 @@ describe('summarizeRequests', () => {
 describe('waitForNetworkQuiet', () => {
 	/**
 	 * A network whose state changes at the script's times, in milliseconds from the wait's start:
-	 * `count` requests seen, `running` of them not ended. The clock moves only when the wait sleeps.
+	 * `count` requests seen, `awaiting` of them without an answer. The clock moves only when the
+	 * wait sleeps.
 	 */
-	const scripted = (script: { at: number; count: number; running: number }[]) => {
+	const scripted = (script: { at: number; count: number; awaiting: number }[]) => {
 		let time = 0;
 		let index = 0;
 		let count = 0;
-		let running = 0;
+		let awaiting = 0;
 		const advance = () => {
 			while (index < script.length && (script[index]?.at ?? Infinity) <= time) {
 				count = script[index]?.count ?? count;
-				running = script[index]?.running ?? running;
+				awaiting = script[index]?.awaiting ?? awaiting;
 				index++;
 			}
 		};
+		advance();
 		return {
 			log: {
 				get count() {
 					return count;
 				},
-				get running() {
-					return running;
+				get awaiting() {
+					return awaiting;
 				},
 			},
 			now: () => time,
@@ -286,8 +288,8 @@ describe('waitForNetworkQuiet', () => {
 
 	it('settles once nothing runs and no request has started for the quiet time', async () => {
 		const network = scripted([
-			{ at: 0, count: 1, running: 1 },
-			{ at: 400, count: 1, running: 0 },
+			{ at: 0, count: 1, awaiting: 1 },
+			{ at: 400, count: 1, awaiting: 0 },
 		]);
 		const settled = await waitForNetworkQuiet(network.log, {
 			...QUIET,
@@ -300,8 +302,8 @@ describe('waitForNetworkQuiet', () => {
 
 	it('follows a request that starts after the last mark to its answer', async () => {
 		const network = scripted([
-			{ at: 300, count: 1, running: 1 },
-			{ at: 900, count: 1, running: 0 },
+			{ at: 300, count: 1, awaiting: 1 },
+			{ at: 900, count: 1, awaiting: 0 },
 		]);
 		const settled = await waitForNetworkQuiet(network.log, {
 			...QUIET,
@@ -314,10 +316,10 @@ describe('waitForNetworkQuiet', () => {
 
 	it('restarts the quiet time when another request starts', async () => {
 		const network = scripted([
-			{ at: 0, count: 1, running: 1 },
-			{ at: 200, count: 1, running: 0 },
-			{ at: 300, count: 2, running: 1 },
-			{ at: 500, count: 2, running: 0 },
+			{ at: 0, count: 1, awaiting: 1 },
+			{ at: 200, count: 1, awaiting: 0 },
+			{ at: 300, count: 2, awaiting: 1 },
+			{ at: 500, count: 2, awaiting: 0 },
 		]);
 		const settled = await waitForNetworkQuiet(network.log, {
 			...QUIET,
@@ -328,8 +330,19 @@ describe('waitForNetworkQuiet', () => {
 		expect(network.time()).toBe(600);
 	});
 
-	it('fails at its limit while a request keeps running', async () => {
-		const network = scripted([{ at: 0, count: 1, running: 1 }]);
+	it('does not wait for a request that has answered and stays open', async () => {
+		const network = scripted([{ at: 0, count: 1, awaiting: 0 }]);
+		const settled = await waitForNetworkQuiet(network.log, {
+			...QUIET,
+			now: network.now,
+			sleep: network.sleep,
+		});
+		expect(settled).toBe(true);
+		expect(network.time()).toBe(300);
+	});
+
+	it('fails at its limit while a request waits for an answer', async () => {
+		const network = scripted([{ at: 0, count: 1, awaiting: 1 }]);
 		const settled = await waitForNetworkQuiet(network.log, {
 			quietMs: 250,
 			maxMs: 1000,
