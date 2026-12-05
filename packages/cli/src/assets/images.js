@@ -3,6 +3,7 @@
 // and rounding, which give the same result in every JavaScript engine on every CPU. So the same
 // file gives the same pixels on every machine, and then the same encoded texture.
 import { createHash } from 'node:crypto';
+import { BLOCK as ENGINE_BLOCK } from '@null3d/engine/texture-memory';
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
@@ -292,10 +293,11 @@ export function nearestPowerOfTwo(length) {
 }
 
 /**
- * Texels on each side of a block of the compressed formats that KTX2 textures become. A side that
- * is not a whole number of blocks makes the engine load the texture uncompressed.
+ * Texels on each side of a block of the compressed formats that KTX2 textures become, from the
+ * engine's texture memory rules. A side that is not a whole number of blocks makes the engine load
+ * the texture uncompressed.
  */
-export const BLOCK = 4;
+export const BLOCK = ENGINE_BLOCK;
 
 /**
  * The size that a texture takes. With the default cap, each side takes its nearest power of two,

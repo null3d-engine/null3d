@@ -49,6 +49,7 @@ export const FEATURE_MODULES: Readonly<Record<string, readonly string[]>> = {
 		'scene/ktx2',
 		'scene/ktx2-file',
 		'scene/ktx2-transcode',
+		'textures/ktx2',
 		'vendor/basis/basis_transcoder.wasm',
 	],
 	environment: [

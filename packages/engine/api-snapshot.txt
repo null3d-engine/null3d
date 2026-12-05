@@ -18,7 +18,9 @@
 //   @null3d/engine/math/quat
 //   @null3d/engine/math/vec3
 //   @null3d/engine/pieces-planner
+//   @null3d/engine/quality-presets
 //   @null3d/engine/stats
+//   @null3d/engine/texture-memory
 //   @null3d/engine/wasm/*
 // Plugin interface version: 1
 
@@ -419,7 +421,7 @@ export type DebugViewName = (string & {}) | DebugView;
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapIntensity' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -914,6 +916,7 @@ export interface FrameStats {
 	readonly gpuStepMs: null | number;
 	readonly gpuSteps: readonly FrameStatsStep[];
 	readonly gpuTextureBytes: number;
+	readonly materials: number;
 	readonly memoryAreas: readonly number[];
 	readonly meshBytes: number;
 	readonly objects: number;
@@ -1437,6 +1440,10 @@ export interface MainThreadStats {
 	longestTaskMs: number;
 }
 
+export type MapChanges = {
+	readonly [Key in 'lightMapDirection' | Exclude<keyof StandardMaps, 'bumpMap' | 'displacementMap' | 'parallax'>]?: Texture | null;
+};
+
 export type MapUvTransforms = Partial<Record<Exclude<keyof StandardMaps, 'parallax'>, UvTransform>>;
 
 export type Mat4Like = {
@@ -1448,6 +1455,7 @@ declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	destroy(): void;
 	protected readonly oneCall: string;
 	set(options: Values): void;
+	setMaps(changes: MapChanges): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
 export type { Material };
@@ -1976,6 +1984,8 @@ declare class Prefab {
 	get clips(): readonly string[];
 	destroy(): void;
 	find(name: string): PrefabNode | undefined;
+	mapsOf(material: Material): PrefabMaps | undefined;
+	get materialValues(): readonly PrefabMaterialValues[];
 	readonly materials: readonly Material[];
 	readonly textures: readonly Texture[];
 	readonly url: string;
@@ -1989,6 +1999,12 @@ export interface PrefabBounds {
 	readonly radius: number;
 }
 
+export interface PrefabFileMaterial {
+	readonly maps: PrefabMaps;
+	readonly name: string;
+	readonly values: Readonly<StandardBaseOptions>;
+}
+
 declare class PrefabInstance extends Group {
 	batches: readonly InstanceBatch[];
 	destroy(): void;
@@ -1997,13 +2013,34 @@ declare class PrefabInstance extends Group {
 }
 export type { PrefabInstance };
 
+export interface PrefabLitMaterialValues extends PrefabFileMaterial {
+	readonly materials: readonly Material<StandardValues>[];
+	readonly unlit: false;
+}
+
 export interface PrefabMaps {
+	readonly anisotropyMap?: Texture | undefined;
 	readonly aoMap?: Texture | undefined;
+	readonly clearcoatMap?: Texture | undefined;
+	readonly clearcoatNormalMap?: Texture | undefined;
+	readonly clearcoatRoughnessMap?: Texture | undefined;
+	readonly diffuseTransmissionColorMap?: Texture | undefined;
+	readonly diffuseTransmissionMap?: Texture | undefined;
 	readonly emissiveMap?: Texture | undefined;
+	readonly iridescenceMap?: Texture | undefined;
+	readonly iridescenceThicknessMap?: Texture | undefined;
 	readonly map?: Texture | undefined;
 	readonly metalnessRoughnessMap?: Texture | undefined;
 	readonly normalMap?: Texture | undefined;
+	readonly sheenColorMap?: Texture | undefined;
+	readonly sheenRoughnessMap?: Texture | undefined;
+	readonly specularColorMap?: Texture | undefined;
+	readonly specularIntensityMap?: Texture | undefined;
+	readonly thicknessMap?: Texture | undefined;
+	readonly transmissionMap?: Texture | undefined;
 }
+
+export type PrefabMaterialValues = PrefabLitMaterialValues | PrefabUnlitMaterialValues;
 
 export interface PrefabNode {
 	readonly maps: PrefabMaps;
@@ -2014,6 +2051,11 @@ export interface PrefabNode {
 	readonly position: readonly [number, number, number];
 	readonly rotation: readonly [number, number, number, number];
 	readonly scale: readonly [number, number, number];
+}
+
+export interface PrefabUnlitMaterialValues extends PrefabFileMaterial {
+	readonly materials: readonly Material<UnlitValues>[];
+	readonly unlit: true;
 }
 
 export interface PresetCheck {
@@ -2658,11 +2700,7 @@ export interface SsrSettings {
 export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	contactShadows?: boolean;
 	flatShading?: boolean;
-	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapDirection?: Texture;
-	lightMapOffset?: readonly [number, number];
-	lightMapRepeat?: readonly [number, number];
-	probeReflections?: boolean;
 }
 
 export interface StandardMaps {
@@ -2716,10 +2754,14 @@ export interface StandardValues extends MaterialOptions {
 	iridescence?: number;
 	iridescenceIor?: number;
 	iridescenceThicknessRange?: readonly [number, number];
+	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapIntensity?: number;
+	lightMapOffset?: readonly [number, number];
+	lightMapRepeat?: readonly [number, number];
 	mapUvTransforms?: MapUvTransforms;
 	metalness?: number;
 	normalScale?: readonly [number, number];
+	probeReflections?: boolean;
 	roughness?: number;
 	sheenColor?: ColorInput;
 	sheenRoughness?: number;
@@ -3486,6 +3528,57 @@ export function planGroups(positions: ArrayLike<number>, indices: Uint32Array, p
 export function planPieces(positions: ArrayLike<number>, indices: ArrayLike<number>, count: number, facings?: number): PiecePlan | undefined;
 export function shareOut(sizes: number[], count: number): number[];
 
+// Entry point @null3d/engine/quality-presets
+
+export interface ListRow<C extends readonly number[]> {
+	readonly changes: 'live';
+	readonly presets: OnPresets<C[number]>;
+	readonly values: C;
+	readonly webgl2?: OnPresets<C[number]>;
+}
+
+export type OnPresets<V> = readonly [V, V, V, V];
+export declare const QUALITY_PRESETS: QualityPresets;
+export type QualityPreset = 'high' | 'low' | 'medium' | 'ultra';
+export type QualityPresets = readonly ['low', 'medium', 'high', 'ultra'];
+export declare const SHARED_SETTINGS: SharedSettings;
+
+export interface SharedSettings {
+	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly depthPrepass: {
+		readonly changes: 'live';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+		readonly webgl2: OnPresets<boolean>;
+	};
+	readonly gpuOcclusion: {
+		readonly changes: 'start';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+	};
+	readonly memoryMaximumMiB: {
+		readonly changes: 'load';
+		readonly presets: OnPresets<number>;
+		readonly values: {
+			readonly max: number;
+			readonly min: number;
+			readonly whole: true;
+		};
+	};
+	readonly ssrScale: ListRow<readonly [0, 0.25, 0.5]>;
+}
+
+export declare function settingValue<V>(setting: {
+	readonly presets: OnPresets<V>;
+	readonly webgl2?: OnPresets<V>;
+}, preset: QualityPreset, webgl2: boolean): V;
+
 // Entry point @null3d/engine/stats
 
 export declare class MainThreadWindow {
@@ -3610,6 +3703,43 @@ export declare function pageHeapBytes(): null | number;
 export declare function percentiles(samples: ArrayLike<number>): Percentiles;
 export declare function ratePerSecond(intervalsMs: ArrayLike<number>): null | number;
 export declare function statsText(figures: StatsFigures): string;
+
+// Entry point @null3d/engine/texture-memory
+
+export declare const BLOCK: 4;
+export declare const BLOCK_BYTES: Readonly<Record<CompressedFormat, number>>;
+export type CompressedFormat = 'astc-4x4-unorm' | 'bc6h-rgb-ufloat' | 'bc7-rgba-unorm' | 'etc2-rgb8unorm' | 'etc2-rgba8unorm';
+
+export interface FormatFamilies {
+	astc?: boolean;
+	bc?: boolean;
+	etc2?: boolean;
+}
+
+export type Ktx2Codec = 'etc1s' | 'uastc' | 'uastc-hdr';
+export type Ktx2Data = Pick<Ktx2Header, 'alpha' | 'codec' | 'height' | 'width'>;
+export type Ktx2Format = 'rgb9e5ufloat' | 'rgba8unorm' | CompressedFormat;
+
+export interface Ktx2Header {
+	alpha: boolean;
+	codec: Ktx2Codec;
+	colorSpace: 'linear' | 'srgb';
+	height: number;
+	layers: number;
+	levels: number;
+	width: number;
+}
+
+export declare class Ktx2Refusal extends Error {
+}
+
+export declare const TEXEL_BYTES: Readonly<Record<UncompressedFormat, number>>;
+export type TextureMemoryFormat = CompressedFormat | UncompressedFormat;
+export type UncompressedFormat = 'rgb9e5ufloat' | 'rgba16float' | 'rgba8unorm';
+export declare function fullChain(width: number, height: number): number;
+export declare function ktx2Format(families: FormatFamilies, data: Ktx2Data, webgl2?: boolean): Ktx2Format;
+export declare function readKtx2Header(file: Uint8Array, itemBytes: number): Ktx2Header;
+export declare function textureBytes(format: TextureMemoryFormat, width: number, height: number, layers: number, levels: number): number;
 
 // Entry point @null3d/engine/wasm/*
 
@@ -3750,7 +3880,7 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
-type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'uvTransform';
+type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [

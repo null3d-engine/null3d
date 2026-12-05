@@ -10,6 +10,7 @@
 // how a light map at a scale loads without an 8-bit texture. A large map at the same scale reports
 // the bytes that its texture takes.
 import { type Assets, defineSketch, type Material, type Mesh } from '@null3d/engine';
+import { blobUrl, lightMapUrl } from '../lib/light-map-files';
 
 /** The radiance's texels along each side. The direction level is half of it. */
 const SIZE = 64;
@@ -19,11 +20,6 @@ const LEVEL = SIZE / 2;
 const BAKE_SCALE = 0.261;
 /** The texels along each side of the large light map, whose texture's bytes the page reports. */
 const LARGE_SIZE = 4096;
-
-/** A blob URL for some bytes, which the asset loader downloads. */
-function blobUrl(bytes: Uint8Array, type: string): string {
-	return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
-}
 
 /**
  * The radiance, a warm gray that varies a little across the map, so the light map lights the quad
@@ -121,31 +117,6 @@ function scaledHalfBytes(scale: number): Uint8Array {
 }
 
 /**
- * The metadata file of a split 8-bit light map of `size` texels a side at `scale`, whose payloads
- * lie at the blob addresses `radiance` and `direction`, as a blob address of its own.
- */
-function metadataUrl(size: number, scale: number, radiance: string, direction: string): string {
-	return blobUrl(
-		new TextEncoder().encode(
-			JSON.stringify({
-				format: 'null3d.baked-light',
-				version: 2,
-				kind: 'light-map',
-				width: size,
-				height: size,
-				encoding: 'rgb8',
-				scale,
-				directionWidth: size / 2,
-				directionHeight: size / 2,
-				radianceFile: radiance,
-				directionFile: direction,
-			}),
-		),
-		'application/json',
-	);
-}
-
-/**
  * Loads a 4096 x 4096 8-bit light map at the bake's scale, with its direction, and gives the bytes
  * that its texture takes, as the engine core counts them, and destroys the texture.
  */
@@ -155,7 +126,9 @@ async function largeLightMapBytes(assets: Assets): Promise<number> {
 		'application/octet-stream',
 	);
 	const direction = blobUrl(new Uint8Array((LARGE_SIZE / 2) ** 2 * 3), 'application/octet-stream');
-	const map = await assets.loadLightMap(metadataUrl(LARGE_SIZE, BAKE_SCALE, radiance, direction));
+	const map = await assets.loadLightMap(
+		lightMapUrl({ width: LARGE_SIZE, height: LARGE_SIZE, scale: BAKE_SCALE, radiance, direction }),
+	);
 	const bytes = map.texture.bytes;
 	map.texture.destroy();
 	return bytes;
@@ -212,23 +185,19 @@ export default defineSketch(
 		const direction = blobUrl(directionBytes(), 'application/octet-stream');
 		// The same payloads also load at the bake's scale, which the texture keeps in its 8-bit bytes,
 		// and the radiance loads as the scaled half floats of a map without an 8-bit texture.
-		const halfMetadata = blobUrl(
-			new TextEncoder().encode(
-				JSON.stringify({
-					format: 'null3d.baked-light',
-					version: 2,
-					kind: 'light-map',
-					width: SIZE,
-					height: SIZE,
-					encoding: 'rgba16float',
-					radianceFile: blobUrl(scaledHalfBytes(BAKE_SCALE), 'application/octet-stream'),
-				}),
-			),
-			'application/json',
-		);
+		const halfMetadata = lightMapUrl({
+			width: SIZE,
+			height: SIZE,
+			encoding: 'rgba16float',
+			radiance: scaledHalfBytes(BAKE_SCALE),
+		});
 		const [map, scaledMap, halfMap] = await Promise.all([
-			assets.loadLightMap(metadataUrl(SIZE, 1, radiance, direction)),
-			assets.loadLightMap(metadataUrl(SIZE, BAKE_SCALE, radiance, direction)),
+			assets.loadLightMap(
+				lightMapUrl({ width: SIZE, height: SIZE, scale: 1, radiance, direction }),
+			),
+			assets.loadLightMap(
+				lightMapUrl({ width: SIZE, height: SIZE, scale: BAKE_SCALE, radiance, direction }),
+			),
 			assets.loadLightMap(halfMetadata),
 		]);
 		const normalMap = textures.fromData({

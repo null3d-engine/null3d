@@ -14,7 +14,7 @@ This guide covers the frames. [A fast start](start-time.md) covers the wait befo
 
 ## Measure first
 
-Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
+Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench frames` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
 
 The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at Medium at most. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
@@ -37,9 +37,9 @@ The measuring code itself loads before the window opens, so the window's first f
 
 </details>
 
-To measure your page with no code, run `bunx @null3d/cli bench` in your project's folder. It builds the project for production and opens the page in a headless browser with the `?bench` switch. That switch publishes the running engine as `window.__null3dEngine`. Then `bench` takes 5 fresh runs of 30 seconds, each after 5 seconds of warm-up.
+To measure your page with no code, run `bunx @null3d/cli bench frames` in your project's folder. It builds the project for production and opens the page in a headless browser with the `?bench` switch. That switch publishes the running engine as `window.__null3dEngine`. Then `bench` takes 5 fresh runs of 30 seconds, each after 5 seconds of warm-up.
 
-It prints the median and the spread of the figures that `engine.measure` returns ([The `null3d` command](../cli/null3d.md#bench)).
+It prints the median and the spread of the figures that `engine.measure` returns ([The `null3d` command](../cli/null3d.md#bench-frames)).
 
 Chrome adds shared memory, such as the engine's own, to each worker's heap figure. A render worker whose own heap is 1.4 MB can show as 52 MB. The `jsHeapNote` field says when the figures cover only the page.
 
@@ -78,7 +78,7 @@ The engine checks a WebGL2 fence at its next frame callback, so there `gpuLatenc
 - Measure a production build, as your users get it. Development builds check each call's arguments. In each frame they also check every static object, and a share of the rows of static batches. In the S2 benchmark on a MacBook Pro, the check of static objects cost about 0.06 ms per frame on WebGPU. It cost 0.03 ms on WebGL2. These checks grow with the scene, so a large scene pays more.
 - Know which build a page runs. `vite build` with the null3D plugin makes a production build, and so does the CDN build's production entry, `lib/index.js`. These run as development builds: the Vite dev server, `bunx @null3d/cli shot` and `test`, and the CDN build's development entry, `lib-dev/index.js`. So does engine code built without the null3D plugin, or with no bundler at all ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 - To compare null3D with three.js, time a production build of each engine, on the same page size and the same computer.
-- Start a measurement of steady play once `engine.presetChecked` has resolved. On a first visit the preset check runs in the first frames of play. It can lower the preset inside your window ([The preset check](../concepts/quality-presets.md#the-preset-check)). `bunx @null3d/cli bench` waits for it.
+- Start a measurement of steady play once `engine.presetChecked` has resolved. On a first visit the preset check runs in the first frames of play. It can lower the preset inside your window ([The preset check](../concepts/quality-presets.md#the-preset-check)). `bunx @null3d/cli bench frames` waits for it.
 - Let the sketch run for several seconds before you measure, so that the browser has optimized your per-frame code.
 - Keep the page visible, the screen unlocked and the display awake. Safari stops running a page while a Mac is locked.
 - Compare runs at the same display refresh rate. `refreshHz` records it with each measurement. Runs at 120 and at 144 frames per second differed by about 10% for both engines.
@@ -155,7 +155,7 @@ This is how one frame of the S1 benchmark splits ([s1-sketch.ts](https://github.
 
 The update calls `Math.sin` or `Math.cos` three times per box ([spec.ts](https://github.com/null3d-engine/null3d/blob/main/bench/scenes/spec.ts)), about 20 nanoseconds per box. Make your own loops tight before you look at the engine.
 
-`bunx @null3d/cli bench` measures a production build, which leaves out the development checks. In such a build on the same Mac, S1's busiest thread took 1.90 ms per frame with WebGPU and 2.03 ms with WebGL2. The engine's own work on that thread was 0.16 ms and 0.23 ms.
+`bunx @null3d/cli bench frames` measures a production build, which leaves out the development checks. In such a build on the same Mac, S1's busiest thread took 1.90 ms per frame with WebGPU and 2.03 ms with WebGL2. The engine's own work on that thread was 0.16 ms and 0.23 ms.
 
 ## The frame budget
 

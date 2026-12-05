@@ -18,7 +18,8 @@ const COMMANDS = {
 		load: () => import('./assets.js'),
 	},
 	bench: {
-		summary: "Measures the engine on the project's page: CPU time by thread and frame rates",
+		summary:
+			"Measures the engine on the project's page in a production build: its frames and its start",
 		load: () => import('./bench.js'),
 	},
 	'check-addon': {

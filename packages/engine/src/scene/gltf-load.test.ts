@@ -32,6 +32,7 @@ import {
 	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
+import type { PrefabMaterialValues } from './prefab';
 import { ResidencyGroups, TextureLoad } from './residency';
 import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
@@ -965,6 +966,47 @@ test("a file level that matches the base after one with its own copy names the b
 	// A level without a material would draw the flat copy of the level before it.
 	expect(named[0]).not.toBe(of(base));
 	expect(named[1]).toBe(of(base));
+});
+
+test("each file material's values, in the file's order, make the material that the loader makes", () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const list = materials.list();
+	const values = materials.values();
+	expect(values.map((read) => read.name)).toEqual(data.materials.map((m) => m.name));
+	// Each file material's entry lists the material that the model's list holds, and makes none.
+	expect(values.map((read) => read.materials)).toEqual(list.map((material) => [material]));
+	expect(made).toHaveLength(data.materials.length);
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const read = values[painted] as PrefabMaterialValues;
+	const material = list[painted] as Material;
+	const { options } = material as unknown as { options: Record<string, unknown> };
+	// The plain material takes the values and the maps alone, with its part's flags off.
+	expect(options).toEqual({
+		...read.values,
+		...read.maps,
+		vertexColors: false,
+		flatShading: false,
+	});
+	expect(read.unlit).toBe(false);
+	expect(read.values.metalness).toBe(data.materials[painted]?.metalness as number);
+	expect(read.maps.normalMap).toBe(options.normalMap as Texture);
+	// The textures of every material that draws it are the same maps.
+	expect(materials.maps.get(material)).toBe(read.maps);
+});
+
+test("a file material's entry lists every material that draws it", () => {
+	const { data, materials } = assetSceneMaterials();
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const tangents = { array: new Float32Array(16), normalized: false };
+	// A part without tangents turns the normal map's green over, so it draws a copy.
+	const plain = materials.of(primitive(ACCESSORS, { material: painted, tangents }));
+	const turned = materials.of(primitive(ACCESSORS, { material: painted }));
+	expect(turned).not.toBe(plain);
+	const read = materials.values()[painted] as PrefabMaterialValues;
+	expect(read.materials).toEqual([plain, turned]);
+	expect(materials.list()[painted]).toBe(plain);
+	// Every copy samples the file material's textures.
+	expect(materials.maps.get(turned)).toBe(read.maps);
 });
 
 test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {

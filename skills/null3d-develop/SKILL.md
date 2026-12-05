@@ -84,7 +84,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 2. Read the doc pages for the features involved (section 1).
 3. Make the change in small steps. Scene logic and sounds go in `sketch.ts`; DOM, HTML UI and the audio's start go in `page.ts`.
 4. Look at the result. `bunx vite` serves the project with the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md`.
-5. Check the cost of a production build with `bunx @null3d/cli bench`, or `await engine.measure(5)`, or `?stats`. For a speed request, state the before-and-after method even when you cannot run it. Compare the frame phases with the preset's budget (`references/performance.md`).
+5. Check a production build's cost with `bunx @null3d/cli bench frames`, or `await engine.measure(5)`, or `?stats`. For a speed request, state the before-and-after method even when you cannot run it. Compare the frame phases with the preset's budget (`references/performance.md`).
 6. Add or update a test. Anything visual gets a hold-mode image test in `null3d.json` (`references/testing-and-debugging.md`). Run `bunx @null3d/cli test`, and open each failed image. An app or a game also gets a browser suite that drives the real page (`references/e2e-testing.md`).
 7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones run that path.
 8. Summarize what changed, how you verified it (images, numbers), and the limits: the engine limits and the devices not tested.

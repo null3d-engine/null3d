@@ -219,8 +219,9 @@
 				"null3d test reports type errors and a failing lint script": 7
 			},
 			"cli.spec.ts": {
-				"null3d bench reports the figures of the project's production build on both GPU paths": 83,
-				"null3d bench stops a run at once when the page throws before it starts the engine": 39,
+				"null3d bench frames reports the figures of the project's production build on both GPU paths": 83,
+				"null3d bench frames stops a run at once when the page throws before it starts the engine": 39,
+				"null3d bench start reads every mark of a cold start under a phone and a desktop, and fails a limit": 90,
 				"null3d shot draws the project's page on compat": 4,
 				"null3d shot draws the project's page on webgl2": 3,
 				"null3d shot draws the project's page on webgpu": 9,

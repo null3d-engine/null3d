@@ -11,6 +11,7 @@ import {
 	maxBlackShareOf,
 	maxSizeOf,
 	readBudgetFile,
+	startLimits,
 } from './budget-file.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'null3d-budget-'));
@@ -235,6 +236,128 @@ describe('exceptions', () => {
 	it('name every image of the models when they name no image', () => {
 		expect(exceptionFor(budget, 'maxSize', 'v/far/shore.glb', 'anything')?.reason).toBe(
 			'a backdrop atlas',
+		);
+	});
+});
+
+describe('the start section', () => {
+	const budget = budgetOf(
+		{
+			start: {
+				maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+				maxPipelines: 24,
+				profiles: {
+					desktop: { maxMs: { 'first-frame': 3000 }, maxFirstFrameBytes: 1048576 },
+					'slow-4g': {},
+				},
+			},
+		},
+		'budget.json',
+	);
+
+	it('reads the limits under every profile, and keeps no start section in a file without one', () => {
+		expect(budget.start?.limits).toEqual({
+			maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+		});
+		expect(budgetOf({ rules: { maxSize: 4 } }, 'budget.json').start).toBeUndefined();
+	});
+
+	it("gives a profile's own limits in place of the same limits under every profile", () => {
+		const start = budget.start as NonNullable<typeof budget.start>;
+		expect(startLimits(start, 'desktop')).toEqual({
+			maxMs: { 'first-frame': 3000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+			maxFirstFrameBytes: 1048576,
+		});
+		expect(startLimits(start, 'slow-4g')).toEqual({
+			maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+		});
+		expect(startLimits(start, 'phone-20')).toBe(start.limits);
+	});
+
+	it('names a mark, a profile or a limit that the section does not have, and a wrong value', () => {
+		expect(mistake({ start: { maxMs: { 'first-draw': 1 } } })).toContain(
+			'start.maxMs has "first-draw", which is not one of its keys: engine-start, core-ready',
+		);
+		expect(mistake({ start: { profiles: { 'phone-5': {} } } })).toContain(
+			'start.profiles has "phone-5", which is not one of its keys: phone-20, phone-10',
+		);
+		expect(mistake({ start: { profiles: { desktop: { profiles: {} } } } })).toContain(
+			'start.profiles.desktop has "profiles"',
+		);
+		expect(mistake({ start: { maxPipelines: 2.5 } })).toContain(
+			'start.maxPipelines takes a whole number from 0, such as 24, not 2.5',
+		);
+		expect(mistake({ start: { maxMs: { 'first-frame': -1 } } })).toContain(
+			'start.maxMs.first-frame takes a number of milliseconds from 0, such as 20000, not -1',
+		);
+		expect(mistake({ start: { profiles: { desktop: { maxFirstFrameBytes: '1 MB' } } } })).toContain(
+			'start.profiles.desktop.maxFirstFrameBytes takes a whole number of bytes from 0',
+		);
+	});
+});
+
+describe('load limits', () => {
+	it('reads the limits of a class and of the scene, for the first view and the whole scene', () => {
+		const budget = budgetOf(
+			{
+				classes: [{ name: 'room', models: 'room/**', load: { firstView: { draws: 40 } } }],
+				load: {
+					firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+					scene: { residentBytes: 7, copyBytes: { astc: 3, default: 9 } },
+				},
+			},
+			'budget.json',
+		);
+		expect(budget.classes[0]?.load).toEqual({ firstView: { draws: 40 } });
+		expect(budget.load).toEqual({
+			firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+			scene: {
+				residentBytes: { bc7: 7, astc: 7, etc2: 7, rgba8: 7 },
+				copyBytes: { bc7: 9, astc: 3, etc2: 9, rgba8: 9 },
+			},
+		});
+		expect(budgetOf({}, 'budget.json').load).toEqual({});
+	});
+
+	it("takes the page's engine memory maximum at the top alone, in whole MiB", () => {
+		expect(budgetOf({ load: { memoryMaximumMiB: 1280 } }, 'budget.json').load).toEqual({
+			memoryMaximumMiB: 1280,
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { memoryMaximumMiB: 1280 } }] }),
+		).toContain('classes[0].load has "memoryMaximumMiB"');
+		expect(mistake({ load: { memoryMaximumMiB: 0 } })).toContain(
+			'load.memoryMaximumMiB takes a whole number of MiB from 1, such as 1280, not 0',
+		);
+	});
+
+	it('takes the GPU paths that a project supports at the top alone, each path once', () => {
+		expect(budgetOf({ load: { gpuPaths: ['bc7', 'astc'] } }, 'budget.json').load).toEqual({
+			gpuPaths: ['bc7', 'astc'],
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { gpuPaths: ['bc7'] } }] }),
+		).toContain('classes[0].load has "gpuPaths"');
+		for (const paths of [[], ['bc6'], ['bc7', 'bc7'], 'bc7'])
+			expect(mistake({ load: { gpuPaths: paths } })).toContain(
+				`load.gpuPaths takes a list of GPU paths from bc7, astc, etc2, rgba8, each once, not ${JSON.stringify(paths)}`,
+			);
+	});
+
+	it('names a part, a limit or a GPU path that the format does not have', () => {
+		expect(mistake({ load: { all: {} } })).toContain('load has "all"');
+		expect(mistake({ load: { scene: { textures: 1 } } })).toContain('load.scene has "textures"');
+		expect(mistake({ load: { scene: { residentBytes: { bc6: 1 } } } })).toContain(
+			'load.scene.residentBytes has "bc6"',
+		);
+		expect(mistake({ load: { scene: { pipelines: 1.5 } } })).toContain(
+			'load.scene.pipelines takes a whole number from 0, such as 24, not 1.5',
+		);
+		expect(mistake({ load: { firstView: { copyBytes: { default: -1 } } } })).toContain(
+			'load.firstView.copyBytes.default takes a whole number of bytes',
 		);
 	});
 });

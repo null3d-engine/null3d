@@ -70,7 +70,9 @@ import {
 	type MorphTemplate,
 	type PartTemplate,
 	Prefab,
+	type PrefabFileMaterial,
 	type PrefabMaps,
+	type PrefabMaterialValues,
 	type PropertyAnimationData,
 	type TemplateNode,
 } from './prefab';
@@ -91,8 +93,10 @@ import type {
 	MeshArrays,
 	MeshGeometry,
 	MeshLevel,
+	StandardBaseOptions,
 	StandardOptions,
-	UnlitOptions,
+	StandardValues,
+	UnlitValues,
 } from './resources';
 import type { Scene } from './scene';
 import type { ProgressiveOptions, SharedTextureClaim, Texture, Textures } from './textures';
@@ -1234,6 +1238,7 @@ async function buildPrefab(
 			geometry: context.geometry,
 			error: context.scene.checks.error,
 			maps: materials.maps,
+			values: materials.values(),
 		},
 		properties,
 	);
@@ -1827,6 +1832,8 @@ export class FileMaterials {
 	private readonly made = new Map<string, Material>();
 	/** The textures of each material made so far, by the standard material's options. */
 	readonly maps = new Map<Material, PrefabMaps>();
+	/** Each of the file's materials as the loader reads it, made at its first use. */
+	private readonly read: (FileMaterialValues | undefined)[] = [];
 	/** The materials that the extension handlers made, which the model frees too. */
 	private readonly extra: Material[] = [];
 
@@ -1859,6 +1866,21 @@ export class FileMaterials {
 		for (const [key, material] of this.made) if (key.startsWith(`${k} `)) out.push(material);
 		if (out.length === 0 && this.data.materials[k]) out.push(this.variant(k, false, false, true));
 		return out;
+	}
+
+	/**
+	 * Each of the file's materials, in its order, as the loader reads it, with every material that
+	 * draws it. Call it once the model's primitives have their materials.
+	 */
+	values(): PrefabMaterialValues[] {
+		return this.data.materials.map((_, k) => {
+			const read = this.valuesOf(k);
+			// The loader makes each of the file's materials with the kind that its entry names.
+			const materials = this.variants(k);
+			return read.unlit
+				? { ...read, unlit: true, materials: materials as Material<UnlitValues>[] }
+				: { ...read, unlit: false, materials: materials as Material<StandardValues>[] };
+		});
 	}
 
 	/** Every material made so far: the file's, the other ways that primitives draw them, and the
@@ -1913,124 +1935,153 @@ export class FileMaterials {
 		const key = variantKey(k, vertexColors, flat, withTangents, lightMap);
 		let material = this.made.get(key);
 		if (!material) {
-			material = this.create(m, vertexColors, flat, withTangents, lightMap);
+			material = this.create(k, vertexColors, flat, withTangents, lightMap);
 			this.made.set(key, material);
-			this.maps.set(material, this.texturesOf(m));
+			this.maps.set(material, this.read[k]?.maps ?? {});
 		}
 		return material;
 	}
 
-	/** The textures that a file's material samples, by the standard material's options. */
-	private texturesOf(m: MaterialData | undefined): PrefabMaps {
-		const map = (k: number | undefined) => (k === undefined ? undefined : this.textures[k]);
-		if (!m) return {};
-		return {
-			map: map(m.maps.map),
-			metalnessRoughnessMap: map(m.maps.metalnessRoughnessMap),
-			normalMap: map(m.maps.normalMap),
-			aoMap: map(m.maps.aoMap),
-			emissiveMap: map(m.maps.emissiveMap),
-		};
+	/** The file's material `k` as the loader reads it, made once. */
+	private valuesOf(k: number): FileMaterialValues {
+		let read = this.read[k];
+		if (read === undefined) {
+			const m = this.data.materials[k];
+			read = m
+				? { name: m.name, unlit: m.unlit, ...fileMaterial(m, this.textures) }
+				: { name: '', unlit: false, values: { metalness: 1, roughness: 1 }, maps: {} };
+			this.read[k] = read;
+		}
+		return read;
 	}
 
+	/**
+	 * Makes the file's material `k` for a primitive: with vertex colors, shaded flat, with the
+	 * normal map's green turned over where the primitive has no tangents, and with its node's light
+	 * map.
+	 */
 	private create(
-		m: MaterialData | undefined,
+		k: number,
 		vertexColors: boolean,
 		flatShading: boolean,
 		tangents: boolean,
 		lightMap?: NodeLightMap,
 	): Material {
 		const { materials } = this.context;
-		const baked = lightMapOptions(lightMap);
-		if (!m)
-			return materials.standard({
-				metalness: 1,
-				roughness: 1,
-				vertexColors,
-				flatShading,
-				...baked,
-			});
-		const map = (k: number | undefined) => (k === undefined ? undefined : this.textures[k]);
-		const common: UnlitOptions = {
-			color: m.color,
-			opacity: m.opacity,
-			alphaMode: m.alphaMode,
-			alphaCutoff: Math.min(m.alphaCutoff, 1),
-			doubleSided: m.doubleSided,
-			vertexColors,
-			mapUvTransforms: m.uvTransforms,
-			// three.js's GLTFLoader writes no depth for blended materials.
-			depthWrite: m.alphaMode !== 'blend',
-			map: map(m.maps.map),
-		};
-		if (m.unlit) return materials.unlit(common);
+		const { unlit, values, maps } = this.valuesOf(k);
+		if (unlit) return materials.unlit({ ...values, vertexColors, map: maps.map });
 		const options: StandardOptions = {
-			...common,
+			...values,
+			...maps,
+			vertexColors,
 			flatShading,
-			metalness: m.metalness,
-			roughness: m.roughness,
-			emissive: m.emissive,
-			emissiveIntensity: m.emissiveIntensity,
-			normalScale: [m.normalScale, tangents ? m.normalScale : -m.normalScale],
-			aoMapIntensity: m.aoMapIntensity,
-			ior: m.ior,
-			specularIntensity: m.specularIntensity,
-			specularColor: m.specularColor,
-			metalnessRoughnessMap: map(m.maps.metalnessRoughnessMap),
-			normalMap: map(m.maps.normalMap),
-			aoMap: map(m.maps.aoMap),
-			emissiveMap: map(m.maps.emissiveMap),
-			specularIntensityMap: map(m.maps.specularIntensityMap),
-			specularColorMap: map(m.maps.specularColorMap),
-			diffuseTransmissionMap: map(m.maps.diffuseTransmissionMap),
-			diffuseTransmissionColorMap: map(m.maps.diffuseTransmissionColorMap),
-			transmissionMap: map(m.maps.transmissionMap),
-			thicknessMap: map(m.maps.thicknessMap),
+			...lightMapOptions(lightMap),
 		};
-		const volume = m.transmission ?? m.diffuseTransmission;
-		if (volume) {
-			options.thickness = volume.thickness;
-			options.attenuationColor = volume.attenuationColor;
-			options.attenuationDistance = volume.attenuationDistance;
-		}
-		if (m.transmission) options.transmission = m.transmission.factor;
-		if (m.dispersion > 0) options.dispersion = m.dispersion;
-		if (m.diffuseTransmission) {
-			options.diffuseTransmission = m.diffuseTransmission.factor;
-			options.diffuseTransmissionColor = m.diffuseTransmission.color;
-		}
-		if (m.scatter) {
-			options.subsurfaceRadius = m.scatter.radius;
-			options.subsurfaceColor = m.scatter.color;
-		}
-		const layers = m.layers;
-		Object.assign(options, baked);
-		if (layers) {
-			const scale = layers.clearcoatNormalScale;
-			options.clearcoat = layers.clearcoat;
-			options.clearcoatRoughness = layers.clearcoatRoughness;
-			options.clearcoatNormalScale = [scale, tangents ? scale : -scale];
-			options.sheenColor = layers.sheenColor;
-			options.sheenRoughness = layers.sheenRoughness;
-			// A material pays nothing for an extension that its file does not give.
-			if (layers.iridescence !== undefined) options.iridescence = layers.iridescence;
-			if (layers.iridescenceIor !== undefined) options.iridescenceIor = layers.iridescenceIor;
-			if (layers.iridescenceThicknessRange !== undefined)
-				options.iridescenceThicknessRange = layers.iridescenceThicknessRange;
-			if (layers.anisotropy !== undefined) options.anisotropy = layers.anisotropy;
-			if (layers.anisotropyRotation !== undefined)
-				options.anisotropyRotation = layers.anisotropyRotation;
-			options.clearcoatMap = map(m.maps.clearcoatMap);
-			options.clearcoatRoughnessMap = map(m.maps.clearcoatRoughnessMap);
-			options.clearcoatNormalMap = map(m.maps.clearcoatNormalMap);
-			options.sheenColorMap = map(m.maps.sheenColorMap);
-			options.sheenRoughnessMap = map(m.maps.sheenRoughnessMap);
-			options.iridescenceMap = map(m.maps.iridescenceMap);
-			options.iridescenceThicknessMap = map(m.maps.iridescenceThicknessMap);
-			options.anisotropyMap = map(m.maps.anisotropyMap);
-		}
+		// A primitive without tangents turns the normal maps' green over, as three.js does.
+		const { normalScale, clearcoatNormalScale } = values;
+		if (!tangents && normalScale) options.normalScale = [normalScale[0], -normalScale[1]];
+		if (!tangents && clearcoatNormalScale)
+			options.clearcoatNormalScale = [clearcoatNormalScale[0], -clearcoatNormalScale[1]];
 		return materials.standard(options);
 	}
+}
+
+/** A file's material as the loader reads it, before it knows the materials that draw it. */
+interface FileMaterialValues extends PrefabFileMaterial {
+	readonly unlit: boolean;
+}
+
+/**
+ * The options and the textures that make a file's material, as `materials.standard` takes them, or
+ * `materials.unlit` for an unlit one: every part that does not depend on the primitive that draws
+ * it. A layer's maps come only with the layers.
+ */
+function fileMaterial(
+	m: MaterialData,
+	textures: readonly (Texture | undefined)[],
+): Omit<PrefabFileMaterial, 'name'> {
+	const map = (k: number | undefined) => (k === undefined ? undefined : textures[k]);
+	const values: StandardBaseOptions = {
+		color: m.color,
+		opacity: m.opacity,
+		alphaMode: m.alphaMode,
+		alphaCutoff: Math.min(m.alphaCutoff, 1),
+		doubleSided: m.doubleSided,
+		mapUvTransforms: m.uvTransforms,
+		// three.js's GLTFLoader writes no depth for blended materials.
+		depthWrite: m.alphaMode !== 'blend',
+	};
+	if (m.unlit) return { values, maps: { map: map(m.maps.map) } };
+	Object.assign(values, {
+		metalness: m.metalness,
+		roughness: m.roughness,
+		emissive: m.emissive,
+		emissiveIntensity: m.emissiveIntensity,
+		normalScale: [m.normalScale, m.normalScale],
+		aoMapIntensity: m.aoMapIntensity,
+		ior: m.ior,
+		specularIntensity: m.specularIntensity,
+		specularColor: m.specularColor,
+	} satisfies StandardBaseOptions);
+	const volume = m.transmission ?? m.diffuseTransmission;
+	if (volume) {
+		values.thickness = volume.thickness;
+		values.attenuationColor = volume.attenuationColor;
+		values.attenuationDistance = volume.attenuationDistance;
+	}
+	if (m.transmission) values.transmission = m.transmission.factor;
+	if (m.dispersion > 0) values.dispersion = m.dispersion;
+	if (m.diffuseTransmission) {
+		values.diffuseTransmission = m.diffuseTransmission.factor;
+		values.diffuseTransmissionColor = m.diffuseTransmission.color;
+	}
+	if (m.scatter) {
+		values.subsurfaceRadius = m.scatter.radius;
+		values.subsurfaceColor = m.scatter.color;
+	}
+	const maps: PrefabMaps = {
+		map: map(m.maps.map),
+		metalnessRoughnessMap: map(m.maps.metalnessRoughnessMap),
+		normalMap: map(m.maps.normalMap),
+		aoMap: map(m.maps.aoMap),
+		emissiveMap: map(m.maps.emissiveMap),
+		specularIntensityMap: map(m.maps.specularIntensityMap),
+		specularColorMap: map(m.maps.specularColorMap),
+		diffuseTransmissionMap: map(m.maps.diffuseTransmissionMap),
+		diffuseTransmissionColorMap: map(m.maps.diffuseTransmissionColorMap),
+		transmissionMap: map(m.maps.transmissionMap),
+		thicknessMap: map(m.maps.thicknessMap),
+	};
+	const layers = m.layers;
+	if (!layers) return { values, maps };
+	const scale = layers.clearcoatNormalScale;
+	values.clearcoat = layers.clearcoat;
+	values.clearcoatRoughness = layers.clearcoatRoughness;
+	values.clearcoatNormalScale = [scale, scale];
+	values.sheenColor = layers.sheenColor;
+	values.sheenRoughness = layers.sheenRoughness;
+	// A material pays nothing for an extension that its file does not give.
+	if (layers.iridescence !== undefined) values.iridescence = layers.iridescence;
+	if (layers.iridescenceIor !== undefined) values.iridescenceIor = layers.iridescenceIor;
+	if (layers.iridescenceThicknessRange !== undefined)
+		values.iridescenceThicknessRange = layers.iridescenceThicknessRange;
+	if (layers.anisotropy !== undefined) values.anisotropy = layers.anisotropy;
+	if (layers.anisotropyRotation !== undefined)
+		values.anisotropyRotation = layers.anisotropyRotation;
+	return {
+		values,
+		maps: {
+			...maps,
+			clearcoatMap: map(m.maps.clearcoatMap),
+			clearcoatRoughnessMap: map(m.maps.clearcoatRoughnessMap),
+			clearcoatNormalMap: map(m.maps.clearcoatNormalMap),
+			sheenColorMap: map(m.maps.sheenColorMap),
+			sheenRoughnessMap: map(m.maps.sheenRoughnessMap),
+			iridescenceMap: map(m.maps.iridescenceMap),
+			iridescenceThicknessMap: map(m.maps.iridescenceThicknessMap),
+			anisotropyMap: map(m.maps.anisotropyMap),
+		},
+	};
 }
 
 /** The properties of a light that a track may move, by the name that a pointer gives them. */

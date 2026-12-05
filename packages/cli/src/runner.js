@@ -2,6 +2,8 @@
 // a headless browser. It opens the project's pages with the engine's switches, such as hold mode,
 // and returns what the engine gave, such as the held frame or the error that stopped it, with what
 // the page and the server logged meanwhile.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defaultEnvironment, launchBrowser } from './browser.js';
@@ -274,4 +276,19 @@ function waitForHold(page, errors, url, timeoutMs) {
 			);
 		return undefined;
 	});
+}
+
+/**
+ * Throws when the project has a page that its production build left out. Vite builds `index.html`
+ * alone unless the config lists more pages.
+ *
+ * @param {string} page
+ * @param {(path: string) => boolean} built Whether the build has a file, from its root.
+ */
+export function unbuiltPage(page, built) {
+	const file = decodeURIComponent(new URL(page, 'http://localhost').pathname);
+	if (file.endsWith('.html') && !built(file) && existsSync(join(process.cwd(), file)))
+		throw new Error(
+			`the production build has no page ${file}. Vite builds index.html alone, unless build.rolldownOptions.input in the project's Vite config lists more pages`,
+		);
 }

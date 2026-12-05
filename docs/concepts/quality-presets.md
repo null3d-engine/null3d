@@ -198,7 +198,7 @@ Each value is a starting point, which measurements on phones, tablets and deskto
 
 The memory maximum is fixed before the engine loads.
 
-The [settings of each preset](quality-preset-tables.md#settings-of-each-preset) give each setting that the engine applies, with its value on each preset and when it changes. The preset values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
+The [settings of each preset](quality-preset-tables.md#settings-of-each-preset) give each setting that the engine applies, with its value on each preset and when it changes. The preset values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts), and the rows that tools read too are in [settings.js](https://github.com/null3d-engine/null3d/blob/main/packages/engine/quality/settings.js).
 
 The engine makes its memory while it tests the GPU paths. So the memory maximum follows the starting preset and the crashed starts, and the GPU path does not cap it. The `memory` option of `createEngine` replaces it: [Page API](../api/engine.md#memory).
 
@@ -293,6 +293,8 @@ On WebGL2, every preset turns the prepass on, except on the [lowest quality tier
 So they draw the prepass while they run, whatever the preset or the option says. Bounce light runs on High and Ultra on WebGPU outside compatibility mode, so those presets draw the prepass there.
 
 Each opaque object then has a depth pipeline beside its own, which the first frame and a warm-up build too. The `depthPrepass` option of `createEngine` replaces the preset's choice. Compare the scene's GPU time with `?prepass=on` and `?prepass=off`, and `quality.set({ depthPrepass })` changes it during play.
+
+The preset table's rows that the asset tool reads are plain JavaScript, which tools can import as `@null3d/engine/quality-presets`. They are `depthPrepass`, `aoScale`, `contactShadowSteps`, `bounceRays`, `ssrScale`, `gpuOcclusion` and `memoryMaximumMiB`, with the list of presets. Their `settingValue` gives a row's value on a preset and GPU path. [`assets budget`](../cli/null3d.md#assets-budget) counts a scene's pipelines at a preset with them.
 
 WebGL2 draws the prepass because of Apple GPUs. On them, a depth prepass restores early rejection of hidden pixels in WebGL2, so each pixel is shaded about once. In the S4 benchmark on an iPad, WebGL2 went from 38 to 60 frames per second on Low. On Medium it went from 17 to 37 frames per second.
 

@@ -227,7 +227,8 @@ struct MaterialRow {
     /// each group of shared slots holds (two bits each: 0 for the light map's slot, 2 for the
     /// specular intensity map's and 4 for the specular color map's; 0 is the clear coat's and the
     /// sheen's, and 1 iridescence's and the anisotropy's; bits 6 and 7 say that the transmission
-    /// and thickness maps read the second texture coordinates), and the volume's dispersion.
+    /// and thickness maps read the second texture coordinates, and bits 8 to 11 which channels of
+    /// the coat and sheen maps apply), and the volume's dispersion.
     anisotropy: vec4f,
     /// The scale of a light map's texture coordinates along u and v, then their offset along u
     /// and v. The identity leaves the coordinates as the mesh gives them.

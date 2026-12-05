@@ -232,7 +232,7 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
 | `data-null3d-pipelines-count` | How many distinct pipelines the GPU built up to and including the first frame: the figure that `engine.measure()` gives as `load.firstFramePipelines`, and the pipelines of the start's [stored list](start-time.md#pipelines-on-phones). It is a whole number, not a time, and has no performance mark |
 
-A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark.
+A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark. `bunx @null3d/cli bench start` reads the marks of cold starts of your production build under phone and desktop profiles ([The `null3d` command](../cli/null3d.md#bench-start)).
 
 ```ts
 // tests/start.spec.ts
@@ -420,7 +420,7 @@ SwiftShader draws every frame on the CPU. A page takes seconds where a GPU takes
 
 The default headless Chromium can draw on SwiftShader even on a machine with a GPU, as it does on a Mac. A test that times frames or must draw on the real GPU launches Playwright's full Chromium with `channel: 'chromium'` and none of the switches above. Then it checks that the tier is `webgpu`. A WebGL2 tier proves nothing there, because WebGL2 can draw on SwiftShader with no switch at all.
 
-To time frames without a test of your own, run `bunx @null3d/cli bench`. It times a production build on the real GPU by itself, when `CI` holds no value.
+To time frames without a test of your own, run `bunx @null3d/cli bench frames`. It times a production build on the real GPU by itself, when `CI` holds no value.
 
 When the path that you ship matters, test it once on a machine with a GPU. There `CI= bunx @null3d/cli shot` draws on the real GPU, and `shot.json` names the tier that drew. The command serves the dev server, which draws both paths. A build that ships one path through `shaders.gpuPaths` stops with [E1308](../errors/E1308.md) on a device without it, so check the production build there too.
 

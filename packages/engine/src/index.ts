@@ -266,7 +266,16 @@ export type {
 	VignetteSettings,
 	WhiteBalanceSettings,
 } from './scene/post';
-export type { Prefab, PrefabBounds, PrefabMaps, PrefabNode } from './scene/prefab';
+export type {
+	Prefab,
+	PrefabBounds,
+	PrefabFileMaterial,
+	PrefabLitMaterialValues,
+	PrefabMaps,
+	PrefabMaterialValues,
+	PrefabNode,
+	PrefabUnlitMaterialValues,
+} from './scene/prefab';
 export type { ReflectionProbe, ReflectionProbeOptions } from './scene/probes';
 export type {
 	PropertyAnimation,
@@ -316,6 +325,7 @@ export type {
 	Geometry,
 	IntegerArray,
 	LevelsOption,
+	MapChanges,
 	MapUvTransforms,
 	Material,
 	MaterialFeatures,

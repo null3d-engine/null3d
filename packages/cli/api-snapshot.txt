@@ -104,7 +104,7 @@ export function optimizeModel(path: string, options: OptimizeOptions, encode: (j
 export function readRunImages(paths: readonly string[], pngKey?: (png: Uint8Array) => Promise<string>): Promise<RunImages>;
 export function reportLines(report: ModelReport): string[];
 
-export function shaderList(doc: Document, { lodOf }: {
+export function shaderList(doc: Document, levels: {
 	lodOf: (node: Node) => unknown;
 }): ShaderList;
 
@@ -152,6 +152,12 @@ null3d assets audit <arguments>
 	--help, -h: boolean = false
 	--report: string
 	--root: string
+null3d assets budget <arguments>
+	--budget: string
+	--help, -h: boolean = false
+	--preset: string
+	--report: string
+	--root: string
 null3d assets convert <arguments>
 	--compression: string
 	--help, -h: boolean = false
@@ -196,7 +202,7 @@ null3d assets pad <arguments>
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
-null3d bench
+null3d bench frames
 	--gpu: string
 	--help, -h: boolean = false
 	--out: string = "bench.json"
@@ -206,6 +212,15 @@ null3d bench
 	--size: string = "1280x720"
 	--timeout: string = "60"
 	--warmup: string
+null3d bench start
+	--budget: string
+	--config: string
+	--help, -h: boolean = false
+	--out: string = "bench-start.json"
+	--page: string = "/"
+	--profile: string = "phone-20"
+	--runs: string
+	--timeout: string = "600"
 null3d check-addon <arguments>
 	--help, -h: boolean = false
 	--page: string
