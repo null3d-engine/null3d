@@ -184,6 +184,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					resident: (group) => replyToPage({ type: 'resident', group }),
 					groupNamed: (group, id) => replyToPage({ type: 'group-named', group, id }),
 					groupLoads: (loading) => replyToPage({ type: 'group-loads', loading }),
+					residentFull: (group) => replyToPage({ type: 'resident-full', group }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),

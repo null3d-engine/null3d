@@ -58,6 +58,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'runtime-levels.spec.ts',
 	'readiness-marks.spec.ts',
 	'pipeline-parity.spec.ts',
+	'texture-progressive.spec.ts',
 	'texture-groups-production.spec.ts',
 	'later-groups.spec.ts',
 ] as const;

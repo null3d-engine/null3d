@@ -302,6 +302,8 @@ export type WorkerReply =
 	| { type: 'group-named'; group: string; id: number }
 	/** The groups whose loads run, with bit `n` for group `n`. */
 	| { type: 'group-loads'; loading: number }
+	/** Every texture of one residency group holds its full chain on the GPU. */
+	| { type: 'resident-full'; group: string }
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
 	 * running, so the uploads resume when memory frees. The page reports the error and fails its

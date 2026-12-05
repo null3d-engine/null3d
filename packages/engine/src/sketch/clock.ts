@@ -39,6 +39,11 @@ export class FrameClock {
 	now = 0;
 	/** The last frame's step in seconds. */
 	dt = 0;
+	/**
+	 * The same sketch time in whole milliseconds. A check that keeps a time in a field reads this,
+	 * because a fraction stored in a field allocates a number object on some browsers.
+	 */
+	ms = 0;
 	private last = -1;
 	private resumes = 0;
 
@@ -55,6 +60,7 @@ export class FrameClock {
 		this.last = timestamp;
 		this.dt = Math.min(Math.max(raw, 0), MAX_STEP_SECONDS);
 		this.now += this.dt;
+		this.ms = Math.floor(this.now * 1000);
 	}
 
 	/**
@@ -64,6 +70,7 @@ export class FrameClock {
 	reset(): void {
 		this.now = 0;
 		this.dt = 0;
+		this.ms = 0;
 		this.last = -1;
 	}
 
@@ -76,6 +83,7 @@ export class FrameClock {
 		const now = step >= steps ? seconds : step / HOLD_STEPS_PER_SECOND;
 		this.dt = now - this.now;
 		this.now = now;
+		this.ms = Math.floor(now * 1000);
 	}
 
 	/**
@@ -85,6 +93,7 @@ export class FrameClock {
 	replayStep(now: number, dt: number): void {
 		this.dt = dt;
 		this.now = now;
+		this.ms = Math.floor(now * 1000);
 	}
 }
 

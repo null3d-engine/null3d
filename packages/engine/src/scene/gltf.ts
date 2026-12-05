@@ -99,7 +99,7 @@ import type {
 	UnlitValues,
 } from './resources';
 import type { Scene } from './scene';
-import type { SharedTextureClaim, Texture, Textures } from './textures';
+import type { ProgressiveOptions, SharedTextureClaim, Texture, Textures } from './textures';
 
 /**
  * The illuminance, in lux, below which a point or spot light without a range in its file adds
@@ -140,6 +140,14 @@ export interface GltfContext {
 		colorSpace: 'srgb' | 'linear',
 		call: string,
 	): Promise<ImageBitmap>;
+	/**
+	 * Makes the smaller copy that a progressive texture's first map uploads, with the mip levels it
+	 * holds back, or undefined when the image holds back none.
+	 */
+	reduceImage?(
+		image: ImageBitmap,
+		requested: number,
+	): Promise<{ held: number; reduced: ImageBitmap } | undefined>;
 	/**
 	 * Lets the texture memory budget drop a texture's largest mip levels, which the engine then
 	 * loads again from the file at `source`, as `assets.loadTexture` does.
@@ -409,7 +417,7 @@ export async function makePrefab(
 	if (data.nodes.some((n) => n.skinned)) context.materials.shaders.need('skinning');
 	if (data.nodes.some((n) => !n.skinned && n.mesh >= 0 && hasMorphTargets(data.meshes[n.mesh])))
 		context.materials.shaders.need('morph');
-	const textures = await makeTextures(context, data, bitmaps, address, call);
+	const textures = await makeTextures(context, data, bitmaps, address, call, options);
 	const materials = new FileMaterials(context, data, textures);
 	const made: Made = { meshes: [] };
 	try {
@@ -1281,7 +1289,10 @@ async function makeRig(
 }
 
 /** What one texture use's texture is made from: a decoded image, or a KTX2 file's texels. */
-type TextureSource = { image: ImageBitmap } | { texels: Ktx2Texels } | undefined;
+type TextureSource =
+	| { image: ImageBitmap; reduced?: ImageBitmap; held?: number }
+	| { texels: Ktx2Texels }
+	| undefined;
 
 /**
  * Where one texture use's texture comes from: its own source, a texture that another load made
@@ -1296,8 +1307,8 @@ type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
  * The key under which models share the texture of an image file: the address that it downloads
  * from, after the load's address rewrite, and every option that shapes the texture.
  */
-const sharedKey = (url: string, use: TextureUse): string =>
-	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url}`;
+const sharedKey = (url: string, use: TextureUse, progressive?: ProgressiveOptions): string =>
+	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url} ${progressive?.progressive ? `first-map ${progressive.holdBackLevels ?? 1}` : ''}`;
 
 /**
  * One texture for each texture use: from a bitmap the worker decoded, an image file, or KTX2 data.
@@ -1319,11 +1330,21 @@ export async function makeTextures(
 	bitmaps: (ImageBitmap | undefined)[],
 	address: URL,
 	call: string,
+	progressive?: ProgressiveOptions,
 ): Promise<(Texture | undefined)[]> {
 	const files = new Map<string, Promise<Blob>>();
-	/** The decoded image or the transcoded texels of one use. */
+	/**
+	 * The decoded image or the transcoded texels of one use, and for a progressive image the
+	 * smaller copy that its first map uploads.
+	 */
 	const sourceOf = async (use: TextureUse, bitmap?: ImageBitmap): Promise<TextureSource> => {
-		if (bitmap) return { image: bitmap };
+		if (bitmap) {
+			const reduced =
+				progressive?.progressive && use.mipmaps && context.reduceImage
+					? await context.reduceImage(bitmap, progressive.holdBackLevels ?? 1)
+					: undefined;
+			return reduced ? { image: bitmap, ...reduced } : { image: bitmap };
+		}
 		const image = data.images[use.image];
 		let bytes = image?.bytes;
 		let source = address;
@@ -1336,7 +1357,14 @@ export async function makeTextures(
 			}
 			const blob = await file;
 			const head = new Uint8Array(await blob.slice(0, KTX2_IDENTIFIER.length).arrayBuffer());
-			if (!isKtx2(head)) return { image: await context.decode(blob, source, use.colorSpace, call) };
+			if (!isKtx2(head)) {
+				const decoded = await context.decode(blob, source, use.colorSpace, call);
+				const reduced =
+					progressive?.progressive && use.mipmaps && context.reduceImage
+						? await context.reduceImage(decoded, progressive.holdBackLevels ?? 1)
+						: undefined;
+				return reduced ? { image: decoded, ...reduced } : { image: decoded };
+			}
 			bytes = new Uint8Array(await blob.arrayBuffer());
 		}
 		if (!bytes) return undefined;
@@ -1366,7 +1394,7 @@ export async function makeTextures(
 	const firstView = context.textureLoad?.group === 0;
 	for (const [k, use] of data.textures.entries()) {
 		const url = sharedUrl(use, k);
-		const key = url === undefined ? undefined : sharedKey(url, use);
+		const key = url === undefined ? undefined : sharedKey(url, use, progressive);
 		const first = key === undefined ? undefined : firstUses.get(key);
 		keys.push(key);
 		repeats.push(first);
@@ -1401,11 +1429,25 @@ export async function makeTextures(
 	const labels = data.textures.map((use) => labelOf(use));
 	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
 	/** The texture of one use, from its decoded image or its transcoded texels. */
-	const make = (use: TextureUse, source: { image: ImageBitmap } | { texels: Ktx2Texels }) => {
-		const options = { ...textureOptions(use), group: progress?.groupName };
-		return 'image' in source
-			? context.textures.fromImage(source.image, { ...options, mipmaps: use.mipmaps }, 0, call)
-			: context.textures.fromTexels(source.texels, options, call);
+	const make = (
+		use: TextureUse,
+		source: { image: ImageBitmap; reduced?: ImageBitmap; held?: number } | { texels: Ktx2Texels },
+	) => {
+		const options = { ...textureOptions(use), group: progress?.groupName, ...progressive };
+		if ('image' in source) {
+			const image = { ...options, mipmaps: use.mipmaps };
+			return source.reduced !== undefined && source.held !== undefined
+				? context.textures.fromImageProgressive(
+						source.image,
+						source.reduced,
+						source.held,
+						image,
+						0,
+						call,
+					)
+				: context.textures.fromImage(source.image, image, 0, call);
+		}
+		return context.textures.fromTexels(source.texels, options, call);
 	};
 	/** The textures that this load made before its other uses settled, for loads that wait. */
 	const early = new Map<number, Texture | { failed: unknown }>();
@@ -1468,7 +1510,10 @@ export async function makeTextures(
 			if (result.status === 'rejected') bitmaps[k]?.close();
 			else if (result.value && 'image' in result.value) {
 				const made = early.get(k);
-				if (!made || 'failed' in made) result.value.image.close();
+				if (!made || 'failed' in made) {
+					result.value.image.close();
+					result.value.reduced?.close();
+				}
 			}
 		}
 	};

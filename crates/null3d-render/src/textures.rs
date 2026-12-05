@@ -35,11 +35,18 @@
 //! so a texture on its way looks like no texture.
 //!
 //! Each texture belongs to a residency group, which a load names: group 0, the first view, unless
-//! the texture is set to another. The queue keeps the waiting textures in group order, the first
-//! view first, then each later group, then in the order they got their texels, and the store counts
-//! the textures that wait in each group. The first frame waits only for the first view's textures,
-//! so later groups upload behind them. A texture's group moves it in the queue at once, so no frame
+//! the texture is set to another. The queue orders the waiting textures by group, the first view
+//! first, then by whether the upload is a texture's first map or the hidden full chain that follows
+//! it, then by the load's priority, higher first, and then in the order they got their texels. The
+//! store counts the textures of each group whose first map waits, and those whose full chain is not
+//! up. The first frame waits only for the first view's first maps, so later groups and full chains
+//! upload behind them. A texture's group or priority moves it in the queue at once, so no frame
 //! sorts it.
+//!
+//! A progressive texture uploads a chain without its largest levels first, and a hidden texture
+//! uploads the full chain behind it and swaps in as a load again does. Data for the full chain
+//! stays in engine memory until the swap, and the first map reads past the held levels there, so
+//! the page downloads nothing twice.
 //!
 //! A capture replays a frame's list a second time. A list therefore never releases what it uses
 //! itself, and replaying it again gives the same textures. An image is released by a later
@@ -122,6 +129,8 @@ pub const MAX_TEXTURES: u32 = 4095;
 const NO_GROUP: u32 = u32::MAX;
 /// The bytes that one frame uploads, until the quality preset sets another budget.
 pub const DEFAULT_UPLOAD_BUDGET: u32 = 4 * 1024 * 1024;
+/// The most mip levels that a progressive upload holds back from a texture's first map.
+pub const MAX_HOLD_BACK_LEVELS: u32 = 3;
 /// The largest anisotropy that samplers use, until the quality preset caps it lower.
 pub const DEFAULT_MAX_ANISOTROPY: u32 = 16;
 /// The residency groups that textures may belong to, the first view's group 0 among them, one bit
@@ -244,6 +253,11 @@ enum Source {
     Image { id: u32, count: u32, flags: u32 },
     /// Tightly packed rows, layer after layer, in the store's data slot `slot`.
     Data { slot: u32 },
+    /// The levels of the data in the store's data slot `slot` that start `skip` bytes in: the
+    /// kept levels of a progressive texture whose held-back levels stay in the same buffer for
+    /// its hidden full chain. The store never frees this source; the hidden texture's own data
+    /// source releases the buffer.
+    ReducedData { slot: u32, skip: u64 },
     /// Tightly packed rows of a rectangle of one layer's level 0, in the store's data slot `slot`.
     /// The rectangle's bottom row comes first. A texture takes a region only once its texels are
     /// on the GPU, because a rectangle leaves the rest of them as they were.
@@ -267,7 +281,7 @@ impl Source {
         match self {
             Self::Image { id, count, .. } => Some(id + count - 1),
             Self::Generated { id, .. } => Some(id),
-            Self::Data { .. } | Self::Region { .. } => None,
+            Self::Data { .. } | Self::ReducedData { .. } | Self::Region { .. } => None,
         }
     }
 }
@@ -312,6 +326,9 @@ struct TextureSlot {
     full: [u32; 2],
     /// The largest mip levels that the GPU does not hold, which the memory budget dropped.
     dropped: u32,
+    /// The largest mip levels that a progressive first map leaves out until its full chain swaps
+    /// in. The memory budget does not drop or restore them.
+    held_back: u32,
     /// True when the page can load the texture's texels again, at any level, as it can a file's.
     /// Only such a texture drops levels, so every level it drops can come back.
     reloadable: bool,
@@ -329,6 +346,8 @@ struct TextureSlot {
     /// The array's generation in which the texture's texels last reached the GPU, or `None` before
     /// the first upload. A new generation replaces the GPU texture, so the texels must arrive again.
     shown: Option<u32>,
+    /// The frame in which the texture's texels last reached the GPU, or 0 before the first upload.
+    uploaded_in: u32,
     /// The largest levels that no view needs, from the budget's estimate: up to
     /// [`budget::MAX_DROPPED_LEVELS`].
     unneeded: u32,
@@ -337,6 +356,12 @@ struct TextureSlot {
     /// The residency group that the texture belongs to: 0, the first view, or a later group, which
     /// uploads after every texture of the groups before it.
     residency: u8,
+    /// The order of the texture among its group's own: higher priority uploads earlier, from -128
+    /// to 127.
+    priority: i8,
+    /// True while a hidden texture whose full chain is uploading will swap in: the texture draws
+    /// its reduced chain until then, so its group's full count includes it.
+    full_pending: bool,
 }
 
 impl TextureSlot {
@@ -352,6 +377,7 @@ impl TextureSlot {
             state: State::Empty,
             full: [width, height],
             dropped: 0,
+            held_back: 0,
             reloadable: false,
             moving: false,
             reload: None,
@@ -359,15 +385,18 @@ impl TextureSlot {
             owner: Handle::NONE,
             seen: 0,
             shown: None,
+            uploaded_in: 0,
             unneeded: 0,
             pixels: 0.0,
             residency: 0,
+            priority: 0,
+            full_pending: false,
         }
     }
 
     /// The mip levels that texels which bring their own levels hold at the texture's own size.
     fn full_levels(&self) -> u32 {
-        self.levels + self.dropped
+        self.levels + self.dropped + self.held_back
     }
     /// True for a texture whose texels reached the GPU in the array's current generation, so its
     /// GPU texture holds them even while newer texels wait to upload: a grading table that a later
@@ -757,6 +786,9 @@ pub struct TextureStore {
     queue: Vec<Handle>,
     /// The textures in the queue, by residency group.
     waiting_in: [u32; RESIDENCY_GROUPS as usize],
+    /// The textures of each residency group whose full chain is not up: those whose first map
+    /// waits, and those that still draw a reduced chain while their hidden full chain uploads.
+    waiting_full_in: [u32; RESIDENCY_GROUPS as usize],
     /// Texels to release once no list that reads them can run again.
     releases: Vec<Release>,
     /// Array textures that an array outgrew or shrank from, which the next frame's list destroys,
@@ -783,6 +815,9 @@ pub struct TextureStore {
     /// uploads them again (D-164). Off, the store frees them once no list can read them, which
     /// saves the memory of one more copy of each image.
     keep_copies: bool,
+    /// True while hidden full chains wait for the engine's first frame: the frame draws every
+    /// reduced first map, and the full chains upload after it.
+    hold_full_chains: bool,
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
@@ -807,6 +842,7 @@ impl TextureStore {
             data: Vec::new(),
             queue: Vec::new(),
             waiting_in: [0; RESIDENCY_GROUPS as usize],
+            waiting_full_in: [0; RESIDENCY_GROUPS as usize],
             releases: Vec::new(),
             retired: Vec::new(),
             moves: Vec::new(),
@@ -819,6 +855,7 @@ impl TextureStore {
             budget: DEFAULT_UPLOAD_BUDGET,
             unbudgeted: false,
             keep_copies: false,
+            hold_full_chains: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
             stats: UploadStats::default(),
@@ -1454,11 +1491,20 @@ impl TextureStore {
                 Err(TextureError::Unsupported)
             };
         }
+        // A progressive texture's first map is the image at its kept levels' size: the held levels
+        // stay held, and the hidden full chain keeps its texels.
+        if slot.full_pending {
+            let key = self.arrays[slot.array as usize].key;
+            if (width, height) == (key.width, key.height) {
+                return Ok(false);
+            }
+        }
         self.cancel_reload(texture);
         let slot = self.slot_mut(texture)?;
         if !slot.mipmaps {
             slot.levels = slot.full_levels();
         }
+        slot.held_back = 0;
         slot.reloadable = false;
         self.forget_dropped(texture);
         let slot = self.slot_mut(texture)?;
@@ -1516,35 +1562,58 @@ impl TextureStore {
         Ok(())
     }
 
-    /// Puts a texture into the upload queue after every texture of its residency group and of the
-    /// groups before it, and counts it in its group. Loads add textures roughly in group order, so
-    /// the walk back from the end is short.
+    /// Puts a texture into the upload queue at its place in the group's order, and counts the
+    /// waiting textures again.
     fn enqueue(&mut self, texture: Handle) {
-        let Ok(index) = self.handles.resolve(texture) else {
+        let Some(key) = self.order_of(texture) else {
             return;
         };
-        let residency = self.textures[index as usize].residency;
         let mut at = self.queue.len();
-        while at > 0 && self.residency_of(self.queue[at - 1]) > residency {
-            at -= 1;
+        while at > 0 {
+            let Some(previous) = self.order_of(self.queue[at - 1]) else {
+                at -= 1;
+                continue;
+            };
+            if previous > key {
+                at -= 1;
+            } else {
+                break;
+            }
         }
         self.queue.insert(at, texture);
-        self.waiting_in[usize::from(residency)] += 1;
+        self.count_waiting();
     }
 
-    /// The residency group of a live texture, or 0.
-    fn residency_of(&self, texture: Handle) -> u8 {
-        self.handles
-            .resolve(texture)
-            .map_or(0, |index| self.textures[index as usize].residency)
+    /// Where a texture stands in the queue: its residency group, then whether it is a hidden full
+    /// chain (so every first map of the group goes first), then its priority with higher first.
+    /// Equal keys keep their arrival order, because a texture is queued after them.
+    fn order_of(&self, texture: Handle) -> Option<(u8, u8, i16)> {
+        let index = self.handles.resolve(texture).ok()?;
+        let slot = &self.textures[index as usize];
+        let stage = u8::from(slot.owner != Handle::NONE);
+        Some((slot.residency, stage, -i16::from(slot.priority)))
     }
 
-    /// Counts the waiting textures of each residency group again, after textures left the queue.
+    /// Counts the waiting textures of each residency group again, after the queue or a texture's
+    /// state changed. A group's first-map count holds the textures whose texels wait. Its full
+    /// count also holds those that still draw a reduced chain while their hidden full chain
+    /// uploads. It leaves hidden textures out, since their owner's count stands for them.
     fn count_waiting(&mut self) {
         self.waiting_in = [0; RESIDENCY_GROUPS as usize];
-        for &texture in &self.queue {
-            if let Ok(index) = self.handles.resolve(texture) {
-                self.waiting_in[usize::from(self.textures[index as usize].residency)] += 1;
+        self.waiting_full_in = [0; RESIDENCY_GROUPS as usize];
+        for slot in self.handles.live().iter_ones() {
+            let texture = &self.textures[slot as usize];
+            if texture.owner != Handle::NONE {
+                continue;
+            }
+            let group = usize::from(texture.residency);
+            if matches!(texture.state, State::Queued { .. }) {
+                self.waiting_in[group] += 1;
+                self.waiting_full_in[group] += 1;
+            } else if texture.full_pending || texture.incoming != Handle::NONE {
+                // A hidden full chain waits for its swap, whether a progressive first map or the
+                // memory budget's load again asked for it. The first-map count leaves it out.
+                self.waiting_full_in[group] += 1;
             }
         }
     }
@@ -1563,13 +1632,13 @@ impl TextureStore {
         if slot.residency == residency {
             return Ok(());
         }
-        let old = slot.residency;
         slot.residency = residency;
         let (queued, incoming) = (matches!(slot.state, State::Queued { .. }), slot.incoming);
         if queued {
             self.queue.retain(|&waiting| waiting != texture);
-            self.waiting_in[usize::from(old)] -= 1;
             self.enqueue(texture);
+        } else {
+            self.count_waiting();
         }
         if self.is_live(incoming) {
             self.set_residency(incoming, group)?;
@@ -1577,9 +1646,17 @@ impl TextureStore {
         Ok(())
     }
 
-    /// The textures of residency group `group` whose texels are not on the GPU yet.
+    /// The textures of residency group `group` whose first map is not on the GPU yet.
     pub fn waiting_in(&self, group: u32) -> u32 {
         self.waiting_in.get(group as usize).copied().unwrap_or(0)
+    }
+
+    /// The textures of residency group `group` whose full chain is not on the GPU yet.
+    pub fn waiting_full_in(&self, group: u32) -> u32 {
+        self.waiting_full_in
+            .get(group as usize)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The residency groups that hold a texture whose texels are not on the GPU yet, as a mask
@@ -1592,6 +1669,149 @@ impl TextureStore {
             }
         }
         mask
+    }
+
+    /// The residency groups that hold a texture whose full chain is not on the GPU yet, as a mask
+    /// with bit `n` for group `n`.
+    pub fn waiting_full_groups(&self) -> u32 {
+        let mut mask = 0;
+        for (group, &waiting) in self.waiting_full_in.iter().enumerate() {
+            if waiting > 0 {
+                mask |= 1 << group;
+            }
+        }
+        mask
+    }
+
+    /// Sets a texture's order among its group's own: a higher priority uploads earlier, from -128
+    /// to 127. A waiting texture moves to its place in the queue at once, and a hidden full chain
+    /// takes the texture's priority.
+    pub fn set_priority(&mut self, texture: Handle, priority: i8) -> Result<(), TextureError> {
+        let index = self.handles.resolve(texture).map_err(TextureError::Core)?;
+        let slot = &self.textures[index as usize];
+        let (incoming, queued, same) = (
+            slot.incoming,
+            matches!(slot.state, State::Queued { .. }),
+            slot.priority == priority,
+        );
+        if same && !self.is_live(incoming) {
+            return Ok(());
+        }
+        self.textures[index as usize].priority = priority;
+        if queued {
+            self.queue.retain(|&waiting| waiting != texture);
+            self.enqueue(texture);
+        }
+        if self.is_live(incoming) {
+            self.set_priority(incoming, priority)?;
+        }
+        Ok(())
+    }
+
+    /// Makes a texture's first upload progressive: it uploads a chain without its largest
+    /// `hold_back` levels, and a hidden texture uploads the full chain behind it and swaps in as a
+    /// load again does. The texture's texels must be waiting, from data or a 2D image. Data stays
+    /// in engine memory until the full chain is up, and the kept levels upload from it. Returns the
+    /// levels held back: fewer for a small texture, and 0 for one that cannot hold a level, which
+    /// leaves the texture as it is.
+    pub fn set_progressive(
+        &mut self,
+        texture: Handle,
+        hold_back: u32,
+    ) -> Result<u32, TextureError> {
+        let index = self.handles.resolve(texture).map_err(TextureError::Core)?;
+        let slot = self.textures[index as usize];
+        if slot.owner != Handle::NONE || slot.full_pending {
+            return Err(TextureError::Unsupported);
+        }
+        let State::Queued { source, .. } = slot.state else {
+            return Err(TextureError::Unsupported);
+        };
+        if !matches!(source, Source::Data { .. } | Source::Image { .. }) {
+            return Err(TextureError::Unsupported);
+        }
+        let key = self.arrays[slot.array as usize].key;
+        if key.kind != Kind::Layers || key.depth != 1 {
+            return Err(TextureError::Unsupported);
+        }
+        // The chain that the texels bring. An image's GPU makes its mip levels, so its chain is
+        // the full one; data brings only the levels that it holds, and one-level data holds none.
+        let chain = match source {
+            Source::Image { .. } if slot.mipmaps => format::full_chain(slot.full[0], slot.full[1]),
+            _ => slot.full_levels(),
+        };
+        if chain < 2 {
+            return Ok(0);
+        }
+        let held = hold_back.min(MAX_HOLD_BACK_LEVELS).min(chain - 1);
+        if held == 0 {
+            return Ok(0);
+        }
+        let width = format::level_size(slot.full[0], held);
+        let height = format::level_size(slot.full[1], held);
+        let reduced = ArrayKey {
+            width,
+            height,
+            format: key.format,
+            mips: if slot.mipmaps {
+                format::full_chain(width, height)
+            } else {
+                chain - held
+            },
+            depth: key.depth,
+            kind: key.kind,
+        };
+        let sampling = self.samplers[slot.sampler as usize].sampling;
+        // The hidden texture holds the full chain, and takes the source that the texture had: an
+        // image that is on its way, or the data in engine memory.
+        let hidden = self.create(TextureDesc {
+            width: slot.full[0],
+            height: slot.full[1],
+            depth: key.depth,
+            format: key.format,
+            mipmaps: slot.mipmaps,
+            levels: if slot.mipmaps { 1 } else { chain },
+            sampling,
+        })?;
+        let hidden_index = self.handles.resolve(hidden).map_err(TextureError::Core)?;
+        self.textures[hidden_index as usize].owner = texture;
+        self.textures[hidden_index as usize].residency = slot.residency;
+        self.textures[hidden_index as usize].priority = slot.priority;
+        self.textures[hidden_index as usize].state = State::Queued { source, rows: 0 };
+        // The visible texture keeps its own size, moves to the array of the kept levels, and reads
+        // the data past the held levels, or waits for the caller's image of that size.
+        self.queue.retain(|&waiting| waiting != texture);
+        self.arrays[slot.array as usize].mark(slot.layer, false);
+        let mut slot = self.textures[index as usize];
+        self.settle(&mut slot, reduced);
+        if !slot.mipmaps {
+            slot.levels = chain - held;
+        }
+        slot.reload = Some(0);
+        slot.incoming = hidden;
+        slot.full_pending = true;
+        slot.state = match source {
+            Source::Data { slot: data } => {
+                let skip = format::layer_bytes(key.format, slot.full[0], slot.full[1], held)
+                    * u64::from(key.depth);
+                State::Queued {
+                    source: Source::ReducedData { slot: data, skip },
+                    rows: 0,
+                }
+            }
+            _ => State::Empty,
+        };
+        self.textures[index as usize] = slot;
+        let queued = matches!(self.textures[index as usize].state, State::Queued { .. });
+        self.begin_full_chain(texture, held);
+        self.layers_changed = true;
+        self.enqueue(hidden);
+        if queued {
+            self.enqueue(texture);
+        } else {
+            self.count_waiting();
+        }
+        Ok(held)
     }
 
     /// Destroys a texture in frame `frame`: its layer is free for the next texture of its key,
@@ -1610,7 +1830,6 @@ impl TextureStore {
             State::Queued { source, .. } => {
                 self.release_unused(source);
                 self.queue.retain(|&queued| queued != texture);
-                self.waiting_in[usize::from(slot.residency)] -= 1;
             }
             State::Uploaded { source, .. } => {
                 if self.holds_after_upload(source) {
@@ -1621,6 +1840,7 @@ impl TextureStore {
             State::Empty => {}
         }
         self.arrays[slot.array as usize].mark(slot.layer, false);
+        self.count_waiting();
         Ok(())
     }
 
@@ -1632,6 +1852,12 @@ impl TextureStore {
             || (self.keep_copies && matches!(source, Source::Image { .. } | Source::Data { .. }))
     }
 
+    /// True when the store owns the texels that a source reads and so releases them. A progressive
+    /// texture's kept levels read a buffer that its hidden full chain owns.
+    fn owns_source(&self, source: Source) -> bool {
+        !matches!(source, Source::ReducedData { .. })
+    }
+
     /// Releases texels that went to no texture: an image in the next frame's list, and data once
     /// the lists recorded so far cannot run again.
     fn release_unused(&mut self, source: Source) {
@@ -1639,7 +1865,9 @@ impl TextureStore {
             source,
             after: match source {
                 Source::Image { .. } | Source::Generated { .. } => 0,
-                Source::Data { .. } | Source::Region { .. } => self.recorded,
+                Source::Data { .. } | Source::ReducedData { .. } | Source::Region { .. } => {
+                    self.recorded
+                }
             },
             texture: Handle::NONE,
         });
@@ -1866,6 +2094,18 @@ impl TextureStore {
     /// True while the store keeps each texture's texels after its upload.
     pub fn keep_copies(&self) -> bool {
         self.keep_copies
+    }
+
+    /// Holds every hidden full chain until `held` is false, so a scene's first frame draws its
+    /// reduced first maps and the full chains upload after it. The engine sets it before a setup
+    /// and clears it once the first frame has drawn.
+    pub fn set_hold_full_chains(&mut self, held: bool) {
+        self.hold_full_chains = held;
+    }
+
+    /// True while hidden full chains wait for the first frame.
+    pub fn hold_full_chains(&self) -> bool {
+        self.hold_full_chains
     }
 
     /// Caps the anisotropy of every sampler, which the GPU makes again when the cap changes.
@@ -2192,6 +2432,8 @@ impl TextureStore {
                 Source::Data { slot } | Source::Region { slot, .. } => {
                     self.data[slot as usize] = Vec::new()
                 }
+                // A progressive texture's kept levels never own the buffer.
+                Source::ReducedData { .. } => {}
             }
             if let Ok(slot) = self.handles.resolve(release.texture) {
                 let state = &mut self.textures[slot as usize].state;
@@ -2254,6 +2496,25 @@ impl TextureStore {
             let State::Queued { source, mut rows } = slot.state else {
                 continue;
             };
+            // A hidden full chain waits for its texture's first map, so the full chain never
+            // arrives before the reduced chain that the texture draws, and never in the frame
+            // that the first map lands. The first view's full chains also wait until every one of
+            // the first view's first maps is up, so the first drawn frame draws every reduced
+            // chain.
+            if slot.owner != Handle::NONE {
+                if self.hold_full_chains {
+                    continue;
+                }
+                let owner = self.slot(slot.owner).ok();
+                let first_map_up =
+                    owner.is_some_and(|owner| matches!(owner.state, State::Uploaded { .. }));
+                if !first_map_up || owner.is_some_and(|owner| owner.uploaded_in == frame) {
+                    continue;
+                }
+                if owner.is_some_and(|owner| owner.residency == 0) && self.waiting_in[0] > 0 {
+                    continue;
+                }
+            }
             if source
                 .last_image()
                 .is_some_and(|last| frame_after(last, self.arrived))
@@ -2343,10 +2604,11 @@ impl TextureStore {
                             Op::UploadImage,
                             &[id, 0, 0, y, layer, key.width, take, image, flags, 0, y],
                         )?;
-                    } else if let Source::Data { slot: data } = source {
+                    } else if let Some((data, skip)) = data_source(source) {
                         let bytes = words_as_bytes(&self.data[data as usize]);
                         let length = u64::from(take) * band.row_bytes;
-                        let texels = &bytes[band.offset as usize..(band.offset + length) as usize];
+                        let start = (skip + band.offset) as usize;
+                        let texels = &bytes[start..start + length as usize];
                         // The last row of blocks may reach past the level's edge.
                         let level_height = format::level_size(key.height, band.level);
                         list.push(
@@ -2377,8 +2639,10 @@ impl TextureStore {
                 }
                 // A generator stays for a new GPU device, which runs it again. So does every source
                 // while the store keeps copies, which is what a new device uploads again. A
-                // rectangle is left out: it cannot fill the rest of a texture by itself.
-                if !self.holds_after_upload(source) {
+                // rectangle is left out: it cannot fill the rest of a texture by itself. The
+                // kept levels of a progressive texture are left out too: the hidden full chain's
+                // source owns the buffer.
+                if self.owns_source(source) && !self.holds_after_upload(source) {
                     self.releases.push(Release {
                         source,
                         after: frame,
@@ -2388,6 +2652,7 @@ impl TextureStore {
                 self.layers_changed = true;
                 self.textures[index as usize].shown =
                     Some(self.arrays[slot.array as usize].generation);
+                self.textures[index as usize].uploaded_in = frame;
                 State::Uploaded {
                     source,
                     released_in: 0,
@@ -2573,6 +2838,8 @@ impl TextureStore {
                 Source::Data { .. } | Source::Region { .. } => released_in == 0,
                 // The store keeps a generator until the texture no longer uses it.
                 Source::Generated { .. } => true,
+                // The kept levels of a progressive texture belong to its hidden full chain.
+                Source::ReducedData { .. } => false,
             };
             texture.state = match texture.state {
                 State::Queued { source, .. } => State::Queued { source, rows: 0 },
@@ -2589,14 +2856,19 @@ impl TextureStore {
             };
         }
         // The textures that upload again join the queue in slot order: a stable sort in place puts
-        // them back in group order.
+        // them back in the queue's order of group, first map before full chain, priority and
+        // arrival.
         for k in 1..self.queue.len() {
             let mut at = k;
-            while at > 0
-                && self.residency_of(self.queue[at - 1]) > self.residency_of(self.queue[at])
-            {
-                self.queue.swap(at - 1, at);
-                at -= 1;
+            while at > 0 {
+                let previous = self.order_of(self.queue[at - 1]);
+                let current = self.order_of(self.queue[at]);
+                if previous > current {
+                    self.queue.swap(at - 1, at);
+                    at -= 1;
+                } else {
+                    break;
+                }
             }
         }
         self.count_waiting();
@@ -2610,6 +2882,16 @@ fn rank(used: &[u64; (MAX_LAYERS / 64) as usize], layer: u32) -> u32 {
     let word = (layer / 64) as usize;
     let below: u32 = used[..word].iter().map(|bits| bits.count_ones()).sum();
     below + (used[word] & ((1u64 << (layer % 64)) - 1)).count_ones()
+}
+
+/// The data slot and byte offset that a source of tightly packed texels reads, or `None` for a
+/// source that is not data.
+fn data_source(source: Source) -> Option<(u32, u64)> {
+    match source {
+        Source::Data { slot } => Some((slot, 0)),
+        Source::ReducedData { slot, skip } => Some((slot, skip)),
+        _ => None,
+    }
 }
 
 fn out_of_memory(bytes: u64) -> TextureError {
@@ -4072,5 +4354,306 @@ mod tests {
         assert_eq!(writes.len(), 1, "only the data still held uploads again");
         assert_eq!(h.store.ready_layer(kept), Some(0));
         assert_eq!(h.store.ready_layer(freed), None);
+    }
+
+    /// A texture whose data brings `levels` mip levels, with a short upload budget's worth of
+    /// texels.
+    fn level_desc(width: u32, height: u32, levels: u32) -> TextureDesc {
+        TextureDesc {
+            mipmaps: false,
+            levels,
+            ..data_desc(width, height, 1)
+        }
+    }
+
+    #[test]
+    fn the_queue_orders_by_group_then_first_map_then_priority_then_arrival() {
+        let mut h = Harness::new();
+        let first = h.store.create(level_desc(8, 8, 1)).unwrap();
+        let second = h.store.create(level_desc(8, 8, 1)).unwrap();
+        let later = h.store.create(level_desc(8, 8, 1)).unwrap();
+        h.store.set_residency(later, 1).unwrap();
+        h.store.set_priority(second, 5).unwrap();
+        for texture in [first, second, later] {
+            fill(&mut h.store, texture, 8, 8);
+        }
+        assert_eq!(
+            h.store.queue,
+            [second, first, later],
+            "the higher priority goes first, and the later group after the first view"
+        );
+        // A higher priority moves a waiting texture at once, ahead of equal groups and stages.
+        h.store.set_priority(first, 10).unwrap();
+        assert_eq!(h.store.queue, [first, second, later]);
+        // A hidden full chain is queued after every first map of its group, even a later group's.
+        let progressive = h.store.create(level_desc(16, 16, 5)).unwrap();
+        fill(&mut h.store, progressive, 16, 16);
+        assert_eq!(h.store.set_progressive(progressive, 1), Ok(1));
+        let hidden = h.store.slot(progressive).unwrap().incoming;
+        assert_eq!(
+            h.store.queue,
+            [first, second, progressive, hidden, later],
+            "the hidden full chain follows the group's first maps"
+        );
+        // A priority on the later group's texture keeps it behind the first view's full chain.
+        h.store.set_priority(later, 127).unwrap();
+        assert_eq!(h.store.queue, [first, second, progressive, hidden, later]);
+    }
+
+    #[test]
+    fn a_progressive_texture_uploads_its_kept_levels_from_the_held_copy_then_swaps() {
+        let mut h = Harness::new();
+        // 32 x 32 with six levels: 4,096 + 1,024 + 256 + 64 + 16 + 4 bytes.
+        let texture = h.store.create(level_desc(32, 32, 6)).unwrap();
+        fill(&mut h.store, texture, 32, 32);
+        assert_eq!(h.store.set_progressive(texture, 2), Ok(2));
+        let slot = *h.store.slot(texture).unwrap();
+        let State::Queued {
+            source: Source::ReducedData { slot: data, skip },
+            ..
+        } = slot.state
+        else {
+            panic!("the kept levels wait in the queue");
+        };
+        // Two levels of 32 x 32 and 16 x 16 texels stay in the buffer for the full chain.
+        assert_eq!(skip, 4096 + 1024);
+        assert_eq!(h.store.held_back_levels(texture), Ok(2));
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_full_in(0)),
+            (1, 1),
+            "the reduced count and the full count each hold the visible texture once"
+        );
+        assert_eq!(
+            h.store.queue,
+            [texture, slot.incoming],
+            "the hidden full chain follows its first map"
+        );
+        // The first map uploads the kept levels from past the held ones. The hidden full chain
+        // waits a frame, so the frame after the first map lands draws the reduced chain.
+        let (commands, _) = h.frame();
+        let writes = ops(&commands, Op::WriteTexture);
+        let base = memory_address(words_as_bytes(&h.store.data[data as usize])) as u64;
+        assert_eq!(writes.len(), 4, "only the first map uploads this frame");
+        let first_map = &writes[..4];
+        assert_eq!(
+            first_map
+                .iter()
+                .map(|w| w[8] as u64 - base)
+                .collect::<Vec<_>>(),
+            [skip, skip + 256, skip + 320, skip + 336],
+            "the kept levels start past the held levels"
+        );
+        assert_eq!(
+            first_map.iter().map(|w| w[5]).collect::<Vec<_>>(),
+            [8, 4, 2, 1],
+            "the kept chain is the reduced one"
+        );
+        assert_eq!(
+            h.store.ready_layer(texture),
+            Some(0),
+            "the first map draws at once"
+        );
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_full_in(0)),
+            (0, 1),
+            "the first map is up while the full chain still uploads"
+        );
+        // The next frame uploads the full chain's texels from the whole buffer, including the held
+        // levels, and the frame after swaps it in.
+        let (commands, _) = h.frame();
+        let writes = ops(&commands, Op::WriteTexture);
+        let full: u32 = writes.iter().map(|w| w[5] * w[6] * 4).sum();
+        assert_eq!(full as u64, 4096 + 1024 + 256 + 64 + 16 + 4);
+        assert_eq!(
+            h.store.ready_layer(texture),
+            Some(0),
+            "the reduced chain still draws while the full chain lands"
+        );
+        h.frame();
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
+        assert_eq!(h.store.waiting_full_groups(), 0);
+        assert_eq!(h.store.bytes(texture), Ok(4096 + 1024 + 256 + 64 + 16 + 4));
+        // The held copy leaves engine memory once no list reads it.
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(data_held(&h.store), 0);
+        assert!(h.store.dropped() == (0, 0));
+    }
+
+    #[test]
+    fn a_progressive_image_waits_for_its_reduced_image_before_the_full_chain_uploads() {
+        let mut h = Harness::new();
+        let texture = h.texture(32, 32);
+        let full = h.image(texture, 32, 32);
+        assert_eq!(h.store.set_progressive(texture, 1), Ok(1));
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_full_in(0)),
+            (0, 1),
+            "the reduced map waits for its image, and the full chain is not up"
+        );
+        // The caller gives the reduced image, a 16 x 16 resize of the original.
+        let (reduced, _) = h.store.set_image(texture, 16, 16, 0).unwrap();
+        h.images.push((16, 16));
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_full_in(0)),
+            (1, 1),
+            "the hidden full chain stays out of the reduced count"
+        );
+        // The full image arrives first, but the hidden chain must wait for the first map.
+        h.arrive(full);
+        let (commands, _) = h.frame();
+        let uploads = ops(&commands, Op::UploadImage);
+        assert_eq!(uploads.len(), 0, "the hidden full chain never goes first");
+        assert_eq!(h.store.ready_layer(texture), None);
+        // The reduced image arrives: the first map uploads, and the full chain follows a frame
+        // later, so the frame after the first map lands draws the reduced chain.
+        h.arrive(reduced);
+        let (commands, _) = h.frame();
+        let uploads = ops(&commands, Op::UploadImage);
+        assert_eq!(uploads[0][5], 16, "the first map is the reduced image");
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+        assert_eq!(h.store.held_back_levels(texture), Ok(1));
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        h.frame();
+        h.frame();
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
+        assert_eq!(h.store.waiting_full_groups(), 0);
+        assert_eq!(h.store.bytes(texture), Ok(layer_bytes(32, 32)));
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert!(
+            h.store.ready_layer(texture).is_some(),
+            "it keeps drawing after the swap"
+        );
+    }
+
+    #[test]
+    fn the_first_view_full_chains_wait_until_every_first_map_is_up() {
+        let mut h = Harness::new();
+        // A 16 x 16 kept chain of four levels takes 340 bytes: one frame's budget.
+        h.store.set_budget(340);
+        let one = h.store.create(level_desc(16, 16, 5)).unwrap();
+        let two = h.store.create(level_desc(16, 16, 5)).unwrap();
+        fill(&mut h.store, one, 16, 16);
+        fill(&mut h.store, two, 16, 16);
+        assert_eq!(h.store.set_progressive(one, 1), Ok(1));
+        assert_eq!(h.store.set_progressive(two, 1), Ok(1));
+        // The engine holds every full chain until its first frame has drawn.
+        h.store.set_hold_full_chains(true);
+        // Each frame uploads one reduced chain, and no full chain while a first map waits.
+        for _ in 0..2 {
+            let (commands, _) = h.frame();
+            let widths: Vec<u32> = ops(&commands, Op::WriteTexture)
+                .iter()
+                .map(|w| w[5])
+                .collect();
+            assert_eq!(widths, [8, 4, 2, 1], "a reduced chain alone uploads");
+        }
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_full_in(0)),
+            (0, 2),
+            "both first maps are up while both full chains wait"
+        );
+        // The hold keeps the full chains back even with every first map up.
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::WriteTexture).is_empty());
+        // The frame after the first frame releases them.
+        h.store.set_hold_full_chains(false);
+        let (commands, _) = h.frame();
+        let widths: Vec<u32> = ops(&commands, Op::WriteTexture)
+            .iter()
+            .map(|w| w[5])
+            .collect();
+        assert_eq!(widths.first(), Some(&16), "a full chain starts now");
+        // Both swap in after their full chains land.
+        for _ in 0..12 {
+            h.frame();
+        }
+        assert_eq!(h.store.held_back_levels(one), Ok(0));
+        assert_eq!(h.store.held_back_levels(two), Ok(0));
+        assert_eq!(h.store.waiting_full_groups(), 0);
+    }
+
+    #[test]
+    fn a_tight_memory_budget_leaves_a_progressive_texture_and_its_copy_alone() {
+        let mut h = Harness::new();
+        let texture = h.store.create(level_desc(64, 64, 7)).unwrap();
+        fill(&mut h.store, texture, 64, 64);
+        assert_eq!(h.store.set_progressive(texture, 2), Ok(2));
+        // The first map reads the kept levels from the whole copy, which the full chain reads too.
+        assert_eq!(data_held(&h.store), 1);
+        let words: usize = h.store.data.iter().map(Vec::len).sum();
+        assert_eq!(words as u64 * 4, layer_bytes(64, 64));
+        // The budget is far below the texture's bytes, so the budget would drop levels if it
+        // could. It must not touch the progressive hold or the shared copy.
+        h.store.set_memory_budget(1024);
+        for _ in 0..8 {
+            h.frame();
+            assert_eq!(h.store.dropped(), (0, 0), "the hold is not a budget drop");
+        }
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        assert_eq!(h.store.bytes(texture), Ok(layer_bytes(64, 64)));
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(data_held(&h.store), 0, "the copy is freed after the swap");
+    }
+
+    #[test]
+    fn one_level_data_holds_no_progressive_level_even_when_the_gpu_makes_its_mips() {
+        let mut h = Harness::new();
+        // Data whose GPU makes the mip levels brings one level, so it can hold none.
+        let texture = h
+            .store
+            .create(TextureDesc {
+                mipmaps: true,
+                levels: 1,
+                ..data_desc(8, 8, 1)
+            })
+            .unwrap();
+        fill(&mut h.store, texture, 8, 8);
+        assert_eq!(h.store.set_progressive(texture, 2), Ok(0));
+        assert!(!h.store.slot(texture).unwrap().full_pending);
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
+    }
+
+    #[test]
+    fn a_progressive_texture_holds_back_what_it_can_and_refuses_what_it_cannot_use() {
+        let mut h = Harness::new();
+        // A one-level texture has no level to hold back.
+        let single = h.store.create(level_desc(8, 8, 1)).unwrap();
+        fill(&mut h.store, single, 8, 8);
+        assert_eq!(h.store.set_progressive(single, 3), Ok(0));
+        assert!(!h.store.slot(single).unwrap().full_pending);
+        // A small chain holds back at most one level, and at most the most it may.
+        let small = h.store.create(level_desc(4, 4, 3)).unwrap();
+        fill(&mut h.store, small, 4, 4);
+        assert_eq!(h.store.set_progressive(small, 3), Ok(2));
+        // At most the most that the engine holds back.
+        let wide = h.store.create(level_desc(64, 64, 7)).unwrap();
+        fill(&mut h.store, wide, 64, 64);
+        assert_eq!(h.store.set_progressive(wide, 9), Ok(3));
+        // A texture with no waiting texels, and a hidden full chain, take none.
+        let empty = h.store.create(level_desc(8, 8, 2)).unwrap();
+        assert_eq!(
+            h.store.set_progressive(empty, 1),
+            Err(TextureError::Unsupported),
+            "the texels must be waiting"
+        );
+        let hidden = h.store.slot(small).unwrap().incoming;
+        assert_eq!(
+            h.store.set_progressive(hidden, 1),
+            Err(TextureError::Unsupported),
+            "a hidden full chain takes no progressive setup"
+        );
+        // A second setup on the same texture is refused; its held levels stay.
+        assert_eq!(
+            h.store.set_progressive(small, 1),
+            Err(TextureError::Unsupported)
+        );
     }
 }
