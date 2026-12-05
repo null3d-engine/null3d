@@ -58,6 +58,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'readiness-marks.spec.ts',
 	'pipeline-parity.spec.ts',
 	'texture-progressive.spec.ts',
+	'texture-groups-production.spec.ts',
 ] as const;
 /**
  * Chrome's debugging port for the benchmark tools that drive Chrome through its debugging protocol:

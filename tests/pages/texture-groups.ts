@@ -3,11 +3,14 @@
 // and the whole scene's residency arrive, the textured cells of the first view and of the later
 // group in a capture at the first frame and at the end, the later group's texture counts as the
 // first view becomes resident, and the sketch's own reports. ?mode= picks when the later group loads,
-// as the sketch's header describes: all, first-view (the default) or first-frame. The page notes when
-// each sketch report arrives, and in the first-frame mode it waits for the sketch's second wave.
+// as the sketch's header describes: all, first-view (the default) or first-frame. ?texture-address=
+// query gives the query form of each load's address, which a production build breaks when it inlines
+// the map; fragment gives the fragment, and the default fits the map: the query for a file and the
+// fragment for a data URL. The page notes when each sketch report arrives, and in the first-frame
+// mode it waits for the sketch's second wave.
 import { createEngine, type StartupProgress } from '@null3d/engine';
 import { run } from './lib/result';
-import type { GroupsMode } from './sketches/texture-groups-sketch';
+import type { GroupsAddress, GroupsMode } from './sketches/texture-groups-sketch';
 
 const params = new URLSearchParams(location.search);
 
@@ -70,6 +73,10 @@ run('texture-groups', async () => {
 	const copies = params.get('copies');
 	const uploadBytesPerFrame = Number(params.get('upload')) || undefined;
 	const waveEnabled = params.get('wave') !== '0';
+	const requestedAddress = params.get('texture-address');
+	const address = (
+		requestedAddress === 'query' || requestedAddress === 'fragment' ? requestedAddress : 'auto'
+	) as GroupsAddress;
 	const sketchReports: Record<string, unknown> = {};
 	/** When each sketch report arrived, in ms from the start. */
 	const arrived: Record<string, number> = {};
@@ -88,6 +95,7 @@ run('texture-groups', async () => {
 			total: TOTAL,
 			firstView: FIRST_VIEW,
 			mode,
+			address,
 			columns: COLUMNS,
 			rows: ROWS,
 			progressive,

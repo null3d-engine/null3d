@@ -28,11 +28,20 @@ const QUAD: MeshArrays = {
 /** When the later group's loads start, as the file's header describes. */
 export type GroupsMode = 'all' | 'first-view' | 'first-frame';
 
+/**
+ * How each load's address keeps it apart from the others: a fragment, the query that a production
+ * build breaks when it inlines the map as a data URL, or the form that fits the map: the query for
+ * a file and the fragment for a data URL. The page gives the query alone as the production test's
+ * control.
+ */
+export type GroupsAddress = 'auto' | 'fragment' | 'query';
+
 /** The page's start data: the textures, the first view's share, and the grid that the page reads. */
 export interface GroupsData {
 	total: number;
 	firstView: number;
 	mode: GroupsMode;
+	address?: GroupsAddress;
 	columns: number;
 	rows: number;
 	/** True to upload a reduced first map and the full chain behind it. */
@@ -76,6 +85,7 @@ export default defineSketch<GroupsData>(
 			total,
 			firstView,
 			mode,
+			address = 'auto',
 			columns,
 			rows,
 			progressive: wanted,
@@ -107,15 +117,12 @@ export default defineSketch<GroupsData>(
 				position: [(k % columns) + 0.5, rows - Math.floor(k / columns) - 0.5, 0],
 			});
 		};
-		// Every file has its own address, so each load downloads and decodes its own texture. A
-		// production build inlines the image as a data URL, which takes a fragment rather than a
-		// query for the address to differ.
-		const textureUrl = (k: number): URL => {
-			const address = new URL(map);
-			if (address.protocol === 'data:') address.hash = String(k);
-			else address.searchParams.set('texture', String(k));
-			return address;
-		};
+		// Every load has its own address, so each load decodes its own texture. A production build
+		// inlines the small map as a data URL, where a query makes the URL unreadable; the address
+		// then takes a fragment. A file keeps the query, which fetches each map's bytes once. The
+		// page asks for the query alone as the production test's control.
+		const query = address === 'query' || (address === 'auto' && map.protocol !== 'data:');
+		const textureUrl = (k: number): URL => new URL(query ? `?texture=${k}` : `#texture=${k}`, map);
 		const progressive = wanted ? { progressive: true, holdBackLevels } : {};
 		const load = (k: number) =>
 			assets.loadTexture(textureUrl(k), {
