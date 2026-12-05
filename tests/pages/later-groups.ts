@@ -58,6 +58,17 @@ async function pictureAfter(engine: Engine, frame: number) {
 	throw new Error(`no capture came after the sketch frame ${frame}`);
 }
 
+/** The live loading state's cumulative pipeline builds, or null when the page writes none. */
+function pipelineBuilds(): number | null {
+	const text = document.querySelector('canvas')?.getAttribute('data-null3d-loading');
+	if (text === null || text === undefined) return null;
+	try {
+		return (JSON.parse(text) as { builds: number }).builds;
+	} catch {
+		return null;
+	}
+}
+
 run('later-groups', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
@@ -111,14 +122,25 @@ run('later-groups', async () => {
 	// The measurement starts before the reveal, so it holds the reveal's frame and those after it.
 	const revealed = stepOf('revealed');
 	const watching = engine.measure(SECONDS * 2);
+	const buildsBefore = pipelineBuilds();
 	engine.postToSketch('reveal');
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
-	// The engine's shadow distance holds the fit from before the reveal for one step, so a readback
-	// taken inside that step carries the old fit. This measurement draws through the step, so the
-	// fit releases before the readbacks compare. Its window counts any pipeline that a late build
+	// The engine's shadow distance holds the fit from before the reveal for a step, and a far
+	// cascade redraws in turn. This measurement draws through the step, and the watch keeps drawing
+	// until at least ten frames have come after the reveal, so the fit and every cascade have taken
+	// the group in before the readbacks compare. The windows count every pipeline that a late build
 	// puts after the reveal.
 	const hold = await engine.measure(SECONDS);
+	const windows: FrameMetrics[] = [await watching, hold];
+	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
+	let quiet = windows.every((stats) => stats.pipelines === 0) ? windows.length : 0;
+	for (let k = 0; k < WATCH_WINDOWS; k++) {
+		if (frames() >= FRAMES_AFTER && quiet >= QUIET_WINDOWS) break;
+		const stats = await engine.measure(SECONDS);
+		windows.push(stats);
+		quiet = stats.pipelines === 0 ? quiet + 1 : 0;
+	}
 	// The picture is settled when two readbacks in a row come from different frames and hold the
 	// same pixels; a scene that never settles fails the page's time limit instead of being compared.
 	const settleStarted = performance.now();
@@ -137,15 +159,7 @@ run('later-groups', async () => {
 	}
 	const settled = picture(current);
 	const settleMs = performance.now() - settleStarted;
-	const windows: FrameMetrics[] = [await watching, hold];
-	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
-	let quiet = windows.every((stats) => stats.pipelines === 0) ? windows.length : 0;
-	for (let k = 0; k < WATCH_WINDOWS; k++) {
-		if (frames() >= FRAMES_AFTER && quiet >= QUIET_WINDOWS) break;
-		const stats = await engine.measure(SECONDS);
-		windows.push(stats);
-		quiet = stats.pipelines === 0 ? quiet + 1 : 0;
-	}
+	const buildsAfter = pipelineBuilds();
 	const sum = (figure: (stats: FrameMetrics) => number) =>
 		windows.reduce((total, stats) => total + figure(stats), 0);
 	const last = windows[windows.length - 1] as FrameMetrics;
@@ -161,6 +175,7 @@ run('later-groups', async () => {
 		settledOk,
 		settleCaptures,
 		settleMs,
+		builds: { before: buildsBefore, after: buildsAfter },
 		skippedDraws: sum((stats) => stats.skippedDraws),
 		pipelines: sum((stats) => stats.pipelines),
 		memory: {

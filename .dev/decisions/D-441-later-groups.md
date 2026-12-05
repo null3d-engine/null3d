@@ -2,7 +2,7 @@
 
 Status: decided and built. A group that a scene adds after the first frame follows one documented pattern: create its objects hidden, wait for `scene.warmUp()` and `engine.resident(group)` together, then show them. The pattern works in a production build. The engine writes a live loading state on the canvas while a page records its shader words or a check drives it, and `bunx @null3d/cli shaders record` and `bunx @null3d/cli shaders verify` wait for the groups the page names, its loads and its pipeline builds. A group that a page names and never makes resident fails the run with E1231, and the command exits with 1 without a partial list.
 
-Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up builds 4 pipelines on WebGPU and 7 on WebGL2, with 6 and 16 skipped draws. A reveal before the group's textures are resident changes 5.5 to 7.1 per cent of the pixels. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
+Summary: The production-build test streams a model with its own instancing, a coated sphere and a code-made batch after the first frame, on WebGPU and WebGL2. At the reveal, no draw is skipped and no pipeline builds. The picture, compared only after two readbacks in a row are identical, matches the same scene built whole with no changed pixel. A reveal without a warm-up skips 5 draws and builds 4 pipelines, on both paths, as the reviewer measured; the reveal's live state counts every build, including one between two measured windows. A reveal before the group's textures are resident changes 6.2 per cent of the pixels on a Mac with an Apple GPU and 10.6 per cent on a software GPU. On a scratch project, a live recording of a page with a later group gives 21 words against 4 without it; a build with the list passes `shaders verify` on both paths, and a list without the group's word `0x40000000` fails with that word named and exit 1. A page whose group never becomes resident exits 1 with E1231 and writes no list. The live loading state runs only for the shader tools' own switches and makes nothing on a frame that changes nothing.
 
 ## Question
 
@@ -27,14 +27,18 @@ The test runs in the main project on the dev server and in the production build 
 | Streamed: skipped draws, pipelines built after the reveal | 0, 0 | 0, 0 |
 | Streamed: settled picture against the whole start, changed pixels | 0 | 0 |
 | Streamed: hidden group against the scene before the stream, changed pixels | 0 | 0 |
-| Streamed: scene before the stream against the whole start | 7.1% | 7.1% |
-| Streamed: engine WebAssembly memory before, peak | 9.8 MB, 9.8 MB | 10.6 MB, 10.6 MB |
-| No warm-up: skipped draws, pipelines built after the reveal | 7, 3 | 4, 3 |
-| No wait: textures that wait at the reveal, changed pixels at the reveal | 4, 6.2% | 4, 5.4% |
+| Streamed: scene before the stream against the whole start | 7.68% | 7.68% |
+| Streamed: engine WebAssembly memory before, after and peak | 8,650,752 and 12,976,128 bytes | 9,371,648 and 13,762,560 bytes |
+| No warm-up: skipped draws, pipelines built after the reveal | 5, 4 | 5, 4 |
+| No wait: textures that wait at the reveal, changed pixels at the reveal | 4, 6.2% | 4, 6.2% |
+
+On CI's software path the same scene differs more: the scene before the stream differs from the whole start by 11.9 per cent, and the no-wait reveal by 10.6 per cent. Both GPU paths still settle at 0 there.
 
 The group stands hidden while it waits: its picture matches the scene before the stream exactly, so the instance-batch rows of a hidden copy and the code-made batch are hidden too. Before the fix that hides them, the Posts rows drew in the hidden copy's picture.
 
-The page reads the first frame after the reveal, then draws a half-second measurement, then reads frames back until two in a row hold the same pixels, within a limit of 20 s and 40 readbacks. The measurement draws through the shadow distance's one-step hold: inside that step the light's fit keeps the state from before the reveal, so a readback taken there is not settled. Once the step releases, the fit takes in the group. The settled picture is the one that must match; the reveal frame's own checks are the skipped draws and the pipeline count. The settled pair came after 2 readbacks, 32 to 91 ms, on both paths and venues. The limit fails the page rather than comparing a scene that never settles. The settled picture matches the whole start at 0 changed pixels on both GPU paths, on a real GPU and on CI's software path, as the loading guide says.
+The page reads the first frame after the reveal, then draws a half-second measurement and keeps drawing until at least ten frames have come after the reveal and two windows in a row built no pipeline. It then reads frames back until two in a row hold the same pixels, within a limit of 20 s and 40 readbacks. The measurement draws through the shadow distance's one-step hold: inside that step the light's fit keeps the state from before the reveal, so a readback taken there is not settled. Once the step releases, the fit takes in the group, and the ten-frame watch gives every far cascade its turn. The settled picture is the one that must match; the reveal frame's own checks are the skipped draws and the pipeline count. The settled pair came after 2 readbacks: 30.3 to 39.6 ms on a Mac with an Apple GPU and 35.9 to 74.9 ms on SwiftShader. The limit fails the page rather than comparing a scene that never settles. The settled picture matches the whole start at 0 changed pixels on both GPU paths, on a real GPU and on CI's software path, as the loading guide says.
+
+The reveal also carries the live loading state's cumulative build count from before the reveal to after the readbacks, so a build between two measurement windows is counted. The streamed page's count stays the same; a no-warm-up control's rises, which no sampled window can miss.
 
 An engine limitation remains: on the CPU-culled paths (WebGL2, and a software GPU) the warm-up does not request a hidden caster's shadow pipeline, so the reveal would build it. The page waits while the group stands hidden until a measurement window builds no pipeline, which covers that pipeline count and every other; the warm-up itself still misses it, and a future engine fix should request the hidden casters' keys.
 
@@ -49,14 +53,14 @@ MISSING / on webgl2: the permutation word 0x40000000
 
 and exit 1. A page with `?stuck`, whose 64 MiB code-made texture cannot upload inside a 3 s limit, fails the recording with E1231 naming the groups `stuck` and `detail`, exit 1, and writes no list. A held recording of the page warns that the group `detail` did not become resident, and its list holds 6 words against the live 21.
 
-The Creek showcase loads its garden and plants in a later group, `detail`, from [D-437](D-437-residency-groups.md). The demo now creates each group's content hidden, waits for `scene.warmUp()` and `engine.resident('detail')` together, then shows it, and restores each batch's row count. `examples/lib/collected.ts` records what the builders create, so the builders themselves did not change. Three cold starts of the dev server's demos page, in Chrome for Testing on a Mac with an Apple GPU, with the cold first start left out:
+The Creek showcase loads its garden and plants in a later group, `detail`, from [D-437](D-437-residency-groups.md). The demo now creates each group's content hidden, waits for `scene.warmUp()` and `engine.resident('detail')` together, then shows it, and restores each batch's row count. `examples/lib/collected.ts` records what the builders create, so the builders themselves did not change. Three cold starts of the dev server's demos page, in Chrome for Testing on a Mac with an Apple GPU, with the cold first start left out. The before column is main at 03e686e88 and the after column this head, measured back to back at load 4.6 to 5.6 on 14 cores; the cold starts took 5,083 and 5,140 ms to their first frames.
 
 | Measure | Before | After |
 | --- | --- | --- |
-| First frame | 1,548 and 1,564 ms | 2,050 and 2,377 ms |
-| The garden standing | 4,768 and 4,783 ms | 7,293 and 8,497 ms |
+| First frame | 1,502 and 1,530 ms | 1,536 and 1,551 ms |
+| The garden standing | 3,606 and 4,646 ms | 4,846 and 4,866 ms |
 
-The production build of the demos page gave 1,912 and 2,156 ms to its first frame and 7,650 and 8,053 ms to the standing garden; its cold first start took 2,400 ms and 10,196 ms. The first frame stays under ten seconds. The garden stands later because it waits for its pipelines and its group's textures, which is the trade the pattern makes: the group appears whole rather than with base colors and popping objects.
+The production build of the demos page, three cold starts at this head, gave 1,361 to 1,407 ms to its first frame and 5,082 to 5,253 ms to the standing garden, at load 7.5 to 8.8 on 14 cores. The first frame stays under ten seconds. The garden stands later by 0.2 to 1.2 s than on main, because it waits for its pipelines and its group's textures, which is the trade the pattern makes: the group appears whole rather than with base colors and popping objects.
 
 ## Look
 
