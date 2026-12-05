@@ -69,7 +69,7 @@ Choose the first-view set when you plan the scene, at the mock-up stage, before 
 
 Splitting them then costs the picture or the schedule. The plan names the first view's models, textures, materials and pipelines, and the later groups take the rest.
 
-`bunx @null3d/cli assets budget` checks a scene file against these gates before the page runs (`cli/null3d`, "assets budget"). `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's marks, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Read the budget model and its rates in `guides/start-time#budget-a-start`.
+`bunx @null3d/cli assets budget` checks a scene file against these gates before the page runs (`cli/null3d`, "assets budget"). `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's marks, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Its `maxFirstFrameBytes` counts every request before the first frame, the engine's files too, so it is larger than the first view's own download. Read the budget model and its rates in `guides/start-time#budget-a-start`.
 
 ## 3. How to measure
 

@@ -75,6 +75,8 @@ A small texture, or one with a single mip level, holds back what it can. An imag
 
 `holdBackLevels` without `progressive: true`, or a value outside 1 to 3, throws [E1208](../errors/E1208.md) in every build. So does a `priority` outside -128 to 127.
 
+`progressive` acts on the file loads, `loadTexture` and `loadGltf`. A texture made in code brings one image or one level, so it has no larger chain to hold back. The option does nothing there.
+
 `loadTexture` also takes `flipY` and `premultipliedAlpha`, which say how the image decodes:
 
 - `flipY: true`, the default, puts the image's top row at v = 1, the top of a plane. glTF textures use `flipY: false`.

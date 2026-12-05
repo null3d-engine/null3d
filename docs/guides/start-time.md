@@ -105,7 +105,7 @@ T = t_engine + D / B + M / R_d + V / R_u + P * c + t_build + t_draw
 | --- | --- |
 | `t_engine` | The engine's start with the page's own script: the GPU probe, the core's download and compile, and the workers |
 | `D / B` | The first view's download bytes `D`, at the link's rate `B` |
-| `M / R_d` | The decoded geometry and image bytes `M`, at the decode rate `R_d` |
+| `M / R_d` | The meshes that the setup parses and uploads as buffers, `M` bytes, at the decode rate `R_d` |
 | `V / R_u` | The first view's texture bytes on the GPU `V`, at the upload rate `R_u` |
 | `P * c` | The first frame's pipelines `P`, at the cost `c` of one build |
 | `t_build` | The setup's own work: instantiation, materials, placement and a baked probe grid |
@@ -116,7 +116,7 @@ The rates below are for a mid-range phone at Low. Measure your page for its own 
 | Rate | Value to plan with | Basis |
 | --- | --- | --- |
 | `B` | 2.4 MiB/s (20 Mbit/s), or 1.2 MiB/s (10 Mbit/s) | The engine's phone runs used 4 to 9 Mbit/s over a tunnel. `bench start`'s `phone-20` profile applies 20 Mbit/s with 100 ms round trips |
-| `R_d` | About 60 MiB/s for KTX2 file bytes, about 12 MiB/s for PNG | Planning figures. A KTX2 decode runs on the CPU, and PNG is the slowest common decode |
+| `R_d` | About 60 MiB/s for meshes and KTX2 files, about 12 MiB/s for PNG | Planning figures for the CPU decode, not measurements. A mesh's parse and a KTX2 decode both run on the CPU. PNG is the slowest of the common image decodes. Image decode runs beside the download, so the model counts the meshes here and the textures in `V` |
 | `R_u` | About 100 MiB/s | Low lets a frame upload 2 MiB, and frames that only upload run at about 50 per second |
 | `c` | About 0.12 s | A Pixel 9 built 45 to 63 pipelines in 3.1 to 6.7 s |
 | `t_engine` | About 5 s | The engine's small demo drew its first frame at 4.0 s on a Pixel 9, and a page adds its own scripts and UI || `t_draw` | About 0.3 s | One frame at the render scale that the first view pins |

@@ -23,7 +23,7 @@ T = t_engine + D / B + M / R_d + V / R_u + P * c + t_build + t_draw
 | Rate | Value to plan with | Basis |
 | --- | --- | --- |
 | Link `B` | 2.4 MiB/s (20 Mbit/s), or 1.2 MiB/s (10 Mbit/s) | The engine's phone runs used 4 to 9 Mbit/s over a tunnel. `bench start`'s `phone-20` profile applies 20 Mbit/s with 100 ms round trips |
-| Decode `R_d` | About 60 MiB/s for KTX2 file bytes, about 12 MiB/s for PNG | Planning figures. A KTX2 decode runs on the CPU, and PNG is the slowest common decode |
+| Decode `R_d` | About 60 MiB/s for meshes and KTX2 files, about 12 MiB/s for PNG | Planning figures for the CPU decode, not measurements. A mesh's parse and a KTX2 decode both run on the CPU, and PNG is the slowest of the common image decodes |
 | Upload `R_u` | About 100 MiB/s | Low uploads 2 MiB a frame, and upload-only frames run at about 50 per second |
 | Pipeline `c` | About 0.12 s | A Pixel 9 built 45 to 63 pipelines in 3.1 to 6.7 s |
 | Engine start `t_engine` | About 5 s | The engine's small demo drew its first frame at 4.0 s on a Pixel 9, and a page adds its own scripts and UI |
