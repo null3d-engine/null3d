@@ -6,9 +6,8 @@
 // which hides by its active row count. Over the frames from the reveal on, no draw is skipped and no
 // pipeline builds. The settled picture after the reveal matches the reference with no changed
 // pixel after the scene settles: the same scene built whole in the setup, whose first frame waits
-// for every texture. The page settles the picture by a measurement that draws through the shadow
-// distance's hold and a watch of ten frames, then two identical readbacks in a row, within a time
-// limit. The group is
+// for every texture. The page settles the picture by a watch of ten frames after the reveal, then
+// two identical readbacks in a row, within a time limit. The group is
 // invisible while it waits: its picture matches the scene before the stream, its instance-batch rows
 // and its code-made batch included. The scene before the stream differs from the reference, so the
 // comparison can fail. Two control modes break the pattern: objects that show before any frame built
@@ -156,9 +155,9 @@ for (const gpu of ['webgpu', 'webgl2'])
 		expect(streamed.framesAfter, 'frames measured after the reveal').toBeGreaterThanOrEqual(10);
 		// The picture is compared only once two readbacks in a row are identical, within the page's limit.
 		expect(streamed.settledOk, 'the scene settled after the reveal').toBe(true);
-		// The picture check compares the settled picture: once the shadow distance's hold has
-		// released, the streamed reveal matches the whole start at 0 changed pixels on both GPU
-		// paths, on a real GPU and on a software path. The reveal frame's own checks are above.
+		// The picture check compares the settled picture: once the scene has settled after the
+		// reveal, the streamed reveal matches the whole start at 0 changed pixels on both GPU paths,
+		// on a real GPU and on a software path. The reveal frame's own checks are above.
 		const settledShare = changedShare(streamed.settled as Picture, reference);
 		expect(settledShare, 'the settled reveal differs from the whole start').toBeLessThanOrEqual(
 			MATCH,

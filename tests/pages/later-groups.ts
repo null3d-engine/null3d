@@ -110,10 +110,6 @@ run('later-groups', async () => {
 		sketchData: { mode },
 		maxPixelRatio: 1,
 		preset: 'low',
-		// The quality governor lowers a preset's settings when frames fall below its target, and a
-		// step rebuilds pipelines. A target of one frame a second keeps it still, so the test
-		// measures the reveal's own pipeline builds.
-		targetFps: 1,
 		onSketchMessage(name, data) {
 			steps.get(name)?.(data as Step);
 		},
@@ -155,11 +151,10 @@ run('later-groups', async () => {
 	engine.postToSketch('reveal');
 	const revealStep = await revealed;
 	const after = await pictureAfter(engine, revealStep.frame);
-	// The engine's shadow distance holds the fit from before the reveal for a step, and a far
-	// cascade redraws in turn. This measurement draws through the step, and the watch keeps drawing
-	// until at least ten frames have come after the reveal, so the fit and every cascade have taken
-	// the group in before the readbacks compare. The windows count every pipeline that a late build
-	// puts after the reveal.
+	// The automatic shadow fit counts the hidden group, so the reveal should not move it. A far
+	// cascade still redraws in turn, and the watch keeps drawing until at least ten frames have come
+	// after the reveal, so every cascade has drawn the group before the readbacks compare. The
+	// windows count every pipeline that a late build puts after the reveal.
 	const hold = await engine.measure(SECONDS);
 	const windows: FrameMetrics[] = [await watching, hold];
 	const frames = () => windows.reduce((sum, stats) => sum + stats.frames, 0);
