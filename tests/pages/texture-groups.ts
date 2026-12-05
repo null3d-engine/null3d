@@ -3,11 +3,13 @@
 // and the whole scene's residency arrive, the textured cells of the first view and of the later
 // group in a capture at the first frame and at the end, the later group's texture counts as the
 // first view becomes resident, and the sketch's own reports. ?mode= picks when the later group loads,
-// as the sketch's header describes: all, first-view (the default) or first-frame. The page notes when
-// each sketch report arrives, and in the first-frame mode it waits for the sketch's second wave.
+// as the sketch's header describes: all, first-view (the default) or first-frame. ?texture-address=
+// query gives the query form of each load's address, which a production build breaks; the page keeps
+// the fragment otherwise. The page notes when each sketch report arrives, and in the first-frame mode
+// it waits for the sketch's second wave.
 import { createEngine, type StartupProgress } from '@null3d/engine';
 import { run } from './lib/result';
-import type { GroupsMode } from './sketches/texture-groups-sketch';
+import type { GroupsAddress, GroupsMode } from './sketches/texture-groups-sketch';
 
 const params = new URLSearchParams(location.search);
 
@@ -56,6 +58,9 @@ run('texture-groups', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const mode = (params.get('mode') ?? 'first-view') as GroupsMode;
+	const address = (
+		params.get('texture-address') === 'query' ? 'query' : 'fragment'
+	) as GroupsAddress;
 	const sketchReports: Record<string, unknown> = {};
 	/** When each sketch report arrived, in ms from the start. */
 	const arrived: Record<string, number> = {};
@@ -70,7 +75,14 @@ run('texture-groups', async () => {
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/texture-groups-sketch.ts', import.meta.url),
-		sketchData: { total: TOTAL, firstView: FIRST_VIEW, mode, columns: COLUMNS, rows: ROWS },
+		sketchData: {
+			total: TOTAL,
+			firstView: FIRST_VIEW,
+			mode,
+			address,
+			columns: COLUMNS,
+			rows: ROWS,
+		},
 		maxPixelRatio: 1,
 		preset: 'low',
 		onProgress(stage, figures?: StartupProgress) {

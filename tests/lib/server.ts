@@ -42,6 +42,7 @@ export const PRODUCTION_BUILD_PAGES = [
 	'stats',
 	'runtime-levels',
 	'pipeline-parity',
+	'texture-groups',
 ] as const;
 /** The production build project's test files, which load the pages of the production build. */
 export const PRODUCTION_BUILD_TESTS = [
@@ -56,6 +57,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'runtime-levels.spec.ts',
 	'readiness-marks.spec.ts',
 	'pipeline-parity.spec.ts',
+	'texture-groups-production.spec.ts',
 ] as const;
 /**
  * Chrome's debugging port for the benchmark tools that drive Chrome through its debugging protocol:
