@@ -13,10 +13,17 @@
 // Options:
 //   --runs <n>        loads of each kind: 3
 //   --gpu <path>      webgpu or webgl2: webgpu
-//   --network <name>  slow-4g or full: slow-4g
+//   --profile <name>  a profile of the table that `null3d bench start` shares, applied by the
+//                     same code (packages/cli/src/bench/profiles.js): slow-4g
 //   --clusters        load the staged model of a cluster tree instead of a mesh's levels
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+	applyProfile,
+	PROFILE_NAMES,
+	PROFILES,
+	type ProfileName,
+} from '../packages/cli/src/bench/profiles.js';
 import { launchChromium } from '../packages/cli/src/browser.js';
 import { refuseBackgroundPriority } from '../tests/lib/app-window.ts';
 import { chromeForTesting } from '../tests/lib/chrome-for-testing.ts';
@@ -24,7 +31,7 @@ import { type Downloads, type Load, loadPath } from '../tests/lib/load-routes.ts
 import { buildStartupPages, prepareLoads, STARTUP_PAGES_DIR } from '../tests/lib/load-server.ts';
 import { DEBUG_PORT, PREVIEW_PORT, REPO_ROOT, startPreview } from '../tests/lib/server.ts';
 import { refuseInQuietWindow } from '../tools/lib/quiet-window.ts';
-import { DevTools, limitWorkerNetworks, pageResultOf } from './lib/devtools';
+import { DevTools, pageResultOf } from './lib/devtools';
 import { median } from './lib/report';
 
 /** The page that loads a staged model and reports its first draw and downloads. */
@@ -33,24 +40,6 @@ const PAGE = 'tests/pages/staged-start.html';
 /** How long a load may take before the tool gives up on it. */
 const LOAD_TIMEOUT_MS = 180_000;
 const POLL_MS = 200;
-
-/** The networks a load can run on: Chrome's Slow 4G profile, at 90% of its rates, or no limit. */
-const NETWORKS = {
-	'slow-4g': {
-		label: 'Slow 4G',
-		conditions: {
-			offline: false,
-			latency: 562.5,
-			downloadThroughput: ((1.4 * 1_000_000) / 8) * 0.9,
-			uploadThroughput: ((675 * 1000) / 8) * 0.9,
-		},
-	},
-	full: {
-		label: 'full speed',
-		conditions: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
-	},
-} as const;
-type Network = keyof typeof NETWORKS;
 
 /** A load's kinds: every stage, or the file's own level alone. */
 const KINDS = ['all', 'limited'] as const;
@@ -83,13 +72,13 @@ interface Row {
 interface Options {
 	runs: number;
 	gpu: 'webgpu' | 'webgl2';
-	network: Network;
+	profile: ProfileName;
 	clusters: boolean;
 }
 
 /** The options that a command line names. */
 function parseArgs(args: readonly string[]): Options {
-	const options: Options = { runs: 3, gpu: 'webgpu', network: 'slow-4g', clusters: false };
+	const options: Options = { runs: 3, gpu: 'webgpu', profile: 'slow-4g', clusters: false };
 	for (let k = 0; k < args.length; k++) {
 		const arg = args[k] as string;
 		const value = () => {
@@ -99,11 +88,11 @@ function parseArgs(args: readonly string[]): Options {
 		};
 		if (arg === '--runs') options.runs = Number(value());
 		else if (arg === '--gpu') options.gpu = value() as Options['gpu'];
-		else if (arg === '--network') options.network = value() as Network;
+		else if (arg === '--profile') options.profile = value() as ProfileName;
 		else if (arg === '--clusters') options.clusters = true;
 		else if (arg === '--help' || arg === '-h') {
 			console.log(
-				'usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--network slow-4g|full] [--clusters]',
+				`usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--profile ${PROFILE_NAMES.join('|')}] [--clusters]`,
 			);
 			process.exit(0);
 		} else throw new Error(`unknown option ${arg}`);
@@ -112,10 +101,8 @@ function parseArgs(args: readonly string[]): Options {
 		throw new Error(`--runs takes a whole number from 1, not ${options.runs}`);
 	if (options.gpu !== 'webgpu' && options.gpu !== 'webgl2')
 		throw new Error(`--gpu takes webgpu or webgl2, not ${options.gpu}`);
-	if (!(options.network in NETWORKS))
-		throw new Error(
-			`--network takes ${Object.keys(NETWORKS).join(' or ')}, not ${options.network}`,
-		);
+	if (!PROFILE_NAMES.includes(options.profile))
+		throw new Error(`--profile takes one of ${PROFILE_NAMES.join(', ')}, not ${options.profile}`);
 	return options;
 }
 
@@ -188,7 +175,7 @@ function pageUrl(base: string, load: Load, options: Options, kind: Kind): string
 	return `${base}${loadPath(load, `${PAGE}?${query}`)}`;
 }
 
-/** Loads a page in a fresh browser on a network, and waits for its result. */
+/** Loads a page in a fresh browser under a profile, and waits for its result. */
 async function measure(
 	base: string,
 	load: Load,
@@ -211,16 +198,8 @@ async function measure(
 					targetId,
 					flatten: true,
 				});
-				await devtools.send('Network.enable', {}, sessionId);
-				await devtools.send(
-					'Network.emulateNetworkConditions',
-					NETWORKS[options.network].conditions,
-					sessionId,
-				);
-				// Chrome applies a page's network limit to a worker's own requests only once the
-				// Network domain is on in that worker. The sketch worker downloads the stages.
-				const stopWatching =
-					options.network === 'full' ? undefined : await limitWorkerNetworks(devtools, sessionId);
+				// The sketch worker downloads the stages, and the profile limits each worker's requests.
+				const { stop } = await applyProfile(devtools, sessionId, PROFILES[options.profile]);
 				let result: StagedStart;
 				try {
 					await devtools.send(
@@ -230,7 +209,7 @@ async function measure(
 					);
 					result = await pageResultOf<StagedStart>(devtools, sessionId, LOAD_TIMEOUT_MS, POLL_MS);
 				} finally {
-					stopWatching?.();
+					stop();
 				}
 				if (!result.ok) throw new Error(`the page failed: ${result.error ?? 'without a message'}`);
 				if (!(result.firstFrameMs > 0) || !result.before || !result.total)

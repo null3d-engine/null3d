@@ -202,7 +202,7 @@ null3d assets pad <arguments>
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
-null3d bench
+null3d bench frames
 	--gpu: string
 	--help, -h: boolean = false
 	--out: string = "bench.json"
@@ -212,6 +212,15 @@ null3d bench
 	--size: string = "1280x720"
 	--timeout: string = "60"
 	--warmup: string
+null3d bench start
+	--budget: string
+	--config: string
+	--help, -h: boolean = false
+	--out: string = "bench-start.json"
+	--page: string = "/"
+	--profile: string = "phone-20"
+	--runs: string
+	--timeout: string = "600"
 null3d check-addon <arguments>
 	--help, -h: boolean = false
 	--page: string

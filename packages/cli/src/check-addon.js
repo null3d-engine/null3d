@@ -10,7 +10,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { readArguments, UsageError } from './args.js';
-import { measurePage } from './bench.js';
+import { measurePage } from './bench/frames.js';
 import { WEBGPU_DEVELOPER_FEATURES } from './browser.js';
 import {
 	attachWorkers,

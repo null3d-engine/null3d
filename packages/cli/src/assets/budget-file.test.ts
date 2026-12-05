@@ -11,6 +11,7 @@ import {
 	maxBlackShareOf,
 	maxSizeOf,
 	readBudgetFile,
+	startLimits,
 } from './budget-file.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'null3d-budget-'));
@@ -239,6 +240,65 @@ describe('exceptions', () => {
 	});
 });
 
+describe('the start section', () => {
+	const budget = budgetOf(
+		{
+			start: {
+				maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+				maxPipelines: 24,
+				profiles: {
+					desktop: { maxMs: { 'first-frame': 3000 }, maxFirstFrameBytes: 1048576 },
+					'slow-4g': {},
+				},
+			},
+		},
+		'budget.json',
+	);
+
+	it('reads the limits under every profile, and keeps no start section in a file without one', () => {
+		expect(budget.start?.limits).toEqual({
+			maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+		});
+		expect(budgetOf({ rules: { maxSize: 4 } }, 'budget.json').start).toBeUndefined();
+	});
+
+	it("gives a profile's own limits in place of the same limits under every profile", () => {
+		const start = budget.start as NonNullable<typeof budget.start>;
+		expect(startLimits(start, 'desktop')).toEqual({
+			maxMs: { 'first-frame': 3000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+			maxFirstFrameBytes: 1048576,
+		});
+		expect(startLimits(start, 'slow-4g')).toEqual({
+			maxMs: { 'first-frame': 20000, 'textures-resident': 60000 },
+			maxPipelines: 24,
+		});
+		expect(startLimits(start, 'phone-20')).toBe(start.limits);
+	});
+
+	it('names a mark, a profile or a limit that the section does not have, and a wrong value', () => {
+		expect(mistake({ start: { maxMs: { 'first-draw': 1 } } })).toContain(
+			'start.maxMs has "first-draw", which is not one of its keys: engine-start, core-ready',
+		);
+		expect(mistake({ start: { profiles: { 'phone-5': {} } } })).toContain(
+			'start.profiles has "phone-5", which is not one of its keys: phone-20, phone-10',
+		);
+		expect(mistake({ start: { profiles: { desktop: { profiles: {} } } } })).toContain(
+			'start.profiles.desktop has "profiles"',
+		);
+		expect(mistake({ start: { maxPipelines: 2.5 } })).toContain(
+			'start.maxPipelines takes a whole number from 0, such as 24, not 2.5',
+		);
+		expect(mistake({ start: { maxMs: { 'first-frame': -1 } } })).toContain(
+			'start.maxMs.first-frame takes a number of milliseconds from 0, such as 20000, not -1',
+		);
+		expect(mistake({ start: { profiles: { desktop: { maxFirstFrameBytes: '1 MB' } } } })).toContain(
+			'start.profiles.desktop.maxFirstFrameBytes takes a whole number of bytes from 0',
+		);
+	});
+});
+
 describe('load limits', () => {
 	it('reads the limits of a class and of the scene, for the first view and the whole scene', () => {
 		const budget = budgetOf(
@@ -294,7 +354,7 @@ describe('load limits', () => {
 			'load.scene.residentBytes has "bc6"',
 		);
 		expect(mistake({ load: { scene: { pipelines: 1.5 } } })).toContain(
-			'load.scene.pipelines takes a whole number from 0, such as 40, not 1.5',
+			'load.scene.pipelines takes a whole number from 0, such as 24, not 1.5',
 		);
 		expect(mistake({ load: { firstView: { copyBytes: { default: -1 } } } })).toContain(
 			'load.firstView.copyBytes.default takes a whole number of bytes',

@@ -122,10 +122,10 @@ Measure both apps on the same device, browser, window size and pixel ratio, with
 
 The repository's own [comparison demos](https://github.com/null3d-engine/null3d/tree/main/examples/compare) draw one scene in both engines, as a worked example of the timing setup.
 
-`bunx @null3d/cli bench` makes a production build of the null3D app, and measures it ([The `null3d` command](../cli/null3d.md#bench)):
+`bunx @null3d/cli bench frames` makes a production build of the null3D app, and measures it ([The `null3d` command](../cli/null3d.md#bench-frames)):
 
 ```sh
-bunx @null3d/cli bench --gpu webgpu,webgl2 --runs 5 --seconds 30 --size 800x450
+bunx @null3d/cli bench frames --gpu webgpu,webgl2 --runs 5 --seconds 30 --size 800x450
 ```
 
 It warms up for 5 seconds by default, which leaves out the shader builds, and reports the medians and the spread of its runs.
@@ -162,7 +162,7 @@ Many phones have no WebGPU, so they draw the port with WebGL2. Check every view 
 
 - `bunx @null3d/cli test` draws each test on all three tiers unless a test lists its own `tiers`. `--gpu webgl2` runs that path alone.
 - `?gpu=webgl2` in the page's address forces the path in a browser.
-- `bunx @null3d/cli bench --gpu webgl2` times it.
+- `bunx @null3d/cli bench frames --gpu webgl2` times it.
 
 The engine translates every shader for WebGL2. A translated shader can meet a limit that the WGSL did not, so a custom shader that passes on WebGPU can fail on WebGL2. [GPU tiers and backends](../concepts/backends.md) lists what each path gives.
 
