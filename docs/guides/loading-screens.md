@@ -324,9 +324,13 @@ It also rejects when a texture waits to upload while every frame fails for engin
 
 A texture returns at once, and its texels go to the GPU over the frames that follow. Each frame uploads no more texel bytes than the preset's upload budget, so a scene with many large textures does not stall a frame. A large texture of the first view still makes `engine.texturesResident`, and with it the loading screen, wait longer, so keep the first view's textures small. [Textures](../api/textures.md) says how uploads work.
 
-A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until the first view's textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map of the first view. This holds on a GPU and on a software renderer.
+A drawn frame carries a texture upload at the preset's pace. So a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing. It does so until every texture of the first view holds its first map on the GPU.
 
-Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map of the first view is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
+The engine resolves `engine.firstFrame` at the first frame that draws. That frame holds a map for every texture of the first view, at the reduced level where the texture is progressive. This holds on a GPU and on a software renderer.
+
+Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every texture of the first view has its first map. Every material of that picture then draws with its map.
+
+A visitor sees that background behind the loading screen until the upload span ends.
 
 That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 

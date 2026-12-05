@@ -318,7 +318,7 @@ The first view's first maps upload first. Then each later [residency group](engi
 
 Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its first map is on the GPU.
 
-A page that reports the scene fully detailed waits for `engine.texturesResident`, which resolves once every full chain of the setup's loads is up. So its first frame holds every map, and every progressive texture has swapped in its full chain. A scene with a later group waits for `engine.resident()` instead, which covers the first view's first maps alone, or `engine.resident(group, { full: true })` for a group's full chains.
+A page that reports the scene fully detailed waits for `engine.texturesResident`, which resolves once every full chain of the setup's loads is up. Its loading screen hides after that, so every progressive texture has swapped in. A scene with a later group waits for `engine.resident()` instead, which covers the first view's first maps alone, or `engine.resident(group, { full: true })` for a group's full chains.
 
 When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
 

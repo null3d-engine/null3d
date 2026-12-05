@@ -55,7 +55,7 @@ A start has gates of its own, beside the frame gates. They are hard lines. A fir
 | Gate | Phone, Low | Tablet, Medium |
 | --- | --- | --- |
 | First frame from navigation | 20 s at 20 Mbit/s; 22 s at 10 Mbit/s when the first view downloads 10 MiB or less | 20 s at 20 Mbit/s |
-| First view's download | 20 MiB; 10 MiB at 10 Mbit/s | 20 MiB |
+| First view's download, its own files only | 20 MiB; 10 MiB at 10 Mbit/s | 20 MiB |
 | First view's textures on the GPU | 80 MiB; 64 MiB at 10 Mbit/s | 80 MiB |
 | First frame's pipelines | 24 | 24 |
 | Placed triangles | 800,000 | 800,000 |
@@ -195,7 +195,7 @@ A scene's engine memory peaks in its first frame, which copies every mesh. E1109
 
 A texture that waits to upload holds the scene's materials back while the frames fail for memory. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with E1109. The engine keeps running, and the uploads finish when memory frees. A page that waits for the signal shows the failure instead of waiting for ever.
 
-The engine uploads the first view's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map of the first view. This holds on a GPU and on a software renderer.
+The engine uploads the first view's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame. That frame holds a map for every texture of the first view, at the reduced level where the texture is progressive. This holds on a GPU and on a software renderer.
 
 Put the textures that the first view does not need in a later residency group, with `{ group: 'detail' }` on their loads. The first frame does not wait for them, and they upload after it, over frames that draw (`api/engine`, "Residency groups").
 

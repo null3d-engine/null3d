@@ -286,7 +286,9 @@ The page writes `engine-start` and `core-ready` itself. The sketch thread and th
 
 CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes decoding them there, and its textures then upload within the preset's budget.
 
-The engine uploads the first view's textures in frames that draw nothing, so the first drawn frame holds every map of the first view. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off` can capture the scene before its maps are resident. So can a frame that a pass, a pick or a waiting probe keeps drawing.
+The engine uploads the first view's textures in frames that draw nothing. So the first drawn frame holds a map for every texture of the first view. A progressive texture draws its reduced chain there. Those frames clear the canvas to the background, which a loading screen covers.
+
+A page that turns that off with `?load-frames=off` can capture the scene before its maps are resident. So can a frame that a pass, a pick or a waiting probe keeps drawing.
 
 ### Name the lowest preset
 
@@ -322,7 +324,7 @@ In a live page, the setup's `assets` calls run side by side, and each KTX2 trans
 
 ### Wait for the textures
 
-`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds every map of the first view, because the uploads ran in frames that drew nothing. The textures of a later [residency group](../api/engine.md#residency-groups) upload after it.
+`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds a map for every texture of the first view, because the uploads ran in frames that drew nothing. A progressive texture draws its reduced chain there. The textures of a later [residency group](../api/engine.md#residency-groups) upload after it.
 
 With `?load-frames=off` a large texture can still be uploading in the frames after it. So can a frame that a pass, a pick or a waiting probe keeps drawing ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
 
