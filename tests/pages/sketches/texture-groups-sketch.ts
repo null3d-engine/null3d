@@ -76,9 +76,11 @@ export default defineSketch<GroupsData>(
 				material: materials.unlit({ color: '#ff00ff', map }),
 				position: [(k % columns) + 0.5, rows - Math.floor(k / columns) - 0.5, 0],
 			});
-		// Every file has its own address, so each load downloads and decodes its own texture.
+		// Every load has its own address, so each load decodes its own texture. A fragment keeps the
+		// addresses apart without changing the bytes fetched, which a production build needs when it
+		// inlines the small map as a data URL: a query would make that URL unreadable.
 		const load = (k: number) =>
-			assets.loadTexture(new URL(`?texture=${k}`, MAP), k < firstView ? {} : { group: 'detail' });
+			assets.loadTexture(new URL(`#texture=${k}`, MAP), k < firstView ? {} : { group: 'detail' });
 		/** The later group's loads that have landed. */
 		let landed = 0;
 		/** Starts the load of cell `k`, which counts as it lands when it is the later group's. */
