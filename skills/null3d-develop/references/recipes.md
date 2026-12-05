@@ -322,6 +322,8 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene whose loads name a later residency group hides the loader at `engine.resident()` instead. The reason: `engine.texturesResident` covers every group that the setup loads. The later group's `texture-upload` reports can drive a small bar after the loader has gone.
 
+A scene whose first view draws progressive textures hides the loader at `engine.firstFrame` and `engine.resident()` too. Its first maps are on the GPU, and the full chains swap in behind the loader from the same downloads. `engine.texturesResident` waits for every full chain, so a loader that waits for it holds the screen longer than the first picture needs. Wait for `engine.resident(group, { full: true })` only where the detail matters before the next step, such as a still capture.
+
 ### Sketch: name the phases
 
 The `downloads` option starts the first view's files as the module loads. The setup counts their bytes, waits for them, then decodes and builds. It posts each phase with `page.post('loading', ...)`.

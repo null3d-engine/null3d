@@ -1,7 +1,7 @@
 ---
 id: guides/start-time
 title: A fast start
-summary: "Where a page's start goes, on a simulated phone link and on real phones; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, and residency groups for the textures that the first view does not need; the preset check; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
+summary: "Where a page's start goes, on a simulated phone link and on real phones; a budget model with the rates to plan it; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, residency groups and progressive first maps for the textures that the first view does not need or needs at less detail; reading a model's materials once; the preset check; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
 ---
 
 # A fast start
@@ -20,7 +20,7 @@ flowchart LR
 
 A visitor waits from the moment the page's address loads until the first frame shows. Most of that wait is downloads, the round trips between them, and on a phone the GPU's pipeline builds. A round trip takes 150 to 560 ms on a phone's network, so each download that waits for another one adds that much. The host, the page and the sketch each decide part of the start.
 
-The steps that shorten a start, in the order of the start:
+Budget the start first, so the plan names its largest term ([Budget a start](#budget-a-start)). Then take the steps that shorten it, in the order of the start:
 
 1. [Compress every file](#compress-every-file), `.wasm` included.
 2. [Let the browser keep the files](#let-the-browser-keep-the-files).
@@ -92,6 +92,96 @@ A phone's processor makes the largest difference from a computer. The first fram
 The engine builds a pipeline that the driver refuses once more, alone. When the driver refuses it again, the engine leaves that pipeline's objects out and draws on, with [E1307](../errors/E1307.md), which does not stop it. So the island draws on that tablet without its far tree cards, at 1.1 frames a second at Low.
 
 In the run whose pipeline build was refused, the creek demo reached its first frame at 71 seconds. The tablet then ran out of GPU memory 4 seconds later ([E1302](../errors/E1302.md)).
+
+## Budget a start
+
+A start's wait is the sum of its steps. Add each term before you cut anything, so the plan names the largest one:
+
+```text
+T = t_engine + D / B + M / R_d + V / R_u + P * c + t_build + t_draw
+```
+
+| Term | What it counts |
+| --- | --- |
+| `t_engine` | The engine's start with the page's own script: the GPU probe, the core's download and compile, and the workers |
+| `D / B` | The first view's download bytes `D`, at the link's rate `B` |
+| `M / R_d` | The decoded geometry and image bytes `M`, at the decode rate `R_d` |
+| `V / R_u` | The first view's texture bytes on the GPU `V`, at the upload rate `R_u` |
+| `P * c` | The first frame's pipelines `P`, at the cost `c` of one build |
+| `t_build` | The setup's own work: instantiation, materials, placement and a baked probe grid |
+| `t_draw` | The first frame's draw |
+
+The rates below are for a mid-range phone at Low. Measure your page for its own figures, because one scene's bytes and build differ from another's:
+
+| Rate | Value to plan with | Basis |
+| --- | --- | --- |
+| `B` | 2.4 MiB/s (20 Mbit/s), or 1.2 MiB/s (10 Mbit/s) | The engine's phone runs used 4 to 9 Mbit/s over a tunnel. `bench start`'s `phone-20` profile applies 20 Mbit/s with 100 ms round trips |
+| `R_d` | About 60 MiB/s for KTX2 file bytes, about 12 MiB/s for PNG | Planning figures. A KTX2 decode runs on the CPU, and PNG is the slowest common decode |
+| `R_u` | About 100 MiB/s | Low lets a frame upload 2 MiB, and frames that only upload run at about 50 per second |
+| `c` | About 0.12 s | A Pixel 9 built 45 to 63 pipelines in 3.1 to 6.7 s |
+| `t_engine` | About 5 s | The engine's small demo drew its first frame at 4.0 s on a Pixel 9, and a page adds its own scripts and UI || `t_draw` | About 0.3 s | One frame at the render scale that the first view pins |
+
+At those rates, the example below comes to about 19.8 s. It downloads 20 MiB and holds 40 MiB of meshes and 80 MiB of textures. It also builds 24 pipelines before a 1.8 s scene build.
+
+```text
+5.0 + 20 / 2.4 + 40 / 60 + 80 / 100 + 24 * 0.12 + 1.8 + 0.3 = 19.8 s
+```
+
+The download is the largest term on a phone, and the pipelines follow. Cut the largest term first.
+
+`bunx @null3d/cli assets budget` gives a scene's download, textures, pipelines, triangles and draws before the page runs ([A scene's load](../cli/null3d.md#assets-budget)). `bunx @null3d/cli bench start --profile phone-20` measures a production build's terms ([Measure a start](#measure-a-start)).
+
+### Cut the download
+
+Compress every file, serve it over HTTP/2 and keep hashed files cacheable ([compression](#compress-every-file), [HTTP/2](#serve-over-http2), [caching](#let-the-browser-keep-the-files)). Then load only what the first view draws. The next two sections cut the bytes and the wait for them.
+
+### Wait only for the first view's textures
+
+Give the textures that the first view does not draw a later residency group with the `group` option of their loads:
+
+```ts
+const props = assets.loadGltf('/models/props.glb', { group: 'detail' });
+```
+
+The first frame and its upload-only frames wait for the first view's textures alone. A later group's textures upload after them, in the order that the scene named their groups. On the page, `engine.resident()` waits for the first view's textures and `engine.resident('detail')` waits for the later group.
+
+The loading screen hides at `engine.firstFrame` and `engine.resident()`. A small bar can follow the later group's `texture-upload` reports. [Residency groups](../api/engine.md#residency-groups) gives the order and the waits, and [Textures that the first view does not need](loading-screens.md#textures-that-the-first-view-does-not-need) shows the loader.
+
+A scene without groups behaves as a single first view, because every load joins it without the option.
+
+### Draw a reduced first map
+
+A first view's texture can skip its largest levels at first. Set `progressive: true` on `loadTexture` or `loadGltf`, and `holdBackLevels` names how many of the largest levels the first map leaves out:
+
+```ts
+const ground = assets.loadTexture('/textures/ground.ktx2', {
+  progressive: true,
+  holdBackLevels: 2, // the first map is a quarter of the size each way
+});
+```
+
+The first frame draws the reduced chain. The full chain follows into a hidden texture and swaps in, from the copy that the engine holds, so the file downloads once. The default holds back one level, which halves the size each way.
+
+A group's full chains wait for `engine.resident(group, { full: true })`, and `engine.texturesResident` waits for every full chain. [Textures](../api/textures.md#options) gives the option and its error.
+
+A reduced first map saves bytes on the GPU and the upload time, but it downloads no less. Use it for the first view's large surfaces, where a blurred first moment is better than a longer wait.
+
+### Read a model's materials once
+
+A page that reads a model's material data again pays a round trip for each model. A loader asks for the head of a glTF file by range request, often the first 128 KiB. When the JSON chunk runs past that range, the host answers with the whole file, and the page downloads the model twice. A large model can hold such a chunk.
+
+Read the materials from the parsed prefab instead. `prefab.materialValues` gives each material's name, values and maps in the file's order, and `prefab.mapsOf(material)` gives a material's textures:
+
+```ts
+const light = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
+for (const file of hall.materialValues) {
+  // file.name, file.values and file.maps hold the material as the file gives it.
+  if (file.unlit) continue;
+  for (const material of file.materials) material.setMaps({ lightMap: light.texture });
+}
+```
+
+`material.setMaps` changes a material in place, so a rebuild makes no new material and no new pipeline ([Changing the maps](../api/materials.md#changing-the-maps)). [The materials of a model](../api/assets.md#the-materials-of-a-model) gives both fields.
 
 ## Compress every file
 

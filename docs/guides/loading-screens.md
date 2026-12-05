@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -354,6 +354,18 @@ void engine.resident('detail').then(hideDetailBar); // the later textures are on
 `engine.texturesResident` covers every load that the setup calls, in every group. So a loader that waits for it also waits for the later group. When the later loads start at the first frame, the promise resolves with the first view, before they start.
 
 Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call.
+
+### A reduced first map
+
+A first view's large surface can draw at a lower level of detail at first. Set `progressive: true` on its load, and its first map leaves out the largest levels:
+
+```ts
+const ground = assets.loadTexture('/textures/ground.ktx2', { progressive: true, holdBackLevels: 1 });
+```
+
+The first frame draws the reduced chain, and the full chain swaps in behind it from the same download. `holdBackLevels` takes 1, 2 or 3. One level halves the width and height, which is a quarter of the texels; two levels take a quarter of each, and three an eighth. The engine keeps a copy of the data until the full chain is up, so the file downloads once. [Textures](../api/textures.md#options) gives the option and its error.
+
+A page that hides its loader at `engine.firstFrame` and `engine.resident()` draws the reduced chains. The full chains arrive after it. `engine.resident(group, { full: true })` waits for them, and `engine.texturesResident` waits for every full chain of every group. So a loader that waits for the second promise holds the screen longer than the first picture needs.
 
 ## The preset check
 

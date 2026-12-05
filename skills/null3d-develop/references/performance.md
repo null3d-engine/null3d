@@ -48,6 +48,29 @@ At 60 frames per second a frame has 16.7 ms. Plan to use at most about 70% of it
 
 These numbers are starting points. The engine docs page `guides/performance` holds the measured values for each release.
 
+### Start gates
+
+A start has gates of its own, beside the frame gates. They are hard lines. A first view past one does not meet its budget, and the fix is the scene's.
+
+| Gate | Phone, Low | Tablet, Medium |
+| --- | --- | --- |
+| First frame from navigation | 20 s at 20 Mbit/s; 22 s at 10 Mbit/s when the first view downloads 10 MiB or less | 20 s at 20 Mbit/s |
+| First view's download | 20 MiB; 10 MiB at 10 Mbit/s | 20 MiB |
+| First view's textures on the GPU | 80 MiB; 64 MiB at 10 Mbit/s | 80 MiB |
+| First frame's pipelines | 24 | 24 |
+| Placed triangles | 800,000 | 800,000 |
+| Draw calls | 200 | 200 |
+
+A desktop starts at High, where the larger texture budget holds the first view. Its pipelines build far faster, so the 10-second bar is its gate, and every demo meets it (SKILL.md section 3).
+
+The first view's 80 MiB is a share of Low's 256 MiB texture budget. The rest of the scene loads after the first frame in later residency groups. The 24 pipelines are the first frame's count, not the scene's.
+
+Choose the first-view set when you plan the scene, at the mock-up stage, before the final assets are made. A set chosen after the bake is a cut. The props and surfaces that made the mock-up read are already in the atlas.
+
+Splitting them then costs the picture or the schedule. The plan names the first view's models, textures, materials and pipelines, and the later groups take the rest.
+
+`bunx @null3d/cli assets budget` checks a scene file against these gates before the page runs (`cli/null3d`, "assets budget"). `bunx @null3d/cli bench start --budget start-budget.json` checks a production build's marks, pipeline count and first-frame bytes (`cli/null3d`, "bench start"). Read the budget model and its rates in `guides/start-time#budget-a-start`.
+
 ## 3. How to measure
 
 Time a production build, never a development build. Development builds run checks in every frame. Some read every static object, so a large scene times slower than it ships. Find out which build the page runs before you trust a figure:
