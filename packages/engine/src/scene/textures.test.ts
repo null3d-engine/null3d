@@ -969,6 +969,25 @@ test('the progressive and priority options are checked in every build', () => {
 				data: new Uint8Array(32),
 				progressive: true,
 			}),
+		() =>
+			textures.fromDataLevels(
+				{
+					width: 2,
+					height: 2,
+					depth: 1,
+					levels: 1,
+					format: 'rgba8unorm',
+					colorSpace: 'linear',
+					texels,
+				},
+				{ priority: 200 },
+				'textures.fromDataLevels',
+			),
+		() =>
+			textures.fromCanvas(
+				canvas(2, 2, () => [255, 0, 0, 255]),
+				{ priority: 200 },
+			),
 	];
 	for (const call of invalid) expect(call).toThrow('E1208');
 	expect(() =>

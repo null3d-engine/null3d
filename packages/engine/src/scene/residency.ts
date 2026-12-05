@@ -228,6 +228,16 @@ export class ResidencyGroups {
 	 * `id` refuses.
 	 */
 	begin(name: unknown, call: string, priority?: number): TextureLoad {
+		// The loader's priority reaches the core after the texture is made, so it is checked here,
+		// before the load reads a file, and in every build. The options carry the same check.
+		if (
+			priority !== undefined &&
+			!(Number.isInteger(priority) && priority >= -128 && priority <= 127)
+		)
+			throw new EngineError(
+				'E1208',
+				`${call}() got the priority ${priority}: give a whole number from -128 to 127.`,
+			);
 		const id = this.id(name, call);
 		this.running[id] = (this.running[id] ?? 0) + 1;
 		this.loading |= 1 << id;

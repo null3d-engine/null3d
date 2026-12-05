@@ -231,6 +231,10 @@ describe('residency groups', () => {
 			unset.trackUpload(texture);
 			unset.end();
 			expect(priorities).toEqual([[texture, 12]]);
+			// A loader's priority is checked at its begin, before it reads a file.
+			expect(() => groups.begin(undefined, 'assets.loadTexture', 200)).toThrow('E1208');
+			expect(() => groups.begin('detail', 'assets.loadGltf', -129)).toThrow('E1208');
+			expect(() => groups.begin(undefined, 'assets.loadTexture', 1.5)).toThrow('E1208');
 		});
 
 		test('the first view and the setup never wait', async () => {

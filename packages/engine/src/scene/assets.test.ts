@@ -238,6 +238,25 @@ describe('assets', () => {
 		expect(fetched).toEqual(Array(3).fill('https://game.example/levels/tex/brick.png'));
 	});
 
+	test('a load whose priority is out of range throws E1208 before it downloads', async () => {
+		const { textures } = fakeTextures();
+		const assets = new Assets(textures, PAGE);
+		fetched.length = 0;
+		expect(await codeOf(assets.loadTexture('/a.png', { priority: 200 }))).toStartWith(
+			'E1208: assets.loadTexture() got the priority 200: give a whole number from -128 to 127.',
+		);
+		expect(await codeOf(assets.loadTexture('/a.png', { priority: 1.5 }))).toStartWith(
+			'E1208: assets.loadTexture() got the priority 1.5',
+		);
+		expect(fetched).toEqual([]);
+		// A model's load takes the same check, before it reads its file.
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		expect(await codeOf(model.loadGltf('/model.gltf', { priority: -200 }))).toStartWith(
+			'E1208: assets.loadGltf() got the priority -200: give a whole number from -128 to 127.',
+		);
+		expect(fetched).toEqual([]);
+	});
+
 	test('loads JSON and bytes', async () => {
 		serve({
 			'https://game.example/level.json': '{"enemies":3}',
