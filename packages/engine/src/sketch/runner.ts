@@ -424,6 +424,9 @@ export function startListedFiles(files: ListedFiles, sketch: SketchDefinition, b
 }
 
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
+/** The most frames that a warm-up follows ordinary rebuilds for, waiting for one that builds none. */
+const WARM_QUIET_FRAMES = 16;
+
 const SLOT_POLL_MS = 4;
 /** Each meter of automatic exposure, by its code in the core. */
 const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
@@ -2019,11 +2022,23 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		const target = this.setUp ? nextFrame(this.recorded.frame) : await this.queueSetupFrame();
 		await reached(slots, Slot.PipelinesBuilt, target);
-		// A rebuild can follow the frame that the warm-up recorded: a skin's pipelines finishing
-		// open its buckets, and a hidden caster's shadow keys can be asked for then. That rebuild
-		// creates pipelines in the next frame, so the warm-up waits for one more built frame. The
-		// setup has no frame loop to advance, so it waits for the frame it asked for alone.
-		if (!drawn && this.setUp) await reached(slots, Slot.PipelinesBuilt, nextFrame(target));
+		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
+		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
+		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
+		// frame starts no pipeline, so the reveal finds every one. The setup has no frame loop to
+		// advance, so it waits for the frame it asked for alone.
+		if (!drawn && this.setUp) {
+			let frame = target;
+			let started = Atomics.load(slots, Slot.PipelinesStarted);
+			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
+				frame = nextFrame(frame);
+				await reached(slots, Slot.PipelinesBuilt, frame);
+				const builds = Atomics.load(slots, Slot.PipelinesStarted);
+				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
+				if (!building && builds === started) break;
+				started = builds;
+			}
+		}
 		if (drawn) await reached(slots, Slot.FramesTaken, target);
 	}
 

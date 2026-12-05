@@ -110,6 +110,10 @@ run('later-groups', async () => {
 		sketchData: { mode },
 		maxPixelRatio: 1,
 		preset: 'low',
+		// The quality governor lowers a preset's settings when frames fall below its target, and a
+		// step rebuilds pipelines. A target of one frame a second keeps it still, so the test
+		// measures the reveal's own pipeline builds.
+		targetFps: 1,
 		onSketchMessage(name, data) {
 			steps.get(name)?.(data as Step);
 		},

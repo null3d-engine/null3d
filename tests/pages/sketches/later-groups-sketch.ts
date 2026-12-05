@@ -109,11 +109,14 @@ export default defineSketch<LaterData>(async (context) => {
 	quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#60666e');
+	// The sun casts no shadows: a stated fixture that isolates the pipeline pattern from the
+	// engine's automatic shadow fit, which can ask for more pipelines after a group shows. The
+	// whole start, the streamed start and the reference share this scene.
 	scene.createDirectionalLight({
 		direction: [-1, -2, -1],
 		color: '#ffffff',
 		intensity: 3,
-		castShadows: true,
+		castShadows: false,
 	});
 	scene.createAmbientLight({ color: '#ffffff', intensity: 0.4 });
 	scene.setActiveCamera(
