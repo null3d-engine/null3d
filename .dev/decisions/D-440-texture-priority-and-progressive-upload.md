@@ -37,7 +37,7 @@ The Rust tests in `crates/null3d-render/src/textures.rs` show the queue order an
 
 The residency tests in `packages/engine/src/scene/residency.test.ts` show the engine-memory gate. A later group's load waits while an earlier group loads or uploads its full chains, and goes when it is idle. The gate tests cover the first view's bypass, a scene swap, a GPU restart and a stalled earlier upload. The runner tests show the two counts per group and the two marks in one frame and in a progressive start.
 
-The allocation check passes after the fix. The control is the run at the branch's base under load, where `growJobs` allocated 29.9 bytes a frame against a budget of 4. The runner's job tests keep the 30-frame window, the 2-second deadline and the 4.5-second pause at the same sketch times with the whole-millisecond clock.
+The allocation check passes after the fix. The control is the run at the branch's base under load, where `growJobs` allocated 29.9 bytes a frame against a budget of 4. On the merged head the sketch worker allocates 222.8 bytes a frame, and the job-growth place allocates 0.0 of its 4-byte budget, with 4.7 as the most. The runner's job tests keep the 30-frame window, the 2-second deadline and the 4.5-second pause at the same sketch times with the whole-millisecond clock.
 
 The resize test is `tests/image/texture-resize.spec.ts` on `tests/pages/texture-resize.ts`. It draws a 64 x 64 sRGB cutout and a 64 x 64 linear normal map, once whole and once as a progressive first map, each on a 32 x 32 quad. The whole texture's quad samples its level 1; the progressive quad samples the reduced first map at level 0. The smallest upload budget that the quality setting takes, 64 KiB, uploads the first maps in one frame; the capture follows the first frame, before the progressive full chains swap in. The report states the held levels at the first frame and whether all four textures uploaded.
 
@@ -52,11 +52,11 @@ The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of
 
 | GPU | Recovery copies | Whole scene, MiB | Later group gated, MiB | Progressive first view, gated, MiB |
 | --- | --- | --- | --- | --- |
-| WebGPU | off | 94.5 | 52.8 | 72.4 |
-| WebGL2 | off | 167.5 | 138.7 | 141.3 |
+| WebGPU | off | 90.5 | 52.6 | 59.0 |
+| WebGL2 | off | 169.7 | 139.1 | 139.9 |
 | WebGPU | on | | 81.9 | |
 
-The gate lowers the engine-memory peak by 41.7 MiB on WebGPU and 28.8 MiB on WebGL2. The progressive first view peaks higher than the plain gated run, because its held copies grow the memory during the first view, and lower than the whole scene. With recovery copies kept, the gate's peak rises to 81.9 MiB from 52.8 MiB, so the kept copies raise it; it stays below the whole scene's 94.5 MiB.
+The gate lowers the engine-memory peak by 37.9 MiB on WebGPU and 30.6 MiB on WebGL2. The progressive first view peaks higher than the plain gated run, because its held copies grow the memory during the first view, and lower than the whole scene. With recovery copies kept, the gate's peak rises to 81.9 MiB from 52.6 MiB, so the kept copies raise it; it stays below the whole scene's 90.5 MiB.
 
 ## Look
 
