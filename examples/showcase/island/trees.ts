@@ -9,6 +9,7 @@
 import {
 	type Camera,
 	type InstanceBatch,
+	type LoadGltfOptions,
 	type QualityPreset,
 	quat,
 	type SketchContext,
@@ -621,7 +622,11 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 export async function createTrees(
 	ctx: SketchContext,
 	camera: Camera,
-	{ spires = true, wind: shared }: { spires?: boolean; wind?: Wind } = {},
+	{
+		spires = true,
+		wind: shared,
+		load,
+	}: { spires?: boolean; wind?: Wind; load?: LoadGltfOptions } = {},
 ): Promise<{ update(): void; wind: Wind }> {
 	const preset = ctx.quality.preset;
 	const { kept, fills } = treeStands(ctx);
@@ -638,7 +643,7 @@ export async function createTrees(
 	};
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
-	const { species, cypress: cypressModel } = await loadPlants(ctx);
+	const { species, cypress: cypressModel } = await loadPlants(ctx, load);
 	/**
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.

@@ -9,7 +9,7 @@
 // batch over its copies, so the harbour's boats and the coast's thousands of stones cost a few draw
 // calls and each copy picks its own level. A boat's origin is its waterline, and every other
 // form's origin is its ground point, with the front toward +z as the code-built kit forms have it.
-import type { InstanceBatch, Material, SketchContext } from '@null3d/engine';
+import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, placed, type Stand } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 
@@ -80,8 +80,8 @@ function readModel(
 }
 
 /** Loads every prop form from the file. */
-export async function loadProps({ assets }: SketchContext): Promise<Props> {
-	const part = partsOf(await assets.loadGltf(PROPS_MODEL));
+export async function loadProps({ assets }: SketchContext, load?: LoadGltfOptions): Promise<Props> {
+	const part = partsOf(await assets.loadGltf(PROPS_MODEL, load));
 	const rocks = ROCK_FORMS.flatMap((form) => {
 		const model = readModel(part, form, ['stone']);
 		return model ? [model] : [];

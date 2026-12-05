@@ -5,6 +5,7 @@
 // thing is one mesh in an instance batch.
 import {
 	type InstanceBatch,
+	type LoadGltfOptions,
 	type Material,
 	type Object3D,
 	type PointLight,
@@ -3404,6 +3405,11 @@ export interface TownOptions {
 	 * A cost run compares counts; 0 keeps the lamp glass and the windows, with no pooled light.
 	 */
 	readonly lights?: number;
+	/**
+	 * The residency group and upload order of the models that settle the town after the first
+	 * frame. Left out, they load in the first view.
+	 */
+	readonly load?: LoadGltfOptions;
 }
 
 /** The town's night, made before the town draws, so the first frame's lamps can glow. */
@@ -3654,7 +3660,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	};
 	let settled: Promise<TownNight> | undefined;
 	return {
-		settle: () => (settled ??= settleLandmarks(ctx, kit, night).then(() => night)),
+		settle: () => (settled ??= settleLandmarks(ctx, kit, night, options.load).then(() => night)),
 	};
 }
 
@@ -3684,24 +3690,25 @@ async function settleLandmarks(
 	ctx: SketchContext,
 	kit: KitLandmarks,
 	night: Nightwork,
+	load?: LoadGltfOptions,
 ): Promise<void> {
 	// The two model files load together. Either may fail without losing the other's models.
 	const [models, houseModels, props] = await Promise.all([
-		loadLandmarks(ctx).catch((error) => {
+		loadLandmarks(ctx, load).catch((error) => {
 			console.warn(
 				'island: the landmark models are unavailable, so the code-built landmarks stand',
 				error,
 			);
 			return undefined;
 		}),
-		loadHouses(ctx).catch((error) => {
+		loadHouses(ctx, load).catch((error) => {
 			console.warn(
 				'island: the house models are unavailable, so the code-built houses stand',
 				error,
 			);
 			return undefined;
 		}),
-		loadProps(ctx).catch((error) => {
+		loadProps(ctx, load).catch((error) => {
 			console.warn('island: the prop models are unavailable, so the code-built props stand', error);
 			return undefined;
 		}),

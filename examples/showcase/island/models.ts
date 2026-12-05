@@ -17,7 +17,7 @@
 // vehicle's wheels are parts of their own, each with its origin on its axle, so a scene turns each
 // by the distance travelled over its radius.
 
-import type { Prefab, SketchContext, Texture } from '@null3d/engine';
+import type { LoadGltfOptions, Prefab, SketchContext, Texture } from '@null3d/engine';
 import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
@@ -126,18 +126,24 @@ async function cardOf(
 	{ assets }: SketchContext,
 	figures: CardFigures,
 	kind: PlantKind,
+	load?: LoadGltfOptions,
 ): Promise<PlantCard | undefined> {
 	const at = figures.species[kind];
 	const files = CARD_ATLASES[kind];
 	if (!at || !files) return undefined;
+	// The atlases hold one level each, so they upload whole; they join the group of the models
+	// beside them and take their order.
+	const order = load === undefined ? {} : { group: load.group, priority: load.priority };
 	const [color, surface] = await Promise.all([
 		assets.loadTexture(files.color, {
+			...order,
 			colorSpace: 'srgb',
 			wrap: 'clamp',
 			mipmaps: false,
 			flipY: false,
 		}),
 		assets.loadTexture(files.surface, {
+			...order,
 			colorSpace: 'linear',
 			wrap: 'clamp',
 			mipmaps: false,
@@ -163,6 +169,7 @@ async function optionalPlant(
 	part: (name: string) => Part,
 	name: PlantKind,
 	figures: CardFigures | undefined,
+	load?: LoadGltfOptions,
 ): Promise<Plant | undefined> {
 	const find = (id: string): Part | undefined => {
 		try {
@@ -173,7 +180,7 @@ async function optionalPlant(
 	};
 	const wood = find(`${name}-wood`);
 	const leaves = find(`${name}-leaves`);
-	const card = figures ? await cardOf(ctx, figures, name) : undefined;
+	const card = figures ? await cardOf(ctx, figures, name, load) : undefined;
 	return wood && leaves && card ? { wood, leaves, card } : undefined;
 }
 
@@ -191,12 +198,15 @@ export const PLANT_FILES: readonly string[] = [
 	...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
 ];
 
-/** Loads both model files and the far cards' atlases at once. */
-export async function loadPlants(ctx: SketchContext): Promise<Plants> {
+/**
+ * Loads both model files and the far cards' atlases at once. `load` names the residency group and
+ * the upload order that a page that streams the plants after its first frame gives them.
+ */
+export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Promise<Plants> {
 	const { assets } = ctx;
 	const [trees, shrubs, treeFigures, shrubFigures] = await Promise.all([
-		assets.loadGltf(TREES_MODEL),
-		assets.loadGltf(SHRUBS_MODEL),
+		assets.loadGltf(TREES_MODEL, load),
+		assets.loadGltf(SHRUBS_MODEL, load),
 		cardFigures('trees'),
 		cardFigures('shrubs'),
 	]);
@@ -207,13 +217,16 @@ export async function loadPlants(ctx: SketchContext): Promise<Plants> {
 			SPECIES.map(async (name) => {
 				const part = name === 'oleander' ? shrub : tree;
 				const figures = name === 'oleander' ? shrubFigures : treeFigures;
-				const plant = await optionalPlant(ctx, part, name, figures);
+				const plant = await optionalPlant(ctx, part, name, figures, load);
 				if (!plant) throw new Error(`${trees.url} or ${shrubs.url} has no ${name} with its card`);
 				return [name, plant];
 			}),
 		),
 	) as Record<Species, Plant>;
-	return { species, cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures) };
+	return {
+		species,
+		cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures, load),
+	};
 }
 
 /** The file that holds the island's people and vehicles. */
@@ -340,8 +353,11 @@ function walkerOf(
  * Loads the file that holds the island's people and vehicles. The name lists that a walker copy
  * hides are built from every model in the file, so a copy draws only the walker that it stands.
  */
-export async function loadLifeModels({ assets }: SketchContext): Promise<TrafficModels> {
-	const prefab = await assets.loadGltf(LIFE_MODEL);
+export async function loadLifeModels(
+	{ assets }: SketchContext,
+	load?: LoadGltfOptions,
+): Promise<TrafficModels> {
+	const prefab = await assets.loadGltf(LIFE_MODEL, load);
 	const part = partsOf(prefab);
 	const hidden: string[] = [];
 	const car = vehicleParts(part, 'hatchback', hidden);

@@ -6,7 +6,7 @@
 // The files' environments turn slowly. setEnvironment and setBackground allocate nothing, so they
 // can change every frame. A reflection pass draws the spheres and the background mirrored across
 // the floor, and the floor's custom material lights that picture as its reflection.
-import { defineSketch } from '@null3d/engine';
+import { defineSketch, type Environment } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { sampleUrl } from '../lib/samples';
@@ -34,13 +34,32 @@ fn surface(input: SurfaceInput) -> Surface {
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, render, post, time } = ctx;
 	reportLoading(ctx);
-	const [sunset, studio, sky] = await Promise.all([
+	// The sunset is the first view. The studio's map shows at the second step of the cycle, so it
+	// loads after the first frame in a later residency group: the first frame does not wait for its
+	// bytes, decode or filter. Until it arrives, the studio's step shows the sunset.
+	const [sunset, sky] = await Promise.all([
 		assets.loadEnvironment(sampleUrl('sources/hdri/polyhaven/venice_sunset/venice_sunset_2k.hdr')),
-		assets.loadEnvironment(
-			sampleUrl('sources/hdri/polyhaven/studio_small_09/studio_small_09_1k.exr'),
-		),
 		assets.skyEnvironment(),
 	]);
+	let studio: Environment | undefined;
+	void ctx.engine.firstFrame
+		.then(() =>
+			assets.loadEnvironment(
+				sampleUrl('sources/hdri/polyhaven/studio_small_09/studio_small_09_1k.exr'),
+				{ group: 'studio' },
+			),
+		)
+		.then(
+			(loaded) => {
+				studio = loaded;
+			},
+			(error: unknown) => {
+				console.warn(
+					'environment: the studio map is unavailable, so its step shows the sunset',
+					error,
+				);
+			},
+		);
 	// The generated sky: a sun low over the far side of the floor, and a few clouds.
 	const daylight = {
 		sky: { sunPosition: [0.5, 0.25, -0.8] as const, turbidity: 3, cloudCoverage: 0.3 },
@@ -102,7 +121,7 @@ export default defineSketch(async (ctx) => {
 				scene.setEnvironment(sky, still);
 				scene.setBackground(daylight, still);
 			} else {
-				const environment = shown === 0 ? sunset : studio;
+				const environment = shown === 0 ? sunset : (studio ?? sunset);
 				scene.setEnvironment(environment, display);
 				scene.setBackground(environment, display);
 			}
