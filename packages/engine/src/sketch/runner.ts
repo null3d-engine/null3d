@@ -1819,10 +1819,12 @@ export class SketchRunner {
 		const idleFull = named & ~(loads | this.waitingFullGroups);
 		this.resolveWaits(idle);
 		this.resolveFullWaits(idleFull);
+		// One timestamp serves both marks when they fall in the same frame.
+		let now = -1;
 		const fresh = idle & ~this.residentGroups;
 		if (fresh !== 0) {
 			this.residentGroups = (this.residentGroups | fresh) >>> 0;
-			const now = performance.now();
+			now = performance.now();
 			// The first frame waits for the first view's first maps alone, so its uploads end with
 			// that group's residency, which the header holds before the host hears of the group.
 			if ((fresh & 1) !== 0) this.record.markUploadDone(now);
@@ -1836,7 +1838,8 @@ export class SketchRunner {
 		}
 		if (!this.allFullResident && this.residentFullGroups === named) {
 			this.allFullResident = true;
-			this.record.markTexturesResident(performance.now());
+			if (now < 0) now = performance.now();
+			this.record.markTexturesResident(now);
 			this.sketch.texturesResident?.();
 		}
 	}
@@ -2171,12 +2174,13 @@ export class SketchRunner {
 		}
 		if (this.uploadStallReported || now - this.uploadStallSince < UPLOAD_STALL_SECONDS) return;
 		this.uploadStallReported = true;
-		this.sketch.textureStall?.(
-			new EngineError(
-				'E1109',
-				`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
-			),
+		const error = new EngineError(
+			'E1109',
+			`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
 		);
+		// A later group's load that waits for this upload fails with the stall, not for ever.
+		this.residency.failTurns(error);
+		this.sketch.textureStall?.(error);
 	}
 
 	/**

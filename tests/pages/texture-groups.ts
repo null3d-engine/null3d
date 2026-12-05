@@ -65,6 +65,11 @@ run('texture-groups', async () => {
 	const mode = (params.get('mode') ?? 'first-view') as GroupsMode;
 	const progressive = params.get('progressive') === '1';
 	const holdBackLevels = Number(params.get('holdBack')) || undefined;
+	const ktx2 = params.get('ktx2') === '1';
+	const memory = params.get('memory') === '1';
+	const copies = params.get('copies');
+	const uploadBytesPerFrame = Number(params.get('upload')) || undefined;
+	const waveEnabled = params.get('wave') !== '0';
 	const sketchReports: Record<string, unknown> = {};
 	/** When each sketch report arrived, in ms from the start. */
 	const arrived: Record<string, number> = {};
@@ -87,9 +92,13 @@ run('texture-groups', async () => {
 			rows: ROWS,
 			progressive,
 			holdBackLevels,
+			ktx2,
+			uploadBytesPerFrame,
+			wave: waveEnabled,
 		},
 		maxPixelRatio: 1,
 		preset: 'low',
+		keepTextureCopies: copies === 'on' ? true : copies === 'off' ? false : undefined,
 		onProgress(stage, figures?: StartupProgress) {
 			if (figures?.unit !== 'textures') return;
 			progress[`${stage} ${figures.group}`] = { done: figures.done, total: figures.total };
@@ -124,20 +133,26 @@ run('texture-groups', async () => {
 		detail,
 		detailFull,
 		all,
-		mode === 'first-frame' ? wave : undefined,
+		mode === 'first-frame' && waveEnabled ? wave : undefined,
 	]);
+	// The engine's WebAssembly memory keeps the size that it grew to, so this is its peak.
+	const wasmBytes = memory ? ((await engine.measure(2)).memory.wasmBytes ?? null) : null;
 	const last = await engine.captureFrame();
 	const engineMode = engine.mode;
 	await engine.destroy();
 	return {
 		mode: engineMode,
 		groupsMode: mode,
-		progressive: { enabled: progressive, holdBackLevels: holdBackLevels ?? (progressive ? 1 : 0) },
+		progressive: {
+			enabled: progressive,
+			holdBackLevels: holdBackLevels ?? (progressive ? 1 : 0),
+		},
 		times,
 		arrived,
 		atFirstFrame: { frame: first.frame, ...textured(first) },
 		atEnd: { frame: last.frame, ...textured(last) },
 		endHash: pixelHash(last),
+		wasmBytes,
 		detailAtFirstView,
 		progress,
 		sketch: sketchReports,

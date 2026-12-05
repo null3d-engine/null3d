@@ -10,6 +10,7 @@ import {
 	TEXTURE_FORMAT_SRGB,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
+	TEXTURE_STAT_HELD_BACK_LEVELS,
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_RELOAD_LEVEL,
 	TEXTURE_STAT_RELOAD_TEXTURE,
@@ -62,6 +63,11 @@ function fakeCore(
 	const regions: number[][] = [];
 	const destroyed: number[] = [];
 	const sent: [number, ImageBitmap | GeneratorSource][] = [];
+	/** The levels that each texture's progressive first map holds back. */
+	const heldBack = new Map<number, number>();
+	/** The priority that each texture was given, and the progressive calls made. */
+	const priorities: [number, number][] = [];
+	const progressives: [number, number][] = [];
 	/** The messages that the sketch sent to the page. */
 	const posts: [string, unknown][] = [];
 	let nextImage = 0;
@@ -117,7 +123,19 @@ function fakeCore(
 						? Number(uploading)
 						: field === TEXTURE_STAT_WAITING
 							? Number(uploading) * 2
-							: 0,
+							: field === TEXTURE_STAT_HELD_BACK_LEVELS
+								? (heldBack.get(texture) ?? 0)
+								: 0,
+		setTexturePriority: (texture: number, priority: number) => {
+			priorities.push([texture, priority]);
+			return 0;
+		},
+		setTextureProgressive: (texture: number, requested: number) => {
+			progressives.push([texture, requested]);
+			heldBack.set(texture, requested);
+			return 0;
+		},
+		setTextureFullChains: () => 0,
 		textureLayer: (texture: number) => (texture === 7 ? 3 : 0),
 		destroyTexture: (texture: number) => {
 			destroyed.push(texture);
@@ -155,6 +173,9 @@ function fakeCore(
 		posts,
 		memory,
 		clock,
+		heldBack,
+		priorities,
+		progressives,
 		setUploading: (value: boolean) => {
 			uploading = value;
 		},
@@ -877,4 +898,80 @@ describe('loads of textures again for the texture memory budget', () => {
 		expect(failed).toEqual([]);
 		expect(asked).toEqual(pending.slice(2));
 	});
+});
+
+test('fromData calls the progressive step, and one level of data holds none', () => {
+	const { textures, progressives, priorities } = fakeCore();
+	const made = textures.fromData({
+		width: 2,
+		height: 2,
+		data: new Uint8Array(16),
+		progressive: true,
+	});
+	expect(progressives).toEqual([[made.handle, 1]]);
+	textures.fromData({ width: 2, height: 2, data: new Uint8Array(16), priority: 10 });
+	expect(priorities).toEqual([[made.handle, 10]]);
+});
+
+test('fromDataLevels calls the progressive step with the levels it asks for', () => {
+	const { textures, progressives } = fakeCore();
+	const made = textures.fromDataLevels(
+		{
+			width: 2,
+			height: 2,
+			depth: 1,
+			levels: 2,
+			format: 'rgba8unorm',
+			colorSpace: 'linear',
+			texels: new Uint8Array(20),
+		},
+		{ progressive: true, holdBackLevels: 2 },
+		'textures.fromDataLevels',
+	);
+	expect(progressives.at(-1)).toEqual([made.handle, 2]);
+});
+
+test('the progressive and priority options are checked in every build', () => {
+	const { textures } = fakeCore();
+	const texels = new Uint8Array(16);
+	const invalid: (() => unknown)[] = [
+		() =>
+			textures.fromData({
+				width: 2,
+				height: 2,
+				data: texels,
+				progressive: true,
+				holdBackLevels: 4,
+			}),
+		() =>
+			textures.fromData({
+				width: 2,
+				height: 2,
+				data: texels,
+				progressive: true,
+				holdBackLevels: 0,
+			}),
+		() => textures.fromData({ width: 2, height: 2, data: texels, holdBackLevels: 2 }),
+		() => textures.fromData({ width: 2, height: 2, data: texels, priority: 200 }),
+		() => textures.fromData({ width: 2, height: 2, data: texels, priority: 1.5 }),
+		() =>
+			textures.fromData({
+				width: 2,
+				height: 2,
+				data: texels,
+				progressive: 'yes' as unknown as boolean,
+			}),
+		() =>
+			textures.fromData({
+				width: 2,
+				height: 2,
+				depth: 2,
+				data: new Uint8Array(32),
+				progressive: true,
+			}),
+	];
+	for (const call of invalid) expect(call).toThrow('E1208');
+	expect(() =>
+		textures.fromData({ width: 2, height: 2, data: texels, progressive: true, holdBackLevels: 2 }),
+	).not.toThrow();
 });

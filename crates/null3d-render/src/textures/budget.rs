@@ -315,15 +315,17 @@ impl TextureStore {
         }
     }
 
-    /// The GPU bytes of a texture that the GPU holds without its largest `dropped` levels.
+    /// The GPU bytes of a texture that the GPU holds without its largest `dropped` levels, and
+    /// without the levels that a progressive first map holds back.
     fn bytes_at(&self, slot: &TextureSlot, dropped: u32) -> u64 {
         let key = self.arrays[slot.array as usize].key;
-        let width = format::level_size(slot.full[0], dropped);
-        let height = format::level_size(slot.full[1], dropped);
+        let removed = dropped + slot.held_back;
+        let width = format::level_size(slot.full[0], removed);
+        let height = format::level_size(slot.full[1], removed);
         let mips = if slot.mipmaps {
             format::full_chain(width, height)
         } else {
-            slot.full_levels() - dropped
+            slot.full_levels() - removed
         };
         format::layer_bytes(key.format, width, height, mips) * u64::from(key.depth)
     }
@@ -359,14 +361,20 @@ impl TextureStore {
     }
 
     /// Notes that a hidden texture will swap a texture's full chain in, and counts the mip levels
-    /// that the texture holds back until then. The hidden texture follows the texture's place in
-    /// the queue and swaps in through [`Self::swap_incoming`].
+    /// that the texture's first map holds back until then. The budget leaves these levels alone:
+    /// they are not its drops. The hidden texture follows the texture's place in the queue and
+    /// swaps in through [`Self::swap_incoming`].
     pub(super) fn begin_full_chain(&mut self, texture: Handle, held: u32) {
-        if let Ok(index) = self.handles.resolve(texture) {
-            self.set_dropped(index as usize, held);
+        if let Ok(slot) = self.slot_mut(texture) {
+            slot.held_back = held;
         }
         self.memory.reloads.push(texture);
         self.memory.epoch = self.memory.epoch.wrapping_add(1);
+    }
+
+    /// The mip levels that a texture's progressive first map holds back, or 0.
+    pub fn held_back_levels(&self, texture: Handle) -> Result<u32, TextureError> {
+        Ok(self.slot(texture)?.held_back)
     }
 
     /// Swaps each texture with its hidden texture once the hidden one's texels are on the GPU, and
@@ -396,6 +404,7 @@ impl TextureStore {
             (visible.state, visible.levels) = (hidden.state, hidden.levels);
             (visible.incoming, visible.reload) = (Handle::NONE, None);
             visible.full_pending = false;
+            visible.held_back = 0;
             let old = &mut self.textures[hidden_index as usize];
             (old.array, old.layer, old.group) = (slot.array, slot.layer, slot.group);
             (old.state, old.levels) = (slot.state, slot.levels);
@@ -422,6 +431,7 @@ impl TextureStore {
             || !slot.reloadable
             || slot.moving
             || slot.reload.is_some()
+            || slot.held_back > 0
             || slot.dropped >= MAX_DROPPED_LEVELS
         {
             return None;
@@ -486,6 +496,7 @@ impl TextureStore {
                 || texture.dropped == 0
                 || texture.moving
                 || texture.reload.is_some()
+                || texture.held_back > 0
                 || texture.unneeded >= texture.dropped
             {
                 continue;
@@ -1127,13 +1138,18 @@ mod tests {
         h.image(other, 256, 256);
         assert_eq!(
             (h.store.waiting_in(0), h.store.waiting_in(3)),
-            (1, 1),
-            "each load again waits in its owner's group"
+            (0, 0),
+            "a load again does not hold the first-map wait"
         );
-        assert_eq!(h.store.waiting_groups(), 0b1001);
+        assert_eq!(
+            (h.store.waiting_full_in(0), h.store.waiting_full_in(3)),
+            (1, 1),
+            "each load again waits in its owner's group's full count"
+        );
+        assert_eq!(h.store.waiting_groups(), 0);
         h.store.set_residency(first, 1).unwrap();
         assert_eq!(
-            (h.store.waiting_in(1), h.store.waiting_in(3)),
+            (h.store.waiting_full_in(1), h.store.waiting_full_in(3)),
             (1, 0),
             "a group change moves the load again with its owner"
         );
@@ -1142,6 +1158,11 @@ mod tests {
         h.frame();
         assert_eq!(dropped(&h, &textures[..2]), [0, 0]);
         assert_eq!(h.store.waiting_groups(), 0);
+        assert_eq!(
+            (h.store.waiting_full_in(1), h.store.waiting_full_in(3)),
+            (0, 0),
+            "the swaps end both full waits"
+        );
         let slot = h.store.slot(first).unwrap();
         assert_eq!(
             slot.residency, 1,

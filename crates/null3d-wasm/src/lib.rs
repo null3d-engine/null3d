@@ -3708,6 +3708,10 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),
             },
+            texture_stat::HELD_BACK_LEVELS => match textures.held_back_levels(handle) {
+                Ok(levels) => f64::from(levels),
+                Err(error) => return texture_failure(error),
+            },
             texture_stat::DROPPED_TOTAL => f64::from(textures.dropped().0),
             texture_stat::DROPPED_TEXTURES => f64::from(textures.dropped().1),
             texture_stat::BUDGET_EPOCH => f64::from(textures.budget_epoch()),

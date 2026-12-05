@@ -14,6 +14,8 @@
 import { defineSketch, type MeshArrays, type Texture } from '@null3d/engine';
 
 const MAP = new URL('../assets/textures/quarters.png', import.meta.url);
+/** The KTX2 file, whose transcoded data waits in engine memory until its upload, as the game's do. */
+const KTX2 = new URL('../assets/textures/budget-checker-etc1s.ktx2', import.meta.url);
 
 /** A square that faces the camera, a little smaller than its cell, with the map's whole area on it. */
 const QUAD: MeshArrays = {
@@ -37,6 +39,12 @@ export interface GroupsData {
 	progressive?: boolean;
 	/** The mip levels that a progressive first map leaves out. */
 	holdBackLevels?: number;
+	/** True to load a KTX2 file, so the textures' data waits in engine memory. */
+	ktx2?: boolean;
+	/** The texel bytes that one frame uploads, or undefined for the page's own figure. */
+	uploadBytesPerFrame?: number;
+	/** False to skip the second wave of later-group loads. */
+	wave?: boolean;
 }
 
 /** The loads of the second wave into the later group, at addresses that no quad's map has. */
@@ -57,7 +65,11 @@ export default defineSketch<GroupsData>(
 		time,
 		engine,
 	}) => {
-		quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
+		quality.set({
+			uploadBytesPerFrame: (data as GroupsData).uploadBytesPerFrame ?? 64 * 1024,
+			minRenderScale: 1,
+			maxRenderScale: 1,
+		});
 		post.set({ toneMapping: 'none' });
 		scene.setBackground('#000000');
 		const {
@@ -68,7 +80,10 @@ export default defineSketch<GroupsData>(
 			rows,
 			progressive: wanted,
 			holdBackLevels,
+			ktx2,
+			wave: withWave = true,
 		} = data as GroupsData;
+		const map = ktx2 ? KTX2 : MAP;
 		const camera = scene.createOrthographicCamera({
 			left: 0,
 			right: columns,
@@ -96,7 +111,7 @@ export default defineSketch<GroupsData>(
 		// production build inlines the image as a data URL, which takes a fragment rather than a
 		// query for the address to differ.
 		const textureUrl = (k: number): URL => {
-			const address = new URL(MAP);
+			const address = new URL(map);
 			if (address.protocol === 'data:') address.hash = String(k);
 			else address.searchParams.set('texture', String(k));
 			return address;
@@ -123,20 +138,23 @@ export default defineSketch<GroupsData>(
 		);
 		const report = (name: string) => () =>
 			page.post(name, { frame: time.frame, waiting: textures.pendingUploads });
-		/** The mip levels that the quads' maps hold back from the GPU, one entry for each map set. */
+		/** The mip levels that the quads' maps hold back, and those that the budget dropped. */
+		const heldBack = () => maps.map((map) => map?.heldBackLevels ?? -1);
 		const dropped = () => maps.map((map) => map?.droppedLevels ?? -1);
 		void engine.firstFrame.then(() =>
 			page.post('first-frame', {
 				frame: time.frame,
 				waiting: textures.pendingUploads,
-				dropped: maps.slice(0, firstView).map((map) => map?.droppedLevels ?? -1),
+				heldBack: maps.slice(0, firstView).map((map) => map?.heldBackLevels ?? -1),
 			}),
 		);
 		void engine.resident().then(report('first-view'));
 		void engine.resident('detail').then(report('detail'));
 		void engine
 			.resident('detail', { full: true })
-			.then(() => page.post('full', { frame: time.frame, dropped: dropped() }));
+			.then(() =>
+				page.post('full', { frame: time.frame, heldBack: heldBack(), dropped: dropped() }),
+			);
 		if (mode === 'all') {
 			for (const [k, map] of (await Promise.all(loads)).entries()) place(k, map);
 			return {};
@@ -146,28 +164,29 @@ export default defineSketch<GroupsData>(
 				page.post('detail-start', { frame: time.frame });
 				for (let k = firstView; k < total; k++) void start(k).then((map) => place(k, map));
 			});
-			void engine.resident('detail').then(() => {
-				let waveLanded = 0;
-				for (let k = 0; k < WAVE; k++)
-					void load(WAVE_FIRST + k).then(() => {
-						waveLanded++;
-					});
-				const from = time.frame;
-				void engine.resident('detail').then(() =>
-					page.post('wave', {
-						from,
-						frame: time.frame,
-						waiting: textures.pendingUploads,
-						landed: waveLanded,
-					}),
-				);
-			});
+			if (withWave)
+				void engine.resident('detail').then(() => {
+					let waveLanded = 0;
+					for (let k = 0; k < WAVE; k++)
+						void load(WAVE_FIRST + k).then(() => {
+							waveLanded++;
+						});
+					const from = time.frame;
+					void engine.resident('detail').then(() =>
+						page.post('wave', {
+							from,
+							frame: time.frame,
+							waiting: textures.pendingUploads,
+							landed: waveLanded,
+						}),
+					);
+				});
 		}
 		for (const [k, map] of (await Promise.all(loads.slice(0, firstView))).entries()) place(k, map);
 		if (mode === 'first-view')
 			for (const [k, map] of loads.entries())
 				if (k >= firstView) void map.then((texture) => place(k, texture));
-		page.post('setup', { landed, mapProtocol: MAP.protocol });
+		page.post('setup', { landed, mapProtocol: map.protocol });
 		return {};
 	},
 );

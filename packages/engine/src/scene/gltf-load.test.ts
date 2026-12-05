@@ -492,6 +492,7 @@ test('a first view’s model that waits for a later group’s shared image hurri
 		},
 		setPriority: () => {},
 		waitingGroups: 0,
+		waitingFullGroups: 0,
 	};
 	const hurried: string[] = [];
 	const hurry = (at: URL) => hurried.push(at.pathname);

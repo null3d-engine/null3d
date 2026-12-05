@@ -851,6 +851,33 @@ describe('SketchRunner', () => {
 		expect(reader.texturesResidentTime).toBe(resident);
 	});
 
+	it('keeps a progressive first view’s reduced uploads before its full chain, as separate times', async () => {
+		let waiting = 1;
+		let full = 1;
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: {
+				textureStat: waitingTextures(
+					() => waiting,
+					() => (waiting > 0 ? 1 : 0),
+					() => full,
+				),
+			},
+		});
+		const reader = new MetricsReader(metrics);
+		runner.step(0);
+		expect([reader.uploadDoneTime, reader.texturesResidentTime]).toEqual([0, 0]);
+		// The first view's reduced first maps are up, while its full chains still upload.
+		waiting = 0;
+		runner.step(16);
+		const uploadDone = reader.uploadDoneTime;
+		expect(uploadDone).toBeGreaterThanOrEqual(reader.setupEnd);
+		expect(reader.texturesResidentTime).toBe(0);
+		// The full chains end later, so the textures-resident mark follows the upload-done mark.
+		full = 0;
+		runner.step(32);
+		expect(reader.texturesResidentTime).toBeGreaterThan(uploadDone);
+	});
+
 	it('keeps the end of the first frame’s uploads at the first view’s residency, before a later group’s', async () => {
 		let later: { end(): void } | undefined;
 		const { runner, metrics } = await start(

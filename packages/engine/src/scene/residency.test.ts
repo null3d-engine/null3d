@@ -25,6 +25,7 @@ function groupsOf() {
 		joinGroup: (texture, id) => moves.push(`join ${texture.handle} ${id}`),
 		setPriority: (texture, priority) => moves.push(`priority ${texture.handle} ${priority}`),
 		waitingGroups: 0,
+		waitingFullGroups: 0,
 	};
 	return { groups, reports, moves };
 }
@@ -174,6 +175,7 @@ describe('residency groups', () => {
 		function turnGroups() {
 			const groups = new ResidencyGroups();
 			let uploading = 0;
+			let fullUploading = 0;
 			groups.textures = {
 				setGroup: () => {},
 				joinGroup: () => {},
@@ -181,11 +183,17 @@ describe('residency groups', () => {
 				get waitingGroups() {
 					return uploading;
 				},
+				get waitingFullGroups() {
+					return fullUploading;
+				},
 			};
 			return {
 				groups,
 				set uploading(mask: number) {
 					uploading = mask;
+				},
+				set fullUploading(mask: number) {
+					fullUploading = mask;
 				},
 			};
 		}
@@ -235,6 +243,19 @@ describe('residency groups', () => {
 			later.end();
 		});
 
+		test('a load waits for an earlier group’s full chains, and goes when they end', async () => {
+			const context = turnGroups();
+			const { groups } = context;
+			groups.endSetup();
+			const later = groups.begin('detail', 'assets.loadTexture');
+			context.fullUploading = 0b1;
+			expect(await settled(later.waitForTurn())).toBe(false);
+			context.fullUploading = 0;
+			groups.poll();
+			expect(await settled(later.waitForTurn())).toBe(true);
+			later.end();
+		});
+
 		test('a load of a group waits for no load of its own group', async () => {
 			const { groups } = turnGroups();
 			groups.endSetup();
@@ -253,6 +274,60 @@ describe('residency groups', () => {
 			const later = groups.begin('detail', 'assets.loadTexture');
 			expect(await settled(later.waitForTurn())).toBe(true);
 			earlier.end();
+			later.end();
+		});
+
+		test('a stalled earlier upload fails a later group’s turn', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			const earlier = groups.begin(undefined, 'assets.loadTexture');
+			const later = groups.begin('detail', 'assets.loadTexture');
+			const turn = later.waitForTurn();
+			const stall = new Error('texture upload stalled');
+			groups.failTurns(stall);
+			await expect(turn).rejects.toBe(stall);
+			earlier.end();
+			later.end();
+		});
+
+		test('a scene swap resolves a waiting turn', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			const earlier = groups.begin(undefined, 'assets.loadTexture');
+			const later = groups.begin('detail', 'assets.loadTexture');
+			const turn = later.waitForTurn();
+			groups.abandon();
+			await expect(turn).resolves.toBeUndefined();
+			earlier.end();
+			later.end();
+		});
+
+		test('a GPU restart makes the gate wait for the earlier group again', async () => {
+			const context = turnGroups();
+			const { groups } = context;
+			groups.endSetup();
+			const later = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(later.waitForTurn())).toBe(true);
+			// The GPU restarted, so the earlier group's textures upload again.
+			context.uploading = 0b1;
+			expect(await settled(later.waitForTurn())).toBe(false);
+			context.uploading = 0;
+			groups.poll();
+			expect(await settled(later.waitForTurn())).toBe(true);
+			later.end();
+		});
+
+		test('a first view’s load goes while a later group’s load waits', async () => {
+			const { groups } = turnGroups();
+			groups.endSetup();
+			const first = groups.begin(undefined, 'assets.loadTexture');
+			const later = groups.begin('detail', 'assets.loadTexture');
+			expect(await settled(later.waitForTurn())).toBe(false);
+			// The first view's load is never gated, so a shared image can start at once.
+			const shared = groups.begin(undefined, 'assets.loadTexture');
+			expect(await settled(shared.waitForTurn())).toBe(true);
+			first.end();
+			shared.end();
 			later.end();
 		});
 	});

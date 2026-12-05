@@ -34,6 +34,7 @@ import {
 	TEXTURE_STAT_DROPPED_LEVELS,
 	TEXTURE_STAT_DROPPED_TEXTURES,
 	TEXTURE_STAT_DROPPED_TOTAL,
+	TEXTURE_STAT_HELD_BACK_LEVELS,
 	TEXTURE_STAT_IMAGES_SENT,
 	TEXTURE_STAT_LARGEST_FRAME_BYTES,
 	TEXTURE_STAT_LAST_FRAME_BYTES,
@@ -147,8 +148,12 @@ export interface ProgressiveOptions {
 	/**
 	 * True to upload a chain without its largest levels first, and the full chain behind it: the
 	 * first frame draws the reduced detail, and `engine.resident(group, { full: true })` resolves
-	 * once every full chain is up. The default is false. A texture of one mip level, or an image
-	 * with `mipmaps: false`, holds back nothing and uploads whole.
+	 * once every full chain is up. The default is false. It acts on textures loaded from a file,
+	 * through `assets.loadTexture` and `assets.loadGltf`, and on the data that
+	 * `textures.fromDataLevels` brings with its levels. `textures.fromData` brings one level,
+	 * and `textures.fromImageBitmap`, `fromCanvas` and `fromVideo` make one whole image or follow
+	 * a live source: there it uploads whole, and the option does nothing. A texture of one mip
+	 * level, or an image with `mipmaps: false`, holds back nothing.
 	 */
 	progressive?: boolean;
 	/**
@@ -598,10 +603,20 @@ export class Texture {
 
 	/**
 	 * The largest mip levels that the GPU does not hold, which the texture memory budget dropped:
-	 * 0 to 3. `width` and `height` stay the texture's own size.
+	 * 0 to 3. A progressive texture's held-back levels are not these: `heldBackLevels` gives
+	 * them. `width` and `height` stay the texture's own size.
 	 */
 	get droppedLevels(): number {
 		return this.textures.droppedLevelsOf(this);
+	}
+
+	/**
+	 * The largest mip levels that a progressive first map leaves out: 0 to 3. The full chain's
+	 * swap brings them back, so this is 0 once it is up, and on a texture that is not progressive.
+	 * `width` and `height` stay the texture's own size.
+	 */
+	get heldBackLevels(): number {
+		return this.textures.heldBackLevelsOf(this);
 	}
 
 	/**
@@ -996,7 +1011,7 @@ export class Textures {
 			'a texture',
 			true,
 		);
-		return this.droppedLevelsOf(texture);
+		return this.heldBackLevelsOf(texture);
 	}
 
 	/**
@@ -1521,6 +1536,9 @@ export class Textures {
 		const made = this.create(width, height, depth, format, texture, 'data', call);
 		try {
 			this.setData(made, data, call, false, flipY, sourceFormat);
+			// One level of data holds no level back, so this leaves an ordinary texture. The
+			// option acts on data that brings its levels, through fromDataLevels.
+			this.setProgressive(made, requestedHoldBack(texture), call);
 		} catch (error) {
 			made.destroy();
 			throw error;
@@ -1945,6 +1963,11 @@ export class Textures {
 	/** @internal */
 	droppedLevelsOf(texture: Texture): number {
 		return this.stat(TEXTURE_STAT_DROPPED_LEVELS, texture.handle);
+	}
+
+	/** @internal */
+	heldBackLevelsOf(texture: Texture): number {
+		return this.stat(TEXTURE_STAT_HELD_BACK_LEVELS, texture.handle);
 	}
 
 	/** @internal */

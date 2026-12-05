@@ -21,7 +21,10 @@ interface ProgressiveResult {
 	atEnd: { frame: number; firstView: number; detail: number; magenta: number; empty: number };
 	/** A hash of the last capture's pixels, which runs that drew the same picture share. */
 	endHash: number;
-	sketch: Record<string, { frame: number; waiting?: number; dropped?: number[] }> & {
+	sketch: Record<
+		string,
+		{ frame: number; waiting?: number; heldBack?: number[]; dropped?: number[] }
+	> & {
 		setup?: { landed: number; mapProtocol: string };
 	};
 }
@@ -41,11 +44,11 @@ async function run(
 
 /** True when every map of the first frame held back `held` levels, and the report has them all. */
 function heldBack(result: ProgressiveResult, held: number): boolean {
-	const dropped = result.sketch['first-frame']?.dropped;
+	const levels = result.sketch['first-frame']?.heldBack;
 	return (
-		dropped !== undefined &&
-		dropped.length === GROUP_FIRST_VIEW &&
-		dropped.every((levels) => levels === held)
+		levels !== undefined &&
+		levels.length === GROUP_FIRST_VIEW &&
+		levels.every((count) => count === held)
 	);
 }
 
@@ -86,6 +89,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		// The full chains arrive later, and then every texture holds every level.
 		expect(one.times.detailFull).toBeGreaterThan(one.times.detail);
 		expect(one.times.all).toBeGreaterThanOrEqual(one.times.detailFull);
+		expect(one.sketch.full?.heldBack?.every((levels) => levels === 0)).toBe(true);
 		expect(one.sketch.full?.dropped?.every((levels) => levels === 0)).toBe(true);
 		expect(one.atEnd).toMatchObject({
 			firstView: GROUP_FIRST_VIEW,
@@ -101,6 +105,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(two.progressive).toEqual({ enabled: true, holdBackLevels: 2 });
 		expect(heldBack(two, 2)).toBe(true);
 		expect(two.times.detailFull).toBeGreaterThan(two.times.detail);
+		expect(two.sketch.full?.heldBack?.every((levels) => levels === 0)).toBe(true);
 		expect(two.sketch.full?.dropped?.every((levels) => levels === 0)).toBe(true);
 		expect(two.atEnd).toMatchObject({
 			firstView: GROUP_FIRST_VIEW,

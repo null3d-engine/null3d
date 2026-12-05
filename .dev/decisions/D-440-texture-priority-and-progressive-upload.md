@@ -44,6 +44,8 @@ Progressive upload is a load option. `loadTexture`, `loadGltf` and every texture
 
 The core makes two waiting counts per group: the textures whose first map waits, and those whose full chain is not up. The first-frame hold and upload-only frames read the first count. `engine.resident(group)` reads it too. `engine.resident(group, { full: true })`, `engine.texturesResident` and the textures-resident mark read the second. The upload-done mark stays at the first view's first maps.
 
+A progressive hold is not a budget drop. The store keeps the held levels in a field of their own, and the budget's drop and restore candidates skip a texture that holds them. So `texture.droppedLevels` and `quality.textureMemory` keep counting the budget's drops alone, and the budget neither restores a hold nor truncates or reloads the shared copy while the first map and the full chain read it.
+
 A hidden full chain waits until its first map uploaded in an earlier frame. So the frame that follows a first map's landing draws the reduced chain. It swaps in the frame after it uploads.
 
 After the setup, a later group's load waits for the earlier groups' loads and first-map uploads before it reads files. The gate does not apply to the setup's loads or to hold mode, where waiting for frames would deadlock.
@@ -60,7 +62,7 @@ Rejected:
 
 ## Consequences
 
-- Public: `priority`, `progressive` and `holdBackLevels` in `TextureOptions`; `priority` in `LoadGroupOptions`, and `progressive` and `holdBackLevels` in `LoadGltfOptions`; `ResidentOptions.full`; `engine.resident(group, { full: true })` on the page and in the sketch. `texture.droppedLevels` gives the held levels while the full chain uploads.
+- Public: `priority`, `progressive` and `holdBackLevels` in `TextureOptions`; `priority` in `LoadGroupOptions`, and `progressive` and `holdBackLevels` in `LoadGltfOptions`; `ResidentOptions.full`; `engine.resident(group, { full: true })` on the page and in the sketch. `texture.heldBackLevels` gives the levels that the first map leaves out. `texture.droppedLevels` keeps its meaning of the memory budget's drops.
 - Unchanged: `engine.resident(group)` and the upload-done mark mean first maps; `engine.texturesResident` and the textures-resident mark now mean full chains everywhere.
 - The core: `Source::ReducedData` reads the kept levels past the held ones. A hidden texture's source owns the copy. `set_progressive` moves the visible texture to the smaller array and links the hidden chain. The store keeps two counts per group, and the queue orders by the key.
 - Docs: [Page API: createEngine](../../docs/api/engine.md#residency-groups) and [Textures](../../docs/api/textures.md) hold the rules. The skill's quick reference names the options and the full wait.

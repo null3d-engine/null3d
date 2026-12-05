@@ -2805,6 +2805,7 @@ declare class Texture {
 	get droppedLevels(): number;
 	readonly format: CompressedTextureFormat | EnvironmentFormat | TextureFormat;
 	get height(): number;
+	get heldBackLevels(): number;
 	get layer(): number;
 	refresh(rect?: CanvasRect): boolean;
 	update(source: ImageBitmap | TextureDataArray): void;

@@ -46,6 +46,8 @@ export interface GroupSetter {
 	setPriority(texture: GroupedTexture, priority: number, call: string): void;
 	/** The residency groups that hold a texture whose first map is not on the GPU yet. */
 	readonly waitingGroups: number;
+	/** The residency groups that hold a texture whose full chain is not on the GPU yet. */
+	readonly waitingFullGroups: number;
 }
 
 /**
@@ -163,7 +165,8 @@ export class ResidencyGroups {
 	/** True in hold mode, where a load after the setup is not gated. */
 	holdsFrames = false;
 	/** The later groups' loads that wait for an earlier group to go quiet before they read files. */
-	private readonly turns: { id: number; resolve: () => void }[] = [];
+	private readonly turns: { id: number; resolve: () => void; reject: (error: Error) => void }[] =
+		[];
 	/** @internal The number of the scene: a swap gives the next scene another. */
 	scene = 0;
 	/** @internal Moves textures between groups in the core, once the textures exist. */
@@ -252,7 +255,15 @@ export class ResidencyGroups {
 	waitForTurn(id: number): Promise<void> {
 		if (id === 0 || this.setupRunning || this.holdsFrames || this.earlierIdle(id))
 			return Promise.resolve();
-		return new Promise<void>((resolve) => this.turns.push({ id, resolve }));
+		return new Promise<void>((resolve, reject) => this.turns.push({ id, resolve, reject }));
+	}
+
+	/**
+	 * Fails every later group's waiting turn with `error`, as a stalled earlier upload does. The
+	 * load that waits then fails with the engine's stall error rather than waiting for ever.
+	 */
+	failTurns(error: Error): void {
+		for (const turn of this.turns.splice(0)) turn.reject(error);
 	}
 
 	/**
@@ -269,10 +280,10 @@ export class ResidencyGroups {
 		}
 	}
 
-	/** True when no group before `id` has a load running or a texture whose first map waits. */
+	/** True when no group before `id` has a load running or a texture whose full chain waits. */
 	private earlierIdle(id: number): boolean {
 		const earlier = (1 << id) - 1;
-		const uploading = this.textures?.waitingGroups ?? 0;
+		const uploading = (this.textures?.waitingGroups ?? 0) | (this.textures?.waitingFullGroups ?? 0);
 		return (this.loading & earlier) === 0 && (uploading & earlier) === 0;
 	}
 

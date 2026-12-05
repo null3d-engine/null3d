@@ -326,6 +326,9 @@ struct TextureSlot {
     full: [u32; 2],
     /// The largest mip levels that the GPU does not hold, which the memory budget dropped.
     dropped: u32,
+    /// The largest mip levels that a progressive first map leaves out until its full chain swaps
+    /// in. The memory budget does not drop or restore them.
+    held_back: u32,
     /// True when the page can load the texture's texels again, at any level, as it can a file's.
     /// Only such a texture drops levels, so every level it drops can come back.
     reloadable: bool,
@@ -374,6 +377,7 @@ impl TextureSlot {
             state: State::Empty,
             full: [width, height],
             dropped: 0,
+            held_back: 0,
             reloadable: false,
             moving: false,
             reload: None,
@@ -392,7 +396,7 @@ impl TextureSlot {
 
     /// The mip levels that texels which bring their own levels hold at the texture's own size.
     fn full_levels(&self) -> u32 {
-        self.levels + self.dropped
+        self.levels + self.dropped + self.held_back
     }
     /// True for a texture whose texels reached the GPU in the array's current generation, so its
     /// GPU texture holds them even while newer texels wait to upload: a grading table that a later
@@ -1500,6 +1504,7 @@ impl TextureStore {
         if !slot.mipmaps {
             slot.levels = slot.full_levels();
         }
+        slot.held_back = 0;
         slot.reloadable = false;
         self.forget_dropped(texture);
         let slot = self.slot_mut(texture)?;
@@ -1605,7 +1610,9 @@ impl TextureStore {
             if matches!(texture.state, State::Queued { .. }) {
                 self.waiting_in[group] += 1;
                 self.waiting_full_in[group] += 1;
-            } else if texture.full_pending {
+            } else if texture.full_pending || texture.incoming != Handle::NONE {
+                // A hidden full chain waits for its swap, whether a progressive first map or the
+                // memory budget's load again asked for it. The first-map count leaves it out.
                 self.waiting_full_in[group] += 1;
             }
         }
@@ -1727,11 +1734,11 @@ impl TextureStore {
         if key.kind != Kind::Layers || key.depth != 1 {
             return Err(TextureError::Unsupported);
         }
-        // The chain that the texels bring, or that the GPU makes from one image.
-        let chain = if slot.mipmaps {
-            format::full_chain(slot.full[0], slot.full[1])
-        } else {
-            slot.full_levels()
+        // The chain that the texels bring. An image's GPU makes its mip levels, so its chain is
+        // the full one; data brings only the levels that it holds, and one-level data holds none.
+        let chain = match source {
+            Source::Image { .. } if slot.mipmaps => format::full_chain(slot.full[0], slot.full[1]),
+            _ => slot.full_levels(),
         };
         if chain < 2 {
             return Ok(0);
@@ -4410,7 +4417,8 @@ mod tests {
         };
         // Two levels of 32 x 32 and 16 x 16 texels stay in the buffer for the full chain.
         assert_eq!(skip, 4096 + 1024);
-        assert_eq!(h.store.dropped_levels(texture), Ok(2));
+        assert_eq!(h.store.held_back_levels(texture), Ok(2));
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
         assert_eq!(
             (h.store.waiting_in(0), h.store.waiting_full_in(0)),
             (1, 1),
@@ -4463,7 +4471,7 @@ mod tests {
             "the reduced chain still draws while the full chain lands"
         );
         h.frame();
-        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
         assert_eq!(h.store.waiting_full_groups(), 0);
         assert_eq!(h.store.bytes(texture), Ok(4096 + 1024 + 256 + 64 + 16 + 4));
         // The held copy leaves engine memory once no list reads it.
@@ -4506,10 +4514,11 @@ mod tests {
         let uploads = ops(&commands, Op::UploadImage);
         assert_eq!(uploads[0][5], 16, "the first map is the reduced image");
         assert_eq!(h.store.ready_layer(texture), Some(0));
-        assert_eq!(h.store.dropped_levels(texture), Ok(1));
-        h.frame();
-        h.frame();
+        assert_eq!(h.store.held_back_levels(texture), Ok(1));
         assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        h.frame();
+        h.frame();
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
         assert_eq!(h.store.waiting_full_groups(), 0);
         assert_eq!(h.store.bytes(texture), Ok(layer_bytes(32, 32)));
         for _ in 0..3 {
@@ -4563,9 +4572,53 @@ mod tests {
         for _ in 0..12 {
             h.frame();
         }
-        assert_eq!(h.store.dropped_levels(one), Ok(0));
-        assert_eq!(h.store.dropped_levels(two), Ok(0));
+        assert_eq!(h.store.held_back_levels(one), Ok(0));
+        assert_eq!(h.store.held_back_levels(two), Ok(0));
         assert_eq!(h.store.waiting_full_groups(), 0);
+    }
+
+    #[test]
+    fn a_tight_memory_budget_leaves_a_progressive_texture_and_its_copy_alone() {
+        let mut h = Harness::new();
+        let texture = h.store.create(level_desc(64, 64, 7)).unwrap();
+        fill(&mut h.store, texture, 64, 64);
+        assert_eq!(h.store.set_progressive(texture, 2), Ok(2));
+        // The first map reads the kept levels from the whole copy, which the full chain reads too.
+        assert_eq!(data_held(&h.store), 1);
+        let words: usize = h.store.data.iter().map(Vec::len).sum();
+        assert_eq!(words as u64 * 4, layer_bytes(64, 64));
+        // The budget is far below the texture's bytes, so the budget would drop levels if it
+        // could. It must not touch the progressive hold or the shared copy.
+        h.store.set_memory_budget(1024);
+        for _ in 0..8 {
+            h.frame();
+            assert_eq!(h.store.dropped(), (0, 0), "the hold is not a budget drop");
+        }
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        assert_eq!(h.store.bytes(texture), Ok(layer_bytes(64, 64)));
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert_eq!(data_held(&h.store), 0, "the copy is freed after the swap");
+    }
+
+    #[test]
+    fn one_level_data_holds_no_progressive_level_even_when_the_gpu_makes_its_mips() {
+        let mut h = Harness::new();
+        // Data whose GPU makes the mip levels brings one level, so it can hold none.
+        let texture = h
+            .store
+            .create(TextureDesc {
+                mipmaps: true,
+                levels: 1,
+                ..data_desc(8, 8, 1)
+            })
+            .unwrap();
+        fill(&mut h.store, texture, 8, 8);
+        assert_eq!(h.store.set_progressive(texture, 2), Ok(0));
+        assert!(!h.store.slot(texture).unwrap().full_pending);
+        assert_eq!(h.store.held_back_levels(texture), Ok(0));
     }
 
     #[test]
