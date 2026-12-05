@@ -8,6 +8,7 @@
 // background, how far each blue one lay from the steady frame, and how long the environment took:
 // until it resolved, and until the first frame that uses it.
 import { createEngine } from '@null3d/engine';
+import { changedPixels, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';
 
 /** The captures with the blue background that the page takes. */
@@ -18,32 +19,9 @@ const BLUE_FRAMES = 30;
  */
 const SET_LIMIT_MS = 60_000;
 const FRAMES_LIMIT_MS = 120_000;
-/** A channel that differs from the steady frame by more than this counts the pixel as changed. */
-const CHANNEL_STEP = 4;
-
-interface Frame {
-	width: number;
-	height: number;
-	pixels: Uint8Array;
-}
 
 /** True when the frame's top left pixel is the blue background, which comes with the room. */
 const isBlue = ({ pixels }: Frame) => (pixels[2] as number) > (pixels[0] as number) + 40;
-
-/** The pixels of `frame` with any channel more than a step from `steady`'s. */
-function changed(frame: Frame, steady: Frame): number {
-	let count = 0;
-	for (let at = 0; at < frame.pixels.length; at += 4)
-		for (let c = 0; c < 3; c++)
-			if (
-				Math.abs((frame.pixels[at + c] as number) - (steady.pixels[at + c] as number)) >
-				CHANNEL_STEP
-			) {
-				count++;
-				break;
-			}
-	return count;
-}
 
 /** The mean of the red, green and blue channels over the middle tenth of the frame. */
 function middle({ width, height, pixels }: Frame): number {
@@ -125,7 +103,7 @@ run('room-light', async () => {
 		blackFrames,
 		blueFrames: blue.length,
 		/** The changed pixels of each blue frame, against the steady frame. */
-		blueChanged: blue.map((frame) => changed(frame, steady)),
+		blueChanged: blue.map((frame) => changedPixels(frame, steady)),
 		/** The sphere's middle, lit by the room in the steady frame and unlit before the request. */
 		litMiddle: middle(steady),
 		unlitMiddle: middle(dark),

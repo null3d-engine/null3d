@@ -133,7 +133,7 @@ Where the GPU path has no timer queries, the GPU bar reads `not measured` and st
 
 ### Frame figures in the sketch
 
-`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay. The counts of triangles and objects arrive late where the GPU culls on WebGPU, as [Triangles and objects](#triangles-and-objects) explains. [FrameStats](reference/stats.md#framestats) lists every figure.
+`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay. The counts of triangles and objects arrive late where the GPU culls on WebGPU, as [Triangles and objects](#triangles-and-objects) explains. [FrameStats](reference/stats.md#framestats) lists every figure. Its `materials` figure counts the places of the table of materials in use, as `engine.measure` does, so a sketch can show that a change made no new material.
 
 ```ts
 export default defineSketch(({ debug, page, time }) => {

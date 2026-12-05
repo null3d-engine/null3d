@@ -9,14 +9,15 @@ summary: "Built-in materials; shader variants; pipeline warm-up; why a new combi
 ```mermaid
 flowchart LR
     values["Values:<br/>color, metalness, roughness, emissive"] -->|"set() writes them"| row["The material's row<br/>in the material table"]
-    fixed["Options fixed at creation:<br/>kind, maps, vertexColors, alphaMode, doubleSided, depth"] --> key["Pipeline key"]
+    fixed["Options fixed at creation:<br/>kind, vertexColors, alphaMode, doubleSided, depth"] --> key["Pipeline key"]
+    maps["Texture maps:<br/>setMaps() changes them"] --> key
     format["The mesh's vertex format"] --> key
     key -->|"compiled once per key"| pipeline["Render pipeline:<br/>shader variant and state"]
     row --> draw["Each draw"]
     pipeline --> draw
 ```
 
-A material has two parts. Its values, such as its color and roughness, sit in one row of a table that every shader reads. Its kind and its fixed options choose the render pipeline that draws it.
+A material has two parts. Its values, such as its color and roughness, sit in one row of a table that every shader reads. Its kind, its maps and its fixed options choose the render pipeline that draws it.
 
 The GPU compiles a pipeline once for each combination of its shader variant, its state and the mesh's vertex format. A new combination therefore costs a compile, while a new value costs almost nothing.
 
@@ -46,6 +47,8 @@ paint.set({ roughness: 0.2, emissive: '#ff4000', emissiveIntensity: 0.5 });
 ## Fixed options choose the pipeline
 
 A feature that changes what a shader costs is a variant of the shader, which the engine compiles only for the materials that need it. Other options change the pipeline's state. Either way, the option is fixed when you create the material. The [`shaders.toml`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) manifest lists the variants, and the [`variants.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/variants.ts) and [`pipelines.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs) modules turn the options into a pipeline key.
+
+Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-maps) changes them in place, and the next frame picks the variant again.
 
 | Option | Where it goes |
 | --- | --- |

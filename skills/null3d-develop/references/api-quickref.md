@@ -409,8 +409,9 @@ const paint = materials.standard({
 const glow = materials.unlit({ color: '#ffcc00' });      // its color as it is, whatever the lights
 paint.set({ roughness: 0.4 });  // changes only the options you pass; set() is for setup, several values at once
 paint.setUniform('roughness', 0.4);  // one value per call and no allocation: the call for a value a frame changes
+paint.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });  // changes maps in place, no new material; null takes one away, a map left out stays
 
-const brick = materials.standard({   // maps are fixed at creation; the mesh needs texture coordinates
+const brick = materials.standard({   // setMaps changes the maps later; the mesh needs texture coordinates
   map: color,                        // sRGB texture; multiplies color (its alpha multiplies opacity)
   metalnessRoughnessMap: orm,        // linear: roughness in G, metalness in B, as glTF packs them
   aoMap: orm, aoMapIntensity: 1,     // linear: occlusion in R darkens ambient light
@@ -424,8 +425,8 @@ const brick = materials.standard({   // maps are fixed at creation; the mesh nee
   lightMapDirection: bakedDirection,         // a directional bake: its directionTexture, the light
                                               // map's own texture with the direction in its level 1;
                                               // bends the baked light with the normal map
-  lightMapOffset: [0, 0], lightMapRepeat: [1, 1],  // a bake's own placement of the light map
-  lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8
+  lightMapOffset: [0, 0], lightMapRepeat: [1, 1],  // a bake's own placement of the light map; set() changes it
+  lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8; set() changes it
   specularIntensityMap: spec, specularColorMap: tint,  // intensity in linear alpha; color in sRGB
   envIntensity: 1,                   // the scene environment's light on this material
   probeReflections: true,            // the scene's reflection probes light it in their boxes
@@ -456,8 +457,9 @@ worn.destroy();   // objects that still use it draw nothing; its place frees onc
 - Full shaders work in `materials.shader`: a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one (`guides/custom-shaders`). They take no textures.
 - A custom material's `textures` option gives the textures that its WGSL declares, up to 6, fixed at creation. `references/shaders.md` section 4 has the rules. Standard texture maps do not reach `materials.shader`.
 - `material.destroy()` frees a material that no object needs. Objects that still use it draw nothing, and later calls with it throw E1101. Its textures stay: destroy them apart.
-- `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. `probeReflections: false` leaves a surface the environment's light where it lies in a reflection probe's box, and it is fixed when the material is created. `materials.shadowCatcher({ color, opacity })` makes a ground plane that shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
-- `set()` changes values cheaply at any time. Options that change the shader or the pipeline are fixed when you create the material. They are the texture maps, `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
+- `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. With `probeReflections: false`, a surface keeps the environment's light where it lies in a reflection probe's box, and `set()` changes it. A ground plane made with `materials.shadowCatcher({ color, opacity })` shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
+- `set()` changes values cheaply at any time. A standard material's or a decal's maps change in place with `setMaps()`, which takes no new place in the table of 1,024 materials. A layer's maps need the layer at creation (`clearcoat: 0` and so on). The bump map, the displacement map and `parallax` stay as created, and a light map of another `scale` keeps the material's `lightMapIntensity`.
+- Other options that change the shader or the pipeline are fixed when you create the material. They are `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
 
 ## 10. Textures (`api/textures`)
 
@@ -534,7 +536,9 @@ const stop = assets.registerGltfExtension({                     // an add-on dra
 });
 stop();                                                          // unregisters the handler
 ship.find('Turret');       // a node: { name, position, rotation, scale, mesh, material, occluder }
-ship.find('Turret').maps;  // its material's textures: { map, metalnessRoughnessMap, normalMap, aoMap, emissiveMap }, for a material of your own
+ship.find('Turret').maps;  // its material's textures by option name: { map, metalnessRoughnessMap, normalMap, aoMap, emissiveMap, ... }, for a material of your own
+ship.materialValues;       // each file material in file order: { name, unlit, values, maps, materials }; materials lists every copy that draws it, standard materials once unlit is false; materials.standard({ ...values, ...maps }) draws as the model's; no second download
+ship.mapsOf(material);     // the textures of any material that the load made, copies for vertex colors or missing tangents included
 ship.bounds;               // { center, radius, min, max } of the whole model
 ship.materials;            // the file's materials; set() changes every copy
 ship.clips;                // clip names, which a copy's animator plays
@@ -839,7 +843,7 @@ debug.light(sun, { position, size, color });    // a directional light's directi
 debug.skeleton(hero, color);                    // skin joints: blue at the joint, green at its parent
 
 debug.stats(true);                       // overlay at the canvas's top right: fps, CPU ms per thread and phase, tier, preset, render scale; options { collapsed, corner: 'top-right' | 'bottom-right' }, a card of work bars against the target, GPU ms, memory, triangles, objects
-const s = debug.frameStats();            // the same figures: s.presentedFps, s.completedFps, s.cpuMs, s.threads, s.drawCalls; s.gpuMs, s.gpuStepMs, s.triangles, s.objects, s.wasmBytes, s.meshBytes, s.gpuTextureBytes, s.gpuBufferBytes
+const s = debug.frameStats();            // the same figures: s.presentedFps, s.completedFps, s.cpuMs, s.threads, s.drawCalls; s.gpuMs, s.gpuStepMs, s.triangles, s.objects, s.wasmBytes, s.meshBytes, s.gpuTextureBytes, s.gpuBufferBytes, s.materials (places in the material table)
 debug.view('normals');                   // 'lit' | 'normals' | 'depth' | 'wireframe' | 'overdraw' | 'shadows' | 'motion' | 'levels', or a view that an add-on feature registers; 'lit' draws the materials again
 debug.shadowCamera(player);              // place the sun's shadow cascades from another camera; no argument goes back
 debug.cullingSpheres(true);              // the culling sphere of each of the first 128 objects whose mesh has levels, until false

@@ -28,6 +28,7 @@ const HOST: DebugHost = {
 		preset: () => 'high',
 		renderScaleThousandths: () => 1000,
 		wasmBytes: () => 0,
+		materials: () => 0,
 	},
 };
 

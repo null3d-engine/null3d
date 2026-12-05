@@ -55,7 +55,6 @@ import {
 	MATERIAL_FEATURE_DOUBLE_SIDED,
 	MATERIAL_FEATURE_FLAT_SHADING,
 	MATERIAL_FEATURE_IRIDESCENCE,
-	MATERIAL_FEATURE_LIGHT_MAP_RGBM,
 	MATERIAL_FEATURE_MOVING_VERTICES,
 	MATERIAL_FEATURE_MULTIPLY,
 	MATERIAL_FEATURE_NO_COLOR_WRITE,
@@ -75,6 +74,7 @@ import {
 	MATERIAL_FEATURE_VERTEX_COLORS,
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
+	MATERIAL_FLAG_LIGHT_MAP_RGBM,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -1924,6 +1924,26 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	lightMapIntensity?: number;
 	/**
+	 * Where a light map's texture coordinates start: the engine adds it to the coordinates after
+	 * `lightMapRepeat` scales them. A bake places each light map on a mesh with its own scale and
+	 * offset, apart from the other maps. It takes two numbers. The default leaves the coordinates
+	 * alone.
+	 */
+	lightMapOffset?: readonly [number, number];
+	/**
+	 * How a light map's texture coordinates stretch: the engine multiplies the coordinates by it.
+	 * It takes two numbers. The default is `[1, 1]`.
+	 */
+	lightMapRepeat?: readonly [number, number];
+	/**
+	 * How the engine reads the light map's texels: `srgb` (the default) takes the texture as sRGB
+	 * color, which the sampler turns linear, or `rgbm` multiplies each texel's color by its alpha
+	 * times 8 and then decodes it as sRGB, as Needle's viewer reads its light maps. With `rgbm`,
+	 * give a texture in linear color, whose raw bytes the shader decodes. A light map of the other
+	 * kind that `setMaps` gives needs this value changed with it.
+	 */
+	lightMapDecode?: 'srgb' | 'rgbm';
+	/**
 	 * The index of refraction of the surface's non-metallic part, 1 or more. It sets how much
 	 * light the surface reflects when seen head on: `((ior - 1) / (ior + 1))^2`. The default is
 	 * 1.5, which reflects 4%, as glTF's metallic-roughness model does.
@@ -1947,6 +1967,13 @@ export interface StandardValues extends MaterialOptions {
 	 * intensity that `scene.setEnvironment` gives. The default is 1.
 	 */
 	envIntensity?: number;
+	/**
+	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
+	 * their boxes: their reflections and their diffuse light. False leaves the surface the
+	 * environment's light alone, for a surface that should not show a room's reflection, such as a
+	 * matte painted panel or a surface whose light map holds the room's light.
+	 */
+	probeReflections?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */
 	uvTransform?: UvTransform;
 	/**
@@ -2094,8 +2121,9 @@ export interface UvTransform {
 }
 
 /**
- * The texture maps of a standard material. They are fixed when the material is created, because
- * each set of maps draws with a pipeline of its own. A map reads the texture coordinates that its
+ * The texture maps of a standard material. `material.setMaps` changes them in place after the
+ * material is created, apart from the bump and displacement maps and parallax, which stay as the
+ * material was created. A map reads the texture coordinates that its
  * texture's `uvSet` names, through its own transform where `mapUvTransforms` gives it one and the
  * material's `uvTransform` otherwise. Meshes need texture coordinates to
  * show maps, and the material draws without a map until its texture's image is on the GPU.
@@ -2291,42 +2319,30 @@ export interface MaterialFeatures {
 export type MapUvTransforms = Partial<Record<Exclude<keyof StandardMaps, 'parallax'>, UvTransform>>;
 
 /**
+ * The maps that `material.setMaps` changes, by the standard material's option names, with the
+ * light map's direction. A texture puts a map in place, `null` takes a map away, and a map left
+ * out stays as it is. The bump and displacement maps and parallax stay as the material was
+ * created.
+ *
+ * @category api/materials
+ */
+export type MapChanges = {
+	readonly [Key in
+		| Exclude<keyof StandardMaps, 'parallax' | 'bumpMap' | 'displacementMap'>
+		| 'lightMapDirection']?: Texture | null;
+};
+
+/**
  * The options of `materials.standard` besides its texture maps. Custom materials take them too.
  *
  * @category api/materials
  */
 export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	/**
-	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
-	 * their boxes: their reflections and their diffuse light. False leaves the surface the
-	 * environment's light alone, for a surface that should not show a room's reflection, such as a
-	 * matte painted panel. It is fixed when the material is created.
-	 */
-	probeReflections?: boolean;
-	/**
 	 * Lights each triangle with one normal, the normal of its face, so the mesh looks faceted. It
 	 * is fixed when the material is created. The default is false.
 	 */
 	flatShading?: boolean;
-	/**
-	 * Where a light map's texture coordinates start: the engine adds it to the coordinates after
-	 * `lightMapRepeat` scales them. A bake places each light map on a mesh with its own scale and
-	 * offset, apart from the other maps. It takes two numbers, and needs a `lightMap`. The default
-	 * leaves the coordinates alone.
-	 */
-	lightMapOffset?: readonly [number, number];
-	/**
-	 * How a light map's texture coordinates stretch: the engine multiplies the coordinates by it.
-	 * It takes two numbers, and needs a `lightMap`. The default is `[1, 1]`.
-	 */
-	lightMapRepeat?: readonly [number, number];
-	/**
-	 * How the engine reads the light map's texels: `srgb` (the default) takes the texture as sRGB
-	 * color, which the sampler turns linear, or `rgbm` multiplies each texel's color by its alpha
-	 * times 8 and then decodes it as sRGB, as Needle's viewer reads its light maps. With `rgbm`,
-	 * give a texture in linear color, whose raw bytes the shader decodes. It needs a `lightMap`.
-	 */
-	lightMapDecode?: 'srgb' | 'rgbm';
 	/**
 	 * The direction of the light that a directional light map stores at each texel, in linear
 	 * color: red, green and blue map the direction's x, y and z from -1 to 1. A normal map then
@@ -2379,6 +2395,10 @@ export interface DecalValues
 		StandardValues,
 		| 'alphaCutoff'
 		| 'lightMapIntensity'
+		| 'lightMapOffset'
+		| 'lightMapRepeat'
+		| 'lightMapDecode'
+		| 'probeReflections'
 		| 'transmission'
 		| 'thickness'
 		| 'dispersion'
@@ -2479,7 +2499,14 @@ export type ShaderValues<Wgsl = string | CompiledWgsl> = [Wgsl] extends [unknown
 	: never;
 
 /** The standard values that only the standard material's maps read. */
-type MapValues = 'uvTransform' | 'bumpScale' | 'displacementScale' | 'displacementBias';
+type MapValues =
+	| 'uvTransform'
+	| 'bumpScale'
+	| 'displacementScale'
+	| 'displacementBias'
+	| 'lightMapOffset'
+	| 'lightMapRepeat'
+	| 'lightMapDecode';
 
 /**
  * Options of `materials.shader`: the material's WGSL, the first values of its uniforms, and the
@@ -2715,8 +2742,14 @@ const RANGED_NAMES: readonly string[] = [
 	'edgeFade',
 ];
 
+/** A map option, with the core's slot that it fills. */
+type MapOption = readonly [
+	Exclude<keyof StandardMaps, 'parallax' | 'bumpMap' | 'displacementMap'>,
+	number,
+];
+
 /** The core's slot of each map option. */
-const MAP_OPTIONS: readonly (readonly [Exclude<keyof StandardMaps, 'parallax'>, number])[] = [
+const MAP_OPTIONS: readonly MapOption[] = [
 	['map', MAP_SLOT_BASE_COLOR],
 	['metalnessRoughnessMap', MAP_SLOT_METAL_ROUGH],
 	['normalMap', MAP_SLOT_NORMAL],
@@ -2786,9 +2819,7 @@ export function slotOwners(
 		keyof MapUvTransforms | undefined
 	>(MAP_SLOT_COUNT).fill(undefined);
 	for (const [key, slot] of MAP_OPTIONS) {
-		if (!options[key]) continue;
-		if (skipsMap(key, features) || skipsTransmissionMap(options, key)) continue;
-		if (layered && skipsLayerMap(options, key)) continue;
+		if (!options[key] || !keepsMap(options, key, features, layered)) continue;
 		// A map that fills a slot leaves the map before it in the list out, as the map writes do.
 		owners[mapRowSlot(slot)] = key;
 	}
@@ -2800,6 +2831,60 @@ export function slotOwners(
 		else if (options.displacementMap) owners[height] = 'displacementMap';
 	}
 	return owners;
+}
+
+/**
+ * True when a material with `features`, and its layers where `layered` says so, keeps the map
+ * `key` of `options`. A production build leaves out a map that would take another map's slot, and
+ * development builds refuse it with E1217.
+ */
+function keepsMap(
+	options: StandardOptions,
+	key: keyof StandardMaps,
+	features: number,
+	layered: boolean,
+): boolean {
+	return !(
+		skipsMap(key, features) ||
+		skipsTransmissionMap(options, key) ||
+		(layered && skipsLayerMap(options, key))
+	);
+}
+
+/** The texture that each map option of `MAP_OPTIONS` puts in its slot, or none where it puts none. */
+function drawnMaps(
+	options: StandardOptions,
+	features: number,
+	layered: boolean,
+): (Texture | undefined)[] {
+	return MAP_OPTIONS.map(([key]) => {
+		const map = options[key];
+		return map && keepsMap(options, key, features, layered) ? map : undefined;
+	});
+}
+
+/**
+ * The light map's direction that a material draws, or none. It needs the light map whose binding
+ * reads it, and a production build leaves out both where the layers take the light map's slot.
+ * The light map's own texture names the direction in its second mip level, which the material
+ * table's row says with a sentinel.
+ */
+function drawnDirection(options: StandardOptions, layered: boolean): Texture | undefined {
+	return options.lightMap && !layered ? options.lightMapDirection : undefined;
+}
+
+/** Puts `map` in material `id`'s `slot`, read at the coordinates its texture names, or none. */
+function putMap(
+	core: CoreMemory,
+	id: number,
+	slot: number,
+	map: Texture | undefined,
+	call: string,
+): void {
+	const status = map
+		? core.glue.setMaterialMap(id, slot, map.handle, map.uvSet === 1 ? 1 : 0)
+		: core.glue.setMaterialMap(id, slot, 0, 0);
+	core.checkGrowth(status, call, undefined, true);
 }
 
 /** Writes each row slot's transform from the map that fills it, and none from a map left out. */
@@ -3021,9 +3106,29 @@ function checkNumbers(values: AnyValues, call: string): void {
 		);
 }
 
-/** Throws E1108 for each number of `values` outside its range. Call it inside `if (DEV)`. */
+/**
+ * Throws E1108 for each number of `values` outside its range, and E1217 for a light map decode
+ * that the engine does not know. Call it inside `if (DEV)`.
+ */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
+	const decode = (values as StandardValues).lightMapDecode;
+	if (decode !== undefined && decode !== 'srgb' && decode !== 'rgbm')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the lightMapDecode ${JSON.stringify(decode)}; it takes 'srgb' or 'rgbm'.`,
+		);
+	for (const [name, pair] of [
+		['lightMapOffset', values.lightMapOffset],
+		['lightMapRepeat', values.lightMapRepeat],
+	] as const) {
+		if (pair === undefined) continue;
+		if (!(pair.length === 2 && pair.every(Number.isFinite)))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the ${name} ${JSON.stringify(pair)}; it takes two finite numbers.`,
+			);
+	}
 	const { ior, attenuationDistance: distance, angleFade } = values;
 	const { iridescenceIor, iridescenceThicknessRange, anisotropyRotation } = values as {
 		iridescenceIor?: number;
@@ -3095,7 +3200,7 @@ function checkValues(values: AnyValues, call: string): void {
 /**
  * Writes the numbers of `values` that are set, and the linear colors that are given, into the
  * core's row of material `id`. The light map intensity goes to the row times the bake's scale,
- * which `scaled` holds. Every value was checked and every color converted before, so a
+ * which `scaled` holds, and `scaled` keeps the intensity as given. Every value was checked and every color converted before, so a
  * call that throws changes nothing. Each number option is read once, by its name, only from an
  * object that holds it, and goes to the core through its call values. A fraction read by a key
  * that changes, read where some objects lack it and the read gives `undefined`, or passed as an
@@ -3124,6 +3229,7 @@ function writeValues(
 	if (sheen) sendColor(core, id, MATERIAL_PARAM_SHEEN_COLOR, sheen, call);
 	const numbers = core.callValues();
 	const { normalScale, clearcoatNormalScale, uvTransform, angleFade } = values;
+	const { lightMapOffset, lightMapRepeat } = values;
 	if ('opacity' in values) {
 		const value = values.opacity;
 		if (value !== undefined) {
@@ -3169,6 +3275,7 @@ function writeValues(
 	if ('lightMapIntensity' in values) {
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
+			scaled.lightMapIntensity[0] = value;
 			const strength = value * scaled.bakeScale;
 			if (DEV) warnLightMapStrength(strength, id, call);
 			numbers[0] = strength;
@@ -3187,6 +3294,21 @@ function writeValues(
 		if (value !== undefined) {
 			numbers[0] = value;
 			sendValue(core, id, MATERIAL_PARAM_ENV_INTENSITY, call);
+		}
+	}
+	if ('probeReflections' in values) {
+		const value = values.probeReflections;
+		if (value !== undefined) {
+			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, value ? 0 : 1);
+			core.check(status, call, undefined, true);
+		}
+	}
+	if ('lightMapDecode' in values) {
+		const value = values.lightMapDecode;
+		if (value !== undefined) {
+			const rgbm = value === 'rgbm' ? 1 : 0;
+			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_LIGHT_MAP_RGBM, rgbm);
+			core.check(status, call, undefined, true);
 		}
 	}
 	if ('transmission' in values) {
@@ -3322,6 +3444,16 @@ function writeValues(
 		numbers[0] = clearcoatNormalScale[0];
 		numbers[1] = clearcoatNormalScale[1];
 		sendValue(core, id, MATERIAL_PARAM_CLEARCOAT_NORMAL_SCALE, call);
+	}
+	if (lightMapRepeat) {
+		numbers[0] = lightMapRepeat[0];
+		numbers[1] = lightMapRepeat[1];
+		sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_SCALE, call);
+	}
+	if (lightMapOffset) {
+		numbers[0] = lightMapOffset[0];
+		numbers[1] = lightMapOffset[1];
+		sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_OFFSET, call);
 	}
 	if (uvTransform) {
 		for (let slot = 0; slot < MAP_SLOT_COUNT; slot++)
@@ -3519,6 +3651,7 @@ function sendOneNumber(
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
 		const numbers = core.callValues();
+		scaled.lightMapIntensity[0] = numbers[0] as number;
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
 		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
@@ -3560,12 +3693,15 @@ function writeOneValue(
 }
 
 /**
- * Something that holds the bake's scale of a material's light map, the factor of its radiance:
- * the material, or the light map texture while the material is created. It is not the light
- * map's repeat, which stretches its texture coordinates.
+ * Something that holds the bake's scale of a material's light map, the factor of its radiance,
+ * and the light map intensity that a sketch last gave, before the scale, in a one-slot array: the
+ * material, or a record of both while the material is created. The scale is not the light map's
+ * repeat, which stretches its texture coordinates. `setMaps` writes the intensity again with a new
+ * map's scale.
  */
 interface BakeScaled {
 	readonly bakeScale: number;
+	readonly lightMapIntensity: Float64Array;
 }
 
 /**
@@ -3707,66 +3843,7 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 function checkFeatures(options: StandardOptions, call: string): void {
 	const { alphaMode, blending, depthBias, transmission } = options;
 	const features = featureBits(options);
-	for (const [name, pair] of [
-		['lightMapOffset', options.lightMapOffset],
-		['lightMapRepeat', options.lightMapRepeat],
-	] as const) {
-		if (pair === undefined) continue;
-		if (!(pair.length === 2 && pair.every(Number.isFinite)))
-			throw new EngineError(
-				'E1108',
-				`${call}() got the ${name} ${JSON.stringify(pair)}; it takes two finite numbers.`,
-			);
-	}
-	for (const [name, given] of [
-		['lightMapDirection', options.lightMapDirection !== undefined],
-		['lightMapOffset', options.lightMapOffset !== undefined],
-		['lightMapRepeat', options.lightMapRepeat !== undefined],
-		['lightMapDecode', options.lightMapDecode !== undefined],
-	] as const) {
-		if (given && options.lightMap === undefined)
-			throw new EngineError(
-				'E1217',
-				`${call}() got ${name} without lightMap; it sets how the engine reads a light map that the material does not have. Give the material a lightMap.`,
-			);
-	}
-	if (
-		options.lightMapDecode !== undefined &&
-		options.lightMapDecode !== 'srgb' &&
-		options.lightMapDecode !== 'rgbm'
-	)
-		throw new EngineError(
-			'E1217',
-			`${call}() got the lightMapDecode ${JSON.stringify(options.lightMapDecode)}; it takes 'srgb' or 'rgbm'.`,
-		);
-	for (const key of ['transmissionMap', 'thicknessMap'] as const) {
-		if (options[key] === undefined) continue;
-		if (transmission === undefined)
-			throw new EngineError(
-				'E1217',
-				`${call}() got ${key} without transmission; give transmission, even as 0, to create a material that lets light through.`,
-			);
-		if (options.diffuseTransmission !== undefined)
-			throw new EngineError(
-				'E1217',
-				`${call}() got ${key} with diffuseTransmission; a material that lets light through to its other side keeps its diffuse transmission maps in the same slots. Give the material one kind of map or the other.`,
-			);
-		// A thickness map samples the specular color map's texture array, and an sRGB texture never
-		// shares an array with a linear one, so the two cannot draw together.
-		if (key === 'thicknessMap' && options.specularColorMap !== undefined)
-			throw new EngineError(
-				'E1217',
-				`${call}() got thicknessMap with specularColorMap; the thickness map samples the specular color map's texture array, and an sRGB texture never shares an array with a linear one. Give the material one map of that slot or the other.`,
-			);
-	}
-	for (const [key] of MAP_OPTIONS)
-		if (options[key] && skipsMap(key, features))
-			throw new EngineError(
-				'E1217',
-				SPECULAR_MAPS.has(key)
-					? `${call}() got ${key} with diffuseTransmission; a material that lets light through to its other side keeps its diffuse transmission maps in the specular maps' place, so it takes no specular maps.`
-					: `${call}() got ${key} without diffuseTransmission; give diffuseTransmission, even as 0, to create a material that takes it.`,
-			);
+	checkMaps(options, features, hasLayers(options), call);
 	if (options.diffuseTransmission !== undefined && hasLayers(options))
 		throw new EngineError(
 			'E1217',
@@ -3777,7 +3854,6 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got diffuseTransmission with the 'weighted' blending; a material of the weighted blending lets no light through to its other side. Give it the 'normal' blending.`,
 		);
-	if (hasLayers(options)) checkLayerMaps(options, call);
 	if (options.parallax && !options.displacementMap)
 		throw new EngineError(
 			'E1217',
@@ -3818,6 +3894,55 @@ function checkFeatures(options: StandardOptions, call: string): void {
 		if (!Number.isFinite(value))
 			throw new EngineError('E1203', `${call}() got ${value} for depthBias.${key}.`);
 	}
+}
+
+/**
+ * Throws E1217 for maps that a material with `features`, and its layers where `layered` says so,
+ * does not take together: a light map direction without its light map, a transmission or
+ * thickness map without transmission, a map whose slot another map takes, and the maps that its
+ * layers' slots refuse. Creation and `setMaps` both check a material's maps by these rules. Call it
+ * inside `if (DEV)`.
+ */
+function checkMaps(
+	options: StandardOptions,
+	features: number,
+	layered: boolean,
+	call: string,
+): void {
+	if (options.lightMapDirection !== undefined && options.lightMap === undefined)
+		throw new EngineError(
+			'E1217',
+			`${call}() got lightMapDirection without lightMap; it bends the light of a light map that the material does not have. Give the material a lightMap.`,
+		);
+	for (const key of ['transmissionMap', 'thicknessMap'] as const) {
+		if (options[key] === undefined) continue;
+		if ((features & MATERIAL_FEATURE_TRANSMISSION) === 0)
+			throw new EngineError(
+				'E1217',
+				`${call}() got ${key} without transmission; give transmission, even as 0, to create a material that lets light through.`,
+			);
+		if ((features & MATERIAL_FEATURE_TRANSLUCENCY) !== 0)
+			throw new EngineError(
+				'E1217',
+				`${call}() got ${key} with diffuseTransmission; a material that lets light through to its other side keeps its diffuse transmission maps in the same slots. Give the material one kind of map or the other.`,
+			);
+		// A thickness map samples the specular color map's texture array, and an sRGB texture never
+		// shares an array with a linear one, so the two cannot draw together.
+		if (key === 'thicknessMap' && options.specularColorMap !== undefined)
+			throw new EngineError(
+				'E1217',
+				`${call}() got thicknessMap with specularColorMap; the thickness map samples the specular color map's texture array, and an sRGB texture never shares an array with a linear one. Give the material one map of that slot or the other.`,
+			);
+	}
+	for (const [key] of MAP_OPTIONS)
+		if (options[key] && skipsMap(key, features))
+			throw new EngineError(
+				'E1217',
+				SPECULAR_MAPS.has(key)
+					? `${call}() got ${key} with diffuseTransmission; a material that lets light through to its other side keeps its diffuse transmission maps in the specular maps' place, so it takes no specular maps.`
+					: `${call}() got ${key} without diffuseTransmission; give diffuseTransmission, even as 0, to create a material that takes it.`,
+			);
+	if (layered) checkLayerMaps(options, call);
 }
 
 /**
@@ -3908,8 +4033,7 @@ function featureBits(options: StandardOptions): number {
 		(takesIridescence(options) ? MATERIAL_FEATURE_IRIDESCENCE : 0) |
 		(takesAnisotropy(options) ? MATERIAL_FEATURE_ANISOTROPY : 0) |
 		(options.wireframe ? MATERIAL_FEATURE_WIREFRAME : 0) |
-		(options.parallax ? MATERIAL_FEATURE_PARALLAX : 0) |
-		(options.lightMapDecode === 'rgbm' ? MATERIAL_FEATURE_LIGHT_MAP_RGBM : 0)
+		(options.parallax ? MATERIAL_FEATURE_PARALLAX : 0)
 	);
 }
 
@@ -4195,6 +4319,97 @@ export function textureSlots(
 	return slots;
 }
 
+/** Each map that `setMaps` changes, in the order that creation puts the maps in place. */
+const CHANGEABLE_MAPS: readonly (keyof MapChanges)[] = [
+	...MAP_OPTIONS.map(([key]) => key),
+	'lightMapDirection',
+];
+
+/**
+ * The layer value that gives a material each layer map's place, by the map's family, which a
+ * message names: a material keeps the layers it was created with.
+ */
+const LAYER_OF_MAP: ReadonlyMap<keyof StandardMaps, string> = new Map<keyof StandardMaps, string>([
+	['clearcoatMap', 'clearcoat: 0'],
+	['clearcoatRoughnessMap', 'clearcoat: 0'],
+	['clearcoatNormalMap', 'clearcoat: 0'],
+	['sheenColorMap', "sheenColor: '#000000'"],
+	['sheenRoughnessMap', "sheenColor: '#000000'"],
+	['iridescenceMap', 'iridescence: 0'],
+	['iridescenceThicknessMap', 'iridescence: 0'],
+	['anisotropyMap', 'anisotropy: 0'],
+]);
+
+/**
+ * What `setMaps` reads of a standard material or a decal: the options that created it, with the
+ * maps that later calls gave, its feature bits, whether it has layers, and the transforms that
+ * creation and `set` gave, which place a map that comes to fill a slot.
+ */
+class MapState {
+	/** The transform that `uvTransform` last gave every map, or none. */
+	private uvTransform: UvTransform | undefined;
+	/** Each map's own transform, from `mapUvTransforms`, since `uvTransform` last placed them all. */
+	private readonly mapTransforms: { [Key in keyof MapUvTransforms]?: UvTransform } = {};
+
+	constructor(
+		/** The options as created, with the maps that `setMaps` gave since. */
+		public options: StandardOptions,
+		/** The core's feature bits, which fix the maps that the material can take. */
+		readonly features: number,
+		/** True when the material has layers, whose maps take the light and specular maps' slots. */
+		readonly layered: boolean,
+	) {
+		this.keepTransforms(options);
+	}
+
+	/**
+	 * Keeps the transforms that a create or a `set` writes, in its order: `uvTransform` places every
+	 * map, and then `mapUvTransforms` places its maps.
+	 */
+	keepTransforms(values: Pick<StandardValues, 'uvTransform' | 'mapUvTransforms'>): void {
+		const { uvTransform, mapUvTransforms } = values;
+		const own = this.mapTransforms;
+		if (uvTransform !== undefined) {
+			this.uvTransform = uvTransform;
+			for (const key in own) own[key as keyof MapUvTransforms] = undefined;
+		}
+		if (mapUvTransforms !== undefined)
+			for (const key in mapUvTransforms)
+				own[key as keyof MapUvTransforms] = mapUvTransforms[key as keyof MapUvTransforms];
+	}
+
+	/** The transform that places map `key` in the slot it fills: its own, the material's, or none. */
+	transformOf(key: keyof MapUvTransforms | undefined): UvTransform {
+		return (key && this.mapTransforms[key]) ?? this.uvTransform ?? {};
+	}
+}
+
+/**
+ * Why a material cannot take a change of map `key` to `map` in place, or undefined when it can. A
+ * map of a layer that the material was created without would change the pipeline that draws it,
+ * and a normal map would take the slot and the strength of a bump map that the material holds.
+ */
+function refusedChange(
+	key: keyof MapChanges,
+	map: Texture | undefined,
+	state: MapState,
+	call: string,
+): string | undefined {
+	if (key === 'normalMap' && state.options.bumpMap !== undefined)
+		return `${call}() got normalMap for a material created with a bumpMap; the two take the normal map's slot and its strength. Create a new material with the maps it needs.`;
+	if (map === undefined || key === 'lightMapDirection') return undefined;
+	const { features, layered } = state;
+	const layer = LAYER_OF_MAP.get(key);
+	const lacks =
+		layer !== undefined &&
+		(!layered ||
+			(IRIDESCENCE_MAPS.includes(key) && (features & MATERIAL_FEATURE_IRIDESCENCE) === 0) ||
+			(key === 'anisotropyMap' && (features & MATERIAL_FEATURE_ANISOTROPY) === 0));
+	return lacks
+		? `${call}() got ${key}, a map of a layer that the material was created without, which would change the pipeline that draws it. Create the material with the layer, such as ${layer}, to change its maps later.`
+		: undefined;
+}
+
 /**
  * A material: how the surfaces of the objects that use it look. `Values` are the options that
  * `set` changes.
@@ -4249,9 +4464,24 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/**
 	 * @internal The factor that the light map intensity takes in the material's row: the bake's
 	 * scale of its 8-bit light map, or 1. It is not the light map's repeat, which stretches the
-	 * map's texture coordinates. The material's values keep the intensity that a sketch gave.
+	 * map's texture coordinates.
 	 */
 	bakeScale = 1;
+
+	/**
+	 * @internal The light map intensity that a sketch last gave, before the bake's scale, so a light
+	 * map of another scale writes the row's strength again. It sits in a typed array: a sketch may
+	 * set it in every frame, and a fraction stored in a field of a class instance becomes a new
+	 * object at each store.
+	 */
+	readonly lightMapIntensity = new Float64Array(1).fill(1);
+
+	/**
+	 * @internal What `setMaps` reads of a standard material or a decal: its options as created, with
+	 * the maps and transforms of later calls, its feature bits and whether it has layers. Other
+	 * materials have none.
+	 */
+	mapState: MapState | undefined;
 
 	/** The displacement map's scale and bias, which `set` changes one at a time, where it has one. */
 	private displacement: [number, number] | undefined;
@@ -4283,7 +4513,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 * The map that fills each row slot, which alone may place it, or undefined for a material whose
 	 * maps a sketch never places one by one.
 	 */
-	private readonly owners: SlotOwners | undefined;
+	private owners: SlotOwners | undefined;
 
 	/** @internal */
 	constructor(
@@ -4408,6 +4638,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		// is recorded before `writeValues` writes it, in the order that it writes them.
 		if (values.uvTransform !== undefined) this.recordUv(values.uvTransform);
 		this.recordMapUv(values.mapUvTransforms);
+		this.mapState?.keepTransforms(values);
 		writeValues(
 			core,
 			id,
@@ -4425,6 +4656,109 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		writeMapUvTransforms(core, id, values.mapUvTransforms, this.owners, call);
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
+	}
+
+	/**
+	 * Changes the maps of a standard material or a decal in place. A texture sets a map, `null`
+	 * takes the map away, and a map left out stays. Every object that uses the material changes with
+	 * it. The material keeps its place in the engine's table of materials, so light maps for many
+	 * models make no new materials. A light map with another bake's scale writes the light map
+	 * strength again, as `lightMapIntensity` times the new scale. The bump map, the displacement map
+	 * and parallax stay as the material was created.
+	 *
+	 * The maps follow the rules of `materials.standard`. A development build throws E1217 for a map
+	 * that a new material with the same options would refuse, and a production build leaves it out.
+	 * A development build also throws E1217 for a map of a layer that the material was created
+	 * without, and for a normal map on a material created with a bump map. A production build keeps
+	 * the old map there. Materials of other kinds keep the textures that they were created with, and
+	 * a development build throws E1217 for them. Throws E1101 once the material is destroyed.
+	 */
+	setMaps(changes: MapChanges): void {
+		const name = this.call.replace(/\.set$/, '');
+		const call = `${name}.setMaps`;
+		const { core } = this;
+		const id = this.id;
+		const state = this.mapState;
+		if (state === undefined) {
+			if (DEV)
+				throw new EngineError(
+					'E1217',
+					`${call}() changes the maps of a standard material or a decal; a material of ${name}() keeps the textures it was created with. Create a new material with the textures it needs.`,
+				);
+			return;
+		}
+		if (DEV)
+			for (const key in changes)
+				if (!CHANGEABLE_MAPS.includes(key as keyof MapChanges))
+					throw new EngineError(
+						'E1217',
+						key === 'bumpMap' || key === 'displacementMap' || key === 'parallax'
+							? `${call}() got ${key}, which stays as the material was created: a height map changes the material's pipeline and its strength. Create a new material with it.`
+							: `${call}() got ${key}, which is no map that it changes. It takes the maps of materials.standard() and lightMapDirection.`,
+					);
+		const held = state.options;
+		const next: StandardOptions = { ...held };
+		for (const key of CHANGEABLE_MAPS) {
+			const value = changes[key];
+			if (value === undefined) continue;
+			const map = value ?? undefined;
+			const refused = refusedChange(key, map, state, call);
+			if (refused !== undefined) {
+				if (DEV) throw new EngineError('E1217', refused);
+				continue;
+			}
+			next[key] = map;
+		}
+		// A light map's direction goes with it, unless the call gives a direction too.
+		if (next.lightMap === undefined && changes.lightMapDirection === undefined)
+			next.lightMapDirection = undefined;
+		const { features, layered } = state;
+		if (DEV) checkMaps(next, features, layered, call);
+		const before = drawnMaps(held, features, layered);
+		const after = drawnMaps(next, features, layered);
+		let removed = false;
+		let changed = false;
+		for (let k = 0; k < after.length; k++) {
+			if (before[k] === after[k]) continue;
+			changed = true;
+			if (after[k] === undefined) removed = true;
+		}
+		if (changed) {
+			// A map that goes empties its slot first. Two layer maps share one of the core's slots, so
+			// after a map goes every map that stays goes in again, in the order that creation puts
+			// them in place.
+			for (let k = 0; k < after.length; k++)
+				if (before[k] !== undefined && after[k] === undefined)
+					putMap(core, id, (MAP_OPTIONS[k] as MapOption)[1], undefined, call);
+			for (let k = 0; k < after.length; k++) {
+				const map = after[k];
+				if (map !== undefined && (removed || map !== before[k]))
+					putMap(core, id, (MAP_OPTIONS[k] as MapOption)[1], map, call);
+			}
+		}
+		const direction = drawnDirection(next, layered);
+		if (direction !== drawnDirection(held, layered))
+			putMap(core, id, MAP_SLOT_LIGHT_MAP_DIRECTION, direction, call);
+		// A map that comes to fill a row slot places it, with its own transform or the material's.
+		const owners = slotOwners(next, features, layered);
+		const old = this.owners;
+		for (let slot = 0; slot < owners.length; slot++) {
+			const key = owners[slot];
+			if (key === old?.[slot]) continue;
+			const transform = state.transformOf(key);
+			writeUvTransform(core, id, slot, transform, call);
+			this.recordUvSlot(slot, transform);
+		}
+		this.owners = owners;
+		const bakeScale = next.lightMap?.bakeScale ?? 1;
+		if (bakeScale !== this.bakeScale) {
+			this.bakeScale = bakeScale;
+			const strength = (this.lightMapIntensity[0] as number) * bakeScale;
+			if (DEV) warnLightMapStrength(strength, id, call);
+			core.callValues()[0] = strength;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+		}
+		state.options = next;
 	}
 
 	/**
@@ -4760,16 +5094,16 @@ export class Materials {
 		call: string,
 		features = 0,
 	): Material<Values> {
-		const { id, owners, wholeOnly, facesBoth, bakeScale } = this.createId(
-			shading,
-			options,
-			call,
-			hasLayers(options),
-			features,
-		);
+		const layered = hasLayers(options);
+		const made = this.createId(shading, options, call, layered, features);
+		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
-		material.bakeScale = bakeScale;
+		material.bakeScale = made.bakeScale;
+		material.lightMapIntensity[0] = made.lightMapIntensity;
+		// Standard materials and decals change their maps in place; the other kinds keep theirs.
+		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
+			material.mapState = new MapState({ ...options }, made.features, layered);
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -4798,7 +5132,9 @@ export class Materials {
 		owners: SlotOwners;
 		wholeOnly: boolean;
 		facesBoth: boolean;
+		features: number;
 		bakeScale: number;
+		lightMapIntensity: number;
 	} {
 		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
 		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
@@ -4854,71 +5190,42 @@ export class Materials {
 			call,
 		);
 		// A light map with a bake's scale writes the intensity's default times the scale.
-		const bakeScale = options.lightMap?.bakeScale ?? 1;
+		const scaled = {
+			bakeScale: options.lightMap?.bakeScale ?? 1,
+			lightMapIntensity: new Float64Array(1).fill(1),
+		};
 		const values = {
 			...options,
 			color: undefined,
 			opacity: undefined,
-			lightMapIntensity: options.lightMapIntensity ?? (bakeScale === 1 ? undefined : 1),
+			lightMapIntensity: options.lightMapIntensity ?? (scaled.bakeScale === 1 ? undefined : 1),
 		};
 		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
-		writeValues(core, id, call, values, { bakeScale }, ...colors);
-		if (options.probeReflections === false)
-			core.check(core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, 1), call, undefined, true);
+		writeValues(core, id, call, values, scaled, ...colors);
 		// A map whose file gives it a transform of its own keeps it over the material's, as three.js
 		// gives each texture its own. Only the map that fills a slot may place it.
 		const owners = slotOwners(options, features, layered);
 		writeMapUvTransforms(core, id, options.mapUvTransforms, owners, call);
-		for (const [key, slot] of MAP_OPTIONS) {
-			const map = options[key];
-			// A production build leaves out a map that would take another map's slot.
-			if (
-				!map ||
-				skipsMap(key, features) ||
-				skipsTransmissionMap(options, key) ||
-				(layered && skipsLayerMap(options, key))
-			)
-				continue;
-			const second = map.uvSet === 1 ? 1 : 0;
-			core.checkGrowth(
-				core.glue.setMaterialMap(id, slot, map.handle, second),
-				call,
-				undefined,
-				true,
-			);
+		const drawn = drawnMaps(options, features, layered);
+		for (let k = 0; k < MAP_OPTIONS.length; k++) {
+			const map = drawn[k];
+			if (map) putMap(core, id, (MAP_OPTIONS[k] as MapOption)[1], map, call);
 		}
-		// A direction map needs the light map whose binding reads it, and a production build leaves
-		// out both where the layers take the light map's slot. The light map's own handle names the
-		// direction in its second mip level, which the material table's row says with a sentinel.
-		if (options.lightMapDirection && options.lightMap && !layered) {
-			core.checkGrowth(
-				core.glue.setMaterialMap(
-					id,
-					MAP_SLOT_LIGHT_MAP_DIRECTION,
-					options.lightMapDirection.handle,
-					0,
-				),
-				call,
-				undefined,
-				true,
-			);
-		}
-		const { lightMapOffset, lightMapRepeat } = options;
-		if (lightMapOffset || lightMapRepeat) {
-			const numbers = core.callValues();
-			const [repeatU, repeatV] = lightMapRepeat ?? [1, 1];
-			const [offsetU, offsetV] = lightMapOffset ?? [0, 0];
-			numbers[0] = repeatU;
-			numbers[1] = repeatV;
-			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_SCALE, call);
-			numbers[0] = offsetU;
-			numbers[1] = offsetV;
-			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_OFFSET, call);
-		}
+		const direction = drawnDirection(options, layered);
+		if (direction) putMap(core, id, MAP_SLOT_LIGHT_MAP_DIRECTION, direction, call);
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;
-		return { id, owners, wholeOnly, facesBoth, bakeScale };
+		const lightMapIntensity = scaled.lightMapIntensity[0] as number;
+		return {
+			id,
+			owners,
+			wholeOnly,
+			facesBoth,
+			features,
+			bakeScale: scaled.bakeScale,
+			lightMapIntensity,
+		};
 	}
 
 	/**
@@ -5085,7 +5392,7 @@ export class Materials {
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
-		const { id, wholeOnly, facesBoth, bakeScale } = this.createId(
+		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity } = this.createId(
 			shading,
 			{
 				...options,
@@ -5114,6 +5421,7 @@ export class Materials {
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;
 		material.bakeScale = bakeScale;
+		material.lightMapIntensity[0] = lightMapIntensity;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
 		const { core } = this;
 		writeUniforms(core, id, uniforms, uniformValues, call);
