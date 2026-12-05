@@ -298,6 +298,10 @@ export type WorkerReply =
 	| { type: 'textures-resident' }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
+	/** A load or a texture first named a residency group, which takes `id` from 0. */
+	| { type: 'group-named'; group: string; id: number }
+	/** The groups whose loads run, with bit `n` for group `n`. */
+	| { type: 'group-loads'; loading: number }
 	/** Every texture of one residency group holds its full chain on the GPU. */
 	| { type: 'resident-full'; group: string }
 	/**

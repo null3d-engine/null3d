@@ -344,6 +344,12 @@ export interface Switches {
 	/** True when ?bench asks the engine to publish itself on the page for a benchmark tool. */
 	bench: boolean;
 	/**
+	 * True when ?shader-tools asks the engine to write its live loading state on the canvas, so
+	 * `bunx @null3d/cli shaders verify` follows a page's residency groups and pipeline builds. The
+	 * record command turns the same state on with its own ?permutations=record switch.
+	 */
+	shaderTools: boolean;
+	/**
 	 * True when ?inspect opens the development build's in-page inspector, which lists the scene,
 	 * selects an object and edits its transform, material and visibility.
 	 */
@@ -582,6 +588,7 @@ function readSwitches(params: SwitchValues): Switches {
 		record: params.has('record'),
 		still: params.get('still-camera') !== 'off',
 		bench: params.has('bench'),
+		shaderTools: params.has('shader-tools'),
 		inspect: params.has('inspect'),
 		view: params.get('view') || undefined,
 		stats: statsSwitch(params.get('stats')),

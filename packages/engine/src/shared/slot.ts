@@ -153,6 +153,17 @@ export const LoadFrame1 = 66;
 export const MaterialsTaken = 67;
 export const MaterialsWaiting = 68;
 /**
+ * Nonzero while the thread that draws builds a pipeline, a parked one whose shader file has not
+ * arrived included. The page's live loading state reads it for a tool that follows a page's loads.
+ */
+export const PipelinesBuilding = 69;
+/**
+ * The pipelines that the thread that draws started to build since the engine started, counting up.
+ * It covers a build that starts and ends between two reads, which a page's live loading state
+ * reports to a tool that waits for the page's pipelines to settle.
+ */
+export const PipelinesStarted = 70;
+/**
  * Nonzero where the page turns the still-camera accumulation off, such as in hold mode, a replay
  * and the image tests: a still view then draws every frame as it moves.
  */

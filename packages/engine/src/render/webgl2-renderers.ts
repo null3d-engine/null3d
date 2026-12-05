@@ -253,7 +253,7 @@ class WebGL2SceneRenderer implements Renderer {
 		}
 		this.completions?.afterSubmit(input.frame);
 		record.addPhase(Phase.Replay, performance.now() - start);
-		recordCounts(record, this.backend);
+		recordCounts(record, this.backend, this.frames);
 	}
 
 	/**

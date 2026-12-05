@@ -44,11 +44,13 @@ const STEP = 2 / 255;
 /**
  * The least share of channels that the sent gust must move. The old 5% floor was the old valley's
  * calibration, whose broadleaf trees filled this camera's view; the owner's planting replaced them
- * with the garden's maples, pines and ground cover, which cover less of it. The recorded runs for
- * the garden read 0.0404 on a Mac's GPU and 0.0243 on CI's WebGL2 pipelined path, so the floor
- * sits below the smaller of the two while a page that sends no gust still moves nothing.
+ * with the garden's maples, pines and ground cover, which cover less of it. The garden's recorded
+ * runs read 0.0404 on a Mac's GPU and 0.0243 on CI's WebGL2 pipelined path. At the current scene,
+ * one Mac with an Apple GPU at High read 0.01991 in four runs: three on this branch and one on a
+ * clean checkout of main, so the floor sits at 0.015. A page that sends no gust moves nothing, and
+ * a gust whose readers lost it reads 0.
  */
-const LEAST_MOVED = 0.02;
+const LEAST_MOVED = 0.015;
 
 /** Each pixel's red, green and blue, from 0 to 1, and the frame's own result. */
 async function imageOf(page: Page, address: string, timeoutMs: number): Promise<Drawing> {

@@ -56,6 +56,7 @@ describe('parseSwitches', () => {
 			record: false,
 			still: true,
 			bench: false,
+			shaderTools: false,
 			inspect: false,
 			view: undefined,
 			stats: undefined,

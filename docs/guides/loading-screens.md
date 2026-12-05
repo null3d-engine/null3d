@@ -407,19 +407,46 @@ So build the whole first view in the setup, with its textures. The check measure
 
 ## A later loading stage
 
-Objects created during play need pipelines too, when their shading model and vertex format are new to the scene. To show a new stage complete, create its objects hidden, warm up, then show them:
+Objects created during play need pipelines too, when their shading model and vertex format are new to the scene. A stage that downloads after the first frame needs its textures as well. To show a new stage complete, load its files in a later [residency group](../api/engine.md#residency-groups), create its objects hidden, wait for the warm-up and for the group, then show them:
 
 ```ts
 // sketch.ts, during play
-const pieces = level.map((part) =>
-  scene.createMesh({ mesh: part.mesh, material: part.material, position: part.position }),
-);
-for (const piece of pieces) piece.setVisible(false);
-await scene.warmUp(); // every pipeline that the scene needs is built
-for (const piece of pieces) piece.setVisible(true);
+const group = 'detail';
+const model = await assets.loadGltf('/venue/detail.glb', { group });
+const copy = scene.instantiate(model, { position: [4, 0, 0] });
+copy.setVisible(false);
+await Promise.all([scene.warmUp(), engine.resident(group)]);
+copy.setVisible(true);
 ```
 
-`scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. The scene keeps drawing while it waits. Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
+`scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
+
+A copy of a model hides the rows of its own instance batches with `setVisible`, as [Models and copies](../api/scene.md#models-and-copies) says. So a hidden copy draws nothing while it waits. A batch that the sketch makes in code is no object, so it hides by its active row count. Record the count it draws with, show the group, and put the count back:
+
+```ts
+// sketch.ts, during play
+const batch = scene.createInstances(stone, STONES, { material, castShadows: true });
+batch.positions.set(packedPositions);
+batch.markDirty();
+const rows = batch.count;
+batch.setActiveCount(0);
+await Promise.all([scene.warmUp(), engine.resident(group)]);
+batch.setActiveCount(rows);
+```
+
+A group that mixes a model, meshes and code-made batches records each one's count and restores them together. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) hides its garden and plants this way through the demo helper in [collected.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/collected.ts).
+
+The pattern works in a development build and in a production build. A production build compiles the sketch's module, finds the shader files that the scene needs, and loads them on first use like the dev server. Warm up after every file of the stage has arrived: a pipeline whose shader file has not arrived waits in a parked state, and the warm-up waits with it.
+
+Without a warm-up, each new object appears when its pipeline is built, which can be a few frames after the others.
+
+A group that casts shadows can move the sun's shadow edge after it shows. The light's shadow fit follows the scene's bounds, and it takes in the group when the group joins the visible scene. The shadow distance holds the fit from before the reveal for one step, so readbacks taken inside that step still carry the old edge. The far cascades also take the group in over later frames. If that movement must not be seen, show the group under a cover, such as the loading screen or a fade, or draw through the step, let ten frames draw after the reveal and two measurement windows build no pipeline, then wait for two identical frames before the cover goes. Count the wait in frames, not seconds: a software GPU draws few frames a second, and ten frames there can take several seconds. The engine has no signal for the fit itself, so compare readbacks. Once the step releases, the settled picture matches the same scene built whole at 0 changed pixels, on both GPU paths, on a real GPU and on CI's software path. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) shows its garden after its loading overlay has gone, so the edge settles on screen; its picture references are drawn from the settled scene.
+
+On the CPU-culled paths, which are WebGL2 and a software GPU, a group's shadow pipelines are requested while the group stands hidden. Their shader files arrive on first use, so a pipeline can wait parked before it starts, and the live loading state marks it building. A page that must show the group without a build waits while the group stands hidden until two measurement windows in a row build no pipeline, nothing builds or waits on a shader file, and the build count stands still; it checks again just before showing. A parked pipeline would otherwise start to build at the reveal and skip its draws. `scene.warmUp()` also follows the layout rebuilds that can come after the frame it recorded, when a skin's pipelines finish, until a built frame starts no pipeline. `tests/pages/later-groups.ts` shows the wait.
+
+The engine's quality governor lowers a preset's settings when frames fall below its target. A software GPU can run a scene far below it, so a reveal's slow frames can step the quality down, which rebuilds pipelines and asks for variants the warm-up did not build; their draws skip while they build. The automatic shadow fit can do the same after a group shows, because it leaves hidden receivers out until it counts them. A page whose reveal must build nothing pins the target and, when it measures the pipeline pattern alone, uses a scene without sun shadows, as the later-groups test page does with `targetFps: 1` and a sun that casts none. The Creek showcase keeps its shadows at the display's target, so its garden reveal can take the same few-frame stall; its picture references come from the settled scene and stay unchanged.
+
+A group's load names the group, so start the load when the stage begins. A page that records its shader words follows the groups it names: a live recording waits for every group, and shows a group that arrives after the first frame in its list. A held recording warns about the groups that its held frame could not make resident. [shaders record](../cli/null3d.md#shaders-record) gives the command.
 
 <details>
 <summary>Technical details: how many pipelines one new object adds</summary>
@@ -428,7 +455,7 @@ An object of a new kind can need more than one pipeline. Where the scene draws t
 
 </details>
 
-In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once.
+In hold mode, the engine draws one frame, which waits for its pipelines, so `scene.warmUp()` resolves at once. The held frame uploads every texture that the setup's loads made, so a held picture shows the whole scene the setup built. A group whose objects the held sketch never creates cannot reach the recording: no load names it there, and the recorder cannot warn about it.
 
 A warm-up shares the GPU with the frames that the scene draws while it waits. So warm up the stages of cheap objects before a heavy stage shows. On a slow GPU, each frame of a heavy stage can take seconds, and every warm-up after it waits that long too.
 

@@ -37,6 +37,8 @@ interface Stub {
 	firstFrameFails?: string;
 	/** The words that the engine reports missing once its first frame has drawn. */
 	words?: number[];
+	/** The JSON that the page's canvas holds as its live loading state, or none. */
+	canvas?: string;
 }
 
 /**
@@ -96,7 +98,13 @@ function stubPage(stubs: Record<string, Stub>): Page {
 						? () => new Promise(() => {})
 						: async () => ({});
 			window.navigator = { gpu: stub.lacks === 'webgpu' ? undefined : { requestAdapter } };
-			window.document = { createElement: () => ({ getContext: () => webgl2 }) };
+			window.document = {
+				createElement: () => ({ getContext: () => webgl2 }),
+				querySelector: (selector: string) =>
+					selector === 'canvas' && stub.canvas !== undefined
+						? { getAttribute: () => stub.canvas }
+						: null,
+			};
 			if (!stub.startsOnClick) start();
 			return { status: () => stub.answer ?? 200 };
 		},
@@ -239,7 +247,7 @@ describe('missingWordsOf', () => {
 describe('verifyUrl', () => {
 	it('opens the page with its GPU path, and publishes the engine for the check', () => {
 		const url = verifyUrl('https://localhost:5173', '/?view=city', 'webgl2');
-		expect(url).toBe('https://localhost:5173/?view=city&gpu=webgl2&bench=');
+		expect(url).toBe('https://localhost:5173/?view=city&gpu=webgl2&bench=&shader-tools=');
 	});
 });
 
@@ -252,6 +260,24 @@ describe('runVerify', () => {
 			'MISSING / on webgl2: the permutation word 0x00000010',
 			'1 page and path check lacked a word. Record the pages again with bunx @null3d/cli shaders record, or add the word with --extra, then build again.',
 		]);
+		expect(code).toBe(1);
+	});
+
+	it('fails a page with a missing word, not the residency time limit, when the live state clears', async () => {
+		const state = JSON.stringify({
+			loading: false,
+			groups: ['first-view'],
+			resident: ['first-view'],
+			running: [],
+			builds: 3,
+			building: false,
+		});
+		const { code, lines } = await verifyStubs(
+			['--gpu', 'webgl2', '--settle-ms', '50', '--max-ms', '200'],
+			{ '/': { engineAfterMs: 50, words: [0x20], canvas: state } },
+		);
+		expect(lines[0]).toBe('MISSING / on webgl2: the permutation word 0x00000020');
+		expect(lines.join(' ')).not.toContain('E1231');
 		expect(code).toBe(1);
 	});
 

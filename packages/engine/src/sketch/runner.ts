@@ -286,6 +286,16 @@ export interface SketchCore {
 	 */
 	resident?(group: string): void;
 	/**
+	 * Tells the page that a load or a texture first named a residency group, with the id that the
+	 * group took, so a tool can name the groups a page's live loading state holds.
+	 */
+	groupNamed?(group: string, id: number): void;
+	/**
+	 * Tells the page the groups whose loads run, with bit `n` for group `n`: the page's live loading
+	 * state reports it, so a tool waits for a load that starts after its group's textures arrived.
+	 */
+	groupLoads?(loading: number): void;
+	/**
 	 * Tells the page that every texture of a residency group holds its full chain on the GPU: no
 	 * load of the group runs, and no texture of it still draws a reduced first map. It reports
 	 * once for each group of each setup, from the first frame after the setup on, after
@@ -414,6 +424,9 @@ export function startListedFiles(files: ListedFiles, sketch: SketchDefinition, b
 }
 
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
+/** The most frames that a warm-up follows ordinary rebuilds for, waiting for one that builds none. */
+const WARM_QUIET_FRAMES = 16;
+
 const SLOT_POLL_MS = 4;
 /** Each meter of automatic exposure, by its code in the core. */
 const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
@@ -655,6 +668,8 @@ export class SketchRunner {
 	private readonly residency: ResidencyGroups;
 	/** The residency groups whose first maps all reached the GPU, which the host heard of. */
 	private residentGroups = 0;
+	/** The groups whose loads ran at the last check, as the host last heard, or -1 before one. */
+	private reportedLoads = -1;
 	/** The residency groups whose full chains all reached the GPU, which the host heard of. */
 	private residentFullGroups = 0;
 	/** True once every group's full chains reached the GPU and the host heard of it. */
@@ -1757,6 +1772,7 @@ export class SketchRunner {
 
 	/** Moves the waits for a group that a load or a texture first named to the group's id. */
 	private groupNamed(name: string, id: number): void {
+		this.sketch.groupNamed?.(name, id);
 		const wait = this.unnamedWaits.get(name);
 		if (wait) {
 			this.unnamedWaits.delete(name);
@@ -1794,6 +1810,11 @@ export class SketchRunner {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
+		const loads = groups.loads;
+		if (loads !== this.reportedLoads) {
+			this.reportedLoads = loads;
+			this.sketch.groupLoads?.(loads);
+		}
 		if (
 			DEV &&
 			(this.sketchUnnamed.size > 0 ||
@@ -1813,7 +1834,6 @@ export class SketchRunner {
 				this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
 			}
 		}
-		const loads = groups.loads;
 		this.waitingGroups = this.textures.waitingGroups;
 		this.waitingFullGroups = this.textures.waitingFullGroups;
 		const idle = named & ~(loads | this.waitingGroups);
@@ -2002,6 +2022,23 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		const target = this.setUp ? nextFrame(this.recorded.frame) : await this.queueSetupFrame();
 		await reached(slots, Slot.PipelinesBuilt, target);
+		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
+		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
+		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
+		// frame starts no pipeline, so the reveal finds every one. The setup has no frame loop to
+		// advance, so it waits for the frame it asked for alone.
+		if (!drawn && this.setUp) {
+			let frame = target;
+			let started = Atomics.load(slots, Slot.PipelinesStarted);
+			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
+				frame = nextFrame(frame);
+				await reached(slots, Slot.PipelinesBuilt, frame);
+				const builds = Atomics.load(slots, Slot.PipelinesStarted);
+				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
+				if (!building && builds === started) break;
+				started = builds;
+			}
+		}
 		if (drawn) await reached(slots, Slot.FramesTaken, target);
 	}
 
