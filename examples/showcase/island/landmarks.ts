@@ -7,7 +7,7 @@
 // Each landmark is a node for each material it uses, such as `church-walls` or `church-dome`, with
 // two lower levels of detail. The town stands every node as one instance batch over its copies, so
 // the keeps' three copies share one mesh and each copy picks its own level.
-import type { SketchContext } from '@null3d/engine';
+import type { LoadGltfOptions, SketchContext } from '@null3d/engine';
 import { type Part, partsOf } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 
@@ -64,8 +64,11 @@ function optionalPart(part: (name: string) => Part, name: string): Part | undefi
 }
 
 /** Loads the town's model file and reads each landmark's parts from it. */
-export async function loadLandmarks({ assets }: SketchContext): Promise<Landmarks> {
-	const part = partsOf(await assets.loadGltf(TOWN_MODEL));
+export async function loadLandmarks(
+	{ assets }: SketchContext,
+	load?: LoadGltfOptions,
+): Promise<Landmarks> {
+	const part = partsOf(await assets.loadGltf(TOWN_MODEL, load));
 	return {
 		church: {
 			walls: part('church-walls'),
