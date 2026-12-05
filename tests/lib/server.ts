@@ -42,6 +42,7 @@ export const PRODUCTION_BUILD_PAGES = [
 	'stats',
 	'runtime-levels',
 	'pipeline-parity',
+	'texture-groups',
 	'later-groups',
 ] as const;
 /** The production build project's test files, which load the pages of the production build. */
@@ -57,6 +58,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'runtime-levels.spec.ts',
 	'readiness-marks.spec.ts',
 	'pipeline-parity.spec.ts',
+	'texture-groups-production.spec.ts',
 	'later-groups.spec.ts',
 ] as const;
 /**

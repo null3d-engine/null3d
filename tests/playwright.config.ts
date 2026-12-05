@@ -52,6 +52,7 @@ const MAIN_PROJECT = {
 		'content-security-policy.spec.ts',
 		'cdn.spec.ts',
 		'pipeline-parity.spec.ts',
+		'texture-groups-production.spec.ts',
 	],
 };
 /**
