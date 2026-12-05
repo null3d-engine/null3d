@@ -45,7 +45,13 @@ interface LaterResult {
 	settleMs?: number;
 	builds?: { before: number | null; after: number | null };
 	textureWatch?: { pending?: number; restedFrame?: number; fullFrame?: number; atSettle?: number };
-	wholeSettled?: { captures: number; ms: number; settledOk: boolean; textureAtCapture?: number };
+	wholeSettled?: {
+		frames: number;
+		captures: number;
+		ms: number;
+		settledOk: boolean;
+		textureAtCapture?: number;
+	};
 	skippedDraws?: number;
 	pipelines?: number;
 	memory?: { before: number | null; after: number | null; peak: number };
@@ -138,6 +144,9 @@ for (const gpu of ['webgpu', 'webgl2'])
 		const whole = await start(page, gpu, 'whole');
 		console.log('WHOLE_PROBE', JSON.stringify(whole.wholeSettled));
 		expect(whole.wholeSettled?.settledOk, 'the whole start settled before its capture').toBe(true);
+		expect(whole.wholeSettled?.frames, 'frames drawn before the reference').toBeGreaterThanOrEqual(
+			10,
+		);
 		const reference = whole.reference as Picture;
 		const streamed = await start(page, gpu, 'streamed');
 		expect(streamed.settledPipelines, 'the engine settled before the stream').toBe(0);
