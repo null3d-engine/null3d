@@ -286,6 +286,16 @@ export interface SketchCore {
 	 */
 	resident?(group: string): void;
 	/**
+	 * Tells the page that a load or a texture first named a residency group, with the id that the
+	 * group took, so a tool can name the groups a page's live loading state holds.
+	 */
+	groupNamed?(group: string, id: number): void;
+	/**
+	 * Tells the page the groups whose loads run, with bit `n` for group `n`: the page's live loading
+	 * state reports it, so a tool waits for a load that starts after its group's textures arrived.
+	 */
+	groupLoads?(loading: number): void;
+	/**
 	 * Tells the page that every texture of every residency group holds its texels on the GPU, so a
 	 * host can wait for the scene's materials before it reports the scene ready. It reports once for
 	 * each setup.
@@ -647,6 +657,8 @@ export class SketchRunner {
 	private readonly residency: ResidencyGroups;
 	/** The residency groups whose textures all reached the GPU, which the host heard of. */
 	private residentGroups = 0;
+	/** The groups whose loads ran at the last check, as the host last heard, or -1 before one. */
+	private reportedLoads = -1;
 	/** True once every group's textures reached the GPU and the host heard of it. */
 	private allResident = false;
 	/**
@@ -1721,6 +1733,7 @@ export class SketchRunner {
 
 	/** Moves the waits for a group that a load or a texture first named to the group's id. */
 	private groupNamed(name: string, id: number): void {
+		this.sketch.groupNamed?.(name, id);
 		const wait = this.unnamedWaits.get(name);
 		if (wait) {
 			this.unnamedWaits.delete(name);
@@ -1748,6 +1761,11 @@ export class SketchRunner {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
+		const loads = groups.loads;
+		if (loads !== this.reportedLoads) {
+			this.reportedLoads = loads;
+			this.sketch.groupLoads?.(loads);
+		}
 		if (DEV && (this.sketchUnnamed.size > 0 || this.pageUnnamed.size > 0)) this.watchUnnamed();
 		if (this.residentGroups === named && this.waitedGroups === 0) return;
 		if (!this.decodesMarked) {

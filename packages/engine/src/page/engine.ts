@@ -138,6 +138,7 @@ import {
 	maxCanvasSize,
 	maxInstances,
 } from './limits';
+import { LiveLoading } from './live-loading';
 import { expectedObjectCount, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
@@ -1368,6 +1369,10 @@ interface WorkerEvents {
 	): void;
 	/** Every texture of one residency group holds its texels on the GPU. */
 	resident?(group: string): void;
+	/** A load or a texture first named a residency group, with the id that it took. */
+	groupNamed?(group: string, id: number): void;
+	/** The groups whose loads run, with bit `n` for group `n`. */
+	groupLoads?(loading: number): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
 	/**
@@ -1566,6 +1571,12 @@ export class EngineWorker {
 						return;
 					case 'resident':
 						events.resident?.(reply.group);
+						return;
+					case 'group-named':
+						events.groupNamed?.(reply.group, reply.id);
+						return;
+					case 'group-loads':
+						events.groupLoads?.(reply.loading);
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
@@ -2404,6 +2415,8 @@ async function startEngine(
 	const startedAt = performance.now();
 	/** The start's readiness marks, which a timing tool reads from the canvas. */
 	const marks = new ReadinessMarks(options.canvas, startedAt);
+	/** The live loading state that a tool follows, while the page records or a check drives it. */
+	let live: LiveLoading | undefined;
 	/** Ends a development build's hearing of add-ons for a runner that does not exist yet. */
 	let stopEarlyAddons: (() => void) | undefined;
 	/** Set once the start reaches the try whose failure stops the engine. */
@@ -2711,7 +2724,10 @@ async function startEngine(
 			// The first view's residency ends the uploads that the first frame waits for.
 			if (header) marks.update(header);
 			residentGroups.reached(group);
+			live?.resident(group);
 		},
+		groupNamed: (group, id) => live?.named(group, id),
+		groupLoads: (loading) => live?.loads(loading),
 		texturesResident: () => {
 			textureWatch.resident();
 			if (header) marks.update(header);
@@ -2795,6 +2811,12 @@ async function startEngine(
 	(globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics = metrics;
 	const views = controlViews(control);
 	const { slots } = views;
+	// A page that records its shader words or that a check drives writes its live loading state on
+	// the canvas, so the tool waits for the page's loads and pipelines rather than for its guesses.
+	if (switches.permutations === 'record' || switches.bench) {
+		live = new LiveLoading(options.canvas, slots);
+		live.start();
+	}
 	if (switches.replayDelay !== undefined)
 		Atomics.store(slots, Slot.ReplayDelayMs, switches.replayDelay);
 	// Hold mode, a replay and the image tests draw each frame as it is: a still view there must not
@@ -3072,6 +3094,7 @@ async function startEngine(
 			canvasWatch?.listen(false);
 			stopPreferences?.();
 			stopDisplay?.();
+			live?.stop();
 			// A start that fails or stops has not crashed the tab.
 			if (markerSet) marker?.end();
 			const waitFor = jobsWithCore.map((job) => job.stopped());

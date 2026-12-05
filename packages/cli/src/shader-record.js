@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { switchedPath } from './page.js';
+import { heldWarning, MISSED_GROUP, readLoading, waitForLoads } from './shader-loading.js';
 import { recordedWords } from './shader-words.js';
 
 /** @import { Browser, Page } from 'playwright-core' */
@@ -35,6 +36,12 @@ export const LIVE_MS = 15_000;
 
 /** How long a live page's word set must stay unchanged before the recorder stops it, in ms. */
 const SETTLE_MS = 5_000;
+
+/**
+ * How long a held page gets to name the residency groups that its loads start, before the recorder
+ * reads the groups that its held frame did not make resident, in ms.
+ */
+const HELD_GROUP_WAIT_MS = 500;
 
 /** The longest time that a live page draws before its recording ends, in ms. */
 const MAX_MS = 60_000;
@@ -336,6 +343,7 @@ async function recordPage(
 			// own steps drives its states instead, so an action-gated state needs no --extra word.
 			if (steps !== undefined) {
 				await steps({ page: tab, log, path: target.path });
+				await waitForLoads(tab, { maxMs, settleMs });
 				await waitForStableWords(tab, { minMs: 0, settleMs, maxMs });
 			} else {
 				await waitForStableWords(tab, { minMs: liveMs, settleMs, maxMs });
@@ -343,16 +351,27 @@ async function recordPage(
 				if (picks > 0) log(`${target.path}: pressed ${picks} controls`);
 				if (target.scroll)
 					log(`${target.path}: scrolled ${await scrollToEnd(tab, watch, scrollDwell)} steps`);
+				// Every residency group that the page named is resident before the words are read, so
+				// a group that streams in after the first frame reaches the list.
+				await waitForLoads(tab, { maxMs, settleMs });
 				await waitForStableWords(tab, { minMs: 0, settleMs, maxMs });
 			}
 		}
 		const found = await recordedWords(tab);
+		if (!target.live) {
+			// A held page names the groups that its loads start in the setup, which the held frame
+			// cannot make resident. The messages reach the page after the held result, so the state
+			// gets a moment to name them.
+			await sleep(HELD_GROUP_WAIT_MS);
+			for (const line of heldWarning(target.path, await readLoading(tab))) log(line);
+		}
 		log(`${target.path}: ${found.length} words`);
 		return found;
 	} catch (error) {
-		const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+		const reason =
+			(error instanceof Error ? error.message.split('\n')[0] : String(error)) || 'the page failed';
 		const logged = errors.length > 0 ? ` The page logged: ${errors.slice(0, 3).join(' | ')}` : '';
-		throw new Error(`${reason}.${logged}`);
+		throw new Error(`${reason}${reason.endsWith('.') ? '' : '.'}${logged}`);
 	} finally {
 		await tab.close();
 	}
@@ -362,7 +381,8 @@ async function recordPage(
  * Records the words of every target in `browser`, several pages at once: each page spends most of
  * its time loading and building its scene. A page that fails gets a second try, since a page that
  * times out beside others is often slow rather than broken; a second failure ends the run, so no
- * list leaves out a page's words. Gives every word that a page asked for, with `extra`, in order.
+ * list leaves out a page's words. A residency group that the page names and never makes resident
+ * fails the run at once, with E1231. Gives every word that a page asked for, with `extra`, in order.
  *
  * @param {{
  *   browser: Browser,
@@ -412,8 +432,18 @@ export async function recordWords({
 					scrollDwell,
 					steps,
 				});
+			// A page that fails gets a second try, since a page that times out beside others is often
+			// slow rather than broken. A group that never became resident fails the run at once: a
+			// second try would only wait the same time again.
 			try {
-				for (const word of await record().catch(record)) words.add(word >>> 0);
+				let found;
+				try {
+					found = await record();
+				} catch (error) {
+					if (String(error).includes(MISSED_GROUP)) throw error;
+					found = await record();
+				}
+				for (const word of found) words.add(word >>> 0);
 			} catch (error) {
 				failure = new Error(
 					`${target.path}: ${error instanceof Error ? error.message : String(error)}`,

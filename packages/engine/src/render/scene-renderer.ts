@@ -83,11 +83,17 @@ export function figuresUncounted(
 /**
  * Adds what the backend did since its last reset to a frame's record, then resets its counts. While
  * any reader samples, such as the stats overlay or a measurement, it also publishes the GPU memory
- * that the backend holds.
+ * that the backend holds. The replay publishes the live pipeline state for a tool that follows the
+ * page's loads, when a renderer gives it.
  */
-export function recordCounts(record: FrameRecorder, backend: SceneBackend): void {
+export function recordCounts(
+	record: FrameRecorder,
+	backend: SceneBackend,
+	replay?: FrameReplay,
+): void {
 	const { counts } = backend;
 	if (record.measuring) record.publishGpuMemory(backend.gpuMemory.bytes);
+	replay?.publishBuilds(counts.pipelines);
 	record.count(Counter.UploadBytes, counts.uploadBytes);
 	record.count(Counter.DrawCalls, counts.drawCalls);
 	record.count(Counter.Dispatches, counts.dispatches ?? 0);
@@ -148,6 +154,8 @@ export class FrameReplay {
 	private listBuilds: ((list: Uint32Array) => void) | undefined;
 	/** The pipelines that the first drawn frame built, as `firstFramePipelines` gives them. */
 	private builtFirst = 0;
+	/** The pipelines that this replay saw start to build since it was made. */
+	private builds = 0;
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
@@ -173,6 +181,17 @@ export class FrameReplay {
 	 */
 	get firstFramePipelines(): number {
 		return this.builtFirst;
+	}
+
+	/**
+	 * Publishes the live pipeline state for a tool that follows the page's loads: whether a build
+	 * runs, a parked one included, and how many pipelines have started to build since the engine
+	 * started. The count lets a tool see a build that started and ended between two reads.
+	 */
+	publishBuilds(started: number): void {
+		this.builds += started;
+		Atomics.store(this.slots, Slot.PipelinesBuilding, this.backend.building ? 1 : 0);
+		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
 	}
 
 	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */

@@ -10,6 +10,7 @@ import { defaultEnvironment, launchBrowser } from './browser.js';
 import { ENGINE_GLOBAL, switchedPath } from './page.js';
 import { failure, within } from './runner.js';
 import { startBuildServer } from './server.js';
+import { waitForLoads } from './shader-loading.js';
 import { loadSteps, requestWatch, scrollToEnd, sweepHud } from './shader-record.js';
 import { counted } from './text.js';
 
@@ -80,8 +81,8 @@ Options:
                             its word (0)
   --gpu <path>              Check webgpu or webgl2 alone, or both, joined by a comma
                             (webgpu,webgl2)
-  --settle-ms <ms>          Rest after the states are driven, so a late pipeline reports its word
-                            (5000)
+  --settle-ms <ms>          Wait after the states are driven until every named residency group
+                            is resident and no pipeline has built for this time (5000)
   --max-ms <ms>             The longest a page may draw before the check reads its words (60000)
   --timeout-ms <ms>         The longest a page may take to load, start the engine and draw its
                             first frame (120000)
@@ -385,7 +386,15 @@ async function checkPage(page, url, options) {
 		await sweepHud(page);
 		if (scroll) await scrollToEnd(page, requestWatch(page), scrollDwell);
 	}
-	await sleep(Math.min(settleMs, maxMs));
+	// Every residency group that the page named must be resident before the check reads its words,
+	// so a word that only a group after the first frame needs reaches the check. A page that writes
+	// no live state settles as it always has.
+	try {
+		const loads = await waitForLoads(page, { maxMs, settleMs });
+		if (!loads.available) await sleep(Math.min(settleMs, maxMs));
+	} catch (error) {
+		return { status: 'failed', reason: firstLine(error) };
+	}
 	const missing = missingWordsOf(await page.evaluate(publishedWords), [...thrown, ...logged]);
 	return missing.length > 0 ? { status: 'missing', missing } : { status: 'ok' };
 }

@@ -815,7 +815,7 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | `--page <path>` | A page to record in hold mode, at the low and high presets on WebGPU and on WebGL2. Repeat it for each page. A path that names its own `hold=` time keeps it | `/`, when no `--live` page is named either |
 | `--live <path>` | A page to record live on both GPU paths. It draws until its word set stops growing, and the recorder presses every button of its controls HUD. Repeat it for each page | `/`, when no `--page` is named either |
 | `--live-ms <ms>` | The least time each live page draws, in milliseconds. A state that arrives with time, such as an idle camera turning a mesh into a fading band, needs a longer time. It does not reach a state that waits for a visitor's action, which `--manual`, `--steps` or a browser test does | 15000 |
-| `--settle-ms <ms>` | How long the word set must stay unchanged before the recorder stops the page | 5000 |
+| `--settle-ms <ms>` | How long the word set and the pipeline builds must stay unchanged before the recorder stops the page | 5000 |
 | `--max-ms <ms>` | The longest time a live page draws before the recorder stops it. It is at least `--live-ms` | 60000 |
 | `--scroll` | Scrolls each live page down to its end, one window's height at a time. After each step it waits until the page has asked for nothing for half a second, at least one second and at most fifteen | The live pages stay at their top |
 | `--scroll-dwell <ms>` | Rests after each scroll step, for a state that arrives with time | 0 |
@@ -830,7 +830,13 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 
 The command loads up to four pages at once in a headless browser, each with the engine's recording switch, `?permutations=record`. A held page publishes its words once its held frame has drawn. The recorder stops a live page once it has driven it through its states, and then the page publishes its words.
 
-A page that fails gets a second try. A second failure stops the run with the page's errors, so no list leaves out a page's words. The run's words join those that the list holds already.
+A live page may load later [residency groups](../guides/loading-screens.md#a-later-loading-stage), such as a model that streams in after the first frame. The recorder waits until every group that the page named is resident, no load runs, and no pipeline has built for `--settle-ms`. It reads the page's words only then, so a group that arrives after the first frame reaches the list. A page that names a group and never makes it resident fails the run with E1231, naming the group. The command exits with 1 without writing the list.
+
+A held page draws one frame, so a group whose objects join the scene after it cannot reach the recording. The recorder warns about the groups that the held frame did not make resident. The warning names them, so you can record that page live with `--live` instead.
+
+The live loading state is a fixed contract for tools. While the page records or a check drives it, the engine writes `data-null3d-loading` on its canvas. The attribute holds a JSON text with `loading`, `groups`, `resident`, `running`, `builds` and `building`. A tool reads it without knowing the app's UI.
+
+A page that fails gets a second try. A second failure stops the run with the page's errors, so no list leaves out a page's words. A group that never becomes resident fails at once, since a second try waits the same time again. The run's words join those that the list holds already.
 
 So each level or mode can be recorded in a run of its own into one list. The list holds each word once, in order:
 
@@ -888,7 +894,7 @@ bunx @null3d/cli shaders verify --base https://preview.example.com --live /
 | `--scroll` | Scrolls each live page down to its end | The live pages stay at their top |
 | `--scroll-dwell <ms>` | Rests after each scroll step, for a state that arrives with time | 0 |
 | `--gpu <path>` | Checks `webgpu` or `webgl2` alone, or both joined by a comma | `webgpu,webgl2` |
-| `--settle-ms <ms>` | Rests after the states are driven, so a late pipeline reports its word | 5000 |
+| `--settle-ms <ms>` | Waits after the states are driven until every named residency group is resident and no pipeline has built for this time, so a late pipeline reports its word | 5000 |
 | `--max-ms <ms>` | The longest a page may draw before the check reads its words | 60000 |
 | `--timeout-ms <ms>` | The longest a page may take to load, start the engine and draw its first frame | 120000 |
 
@@ -897,6 +903,8 @@ The command prints one line for each page and path, and exits with 1 when any pa
 On each page, the check asks the browser whether it offers the path: a WebGPU adapter, or a WebGL2 context. A path that the browser lacks is reported as skipped, and so is a start that the engine reports as [E1301](../errors/E1301.md). The other pages and paths still run. A run that skips every page and path exits with 1, because it checked nothing.
 
 The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
+
+After it drives a page's states, the check waits for the page's loads and pipelines. It waits until every residency group that the page named is resident, and no pipeline has built for `--settle-ms`. It then reads the words that the page's engine lacked. A group that a page names and never makes resident fails the check with E1231, naming the group. The check exits with 1.
 
 A start that fails with any other uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
 

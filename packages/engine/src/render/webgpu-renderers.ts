@@ -279,7 +279,7 @@ class WebGPUSceneRenderer implements Renderer {
 			backend.counts.instances += culled.instances;
 		}
 		record.count(Counter.UncountedFigures, uncounted ? 1 : 0);
-		recordCounts(record, backend);
+		recordCounts(record, backend, this.frames);
 	}
 
 	private loadCulledCounts(): void {
