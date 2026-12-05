@@ -33,7 +33,7 @@ import type {
 	Textures,
 	UploadOrderOptions,
 } from './textures';
-import { reduceImageForFirstMap } from './textures';
+import { checkProgressiveOptions, reduceImageForFirstMap } from './textures';
 
 /**
  * @internal The thread that runs a live sketch makes the downloads of its list from this module,
@@ -338,6 +338,7 @@ export class Assets {
 	 */
 	async loadTexture(url: string | URL, options: LoadTextureOptions = {}): Promise<Texture> {
 		const call = 'assets.loadTexture';
+		checkProgressiveOptions(options, call);
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority);
 		load.expect(address.href);
@@ -425,6 +426,9 @@ export class Assets {
 	 */
 	async loadGltf(url: string | URL, options: LoadGltfOptions = {}): Promise<Prefab> {
 		const call = 'assets.loadGltf';
+		// A model with no texture makes no texture to check its progressive options, so the load
+		// checks them here, before it reads the file.
+		checkProgressiveOptions(options, call);
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);

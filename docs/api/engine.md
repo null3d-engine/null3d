@@ -77,9 +77,13 @@ The first frame, and the upload-only frames before it, wait for the first view's
 
 Inside a group, a texture's first map uploads before any full chain, then by the load's `priority`, higher first. Until its first map arrives, a later texture draws as if its material had no map.
 
-`engine.resident(group)` resolves the first time that the group's first maps are all on the GPU. Then no load of the group runs, and none of its textures waits for its first map. A progressive texture's hidden full chain does not hold the wait. With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
+`engine.resident(group)` resolves the first time that the group's first maps are all on the GPU. Then no load of the group runs, and none of its textures waits for its first map. A progressive texture's hidden full chain does not hold the wait.
 
-`engine.resident(group, { full: true })` resolves when every full chain of the group is up, so no texture of the group still draws a reduced first map. Each group keeps one wait of each kind. The wait ignores the levels that the memory budget drops for its own reasons, and a later budget reload does not reopen it. A memory budget's load again of a texture counts as a full-chain wait: `resident(group, { full: true })` waits for its swap, and the wait for the first maps does not.
+With no group, the call waits for the first view. It covers every load of the group that the setup calls, awaited or not.
+
+`engine.resident(group, { full: true })` resolves when every full chain of the group is up, so no texture of the group still draws a reduced first map. Each group keeps one wait of each kind. The wait ignores the levels that the memory budget drops for its own reasons, and a later budget reload does not reopen it.
+
+A memory budget's load again of a texture counts as a full-chain wait. `resident(group, { full: true })` waits for its swap; the wait for the first maps does not.
 
 A later group's first maps upload behind the first view's full chains, because group order comes first. So a later group's residency includes those full chains.
 
@@ -101,7 +105,9 @@ Both waits take an options object, which holds `full` alone. A development build
 
 ### Progressive detail
 
-A load can draw a reduced first map, so the first frame shows every first-view texture at a lower level of detail. Set `progressive: true` on `loadTexture` or `loadGltf`, or on `textures.fromDataLevels`. The load uploads a chain without its largest `holdBackLevels` levels first, and the full chain follows from the same download and swaps in ([Textures](textures.md#options)). The makers that act are `loadTexture`, `loadGltf` and `textures.fromDataLevels`. `textures.fromData` brings one level, and `fromImageBitmap`, `fromCanvas` and `fromVideo` make one whole image or follow a live source, so the option does nothing there.
+A load can draw a reduced first map, so the first frame shows every first-view texture at a lower level of detail. Set `progressive: true` on `loadTexture` or `loadGltf`. The load uploads a chain without its largest `holdBackLevels` levels first, and the full chain follows from the same download and swaps in ([Textures](textures.md#options)).
+
+It acts on the file loads alone, through those two calls. A KTX2 file's data counts as a file load. `textures.fromData` brings one level and holds nothing. `fromImageBitmap`, `fromCanvas` and `fromVideo` make one whole image or follow a live source. There the option does nothing.
 
 ```ts
 const prop = assets.loadTexture('/textures/prop.png', {
@@ -116,9 +122,15 @@ The default holds back one level, so the first map is half the size each way. A 
 <details>
 <summary>Technical details: the full chain and engine memory</summary>
 
-The full chain comes from the data that the load already has. A KTX2 or data texture keeps its copy in engine memory, and its first map reads the levels past the held ones. An image file's first map is a resize of the decoded image, made once while the load runs, and the full chain uploads the original decode. A progressive texture downloads its file once.
+The full chain comes from the data that the load already has. A KTX2 or data texture keeps its copy in engine memory, and its first map reads the levels past the held ones. An image file's first map is a resize of the decoded image, made once while the load runs. The full chain uploads the original decode.
 
-After the setup, a later group's load waits until no earlier group has a load that runs or a full chain that is not up. So a group's decoded data leaves engine memory before the next group's data arrives, and the peak follows the largest group rather than the whole scene. The setup's own loads and hold mode are not gated. The gate bounds the engine's WebAssembly memory, not the page's or a worker's JavaScript heap. An image's decoded pixels travel to the render worker, so they are not part of that figure.
+A progressive texture downloads its file once.
+
+After the setup, a later group's load waits for the earlier groups. It waits until no earlier group has a load that runs or a full chain that is not up.
+
+So a group's decoded data leaves engine memory before the next group's data arrives. The peak follows the largest group rather than the whole scene. The setup's own loads and hold mode are not gated.
+
+The gate bounds the engine's WebAssembly memory, not the page's or a worker's JavaScript heap. An image's decoded pixels travel to the render worker, so they are not part of that figure.
 
 </details>
 

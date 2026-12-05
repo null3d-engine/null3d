@@ -1,6 +1,8 @@
 # D-440: Texture priority and progressive mip upload
 
-Status: decided and built. A load takes a `priority`, and a progressive first map that holds back one to three mip levels. The core orders uploads by group, first map before full chain, priority and arrival. The first frame draws the reduced chains, the full chains follow, and `engine.resident(group, { full: true })` and `engine.texturesResident` mean full detail. The hold is kept apart from the memory budget's drops, the memory gate waits on the full count, and the tests cover an sRGB cutout and a linear normal map against the GPU's level 1 and a KTX2 page's engine-memory peak.
+Status: decided and built. A load takes a `priority`, and a progressive first map that holds back one to three mip levels. The core orders uploads by group, first map before full chain, priority and arrival.
+
+The first frame draws the reduced chains, and the full chains follow. `engine.resident(group, { full: true })` and `engine.texturesResident` mean full detail. The hold is kept apart from the memory budget's drops, and the memory gate waits on the full count. The tests cover an sRGB cutout and a linear normal map against the GPU's level 1, and a KTX2 page's engine-memory peak.
 
 Summary: On the 438-texture page, the first frame drew every first-view map from a reduced chain. A progressive load downloaded each file once. The full chains arrived later, and the fully resident picture matched a run that uploaded every map whole. The queue and progressive uploads are tested in Rust, and the page in the browser on both GPU paths and in the production build.
 
@@ -13,8 +15,10 @@ The first frame waits for the first view's texels, but a full-resolution chain o
 - The core orders the upload queue on insertion by four keys. They are the texture's residency group, its first map before a hidden full chain, the load's `priority` with higher first, and arrival. No frame sorts the queue.
 - A progressive texture's first map uploads a chain without its largest `holdBackLevels` levels. A hidden full-chain texture uploads behind it and swaps in as a memory reload does. It reads the data already held, never a second download.
 - A first map and its full chain are one download and one decode. An image's reduced copy is made while the load runs, never in a frame.
-- The first-map count leaves hidden full chains out. So the first frame and `engine.resident(group)` do not wait for detail. The full count includes them, and it includes the hidden texture of a memory budget's load again: `engine.texturesResident` and `engine.resident(group, { full: true })` wait for every full chain.
-- A progressive data texture keeps its engine-memory copy until the full chain swaps in. The copy is freed after the swap, unless the device keeps recovery copies. The budget's drops and the progressive hold are separate. The budget never restores a held level. It never truncates or reloads the shared copy while the first map and the full chain read it.
+- The first-map count leaves hidden full chains out. So the first frame and `engine.resident(group)` do not wait for detail.
+- The full count includes them, and it includes the hidden texture of a memory budget's load again. `engine.texturesResident` and `engine.resident(group, { full: true })` wait for every full chain.
+- A progressive data texture keeps its engine-memory copy until the full chain swaps in. The copy is freed after the swap, unless the device keeps recovery copies.
+- The budget's drops and the progressive hold are separate. The budget never restores a held level, and never truncates or reloads the shared copy while the first map and the full chain read it.
 - After the setup, and outside hold mode, a later group's load waits for earlier groups. It waits until no earlier group has a load that runs or a texture whose full chain is not up. So the peak engine memory follows the largest group, not the whole scene. It bounds the engine's WebAssembly memory, not the page's or a worker's heap.
 - A stalled earlier upload fails a later group's waiting load with the engine's E1109 stall error, rather than holding it for ever.
 
@@ -33,22 +37,30 @@ The page runs the same scene with progressive upload off, with `holdBackLevels: 
 | Full chains later than the first maps, and first maps later than the full chains | yes | yes |
 | The final picture equals a run without progressive | yes | yes |
 
-The Rust tests in `crates/null3d-render/src/textures.rs` show the queue order and the reduced chain. They show that it reads past the held levels, and that the hidden full chain waits a frame. So the first drawn frame shows the reduced chain. They also show the swap, and the copy freed after it. A tight memory budget leaves the hold and the shared copy alone.
+The Rust tests in `crates/null3d-render/src/textures.rs` show the queue order and the reduced chain. They show that it reads past the held levels, and that the hidden full chain waits a frame. So the first drawn frame shows the reduced chain.
+
+They also show the swap, and the copy freed after it. A tight memory budget leaves the hold and the shared copy alone.
 
 The residency tests in `packages/engine/src/scene/residency.test.ts` show the engine-memory gate. A later group's load waits while an earlier group loads or uploads its full chains, and goes when it is idle. The gate tests cover the first view's bypass, a scene swap, a GPU restart and a stalled earlier upload. The runner tests show the two counts per group and the two marks in one frame and in a progressive start.
 
-The allocation check passes after the fix. The control is a historical run of the branch's base at 03:14, not a rerun with the current tool flags: `bun run bench:allocation --groups --gpu webgpu` on the production build under load 19, where `growJobs` allocated 29.9 bytes a frame against a budget of 4. On the merged head the sketch worker allocates 222.8 bytes a frame, and the job-growth place allocates 0.0 of its 4-byte budget, with 4.7 as the most. The runner's job tests keep the 30-frame window, the 2-second deadline and the 4.5-second pause at the same sketch times with the whole-millisecond clock.
+The allocation check passes after the fix. The control is a historical run of the branch's base at 03:14, not a rerun with the current tool flags. That run used `bun run bench:allocation --groups --gpu webgpu` on the production build under load 19, where `growJobs` allocated 29.9 bytes a frame against a budget of 4.
 
-The resize test is `tests/image/texture-resize.spec.ts` on `tests/pages/texture-resize.ts`. It draws a 64 x 64 sRGB cutout and a 64 x 64 linear normal map, once whole and once as a progressive first map, each on a 32 x 32 quad. The whole texture's quad samples its level 1; the progressive quad samples the reduced first map at level 0. The smallest upload budget that the quality setting takes, 64 KiB, uploads the first maps in one frame; the capture follows the first frame, before the progressive full chains swap in. The report states the held levels at the first frame and whether all four textures uploaded.
+On the merged head the sketch worker allocates 222.8 bytes a frame. The job-growth place allocates 0.0 of its 4-byte budget, with 4.7 as the most. The runner's job tests keep the 30-frame window, the 2-second deadline and the 4.5-second pause. They run at the same sketch times with the whole-millisecond clock.
+
+The resize test is `tests/image/texture-resize.spec.ts` on `tests/pages/texture-resize.ts`. It draws a 64 x 64 sRGB cutout and a 64 x 64 linear normal map. Each appears once whole and once as a progressive first map, on a 32 x 32 quad. The whole texture's quad samples its level 1, and the progressive quad samples the reduced first map at level 0.
+
+The smallest upload budget that the quality setting takes is 64 KiB. It uploads the first maps in one frame. The capture follows the first frame, before the progressive full chains swap in. The report states the held levels at the first frame and whether all four textures uploaded.
 
 | GPU | Held at the first frame, cutout and normal | sRGB cutout difference: largest, mean | Linear normal difference: largest, mean | Allowed: largest and mean |
 | --- | --- | --- | --- | --- |
 | WebGPU | 1, 1 | 3, 0.5 | 5, 0.6 | sRGB 64 and 6; linear 8 and 2 |
 | WebGL2 | 1, 1 | 61, 4.8 | 5, 0.5 | sRGB 64 and 6; linear 8 and 2 |
 
-On WebGPU the resize matches the level 1 closely. On WebGL2 the sRGB cutout differs at its soft edge, by up to 61 of 255, while the mean is 4.8. The two filters handle the encoded colour differently at that high-contrast edge; the linear normal map agrees to 5 on both. The first map is a stand-in for detail, and the edge difference is stated rather than hidden.
+On WebGPU the resize matches the level 1 closely. On WebGL2 the sRGB cutout differs at its soft edge, by up to 61 of 255, while the mean is 4.8. The two filters handle the encoded color differently at that high-contrast edge; the linear normal map agrees to 5 on both. The first map is a stand-in for detail, and the edge difference is stated rather than hidden.
 
-The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of `tests/pages/texture-groups.ts`. Each texture's transcoded data waits in engine memory until its upload, so the peak is the page's shared WebAssembly memory after residency, which keeps the size that it grew to. The whole-scene run starts every load in the setup. The gated run starts the later group after the first frame, and the gate holds its loads until the first view's full chains are up and their copies are freed.
+The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of `tests/pages/texture-groups.ts`. Each texture's transcoded data waits in engine memory until its upload, so the peak is the page's shared WebAssembly memory after residency. That memory keeps the size that it grew to.
+
+The whole-scene run starts every load in the setup. The gated run starts the later group after the first frame. The gate holds its loads until the first view's full chains are up and their copies are freed.
 
 | GPU | Recovery copies | Whole scene, MiB | Later group gated, MiB | Progressive first view, gated, MiB | Progressive whole scene, MiB |
 | --- | --- | --- | --- | --- | --- |
@@ -56,13 +68,19 @@ The memory test is `tests/image/texture-memory-gate.spec.ts` on the KTX2 mode of
 | WebGL2 | off | 169.7 | 138.6 | 140.9 | 159.8 |
 | WebGPU | on | | 82.3 | | |
 
-The figures come from one run at the head that adds the ungated progressive run; the WebAssembly memory's capacity varies between runs, so a later run can report other values while the order holds. The gate lowers the peak by 22.5 MiB on WebGPU and 31.1 MiB on WebGL2. The progressive first view sits between the gated run and the whole scene, and its ungated run is above its gated run, which is what fails a return to the first-map gate. With recovery copies kept, the gate's peak rises to 82.3 MiB from 72.0 MiB, so the kept copies raise it; it stays below the whole scene's 94.5 MiB.
+The figures come from one run at the head that adds the ungated progressive run. The WebAssembly memory's capacity varies between runs. A later run can report other values while the order holds. The gate lowers the peak by 22.5 MiB on WebGPU and 31.1 MiB on WebGL2.
+
+The progressive first view sits between the gated run and the whole scene. Its ungated run is above its gated run, which is what fails a return to the first-map gate. With recovery copies kept, the gate's peak rises to 82.3 MiB from 72.0 MiB. The kept copies raise it, and it stays below the whole scene's 94.5 MiB.
 
 ### The Creek showcase
 
-The showcase's garden loads after the first frame under `LATER = { group: 'detail', progressive: true }`. Its picture tests passed on the three paths at this head: `creek-render-scale-opening` (hold 0.5 s) and `creek-render-scale-route` (hold 17 s), 6 of 6, in 4.2 minutes against the real-GPU reference set. The opening capture shows the garden's trees and the Buddha, which arrive from the later group's first maps after the first frame; the route capture shows the bank garden at full detail. The reduced maps live only between the first frame and the full chains' swap, and no held capture falls in that window.
+The showcase's garden loads after the first frame under `LATER = { group: 'detail', progressive: true }`. Its picture tests passed on the three paths at this head: `creek-render-scale-opening` (hold 0.5 s) and `creek-render-scale-route` (hold 17 s), 6 of 6. That run took 4.2 minutes against the real-GPU reference set.
 
-The start was measured with a cold browser at `http://localhost:7361/examples/index.html?demo=creek&gpu=webgpu`, on the real GPU, with load average 2.5 over the minute of the run: engine start 71.0 ms, core ready 117.5 ms, setup start 3585.5 ms, setup end 4470.9 ms, first frame 4959.1 ms, textures resident 8396.9 ms. The first frame is 4.96 s from navigation, within the ten-second bar; the garden's full residency is 8.40 s.
+The opening capture shows the garden's trees and the Buddha, which arrive from the later group's first maps after the first frame. The route capture shows the bank garden at full detail. The reduced maps live only between the first frame and the full chains' swap, and no held capture falls in that window.
+
+The start was measured with a cold browser at `http://localhost:7361/examples/index.html?demo=creek&gpu=webgpu` on the real GPU. The load average was 2.5 over the minute of the run.
+
+The stages were: engine start 71.0 ms, core ready 117.5 ms, setup start 3585.5 ms and setup end 4470.9 ms. The first frame came at 4959.1 ms, and textures resident at 8396.9 ms. The first frame is 4.96 s from navigation, within the ten-second bar. The garden's full residency is 8.40 s.
 
 ## Look
 

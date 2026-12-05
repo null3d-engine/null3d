@@ -150,11 +150,11 @@ export interface ProgressiveOptions {
 	 * True to upload a chain without its largest levels first, and the full chain behind it: the
 	 * first frame draws the reduced detail, and `engine.resident(group, { full: true })` resolves
 	 * once every full chain is up. The default is false. It acts on textures loaded from a file,
-	 * through `assets.loadTexture` and `assets.loadGltf`, and on the data that
-	 * `textures.fromDataLevels` brings with its levels. `textures.fromData` brings one level,
-	 * and `textures.fromImageBitmap`, `fromCanvas` and `fromVideo` make one whole image or follow
-	 * a live source: there it uploads whole, and the option does nothing. A texture of one mip
-	 * level, or an image with `mipmaps: false`, holds back nothing.
+	 * through `assets.loadTexture` and `assets.loadGltf`, and a KTX2 file's data counts as a file.
+	 * `textures.fromData` brings one level, and `textures.fromImageBitmap`, `fromCanvas` and
+	 * `fromVideo` make one whole image or follow a live source: there it uploads whole, and the
+	 * option does nothing. A texture of one mip level, or an image with `mipmaps: false`, holds back
+	 * nothing.
 	 */
 	progressive?: boolean;
 	/**
@@ -449,6 +449,34 @@ function heldBackLevels(
 /** The held-back levels that the options ask for: none unless progressive, and 1 by default. */
 function requestedHoldBack(options: ProgressiveOptions): number {
 	return options.progressive ? (options.holdBackLevels ?? 1) : 0;
+}
+
+/**
+ * @internal Refuses a progressive option that the engine cannot use, in every build. A texture
+ * checks it as it is made; a model's load checks it too, because a model with no texture makes no
+ * texture to check.
+ */
+export function checkProgressiveOptions(options: ProgressiveOptions, call: string): void {
+	if (options.progressive !== undefined && typeof options.progressive !== 'boolean')
+		throw invalid(call, `got progressive ${quote(options.progressive)}: give true or false.`);
+	if (options.holdBackLevels !== undefined) {
+		if (!options.progressive)
+			throw invalid(
+				call,
+				`got holdBackLevels ${options.holdBackLevels} without progressive: true. Give progressive: true with it, or leave it out.`,
+			);
+		if (
+			!(
+				Number.isInteger(options.holdBackLevels) &&
+				options.holdBackLevels >= 1 &&
+				options.holdBackLevels <= 3
+			)
+		)
+			throw invalid(
+				call,
+				`got the holdBackLevels ${options.holdBackLevels}: give a whole number from 1 to 3.`,
+			);
+	}
 }
 
 /** The size of a mip level's side, from the size of level 0. */
@@ -1714,7 +1742,6 @@ export class Textures {
 			group,
 			priority,
 			progressive,
-			holdBackLevels,
 		} = options;
 		const residency = this.residency.id(group, call);
 		const [wrapU, wrapV] = typeof wrap === 'string' ? [wrap, wrap] : wrap;
@@ -1724,20 +1751,7 @@ export class Textures {
 			!(Number.isInteger(priority) && priority >= -128 && priority <= 127)
 		)
 			throw invalid(call, `got the priority ${priority}: give a whole number from -128 to 127.`);
-		if (progressive !== undefined && typeof progressive !== 'boolean')
-			throw invalid(call, `got progressive ${quote(progressive)}: give true or false.`);
-		if (holdBackLevels !== undefined) {
-			if (!progressive)
-				throw invalid(
-					call,
-					`got holdBackLevels ${holdBackLevels} without progressive: true. Give progressive: true with it, or leave it out.`,
-				);
-			if (!(Number.isInteger(holdBackLevels) && holdBackLevels >= 1 && holdBackLevels <= 3))
-				throw invalid(
-					call,
-					`got the holdBackLevels ${holdBackLevels}: give a whole number from 1 to 3.`,
-				);
-		}
+		checkProgressiveOptions(options, call);
 		if (requestedHoldBack(options) > 0 && depth > 1)
 			throw invalid(
 				call,
