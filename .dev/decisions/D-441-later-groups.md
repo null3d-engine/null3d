@@ -60,7 +60,7 @@ The Creek showcase loads its garden and plants in a later group, `detail`, from 
 | First frame | 1,502 and 1,530 ms | 1,536 and 1,551 ms |
 | The garden standing | 3,606 and 4,646 ms | 4,846 and 4,866 ms |
 
-The production build of the demos page, three cold starts at this head, gave 1,361 to 1,407 ms to its first frame and 5,082 to 5,253 ms to the standing garden, at load 7.5 to 8.8 on 14 cores. The first frame stays under ten seconds. The garden stands later by 0.2 to 1.2 s than on main, because it waits for its pipelines and its group's textures, which is the trade the pattern makes: the group appears whole rather than with base colors and popping objects.
+The production build of the demos page, three cold starts at this head, gave 1,361 to 1,407 ms to its first frame and 5,082 to 5,253 ms to the standing garden, at load 7.5 to 8.8 on 14 cores. Both start tables were measured before the warm-up gained its extra built frame. The garden waits for that frame before it shows, so it stands about one frame later than the tables give; the first frame is unchanged. The first frame stays under ten seconds. The garden stands later by 0.2 to 1.2 s than on main, because it waits for its pipelines and its group's textures, which is the trade the pattern makes: the group appears whole rather than with base colors and popping objects.
 
 ## Look
 
