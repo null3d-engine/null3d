@@ -2019,6 +2019,11 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		const target = this.setUp ? nextFrame(this.recorded.frame) : await this.queueSetupFrame();
 		await reached(slots, Slot.PipelinesBuilt, target);
+		// A rebuild can follow the frame that the warm-up recorded: a skin's pipelines finishing
+		// open its buckets, and a hidden caster's shadow keys can be asked for then. That rebuild
+		// creates pipelines in the next frame, so the warm-up waits for one more built frame. The
+		// setup has no frame loop to advance, so it waits for the frame it asked for alone.
+		if (!drawn && this.setUp) await reached(slots, Slot.PipelinesBuilt, nextFrame(target));
 		if (drawn) await reached(slots, Slot.FramesTaken, target);
 	}
 
