@@ -231,7 +231,7 @@ The anisotropic filtering cap limits the `anisotropy` option of every texture, s
 
 The texture memory budget caps the GPU memory of the scene's textures. A phone or a tablet closes a tab that uses too much memory, with no warning, so the budget keeps textures well below that point. Each preset's budget stays under half the lowest point that the engine's tab memory test measured on the devices that the preset serves. The budget is in [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs).
 
-Phones and tablets take at most 1,008 MiB on any preset: half the 2,016 MiB at which an iPad Pro's tab closed. The page's `textureMemoryMiB` option replaces the preset's budget and the cap, and `quality.set({ textureMemoryMiB })` changes it during play.
+Phones and tablets take at most 1,008 MiB on any preset, and the page can replace that cap and the preset's budget. [Hard limits on each device](#hard-limits-on-each-device) gives the numbers and the option.
 
 ```mermaid
 flowchart LR

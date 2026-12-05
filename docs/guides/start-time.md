@@ -127,7 +127,7 @@ At those rates, the example below comes to about 19.8 s. It downloads 20 MiB and
 5.0 + 20 / 2.4 + 40 / 60 + 80 / 100 + 24 * 0.12 + 1.8 + 0.3 = 19.8 s
 ```
 
-The download is the largest term on a phone, and the pipelines follow. Cut the largest term first.
+The download is the largest term on a phone. Of the terms that the scene decides, the pipelines are the next largest. Cut the largest term first.
 
 `bunx @null3d/cli assets budget` gives a scene's download, textures, pipelines, triangles and draws before the page runs ([A scene's load](../cli/null3d.md#assets-budget)). `bunx @null3d/cli bench start --profile phone-20` measures a production build's terms ([Measure a start](#measure-a-start)).
 
