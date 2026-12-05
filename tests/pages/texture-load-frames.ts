@@ -7,6 +7,7 @@
 // a first visit does.
 import { createEngine } from '@null3d/engine';
 import { clearDerivedCache } from '../../packages/engine/src/scene/derived-cache';
+import { freshAddress } from '../lib/fresh-address';
 import { progress, run } from './lib/result';
 import { textureAddresses } from './lib/sample-texture-files';
 
@@ -18,17 +19,9 @@ run('texture-load-frames', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	if (params.has('clear')) await clearDerivedCache();
 	const fresh = Date.now().toString(36);
-	const urls = (await textureAddresses(files)).map((address) => {
-		const url = new URL(address);
-		if (params.has('fresh')) {
-			// A production build inlines a small test file as a data URL, which a query makes
-			// unreadable. There is no cached answer to fetch fresh again then, so the fragment keeps
-			// the addresses apart instead, as it does for the residency groups page.
-			if (url.protocol === 'data:') url.hash = `fresh=${fresh}`;
-			else url.searchParams.set('fresh', fresh);
-		}
-		return url.href;
-	});
+	const urls = (await textureAddresses(files)).map((address) =>
+		freshAddress(address, params.has('fresh') ? fresh : undefined),
+	);
 	progress(`${urls.length} textures to load`);
 	const startMs = performance.now();
 	const engine = await createEngine({
