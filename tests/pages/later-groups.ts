@@ -53,6 +53,25 @@ function picture(capture: { width: number; height: number; pixels: Uint8Array; f
 	};
 }
 
+/** Captures frames until two in a row hold the same pixels, within the page's limit. */
+async function settledCapture(engine: Engine) {
+	const started = performance.now();
+	let previous = await engine.captureFrame();
+	let current = previous;
+	let captures = 1;
+	let settledOk = false;
+	while (captures < SETTLE_CAPTURES && performance.now() - started < SETTLE_LIMIT_MS) {
+		current = await engine.captureFrame();
+		captures++;
+		if (settledBy(previous, current)) {
+			settledOk = true;
+			break;
+		}
+		previous = current;
+	}
+	return { capture: current, captures, ms: performance.now() - started, settledOk };
+}
+
 /** Captures frames until one comes after the sketch frame `frame`, and gives its picture. */
 async function pictureAfter(engine: Engine, frame: number) {
 	for (let k = 0; k < CAPTURES; k++) {
@@ -137,9 +156,27 @@ run('later-groups', async () => {
 		quietStart = await engine.measure(SECONDS);
 	const tier = engine.capabilities.tier;
 	if (mode === 'whole') {
-		const reference = picture(await engine.captureFrame());
+		// The first view's first maps are resident when `texturesResident` resolves; its later mip
+		// levels follow. Wait for the full chains, then settle, so the reference is the scene at the
+		// detail that the streamed reveal shows.
+		await engine.resident('first-view', { full: true });
+		const referenceSettled = await settledCapture(engine);
+		const reference = picture(referenceSettled.capture);
+		const textureAtCapture = textureWatch.pending;
 		await engine.destroy();
-		return { tier, mode, settledPipelines: quietStart.pipelines, reference, failures };
+		return {
+			tier,
+			mode,
+			settledPipelines: quietStart.pipelines,
+			reference,
+			wholeSettled: {
+				captures: referenceSettled.captures,
+				ms: referenceSettled.ms,
+				settledOk: referenceSettled.settledOk,
+				textureAtCapture,
+			},
+			failures,
+		};
 	}
 	const before = picture(await engine.captureFrame());
 	const ready = stepOf('ready');
@@ -186,22 +223,9 @@ run('later-groups', async () => {
 	await Promise.all(textureWaits);
 	// The picture is settled when two readbacks in a row come from different frames and hold the
 	// same pixels; a scene that never settles fails the page's time limit instead of being compared.
-	const settleStarted = performance.now();
-	let previous = await engine.captureFrame();
-	let current = previous;
-	let settleCaptures = 1;
-	let settledOk = false;
-	while (settleCaptures < SETTLE_CAPTURES && performance.now() - settleStarted < SETTLE_LIMIT_MS) {
-		current = await engine.captureFrame();
-		settleCaptures++;
-		if (settledBy(previous, current)) {
-			settledOk = true;
-			break;
-		}
-		previous = current;
-	}
-	const settled = picture(current);
-	const settleMs = performance.now() - settleStarted;
+	const settle = await settledCapture(engine);
+	const settled = picture(settle.capture);
+	const { captures: settleCaptures, ms: settleMs, settledOk } = settle;
 	const textureAtSettle = textureWatch.pending;
 	const buildsAfter = pipelineBuilds();
 	const sum = (figure: (stats: FrameMetrics) => number) =>

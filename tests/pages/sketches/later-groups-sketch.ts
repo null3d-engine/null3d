@@ -145,7 +145,12 @@ export default defineSketch<LaterData>(async (context) => {
 	const { mode } = data as LaterData;
 	if (mode === 'whole') {
 		place(context, await loadParts(context, 'first-view'), true);
-		return {};
+		return {
+			onUpdate() {
+				if (time.frame % 4 === 0)
+					page.post('textures', { frame: time.frame, pending: textures.pendingUploads });
+			},
+		};
 	}
 	/** Tells the page a step, with the frame and the uploads that still wait. */
 	const report = (name: string) =>

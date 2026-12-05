@@ -45,6 +45,7 @@ interface LaterResult {
 	settleMs?: number;
 	builds?: { before: number | null; after: number | null };
 	textureWatch?: { pending?: number; restedFrame?: number; fullFrame?: number; atSettle?: number };
+	wholeSettled?: { captures: number; ms: number; settledOk: boolean; textureAtCapture?: number };
 	skippedDraws?: number;
 	pipelines?: number;
 	memory?: { before: number | null; after: number | null; peak: number };
@@ -132,9 +133,11 @@ function figures(result: LaterResult, reference: Picture) {
 for (const gpu of ['webgpu', 'webgl2'])
 	test(`a later group shown after its warm-up and residency draws whole at its reveal on ${gpu}`, async ({
 		page,
-	}) => {
+	}, testInfo) => {
 		test.setTimeout(600_000);
 		const whole = await start(page, gpu, 'whole');
+		console.log('WHOLE_PROBE', JSON.stringify(whole.wholeSettled));
+		expect(whole.wholeSettled?.settledOk, 'the whole start settled before its capture').toBe(true);
 		const reference = whole.reference as Picture;
 		const streamed = await start(page, gpu, 'streamed');
 		expect(streamed.settledPipelines, 'the engine settled before the stream').toBe(0);
@@ -164,6 +167,32 @@ for (const gpu of ['webgpu', 'webgl2'])
 		// reveal, the streamed reveal matches the whole start at 0 changed pixels on both GPU paths,
 		// on a real GPU and on a software path. The reveal frame's own checks are above.
 		const settledShare = changedShare(streamed.settled as Picture, reference);
+		if (settledShare > MATCH) {
+			// A failure gives the pair: the whole start's reference and the streamed settled picture.
+			const settled = streamed.settled as Picture;
+			await testInfo.attach('whole-reference', {
+				body: Buffer.from(reference.pixels, 'base64'),
+				contentType: 'application/octet-stream',
+			});
+			await testInfo.attach('streamed-settled', {
+				body: Buffer.from(settled.pixels, 'base64'),
+				contentType: 'application/octet-stream',
+			});
+			await testInfo.attach('pictures.json', {
+				body: JSON.stringify({
+					width: reference.width,
+					height: reference.height,
+					shared: settledShare,
+					whole: whole.wholeSettled,
+					streamed: {
+						settledFrame: settled.frame,
+						afterFrame: streamed.after?.frame,
+						textureWatch: streamed.textureWatch,
+					},
+				}),
+				contentType: 'application/json',
+			});
+		}
 		expect(settledShare, 'the settled reveal differs from the whole start').toBeLessThanOrEqual(
 			MATCH,
 		);
