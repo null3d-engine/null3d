@@ -223,7 +223,7 @@ Each setting has a default, and `setShadow` changes only the settings you give i
 | --- | --- | --- |
 | `cascades` | The preset's `shadowCascades` | The cascades, from 1 to 4. More cascades keep shadows sharp further from the camera, and each draws the casters once more. |
 | `mapSize` | The preset's `shadowMapSize` | Texels on each side of each cascade's layer: 256, 512, 1,024, 2,048 or 4,096. |
-| `distance` | `'auto'` | How far from the camera, in meters along its view, shadows fall, or `'auto'` to follow the farthest visible receiver. `'auto'` is at least 1 m, and 200 m until a receiver comes into view. The camera's far plane ends them sooner. Shadows fade out over the last tenth of the distance. A camera under a scaled parent keeps the distance in meters. |
+| `distance` | `'auto'` | How far from the camera, in meters along its view, shadows fall, or `'auto'` to follow the farthest receiver in the view, shown or hidden. `'auto'` is at least 1 m, and 200 m until a receiver comes into view. The camera's far plane ends them sooner. Shadows fade out over the last tenth of the distance. A camera under a scaled parent keeps the distance in meters. |
 | `bias` | 0.01 | How far each receiving surface moves toward the light before its test, in meters, up to one texel of its cascade, scaled by its angle to the light. |
 | `normalBias` | 0.02 | How far each receiving surface moves along its mesh normal, before a normal map bends it, in meters, up to one texel of its cascade, scaled by its angle to the light. |
 | `intensity` | 1 | How much of the light's shadow it draws, from 0 for none to 1 for all of it. The shader mixes each lookup toward full light by the rest, so shadows thin out without a new shader variant. |
@@ -231,7 +231,9 @@ Each setting has a default, and `setShadow` changes only the settings you give i
 | `hero` | None | The object that gets a [hero shadow](../concepts/shadows.md#a-hero-shadow) of its own, or `null` for none. |
 | `heroTileSize` | The preset's `heroTileSize` | Texels on each side of the hero's tile: 1,024, 2,048 or 4,096. A larger tile keeps a larger object's shadow sharp. |
 
-The `distance` default is `'auto'`. The engine follows the farthest surface that receives shadows in the camera's view, rounded up on a ladder. A small scene then gets sharper shadows without naming a distance.
+The `distance` default is `'auto'`. The engine follows the farthest surface that receives shadows within the camera's view, shown or hidden, rounded up on a ladder. A small scene then gets sharper shadows without naming a distance.
+
+A hidden receiver counts while it lies in the view, so showing a hidden group does not move the shadows. Content outside the view never extends the distance.
 
 Pass a number to fix it, as a port of a scene with its own shadow distance does. See [Shadows](../concepts/shadows.md#settings).
 

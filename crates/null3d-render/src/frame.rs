@@ -3935,7 +3935,7 @@ impl SceneSettings {
             .unwrap_or((slot, lens));
         let world = scene.world(parity).matrix(fitter as usize);
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        // A light that names no distance follows the farthest visible receiver. The render worker
+        // A light that names no distance follows the farthest receiver in the view, shown or hidden. The render worker
         // computes it from the camera that places the cascades, so the cascades always fit the
         // distance of the view they draw. The ladder holds the distance for one step, so a raw
         // distance that moves across a ladder step does not make the shadows flicker.

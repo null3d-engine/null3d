@@ -645,7 +645,7 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
         Handle::NONE,
         flags::VISIBLE | flags::CAST_SHADOWS,
     );
-    // A hidden receiver does not either.
+    // A hidden receiver outside the view does not either.
     let hidden = world.object([0.0, 0.0, -700.0], NO_TURN, Handle::NONE, receiving);
     world.commands.push(Command::set_visible(hidden, false));
     world.frame(Some(&origin_view()));
@@ -674,6 +674,86 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
     let shadow = world.frame(Some(&view)).sun_shadow.unwrap();
     assert!(!shadow.auto);
     assert_eq!(shadow.distance, 80.0);
+}
+
+/// The distance that `world`'s fit gives, after one frame places the objects it just gave bounds.
+fn fitted_distance(world: &mut World) -> f32 {
+    world.frame(Some(&origin_view()));
+    let view = origin_view();
+    farthest_receiver_distance(&world.scene, world.scene.parity(), &view)
+}
+
+#[test]
+fn a_hidden_receiver_in_the_view_sets_the_distance() {
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let near = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    // Hidden, and in the view: a later group that the scene shows keeps its distance.
+    let hidden = world.object([0.0, 0.0, -30.0], NO_TURN, Handle::NONE, receiving);
+    world.commands.push(Command::set_visible(hidden, false));
+    world.scene.set_local_radius(near, 2.0).unwrap();
+    world.scene.set_local_radius(hidden, 5.0).unwrap();
+    // The near sphere reaches 12 m; the hidden one reaches 35 m.
+    let raw = fitted_distance(&mut world);
+    assert!((raw - 35.0).abs() < 0.5, "the hidden receiver, got {raw}");
+}
+
+#[test]
+fn a_hidden_receiver_below_a_hidden_parent_counts_where_it_is_placed() {
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    // The parent is hidden at creation, so the update leaves the child's row alone.
+    let parent = world.object([0.0, 0.0, 0.0], NO_TURN, Handle::NONE, 0);
+    let child = world.object([0.0, 0.0, -30.0], NO_TURN, parent, receiving);
+    world.scene.set_local_radius(child, 5.0).unwrap();
+    let raw = fitted_distance(&mut world);
+    assert!((raw - 35.0).abs() < 0.5, "the child's place, got {raw}");
+}
+
+#[test]
+fn a_hidden_receiver_outside_the_view_sets_no_distance() {
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let near = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    // Behind the camera, so in the scene but not in its view.
+    let behind = world.object([0.0, 0.0, 30.0], NO_TURN, Handle::NONE, receiving);
+    world.commands.push(Command::set_visible(behind, false));
+    world.scene.set_local_radius(near, 2.0).unwrap();
+    world.scene.set_local_radius(behind, 5.0).unwrap();
+    let raw = fitted_distance(&mut world);
+    assert!((raw - 12.0).abs() < 0.5, "the shown receiver, got {raw}");
+}
+
+#[test]
+fn a_hidden_object_that_receives_no_shadows_sets_no_distance() {
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let near = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    let caster = world.object(
+        [0.0, 0.0, -30.0],
+        NO_TURN,
+        Handle::NONE,
+        flags::VISIBLE | flags::CAST_SHADOWS,
+    );
+    world.commands.push(Command::set_visible(caster, false));
+    world.scene.set_local_radius(near, 2.0).unwrap();
+    world.scene.set_local_radius(caster, 5.0).unwrap();
+    let raw = fitted_distance(&mut world);
+    assert!((raw - 12.0).abs() < 0.5, "the shown receiver, got {raw}");
+}
+
+#[test]
+fn a_hidden_receiver_on_another_layer_sets_no_distance() {
+    let mut world = World::new();
+    let receiving = flags::VISIBLE | flags::RECEIVE_SHADOWS;
+    let near = world.object([0.0, 0.0, -10.0], NO_TURN, Handle::NONE, receiving);
+    let away = world.object([0.0, 0.0, -30.0], NO_TURN, Handle::NONE, receiving);
+    world.commands.push(Command::set_visible(away, false));
+    world.commands.push(Command::set_layers(away, 1 << 3));
+    world.scene.set_local_radius(near, 2.0).unwrap();
+    world.scene.set_local_radius(away, 5.0).unwrap();
+    let raw = fitted_distance(&mut world);
+    assert!((raw - 12.0).abs() < 0.5, "the shown receiver, got {raw}");
 }
 
 #[test]
