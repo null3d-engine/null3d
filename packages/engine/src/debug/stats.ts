@@ -148,6 +148,12 @@ export interface FrameStats {
 	/** The size of the engine's WebAssembly memory at the window's end, in bytes. */
 	readonly wasmBytes: number;
 	/**
+	 * The places of the table of materials that materials hold at the window's end, as
+	 * `engine.measure` gives them in `materials.used`: every live material, the engine's own among
+	 * them, and each destroyed material that something still uses.
+	 */
+	readonly materials: number;
+	/**
 	 * The GPU bytes that every texture takes at the window's end, with the free layers of their
 	 * texture arrays: `quality.textureMemory.bytes`.
 	 */
@@ -194,6 +200,8 @@ export interface StatsSources {
 	renderScaleThousandths(): number;
 	/** The size of the engine's WebAssembly memory in bytes. */
 	wasmBytes(): number;
+	/** The places of the table of materials that materials hold. */
+	materials(): number;
 }
 
 // Float64 slots of the published figures, in the order of `FIGURES`, then each thread's busy time
@@ -210,6 +218,7 @@ const FIGURES = [
 	'uploadBytes',
 	'renderScale',
 	'wasmBytes',
+	'materials',
 	'textureBytes',
 	'textureBudgetBytes',
 	'droppedLevels',
@@ -231,8 +240,9 @@ const OBJECTS = 7;
 const UPLOAD_BYTES = 8;
 const RENDER_SCALE = 9;
 const WASM_BYTES = 10;
+const MATERIALS = 11;
 /** The published memory figures that the overlay shows, the first ones of `MemoryFigure`. */
-const MEMORY = 11;
+const MEMORY = 12;
 /** GPU time per frame, or -1 before the first timed frame, which the property reads as null. */
 const GPU_MS = FIGURES.length;
 /** The step between the GPU's timestamps, or -1 where it has none or the times look exact. */
@@ -419,6 +429,7 @@ export class FrameStatsWindow {
 		values[UPLOAD_BYTES] = mean(render, SUM_COUNTERS + Counter.UploadBytes);
 		values[RENDER_SCALE] = this.sources.renderScaleThousandths() / 1000;
 		values[WASM_BYTES] = this.sources.wasmBytes();
+		values[MATERIALS] = this.sources.materials();
 		values.set(this.memory, MEMORY);
 		const { areas, publishedAreas } = this;
 		for (let k = 0; k < areas.length; k++) areas[k] = publishedAreas[k] as number;

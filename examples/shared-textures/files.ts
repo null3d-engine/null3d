@@ -2,6 +2,7 @@
 // of detail as GLB files that name the picture by its address. The asset tool writes one GLB file
 // per level beside KTX2 texture files that every level names, and those share the same way.
 import { hash01 } from '../lib/compare-scene';
+import { glb, packArrays } from '../lib/glb';
 
 /** The picture's side, in pixels. */
 const SIDE = 1024;
@@ -87,16 +88,8 @@ export function levelFile({ segments, rows }: Level, image: string): Blob {
 			const b = a + segments + 1;
 			indices.set([a, b, a + 1, a + 1, b, b + 1], k);
 		}
-	const parts = [positions, normals, uvs, indices];
-	const offsets = parts.map((_, k) => parts.slice(0, k).reduce((sum, p) => sum + p.byteLength, 0));
-	const bin = new Uint8Array(pad(parts.reduce((sum, part) => sum + part.byteLength, 0)));
-	for (const [k, part] of parts.entries()) bin.set(new Uint8Array(part.buffer), offsets[k]);
-	const view = (k: number, target: number) => ({
-		buffer: 0,
-		byteOffset: offsets[k],
-		byteLength: (parts[k] as ArrayBufferView).byteLength,
-		target,
-	});
+	const { bin, views } = packArrays([positions, normals, uvs, indices]);
+	const targets = [34962, 34962, 34962, 34963];
 	const json = {
 		asset: { version: '2.0' },
 		scene: 0,
@@ -123,7 +116,7 @@ export function levelFile({ segments, rows }: Level, image: string): Blob {
 		samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }],
 		images: [{ uri: image }],
 		buffers: [{ byteLength: bin.byteLength }],
-		bufferViews: [view(0, 34962), view(1, 34962), view(2, 34962), view(3, 34963)],
+		bufferViews: views.map((view, k) => ({ ...view, target: targets[k] })),
 		accessors: [
 			{
 				bufferView: 0,
@@ -138,26 +131,5 @@ export function levelFile({ segments, rows }: Level, image: string): Blob {
 			{ bufferView: 3, componentType: 5123, count: indices.length, type: 'SCALAR' },
 		],
 	};
-	return glb(new TextEncoder().encode(JSON.stringify(json)), bin);
-}
-
-/** A length rounded up to a whole number of 4-byte words, as GLB chunks need. */
-const pad = (length: number) => Math.ceil(length / 4) * 4;
-
-/** A GLB file of a JSON chunk and a binary chunk. */
-function glb(text: Uint8Array, bin: Uint8Array): Blob {
-	const jsonLength = pad(text.length);
-	const out = new Uint8Array(12 + 8 + jsonLength + 8 + bin.length);
-	const view = new DataView(out.buffer);
-	view.setUint32(0, 0x46546c67, true);
-	view.setUint32(4, 2, true);
-	view.setUint32(8, out.length, true);
-	view.setUint32(12, jsonLength, true);
-	view.setUint32(16, 0x4e4f534a, true);
-	out.fill(0x20, 20, 20 + jsonLength);
-	out.set(text, 20);
-	view.setUint32(20 + jsonLength, bin.length, true);
-	view.setUint32(24 + jsonLength, 0x004e4942, true);
-	out.set(bin, 28 + jsonLength);
-	return new Blob([out], { type: 'model/gltf-binary' });
+	return glb(json, bin);
 }

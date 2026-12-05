@@ -77,7 +77,7 @@ The first eight `vec4f` hold only four spare floats, and the values and layers t
 
 ### The maps
 
-The standard material has eight map slots, two of them for these maps, so the map bind group has eight texture arrays and eight samplers. The maps are fixed when a material is created, as the others are. They need no shader variant, because each samples behind a check of its layer.
+The standard material has eight map slots, two of them for these maps, so the map bind group has eight texture arrays and eight samplers. A material's `setMaps` changes them after creation, as it does the others ([D-438](D-438-material-maps-in-place.md)). They need no shader variant, because each samples behind a check of its layer.
 
 WebGPU allows 16 sampled textures and 16 samplers per stage by default. The fragment stage of the maps build sees 12 textures and 9 samplers, and the vertex stage of a custom material 9 textures.
 

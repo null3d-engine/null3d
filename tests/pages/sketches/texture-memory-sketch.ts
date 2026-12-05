@@ -5,6 +5,7 @@
 // It sets the texture memory budget, so the test knows that figure too. Each reply waits for a
 // frame with no upload left.
 import { defineSketch, type Texture } from '@null3d/engine';
+import { lightMapUrl } from '../lib/light-map-files';
 import { pictureUrl } from '../lib/picture';
 
 const KTX2 = new URL('../assets/textures/budget-checker-etc1s.ktx2', import.meta.url);
@@ -19,35 +20,17 @@ const FACE_SIDE = 32;
 /** The grading table's side. */
 const LUT_SIDE = 8;
 
-/** A blob address for some bytes, which the asset loader downloads. */
-function blobUrl(bytes: Uint8Array, type: string): string {
-	return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
-}
-
 /** A directional light map in the baked light format: an even gray light from straight ahead. */
-function lightMapUrl(): string {
-	const half = LIGHT_SIDE / 2;
-	const radiance = blobUrl(
-		new Uint8Array(LIGHT_SIDE * LIGHT_SIDE * 3).fill(128),
-		'application/octet-stream',
-	);
-	const direction = new Uint8Array(half * half * 3);
+function grayLightMapUrl(): string {
+	const direction = new Uint8Array((LIGHT_SIDE / 2) ** 2 * 3);
 	for (let k = 2; k < direction.length; k += 3) direction[k] = 127;
-	const directionFile = blobUrl(direction, 'application/octet-stream');
-	const metadata = {
-		format: 'null3d.baked-light',
-		version: 2,
-		kind: 'light-map',
+	return lightMapUrl({
 		width: LIGHT_SIDE,
 		height: LIGHT_SIDE,
-		encoding: 'rgb8',
 		scale: 1,
-		directionWidth: half,
-		directionHeight: half,
-		radianceFile: radiance,
-		directionFile,
-	};
-	return blobUrl(new TextEncoder().encode(JSON.stringify(metadata)), 'application/json');
+		radiance: new Uint8Array(LIGHT_SIDE * LIGHT_SIDE * 3).fill(128),
+		direction,
+	});
 }
 
 export default defineSketch(({ scene, textures, assets, quality, page }) => {
@@ -66,7 +49,7 @@ export default defineSketch(({ scene, textures, assets, quality, page }) => {
 			mipmaps: true,
 		});
 		const file = await assets.loadTexture(KTX2);
-		const light = await assets.loadLightMap(lightMapUrl());
+		const light = await assets.loadLightMap(grayLightMapUrl());
 		const face = Array.from({ length: FACE_SIDE }, () => Array<string>(FACE_SIDE).fill('#6080a0'));
 		const faces = await Promise.all(Array.from({ length: 6 }, () => pictureUrl(face)));
 		const cube = await assets.loadCubemap(faces);
