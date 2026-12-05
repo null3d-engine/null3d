@@ -198,6 +198,11 @@ export class RequestLog {
 		return this.#requests.filter((logged) => logged.ended === null).length;
 	}
 
+	/** How many requests the log holds, ended or not. */
+	get count() {
+		return this.#requests.length;
+	}
+
 	/**
 	 * Every request so far, in the order they started, with times in milliseconds from the page's
 	 * navigation, given as the page's `performance.timeOrigin`.

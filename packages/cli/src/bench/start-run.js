@@ -95,7 +95,10 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
 const POLL_MS = 250;
 
 /** How long the tool waits after the start's last mark for requests still running to end. */
-const SETTLE_MS = 2000;
+const SETTLE_MS = 5000;
+
+/** How long the network stays quiet, with nothing running and no new request, before the log is read. */
+const SETTLE_QUIET_MS = 250;
 
 /** The pipeline list's storage key in localStorage, before the sketch's address. */
 export const PIPELINE_KEY = 'null3d.pipelines:';
@@ -428,8 +431,20 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 			}
 			await sleep(POLL_MS);
 		}
+		// A lazy request can start just after the last mark, such as the preset check's module during
+		// play, and its answer can arrive after the marks. Wait for the network to go quiet: nothing
+		// running and no request started for a quarter second, within the settle's limit.
 		const settle = Date.now() + SETTLE_MS;
-		while (log.running > 0 && Date.now() < settle) await sleep(100);
+		let counted = log.count;
+		let quietSince = Date.now();
+		while (Date.now() < settle) {
+			await sleep(100);
+			if (log.count !== counted) {
+				counted = log.count;
+				quietSince = Date.now();
+			}
+			if (log.running === 0 && Date.now() - quietSince >= SETTLE_QUIET_MS) break;
+		}
 		const wallMs = Date.now() - started;
 		const facts = await evaluate(devtools, page, READ_PAGE, { awaitPromise: true }).catch(
 			() => null,
