@@ -179,6 +179,8 @@ describe('the Release workflow', () => {
 		const dispatch = steps.find((step) => step.run?.includes('/website/dispatches'));
 		expect(wait?.env?.SPECS).toContain('needs.publish-npm.outputs.specs');
 		expect(wait?.run).toContain('npm view');
+		expect(wait?.run).toContain('dist.tarball');
+		expect(wait?.run).toContain('curl');
 		const order = [wait, token, dispatch].map((step) => steps.indexOf(step!));
 		expect(order.every((index) => index !== -1)).toBe(true);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -203,17 +205,24 @@ describe('the Release workflow', () => {
 			return step!.run!;
 		};
 
-		// Each entry is a version and the question at which npm first serves it. A version with
-		// no entry is never served.
-		const wait = (specs: string[], servedAt: Record<string, number>, minutes = 1) => {
+		// Each entry is a version and the question at which npm first lists it. A version with no
+		// entry is never listed. The tarball map works the same way over downloads of the file
+		// that the listing names, and a version listed for longer than its file exists is served
+		// by the same download question.
+		const wait = (
+			specs: string[],
+			servedAt: Record<string, number>,
+			minutes = 1,
+			tarballAt: Record<string, number> = servedAt,
+		) => {
 			const dir = mkdtempSync(join(tmpdir(), 'npm-wait-'));
+			const table = (entries: Record<string, number>) =>
+				Object.entries(entries)
+					.map(([spec, at]) => `${spec} ${at}\n`)
+					.join('');
 			try {
-				writeFileSync(
-					join(dir, 'served'),
-					Object.entries(servedAt)
-						.map(([spec, at]) => `${spec} ${at}\n`)
-						.join(''),
-				);
+				writeFileSync(join(dir, 'served'), table(servedAt));
+				writeFileSync(join(dir, 'tarball'), table(tarballAt));
 				writeFileSync(
 					join(dir, 'npm'),
 					[
@@ -222,9 +231,24 @@ describe('the Release workflow', () => {
 						'echo "$spec" >> "$NPM_DIR/asked"',
 						'asked="$(grep -cxF "$spec" "$NPM_DIR/asked")"',
 						'at="$(awk -v s="$spec" \'$1 == s { print $2 }\' "$NPM_DIR/served")"',
-						'if [ -n "$at" ] && [ "$asked" -ge "$at" ]; then echo "$spec" | sed "s/.*@//"; exit 0; fi',
+						'if [ -n "$at" ] && [ "$asked" -ge "$at" ]; then echo "https://packages.test/${spec}"; exit 0; fi',
 						'echo "npm error code E404" >&2',
 						'exit 1',
+					].join('\n'),
+					{ mode: 0o755 },
+				);
+				writeFileSync(
+					join(dir, 'curl'),
+					[
+						'#!/usr/bin/env bash',
+						'spec="${@: -1}"',
+						'spec="${spec#https://packages.test/}"',
+						'echo "$spec" >> "$NPM_DIR/fetched"',
+						'fetched="$(grep -cxF "$spec" "$NPM_DIR/fetched")"',
+						'at="$(awk -v s="$spec" \'$1 == s { print $2 }\' "$NPM_DIR/tarball")"',
+						'if [ -n "$at" ] && [ "$fetched" -ge "$at" ]; then exit 0; fi',
+						'echo "curl: (22) The requested URL returned error: 404" >&2',
+						'exit 22',
 					].join('\n'),
 					{ mode: 0o755 },
 				);
@@ -258,10 +282,22 @@ describe('the Release workflow', () => {
 		});
 
 		it('keeps asking about a package that npm is still scanning', () => {
-			const { code, out, asked } = wait([ENGINE, WATER], { [ENGINE]: 1, [WATER]: 4 });
+			const { code, out, asked } = wait([ENGINE, WATER], { [ENGINE]: 1, [WATER]: 4 }, 1, {
+				[ENGINE]: 1,
+				[WATER]: 1,
+			});
 			expect(code).toBe(0);
 			expect(asked.filter((spec) => spec === WATER)).toHaveLength(4);
 			expect(out).toContain(`Waiting for npm to serve ${WATER}.`);
+		});
+
+		// npm listed the version before it served the version's file, so a wait that stops at the
+		// listing starts the website's sync on a file that does not exist yet.
+		it('keeps asking while a listed version has no file to download', () => {
+			const { code, out, asked } = wait([ENGINE], { [ENGINE]: 1 }, 1, { [ENGINE]: 3 });
+			expect(code).toBe(0);
+			expect(asked.filter((spec) => spec === ENGINE)).toHaveLength(3);
+			expect(out).toContain(`Waiting for npm to serve ${ENGINE}.`);
 		});
 
 		it('fails, naming the package, when npm never serves the last one', () => {
