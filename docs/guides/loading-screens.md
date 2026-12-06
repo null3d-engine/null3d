@@ -6,6 +6,11 @@ summary: "The progress loader and its phases; determinate and indeterminate bars
 
 # Loading screens and warm-up
 
+A progress loader covers the canvas while the engine starts and the sketch loads its files. It names the step that the viewer waits for and shows a value only when the step has a measured total. It hides once the first frame is drawn and every texture is on the GPU.
+
+<details>
+<summary>Technical details: Loading screens and warm-up at a glance</summary>
+
 ```mermaid
 flowchart LR
     start["createEngine starts<br/>the core and the sketch"] --> preload["The sketch's listed files download<br/>while the engine starts"]
@@ -17,7 +22,7 @@ flowchart LR
     first --> check["The preset check in the first frames of play:<br/>a lighter preset if the GPU is slow,<br/>skipped on a repeat visit"]
 ```
 
-A progress loader covers the canvas while the engine starts and the sketch loads its files. It names the step that the viewer waits for and shows a value only when the step has a measured total. It hides once the first frame is drawn and every texture is on the GPU.
+</details>
 
 Then comes warm-up: the GPU builds a pipeline for each kind of object in the scene. When the engine chose the quality preset itself, it then checks that the GPU draws the scene fast enough at that preset. By default it checks in the first moments of play, so the loading screen does not wait for it.
 

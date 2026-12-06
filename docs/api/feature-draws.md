@@ -6,6 +6,11 @@ summary: "scene.addFeatureDraw turns a draw feature description into a draw of y
 
 # Add-on feature draws
 
+`scene.addFeatureDraw` draws a shape that an add-on declares. It records in the main view alone, at the opaque, the transparent or the resolve point.
+
+<details>
+<summary>Technical details: Add-on feature draws at a glance</summary>
+
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'transparent', kind 'draw'"] --> create["scene.addFeatureDraw"]
@@ -17,7 +22,7 @@ flowchart LR
     list --> gpu["WebGPU or WebGL2"]
 ```
 
-`scene.addFeatureDraw` draws a shape that an add-on declares. It records in the main view alone, at the opaque, the transparent or the resolve point.
+</details>
 
 The add-on gives the WGSL, the vertex data of one shape, and the uniforms that change its look. The description says where the draw records, and the band and order say where a blended draw sorts. The engine makes the mesh, the material and the scene object, and records them in the frame's draw list like the scene's other objects. The draw therefore reaches WebGPU and WebGL2, in the pipelined, low-latency and single-threaded modes, with the same picture.
 

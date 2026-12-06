@@ -6,6 +6,11 @@ summary: "render.addPass for scene passes, reflection passes, full-screen passes
 
 # Render graph API
 
+`ctx.render` adds passes of your own to the engine's [render graph](../concepts/render-graph.md). A scene pass draws the scene from a second camera into a texture. `textures.fromPass` gives that texture to materials and sprites, so a minimap, a security camera's screen or a portal shows it.
+
+<details>
+<summary>Technical details: Render graph API at a glance</summary>
+
 ```mermaid
 flowchart LR
     map["Scene pass 'minimap'<br/>from the map camera"] --> texture[("texture 'minimap'")]
@@ -14,7 +19,7 @@ flowchart LR
     opaque --> final["Final pass"] --> canvas[("canvas")]
 ```
 
-`ctx.render` adds passes of your own to the engine's [render graph](../concepts/render-graph.md). A scene pass draws the scene from a second camera into a texture. `textures.fromPass` gives that texture to materials and sprites, so a minimap, a security camera's screen or a portal shows it.
+</details>
 
 The pass calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts).
 

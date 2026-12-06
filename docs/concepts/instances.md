@@ -6,6 +6,11 @@ summary: "createInstances; typed-array views; markDirty; automatic batching; per
 
 # Instances and batching
 
+An instance batch draws one mesh with one material many times. Each copy is a row in the batch's typed arrays, with its own position, rotation and scale. Sketch code writes the rows straight into engine memory, with no call per row. The engine then computes and culls the rows in bulk, on its job workers or on the GPU.
+
+<details>
+<summary>Technical details: Instances and batching at a glance</summary>
+
 ```mermaid
 flowchart LR
     code["Sketch code writes rows<br/>into typed arrays"] --> rows[("Batch rows<br/>positions, rotations, scales")]
@@ -15,7 +20,7 @@ flowchart LR
     cull --> draw["Draws grouped by<br/>mesh and material"]
 ```
 
-An instance batch draws one mesh with one material many times. Each copy is a row in the batch's typed arrays, with its own position, rotation and scale. Sketch code writes the rows straight into engine memory, with no call per row. The engine then computes and culls the rows in bulk, on its job workers or on the GPU.
+</details>
 
 Use a batch for many copies that you move in loops, such as particles, bullets, crowds, trees and rocks. Use separate objects from `scene.createMesh` when each copy needs a name, a parent or its own setters.
 

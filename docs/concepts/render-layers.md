@@ -6,6 +6,11 @@ summary: "32-bit layer masks that choose which cameras draw which objects and in
 
 # Render layers
 
+A layer mask is a 32-bit number. Bit n puts an object on layer n, so the mask `1 << 2` is layer 2, and `0b101` is layers 0 and 2. Every object, every instance batch, every camera and every other drawn thing has a mask. A camera draws an object only when their masks share at least one bit.
+
+<details>
+<summary>Technical details: Render layers at a glance</summary>
+
 ```mermaid
 flowchart LR
     box["Box<br/>mask 0b001: layer 0"] --> test{"Do the masks<br/>share a bit?"}
@@ -15,7 +20,7 @@ flowchart LR
     test -->|no| skipped["The camera skips the marker"]
 ```
 
-A layer mask is a 32-bit number. Bit n puts an object on layer n, so the mask `1 << 2` is layer 2, and `0b101` is layers 0 and 2. Every object, every instance batch, every camera and every other drawn thing has a mask. A camera draws an object only when their masks share at least one bit.
+</details>
 
 The engine's [`layers.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/layers.rs) module holds the mask and its test.
 

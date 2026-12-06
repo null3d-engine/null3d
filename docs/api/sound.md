@@ -6,6 +6,11 @@ summary: "createSound and connectSound: loops, groups and one-shots placed in th
 
 # Sound (@null3d/sound)
 
+`@null3d/sound` plays sound that follows the scene. A sketch makes its sounds and moves them as it moves its objects. The page plays them with the browser's audio, through the add-on's page half. A sound can come from a place, such as a waterfall or a car. It can also play in both ears alike, such as wind or rain.
+
+<details>
+<summary>Technical details: Sound at a glance</summary>
+
 ```mermaid
 flowchart LR
     sketch["Sketch worker<br/>createSound: loops,<br/>groups and shots"] -- "writes places, levels,<br/>rates and tones" --> table[("One shared<br/>table")]
@@ -15,7 +20,7 @@ flowchart LR
     nodes --> out["Speakers or<br/>headphones"]
 ```
 
-`@null3d/sound` plays sound that follows the scene. A sketch makes its sounds and moves them as it moves its objects. The page plays them with the browser's audio, through the add-on's page half. A sound can come from a place, such as a waterfall or a car. It can also play in both ears alike, such as wind or rain.
+</details>
 
 The browser offers its audio only on the page's main thread, and the sketch runs in a worker. The add-on bridges the two.
 

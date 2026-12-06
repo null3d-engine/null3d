@@ -10,6 +10,9 @@ React Three Fiber describes a three.js scene as React components that run on the
 
 The page's engine is in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), and `defineSketch` is in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts).
 
+<details>
+<summary>Technical details: Porting React Three Fiber at a glance</summary>
+
 ```mermaid
 flowchart LR
     subgraph page["Page: React"]
@@ -25,6 +28,8 @@ flowchart LR
     scene -- "page.post" --> ui
     labels -- "positions" --> html
 ```
+
+</details>
 
 The React tree above the former `<Canvas>` barely changes. The subtree inside `<Canvas>` becomes the sketch.
 

@@ -6,6 +6,11 @@ summary: "createWind: one field of air that plants, flags, smoke and water read,
 
 # Wind (@null3d/wind)
 
+`@null3d/wind` makes the air in a scene. One field moves every plant, flag and smoke card that reads it, so a gust that crosses a field reaches all of them together. The air is solved: a grid that follows the camera carries it from frame to frame.
+
+<details>
+<summary>Technical details: Wind at a glance</summary>
+
 ```mermaid
 flowchart LR
     base["setBase: speed<br/>and heading"] --> field["The field: a grid<br/>about the camera"]
@@ -17,7 +22,7 @@ flowchart LR
     cpu["sample: the<br/>mirror on the CPU"] --> page
 ```
 
-`@null3d/wind` makes the air in a scene. One field moves every plant, flag and smoke card that reads it, so a gust that crosses a field reaches all of them together. The air is solved: a grid that follows the camera carries it from frame to frame.
+</details>
 
 A gust therefore bends through the scene, and a body leaves a wake that outlives it. A steady wind slows near the ground, and swirls turn without piling up. A page can also shove the air at a point, as a body moving through it does.
 

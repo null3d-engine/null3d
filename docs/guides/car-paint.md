@@ -11,6 +11,9 @@ panel seams, and an optional carbon weave. Each part reads the mesh's texture co
 paint fits any panel that has them. The add-on's source is in
 [examples/addons/car-paint](https://github.com/null3d-engine/null3d/tree/main/examples/addons/car-paint).
 
+<details>
+<summary>Technical details: Car paint at a glance</summary>
+
 ```mermaid
 flowchart LR
     look["createCarPaint(ctx, look)"] --> shader["surface function<br/>flakes, seams, weave"]
@@ -21,6 +24,8 @@ flowchart LR
     lobe --> light
     coat --> light
 ```
+
+</details>
 
 The paint is an example add-on in the repository, in the [examples/addons/car-paint](https://github.com/null3d-engine/null3d/tree/main/examples/addons/car-paint) folder. It is not an npm package.
 

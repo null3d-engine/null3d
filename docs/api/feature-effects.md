@@ -6,6 +6,11 @@ summary: "post.addFeatureEffect turns a full-screen feature description into a p
 
 # Add-on feature effects
 
+`post.addFeatureEffect` runs an add-on's pass over the whole image, at the resolve point and in the main view alone. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
+
+<details>
+<summary>Technical details: Add-on feature effects at a glance</summary>
+
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'resolve', kind 'fullscreen'"] --> create["post.addFeatureEffect"]
@@ -15,7 +20,7 @@ flowchart LR
     chain --> gpu["WebGPU or WebGL2"]
 ```
 
-`post.addFeatureEffect` runs an add-on's pass over the whole image, at the resolve point and in the main view alone. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
+</details>
 
 The engine places it in the chain of custom effects. That chain runs on the scene's high dynamic range color, after the exposure and before bloom and the tone curve. On a device with HDR color, the pass therefore reaches WebGPU and WebGL2, in every thread mode, with the same picture.
 

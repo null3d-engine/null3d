@@ -6,6 +6,11 @@ summary: "Headers on common hosts; HTTP/2; asset caching; size budgets."
 
 # Deploying
 
+A null3D project ships as the static files of a Vite production build. This page lists what the host must do with those files, so that the engine runs on worker threads and starts fast. [Hosting and cross-origin isolation](../getting-started/hosting.md) explains each step in full.
+
+<details>
+<summary>Technical details: Deploying at a glance</summary>
+
 ```mermaid
 flowchart LR
     build["bunx vite build<br/>with the null3D plugin"] --> dist["dist/<br/>the page, assets/, notices"]
@@ -14,7 +19,7 @@ flowchart LR
     host --> brotli["Brotli for every file,<br/>.wasm included"]
 ```
 
-A null3D project ships as the static files of a Vite production build. This page lists what the host must do with those files, so that the engine runs on worker threads and starts fast. [Hosting and cross-origin isolation](../getting-started/hosting.md) explains each step in full.
+</details>
 
 ## Build for production
 

@@ -11,6 +11,9 @@ the canvas with the 2D context, and the engine uploads only the rectangles that 
 keeps its own refresh rate, so a slow readout costs less than a fast one. The add-on's source is in
 [examples/addons/screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens).
 
+<details>
+<summary>Technical details: In-world screens at a glance</summary>
+
 ```mermaid
 flowchart LR
     draw["the sketch draws<br/>on the canvas"] --> mark["mark the rectangle<br/>that changed"]
@@ -19,6 +22,8 @@ flowchart LR
     click["a click on the plane"] --> uv["the hit's texture<br/>coordinates"]
     uv --> point["a point on the canvas,<br/>for the next drawing"]
 ```
+
+</details>
 
 The screens add-on in the repository, in the [examples/addons/screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens) folder, holds the pattern.
 It is not an npm package. Copy the folder into your project and import its entry point, [index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/screens/index.ts). The [screens painted on an OffscreenCanvas](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) demo shows wall panels and a console, each at its own refresh rate.

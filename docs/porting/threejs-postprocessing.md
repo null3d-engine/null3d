@@ -8,6 +8,9 @@ summary: "EffectComposer passes and pmndrs effects to post.set settings; ShaderP
 
 three.js builds post-processing from passes in an `EffectComposer`. null3D has the chain built in. A port turns most passes into settings of `post.set`, and each custom `ShaderPass` into a custom effect with `post.addEffect`.
 
+<details>
+<summary>Technical details: Porting post-processing at a glance</summary>
+
 ```mermaid
 flowchart LR
     scene["Scene passes:<br/>linear HDR color,<br/>after the exposure"] --> effects["Custom effects:<br/>lowest order first,<br/>joined into few passes"]
@@ -16,6 +19,8 @@ flowchart LR
     effects --> final
     final --> canvas["Canvas"]
 ```
+
+</details>
 
 ## Delete the composer
 

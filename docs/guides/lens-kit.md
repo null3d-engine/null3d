@@ -14,6 +14,9 @@ costs no work, and a look with all four at 0 adds no effect at all.
 The add-on's source is in
 [examples/addons/lens-kit](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit).
 
+<details>
+<summary>Technical details: Lens kit at a glance</summary>
+
 ```mermaid
 flowchart LR
     look["createLensKit(ctx, look)"] --> core["post.set<br/>grading, sharpen, vignette"]
@@ -22,6 +25,8 @@ flowchart LR
     effect --> final
     bloom["bloom's chain"] --> effect
 ```
+
+</details>
 
 The kit is an example add-on in the repository, in the [examples/addons/lens-kit](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit) folder. It is not
 an npm package. Copy the folder into your project and import its entry point, [index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/lens-kit/index.ts).

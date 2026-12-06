@@ -6,6 +6,11 @@ summary: "Sound that follows the scene with @null3d/sound: beds whose level the 
 
 # Sound in a scene
 
+A scene sounds right when its sounds follow what the camera sees. The sea grows louder as the camera nears the shore, and a passing car's engine moves from one ear to the other. The sketch knows all of that, so the sketch drives the sound. [Sound (@null3d/sound)](../api/sound.md) plays it on the page with the browser's audio, and this guide shows the four kinds of sound a scene needs.
+
+<details>
+<summary>Technical details: Sound in a scene at a glance</summary>
+
 ```mermaid
 flowchart LR
     scene["The sketch<br/>knows the scene"] -- "level, place, rate<br/>and tone of each sound" --> sound["@null3d/sound"]
@@ -15,7 +20,7 @@ flowchart LR
     sound --> shot["Events:<br/>thunder, a bounce"]
 ```
 
-A scene sounds right when its sounds follow what the camera sees. The sea grows louder as the camera nears the shore, and a passing car's engine moves from one ear to the other. The sketch knows all of that, so the sketch drives the sound. [Sound (@null3d/sound)](../api/sound.md) plays it on the page with the browser's audio, and this guide shows the four kinds of sound a scene needs.
+</details>
 
 ## Set up the sound
 

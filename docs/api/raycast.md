@@ -6,6 +6,11 @@ summary: "raycast, raycastAny, raycastAll, raycastBatch, overlap queries, pointe
 
 # Raycasting and spatial queries
 
+A raycast finds where a ray meets the scene's objects. An overlap query finds the objects inside a sphere or a box. Every query tests the triangles of objects and instance rows. Raycasts also hit [sprites, points and lines](#sprites-points-and-lines) where they draw. The engine keeps a tree over the scene's objects and a tree over each mesh's triangles. So a query tests only the few triangles near it.
+
+<details>
+<summary>Technical details: Raycasting and spatial queries at a glance</summary>
+
 ```mermaid
 flowchart LR
     query["A ray, a sphere<br/>or a box"] --> scene["The scene's trees:<br/>static and dynamic objects"]
@@ -14,7 +19,7 @@ flowchart LR
     test --> hits["Hits, written into<br/>your own objects"]
 ```
 
-A raycast finds where a ray meets the scene's objects. An overlap query finds the objects inside a sphere or a box. Every query tests the triangles of objects and instance rows. Raycasts also hit [sprites, points and lines](#sprites-points-and-lines) where they draw. The engine keeps a tree over the scene's objects and a tree over each mesh's triangles. So a query tests only the few triangles near it.
+</details>
 
 The query calls are in [queries.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/queries.ts).
 

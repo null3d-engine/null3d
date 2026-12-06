@@ -6,6 +6,11 @@ summary: "LOD groups; levels that meshes made in code plan on the job workers; g
 
 # Levels of detail
 
+An object far from the camera covers few pixels. Its full mesh then costs vertex work that no one sees. A level of detail is a simpler copy of the mesh with fewer triangles. The copy differs from the full mesh by a small distance, its error.
+
+<details>
+<summary>Technical details: Levels of detail at a glance</summary>
+
 ```mermaid
 flowchart LR
     base["Base mesh<br/>2,000 triangles"] --> l1["Level 1<br/>error e1"]
@@ -16,7 +21,7 @@ flowchart LR
     rule -->|"the bound covers<br/>under a pixel,<br/>or lies outside its band"| hide["Draws nothing"]
 ```
 
-An object far from the camera covers few pixels. Its full mesh then costs vertex work that no one sees. A level of detail is a simpler copy of the mesh with fewer triangles. The copy differs from the full mesh by a small distance, its error.
+</details>
 
 Where that distance covers less than about a pixel on the screen, the copy looks the same as the full mesh.
 

@@ -6,6 +6,11 @@ summary: "Running Rapier or cannon-es in the sketch worker; copying transforms."
 
 # Using a physics library
 
+null3D has no physics engine of its own. You add a physics library to your sketch, and it runs in the sketch worker beside your code. In each frame, the sketch steps the physics world. Then it copies the position and rotation of each body into the scene. The page's main thread does none of this work.
+
+<details>
+<summary>Technical details: Using a physics library at a glance</summary>
+
 ```mermaid
 flowchart LR
     fixed["onFixedUpdate(step)<br/>0 or more times"] --> step["The physics world<br/>takes one step"]
@@ -14,7 +19,7 @@ flowchart LR
     rows --> draw["The engine draws<br/>the frame"]
 ```
 
-null3D has no physics engine of its own. You add a physics library to your sketch, and it runs in the sketch worker beside your code. In each frame, the sketch steps the physics world. Then it copies the position and rotation of each body into the scene. The page's main thread does none of this work.
+</details>
 
 In the single-threaded build, the sketch runs on the page's thread, and so does the physics library. [Hosting and cross-origin isolation](../getting-started/hosting.md) says when a page gets that build.
 

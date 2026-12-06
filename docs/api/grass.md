@@ -6,6 +6,11 @@ summary: "createGrass: tufts of bent blades over a ground, placed by integer has
 
 # Grass (@null3d/grass)
 
+`@null3d/grass` draws tufts of bent blades over a square of ground. One seed places the same tufts on every device, and the blades bend in the air of the [wind add-on](wind.md)'s field. On WebGPU a compute pass builds the blade list each frame, culls it to the view and thins the far tufts. WebGL2 draws the same rows as an instance batch. The grass casts and receives the sun's shadows on both paths.
+
+<details>
+<summary>Technical details: Grass at a glance</summary>
+
 ```mermaid
 flowchart LR
     ground["The ground's height,<br/>a mask, a seed"] --> place["Tufts placed<br/>by integer hash"]
@@ -18,7 +23,7 @@ flowchart LR
     preset["The quality preset"] --> place
 ```
 
-`@null3d/grass` draws tufts of bent blades over a square of ground. One seed places the same tufts on every device, and the blades bend in the air of the [wind add-on](wind.md)'s field. On WebGPU a compute pass builds the blade list each frame, culls it to the view and thins the far tufts. WebGL2 draws the same rows as an instance batch. The grass casts and receives the sun's shadows on both paths.
+</details>
 
 ![A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.](../images/api/grass/grass-grove.webp)
 

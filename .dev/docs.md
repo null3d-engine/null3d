@@ -27,7 +27,7 @@ Within a group, a page assumes only what the pages before it explain. A page tha
 
 Most feature pages follow this order, and leave out a part that has nothing to say:
 
-1. What the feature does, and when to use it. A concept page opens here with a Mermaid diagram.
+1. What the feature does, and when to use it. A page opens with this text, not a diagram.
 2. The smallest example that works.
 3. The settings and their defaults, often as a table.
 4. The limits, each a present fact with its workaround.
@@ -67,6 +67,7 @@ A block holds facts such as these:
 - How WebGPU, its compatibility mode and WebGL2 differ, and what each quality preset changes.
 - Edge cases, precision and the order of operations.
 - Longer code that the main text's example leaves out.
+- A diagram of how the feature works, after the text that it expands.
 
 The page must read right with every block closed. So instructions, defaults, limits and errors stay in the main text. The summary names what the block holds, and the block keeps this form:
 
@@ -79,7 +80,7 @@ The body, in Markdown.
 </details>
 ```
 
-A block holds no heading, no other block and no Mermaid diagram. It never sits in a list item or a table. `bun run docs:style` refuses a block that breaks the form.
+A block holds no heading and no other block. It never sits in a list item or a table. `bun run docs:style` refuses a block that breaks the form.
 
 ## Match the code, and cover every feature
 
@@ -133,7 +134,7 @@ The commit hook checks that each new external link answers.
 | Kind | Opens with | Holds |
 | --- | --- | --- |
 | Getting started | What the reader has at the end | Steps in order, each with its command or code, and how to check that it worked |
-| Concept | A Mermaid diagram and a plain explanation | How the engine works, short examples, limits and costs, and no lists of API members |
+| Concept | A plain explanation | How the engine works, short examples, limits and costs, and no lists of API members. Its diagram goes in a technical details block after the opening text |
 | Guide | The task, and when a reader needs it | Steps toward a result, with each choice and its trade-off |
 | Cookbook | A list of its recipes | Short recipes, each a working sketch for one task |
 | API | What the area of the API does | The main calls in use, settings, limits, and the link to the generated reference |

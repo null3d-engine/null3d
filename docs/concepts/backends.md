@@ -6,6 +6,11 @@ summary: "WebGPU core, compatibility mode and WebGL2; color, anti-aliasing and d
 
 # GPU tiers and backends
 
+null3D draws with WebGPU where the browser offers it, and with WebGL2 everywhere else. The same sketch code runs on both, with no backend checks in it. So one sketch works in every current browser on computers, tablets and phones.
+
+<details>
+<summary>Technical details: GPU tiers and backends at a glance</summary>
+
 ```mermaid
 flowchart TD
     start["Page loads: the engine runs feature tests"] --> adapter{"Does the browser give<br/>a WebGPU adapter?"}
@@ -14,7 +19,7 @@ flowchart TD
     adapter -- "no" --> gl["WebGL2"]
 ```
 
-null3D draws with WebGPU where the browser offers it, and with WebGL2 everywhere else. The same sketch code runs on both, with no backend checks in it. So one sketch works in every current browser on computers, tablets and phones.
+</details>
 
 The engine picks the tier once, at startup, from feature tests. It tests the thread that will draw: where a worker draws, the engine picks the best tier that the worker can use. Where no worker can draw, the page draws in pipelined mode, even when the page asks for low latency ([Architecture](architecture.md#where-the-sketch-runs)). After two starts in a row that crashed the tab on WebGPU, the engine starts on WebGL2. A page that names a GPU path keeps it ([Quality presets](quality-presets.md#starts-that-crashed-the-tab)).
 
@@ -31,6 +36,10 @@ Other pages call the tier the GPU path. `engine.capabilities.tier` says which on
 | WebGL2 | Every other supported browser: iPhones and iPads on iOS and iPadOS 18, Android phones without WebGPU (including phones with Samsung Xclipse GPUs), Firefox on Android and Linux | Instancing, uniform buffers, MSAA | No compute shaders, no indirect draws, no storage buffers |
 
 Browser support changes often, so this table can go out of date. At run time, the engine's feature tests decide.
+
+![The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.](../images/concepts/backends/three-tiers.webp)
+
+One sketch on each tier. Compatibility mode and WebGL2 run at most the Medium preset, so they look a little softer.
 
 ## How each path draws
 

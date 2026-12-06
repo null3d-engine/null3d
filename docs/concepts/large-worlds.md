@@ -6,6 +6,11 @@ summary: "Cell-relative positions and per-frame camera-to-cell offsets; reversed
 
 # Large worlds and precision
 
+A 32-bit float holds about seven significant digits. Far from the origin, a 32-bit position therefore moves in coarse steps. The step is about 1 mm at 10 km, 6 cm at 1,000 km and 0.5 m at the Earth's radius. A scene drawn straight from such numbers jitters as the camera moves. The engine keeps such scenes precise in three ways:
+
+<details>
+<summary>Technical details: Large worlds and precision at a glance</summary>
+
 ```mermaid
 flowchart LR
     setters["Positions you set:<br/>JavaScript's 64-bit numbers"] -->|"largeWorld: true"| split["Whole cells and<br/>a small 32-bit rest"]
@@ -15,7 +20,7 @@ flowchart LR
     offsets --> gpu["The GPU draws every<br/>position relative to the camera"]
 ```
 
-A 32-bit float holds about seven significant digits. Far from the origin, a 32-bit position therefore moves in coarse steps. The step is about 1 mm at 10 km, 6 cm at 1,000 km and 0.5 m at the Earth's radius. A scene drawn straight from such numbers jitters as the camera moves. The engine keeps such scenes precise in three ways:
+</details>
 
 - It stores each object and instance row relative to a grid cell, so stored numbers stay small.
 - It draws relative to the camera, so the GPU gets small numbers where the viewer looks.

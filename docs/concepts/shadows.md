@@ -6,6 +6,11 @@ summary: "Cascades that stay still as the camera turns and blend where they meet
 
 # Shadows
 
+A directional light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. An object casts shadows with `castShadows: true`, and shadows fall on it with `receiveShadows: true`. All three are false by default.
+
+<details>
+<summary>Technical details: Shadows at a glance</summary>
+
 ```mermaid
 flowchart LR
     camera["Camera's view"] --> split{"Split by distance<br/>into cascades"}
@@ -18,7 +23,7 @@ flowchart LR
     map --> receivers["Objects with receiveShadows<br/>compare their depth with the map"]
 ```
 
-A directional light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. An object casts shadows with `castShadows: true`, and shadows fall on it with `receiveShadows: true`. All three are false by default.
+</details>
 
 An [instance batch](instances.md) takes the same two options in `scene.createInstances`, and the setters `setCastShadows` and `setReceiveShadows`. They hold for every row. Each cascade and each light's tile culls the rows one by one, as the camera's view does. A dynamic batch that casts counts as a moving caster: a far cascade that its rows touch draws in every frame while `followMovingCasters` is on.
 
@@ -48,6 +53,10 @@ export default defineSketch(({ scene, geometry, materials }) => {
 ## Settings
 
 The `shadow` option of `createDirectionalLight` and the light's `setShadow` call take these settings. [Lights](../api/lights.md#shadows) lists each setting, its default and its range. `setShadow` changes only the settings you give it. The [`shadows.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadows.rs) module holds the cascades and their splits, [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters and biases them, and [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) holds the light's options.
+
+![The same sphere shadow with one, two and four cascades: coarse and stepped with one, sharp with two and four.](../images/concepts/shadows/cascade-count.webp)
+
+Cascade count, cropped.
 
 A value outside its range throws [E1108](../errors/E1108.md) in development builds.
 
@@ -271,6 +280,10 @@ flowchart LR
 
 A spot or point light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. Casters and receivers need `castShadows` and `receiveShadows`, as for the directional light.
 
+![Shadows from two spot lights, and from one point light on the ground and a wall.](../images/concepts/shadows/spot-point-shadows.webp)
+
+Spot and point light shadows.
+
 Spot and point lights share one shadow atlas: a depth texture of equal tiles. The [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs) module allocates the tiles and redraws them. A spot light takes one tile, a view from the light that holds its cone. A cone wider than 85 degrees from its direction casts shadows over its middle part alone.
 
 A point light takes six tiles, one for each face of a cube around it.
@@ -328,6 +341,10 @@ A scene whose casters and lights stand still draws no tile, where three.js draws
 ## Contact shadows
 
 The cascades cannot hold the smallest shadows. Their texels are a few centimeters wide, the filter blurs over 3 or 5 of them, and the biases move each surface toward the light. So a stone in a stream bed, a foot, a wheel or a crate's edge can lose the dark line where it meets the ground. Contact shadows add those short shadows from the camera's depth.
+
+![Pebbles on the ground, with and without contact shadows.](../images/concepts/shadows/contact-shadows.webp)
+
+Contact shadows on and off, cropped and enlarged.
 
 From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow.
 

@@ -6,6 +6,11 @@ summary: "Environment maps, reflection probes and the light probe grid; sky and 
 
 # Sky, fog and environment light
 
+An environment map holds the light that reaches a point from every direction. The sky can make that light, and a reflection probe or a light probe grid varies it by place. Fog fades objects toward one color, and volumetric fog lights the air itself. This page covers the environment, the probes, the background, the fog and the time of day.
+
+<details>
+<summary>Technical details: Sky, fog and environment light at a glance</summary>
+
 ```mermaid
 flowchart LR
     file["An HDR, EXR or KTX2 file,<br/>or the built-in room"] --> env["Environment map"]
@@ -18,7 +23,7 @@ flowchart LR
     light --> scene
 ```
 
-An environment map holds the light that reaches a point from every direction. The sky can make that light, and a reflection probe or a light probe grid varies it by place. Fog fades objects toward one color, and volumetric fog lights the air itself. This page covers the environment, the probes, the background, the fog and the time of day.
+</details>
 
 ## Environment maps
 

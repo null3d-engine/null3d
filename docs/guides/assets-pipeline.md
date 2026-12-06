@@ -6,6 +6,11 @@ summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor, pad, aud
 
 # The asset pipeline (the `assets` command)
 
+The `assets optimize` command makes glTF models smaller and faster to load and draw. It stores each mesh's vertices as small integers, in the order that the GPU reads them fastest. It stores each animation clip in the form the engine keeps in memory. It encodes each texture as a KTX2 file, which the GPU keeps compressed.
+
+<details>
+<summary>Technical details: The asset pipeline at a glance</summary>
+
 ```mermaid
 flowchart LR
     source["Your glTF models:<br/>.glb or .gltf files,<br/>PNG and JPEG textures"] --> optimize["bunx @null3d/cli<br/>assets optimize"]
@@ -16,7 +21,7 @@ flowchart LR
     ktx2 --> load
 ```
 
-The `assets optimize` command makes glTF models smaller and faster to load and draw. It stores each mesh's vertices as small integers, in the order that the GPU reads them fastest. It stores each animation clip in the form the engine keeps in memory. It encodes each texture as a KTX2 file, which the GPU keeps compressed.
+</details>
 
 Your files download less, take less GPU memory and upload in fewer frames.
 

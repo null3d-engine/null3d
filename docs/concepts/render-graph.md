@@ -6,6 +6,11 @@ summary: "Declared reads and writes; automatic order; transient memory; validati
 
 # The render graph
 
+null3D draws each frame as a series of passes. A pass is one job for the GPU, such as culling the objects that a camera cannot see, or drawing the scene from the camera. Each pass declares what it reads and what it writes. The render graph reads these declarations before a frame draws.
+
+<details>
+<summary>Technical details: The render graph at a glance</summary>
+
 ```mermaid
 flowchart LR
     objects[("objects")] --> culling["Culling<br/>on WebGPU, except on direct draws"] --> visible[("visible instances")]
@@ -26,7 +31,7 @@ flowchart LR
     transparent -.-> resolve -.-> canvas
 ```
 
-null3D draws each frame as a series of passes. A pass is one job for the GPU, such as culling the objects that a camera cannot see, or drawing the scene from the camera. Each pass declares what it reads and what it writes. The render graph reads these declarations before a frame draws.
+</details>
 
 It puts the passes in order and plans the textures they draw into.
 

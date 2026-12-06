@@ -6,6 +6,11 @@ summary: "Custom effects and tone curves in WGSL; declaring passes; reading and 
 
 # Custom passes and render targets
 
+A custom pass adds work of your own to the frame. The calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts) and [effects.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/effects.ts). This page covers six kinds:
+
+<details>
+<summary>Technical details: Custom passes and render targets at a glance</summary>
+
 ```mermaid
 flowchart LR
     scene["Scene passes:<br/>linear HDR color"] --> e1["Effect 1"]
@@ -18,7 +23,7 @@ flowchart LR
     final --> canvas["Canvas"]
 ```
 
-A custom pass adds work of your own to the frame. The calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts) and [effects.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/effects.ts). This page covers six kinds:
+</details>
 
 | Kind | Reads | Writes | Section |
 | --- | --- | --- | --- |

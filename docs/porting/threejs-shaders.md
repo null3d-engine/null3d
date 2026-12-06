@@ -6,6 +6,11 @@ summary: "GLSL to WGSL; three.js built-ins to engine built-ins; worked examples.
 
 # Porting shaders: GLSL, onBeforeCompile and TSL
 
+null3D shaders are WGSL. The Vite plugin translates each one to GLSL for the WebGL2 path, so you write a shader once. A port reads what the three.js shader does, then writes the smallest null3D form that does the same.
+
+<details>
+<summary>Technical details: Porting shaders at a glance</summary>
+
 ```mermaid
 flowchart LR
     glsl["ShaderMaterial<br/>GLSL"] --> pick{"What does<br/>the shader do?"}
@@ -18,7 +23,7 @@ flowchart LR
     pick -- "full-screen pass" --> effect["post.addEffect"]
 ```
 
-null3D shaders are WGSL. The Vite plugin translates each one to GLSL for the WebGL2 path, so you write a shader once. A port reads what the three.js shader does, then writes the smallest null3D form that does the same.
+</details>
 
 A custom material takes its WGSL in one `wgsl` option, as a template literal tagged `/* wgsl */` or as a `.wgsl` import. The WGSL holds `fn surface`, `fn vertexOffset`, or both. It can also hold a full shader's `@vertex` and `@fragment` entry points. It declares its uniforms once, as `struct Uniforms`, and reads them from `material`. [Custom shaders](../guides/custom-shaders.md) covers the setup, and [Surface functions](../shaders/surface-functions.md) covers the contract. The contract is enforced in [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs).
 

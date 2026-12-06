@@ -6,6 +6,11 @@ summary: "30-bit handles; wrapper objects; stale-handle errors; keeping per-obje
 
 # Handles and objects
 
+Every mesh, camera, group and light in null3D has a handle: a small integer that names it. The object's data lives in shared arrays, one array per field, and the handle's slot number is the object's index into each array.
+
+<details>
+<summary>Technical details: Handles and objects at a glance</summary>
+
 ```mermaid
 flowchart LR
     handle["Handle<br/>a 30-bit integer"] --> slot["Slot index<br/>20 bits"]
@@ -14,7 +19,7 @@ flowchart LR
     gen --> check["Development builds:<br/>catch use after destroy"]
 ```
 
-Every mesh, camera, group and light in null3D has a handle: a small integer that names it. The object's data lives in shared arrays, one array per field, and the handle's slot number is the object's index into each array.
+</details>
 
 ## What a handle holds
 

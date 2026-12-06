@@ -6,6 +6,11 @@ summary: "Built-in materials; shader variants; pipeline warm-up; why a new combi
 
 # Materials, pipelines and transparency
 
+A material has two parts. Its values, such as its color and roughness, sit in one row of a table that every shader reads. Its kind, its maps and its fixed options choose the render pipeline that draws it.
+
+<details>
+<summary>Technical details: Materials, pipelines and transparency at a glance</summary>
+
 ```mermaid
 flowchart LR
     values["Values:<br/>color, metalness, roughness, emissive"] -->|"set() writes them"| row["The material's row<br/>in the material table"]
@@ -17,7 +22,7 @@ flowchart LR
     pipeline --> draw
 ```
 
-A material has two parts. Its values, such as its color and roughness, sit in one row of a table that every shader reads. Its kind, its maps and its fixed options choose the render pipeline that draws it.
+</details>
 
 The GPU compiles a pipeline once for each combination of its shader variant, its state and the mesh's vertex format. A new combination therefore costs a compile, while a new value costs almost nothing.
 
@@ -82,6 +87,10 @@ const cloth = materials.standard({ color: '#8098d0', doubleSided: true });
 A material's `alphaMode` says what its alpha does. The default, `opaque`, ignores it. The `mask` mode draws nothing where the alpha is below the material's `alphaCutoff`. A masked surface is opaque where it draws, so it hides what lies behind it, and its objects draw in any order.
 
 The `hash` mode draws each point opaque or not at all. A hash of the point's place on the mesh sets a threshold, and the point draws where its alpha reaches it. The alpha then sets the share of the surface that draws, and hashed objects need no sort.
+
+![Ring-shaped cards cut out by alpha: hard edges with mask, a dotted pattern with hash.](../images/concepts/materials/alpha-modes.webp)
+
+The mask and hash alpha modes.
 
 The shader that drops fragments costs more than one that never does: a GPU cannot always test depth before it runs such a shader. Tile GPUs, as in phones and Apple's chips, also lose part of their hidden-surface removal. So only masked and hashed materials draw with that variant. The cutoff is a value, and `set({ alphaCutoff })` changes it at no cost.
 

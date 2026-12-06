@@ -6,6 +6,11 @@ summary: "scene.addComputeInstances draws a capacity of instances from your own 
 
 # Add-on instance draws
 
+`scene.addComputeInstances` draws one shape once for each live instance. It records in the main view alone, at the opaque point.
+
+<details>
+<summary>Technical details: Add-on instance draws at a glance</summary>
+
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'opaque', kind 'draw'"] --> create["scene.addComputeInstances"]
@@ -19,7 +24,7 @@ flowchart LR
     create --> batch["WebGL2<br/>an instance batch the CPU fills"]
 ```
 
-`scene.addComputeInstances` draws one shape once for each live instance. It records in the main view alone, at the opaque point.
+</details>
 
 On WebGPU the live count comes from GPU memory. On WebGL2 the sketch gives it, with `draw.setInstances` or `draw.setCount`. Use it for a large set whose count a compute pass writes each frame, such as foliage that the pass places and culls. The add-on's compute writes the count word and the per-instance rows, and the engine draws exactly that many instances.
 

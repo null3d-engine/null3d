@@ -6,6 +6,11 @@ summary: "Where a page's start goes, on a simulated phone link and on real phone
 
 # A fast start
 
+A visitor waits from the moment the page's address loads until the first frame shows. Most of that wait is downloads, the round trips between them, and on a phone the GPU's pipeline builds. A round trip takes 150 to 560 ms on a phone's network, so each download that waits for another one adds that much. The host, the page and the sketch each decide part of the start.
+
+<details>
+<summary>Technical details: A fast start at a glance</summary>
+
 ```mermaid
 flowchart LR
     html["The HTML page"] --> early["The early script<br/>starts the core's download"]
@@ -18,7 +23,7 @@ flowchart LR
     frame --> later["Large models and the<br/>preset check during play"]
 ```
 
-A visitor waits from the moment the page's address loads until the first frame shows. Most of that wait is downloads, the round trips between them, and on a phone the GPU's pipeline builds. A round trip takes 150 to 560 ms on a phone's network, so each download that waits for another one adds that much. The host, the page and the sketch each decide part of the start.
+</details>
 
 Budget the start first, so the plan names its largest term ([Budget a start](#budget-a-start)). Then take the steps that shorten it, in the order of the start:
 

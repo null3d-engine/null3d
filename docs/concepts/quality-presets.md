@@ -6,6 +6,11 @@ summary: "Low to Ultra; pixel-ratio caps; the preset check; switching presets; t
 
 # Quality presets, dynamic resolution and frame budgets
 
+A quality preset is one row of settings: the pixel ratio cap, anti-aliasing, shadows, texture filtering and uploads, light limits and memory. null3D has four presets, from the lightest to the heaviest: Low, Medium, High and Ultra. The engine chooses one when it starts, from facts about the device and never from browser or GPU names. Each setting then starts at that preset's value.
+
+<details>
+<summary>Technical details: Quality presets, dynamic resolution and frame budgets at a glance</summary>
+
 ```mermaid
 flowchart TD
     hints["Main pointer and smaller screen edge"] --> start["Starting preset"]
@@ -25,7 +30,7 @@ flowchart TD
     play -- "quality.setPreset" --> play
 ```
 
-A quality preset is one row of settings: the pixel ratio cap, anti-aliasing, shadows, texture filtering and uploads, light limits and memory. null3D has four presets, from the lightest to the heaviest: Low, Medium, High and Ultra. The engine chooses one when it starts, from facts about the device and never from browser or GPU names. Each setting then starts at that preset's value.
+</details>
 
 Your sketch reads the preset and the settings from `ctx.quality`. Keep your own choices for each device in a table keyed by preset, as the engine does. Never check the device type in your own code. A sketch can switch presets with `quality.setPreset`.
 
