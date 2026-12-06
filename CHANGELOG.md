@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 - 2026-12-06
+
+### Documentation
+
+- Fold diagrams into details and add concept pictures ([#768](https://github.com/null3d-engine/null3d/pull/768), [c887c2353](https://github.com/null3d-engine/null3d/commit/c887c23533525fe6a0ff4b4632202c050b602431))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.2...0.2.3
+
 ## 0.2.2 - 2026-12-06
 
 ### Features
