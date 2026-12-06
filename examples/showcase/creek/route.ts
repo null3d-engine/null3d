@@ -8,11 +8,11 @@ import { streamHalf, streamZ } from './land';
  * The cinematic route. It opens on the whole cliff from high at the front, looking down on the
  * garden as the concept picture does, and holds there only briefly, so a held frame lands on a
  * settled pose and the camera moves off it at once. It circles the cliff over the sea of cloud,
- * looks up at the sky where the sun and the moon cross it, then comes down to the east lip and runs low along the creek, back toward the spring pool. On the
- * way the camera sinks under the surface and glides along the bed for about six seconds, between
- * the stones, then rises out of the water and runs on past the pool to the west lip, where the
- * creek leaves over the edge into the cloud. Last it climbs back to the opening view, which closes
- * the loop. The opening pose repeats in the second shot: a shot starts at its own pose, so without
+ * looks up at the sky where the sun rises, then comes down to the east lip and runs low along the
+ * creek, back toward the spring pool. On the way the camera sinks under the surface and glides
+ * along the bed for about six seconds, between the stones, then rises out of the water and runs on
+ * past the pool to the west lip, where the creek leaves over the edge into the cloud. Last it
+ * climbs straight back to the opening view, which closes the loop. The opening pose repeats in the second shot: a shot starts at its own pose, so without
  * the repeat the camera would snap when the hold ends.
  */
 export const WIDE: readonly [number, number, number] = [22.2, 15.2, 45.9];
@@ -62,16 +62,7 @@ export const SHOTS: readonly Shot[] = [
 	// where the creek leaves over the edge into the cloud.
 	{ position: over(-12, 1.8), target: over(-19.5, 1.8), seconds: 6 },
 	{ position: [-17, 4.5, 24], target: over(-19, 1.8), seconds: 7 },
-	// Up through two raised poses, so the camera's turn into the sky stays gentle and its aim lifts
-	// clear of the bank.
-	{ position: [-13, 6.5, 22], target: [-8, 8, 24], seconds: 5 },
-	{ position: [-2, 9, 22], target: [10, 26, 30], seconds: 6 },
-	// High over the garden, where the moon stands at night and the sun at midday, and then toward
-	// the sky where the sun sets. Both hold, so the sky moves past a still camera.
-	{ position: [4, 10, 18], target: [6.5, 38.3, 46.2], seconds: 5, move: 'hold' },
-	{ position: [4, 10, 18], target: [6.5, 38.3, 46.2], seconds: 5 },
-	{ position: [-6, 12, 8], target: [28.4, 15.6, -12], seconds: 5, move: 'hold' },
-	{ position: [-6, 12, 8], target: [28.4, 15.6, -12], seconds: 3 },
-	// Up and round to the opening view, which closes the loop.
+	// Up from the west lip and round to the opening view, still looking in at the garden, which
+	// closes the loop.
 	{ position: [-14, 12, 40], target: [-4, 1.5, 12], seconds: 8 },
 ];

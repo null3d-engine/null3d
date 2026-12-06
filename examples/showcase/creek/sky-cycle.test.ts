@@ -1,6 +1,5 @@
-// The route's sky shots must show the sun and the moon where the scene's sky puts them: one shot
-// looks where the sun rises, one where it sets, and one high where the moon stands at night and the
-// sun at midday. The sky turns with the scene's heading, so the test reads the same table the stage
+// The route's sky shot must show the sun where the scene's sky puts it: the shot looks where the
+// sun rises. The sky turns with the scene's heading, so the test reads the same table the stage
 // aims by.
 import { expect, test } from 'bun:test';
 import { timeOfDay } from '@null3d/engine';
@@ -18,10 +17,9 @@ function look(shot: (typeof SHOTS)[number]): [number, number, number] {
 	return [(tx - px) / length, (ty - py) / length, (tz - pz) / length];
 }
 
-/** The sky's direction toward the sun or the moon at an hour, in the scene's own frame. */
-function body(hours: number, which: 'sun' | 'moon'): [number, number, number] {
-	const day = timeOfDay(hours, { heading: HEADING, model: 'physical' });
-	const at = which === 'sun' ? day.atmosphere.sunPosition : day.atmosphere.moonPosition;
+/** The sky's direction toward the sun at an hour, in the scene's own frame. */
+function sun(hours: number): [number, number, number] {
+	const at = timeOfDay(hours, { heading: HEADING, model: 'physical' }).atmosphere.sunPosition;
 	return [at[0] as number, at[1] as number, at[2] as number];
 }
 
@@ -37,17 +35,11 @@ function apart(a: readonly number[], b: readonly number[]): number {
 /** The shots that hold still on the sky, in the order they play. */
 const SKY_SHOTS = SHOTS.filter((shot) => shot.move === 'hold' && shot.seconds >= 5);
 
-test('a held shot frames the sun rising, the sun setting, and the moon at night', () => {
-	expect(SKY_SHOTS.length).toBeGreaterThanOrEqual(3);
-	const [dawn, high, golden] = SKY_SHOTS as [
-		(typeof SHOTS)[number],
-		(typeof SHOTS)[number],
-		(typeof SHOTS)[number],
-	];
-	// Each body stands inside the frame, with room to cross it as the day moves.
-	expect(apart(look(dawn), body(6.2, 'sun')), 'the sun at dawn').toBeLessThan(FOV / 2);
-	expect(apart(look(golden), body(17.6, 'sun')), 'the sun at golden hour').toBeLessThan(FOV / 2);
-	expect(apart(look(high), body(23, 'moon')), 'the moon at night').toBeLessThan(FOV / 2);
-	// The same high shot carries the midday sun, a few degrees away from the night moon's place.
-	expect(apart(look(high), body(12, 'sun')), 'the sun at midday').toBeLessThan(FOV / 2);
+test('a held shot frames the sun rising', () => {
+	const [dawn] = SKY_SHOTS;
+	expect(dawn, 'a held sky shot').toBeDefined();
+	// The sun stands inside the frame, with room to cross it as the day moves.
+	expect(apart(look(dawn as (typeof SHOTS)[number]), sun(6.2)), 'the sun at dawn').toBeLessThan(
+		FOV / 2,
+	);
 });
