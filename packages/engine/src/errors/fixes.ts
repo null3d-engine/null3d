@@ -117,7 +117,7 @@ export const ERROR_FIXES = {
 	E1415:
 		"Stop the other engine with destroy() and wait for its promise before you start this one. To run both at once, leave out sketchThread: 'main' on one of them, so that its sketch runs in a worker.",
 	E1416:
-		'Check that the file is a glTF 2.0 model: a .glb file, or a .gltf file with its buffers and images beside it. For a broken file, open it in the Khronos glTF Validator and export it again. For a skeleton that is too large, export each character to its own file. For a file over a size limit, split it or simplify its meshes. For a scene of large textures, raise `decodedMemoryMiB` in the options of `assets.loadGltf()`, to the budget that its images need.',
+		"Check that the file is a glTF 2.0 model: a .glb file, or a .gltf file with its buffers and images beside it. For a broken file, open it in the Khronos glTF Validator and export it again. For a skeleton that is too large, export each character to its own file. For a file over a size limit, split it or simplify its meshes. For a scene of large textures, raise `decodedMemoryMiB` in the options of `assets.loadGltf()`, to the budget that its images need. For light map coordinates that the message says collapse triangles, re-bake or re-pack the model's light map UVs, or load it with `lightMapUvCheck: 'off'` when the second coordinates serve another map.",
 	E1417:
 		'Export the model again without the extension that the message names, or import the add-on that the message names and register its handler on assets. Call createInstances with a model that has meshes and no instancing of its own, or with one of its meshes and a material.',
 	E1418:

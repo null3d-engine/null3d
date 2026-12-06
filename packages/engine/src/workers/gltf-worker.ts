@@ -44,6 +44,8 @@ export type GltfRequest =
 			 * thread, and the page's switch and `cache: false` keep none, so the flag is false then.
 			 */
 			cache?: boolean;
+			/** True to count the triangles whose second texture coordinates have no area. */
+			lightMapUv?: boolean;
 	  }
 	| {
 			id: number;
@@ -180,6 +182,7 @@ async function finish(
 				{ meshopt: meshoptDecode, draco: dracoDecode },
 				request.extensions,
 				fileLimitsWithCap(request.cap),
+				request.lightMapUv === true,
 			);
 		};
 		const module = await cache;

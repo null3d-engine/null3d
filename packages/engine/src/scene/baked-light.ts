@@ -16,6 +16,7 @@
 // This module loads on first use, so a page that reads no baked light file downloads none of it.
 
 import { FILE_LIMITS } from './file-limits';
+import { halfToFloat, toHalfFloat } from './half-float';
 import {
 	FEWEST_PROBES,
 	LightProbeGridData,
@@ -77,15 +78,17 @@ export interface BakedLightMapData {
 	readonly encoding: LightMapEncoding;
 	readonly scale: number;
 	/**
-	 * The radiance bytes, as the file holds them: three bytes per texel for `rgb8`, in sRGB, and
-	 * eight bytes per texel for `rgba16float`, as little-endian half floats. Row 0 is the row a
-	 * mesh samples where its v = 0. glTF models count v from the top of a texture image, so for
-	 * them row 0 is the map's top row.
+	 * The radiance bytes, as the file holds them, with each lit island extended into the unlit
+	 * space by the load's padding ring: three bytes per texel for `rgb8`, in sRGB, and eight bytes
+	 * per texel for `rgba16float`, as little-endian half floats. A map without an unlit texel, or
+	 * without a lit one, keeps the file's bytes. Row 0 is the row a mesh samples where its v = 0.
+	 * glTF models count v from the top of a texture image, so for them row 0 is the map's top row.
 	 */
 	readonly radiance: Uint8Array;
 	/**
 	 * Three signed bytes per texel at the direction level's size: half the radiance's sides, or 1
-	 * where a side is 1. It is undefined for a light map without a direction.
+	 * where a side is 1. Each lit direction is repeated into the unlit space by the load's padding
+	 * ring for the direction. It is undefined for a light map without a direction.
 	 */
 	readonly direction: Int8Array | undefined;
 }
@@ -130,6 +133,14 @@ const RADIANCE_BYTES: Record<LightMapEncoding, number> = { rgb8: 3, rgba16float:
 
 /** The bytes of each texel of a light map's direction: three signed bytes. */
 const DIRECTION_BYTES = 3;
+
+/**
+ * The ring of texels that a light map's padding extends each lit island by, at the radiance's
+ * stored resolution, when the load gives no other setting.
+ *
+ * @internal
+ */
+export const DEFAULT_LIGHT_MAP_PADDING = 8;
 
 /** The characters of base64, with the one or two padding characters at its end. */
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -325,6 +336,12 @@ function readLightMapFile(file: Record<string, unknown>): BakedLightMapFile {
  * sampled bilinearly where the file gives it another size. It keeps the file's own texels where the
  * size matches. It defaults to the radiance's size. Throws an `Error` that names the first fault.
  *
+ * `padding` is the ring of texels, at the radiance's stored resolution, that extends each lit
+ * island's edge into the unlit space around it. The direction takes a ring of half as many texels
+ * at the direction level, scaled to a payload of another size. Padding changes the downloaded
+ * bytes in memory alone: the payloads and their format stay as they are. A ring of 0 leaves both
+ * payloads as the files hold them.
+ *
  * @internal
  */
 export function readLightMapPayloads(
@@ -332,6 +349,7 @@ export function readLightMapPayloads(
 	radiance: ArrayBuffer,
 	direction?: ArrayBuffer,
 	directionSize?: readonly [number, number],
+	padding = DEFAULT_LIGHT_MAP_PADDING,
 ): BakedLightMapData {
 	const { width, height, encoding, scale } = file;
 	const texels = width * height;
@@ -352,18 +370,249 @@ export function readLightMapPayloads(
 			);
 		const raw = new Int8Array(direction);
 		const [targetWidth, targetHeight] = directionSize ?? [width, height];
+		// Pad at the payload's own size, so a resample keeps the ring's lit edge beside each
+		// island instead of blending the black gutter into it. The ring is half the radiance's at
+		// the direction level, so a payload of another size takes a ring scaled to it. The larger
+		// of the two sides' scales covers whichever axis the level stretches further.
+		const scale = Math.max(file.directionWidth / targetWidth, file.directionHeight / targetHeight);
+		const rings = padding > 0 ? Math.max(1, Math.ceil((padding * scale) / 2)) : 0;
+		const padded =
+			rings > 0 ? padDirection(raw, file.directionWidth, file.directionHeight, rings) : raw;
 		signed =
 			file.directionWidth === targetWidth && file.directionHeight === targetHeight
-				? raw
+				? padded
 				: resampleDirection(
-						raw,
+						padded,
 						file.directionWidth,
 						file.directionHeight,
 						targetWidth,
 						targetHeight,
 					);
 	}
-	return { width, height, encoding, scale, radiance: bytes, direction: signed };
+	const paddedRadiance = padding > 0 ? padRadiance(bytes, width, height, encoding, padding) : bytes;
+	return { width, height, encoding, scale, radiance: paddedRadiance, direction: signed };
+}
+
+/**
+ * The radiance bytes with each lit island extended by `rings` rings into the unlit space. A texel
+ * is unlit when its three color channels are zero. A texel of a ring takes the rounded average of
+ * its eight filled neighbors, in the payload's own storage. The pass reads only the bytes and
+ * writes only the unlit texels, so the same payload and setting give the same bytes on every
+ * machine. A map with no unlit texel, or with no lit one, comes back as it was.
+ */
+function padRadiance(
+	bytes: Uint8Array,
+	width: number,
+	height: number,
+	encoding: LightMapEncoding,
+	rings: number,
+): Uint8Array {
+	const texels = width * height;
+	const size = RADIANCE_BYTES[encoding] as number;
+	const empty = new Uint8Array(texels);
+	let emptyCount = 0;
+	for (let texel = 0; texel < texels; texel++) {
+		if (!litRadiance(bytes, texel * size, encoding)) {
+			empty[texel] = 1;
+			emptyCount++;
+		}
+	}
+	if (emptyCount === 0 || emptyCount === texels) return bytes;
+	const out = new Uint8Array(bytes.length);
+	out.set(bytes);
+	growRings(empty, width, height, rings, emptyCount, (texel) => {
+		averageRadiance(out, texel, width, height, encoding, size, empty);
+	});
+	return out;
+}
+
+/**
+ * The direction bytes with each lit direction repeated into the unlit space by `rings` rings. A
+ * direction texel is unlit when its three axes are zero, which no unit vector gives. A ring texel
+ * repeats the first filled neighbor in row-major order, so the bytes are a copy of a payload's
+ * own and the same payload gives the same bytes on every machine.
+ */
+function padDirection(raw: Int8Array, width: number, height: number, rings: number): Int8Array {
+	const texels = width * height;
+	const empty = new Uint8Array(texels);
+	let emptyCount = 0;
+	for (let texel = 0; texel < texels; texel++) {
+		const at = texel * DIRECTION_BYTES;
+		if (raw[at] === 0 && raw[at + 1] === 0 && raw[at + 2] === 0) {
+			empty[texel] = 1;
+			emptyCount++;
+		}
+	}
+	if (emptyCount === 0 || emptyCount === texels) return raw;
+	const out = new Int8Array(raw.length);
+	out.set(raw);
+	growRings(empty, width, height, rings, emptyCount, (texel) => {
+		const x = texel % width;
+		const y = (texel - x) / width;
+		const to = texel * DIRECTION_BYTES;
+		for (let dy = -1; dy <= 1; dy++)
+			for (let dx = -1; dx <= 1; dx++) {
+				const nx = x + dx;
+				const ny = y + dy;
+				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+				const neighbor = ny * width + nx;
+				if (empty[neighbor] === 1) continue;
+				const from = neighbor * DIRECTION_BYTES;
+				out[to] = out[from] as number;
+				out[to + 1] = out[from + 1] as number;
+				out[to + 2] = out[from + 2] as number;
+				return;
+			}
+	});
+	return out;
+}
+
+/**
+ * Fills the unlit texels that lie within `rings` rings of a lit one, one ring at a time. `mask` is
+ * 1 for each unlit texel, and `unlit` counts them. `fill` writes one ring texel from the texels
+ * that are lit now, and the walk clears its mark after its whole ring is written. So the order of
+ * the texels inside a ring changes nothing, and every ring sees the ring before it. The walk
+ * starts from the smaller side of the mask, so a map with few lit texels pays for them rather than
+ * for the unlit ones.
+ */
+function growRings(
+	mask: Uint8Array,
+	width: number,
+	height: number,
+	rings: number,
+	unlit: number,
+	fill: (texel: number) => void,
+): void {
+	const texels = width * height;
+	const queued = new Uint8Array(texels);
+	let ring: number[] = [];
+	const touch = (texel: number) => {
+		const x = texel % width;
+		const y = (texel - x) / width;
+		for (let dy = -1; dy <= 1; dy++)
+			for (let dx = -1; dx <= 1; dx++) {
+				const nx = x + dx;
+				const ny = y + dy;
+				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+				const neighbor = ny * width + nx;
+				if (mask[neighbor] === 1 && queued[neighbor] === 0) {
+					queued[neighbor] = 1;
+					ring.push(neighbor);
+				}
+			}
+	};
+	if (unlit <= texels - unlit) {
+		// The unlit texels are the smaller side: find the ones beside a lit texel.
+		for (let texel = 0; texel < texels; texel++) {
+			if (mask[texel] === 0) continue;
+			const x = texel % width;
+			const y = (texel - x) / width;
+			for (let dy = -1; dy <= 1; dy++) {
+				let edge = false;
+				for (let dx = -1; dx <= 1; dx++) {
+					const nx = x + dx;
+					const ny = y + dy;
+					if (nx >= 0 && ny >= 0 && nx < width && ny < height && mask[ny * width + nx] === 0) {
+						edge = true;
+						break;
+					}
+				}
+				if (edge) {
+					queued[texel] = 1;
+					ring.push(texel);
+					break;
+				}
+			}
+		}
+	} else {
+		// The lit texels are the smaller side: each one queues the unlit texels beside it.
+		for (let texel = 0; texel < texels; texel++) if (mask[texel] === 0) touch(texel);
+	}
+	for (let r = 0; r < rings && ring.length > 0; r++) {
+		const done = ring;
+		ring = [];
+		for (const texel of done) fill(texel);
+		for (const texel of done) mask[texel] = 0;
+		for (const texel of done) touch(texel);
+	}
+}
+
+/** True when a radiance texel's three color channels are not all zero. */
+function litRadiance(bytes: Uint8Array, at: number, encoding: LightMapEncoding): boolean {
+	if (encoding === 'rgb8') return bytes[at] !== 0 || bytes[at + 1] !== 0 || bytes[at + 2] !== 0;
+	return (
+		halfBits(bytes, at) !== 0 || halfBits(bytes, at + 2) !== 0 || halfBits(bytes, at + 4) !== 0
+	);
+}
+
+/** A half float's 16 bits without its sign, at a byte index of little-endian data. */
+function halfBits(bytes: Uint8Array, at: number): number {
+	return ((bytes[at] as number) | ((bytes[at + 1] as number) << 8)) & 0x7fff;
+}
+
+/** A half float's full 16 bits, sign included, at a byte index of little-endian data. */
+function halfWord(bytes: Uint8Array, at: number): number {
+	return (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
+}
+
+/**
+ * Writes the rounded average of a radiance texel's eight filled neighbors into `out`. An `rgb8`
+ * map averages its bytes. An `rgba16float` map averages its half floats, alpha included, through
+ * the float that each bits value gives.
+ */
+function averageRadiance(
+	out: Uint8Array,
+	texel: number,
+	width: number,
+	height: number,
+	encoding: LightMapEncoding,
+	size: number,
+	empty: Uint8Array,
+): void {
+	const x = texel % width;
+	const y = (texel - x) / width;
+	const to = texel * size;
+	let count = 0;
+	if (encoding === 'rgb8') {
+		let r = 0;
+		let g = 0;
+		let b = 0;
+		for (let dy = -1; dy <= 1; dy++)
+			for (let dx = -1; dx <= 1; dx++) {
+				const nx = x + dx;
+				const ny = y + dy;
+				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+				const neighbor = ny * width + nx;
+				if (empty[neighbor] === 1) continue;
+				const from = neighbor * size;
+				r += out[from] as number;
+				g += out[from + 1] as number;
+				b += out[from + 2] as number;
+				count++;
+			}
+		out[to] = Math.floor((r + (count >> 1)) / count);
+		out[to + 1] = Math.floor((g + (count >> 1)) / count);
+		out[to + 2] = Math.floor((b + (count >> 1)) / count);
+		return;
+	}
+	const sums = [0, 0, 0, 0];
+	for (let dy = -1; dy <= 1; dy++)
+		for (let dx = -1; dx <= 1; dx++) {
+			const nx = x + dx;
+			const ny = y + dy;
+			if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+			const neighbor = ny * width + nx;
+			if (empty[neighbor] === 1) continue;
+			const from = neighbor * size;
+			for (let c = 0; c < 4; c++)
+				sums[c] = (sums[c] as number) + halfToFloat(halfWord(out, from + c * 2));
+			count++;
+		}
+	for (let c = 0; c < 4; c++) {
+		const half = toHalfFloat((sums[c] as number) / count);
+		out[to + c * 2] = half & 0xff;
+		out[to + c * 2 + 1] = half >> 8;
+	}
 }
 
 /**

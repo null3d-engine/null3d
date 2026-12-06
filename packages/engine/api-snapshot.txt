@@ -1384,6 +1384,7 @@ export interface LoadFigures {
 
 export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	decodedMemoryMiB?: number;
+	lightMapUvCheck?: 'error' | 'off' | 'warn';
 	maxLevels?: number;
 	rewriteUrl?: (address: URL) => URL | null | string;
 }
@@ -1399,6 +1400,7 @@ export interface LoadImageOptions {
 }
 
 export interface LoadLightMapOptions extends LoadGroupOptions {
+	padding?: number;
 	uvSet?: 0 | 1;
 }
 

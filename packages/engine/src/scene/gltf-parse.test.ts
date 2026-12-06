@@ -2294,3 +2294,71 @@ describe('the Needle light maps', () => {
 		).toEqual({ index: 1, scale: [0.5, 0.25], offset: [0.125, 0.75] });
 	});
 });
+
+describe('the light map coordinates', () => {
+	/** A model of one triangle with area and one whose corners share a point, both on TEXCOORD_1. */
+	function collapsedModel(): GltfBuilder {
+		const b = new GltfBuilder();
+		const positions = b.positions(
+			new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]),
+		);
+		const uvs1 = b.accessor(new Float32Array([0, 0, 1, 0, 0, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]), 2);
+		const mesh = b.mesh([{ attributes: { POSITION: positions, TEXCOORD_1: uvs1 } }], 'floor');
+		b.node({ name: 'Floor', mesh });
+		return b;
+	}
+
+	/** A model of one triangle with area, on TEXCOORD_1. */
+	function wholeModel(): GltfBuilder {
+		const b = new GltfBuilder();
+		const positions = b.positions(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+		const uvs1 = b.accessor(new Float32Array([0, 0, 1, 0, 0, 1]), 2);
+		const mesh = b.mesh([{ attributes: { POSITION: positions, TEXCOORD_1: uvs1 } }], 'floor');
+		b.node({ name: 'Floor', mesh });
+		return b;
+	}
+
+	const checked = (b: GltfBuilder) =>
+		parseGltf(readContainer(b.glb(), URL_OF), new Map(), URL_OF, {}, [], undefined, true);
+
+	test('counts the triangles whose second coordinates have no area', () => {
+		const data = checked(collapsedModel());
+		expect(data.meshes[0]?.primitives[0]?.collapsedUv1).toBe(1);
+		expect(data.lightMapUv).toEqual({ nodes: [{ name: 'Floor', triangles: 1 }], total: 1 });
+	});
+
+	test('keeps the counts out of a parse that does not ask for them', () => {
+		const data = parse(collapsedModel().glb());
+		expect(data.meshes[0]?.primitives[0]?.collapsedUv1).toBeUndefined();
+		expect(data.lightMapUv).toBeUndefined();
+	});
+
+	test('a model whose coordinates have area reports nothing', () => {
+		expect(checked(wholeModel()).lightMapUv).toBeUndefined();
+	});
+
+	test('two nodes that share a mesh report its triangles once', () => {
+		const b = collapsedModel();
+		const mesh = (b.json.nodes[0] as { mesh: number }).mesh;
+		b.node({ name: 'Floor copy', mesh });
+		expect(checked(b).lightMapUv).toEqual({
+			nodes: [{ name: 'Floor', triangles: 1 }],
+			total: 1,
+		});
+	});
+
+	test('a collapsed indexed triangle counts, and one that draws nothing does not', () => {
+		const b = new GltfBuilder();
+		const positions = b.positions(
+			new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 2, 1, 0, 3, 1, 0]),
+		);
+		// The first triangle has area. The second puts three distinct vertices on one point. The
+		// third names one vertex three times, as a stitched strip's degenerate triangle does.
+		const uvs1 = b.accessor(new Float32Array([0, 0, 1, 0, 0, 1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]), 2);
+		const indices = b.accessor(new Uint16Array([0, 1, 2, 3, 4, 5, 5, 5, 5]), 1);
+		const mesh = b.mesh([{ attributes: { POSITION: positions, TEXCOORD_1: uvs1 }, indices }]);
+		b.node({ name: 'Roof', mesh });
+		const data = checked(b);
+		expect(data.lightMapUv).toEqual({ nodes: [{ name: 'Roof', triangles: 1 }], total: 1 });
+	});
+});

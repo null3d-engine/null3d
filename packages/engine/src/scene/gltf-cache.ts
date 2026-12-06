@@ -81,12 +81,15 @@ export interface GltfKeyFacts {
 	extensions: readonly string[];
 	/** The cap on what the file may decode to, in MiB, which its parse checks against. */
 	decodedMemoryMiB?: number;
+	/** True when the parse counts the triangles whose second coordinates have no area. */
+	lightMapUv?: boolean;
 }
 
 /**
  * The cache's key of a parsed file: its hash, each external buffer's hash in buffer order, and a
- * hash of the address, the registered extension names in handler order and the decoded memory
- * cap. The parser keeps each handled extension in the order of its list, so the order is an input.
+ * hash of the address, the registered extension names in handler order, the decoded memory cap
+ * and whether the parse counts collapsed light map coordinates. The parser keeps each handled
+ * extension in the order of its list, so the order is an input.
  */
 export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise<string> {
 	const indexes = [...facts.external.keys()].sort((a, b) => a - b);
@@ -98,7 +101,7 @@ export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise
 	);
 	const names = [...new Set(facts.extensions)];
 	const rules = new TextEncoder().encode(
-		JSON.stringify([facts.url, names, facts.decodedMemoryMiB ?? null]),
+		JSON.stringify([facts.url, names, facts.decodedMemoryMiB ?? null, facts.lightMapUv === true]),
 	);
 	return `${facts.fileHash}/${buffers.join(',')}/${hexOf(new Uint8Array(await digest(rules)))}`;
 }
@@ -117,6 +120,8 @@ export interface GltfFileKeyFacts {
 	url: string;
 	extensions: readonly string[];
 	decodedMemoryMiB?: number;
+	/** True when the parse counts the triangles whose second coordinates have no area. */
+	lightMapUv?: boolean;
 }
 
 /** The key of a file, from its bytes and the buffers that arrived for it. */
@@ -134,6 +139,7 @@ export async function gltfFileCacheKey(facts: GltfFileKeyFacts, digest: Digest):
 			url: facts.url,
 			extensions: facts.extensions,
 			decodedMemoryMiB: facts.decodedMemoryMiB,
+			lightMapUv: facts.lightMapUv,
 		},
 		digest,
 	);

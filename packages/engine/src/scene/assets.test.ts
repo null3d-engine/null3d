@@ -949,6 +949,67 @@ describe('baked light files', () => {
 		expect(dataLevels[0]?.uvSet).toBe(1);
 	});
 
+	test('a light map’s lit island extends into the unlit space by the padding ring', async () => {
+		const side = 4;
+		const radiance = new Uint8Array(side * side * 3);
+		radiance.set([200, 100, 50], (1 * side + 1) * 3);
+		serve({
+			'https://game.example/light/padded.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": ${side},
+  "height": ${side},
+  "encoding": "rgb8",
+  "scale": 1,
+  "radianceFile": "padded.bin"
+}
+`,
+			'https://game.example/light/padded.bin': radiance,
+		});
+		const { textures, datas } = fakeTextures();
+		await new Assets(textures, PAGE).loadLightMap('/light/padded.json');
+		// The default ring of eight texels reaches every texel of a 4 x 4 page from the lit one.
+		const data = datas[0]?.data as Uint8Array;
+		for (let texel = 0; texel < side * side; texel++)
+			expect(Array.from(data.subarray(texel * 3, texel * 3 + 3))).toEqual([200, 100, 50]);
+	});
+
+	test('turns the padding off with a ring of 0', async () => {
+		const side = 4;
+		const radiance = new Uint8Array(side * side * 3);
+		radiance.set([200, 100, 50], (1 * side + 1) * 3);
+		serve({
+			'https://game.example/light/padded.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": ${side},
+  "height": ${side},
+  "encoding": "rgb8",
+  "scale": 1,
+  "radianceFile": "padded.bin"
+}
+`,
+			'https://game.example/light/padded.bin': radiance,
+		});
+		const { textures, datas } = fakeTextures();
+		await new Assets(textures, PAGE).loadLightMap('/light/padded.json', { padding: 0 });
+		// The texture maker gets the file's own bytes, with the ring around the lit texel still black.
+		expect(Array.from(datas[0]?.data as Uint8Array)).toEqual(Array.from(radiance));
+	});
+
+	test('refuses a padding that is not a whole number of 0 or more, before it downloads', async () => {
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { padding: 1.5 }))).toBe(
+			'E1208: assets.loadLightMap() got the padding 1.5: give a whole number of 0 or more.',
+		);
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { padding: -1 }))).toBe(
+			'E1208: assets.loadLightMap() got the padding -1: give a whole number of 0 or more.',
+		);
+		expect(fetched).toHaveLength(0);
+	});
+
 	test('refuses a uvSet other than 0 or 1, before it downloads', async () => {
 		const assets = new Assets(fakeTextures().textures, PAGE);
 		const uvSet = 2 as unknown as 0;
