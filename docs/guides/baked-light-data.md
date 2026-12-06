@@ -171,9 +171,11 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 3.4 KB after Brotli. A page that reads no baked light file downloads none of it.
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
+
+The loader pads each lit island at load, so a sample beside it reads the island's edge instead of the unlit space. `padding` sets the ring's width in texels at the radiance's resolution, and the default is 8. The direction takes a ring of half as many texels, rounded up. Padding is in memory only, a large map copies each payload once during the build, the padded direction stays beside the map, and a ring of 0 turns it off.
 
 A model's own materials take a light map in place with [`setMaps`](../api/materials.md#changing-the-maps), so a new bake makes no new material. [`prefab.materialValues`](../api/assets.md#the-materials-of-a-model) tells which materials can take one:
 
@@ -228,6 +230,14 @@ export default defineSketch(async ({ scene, assets }) => {
   return {};
 });
 ```
+
+## When a light map draws black patches
+
+A black patch that survives a change of scene light, probe grid and direction comes from the light map's texels, not from the scene. Replace the radiance payload with a uniform white map to test this early. When the patch disappears, the engine samples dark texels, and the model's light map coordinates do not agree with the atlas.
+
+The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
+
+Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
 
 ## What the loader checks
 

@@ -626,6 +626,12 @@ export interface PrimitiveData {
 	 * The pieces of the primitive's triangle list (`NULL3D_pieces`), which copies cull one by one.
 	 */
 	pieces?: PiecesData;
+	/**
+	 * The triangles whose second texture coordinates have no area, when the parse checks light map
+	 * coordinates. Such a triangle samples one texel of a light map, whatever its place on the
+	 * surface.
+	 */
+	collapsedUv1?: number;
 }
 
 /**
@@ -1050,6 +1056,11 @@ export interface GltfData {
 	 * the files while the textures decode. A file from another tool has none.
 	 */
 	shaders?: { permutations: string[]; features: string[] };
+	/**
+	 * The nodes whose second texture coordinates collapse triangles, with the count of those
+	 * triangles for each node. Present only when the parse checks light map coordinates.
+	 */
+	lightMapUv?: { nodes: { name: string; triangles: number }[]; total: number };
 }
 
 /** The parts of a glTF file's JSON that the parser reads. */
@@ -1177,6 +1188,7 @@ export function parseGltf(
 	decoders: GltfDecoders = {},
 	handled: readonly string[] = [],
 	limits: FileLimits = FILE_LIMITS,
+	checkLightMapUv = false,
 ): GltfData {
 	const { json } = container;
 	const decode = decoders.meshopt;
@@ -1447,7 +1459,15 @@ export function parseGltf(
 				extensionPrimitives.push(claimed);
 				return;
 			}
-			const primitive = parsePrimitive(definition, what, read, budget, notes, dracoOf);
+			const primitive = parsePrimitive(
+				definition,
+				what,
+				read,
+				budget,
+				notes,
+				dracoOf,
+				checkLightMapUv,
+			);
 			if (primitive) primitives.push(primitive);
 		});
 		const data: MeshData = { name: text(mesh.name), primitives };
@@ -1817,6 +1837,23 @@ export function parseGltf(
 	if (unread) data.unread = unread;
 	if (animation) data.animation = animation;
 	if (draco) data.draco = true;
+	if (checkLightMapUv) {
+		const nodes: { name: string; triangles: number }[] = [];
+		const counted = new Set<number>();
+		let total = 0;
+		for (const node of data.nodes) {
+			if (node.mesh < 0 || counted.has(node.mesh)) continue;
+			let triangles = 0;
+			for (const primitive of (meshes[node.mesh] as MeshData).primitives)
+				triangles += primitive.collapsedUv1 ?? 0;
+			if (triangles > 0) {
+				counted.add(node.mesh);
+				nodes.push({ name: node.name, triangles });
+				total += triangles;
+			}
+		}
+		if (total > 0) data.lightMapUv = { nodes, total };
+	}
 	const shaders = parseShaders(json);
 	if (shaders) data.shaders = shaders;
 	return data;
@@ -1954,6 +1991,7 @@ const ATTRIBUTES: readonly [
 		| 'occluder'
 		| 'patches'
 		| 'pieces'
+		| 'collapsedUv1'
 	>,
 	components: readonly number[],
 	types: Readonly<Record<number, boolean | undefined>>,
@@ -2072,6 +2110,7 @@ function parsePrimitive(
 	budget: FileBudget,
 	notes: string[],
 	dracoOf: DracoReader,
+	checkLightMapUv: boolean,
 ): PrimitiveData | undefined {
 	let mode = Number(primitive.mode ?? TRIANGLES);
 	if (mode !== TRIANGLES && mode !== TRIANGLE_STRIP && mode !== TRIANGLE_FAN) {
@@ -2167,7 +2206,51 @@ function parsePrimitive(
 		const pieces = piecesOf(held, corners / 3, what, read);
 		if (pieces) data.pieces = pieces;
 	}
+	if (checkLightMapUv && data.uvs1) {
+		const collapsed = collapsedUv1Triangles(data.uvs1.array, indices, vertices);
+		if (collapsed > 0) data.collapsedUv1 = collapsed;
+	}
 	return data;
+}
+
+/**
+ * The triangles whose light map coordinates have no area. `uvs` holds two numbers for each
+ * vertex, and `indices` three for each triangle, or none when each three vertices in a row make
+ * a triangle. A triangle is collapsed when the cross product of its two short edges is no more
+ * than a small share of its longest edge, squared: its corners lie on a line, or nearly so. The
+ * test uses the values as the file holds them, so a scale of the coordinates changes nothing.
+ */
+function collapsedUv1Triangles(
+	uvs: VertexData['array'],
+	indices: Uint16Array | Uint32Array | undefined,
+	vertices: number,
+): number {
+	const corners = indices ? indices.length : vertices;
+	let collapsed = 0;
+	for (let at = 0; at < corners; at += 3) {
+		const ia = indices ? (indices[at] as number) : at;
+		const ib = indices ? (indices[at + 1] as number) : at + 1;
+		const ic = indices ? (indices[at + 2] as number) : at + 2;
+		// A triangle that names one vertex twice draws nothing, as a stitched strip's degenerate
+		// triangle does, so its coordinates say nothing about the chart.
+		if (ia === ib || ib === ic || ia === ic) continue;
+		const a = ia * 2;
+		const b = ib * 2;
+		const c = ic * 2;
+		const abx = (uvs[b] as number) - (uvs[a] as number);
+		const aby = (uvs[b + 1] as number) - (uvs[a + 1] as number);
+		const acx = (uvs[c] as number) - (uvs[a] as number);
+		const acy = (uvs[c + 1] as number) - (uvs[a + 1] as number);
+		const bcx = acx - abx;
+		const bcy = acy - aby;
+		const cross = Math.abs(abx * acy - aby * acx);
+		const longest = Math.max(abx * abx + aby * aby, acx * acx + acy * acy, bcx * bcx + bcy * bcy);
+		// The cross product is twice the area, and longest is the squared longest edge. A share of
+		// 1e-5 flags a sliver about a hundred-thousandth as tall as it is long, which no chart that
+		// a bake can use has, and every triangle whose corners lie on a line.
+		if (cross <= 1e-5 * longest) collapsed++;
+	}
+	return collapsed;
 }
 
 /**

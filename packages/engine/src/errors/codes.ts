@@ -488,11 +488,11 @@ const DOCS = {
 	E1416: {
 		title: 'glTF file not read',
 		cause:
-			'assets.loadGltf() could not read a file as a glTF 2.0 model. The file is broken, it goes past a limit of the engine, or the rewriteUrl option refused an address that it names. The message names the part that failed.',
+			'assets.loadGltf() could not read a file as a glTF 2.0 model. The file is broken, it goes past a limit of the engine, the rewriteUrl option refused an address that it names, or the lightMapUvCheck option refused a model whose second texture coordinates collapse triangles. The message names the part that failed.',
 		example:
 			'E1416: assets.loadGltf() could not read https://example.com/ship.glb: accessor 3 reads 4800 bytes from bufferView 1, which holds 2400.',
 		details:
-			"- A broken file: a broken JSON or binary chunk, an offset or count past the data, a missing buffer or image, a node loop, a skin or clip that breaks glTF's rules, or Draco data that does not decode to the counts its accessors give.\n- Decoded data for one file: 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to the `decodedMemoryMiB` budget, 1 GiB by default. A block of meshopt data counts too.\n- One array: 256 MiB.\n- Nodes moved by skins and clips: 1,024.\n- Keys in one clip, its frames times its tracks: 4,194,304.\n- Sides of one PNG, JPEG, WebP or AVIF image: 4,096. Decoded images: 1 GiB, or the `decodedMemoryMiB` option's budget, from 64 to 16,384 MiB.",
+			"- A broken file: a broken JSON or binary chunk, an offset or count past the data, a missing buffer or image, a node loop, a skin or clip that breaks glTF's rules, or Draco data that does not decode to the counts its accessors give.\n- Decoded data for one file: 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to the `decodedMemoryMiB` budget, 1 GiB by default. A block of meshopt data counts too.\n- One array: 256 MiB.\n- Nodes moved by skins and clips: 1,024.\n- Keys in one clip, its frames times its tracks: 4,194,304.\n- Sides of one PNG, JPEG, WebP or AVIF image: 4,096. Decoded images: 1 GiB, or the `decodedMemoryMiB` option's budget, from 64 to 16,384 MiB.\n- Light map coordinates that the `lightMapUvCheck: 'error'` option refuses: a triangle whose second texture coordinates have no area.",
 		detailsSummary: 'the limits for one model file',
 		see: ['api/assets'],
 	},

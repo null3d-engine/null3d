@@ -46,7 +46,7 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `skyEnvironment()` | The light of the scene's sky, as an `Environment` that follows the sky background |
 | `loadCubemap(urls)` | A `Cubemap` of six images, a sky box for `scene.setBackground`. [Cube maps](#cube-maps) says what it reads |
 | `loadLightProbeGrid(url)` | A version 1 probe grid baked outside the engine, as the options that `scene.setLightProbeGrid` takes. [Baked light](#baked-light) says what it reads |
-| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap`, with the light's direction in its second mip level at half the radiance's sides. Its `uvSet` names the texture coordinates that the texture reads |
+| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap`, with the light's direction in its second mip level at half the radiance's sides. Its `uvSet` names the texture coordinates that the texture reads, and its `padding` sets the ring that extends each lit island into the unlit space |
 | `lightProbeGridFile(grid)` | The bytes of the baked light file of a grid that `bakeProbes` made |
 | `loadJson(url)` | The file parsed as JSON. [Large JSON files](#large-json-files) gives the limit |
 | `loadBinary(url)` | The file's bytes, as an `ArrayBuffer` |
@@ -105,6 +105,7 @@ A worker parses the file outside the sketch's frames, and decodes the images tha
 | `maxLevels` | The most levels of detail to load, counting the file's own. A band of a cluster tree counts as a level. | Every level |
 | `decodedMemoryMiB` | The most memory that one file may decode to, a whole number from 64 to 16384 MiB | 1024 |
 | `rewriteUrl` | A function that checks or changes each address the file names, and returns null to refuse the file. [Models that users upload](#models-that-users-upload) shows it. | None |
+| `lightMapUvCheck` | What the load does when a mesh's second texture coordinates collapse triangles: `'warn'` logs one warning with the node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check. A development build checks; `'error'` checks in either build. | `'warn'` |
 
 <details>
 <summary>Technical details: what the first load downloads</summary>
@@ -383,6 +384,8 @@ A light map's `scale` multiplies the radiance's linear values. An `rgb8` map kee
 
 A light map's texture reads the set of texture coordinates that the `uvSet` option names: 0, the first set, unless the option gives 1. Most bakes place a light map on a mesh's second set, so load those with `{ uvSet: 1 }`. A texture's `uvSet` is fixed when it loads, so the option is the only way to put the map on the second set.
 
+The loader pads each lit island at load, so a sample beside it reads its edge instead of black. `padding` sets the ring's width in texels at the radiance's resolution, and the default is 8. The direction's ring is half as wide. Padding is in memory only, and the padded direction stays with the loaded map. [Baked light data](../guides/baked-light-data.md#when-a-light-map-draws-black-patches) shows how to trace a black patch.
+
 The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 
 ```ts
@@ -404,7 +407,7 @@ export default defineSketch(async ({ scene, assets, materials, page }) => {
 });
 ```
 
-The first load of either kind loads the reader, about 2 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
+The first load of either kind loads the reader, about 3.4 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
 
 The radiance and direction levels take GPU memory together and pass through the engine's shared memory, which has [a maximum](engine.md#memory). [Baked light data](../guides/baked-light-data.md#large-baked-maps) gives the figures, the memory limits and the choices for a very large venue.
 

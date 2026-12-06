@@ -304,6 +304,7 @@ export function gltfRequest(
 		extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
 		cap: options.decodedMemoryMiB,
 		cache: workerMayCache(context),
+		lightMapUv: options.lightMapUvCheck !== 'off' && (DEV || options.lightMapUvCheck === 'error'),
 	};
 }
 
@@ -393,8 +394,39 @@ export async function loadGltf(
 			'E1208',
 			`${call}() got decodedMemoryMiB ${cap}, which is not a whole number of MiB from ${DECODED_MEMORY_MIB.min} to ${DECODED_MEMORY_MIB.max}.`,
 		);
+	const uvCheck = options.lightMapUvCheck ?? 'warn';
+	if (uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
+		throw context.error(
+			'E1208',
+			`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
+		);
 	const { data, bitmaps } = await parse(context, await file.arrayBuffer(), address, call, options);
+	reportLightMapUvs(context, data, address, call, uvCheck);
 	return makePrefab(context, data, bitmaps, address, call, options);
+}
+
+/**
+ * Warns about, or refuses, a model whose second texture coordinates collapse triangles. The check
+ * reads the counts that the parser made on the worker, so it costs no pass over the file here. A
+ * development build warns once for the load, naming the nodes and their counts. An asset test asks
+ * for `'error'`, which refuses the file with E1416 in either build.
+ *
+ * @internal
+ */
+export function reportLightMapUvs(
+	context: GltfContext,
+	data: GltfData,
+	address: URL,
+	call: string,
+	check: 'warn' | 'error' | 'off',
+): void {
+	const faults = data.lightMapUv;
+	if (!faults || check === 'off') return;
+	const nodes = faults.nodes.map((node) => `"${node.name}" (${node.triangles})`).join(', ');
+	const triangles = faults.total === 1 ? 'triangle' : 'triangles';
+	const message = `${call}() found ${faults.total} ${triangles} with no area in the light map coordinates of ${address}: ${nodes}. Those triangles sample one texel of the map. Re-bake or re-pack the model's light map coordinates.`;
+	if (check === 'error') throw context.error('E1416', message);
+	if (DEV) console.warn(message);
 }
 
 /**

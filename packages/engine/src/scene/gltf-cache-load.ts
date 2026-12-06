@@ -23,6 +23,8 @@ export interface CachedFileRequest {
 	url: string;
 	extensions: readonly string[];
 	cap?: number;
+	/** True when the parse counts the triangles whose second coordinates have no area. */
+	lightMapUv?: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export async function cachedGltfFile(
 			url: request.url,
 			extensions: request.extensions,
 			decodedMemoryMiB: request.cap,
+			lightMapUv: request.lightMapUv,
 		},
 		digest,
 	);

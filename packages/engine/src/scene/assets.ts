@@ -94,6 +94,15 @@ export interface LoadLightMapOptions extends LoadGroupOptions {
 	 * bakes do, needs 1. Both the radiance and the direction textures take the set.
 	 */
 	uvSet?: 0 | 1;
+	/**
+	 * The texels of the ring that each lit island's edge extends into the unlit space around it,
+	 * at the radiance's stored resolution. The direction takes a ring of half as many texels,
+	 * rounded up, since its level has half the radiance's sides; a direction payload of another
+	 * size takes a ring scaled to its own resolution. The default is 8, which keeps mip filtering
+	 * and a stray sample beside an island from reading black. 0 turns the padding off. Throws
+	 * E1208 for a value that is not a whole number of 0 or more.
+	 */
+	padding?: number;
 }
 
 /**
@@ -145,6 +154,15 @@ export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	 * at most 4096 texels. Throws E1416 when the file decodes to more than the budget.
 	 */
 	decodedMemoryMiB?: number;
+	/**
+	 * What the load does when a mesh's second texture coordinates, which a light map reads, have
+	 * triangles with no area: `'warn'` logs one warning for the load with the node names and
+	 * counts, `'error'` refuses the file with E1416, and `'off'` skips the check. The default is
+	 * `'warn'`, which checks in a development build alone. A release build checks nothing for
+	 * `'warn'` or `'off'`, and an asset test can ask for `'error'` in either build. The check reads
+	 * the file's own coordinates, never a light map's contents, and it runs on the glTF worker.
+	 */
+	lightMapUvCheck?: 'warn' | 'error' | 'off';
 }
 
 /**
@@ -429,6 +447,12 @@ export class Assets {
 		// A model with no texture makes no texture to check its progressive options, so the load
 		// checks them here, before it reads the file.
 		checkProgressiveOptions(options, call);
+		const uvCheck = options.lightMapUvCheck ?? 'warn';
+		if (DEV && uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
+			throw new EngineError(
+				'E1208',
+				`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
+			);
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
@@ -772,7 +796,7 @@ export class Assets {
 	 * file](../../guides/baked-light-data.md) format, and makes the texture and the placement that
 	 * `scene.setLightProbeGrid` takes. The grid's coefficients are the four RGB values of L1
 	 * spherical harmonics per probe, in the shader's order. The first grid loads the reader, about
-	 * 2 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
+	 * 3.4 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
 	 * probe grid that this engine reads, and E1406 when the reader does not load.
 	 */
 	async loadLightProbeGrid(
@@ -816,21 +840,27 @@ export class Assets {
 	 * 8-bit sRGB texture whatever its `scale`. A material that takes it as `lightMap` multiplies its
 	 * `lightMapIntensity` by the scale where it samples the map. An `rgba16float` map stores its
 	 * values times the scale. The texture reads the set of
-	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. The
-	 * first light map loads the reader, about 2 KB after Brotli. Throws E1411 or E1413 as
-	 * `loadTexture` does, E1434 when a file is not a light map that this engine reads, and E1406
-	 * when the reader does not load.
+	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. Each lit
+	 * island extends into the unlit space by the ring that `padding` gives, 8 texels unless the
+	 * options set another number, in memory alone. The first light map loads the reader, about 3.4 KB
+	 * after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light
+	 * map that this engine reads, and E1406 when the reader does not load.
 	 */
 	async loadLightMap(url: string | URL, options: LoadLightMapOptions = {}): Promise<LightMapData> {
 		const call = 'assets.loadLightMap';
-		const { uvSet = 0 } = options;
+		const { uvSet = 0, padding } = options;
 		if (DEV && uvSet !== 0 && uvSet !== 1)
 			throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
+		if (DEV && padding !== undefined && (!Number.isInteger(padding) || padding < 0))
+			throw new EngineError(
+				'E1208',
+				`${call}() got the padding ${padding}: give a whole number of 0 or more.`,
+			);
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority);
 		try {
 			await load.waitForTurn();
-			return await this.lightMap(address, uvSet, load, call);
+			return await this.lightMap(address, uvSet, padding, load, call);
 		} finally {
 			load.end();
 		}
@@ -840,6 +870,7 @@ export class Assets {
 	private async lightMap(
 		address: URL,
 		uvSet: 0 | 1,
+		padding: number | undefined,
 		load: TextureLoad,
 		call: string,
 	): Promise<LightMapData> {
@@ -876,10 +907,13 @@ export class Assets {
 			const files = await bakedLightReader(`${call}() of ${address}`);
 			let map: BakedLightMapData;
 			try {
-				map = files.readLightMapPayloads(file, radiance, direction, [
-					directionWidth,
-					directionHeight,
-				]);
+				map = files.readLightMapPayloads(
+					file,
+					radiance,
+					direction,
+					[directionWidth, directionHeight],
+					padding,
+				);
 			} catch (error) {
 				throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
 			}
@@ -933,7 +967,7 @@ export class Assets {
 	 * Makes the file of a probe grid that `bakeProbes` made, in the [baked light
 	 * file](../../guides/baked-light-data.md) format, as bytes to save or send. The file holds the
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
-	 * tool give one format. The first call loads the writer, about 2 KB after Brotli. Throws E1108
+	 * tool give one format. The first call loads the writer, about 3.4 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
 	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
 	 */

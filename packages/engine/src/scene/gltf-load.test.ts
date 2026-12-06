@@ -5,7 +5,7 @@
 // accessors shares the base's vertices, and a file's error fades unless the tool's coverage comes
 // beside it.
 
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EngineError } from '../errors/engine-error';
@@ -19,6 +19,7 @@ import {
 	makeTextures,
 	readStage,
 	readStageBand,
+	reportLightMapUvs,
 	setFileLevels,
 	sharesVertices,
 } from './gltf';
@@ -1085,4 +1086,36 @@ test("a file's material gives the textures it samples by slot, and a shared occl
 	expect(maps?.aoMap).toBe(maps?.metalnessRoughnessMap);
 	expect(new Set([maps?.map, maps?.metalnessRoughnessMap, maps?.normalMap]).size).toBe(3);
 	expect(maps?.emissiveMap).toBeUndefined();
+});
+
+test('a light map UV check warns once, refuses with error, or stays off', () => {
+	const context = {
+		error: (code: string, message: string) => new EngineError(code as 'E1416', message),
+	} as unknown as GltfContext;
+	const data = {
+		lightMapUv: { nodes: [{ name: 'Floor', triangles: 2 }], total: 2 },
+	} as unknown as GltfData;
+	const address = new URL('https://example.com/room.glb');
+	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		reportLightMapUvs(context, data, address, 'assets.loadGltf', 'warn');
+		expect(warnings).toHaveBeenCalledTimes(1);
+		expect(warnings.mock.calls[0]?.[0]).toContain('"Floor" (2)');
+		expect(warnings.mock.calls[0]?.[0]).toContain('Re-bake or re-pack');
+		expect(() => reportLightMapUvs(context, data, address, 'assets.loadGltf', 'error')).toThrow(
+			'E1416: assets.loadGltf() found 2 triangles with no area',
+		);
+		reportLightMapUvs(context, data, address, 'assets.loadGltf', 'off');
+		expect(warnings).toHaveBeenCalledTimes(1);
+		reportLightMapUvs(
+			context,
+			{ lightMapUv: undefined } as unknown as GltfData,
+			address,
+			'assets.loadGltf',
+			'warn',
+		);
+		expect(warnings).toHaveBeenCalledTimes(1);
+	} finally {
+		warnings.mockRestore();
+	}
 });

@@ -109,6 +109,155 @@ test('keeps the payloads’ rows in the file’s order', () => {
 	expect(Array.from(map.direction ?? [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 });
 
+/** A light map file of `width` x `height` texels, for the padding tests. */
+function mapFile(
+	width: number,
+	height: number,
+	encoding: 'rgb8' | 'rgba16float' = 'rgb8',
+	direction = false,
+): BakedLightMapFile {
+	return {
+		kind: 'light-map',
+		width,
+		height,
+		encoding,
+		scale: 1,
+		directionWidth: width,
+		directionHeight: height,
+		radianceFile: 'radiance.bin',
+		directionFile: direction ? 'direction.bin' : undefined,
+	};
+}
+
+test('padding extends a lit island’s edge into the unlit texels around it', () => {
+	const file = mapFile(4, 4);
+	const radiance = new Uint8Array(4 * 4 * 3);
+	// One lit texel at column 1, row 1. The rest of the page is the unlit space, which is black.
+	radiance.set([200, 100, 50], (1 * 4 + 1) * 3);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 1);
+	const texel = (x: number, y: number) =>
+		Array.from(map.radiance.subarray((y * 4 + x) * 3, (y * 4 + x) * 3 + 3));
+	// Each of the eight neighbors takes the lit texel's value, and the corners of the page stay black.
+	for (let y = 0; y < 3; y++)
+		for (let x = 0; x < 3; x++) expect(texel(x, y)).toEqual([200, 100, 50]);
+	expect(texel(3, 0)).toEqual([0, 0, 0]);
+	expect(texel(0, 3)).toEqual([0, 0, 0]);
+	expect(texel(3, 3)).toEqual([0, 0, 0]);
+});
+
+test('a ring texel averages the lit texels beside it', () => {
+	const file = mapFile(5, 3);
+	const radiance = new Uint8Array(5 * 3 * 3);
+	radiance.set([100, 0, 0], (1 * 5 + 0) * 3);
+	radiance.set([200, 0, 0], (1 * 5 + 2) * 3);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 1);
+	const middle = (1 * 5 + 1) * 3;
+	// The two lit texels are its only filled neighbors, so it takes their rounded average.
+	expect(Array.from(map.radiance.subarray(middle, middle + 3))).toEqual([150, 0, 0]);
+});
+
+test('the padding is deterministic, and a ring of 0 keeps the file’s bytes', () => {
+	const file = mapFile(3, 3);
+	const radiance = new Uint8Array(3 * 3 * 3);
+	radiance.set([12, 34, 56], 4 * 3);
+	const first = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 2);
+	const second = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 2);
+	expect(Array.from(first.radiance)).toEqual(Array.from(second.radiance));
+	const kept = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 0);
+	expect(Array.from(kept.radiance)).toEqual(Array.from(radiance));
+});
+
+test('a map with no unlit texel, or no lit one, keeps the payload', () => {
+	const file = mapFile(2, 2);
+	const lit = new Uint8Array(2 * 2 * 3).fill(7);
+	const allLit = readLightMapPayloads(file, lit.buffer, undefined, undefined, 8).radiance;
+	expect(Array.from(allLit)).toEqual(Array.from(lit));
+	expect(allLit.buffer).toBe(lit.buffer);
+	const unlit = new Uint8Array(2 * 2 * 3);
+	const allUnlit = readLightMapPayloads(file, unlit.buffer, undefined, undefined, 8).radiance;
+	expect(Array.from(allUnlit)).toEqual(Array.from(unlit));
+	expect(allUnlit.buffer).toBe(unlit.buffer);
+});
+
+test('an rgba16float map pads its half floats', () => {
+	const file = mapFile(3, 3, 'rgba16float');
+	const radiance = new Uint8Array(3 * 3 * 8);
+	const view = new DataView(radiance.buffer);
+	const channels = [0x3c00, 0x3800, 0x3400, 0x3c00];
+	for (let channel = 0; channel < channels.length; channel++)
+		view.setUint16(4 * 8 + channel * 2, channels[channel] as number, true);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 1);
+	const read = new DataView(map.radiance.buffer, map.radiance.byteOffset, map.radiance.byteLength);
+	for (let texel = 0; texel < 9; texel++)
+		for (let channel = 0; channel < channels.length; channel++)
+			expect(read.getUint16(texel * 8 + channel * 2, true)).toBe(channels[channel] as number);
+});
+
+test('an rgba16float pad keeps a negative half float’s sign', () => {
+	const file = mapFile(3, 3, 'rgba16float');
+	const radiance = new Uint8Array(3 * 3 * 8);
+	const view = new DataView(radiance.buffer);
+	// A lit texel of red at -1 and alpha at 1, which the ring repeats without dropping the sign.
+	view.setUint16(4 * 8, 0xbc00, true);
+	view.setUint16(4 * 8 + 6, 0x3c00, true);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, undefined, 1);
+	const read = new DataView(map.radiance.buffer, map.radiance.byteOffset, map.radiance.byteLength);
+	for (let texel = 0; texel < 9; texel++) expect(read.getUint16(texel * 8, true)).toBe(0xbc00);
+});
+
+test('the direction repeats a unit vector into the unlit texels around it', () => {
+	const file = mapFile(4, 4, 'rgb8', true);
+	const direction = new Int8Array(4 * 4 * 3);
+	direction.set([0, 127, 0], (1 * 4 + 1) * 3);
+	const map = readLightMapPayloads(file, new ArrayBuffer(48), direction.buffer, [4, 4], 2);
+	const texel = (x: number, y: number) =>
+		Array.from((map.direction as Int8Array).subarray((y * 4 + x) * 3, (y * 4 + x) * 3 + 3));
+	for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) expect(texel(x, y)).toEqual([0, 127, 0]);
+	// The direction's ring is half the radiance's, rounded up, so one ring reaches one texel out.
+	expect(texel(3, 3)).toEqual([0, 0, 0]);
+});
+
+test('a direction payload larger than its level takes the ring that the level needs', () => {
+	const file = mapFile(16, 16, 'rgb8', true);
+	const direction = new Int8Array(16 * 16 * 3);
+	direction.set([127, 0, 0], (8 * 16 + 8) * 3);
+	// Eight radiance texels are four at the 8 x 8 level, which is eight at this 16 x 16 payload, and
+	// reaches every texel. With a ring of four, the corners would keep their black and reach the
+	// level's corners through the resample.
+	const map = readLightMapPayloads(file, new ArrayBuffer(16 * 16 * 3), direction.buffer, [8, 8], 8);
+	const out = map.direction as Int8Array;
+	for (let at = 0; at < out.length; at += 3)
+		expect([out[at], out[at + 1], out[at + 2]]).toEqual([127, 0, 0]);
+});
+
+test('a direction payload stretched in height pads by the larger side’s ring', () => {
+	const file = {
+		...mapFile(16, 16, 'rgb8', true),
+		directionWidth: 8,
+		directionHeight: 16,
+	};
+	const direction = new Int8Array(8 * 16 * 3);
+	direction.set([127, 0, 0], (8 * 8 + 4) * 3);
+	// The width is half the level and the height is twice it, so the height's scale sets the ring.
+	// Eight texels reach every texel of the 8 x 16 payload; four would leave the top and bottom
+	// black, and the resample would carry that to the 8 x 8 level.
+	const map = readLightMapPayloads(file, new ArrayBuffer(16 * 16 * 3), direction.buffer, [8, 8], 8);
+	const out = map.direction as Int8Array;
+	for (let at = 0; at < out.length; at += 3)
+		expect([out[at], out[at + 1], out[at + 2]]).toEqual([127, 0, 0]);
+});
+
+test('the direction’s ring is half the radiance’s', () => {
+	const file = mapFile(9, 9, 'rgb8', true);
+	const direction = new Int8Array(9 * 9 * 3);
+	direction.set([127, 0, 0], (4 * 9 + 4) * 3);
+	const map = readLightMapPayloads(file, new ArrayBuffer(9 * 9 * 3), direction.buffer, [9, 9], 8);
+	// Eight radiance texels are four direction texels, which reach every texel of a 9 x 9 level.
+	const padded = map.direction as Int8Array;
+	for (let texel = 0; texel < 9 * 9; texel++)
+		expect(Array.from(padded.subarray(texel * 3, texel * 3 + 3))).toEqual([127, 0, 0]);
+});
+
 test('a light map without a direction reads', () => {
 	const text = fixture('light-map').replace(/,\n\t"directionFile": "[^"]*"/, '');
 	const file = readBakedLight(text);

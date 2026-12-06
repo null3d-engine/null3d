@@ -535,6 +535,7 @@ const bitmap = await assets.loadImageBitmap('/ui/logo.png', { colorSpace, flipY,
 const ship = await assets.loadGltf('/models/ship.glb');        // Prefab
 const upload = await assets.loadGltf(userFile, { rewriteUrl: (a) => (a.origin === location.origin ? a : null) }); // check the addresses a user's model names
 const coarseOnly = await assets.loadGltf('/forest.glb', { maxLevels: 1 }); // a --stages model: 1 draws only the level or band in the file; the loader holds back a level the camera never draws, and fetches it once the camera comes close
+const checked = await assets.loadGltf('/room.glb', { lightMapUvCheck: 'error' }); // refuse a model whose second texture coordinates collapse triangles, for an asset test; 'warn', the default, logs one warning with the node names and counts in a development build, and 'off' skips the check
 const stop = assets.registerGltfExtension({                     // an add-on draws a glTF extension's primitives; the parts join the model
   extensions: ['KHR_gaussian_splatting'],                       // load(data, makers) returns { mesh, material } or a list, from makers.geometry and makers.materials
   load: (data, makers) => ({ mesh: makers.geometry.box(), material: makers.materials.unlit({ color: [1, 1, 1] }) }),
@@ -554,7 +555,7 @@ const skyLight = await assets.skyEnvironment();                 // the light of 
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground
 const lut = await assets.loadLut('/grade.cube');                // .cube or .3dl; lut.size, lut.title, lut.destroy()
 const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a probe grid baked elsewhere, ready for scene.setLightProbeGrid
-const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { scale, texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection. An rgb8 map stays an 8-bit texture at any scale: the material multiplies its lightMapIntensity by the file's scale
+const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { scale, texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection. An rgb8 map stays an 8-bit texture at any scale: the material multiplies its lightMapIntensity by the file's scale. `padding` (default 8, in texels at the radiance's resolution) extends each lit island into the unlit space in memory, so mip filtering and a sample beside an island never read black; 0 turns it off
 const file = await assets.lightProbeGridFile(grid);              // the same file format, from a grid that bakeProbes made
 const made = await assets.lutFromData({ size: 17, data });      // 3 or 4 floats (0-1) per texel, red fastest as in .cube; domainMin, domainMax, title
 ship.destroy();   // frees its meshes, materials, textures, skeleton and clips; destroy its copies first, else E1111
