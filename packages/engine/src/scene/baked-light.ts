@@ -15,6 +15,7 @@
 //
 // This module loads on first use, so a page that reads no baked light file downloads none of it.
 
+import { DEV } from '../shared/dev';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
 import {
@@ -369,6 +370,16 @@ export function readLightMapPayloads(
 				`its ${quote(file.directionFile)} holds ${direction.byteLength} bytes, and ${file.directionWidth} x ${file.directionHeight} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
 			);
 		const raw = new Int8Array(direction);
+		if (DEV) {
+			// A payload whose bytes do not match its declared dimensions already fails the check
+			// above, which every build refuses. Zero-length directions are valid in a bake's unlit
+			// space, but a payload with none at all gives every surface no baked light.
+			const stats = directionStats(raw);
+			if (stats.zero > 0)
+				console.warn(
+					`null3D: a light map's direction payload has ${stats.zero} of ${stats.texels} texels of zero length. A zero direction weights no baked light. Check that the bake wrote the direction for every texel.`,
+				);
+		}
 		const [targetWidth, targetHeight] = directionSize ?? [width, height];
 		// Pad at the payload's own size, so a resample keeps the ring's lit edge beside each
 		// island instead of blending the black gutter into it. The ring is half the radiance's at
@@ -613,6 +624,32 @@ function averageRadiance(
 		out[to + c * 2] = half & 0xff;
 		out[to + c * 2 + 1] = half >> 8;
 	}
+}
+
+/**
+ * The counts that a light map's direction payload gives: its texel count, the texels whose three
+ * axes are zero, and the texels whose y axis points down. A zero direction weights no baked
+ * light, and a down direction can put a floor in shadow. The development warning and the
+ * repository's inspector read these counts.
+ *
+ * @internal
+ */
+export function directionStats(direction: Int8Array): {
+	texels: number;
+	zero: number;
+	down: number;
+} {
+	const texels = Math.floor(direction.length / DIRECTION_BYTES);
+	let zero = 0;
+	let down = 0;
+	for (let at = 0; at + DIRECTION_BYTES <= direction.length; at += DIRECTION_BYTES) {
+		const x = direction[at] as number;
+		const y = direction[at + 1] as number;
+		const z = direction[at + 2] as number;
+		if (x === 0 && y === 0 && z === 0) zero++;
+		if (y < 0) down++;
+	}
+	return { texels, zero, down };
 }
 
 /**

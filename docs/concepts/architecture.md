@@ -28,6 +28,8 @@ flowchart LR
 
 In null3D, a 3D scene is called a sketch: a module that builds the scene and updates it every frame. null3D runs your sketch in a worker thread and draws from a second worker. The page's main thread keeps nothing but the page, so scrolling, input and page UI stay smooth while the sketch runs.
 
+The sketch's setup runs in that worker, where `window` and `document` do not exist. A page that gives the sketch its own state, such as a test switch from its query string, reads that state in the page and passes it as `createEngine`'s `sketchData`, which the setup reads as `ctx.data` ([Start data](../api/page.md#start-data)).
+
 All threads share one block of WebAssembly memory, so they pass scene data by reading the same arrays. Texture images are the exception: the sketch's thread sends each image in a message to the thread that draws.
 
 ## The kinds of thread

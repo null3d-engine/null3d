@@ -213,6 +213,8 @@ The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` tex
 
 With `lightMapDirection`, the engine weights the light map at each pixel. The weight follows how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
 
+The weight is a ratio against the bake's own normal, so a direction that points away from the surface weights the baked light to zero. A missing or stale direction is a blackout on those texels, not a small shading difference. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
+
 ## Save a grid that the engine baked
 
 [`assets.lightProbeGridFile`](../api/assets.md#baked-light) writes the file of a grid that [`bakeProbes`](../api/environment.md#the-light-probe-grid) made. Send the bytes to your server, or save them from the page. The bake is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts), and the writer is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
@@ -238,6 +240,8 @@ A black patch that survives a change of scene light, probe grid and direction co
 The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
 
 Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
+
+The repository's light-map inspector page shows a map's radiance and its direction as color-coded vectors, marks the zero-length and downward texels, and reports their counts. Run `bun run dev` and open `/tests/pages/lightmap-inspector.html?map=<metadata file>`. The page is in `tests/pages`, so no production engine bundle carries it.
 
 ## What the loader checks
 

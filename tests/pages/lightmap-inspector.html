@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>null3d test: light map inspector</title>
+		<style>
+			:root { color-scheme: dark; }
+			html, body { margin: 0; min-height: 100%; background: #0b0e12; color: #c9d1d9; font: 14px/1.4 ui-monospace, monospace; }
+			main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 20px; }
+			h1 { grid-column: 1 / -1; margin: 0; font-size: 18px; }
+			h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+			section { min-width: 0; }
+			canvas { display: block; background: #111820; border: 1px solid #26303a; image-rendering: pixelated; }
+			#radiance { width: 100%; max-width: 512px; aspect-ratio: 1; }
+			#direction { width: 100%; max-width: 512px; aspect-ratio: 1; }
+			.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; }
+			.legend li { display: flex; align-items: center; gap: 6px; }
+			.swatch { width: 14px; height: 14px; border: 1px solid #3a4652; }
+			pre { margin: 0; padding: 12px; background: #111820; border: 1px solid #26303a; white-space: pre-wrap; overflow-wrap: anywhere; }
+			#faults:empty { display: none; }
+			#faults { border-color: #7a2b2b; color: #ffb4b4; }
+			p.note { margin: 8px 0 0; color: #8b98a5; }
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>Light map inspector</h1>
+			<section>
+				<h2>Radiance</h2>
+				<canvas id="radiance"></canvas>
+				<p class="note" id="radiance-note"></p>
+			</section>
+			<section>
+				<h2>Direction</h2>
+				<canvas id="direction"></canvas>
+				<ul class="legend">
+					<li><span class="swatch" style="background: #ff5555"></span>+X</li>
+					<li><span class="swatch" style="background: #55ff77"></span>+Y</li>
+					<li><span class="swatch" style="background: #5599ff"></span>+Z</li>
+					<li><span class="swatch" style="background: #ff00ff"></span>zero length</li>
+					<li><span class="swatch" style="border-color: #ff4040; border-width: 3px"></span>points down</li>
+				</ul>
+				<p class="note">Arrow: X right, Y up. Color: red +X, green +Y, blue +Z. Magenta cells have a zero vector; a red ring marks a Y below zero.</p>
+			</section>
+			<section>
+				<h2>Stats</h2>
+				<pre id="stats">loading</pre>
+			</section>
+			<section>
+				<h2>Faults</h2>
+				<pre id="faults"></pre>
+			</section>
+		</main>
+		<script type="module" src="./lightmap-inspector.ts"></script>
+	</body>
+</html>

@@ -828,7 +828,7 @@ engine.onSketchMessage((type, data) => { if (type === 'score') scoreEl.textConte
 engine.postToSketch('difficulty', { level: 2 });
 engine.labels.bind('hp-12', document.getElementById('hp-12')!);   //
 
-// start data: the setup reads it before the first frame, also in hold mode
+// start data: the setup reads it before the first frame, also in hold mode. The setup runs in the sketch worker, where window and document do not exist: read the page's query in the page and pass it here
 await createEngine({ canvas, sketch, sketchData: { level: 2, stop: 'city' } });   // plain JSON data, up to 64 KiB
 defineSketch<{ level: number; stop: string }>(({ data }) => { level = data?.level ?? 1; });   // in sketch.ts: data is undefined without sketchData
 ```
