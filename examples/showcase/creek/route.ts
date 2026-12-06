@@ -8,12 +8,13 @@ import { streamHalf, streamZ } from './land';
  * The cinematic route. It opens on the whole cliff from high at the front, looking down on the
  * garden as the concept picture does, and holds there only briefly, so a held frame lands on a
  * settled pose and the camera moves off it at once. It circles the cliff over the sea of cloud,
- * looks up at the sky where the sun rises, then comes down to the east lip and runs low along the
- * creek, back toward the spring pool. On the way the camera sinks under the surface and glides
- * along the bed for about six seconds, between the stones, then rises out of the water and runs on
- * past the pool to the west lip, where the creek leaves over the edge into the cloud. Last it
- * climbs straight back to the opening view, which closes the loop. The opening pose repeats in the second shot: a shot starts at its own pose, so without
- * the repeat the camera would snap when the hold ends.
+ * then comes down to the east lip and runs low along the creek, back toward the spring pool. On the
+ * way the camera sinks under the surface and glides along the bed for about six seconds, between
+ * the stones, then rises out of the water and runs on past the pool to the west lip, where the
+ * creek leaves over the edge into the cloud. Last it climbs straight back to the opening view,
+ * which closes the loop. The camera never turns to the sky: every shot looks at the cliff or the
+ * creek. The opening pose repeats in the second shot: a shot starts at its own pose, so without the
+ * repeat the camera would snap when the hold ends.
  */
 export const WIDE: readonly [number, number, number] = [22.2, 15.2, 45.9];
 /** The point that the opening shot looks at, over the creek in front of the garden's middle. */
@@ -45,12 +46,7 @@ export const SHOTS: readonly Shot[] = [
 	{ position: [-8, 19, -45.3], target: MIDDLE, seconds: 7 },
 	{ position: [29.6, 18, -35.2], target: MIDDLE, seconds: 7 },
 	{ position: [45.3, 15, -8], target: MIDDLE, seconds: 7 },
-	// Up over the garden and toward the sky where the sun rises. The camera holds there, so the sun
-	// crosses the frame as the day moves, and a later pass of the loop sees another hour.
-	{ position: [10, 12, 12], target: [-22.8, 14, 34.8], seconds: 5, move: 'hold' },
-	// The same pose, so the camera leaves the sky view smoothly instead of stepping away from it.
-	{ position: [10, 12, 12], target: [-22.8, 14, 34.8], seconds: 3 },
-	// Down to the east lip, then low along the creek toward the pool. The camera sinks under the
+	// Down from the cliff's east side to the east lip, then low along the creek toward the pool. The camera sinks under the
 	// surface and glides along the bed, between the stones, then rises out of the water again. The
 	// dip passes through the surface on purpose.
 	{ position: [34, 6, 24], target: over(12, 1.5), seconds: 7 },

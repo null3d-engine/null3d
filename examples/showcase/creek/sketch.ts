@@ -119,10 +119,10 @@ export const SHADOW_REACH: ShadowReach = { distance: 50, center: [0, 1, 0], radi
  */
 export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 	center: [0, 0],
-	// The point it turns around reaches the route's high sky view as well as the garden.
+	// The point it turns around reaches well past the garden, beyond every point the route looks at.
 	focus: 52,
 	// The point it turns around may sink under the water too, as the route's dip along the bed does,
-	// and it rises to the sky view where the moon stands.
+	// and it rises high enough for the Manual camera to look up at the sun and the moon.
 	focusHeight: [-0.5, 46],
 	distance: 70,
 	// The stream's bed is the ground under the water, so the camera may dip under the surface but

@@ -2,7 +2,7 @@
 // above the cloud's tops past the rim, and dip under the water only along the creek ([D-170](../../../.dev/decisions/D-170-showcase-camera.md)).
 // The test samples the whole route through the player's own interpolation, and fails when a sample
 // comes too near the ground, the rock or the cloud, or when the dip reaches the bed or a stone. A
-// route edit therefore cannot reintroduce a clip.
+// route edit therefore cannot reintroduce a clip. The route also never aims up at the sky.
 import { expect, test } from 'bun:test';
 import { waveHeight } from '@null3d/water';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
@@ -129,5 +129,30 @@ test('the creek route stays clear of the trees and the plants', () => {
 				`the route passes through the ${solid.kind} at ${solid.x.toFixed(1)}, ${solid.z.toFixed(1)} at ${at.map((v) => v.toFixed(2)).join(', ')}`,
 			).toBe(false);
 		}
+	}
+});
+
+/** How far above level the route's aim may rise, in degrees. */
+const MAX_AIM_UP = 5;
+
+test('the creek route never turns the camera to the sky', () => {
+	// The route looks at the cliff and the creek throughout, never up at the sun or the moon.
+	const route = routeTimeline(SHOTS);
+	const pose = new Float32Array(6);
+	for (let step = 0; step <= SAMPLES; step++) {
+		routePosition(route, (step / SAMPLES) * route.total, pose);
+		const [x, y, z, tx, ty, tz] = pose as unknown as [
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+		];
+		const up = (Math.atan2(ty - y, Math.hypot(tx - x, tz - z)) * 180) / Math.PI;
+		expect(
+			up,
+			`the route aims ${up.toFixed(1)} degrees up at ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}`,
+		).toBeLessThanOrEqual(MAX_AIM_UP);
 	}
 });
