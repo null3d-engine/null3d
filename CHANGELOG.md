@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 - 2026-12-06
+
+### Features
+
+#### @null3d/engine
+
+- Add a light map inspector and warn on zero-length directions ([#767](https://github.com/null3d-engine/null3d/pull/767), [9574481d5](https://github.com/null3d-engine/null3d/commit/9574481d5fdf8986dc30fe91f6ee206dbf38bfb2))
+- Pad light maps at load and check collapsed light UVs ([#766](https://github.com/null3d-engine/null3d/pull/766), [6a7d39e32](https://github.com/null3d-engine/null3d/commit/6a7d39e32b28a6f86bb601dc10d547ea5d3e978f))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.1...0.2.2
+
 ## 0.2.1 - 2026-12-05
 
 ### Bug fixes
