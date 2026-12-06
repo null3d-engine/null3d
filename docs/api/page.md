@@ -81,6 +81,8 @@ The `onSketchMessage` option of `createEngine` gets every message as it arrives,
 
 The `sketchData` option of `createEngine` gives the sketch a state that the page knows before the scene starts. Examples are the section that the page's address names, a saved color mode or a level number. The setup reads it as `ctx.data`, before the first frame. `defineSketch<Data>` gives it a type, and it is `undefined` when the page passes none.
 
+The setup runs in the sketch worker, where `window` and `document` do not exist. So the page reads its query string and its stored state, as the example does, and passes them as start data. A setup that reads `window.location.search` itself finds no `window`, and a switch it expects silently does nothing.
+
 ```ts
 // page.ts
 import { createEngine } from '@null3d/engine';

@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	type BakedLightMapFile,
+	directionStats,
 	readBakedLight,
 	readLightMapPayloads,
 	writeBakedProbeGrid,
@@ -265,6 +266,45 @@ test('a light map without a direction reads', () => {
 	expect(file.directionFile).toBeUndefined();
 	const map = readLightMapPayloads(file, payload('radiance.bin'));
 	expect(map.direction).toBeUndefined();
+});
+
+test('the direction stats count zero-length and downward texels', () => {
+	const direction = new Int8Array([0, 0, 0, 0, -127, 0, 0, 127, 0, 127, 0, 0]);
+	expect(directionStats(direction)).toEqual({ texels: 4, zero: 1, down: 1 });
+	expect(directionStats(new Int8Array(0))).toEqual({ texels: 0, zero: 0, down: 0 });
+});
+
+test('a direction payload with a zero-length texel warns in development', () => {
+	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		readLightMapPayloads(
+			mapFile(2, 2, 'rgb8', true),
+			new ArrayBuffer(12),
+			new Int8Array([0, 0, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]).buffer,
+			[2, 2],
+			0,
+		);
+		expect(warnings).toHaveBeenCalledTimes(1);
+		expect(warnings.mock.calls[0]?.[0]).toContain('1 of 4 texels of zero length');
+	} finally {
+		warnings.mockRestore();
+	}
+});
+
+test('a direction payload without a zero-length texel does not warn', () => {
+	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		readLightMapPayloads(
+			mapFile(2, 2, 'rgb8', true),
+			new ArrayBuffer(12),
+			new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]).buffer,
+			[2, 2],
+			0,
+		);
+		expect(warnings).not.toHaveBeenCalled();
+	} finally {
+		warnings.mockRestore();
+	}
 });
 
 test('a direction of another size blends its axes at the direction level’s texels', () => {

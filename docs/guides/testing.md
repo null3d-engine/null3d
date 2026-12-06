@@ -384,6 +384,8 @@ The engine reads these switches from the page's address in development builds ([
 
 To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 
+The engine's switches reach the engine itself. A page's own switch reaches its sketch only as start data: the setup runs in the sketch worker, where `window` and `document` do not exist. Read `location.search` on the page and pass the values as `createEngine`'s `sketchData` ([Start data](../api/page.md#start-data)). A setup that reads `window.location` finds nothing, so its switch silently does nothing.
+
 ### The browser and the GPU path
 
 Let the engine pick the GPU path in a test that asserts state, as it does for your players. The engine's own tests cover WebGPU and WebGL2, so such a suite passes on either path. An image test names its tiers, because each reference belongs to one tier.
