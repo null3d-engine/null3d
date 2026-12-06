@@ -6,6 +6,11 @@ summary: "Orbit and map controls; fly and first-person controls, with pointer lo
 
 # Controls (@null3d/controls)
 
+The `@null3d/controls` package moves a camera with the mouse, the wheel, a trackpad, touch and the keyboard, and it moves, turns and scales scene objects with gizmos. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) uses orbit controls through the demos' shared helper, as a model viewer does. The package's source is in [controls/src](https://github.com/null3d-engine/null3d/tree/main/packages/controls/src).
+
+<details>
+<summary>Technical details: Controls at a glance</summary>
+
 ```mermaid
 flowchart LR
     events["Pointer, wheel and touch events<br/>on the canvas"] --> input["ctx.input,<br/>once per frame"]
@@ -14,7 +19,7 @@ flowchart LR
     update --> gizmo["A held handle moves,<br/>turns or scales an object"]
 ```
 
-The `@null3d/controls` package moves a camera with the mouse, the wheel, a trackpad, touch and the keyboard, and it moves, turns and scales scene objects with gizmos. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) uses orbit controls through the demos' shared helper, as a model viewer does. The package's source is in [controls/src](https://github.com/null3d-engine/null3d/tree/main/packages/controls/src).
+</details>
 
 | Controls | Call | Moves like |
 | --- | --- | --- |

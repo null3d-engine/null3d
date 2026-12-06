@@ -8,12 +8,17 @@ summary: "The CDN build from the engine's source; its production and development
 
 A page can draw a null3D scene with no bundler: one HTML file that imports the engine from a CDN. You build this folder from the engine's source and serve it from your own CDN. This suits a documentation example or a CodePen-style page. A project that grows past a trial uses Vite and the plugin, as [Install null3D](install.md) shows.
 
+<details>
+<summary>Technical details: A page with no bundler at a glance</summary>
+
 ```mermaid
 flowchart LR
     build["bun run build:cdn<br/>target/cdn"] --> cdn["Your CDN<br/>lib, lib-dev, dist, vendor, addons"]
     cdn -- "import lib/index.js<br/>or lib-dev/index.js" --> html["One HTML file<br/>createEngine and the sketch"]
     html -- "single-threaded, or threaded<br/>with the isolation headers" --> frame["The frame"]
 ```
+
+</details>
 
 ## Make the CDN build
 

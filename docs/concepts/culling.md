@@ -6,6 +6,11 @@ summary: "How the engine skips what no view sees: frustum culling on each GPU pa
 
 # Culling
 
+Culling finds the objects and instance rows in the camera's view, so the GPU draws only those. Occlusion culling also skips the objects that others hide. The engine tests each bounding sphere against the six planes of the view. The engine culls each [view](render-graph.md) separately, against that view's camera. A view is one of:
+
+<details>
+<summary>Technical details: Culling at a glance</summary>
+
 ```mermaid
 flowchart LR
     subgraph core["Engine core, each frame"]
@@ -25,7 +30,7 @@ flowchart LR
     occlude --> draw["Draw the visible<br/>objects and rows"]
 ```
 
-Culling finds the objects and instance rows in the camera's view, so the GPU draws only those. Occlusion culling also skips the objects that others hide. The engine tests each bounding sphere against the six planes of the view. The engine culls each [view](render-graph.md) separately, against that view's camera. A view is one of:
+</details>
 
 - the camera's view
 - a shadow cascade's

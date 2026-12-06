@@ -6,6 +6,11 @@ summary: "Error codes; the in-page inspector; the MCP server; the render-graph d
 
 # Debugging
 
+The engine reports a problem in one of four places, as the diagram shows. Each message says what failed and how to fix it. Some problems raise no error, such as a canvas that shows only the background. [Common failures](#common-failures) lists them with their fixes.
+
+<details>
+<summary>Technical details: Debugging at a glance</summary>
+
 ```mermaid
 flowchart TD
     start["createEngine"] -- "the start fails" --> rejects["createEngine rejects<br/>with an EngineError"]
@@ -15,7 +20,7 @@ flowchart TD
     hold["Hold mode"] -- "the first error" --> held["window.__null3dHold<br/>with ok: false"]
 ```
 
-The engine reports a problem in one of four places, as the diagram shows. Each message says what failed and how to fix it. Some problems raise no error, such as a canvas that shows only the background. [Common failures](#common-failures) lists them with their fixes.
+</details>
 
 ## Error messages
 

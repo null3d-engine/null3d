@@ -6,6 +6,11 @@ summary: "loadTexture options; KTX2 files; fromData; fromImageBitmap; fromCanvas
 
 # Textures
 
+A texture is an image or a block of data on the GPU, which materials sample. The scene can also show a texture behind every object ([Sky, environment and fog](environment.md#the-background)). A sketch makes textures in six ways:
+
+<details>
+<summary>Technical details: Textures at a glance</summary>
+
 ```mermaid
 flowchart LR
     file["An image file"] -->|"assets.loadTexture:<br/>downloaded and decoded<br/>outside the sketch's frames"| image["A decoded image<br/>(ImageBitmap)"]
@@ -17,7 +22,7 @@ flowchart LR
     texture -->|"uploads a band of rows per frame,<br/>within the frame's upload budget"| layer["A layer of a texture array<br/>on the GPU, with mip levels"]
 ```
 
-A texture is an image or a block of data on the GPU, which materials sample. The scene can also show a texture behind every object ([Sky, environment and fog](environment.md#the-background)). A sketch makes textures in six ways:
+</details>
 
 - `assets.loadTexture(url, options)` downloads an image file or a KTX2 file and decodes it into a texture. [Assets](assets.md) covers the loading calls.
 - `textures.fromImageBitmap(bitmap, options)` makes a texture from an image that is decoded already.

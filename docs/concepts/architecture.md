@@ -6,6 +6,11 @@ summary: "Main thread, sketch worker, render worker, job workers; where the sket
 
 # Architecture: threads and the frame
 
+In null3D, a 3D scene is called a sketch: a module that builds the scene and updates it every frame. null3D runs your sketch in a worker thread and draws from a second worker. The page's main thread keeps nothing but the page, so scrolling, input and page UI stay smooth while the sketch runs.
+
+<details>
+<summary>Technical details: Architecture at a glance</summary>
+
 ```mermaid
 flowchart LR
     subgraph main["Main thread"]
@@ -26,7 +31,7 @@ flowchart LR
     sketch -- "frame snapshot" --> render
 ```
 
-In null3D, a 3D scene is called a sketch: a module that builds the scene and updates it every frame. null3D runs your sketch in a worker thread and draws from a second worker. The page's main thread keeps nothing but the page, so scrolling, input and page UI stay smooth while the sketch runs.
+</details>
 
 The sketch's setup runs in that worker, where `window` and `document` do not exist. A page that gives the sketch its own state, such as a test switch from its query string, reads that state in the page and passes it as `createEngine`'s `sketchData`, which the setup reads as `ctx.data` ([Start data](../api/page.md#start-data)).
 

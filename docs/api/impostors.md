@@ -12,6 +12,9 @@ A far object covers few pixels, so its triangles cost work that no one sees. An 
 
 The Impostors demo: meshes near, merged cells in the middle, cards far out. The hand-overs are made to be invisible.
 
+<details>
+<summary>Technical details: Impostors at a glance</summary>
+
 ```mermaid
 flowchart LR
     views["bakeImpostorAtlas draws<br/>the mesh from each cell's direction"] --> atlas["Two atlases: the octahedral<br/>grid of colors, and the grid<br/>of normals and depths"]
@@ -20,6 +23,8 @@ flowchart LR
     blend --> cards
     copies["Many copies of a mesh,<br/>a far level of detail"] --> merge["mergeFarGeometry:<br/>one mesh per far grid cell"]
 ```
+
+</details>
 
 A level of detail cuts the triangles but keeps one draw per object. An impostor goes further. A bake draws the object from many directions into atlases ahead of time.
 

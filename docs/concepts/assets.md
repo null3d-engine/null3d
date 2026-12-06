@@ -6,6 +6,11 @@ summary: "glTF, KTX2, meshopt, Draco; prefabs and instantiate; upload budgets; m
 
 # Assets and prefabs
 
+Assets are the models, textures and meshes that a scene draws. A glTF model loads into a prefab, a template whose meshes, materials and textures exist once on the GPU. Each copy of the model creates only its objects, and draws with the prefab's data. Files download and decode outside the sketch's frames, so a large model never stalls one.
+
+<details>
+<summary>Technical details: Assets and prefabs at a glance</summary>
+
 ```mermaid
 flowchart LR
     gltf["glTF files"] -->|"assets.loadGltf:<br/>parsed in a worker"| prefab["A prefab: meshes,<br/>materials, textures<br/>and nodes, made once"]
@@ -18,7 +23,7 @@ flowchart LR
     meshes --> gpu
 ```
 
-Assets are the models, textures and meshes that a scene draws. A glTF model loads into a prefab, a template whose meshes, materials and textures exist once on the GPU. Each copy of the model creates only its objects, and draws with the prefab's data. Files download and decode outside the sketch's frames, so a large model never stalls one.
+</details>
 
 ## Models and prefabs
 

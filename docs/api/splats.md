@@ -6,6 +6,14 @@ summary: "createSplats: SPZ files, streamed chunk files and KHR_gaussian_splatti
 
 # Gaussian splats
 
+`@null3d/splats` draws Gaussian splats: clouds of soft, colored ellipsoids that a scan or a
+training run produces. A splat has a center, three principal spreads and a rotation, which make its
+shape, and a color and an opacity. The add-on draws each one as a camera-facing card that covers
+the splat's projected ellipse and fades as a Gaussian, so overlapping splats read as one surface.
+
+<details>
+<summary>Technical details: Gaussian splats at a glance</summary>
+
 ```mermaid
 flowchart LR
     spz["An SPZ file"] --> read["decodeSpz"]
@@ -21,10 +29,7 @@ flowchart LR
     model --> gpu
 ```
 
-`@null3d/splats` draws Gaussian splats: clouds of soft, colored ellipsoids that a scan or a
-training run produces. A splat has a center, three principal spreads and a rotation, which make its
-shape, and a color and an opacity. The add-on draws each one as a camera-facing card that covers
-the splat's projected ellipse and fades as a Gaussian, so overlapping splats read as one surface.
+</details>
 
 ![A drone scan of a priory drawn from Gaussian splats.](../images/api/splats/splats-demo.webp)
 

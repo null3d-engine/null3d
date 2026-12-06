@@ -6,6 +6,11 @@ summary: "The headers that let the engine use threads, its files on your host or
 
 # Hosting and cross-origin isolation
 
+null3D runs on worker threads that share memory, and browsers allow shared memory only on pages that are cross-origin isolated. A page becomes isolated when its server sends two HTTP headers. Without them the engine still runs, on one thread.
+
+<details>
+<summary>Technical details: Hosting and cross-origin isolation at a glance</summary>
+
 ```mermaid
 flowchart TD
     load["The page loads the engine"] --> check{"crossOriginIsolated<br/>is true?"}
@@ -13,7 +18,7 @@ flowchart TD
     check -- "no" --> single["Single-threaded build<br/>the same code on one thread"]
 ```
 
-null3D runs on worker threads that share memory, and browsers allow shared memory only on pages that are cross-origin isolated. A page becomes isolated when its server sends two HTTP headers. Without them the engine still runs, on one thread.
+</details>
 
 Two guides cover the tasks that build on these headers: [offline play](../guides/offline-play.md) and [Electron apps](../guides/electron.md).
 
@@ -187,7 +192,6 @@ Netlify, Cloudflare Pages and Vercel send Brotli to browsers that accept it. Git
 With nginx, compress the files once when you deploy them, with `brotli -q 11` on each file in `dist/assets/`, the `.wasm` files included. Then send the compressed files with `brotli_static on;`. nginx's own gzip compresses only the types that `gzip_types` lists, so add `application/wasm` there.
 
 The null3D Vite plugin's own servers compress with Brotli too ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)), as [During development](#during-development) says. [A fast start](../guides/start-time.md) gives the other steps that shorten a start.
-
 
 ## Publish the third-party notices
 

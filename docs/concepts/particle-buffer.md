@@ -6,6 +6,11 @@ summary: "What a particle buffer holds: its 32-byte records, its values and its 
 
 # The particle buffer
 
+A particle buffer is a scene object and a flat table of particle records. A record is written once, when a particle is born. The GPU then works out where that particle is and how it looks at its age, in closed form. No pass moves the particles, so a frame at a given time looks the same whatever frames came before it, on WebGPU and on WebGL2. The closed form is in [particle.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/particle.wgsl).
+
+<details>
+<summary>Technical details: The particle buffer at a glance</summary>
+
 ```mermaid
 flowchart LR
     emitter["The core's emitter, or sketch code,<br/>writes a record for each particle born"] --> records[("The record table<br/>32 bytes for each particle")]
@@ -15,7 +20,7 @@ flowchart LR
     vertex --> screen["Quads on screen"]
 ```
 
-A particle buffer is a scene object and a flat table of particle records. A record is written once, when a particle is born. The GPU then works out where that particle is and how it looks at its age, in closed form. No pass moves the particles, so a frame at a given time looks the same whatever frames came before it, on WebGPU and on WebGL2. The closed form is in [particle.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/particle.wgsl).
+</details>
 
 The `@null3d/particles` add-on builds its systems from buffers. Its emitters, bursts and sub-emitters decide where and when particles are born, then write the records in the engine's core ([Architecture](architecture.md)). Use the add-on for most work. The null3D agent skills always use the add-on. This page covers the buffer itself, for an emitter that the add-on does not fit.
 
@@ -192,6 +197,10 @@ The core gives the object its culling sphere after each frame. The sphere covers
 ## The wind field
 
 `setWind(field, time)` gives the buffer a field of air, as the wind add-on's field is, or removes it with `undefined`. Call it once per frame for a field: the box follows the camera and the texture's newest state moves. The vertex shader samples the field once for each particle, at the place where the particle passes. The field's air replaces the fixed `wind`. `time` is the sketch time, which the field's gust and swirl read. A buffer without a field binds one texel and takes no read.
+
+![A row of dust carried sideways across the floor by the wind field.](../images/concepts/particle-buffer/particles-wind-field.webp)
+
+Left: the field off. Right: the same scene with the field on; look at the dust row.
 
 ## What a frame sends
 

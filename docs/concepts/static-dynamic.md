@@ -6,6 +6,11 @@ summary: "When to mark objects static; setters versus direct array writes; dirty
 
 # Static and dynamic objects
 
+Every scene object is static or dynamic. The engine recomputes a static object only when you change it, and recomputes a dynamic object in every frame. Mark each object by how often it moves, and the engine does the least work for it.
+
+<details>
+<summary>Technical details: Static and dynamic objects at a glance</summary>
+
 ```mermaid
 flowchart TB
     subgraph static["Static object (the default)"]
@@ -16,7 +21,7 @@ flowchart TB
     end
 ```
 
-Every scene object is static or dynamic. The engine recomputes a static object only when you change it, and recomputes a dynamic object in every frame. Mark each object by how often it moves, and the engine does the least work for it.
+</details>
 
 ## The two kinds
 

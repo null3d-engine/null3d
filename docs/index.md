@@ -21,6 +21,8 @@ In null3D, a 3D scene is called a **sketch**. A sketch is a TypeScript module th
 
 ## How the pages work
 
+The [glossary](getting-started/glossary.md) gives the meaning of each word that the docs use for the engine's parts, such as sketch, scene, handle and instance batch.
+
 Each page names the limits of its feature, with a workaround where one exists. Coding agents use only the APIs that these pages and the engine's type declarations show. The null3D agent skills follow the same rule.
 
 Each `api/` page links to its API reference, which the engine's doc comments generate, so it always matches the code.

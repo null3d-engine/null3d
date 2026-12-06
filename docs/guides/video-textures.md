@@ -6,6 +6,11 @@ summary: "engine.registerVideo on the page and textures.fromVideo in the sketch;
 
 # Video textures
 
+A video element lives on the page, where it plays with its own controls and sound, in the formats that the browser supports. The scene shows it on a surface. The page sends the sketch the image of each frame that the video presents, and the sketch gives the newest frame to a texture. The page's side is in [videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/videos.ts), and the texture side is in [textures.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/textures.ts).
+
+<details>
+<summary>Technical details: Video textures at a glance</summary>
+
 ```mermaid
 flowchart LR
     video["Page:<br/>a video element plays"] -->|"engine.registerVideo:<br/>one ImageBitmap a frame"| sketch["Sketch thread:<br/>textures.fromVideo shows the newest frame"]
@@ -13,7 +18,7 @@ flowchart LR
     sketch -->|"an image to upload"| draw["Thread that draws:<br/>uploads it within the budget"]
 ```
 
-A video element lives on the page, where it plays with its own controls and sound, in the formats that the browser supports. The scene shows it on a surface. The page sends the sketch the image of each frame that the video presents, and the sketch gives the newest frame to a texture. The page's side is in [videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/videos.ts), and the texture side is in [textures.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/textures.ts).
+</details>
 
 ## Show a video on a surface
 

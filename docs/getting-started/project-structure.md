@@ -6,6 +6,11 @@ summary: "Starting from the `empty`, `product` or `game` template with `bunx @nu
 
 # Project structure
 
+`bunx @null3d/cli create` writes a new project from a template. Start with the template closest to your app, then change its scene.
+
+<details>
+<summary>Technical details: Project structure at a glance</summary>
+
 ```mermaid
 flowchart LR
     create["bunx @null3d/cli create"] --> project["my-game/"]
@@ -16,7 +21,7 @@ flowchart LR
     sketch -- "scene data" --> draw["Render worker<br/>draws the canvas"]
 ```
 
-`bunx @null3d/cli create` writes a new project from a template. Start with the template closest to your app, then change its scene.
+</details>
 
 | Template | What its scene shows |
 | --- | --- |

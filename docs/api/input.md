@@ -6,6 +6,11 @@ summary: "Pointer, keyboard, touch and gamepad; action maps; pointer events on o
 
 # Input
 
+The page listens for pointer, touch, keyboard and wheel events, and reads the gamepads. It writes each event into a ring in shared memory. At the start of each frame, before `onUpdate`, the sketch takes every event that came since the previous frame. Only a second drag of the pointer, and wheel scroll after a drag, wait for the next frame, as [The pointer](#the-pointer) explains. Then `ctx.input` gives the same answers for the whole frame. The sketch adds no DOM listeners, and input works the same in every thread mode. If more events wait than the ring holds, every key and button reads as released.
+
+<details>
+<summary>Technical details: Input at a glance</summary>
+
 ```mermaid
 flowchart LR
     events["Pointer, key and wheel events<br/>on the page"] --> ring["Input ring<br/>in shared memory"]
@@ -14,7 +19,7 @@ flowchart LR
     frame --> input["ctx.input in onUpdate"]
 ```
 
-The page listens for pointer, touch, keyboard and wheel events, and reads the gamepads. It writes each event into a ring in shared memory. At the start of each frame, before `onUpdate`, the sketch takes every event that came since the previous frame. Only a second drag of the pointer, and wheel scroll after a drag, wait for the next frame, as [The pointer](#the-pointer) explains. Then `ctx.input` gives the same answers for the whole frame. The sketch adds no DOM listeners, and input works the same in every thread mode. If more events wait than the ring holds, every key and button reads as released.
+</details>
 
 <details>
 <summary>Technical details: the input ring's size</summary>

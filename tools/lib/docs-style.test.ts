@@ -249,20 +249,18 @@ describe('detailsBlockProblems', () => {
 		summary = '<summary>Technical details: how the cascades split</summary>',
 	) => `Text.\n\n<details>\n${summary}\n\n${body}\n\n</details>\n\nMore text.\n`;
 
-	it('accepts a block with Markdown, a list and code inside', () => {
+	it('accepts a block with Markdown, a list, code and a diagram inside', () => {
 		expect(
 			detailsBlockProblems(block('A paragraph.\n\n- one\n- two\n\n```ts\nconst a = 1;\n```')),
 		).toEqual([]);
+		expect(detailsBlockProblems(block('```mermaid\nflowchart LR\n```'))).toEqual([]);
 	});
 
-	it('refuses a wrong summary, a heading, a diagram, a nested block and an unclosed block', () => {
+	it('refuses a wrong summary, a heading, a nested block and an unclosed block', () => {
 		expect(detailsBlockProblems(block('Body.', '<summary>More</summary>'))[0]?.[1]).toContain(
 			'Technical details:',
 		);
 		expect(detailsBlockProblems(block('## Inside'))[0]?.[1]).toContain('heading');
-		expect(detailsBlockProblems(block('```mermaid\nflowchart LR\n```'))[0]?.[1]).toContain(
-			'Mermaid',
-		);
 		expect(detailsBlockProblems(block('<details>'))[0]?.[1]).toContain('another block');
 		expect(
 			detailsBlockProblems(
@@ -288,9 +286,7 @@ describe('detailsBlockProblems edge cases', () => {
 
 	it('reads fences of any length, as CommonMark does', () => {
 		expect(detailsBlockProblems(wrap('````md\n```ts\nconst a = 1;\n```\n````'))).toEqual([]);
-		expect(detailsBlockProblems(wrap('````mermaid\nflowchart LR\n````'))[0]?.[1]).toContain(
-			'Mermaid',
-		);
+		expect(detailsBlockProblems(wrap('````mermaid\nflowchart LR\n````'))).toEqual([]);
 	});
 
 	it('refuses an empty block, an HTML heading and an underlined heading', () => {

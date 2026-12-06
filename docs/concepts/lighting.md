@@ -6,6 +6,11 @@ summary: "Light types, units and exposure; clustered forward shading; ambient an
 
 # Lighting
 
+Every light is a scene object with a row in the engine's light table. The [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) module holds the table. The object holds what every object holds: where the light is, which way it faces, its parent, whether it is visible, and its layers. The light table holds the rest: the light's kind, its colors and its intensity.
+
+<details>
+<summary>Technical details: Lighting at a glance</summary>
+
 ```mermaid
 flowchart LR
     sketch["Sketch code<br/>createPointLight, setIntensity"] --> object["Light object<br/>position, rotation, parent"]
@@ -19,7 +24,7 @@ flowchart LR
     grid --> shading
 ```
 
-Every light is a scene object with a row in the engine's light table. The [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) module holds the table. The object holds what every object holds: where the light is, which way it faces, its parent, whether it is visible, and its layers. The light table holds the rest: the light's kind, its colors and its intensity.
+</details>
 
 It also holds a point or spot light's range, decay and cone, and an area light's range and size.
 

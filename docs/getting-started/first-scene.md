@@ -6,6 +6,11 @@ summary: "page.ts with createEngine; sketch.ts with defineSketch; camera, light,
 
 # Your first scene
 
+A null3D project has two modules. The page module, `page.ts`, runs on the page's main thread: it creates the engine and keeps the HTML. The sketch module, `sketch.ts`, builds the 3D scene and updates it every frame, in a worker of its own. This page builds a turning box with a camera and two lights.
+
+<details>
+<summary>Technical details: Your first scene at a glance</summary>
+
 ```mermaid
 flowchart LR
     html["index.html<br/>the canvas"] --> page["page.ts<br/>main thread: createEngine"]
@@ -13,7 +18,7 @@ flowchart LR
     sketch -- "scene data" --> draw["Render worker<br/>draws the canvas"]
 ```
 
-A null3D project has two modules. The page module, `page.ts`, runs on the page's main thread: it creates the engine and keeps the HTML. The sketch module, `sketch.ts`, builds the 3D scene and updates it every frame, in a worker of its own. This page builds a turning box with a camera and two lights.
+</details>
 
 Put the four files below in one folder. The project needs the `@null3d/engine` package, and Vite with the `@null3d/vite-plugin` package: [Install null3D](install.md) lists them. `bunx @null3d/cli create` writes this same project for you, with the two modules in `src/`. See [Project structure](project-structure.md). The empty template holds its own [sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/cli/templates/empty/src/sketch.ts) and [page.ts](https://github.com/null3d-engine/null3d/blob/main/packages/cli/templates/empty/src/page.ts).
 

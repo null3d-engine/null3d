@@ -6,6 +6,11 @@ summary: "A port is a rewrite; the limits a port meets; the porting workflow; wh
 
 # Porting from three.js
 
+A good port looks like the original, runs faster, and reads like null3D code. A port that copies three.js line by line can match the look at best. Some three.js habits keep the original's speed problems, and some do not work at all, because sketch code runs in a worker. So port by intent: work out what each part of the original does, then write it the null3D way.
+
+<details>
+<summary>Technical details: Porting from three.js at a glance</summary>
+
 ```mermaid
 flowchart LR
     inventory["1. Inventory:<br/>list the three.js<br/>features in use"] --> baseline["2. Baseline:<br/>images and timings<br/>of the original"]
@@ -15,7 +20,7 @@ flowchart LR
     idiom --> verify["6. Verify:<br/>images and timings<br/>on both GPU paths"]
 ```
 
-A good port looks like the original, runs faster, and reads like null3D code. A port that copies three.js line by line can match the look at best. Some three.js habits keep the original's speed problems, and some do not work at all, because sketch code runs in a worker. So port by intent: work out what each part of the original does, then write it the null3D way.
+</details>
 
 This page gives the workflow and the main differences. The [three.js to null3D mapping](threejs-mapping.md) gives the null3D equivalent of each three.js API.
 

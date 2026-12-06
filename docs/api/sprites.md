@@ -6,6 +6,11 @@ summary: "createSprites; world and screen size modes; atlases."
 
 # Sprites
 
+A sprite is a flat picture that always faces the camera, such as a particle, a marker, a tree far away or a health bar. null3D draws sprites in batches. Each sprite is a row in the batch's typed arrays, with its own position, size, rotation, color and frame of a texture atlas. Sketch code writes the rows straight into engine memory, with no call per sprite, as it does for [instance batches](../concepts/instances.md).
+
+<details>
+<summary>Technical details: Sprites at a glance</summary>
+
 ```mermaid
 flowchart LR
     code["Sketch code writes rows<br/>into typed arrays"] --> rows[("Sprite rows<br/>position, size, rotation,<br/>color, frame")]
@@ -14,7 +19,7 @@ flowchart LR
     cull --> draw["One instanced draw<br/>of quads that face<br/>the camera"]
 ```
 
-A sprite is a flat picture that always faces the camera, such as a particle, a marker, a tree far away or a health bar. null3D draws sprites in batches. Each sprite is a row in the batch's typed arrays, with its own position, size, rotation, color and frame of a texture atlas. Sketch code writes the rows straight into engine memory, with no call per sprite, as it does for [instance batches](../concepts/instances.md).
+</details>
 
 The sprite calls are in [sprites.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts).
 

@@ -6,6 +6,11 @@ summary: "Generators of common shapes; extra shapes in @null3d/geometry; meshes 
 
 # Geometry
 
+A mesh is the shape that objects draw. `ctx.geometry` makes meshes, and any number of objects and instance batches can share one mesh. The generators make common shapes from named options. `geometry.fromArrays` makes a mesh from your own vertex data. The mesh calls are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
+
+<details>
+<summary>Technical details: Geometry at a glance</summary>
+
 ```mermaid
 flowchart LR
     gen["Generators: box, sphere, plane,<br/>cylinder, cone, torus,<br/>capsule, circle, ring"] --> mesh["MeshGeometry"]
@@ -17,7 +22,7 @@ flowchart LR
     mesh --> objects["scene.createMesh()<br/>scene.createInstances()"]
 ```
 
-A mesh is the shape that objects draw. `ctx.geometry` makes meshes, and any number of objects and instance batches can share one mesh. The generators make common shapes from named options. `geometry.fromArrays` makes a mesh from your own vertex data. The mesh calls are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
+</details>
 
 ## Generators
 

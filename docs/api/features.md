@@ -10,6 +10,9 @@ A feature description is one object that describes an add-on's part of a frame. 
 
 Every add-on hook that records frame work uses this one shape. An add-on learns one API, and the engine documents and versions one shape.
 
+<details>
+<summary>Technical details: Add-on feature descriptions at a glance</summary>
+
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame point, reads, writes"] --> registry["FeatureRegistry<br/>one owner for each name"]
@@ -21,6 +24,8 @@ flowchart LR
     registry --> host["FeatureHost<br/>preset values, budget, figures"]
     host --> overlay["The stats overlay<br/>one row for each feature"]
 ```
+
+</details>
 
 The kinds table gives the call that each kind of description becomes.
 

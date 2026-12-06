@@ -6,6 +6,11 @@ summary: "Reinhard and Cineon tone curves for post.set, and an outline with thre
 
 # three.js looks (@null3d/three-compat)
 
+The engine's core holds the looks that most scenes use. This add-on holds the few three.js looks that a port asks for. They are Reinhard's and Cineon's tone curves, and the soft outline of three.js's `OutlinePass`, with its glow, its pulse and its blurred edge. It uses only the engine's public API.
+
+<details>
+<summary>Technical details: three.js looks at a glance</summary>
+
 ```mermaid
 flowchart LR
     three["A three.js scene:<br/>renderer.toneMapping<br/>new OutlinePass()"] --> addon["@null3d/three-compat"]
@@ -15,7 +20,7 @@ flowchart LR
     passes --> color["the scene's HDR color,<br/>before bloom and the tone curve"]
 ```
 
-The engine's core holds the looks that most scenes use. This add-on holds the few three.js looks that a port asks for. They are Reinhard's and Cineon's tone curves, and the soft outline of three.js's `OutlinePass`, with its glow, its pulse and its blurred edge. It uses only the engine's public API.
+</details>
 
 Install the [package](https://github.com/null3d-engine/null3d/tree/main/packages/three-compat) beside the engine:
 

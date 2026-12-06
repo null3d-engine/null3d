@@ -10,6 +10,11 @@ The stats overlay shows the engine's frame figures over the canvas's top-right o
 
 ## Stats overlay and frame figures
 
+The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate, such as `58 fps`. The overlay is drawn by [stats-panel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats-panel.ts) and [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts), from the figures of [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/stats.ts).
+
+<details>
+<summary>Technical details: Stats overlay and frame measurement at a glance</summary>
+
 ```mermaid
 flowchart LR
     threads["Each engine thread writes<br/>a few numbers per frame"] --> buffer["The frame figures buffer"]
@@ -19,7 +24,7 @@ flowchart LR
     page["The page's own meters:<br/>heap, page memory"] --> card
 ```
 
-The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate, such as `58 fps`. The overlay is drawn by [stats-panel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats-panel.ts) and [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts), from the figures of [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/stats.ts).
+</details>
 
 A click on it, or Enter or Space while it has the focus, opens a card of figures and closes the card again. At the top right the card opens under the header, and at the bottom right above it. The card holds four tabs, which show one group of figures at a time. Four ways show the overlay:
 

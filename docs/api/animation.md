@@ -6,6 +6,11 @@ summary: "The animator; play, crossFade, clip weights, start times, 1D blends, l
 
 # Animation
 
+Characters animate on the job workers, in the engine's WebAssembly core. Each frame, the job workers advance every animated object's clips, sample them, blend them, and compose the joints into skinning matrices. Your sketch's thread does none of this work, and a crowd spreads across every job worker. Your sketch has no update call to make.
+
+<details>
+<summary>Technical details: Animation at a glance</summary>
+
 ```mermaid
 flowchart LR
     calls["Your sketch:<br/>play, crossFade, stop,<br/>clip and layer weights,<br/>blend values, joint rotations,<br/>look-at targets"] --> state["Each object's clips:<br/>times, weights and fades,<br/>joint overrides"]
@@ -16,7 +21,7 @@ flowchart LR
     step --> events["Events reach<br/>your handlers"]
 ```
 
-Characters animate on the job workers, in the engine's WebAssembly core. Each frame, the job workers advance every animated object's clips, sample them, blend them, and compose the joints into skinning matrices. Your sketch's thread does none of this work, and a crowd spreads across every job worker. Your sketch has no update call to make.
+</details>
 
 The animation calls are in [animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/animation.ts).
 

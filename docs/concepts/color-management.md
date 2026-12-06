@@ -6,6 +6,11 @@ summary: "Linear working space; sRGB hex colors and linear arrays; texture color
 
 # Color management
 
+null3D works in linear color. A color that you give as a hex string or a number is sRGB, the way CSS writes colors. The engine converts it to linear once, when the call receives it. A color that you give as three numbers is linear already.
+
+<details>
+<summary>Technical details: Color management at a glance</summary>
+
 ```mermaid
 flowchart LR
     hex["'#4a8cff' or 0x4a8cff<br/>sRGB"] --> linear
@@ -16,7 +21,7 @@ flowchart LR
     scene --> final["Final pass: tone mapping,<br/>sRGB encoding, dithering"] --> canvas[("Canvas")]
 ```
 
-null3D works in linear color. A color that you give as a hex string or a number is sRGB, the way CSS writes colors. The engine converts it to linear once, when the call receives it. A color that you give as three numbers is linear already.
+</details>
 
 Lighting adds and scales light in linear color, so a lit surface can be brighter than white. The scene therefore draws into a high dynamic range (HDR) target. Where the device cannot draw a float target in the anti-aliasing mode, the scene takes an 8-bit path. Each shader then tone maps its own color ([The 8-bit path](#the-8-bit-path)).
 
@@ -142,6 +147,10 @@ export default defineSketch(({ post }) => {
 Punchy AgX suits most scenes: bright lights and colors keep their hue, and the picture keeps its contrast. Plain AgX looks flatter. For a product view, where a material's color must show as its maker gave it, use `'neutral'`, as model-viewer does. The curves are in [`tonemap.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/tonemap.wgsl).
 
 The exposure multiplies the scene's color before the tone mapping. An exposure of 2 is one stop brighter, and 0.5 is one stop darker. The engine applies it to each light and each color as they enter the scene. That gives the same picture as scaling the finished color, and keeps scenes in real units inside the range of the HDR target. [Lighting](lighting.md#units-and-exposure) explains it.
+
+![The same tiles of rising brightness under the agx-punchy, agx, aces, neutral and none tone curves.](../images/concepts/color-management/tone-curves.webp)
+
+Under none the bright tiles clip to flat white; the other curves roll off toward white.
 
 Automatic exposure adapts the picture to the scene's brightness over time, as an eye does. The scene still draws at the exposure that `exposure` and `ev100` set. A meter on the GPU then reads each frame, and the final pass multiplies the HDR color by the adapted exposure before the tone mapping. [The post-processing chain](post-processing.md#automatic-exposure) explains the meter. The [automatic exposure demo](https://github.com/null3d-engine/null3d/tree/main/examples/auto-exposure) walks from a sunny courtyard into a dark hall, so the eye opens and closes.
 

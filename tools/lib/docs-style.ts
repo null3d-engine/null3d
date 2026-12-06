@@ -276,8 +276,8 @@ const DETAILS_SUMMARY = /^<summary>Technical details: (\S.*[^.\s])<\/summary>$/;
 /**
  * Problems with the collapsible technical details blocks of one Markdown file, as line and
  * message. A block is `<details>` and its summary line at the start of a line, a blank line, the
- * Markdown body, a blank line and `</details>`. Its body holds no heading, no other block and no
- * Mermaid diagram, so that anchors, the outline and diagrams stay in the main text.
+ * Markdown body, a blank line and `</details>`. Its body holds no heading and no other block, so
+ * that anchors and the outline stay in the main text.
  */
 export function detailsBlockProblems(md: string): [line: number, message: string][] {
 	const lines = md.split('\n');
@@ -302,14 +302,7 @@ export function detailsBlockProblems(md: string): [line: number, message: string
 		}
 		if (marker) {
 			fence = { char: marker[1]?.[0] ?? '`', length: marker[1]?.length ?? 3 };
-			if (open !== null) {
-				bodyHasText = true;
-				if (marker[2] === 'mermaid')
-					problems.push([
-						i + 1,
-						'A Mermaid diagram belongs in the main text, not in a technical details block.',
-					]);
-			}
+			if (open !== null) bodyHasText = true;
 			continue;
 		}
 		if (line === '<details>') {

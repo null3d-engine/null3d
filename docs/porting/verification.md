@@ -6,6 +6,11 @@ summary: "Parity images per camera view; performance comparison; the WebGL2 path
 
 # Verifying a port
 
+A port is done when each chosen camera view looks the same as the original within an agreed tolerance, on every GPU path. It must also run at least as fast as the original on the same device. This page shows how to check both with the command line tool.
+
+<details>
+<summary>Technical details: Verifying a port at a glance</summary>
+
 ```mermaid
 flowchart LR
     views["Choose 3 to 8<br/>camera views"] --> baseline["Capture each view<br/>in the three.js app"]
@@ -15,7 +20,7 @@ flowchart LR
     bench --> report["Write down the<br/>accepted differences"]
 ```
 
-A port is done when each chosen camera view looks the same as the original within an agreed tolerance, on every GPU path. It must also run at least as fast as the original on the same device. This page shows how to check both with the command line tool.
+</details>
 
 ## Choose the views
 

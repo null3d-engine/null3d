@@ -14,17 +14,17 @@ Debug drawing shows where things are in the scene: lines, boxes, spheres, arrows
 
 Debug drawing.
 
+`ctx.debug` draws lines into the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape. The drawing calls are in [draw.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/draw.ts), and the lines draw in [debug_lines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/debug_lines.rs).
+
+<details>
+<summary>Technical details: how the lines draw</summary>
+
 ```mermaid
 flowchart LR
     calls["ctx.debug calls<br/>in onUpdate"] --> points["The frame's points:<br/>64-bit positions and colors"]
     points --> relative["The core moves each point<br/>relative to the camera"]
     relative --> pass["One draw of every line,<br/>after the opaque objects"]
 ```
-
-`ctx.debug` draws lines into the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape. The drawing calls are in [draw.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/draw.ts), and the lines draw in [debug_lines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/debug_lines.rs).
-
-<details>
-<summary>Technical details: how the lines draw</summary>
 
 When the frame draws, the engine moves each point relative to the camera in 64-bit floats. Then it draws every line in one call, after the opaque objects. So lines stay precise far from the origin, as objects do, and objects in front of a line hide it. The extra frame that [hold mode](../guides/testing.md#hold-mode) draws for a pass that reads the frame before runs no `onUpdate`, so it draws the lines of the last `onUpdate` again.
 

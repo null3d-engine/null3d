@@ -6,6 +6,11 @@ summary: "Baked light outside the engine: a probe grid is one JSON file, and a l
 
 # Baked light data
 
+A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for [`scene.setLightProbeGrid`](../api/environment.md#the-light-probe-grid), and a light map for a material's `lightMap`. A tool outside the engine writes the same files that the engine's own [`bakeProbes`](../api/environment.md#the-light-probe-grid) writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
+
+<details>
+<summary>Technical details: Baked light data at a glance</summary>
+
 ```mermaid
 flowchart LR
     bake["A bake in Blender, Unity<br/>or a ray tracer"] --> gridFile["A probe grid file:<br/>JSON and base64"]
@@ -15,7 +20,7 @@ flowchart LR
     mapFile --> map["assets.loadLightMap:<br/>a material's lightMap"]
 ```
 
-A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for [`scene.setLightProbeGrid`](../api/environment.md#the-light-probe-grid), and a light map for a material's `lightMap`. A tool outside the engine writes the same files that the engine's own [`bakeProbes`](../api/environment.md#the-light-probe-grid) writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
+</details>
 
 The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) and [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
 

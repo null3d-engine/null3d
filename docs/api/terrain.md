@@ -10,6 +10,11 @@ summary: "createTerrain: a height field drawn as a camera-centered quadtree of b
 
 The terrain demo.
 
+The `@null3d/terrain` package draws a height field as terrain. It divides the ground into a quadtree of blocks. A block near the camera draws a fine grid, and a block far away draws a coarse grid over more ground. The ground near the camera then keeps its detail, and the far hills stay cheap.
+
+<details>
+<summary>Technical details: Terrain at a glance</summary>
+
 ```mermaid
 flowchart LR
     height["A height field<br/>from a function or a map"] --> tree["A camera-centered quadtree<br/>picks the blocks"]
@@ -18,7 +23,7 @@ flowchart LR
     splat --> screen["The ground"]
 ```
 
-The `@null3d/terrain` package draws a height field as terrain. It divides the ground into a quadtree of blocks. A block near the camera draws a fine grid, and a block far away draws a coarse grid over more ground. The ground near the camera then keeps its detail, and the far hills stay cheap.
+</details>
 
 Every pixel takes its normal from a map baked over the whole ground, so a coarse block still shows the relief of the hills. One material blends up to four tiled color layers over every block by a splat map, and each layer's own height shows it through its neighbors where two layers meet.
 

@@ -6,6 +6,11 @@ summary: "Hold mode; image tests; reading results; frames that stay the same on 
 
 # Testing your sketch
 
+An image test draws your sketch at a set time and compares the frame with a reference image. A live engine draws whenever the browser gives it a frame. The time and the steps of a live frame therefore change from run to run. Hold mode fixes both, and the same code then draws the same frame on every run.
+
+<details>
+<summary>Technical details: Testing your sketch at a glance</summary>
+
 ```mermaid
 flowchart LR
     start["Page with ?hold=1.5"] --> setup["Sketch setup,<br/>random numbers seeded"]
@@ -17,7 +22,7 @@ flowchart LR
     steps -. "first error" .-> result
 ```
 
-An image test draws your sketch at a set time and compares the frame with a reference image. A live engine draws whenever the browser gives it a frame. The time and the steps of a live frame therefore change from run to run. Hold mode fixes both, and the same code then draws the same frame on every run.
+</details>
 
 ## Hold mode
 

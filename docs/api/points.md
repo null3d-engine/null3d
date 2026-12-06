@@ -6,6 +6,11 @@ summary: "createPoints; size attenuation; textures."
 
 # Points
 
+A point cloud is many small squares that face the camera, all of one size, such as stars, dust, sparks or a scanned object. null3D draws each point as a square of two triangles, so points of any size draw the same on every GPU path. A point has no largest size, and it stays in view until its whole square leaves the screen.
+
+<details>
+<summary>Technical details: Points at a glance</summary>
+
 ```mermaid
 flowchart LR
     code["positions and colors<br/>of every point"] --> rows[("Point rows<br/>position, color,<br/>one size")]
@@ -14,7 +19,7 @@ flowchart LR
     cull --> draw["One instanced draw<br/>of squares that face<br/>the camera"]
 ```
 
-A point cloud is many small squares that face the camera, all of one size, such as stars, dust, sparks or a scanned object. null3D draws each point as a square of two triangles, so points of any size draw the same on every GPU path. A point has no largest size, and it stays in view until its whole square leaves the screen.
+</details>
 
 Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the rows straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md).
 

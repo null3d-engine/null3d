@@ -6,6 +6,11 @@ summary: "The maths entry a simulation may import; createMath with an exact math
 
 # Using null3D with a deterministic simulation
 
+Some games keep their rules in a simulation: code that steps the game by ticks from a seed and a log of the player's input. A server can then replay the log and check a score. The replay must give the same bits as the player's browser, on every JavaScript engine. So the simulation may use only exact arithmetic, and no page API.
+
+<details>
+<summary>Technical details: Using null3D with a deterministic simulation at a glance</summary>
+
 ```mermaid
 flowchart LR
     recorder["A library on the page<br/>records the player's input"] --> simulation["The simulation steps by ticks:<br/>@null3d/engine/math and<br/>createMath on an exact library"]
@@ -15,7 +20,7 @@ flowchart LR
     post --> sketch["The sketch draws it with<br/>@null3d/engine's helpers"]
 ```
 
-Some games keep their rules in a simulation: code that steps the game by ticks from a seed and a log of the player's input. A server can then replay the log and check a score. The replay must give the same bits as the player's browser, on every JavaScript engine. So the simulation may use only exact arithmetic, and no page API.
+</details>
 
 null3D draws such a game. The sketch draws the simulation's state, and nothing that the sketch does changes that state. The simulation may import one part of null3D: the helpers in its maths entry.
 

@@ -6,6 +6,11 @@ summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU mo
 
 # Particles (@null3d/particles)
 
+The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+
+<details>
+<summary>Technical details: Particles at a glance</summary>
+
 ```mermaid
 flowchart LR
     update["system.update()<br/>in onLateUpdate"] --> births["Records of the particles<br/>born in the frame"]
@@ -14,7 +19,7 @@ flowchart LR
     gpu --> screen["Quads in the<br/>transparent pass"]
 ```
 
-The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+</details>
 
 The GPU works out each particle in closed form, from its birth and its age. The engine's core writes each particle's record once, when the particle is born. The sketch starts the frame and reads settings, but runs no loop over the births. No pass simulates the particles.
 

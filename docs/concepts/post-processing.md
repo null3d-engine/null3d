@@ -6,6 +6,11 @@ summary: "The passes after the scene: ambient occlusion, reflections, custom eff
 
 # The post-processing chain
 
+Each frame draws the scene into a linear HDR target, runs the effects that need that range, then turns the result into the canvas's colors in a final pass. The steps, in order:
+
+<details>
+<summary>Technical details: The post-processing chain at a glance</summary>
+
 ```mermaid
 flowchart LR
     prepass["Depth prepass"] --> ao["Ambient occlusion:<br/>three steps at half size"]
@@ -33,7 +38,7 @@ flowchart LR
     scaled --> canvas
 ```
 
-Each frame draws the scene into a linear HDR target, runs the effects that need that range, then turns the result into the canvas's colors in a final pass. The steps, in order:
+</details>
 
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
@@ -98,6 +103,10 @@ The first step rounds to 8 bits before the second step blends. A frame below the
 ## Bloom
 
 Bloom spreads light from the bright parts of the scene into their surroundings, as a camera lens does. It draws a chain of levels, each half the size of the one before. Steps down keep the light above the threshold and blur it, and steps up blend those levels back into the base. The final pass adds the glow before the tone mapping.
+
+![The same scene without bloom, with soft bloom and with strong bloom.](../images/concepts/post-processing/bloom.webp)
+
+Bloom off, soft and strong.
 
 The [post-processing API](../api/post.md#bloom) lists the settings and their defaults. The [`bloom.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bloom.rs) module draws the chain, and [`bloom.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/bloom.wgsl) holds the filters.
 
@@ -263,6 +272,10 @@ A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurv
 
 Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It uses ground-truth ambient occlusion (GTAO), at half the render size.
 
+![A scene without and with ambient occlusion: dark creases under the spheres and behind the boxes.](../images/concepts/post-processing/ambient-occlusion.webp)
+
+Ambient occlusion with a wider radius than the default (radius 0.8, scale 1.5).
+
 ```ts
 post.set({ ao: { radius: 0.5, intensity: 1 } });
 ```
@@ -359,7 +372,6 @@ The engine's benchmark scene of 100,000 boxes over a polished floor ran on a Mac
 
 </details>
 
-
 ## Screen-space bounce light
 
 Screen-space bounce light adds one bounce of the indirect light that the camera's view shows. A red wall throws red light onto the floor beside it. A green wall throws green light onto the other side. The environment's light is one color for every direction, so it cannot show that.
@@ -392,7 +404,6 @@ quality.set({ bounceRays: 8 });
 
 The light costs two passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on a Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. It added 0.8 ms at WebGL2's Medium. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
 
-
 ## Outlines
 
 Outlines draw a crisp line around the meshes that `setOutlined(true)` marks. The [`outline.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/outline.rs) module draws the line, and [`outline_mask.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/outline_mask.wgsl) draws the mask:
@@ -400,6 +411,10 @@ Outlines draw a crisp line around the meshes that `setOutlined(true)` marks. The
 1. The mask pass draws the outlined meshes from the camera into a mask of the render size. Its depth test reads the depth that the scene passes drew, so it knows which parts other objects hide. Each mesh draws twice: once to mark all of it, and once to mark the parts that nothing hides.
 2. The final pass reads the mask at each pixel and at 8 places on a circle of the line's width around it. Outside the outlined meshes, a pixel near a marked part is on the line. The line takes `color` beside a part that nothing hides, and `hiddenColor` where every part beside it is hidden.
 3. The final pass paints the line after the tone mapping and before the color grading, so the line shows its colors exactly.
+
+![A box and a half-hidden ball outlined in white, then in orange with a blue line over the hidden part.](../images/concepts/post-processing/outline.webp)
+
+An outline, and an outline with a second color where the object is hidden.
 
 [The post-processing API](../api/post.md#outlines) lists the settings.
 
@@ -416,6 +431,10 @@ Outlines draw the outlined meshes twice into the mask. The mask takes 4 bytes pe
 ## Color grading and the vignette
 
 A color grading table, from a `.cube` or a `.3dl` file through `assets.loadLut` or from numbers through `assets.lutFromData`, maps each display color to a graded color. The vignette darkens the picture toward its edges. The [`grading.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/grading.rs) module bakes the grading table, and the final pass applies both. [The post-processing API](../api/post.md#color-grading) lists their settings.
+
+![The grading test scene with a grading table, and with a vignette.](../images/concepts/post-processing/vignette-and-grade.webp)
+
+A grading table and a vignette on the same scene.
 
 - The vignette multiplies HDR color before the tone mapping, as Filament, Unity's URP, Bevy and Babylon.js do. Bright corners then darken as dark corners do, and never turn gray.
 - The grading controls work on display color, after the tone mapping, as most grading tools do. A `.cube` or `.3dl` table works there too: grading tools make tables for display color, so they look as their authors made them.
@@ -457,6 +476,10 @@ A still view goes through these steps:
 2. After 63 blended frames, about a second at 60 frames per second, the history holds their average. Its edges and fine detail are smoother than any one frame's.
 3. The thread that draws then takes frames without drawing them, so the GPU rests, and the canvas keeps the sharp picture.
 4. The first frame that changes draws at once, as a moving view does, and the blending starts again.
+
+![An edge without anti-aliasing and the same edge after a still camera blends its frames, enlarged.](../images/concepts/post-processing/still-accumulation.webp)
+
+Still-camera accumulation, enlarged 4 times.
 
 The engine finds a still view by comparing each frame's draw commands and uploaded values with those of the frame two frames before. It leaves out only the values that change on their own in every frame: the clock, the sub-pixel offset and the blend's weight. Anything else that changes counts as a change, so the picture never freezes while something moves. The sketch keeps running while the view rests, so `onUpdate` sees input and time as before. The [`still.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/still.rs) module decides when a view rests, and [`accumulate.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/accumulate.rs) blends the history.
 
