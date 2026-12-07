@@ -136,7 +136,7 @@ The test reads every path with 16-bit floats of scene color. WebGPU's default sc
 `rg11b10ufloat`, is written by rounding toward zero on this Mac's GPU. A smooth light then bands by
 one step of that format: at `?scene-format=rg11b10`, the `rgb8` relief quad's squares differ by
 2.1%. The fixture's figures above were drawn at that default, and 16-bit floats move WebGPU's by at
-most 0.4 levels.
+most 0.6 levels.
 
 The baked light demo, with the probe and the two metals, started four times cold on each path on the
 same Mac. Each start opened the examples page at `?demo=baked-light` from `bun run dev`, in a new
@@ -251,6 +251,9 @@ Rejected:
   check reads the frames without the probe grid, under which the two halves draw only about 4 apart.
 - The test reads every path with 16-bit floats of scene color. An even probe grid must add the same
   light over each relief quad and the map quad, within half a per cent.
+- Each load of the fixture's map, in both encodings, warns with the codes of
+  [D-449](D-449-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
+  576 of 8,192 radiance texels, and W1441 counts 180 of 2,048 direction texels.
 - The baked light demo puts a reflection probe over its room and two metal props on a layer that the
   probe leaves out. The room's light-mapped materials take `environmentDiffuse: false`.
 - The guide `guides/baked-light-data` gives the weight's formula, the guard and "Indoor metals" with

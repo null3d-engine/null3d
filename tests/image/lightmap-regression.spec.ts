@@ -11,6 +11,8 @@
 // - a block of zero-length directions inside the opposite ones keeps it too, along the edges where
 //   the filter blends the two, which a lean before the mirror cancels to zero;
 // - a block of zero radiance draws black, with the direction and without it.
+// Each load warns of the faults by code, with their counts: W1440 for the zero radiance block,
+// which lit texels enclose, and W1441 for the zero-length directions under lit radiance.
 // The map with its direction must draw every pixel of the quad as the plain map does, since the
 // quad has no normal map: a mean over a block would hide a line one pixel wide.
 // Under a normal map tilted 45 degrees, the weight differs from 1, and the relief quads show the
@@ -50,7 +52,11 @@ interface ReliefHalf {
 /** What the page publishes. */
 interface LightmapRegressionResult {
 	tier: string;
-	ready: { formats: string[]; zeroDirections: number[] };
+	ready: {
+		formats: string[];
+		zeroDirections: number[];
+		warnings: { code: string; message: string }[][];
+	};
 	frames: Record<string, Record<string, Block>>;
 	steps: Record<string, number>;
 	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
@@ -61,6 +67,11 @@ interface LightmapRegressionResult {
 
 /** The zero texels of the fixture's direction: a block of 6 by 6 and one of 12 by 12. */
 const ZERO_DIRECTIONS = 6 * 6 + 12 * 12;
+/** The zero texels of the fixture's radiance: one block of 24 by 24, which lit texels enclose. */
+const ZERO_RADIANCE = 24 * 24;
+/** The texels of the radiance and of its direction level. */
+const RADIANCE_TEXELS = 128 * 64;
+const DIRECTION_TEXELS = 64 * 32;
 /** The most that a block's channel may differ from the plain map's in the same place: rounding. */
 const SAME = 1.5;
 /**
@@ -128,6 +139,10 @@ function expectNear(
 		).toBeLessThanOrEqual(most);
 }
 
+/** A count of texels among the map's, as a warning's message gives it. */
+const counted = (part: number, whole: number) =>
+	`${part.toLocaleString('en-US')} of ${whole.toLocaleString('en-US')}`;
+
 /** The mean of a block's three channels. */
 const mean = (block: Block | undefined) =>
 	((block?.rgb ?? [0, 0, 0]) as number[]).reduce((a, b) => a + b, 0) / 3;
@@ -155,6 +170,21 @@ for (const { gpu, tier } of PATHS)
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
 		expect(result.ready.zeroDirections).toEqual([ZERO_DIRECTIONS, ZERO_DIRECTIONS]);
+		// Each load warns of the zero radiance block and of the zero directions under lit radiance.
+		expect(result.ready.warnings).toHaveLength(2);
+		for (const [at, warnings] of result.ready.warnings.entries()) {
+			const what = `the ${['rgb8', 'half'][at]} map's warnings`;
+			expect(
+				warnings.map((warning) => warning.code),
+				what,
+			).toEqual(['W1440', 'W1441']);
+			expect(warnings[0]?.message, what).toContain(
+				`${counted(ZERO_RADIANCE, RADIANCE_TEXELS)} radiance texels`,
+			);
+			expect(warnings[1]?.message, what).toContain(
+				`${counted(ZERO_DIRECTIONS, DIRECTION_TEXELS)} texels`,
+			);
+		}
 
 		for (const light of ['', 'grid '])
 			for (const encoding of ['rgb8', 'half']) {

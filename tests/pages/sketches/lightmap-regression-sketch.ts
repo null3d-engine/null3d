@@ -247,6 +247,9 @@ export default defineSketch(async (context) => {
 		height: maps.rgb8?.height,
 		formats: Object.values(maps).map((map) => map.texture.format),
 		zeroDirections: Object.values(maps).map(zeroDirections),
+		warnings: Object.values(maps).map((map) =>
+			map.warnings.map(({ code, message }) => ({ code, message })),
+		),
 	});
 	page.onMessage((message) => {
 		if (message === 'probe') {
