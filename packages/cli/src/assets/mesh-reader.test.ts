@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Document } from '@gltf-transform/core';
+import { Document, MathUtils } from '@gltf-transform/core';
 import {
 	EXTMeshGPUInstancing,
 	KHRNodeVisibility,
@@ -239,6 +239,47 @@ describe('drawnPrimitives', () => {
 		expect(Array.from(worldPositions(drawn[1]!.primitive, drawn[1]!.matrix)!)).toEqual([
 			10, 5, 0, 12, 5, 0, 10, 7, 0,
 		]);
+	});
+
+	it("decodes an instance's packed rotation at full precision", () => {
+		const { doc, buffer, floats } = document();
+		const mesh = doc
+			.createMesh('m')
+			.addPrimitive(
+				doc.createPrimitive().setAttribute('POSITION', floats('VEC3', [0, 0, 0, 1, 0, 0, 0, 1, 0])),
+			);
+		const stored = [0, 0, 8481, 31651];
+		const rotation = doc
+			.createAccessor()
+			.setType('VEC4')
+			.setArray(new Int16Array(stored))
+			.setNormalized(true)
+			.setBuffer(buffer);
+		const node = doc
+			.createNode('turned')
+			.setMesh(mesh)
+			.setExtension(
+				'EXT_mesh_gpu_instancing',
+				doc
+					.createExtension(EXTMeshGPUInstancing)
+					.createInstancedMesh()
+					.setAttribute('ROTATION', rotation),
+			);
+		doc.createScene().addChild(node);
+		const compose = (quaternion: number[]) =>
+			Array.from(
+				MathUtils.compose(
+					[0, 0, 0],
+					quaternion as [number, number, number, number],
+					[1, 1, 1],
+					new Array(16).fill(0) as unknown as Parameters<typeof MathUtils.compose>[3],
+				),
+			);
+		const once = compose(stored.map((v) => v / 32767));
+		// Rounding the rotation to floats first turns the copy by another matrix.
+		const twice = compose(stored.map((v) => Math.fround(v / 32767)));
+		expect(once).not.toEqual(twice);
+		expect(drawnPrimitives(doc)[0]!.matrix).toEqual(once);
 	});
 
 	it('marks the primitives of a node that KHR_node_visibility hides, and of the nodes below it', () => {

@@ -586,7 +586,8 @@ function halves([x0, y0, x1, y1]) {
 
 /**
  * For each point, whether a held triangle other than its own holds it by more than
- * {@link INSIDE_MARGIN} from each edge.
+ * {@link INSIDE_MARGIN} from each edge. And for each held triangle, whether it holds such a point,
+ * which makes it overlap the point's triangle too.
  *
  * The search starts from a grid over the points, whose cells list the triangles whose shrunk
  * bounds reach them. It halves a cell along its longer side until few points or few triangles are
@@ -603,6 +604,7 @@ function halves([x0, y0, x1, y1]) {
 function coveredPoints(shapes, px, py, self) {
 	const { held } = shapes;
 	const covered = new Uint8Array(px.length);
+	const holders = new Uint8Array(held.length);
 	/**
 	 * Tests the points of a box against its triangles, or halves the box.
 	 *
@@ -621,6 +623,7 @@ function coveredPoints(shapes, px, py, self) {
 					const i = /** @type {number} */ (triangles[b]);
 					if (held[i] !== self[p] && holds(shapes, i, x, y)) {
 						covered[p] = 1;
+						holders[i] = 1;
 						break;
 					}
 				}
@@ -665,8 +668,10 @@ function coveredPoints(shapes, px, py, self) {
 			else if (meets === HOLDS) {
 				if (cover === -1) cover = i;
 				else {
-					// Of two triangles that hold the whole box, one is not a point's own.
+					// Of two triangles that hold the whole box, one is not a point's own. The two
+					// overlap each other as well.
 					for (let a = 0; a < points.length; a++) covered[/** @type {number} */ (points[a])] = 1;
+					holders[cover] = holders[i] = 1;
 					return;
 				}
 			}
@@ -681,6 +686,7 @@ function coveredPoints(shapes, px, py, self) {
 				if (self[p] === own) rest[left++] = p;
 				else covered[p] = 1;
 			}
+			if (left < points.length) holders[cover] = 1;
 			rest = rest.subarray(0, left);
 		}
 		search(box, rest, kept.subarray(0, count), depth + 1);
@@ -718,7 +724,7 @@ function coveredPoints(shapes, px, py, self) {
 		const end = /** @type {number} */ (starts[c + 1]);
 		if (first < end) part(grid.boxOf(c), items.subarray(first, end), grid.listOf(c), 0);
 	}
-	return covered;
+	return { covered, holders };
 }
 
 /**
@@ -844,9 +850,9 @@ function sweepDirection({ corners }, triangles) {
  * them, most crowded first. A cell keeps the shapes that meet it. A shape that holds the whole cell
  * meets every other one there. Otherwise the cell sorts its shapes' parts by where they lie across
  * the direction that its shapes run along, and tests the pairs whose parts reach past one another.
- * A cell with too many such pairs halves instead, along its longer side. So slivers that run side by
- * side test their neighbours only, and slivers that cross at one place end the search there once
- * the halves are smaller than the slivers are wide.
+ * A cell with too many such pairs halves instead, along its longer side. So slivers that run side
+ * by side test their neighbours only, and slivers that cross at one place end the search there
+ * once the halves are smaller than the slivers are wide.
  *
  * @param {Shapes} shapes
  * @param {Uint8Array} known 1 for each triangle of the mesh already known to overlap another. The
@@ -1010,9 +1016,10 @@ function overlaps(uvs, flat) {
 		self[p] = t;
 	}
 	const shapes = shapesOf(uvs, held);
-	const covered = coveredPoints(shapes, px, py, self);
+	const { covered, holders } = coveredPoints(shapes, px, py, self);
 	/** 1 for each triangle that overlaps another. */
 	const over = new Uint8Array(triangles);
+	for (let i = 0; i < held.length; i++) if (holders[i]) over[/** @type {number} */ (held[i])] = 1;
 	let cornersInside = 0;
 	for (let t = 0; t < triangles; t++) {
 		if (flat[t]) continue;

@@ -52,8 +52,9 @@ files: <name>-impostor.json, which describes the bake, and the colour and surfac
 <name>-impostor-color.png and <name>-impostor-surface.png.
 
 The bake reads each material's base color factor and texture, its alpha mode and cutoff, and its
-double-sided flag. It leaves out a node that KHR_node_visibility hides, and the nodes below it. Base color textures must be PNG or JPEG images: bake the source model, not one
-that assets optimize wrote with KTX2 textures.
+double-sided flag. It leaves out a node that KHR_node_visibility hides, and the nodes below it.
+Base color textures must be PNG or JPEG images: bake the source model, not one that assets
+optimize wrote with KTX2 textures.
 
 Options:
   --out <folder>     The folder for the three files (the model's folder)

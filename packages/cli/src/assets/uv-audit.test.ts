@@ -436,6 +436,58 @@ describe('assets uv-audit', () => {
 		expect(json.meshes.find((m) => m.name === 'beside')).toMatchObject({ overlapping: 0 });
 	});
 
+	it('counts the triangle that holds a corner of another, as well as the one whose corner it is', async () => {
+		// In each cell, the sharp corner of a small triangle pokes a few steps down into the flat top
+		// of a large one. The small triangle shrinks back past the large one's top as it shrinks by a
+		// step, so the two shrunk triangles do not meet, and only the corner shows the overlap.
+		const step = 1 / 65535;
+		const pokes: number[][] = [];
+		const columns = 20;
+		const rows = 10;
+		for (let k = 0; k < columns * rows; k++) {
+			const u = (k % columns) / columns;
+			const v = Math.floor(k / columns) / rows;
+			const top = v + 0.06;
+			const depth = (1.5 + (k % 5) * 0.25) * step;
+			pokes.push(
+				[u + 0.005, top],
+				[u + 0.045, top],
+				[u + 0.025, v + 0.01],
+				[u + 0.015, top - depth + 0.01 * Math.sqrt(3)],
+				[u + 0.025, top - depth],
+				[u + 0.035, top - depth + 0.01 * Math.sqrt(3)],
+			);
+		}
+		const path = await model('pokes', {
+			pokes: [{ corners: pokes }],
+			// A sliver one step wide shrinks to nothing, inside a large triangle.
+			sliver: [
+				{
+					corners: [
+						[0.1, 0.1],
+						[0.9, 0.1],
+						[0.5, 0.9],
+						[0.3, 0.3],
+						[0.7, 0.3],
+						[0.5, 0.3 + step],
+					],
+				},
+			],
+		});
+		const report = join(scratch, 'pokes.json');
+		expect((await audit(path, '--report', report)).code).toBe(0);
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		expect(json.meshes.find((m) => m.name === 'pokes')).toMatchObject({
+			triangles: 2 * columns * rows,
+			overlapping: 2 * columns * rows,
+			cornersInside: columns * rows,
+		});
+		expect(json.meshes.find((m) => m.name === 'sliver')).toMatchObject({
+			overlapping: 2,
+			cornersInside: 3,
+		});
+	});
+
 	it(
 		'audits slivers that lie side by side, and slivers that all cross at one place, within a few seconds',
 		async () => {
