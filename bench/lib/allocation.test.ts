@@ -187,7 +187,7 @@ describe('budgets', () => {
 		expect(444.4 > real).toBe(true);
 		// The replay keeps its budget, with the canvas texture and its view, and each pass adds the
 		// browser's encoder to it.
-		const replay = 'replay webgpu/backend.ts';
+		const replay = 'replayCommands webgpu/backend.ts';
 		expect(placeBudget('render-worker', replay, { swiftShader: true })).toBe(368);
 		expect(placeBudget('render-worker', replay, { swiftShader: true, extra: 32 })).toBe(400);
 		expect(428 > placeBudget('render-worker', replay, { swiftShader: true })).toBe(true);
