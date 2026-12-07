@@ -1,9 +1,10 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
 import { run as assets } from '../assets.js';
@@ -558,19 +559,10 @@ describe('assets uv-audit', () => {
 		const io = await glTFIO();
 		const doc = await io.read(await faults());
 		doc.createExtension(EXTMeshoptCompression).setRequired(true);
-		const bytes = Buffer.from(await io.writeBinary(doc));
-		const older = join(scratch, 'faults-ext-meshopt.glb');
-		const newer = join(scratch, 'faults-khr-meshopt.glb');
-		writeFileSync(older, bytes);
-		// The newer name has the older name's length, so the file's chunk lengths still hold.
-		writeFileSync(
-			newer,
-			Buffer.from(
-				bytes.toString('latin1').replaceAll('EXT_meshopt_compression', 'KHR_meshopt_compression'),
-				'latin1',
-			),
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(scratch, 'faults-meshopt'),
 		);
-		expect(readFileSync(newer).includes('EXT_meshopt_compression')).toBe(false);
 		/** The report of a model, without its path. */
 		const reportOf = async (path: string) => {
 			const report = `${path}.json`;

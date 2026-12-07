@@ -820,7 +820,7 @@ The bake reads each material's base color factor and texture, its alpha mode and
 
 The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 
-An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
+An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked. It reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
 ### What assets optimize preserves
 
@@ -1282,7 +1282,7 @@ A budget file without `gpuPaths` supports every path. That default is strict on 
 
 The report prints each class and then the scene, each limit with its result. A failed limit also prints how far over it is: in bytes below 1 MiB, and in MiB above.
 
-The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
+The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. It reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
 
 ## shaders record
 

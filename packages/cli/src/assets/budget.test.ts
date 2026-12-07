@@ -24,9 +24,14 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
+import {
+	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
+	KHRTextureBasisu,
+} from '@gltf-transform/extensions';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import * as gpu from '../../../engine/src/generated/gpu.ts';
 import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
@@ -52,6 +57,7 @@ import {
 import { budgetOf, GPU_PATHS } from './budget-file.js';
 import { encodePixels } from './encoder.js';
 import { lodOf } from './lod-extension.js';
+import { glTFIO } from './pipeline.js';
 import {
 	drawsOf,
 	MORPH_FORMAT_BIT,
@@ -1205,6 +1211,29 @@ describe('a scene', () => {
 		expect(budgetLines(bc7Only)).toContain(
 			`  over  scene, first view, textures in GPU memory on astc: ${shown} over ${shown} by 3 bytes; the budget file leaves astc out`,
 		);
+	});
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(join(folder, 'props/cup.glb'));
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(folder, 'props/cup-meshopt'),
+		);
+		/** The budget of a scene of one model, with the model's name taken out. */
+		const budgetOfOne = async (path: string) => {
+			const name = basename(path);
+			const scene = join(folder, `${name}.json`);
+			const json = { models: [{ file: `props/${name}` }] };
+			writeFileSync(scene, JSON.stringify(json));
+			const result = await sceneBudget(scene, sceneOf(json, scene), undefined);
+			return JSON.parse(JSON.stringify(result).replaceAll(name, 'cup.glb'));
+		};
+		const ext = await budgetOfOne(older);
+		expect(ext.errors).toEqual([]);
+		expect(ext.models[0].placed.triangles).toBe(3);
+		expect(await budgetOfOne(newer)).toEqual(ext);
 	});
 
 	it('names a file that cannot be read, and exits with 1', async () => {

@@ -29,7 +29,7 @@ import {
 } from './budget-file.js';
 import { imageOf, readGltfFile } from './glb-patch.js';
 import { lodOf } from './lod-extension.js';
-import { glTFIO } from './pipeline.js';
+import { glTFIO, readModelToInspect } from './pipeline.js';
 import { budgetWarnings } from './report.js';
 import { drawsOf, pipelineKeysOf } from './shaders.js';
 
@@ -1172,7 +1172,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		for (const message of useErrors) errors.push(`${path}: ${message}`);
 		let doc;
 		try {
-			doc = await io.read(at);
+			doc = await readModelToInspect(io, at);
 		} catch (error) {
 			errors.push(`${path} cannot be read: ${reasonOf(error)}`);
 			continue;

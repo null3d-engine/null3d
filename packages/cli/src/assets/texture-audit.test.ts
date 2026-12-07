@@ -9,6 +9,7 @@ import {
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
 import jpeg from 'jpeg-js';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { webpHeader } from '../../../../tests/pages/lib/image-headers.ts';
 import { run as assets } from '../assets.js';
@@ -726,19 +727,10 @@ describe('assets texture-audit', () => {
 	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
 		const doc = chair(chairPng());
 		doc.createExtension(EXTMeshoptCompression).setRequired(true);
-		const bytes = Buffer.from(await (await glTFIO()).writeBinary(doc));
-		const older = join(scratch, 'chair-ext-meshopt.glb');
-		const newer = join(scratch, 'chair-khr-meshopt.glb');
-		writeFileSync(older, bytes);
-		// The newer name has the older name's length, so the file's chunk lengths still hold.
-		writeFileSync(
-			newer,
-			Buffer.from(
-				bytes.toString('latin1').replaceAll('EXT_meshopt_compression', 'KHR_meshopt_compression'),
-				'latin1',
-			),
+		const { older, newer } = writeMeshoptCopies(
+			await (await glTFIO()).writeBinary(doc),
+			join(scratch, 'chair-meshopt'),
 		);
-		expect(readFileSync(newer).includes('EXT_meshopt_compression')).toBe(false);
 		const ext = await audit(older);
 		const khr = await audit(newer);
 		expect(khr.code).toBe(1);

@@ -5,21 +5,25 @@ import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import {
 	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
 import { checkImpostorFile } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { UsageError } from '../args.js';
 import { run as runAssets } from '../assets.js';
 import { encodePng, readPng } from '../png.js';
 import {
+	bakeModelImpostor,
 	impostorFileNames,
 	impostorParts,
 	parseImpostorArgs,
 	run,
 	uprightImage,
 } from './impostor.js';
+import { glTFIO } from './pipeline.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'null3d-impostor-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -333,6 +337,25 @@ describe('assets impostor', () => {
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
 		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+	});
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(await squareModel('square-meshopt', { color: [0, 1, 0, 1] }));
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(scratch, 'square-meshopt'),
+		);
+		/** The bake's file without its images' names, and its two images. */
+		const bake = async (path: string) => {
+			const files = await bakeModelImpostor(path, join(scratch, 'meshopt-out'), 9, 8);
+			const { color, surface, ...file } = JSON.parse(readFileSync(files.json, 'utf8'));
+			return { file, color: readFileSync(files.color), surface: readFileSync(files.surface) };
+		};
+		const ext = await bake(older);
+		expect(await bake(newer)).toEqual(ext);
+		expect(ext.file.texels).toBe(8);
 	});
 
 	it('reports a model that it cannot read, and exits with 1', async () => {

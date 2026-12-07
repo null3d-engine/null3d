@@ -22,7 +22,7 @@ import {
 	worldNormals,
 	worldPositions,
 } from './mesh-reader.js';
-import { glTFIO, readModel } from './pipeline.js';
+import { glTFIO, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { Document, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -305,7 +305,7 @@ export function uprightImage({ width, height, data }) {
  * @returns {Promise<{ json: string, color: string, surface: string, bytes: number, atlas: { columns: number, rows: number } }>}
  */
 export async function bakeModelImpostor(input, out, views, texels) {
-	const doc = await readModel(await glTFIO(), input);
+	const doc = await readModelToInspect(await glTFIO(), input);
 	const { parts, min, max } = impostorParts(doc);
 	const atlas = octahedralAtlas(views);
 	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max });
