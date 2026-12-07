@@ -147,11 +147,13 @@ function coverageHash(groups) {
 }
 
 /**
- * A hash of one group of triangles that read a texture: its wrap modes and its triangles.
+ * A hash of one group of triangles that read a texture: its wrap modes and its triangles, at their
+ * source values too when it has them.
  *
  * @param {import('./padding.js').CoverageGroup} group
  */
-export const groupHash = ({ wrapS, wrapT, uvs }) => `${wrapS} ${wrapT} ${trianglesHash(uvs)}`;
+export const groupHash = ({ wrapS, wrapT, uvs, unrounded }) =>
+	`${wrapS} ${wrapT} ${trianglesHash(uvs)}${unrounded ? ` ${trianglesHash(unrounded)}` : ''}`;
 
 /** The hash of each triangle array, which the maps of one material share. */
 const triangleHashes = new WeakMap();

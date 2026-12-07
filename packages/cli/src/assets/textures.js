@@ -667,15 +667,16 @@ export function textureReaders(doc) {
  *
  * @param {Document} doc
  * @param {ReadonlySet<Accessor>} [rounded] Streams to read as the 16-bit integers that the
- *   quantize step will store them in, as {@link storedCoverage} gives them.
+ *   quantize step will store them in, as {@link storedCoverage} gives them. A group whose triangles
+ *   rounding moves keeps their source values too.
  * @returns {Map<Texture, CoverageGroup[]>}
  */
 export function textureCoverage(doc, rounded) {
-	/** @type {Map<Material, Map<string, Float32Array>>} */
+	/** @type {Map<Material, Map<string, { uvs: Float32Array, unrounded?: Float32Array }>>} */
 	const made = new Map();
 	/**
 	 * The triangles of a material's primitives through one set and transform, made once for all
-	 * the maps that read them alike.
+	 * the maps that read them alike, and at the source's coordinates too when rounding moves them.
 	 *
 	 * @param {Material} material
 	 * @param {number} set
@@ -685,15 +686,22 @@ export function textureCoverage(doc, rounded) {
 		const key = `${set} ${t.offset} ${t.rotation} ${t.scale}`;
 		const byKey = made.get(material) ?? new Map();
 		made.set(material, byKey);
-		let uvs = byKey.get(key);
-		if (!uvs) {
+		let found = byKey.get(key);
+		if (!found) {
 			const transform = transformOf(t);
-			uvs = sharedTriangles(
-				primitivesOf(material).map((p) => uvTriangles(p, set, transform, rounded)),
-			);
-			byKey.set(key, uvs);
+			const primitives = primitivesOf(material);
+			const uvs = sharedTriangles(primitives.map((p) => uvTriangles(p, set, transform, rounded)));
+			const rounds = primitives.some((p) => {
+				const uv = p.getAttribute(`TEXCOORD_${set}`);
+				return uv !== null && rounded?.has(uv) === true;
+			});
+			const unrounded = rounds
+				? sharedTriangles(primitives.map((p) => uvTriangles(p, set, transform)))
+				: undefined;
+			found = unrounded && !sameValues(unrounded, uvs) ? { uvs, unrounded } : { uvs };
+			byKey.set(key, found);
 		}
-		return uvs;
+		return found;
 	};
 	/** @type {Map<Texture, CoverageGroup[]>} */
 	const coverage = new Map();
@@ -701,8 +709,8 @@ export function textureCoverage(doc, rounded) {
 		/** @type {CoverageGroup[]} */
 		const groups = [];
 		for (const { material, set, transform, wrapS, wrapT } of readers) {
-			const uvs = trianglesOf(material, set, transform);
-			if (uvs.length > 0) groups.push({ wrapS, wrapT, uvs });
+			const triangles = trianglesOf(material, set, transform);
+			if (triangles.uvs.length > 0) groups.push({ wrapS, wrapT, ...triangles });
 		}
 		if (groups.length > 0) coverage.set(texture, groups);
 	}
@@ -710,9 +718,22 @@ export function textureCoverage(doc, rounded) {
 }
 
 /**
+ * True when two arrays hold the same values in the same order.
+ *
+ * @param {Float32Array} a
+ * @param {Float32Array} b
+ */
+function sameValues(a, b) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+/**
  * The triangles that read each texture, as {@link textureCoverage} gives them, at the texture
  * coordinates that the optimizer's output will store: the streams that the quantize step will
- * store in 16 bits are read rounded to them. Read it before the optimizer changes the model.
+ * store in 16 bits are read rounded to them, and at their source values as well. Read it before
+ * the optimizer changes the model.
  *
  * @param {Document} doc
  * @returns {Map<Texture, CoverageGroup[]>}

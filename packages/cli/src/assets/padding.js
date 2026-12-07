@@ -37,7 +37,10 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
  * @typedef {object} CoverageGroup
  * @property {WrapCode} wrapS
  * @property {WrapCode} wrapT
- * @property {Float32Array} uvs
+ * @property {Float32Array} uvs The triangles at the texture coordinates that the model stores.
+ * @property {Float32Array} [unrounded] The same triangles at the source's texture coordinates,
+ *   when the output stores them rounded to 16 bits. A texel whose center only one of them covers
+ *   is then no island texel.
  */
 
 /**
@@ -487,7 +490,9 @@ function drawTriangle(mask, all, width, height, group, t) {
 
 /**
  * The flags that the triangles give each texel of an image: `TOUCHED`, `CENTER` and `CORNER`,
- * of those that `all` asks for. It stops as soon as every texel holds every flag asked for.
+ * of those that `all` asks for. A group with source coordinates that the output rounds gives a
+ * texel its center flag only when its triangles cover the center both ways. The other flags come
+ * from the stored coordinates alone, which a later read of the output sees too.
  *
  * @param {readonly CoverageGroup[]} groups
  * @param {number} width
@@ -496,6 +501,30 @@ function drawTriangle(mask, all, width, height, group, t) {
  * @returns {Uint8Array}
  */
 function coverageFlags(groups, width, height, all = TOUCHED) {
+	const flags = drawnFlags(groups, width, height, all);
+	if ((all & CENTER) === 0 || !groups.some((group) => group.unrounded)) return flags;
+	const centers = drawnFlags(
+		groups.map(({ wrapS, wrapT, uvs, unrounded }) => ({ wrapS, wrapT, uvs: unrounded ?? uvs })),
+		width,
+		height,
+		CENTER,
+	);
+	for (let t = 0; t < flags.length; t++)
+		if ((u8(centers, t) & CENTER) === 0) flags[t] = u8(flags, t) & ~CENTER;
+	return flags;
+}
+
+/**
+ * The flags that the triangles of each group's `uvs` give each texel of an image, as
+ * {@link coverageFlags} asks for them. It stops as soon as every texel holds every flag asked for.
+ *
+ * @param {readonly CoverageGroup[]} groups
+ * @param {number} width
+ * @param {number} height
+ * @param {number} all
+ * @returns {Uint8Array}
+ */
+function drawnFlags(groups, width, height, all) {
 	const size = width * height;
 	const mask = new Uint8Array(size);
 	// The first texel that still lacks a flag only moves forward, so the search for it costs one

@@ -3,7 +3,16 @@ import { Document, type Primitive } from '@gltf-transform/core';
 import { KHRMaterialsVariants, KHRTextureTransform } from '@gltf-transform/extensions';
 import { transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
-import { encodePixels, keyValue, PADDING_KEY, paddingMark, withKeyValue } from './encoder.js';
+import {
+	type EncodedTexture,
+	encodePixels,
+	keyValue,
+	PADDING_KEY,
+	paddingMark,
+	type TextureJob,
+	withKeyValue,
+} from './encoder.js';
+import { encodeOnce } from './encoder-pool.js';
 import { resizeIslands, srgbToLinear } from './images.js';
 import {
 	type CoverageGroup,
@@ -48,6 +57,47 @@ describe('the island mask', () => {
 	it('keeps a sliver thinner than a texel', () => {
 		const mask = coverageMask([group([0.3, 0, 0.31, 0, 0.3, 1])], 10, 4);
 		expect(rows(mask, 10)).toEqual(Array(4).fill('0001000000'));
+	});
+
+	it('counts a center only when the stored and the source triangles both cover it', () => {
+		// In an 8 x 1 image, one stored square covers the centers of the third and fourth columns,
+		// and its source square only the fourth's. Another source square covers the centers of the
+		// seventh column, and its stored square stops short of them. The texels that a triangle
+		// touches come from the stored squares alone.
+		const square = (left: number, right: number) => [
+			left,
+			0,
+			right,
+			0,
+			left,
+			1,
+			right,
+			0,
+			right,
+			1,
+			left,
+			1,
+		];
+		const groups = [
+			{ ...group(square(0.25, 0.5)), unrounded: Float32Array.from(square(0.38, 0.5)) },
+			{ ...group(square(0.75, 0.8)), unrounded: Float32Array.from(square(0.75, 0.82)) },
+		];
+		expect(rows(centerMask(groups, 8, 1), 8)).toEqual(['00010000']);
+		expect(rows(coverageMask(groups, 8, 1), 8)).toEqual(['00110010']);
+	});
+
+	it('encodes again when only the source triangles of a texture differ', async () => {
+		let encodes = 0;
+		const encode = encodeOnce(async () => {
+			encodes++;
+			return {} as EncodedTexture;
+		});
+		const job = { bytes: new Uint8Array(4), kind: 'color', codec: 'etc1s', maxSide: 8, padding: 8 };
+		const stored = group([0, 0, 0.5, 0, 0, 0.5]);
+		const unrounded = { ...stored, unrounded: Float32Array.of(0, 0, 0.6, 0, 0, 0.6) };
+		for (const coverage of [[stored], [stored], [unrounded]])
+			await encode({ ...job, coverage } as TextureJob);
+		expect(encodes).toBe(2);
 	});
 
 	it('wraps a triangle across the image edge when the sampler repeats', () => {

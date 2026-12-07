@@ -242,7 +242,7 @@ Before the encoder makes the mip levels, the command fills that space. It reads 
 
 Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
 
-An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands.
+An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The output stores most texture coordinates as 16-bit integers. A texel is then an island texel only when the triangles cover its center both before and after rounding.
 
 The fill copies outward every texel that a triangle touches, except black texels of two kinds. A black texel whose center no triangle covers first takes the colors of the island's covered texels, and then spreads with them. A black edge texel beside a bright inside texel keeps its value, and does not spread.
 

@@ -415,26 +415,50 @@ describe('texture padding', () => {
 		expect(record.gutter).toBeCloseTo(GUTTER, 6);
 	});
 
-	it('marks the islands at the texture coordinates that the output stores', async () => {
-		// The second island's right edge lies past the centers of the next column of texels as
-		// floats, and short of them once rounded to the 16 bits that the output stores. That column
-		// is black in the source. The output's triangles do not cover its centers, so the fill must
-		// give it the island's color.
+	/**
+	 * Optimizes the islands with the right edge of one moved past the 16-bit step below the
+	 * centers of a column of texels, by a share of a step. Gives the edge's column as floats and
+	 * once rounded to the 16 bits that the output stores. Also gives the column's texels in the
+	 * output, along the island's rows, that are at most half as bright as the island.
+	 */
+	async function besideEdge(name: string, index: number, column: number, past: number) {
 		const steps = 65535;
-		const column = 224;
-		const edge = (Math.floor(((column + 0.5) / SIDE) * steps) + 0.4) / steps;
-		expect(edge * SIDE).toBeGreaterThan(column + 0.5);
-		expect((Math.round(edge * steps) / steps) * SIDE).toBeLessThan(column + 0.5);
-		const second = ISLANDS[1] as Island;
-		const quads = [ISLANDS[0] as Island, { ...second, wide: edge - second.u }];
-		const path = await writeModel('rounded-edge', quads, { base: islandPng(ISLANDS) });
+		const edge = (Math.floor(((column + 0.5) / SIDE) * steps) + past) / steps;
+		const island = ISLANDS[index] as Island;
+		const quads = ISLANDS.map((other) =>
+			other === island ? { ...island, wide: edge - island.u } : other,
+		);
+		const path = await writeModel(name, quads, { base: islandPng(ISLANDS) });
 		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
 		const { out, srgb } = await transcodeLevel(ktx2, 0);
-		const island = brightness(second.color, srgb);
-		for (let y = second.v * SIDE + 4; y < (second.v + second.size) * SIDE - 4; y++) {
+		const bright = brightness(island.color, srgb);
+		const dark = [];
+		for (let y = island.v * SIDE + 4; y < (island.v + island.size) * SIDE - 4; y++) {
 			const t = (y * SIDE + column) * 4;
-			expect(brightness(out.subarray(t, t + 3), srgb)).toBeGreaterThan(island / 2);
+			if (brightness(out.subarray(t, t + 3), srgb) <= bright / 2) dark.push(y);
 		}
+		return { float: edge * SIDE, stored: (Math.round(edge * steps) / steps) * SIDE, dark };
+	}
+
+	it('marks the islands at the texture coordinates that the output stores', async () => {
+		// The second island's right edge lies past the centers of the next column of texels as
+		// floats, and short of them once rounded. That column is black in the source. The output's
+		// triangles do not cover its centers, so the fill must give it the island's color.
+		const { float, stored, dark } = await besideEdge('rounded-edge', 1, 224, 0.4);
+		expect(float).toBeGreaterThan(224.5);
+		expect(stored).toBeLessThan(224.5);
+		expect(dark).toEqual([]);
+	});
+
+	it('fills a black column whose centers only the rounded island edge covers', async () => {
+		// The first island's right edge lies short of the centers of the next column as floats,
+		// and past them once rounded. That column is black in the source, outside the source's own
+		// island. The output's triangles cover its centers, so the fill must give it the island's
+		// color.
+		const { float, stored, dark } = await besideEdge('rounded-edge-out', 0, 96, 0.55);
+		expect(float).toBeLessThan(96.5);
+		expect(stored).toBeGreaterThan(96.5);
+		expect(dark).toEqual([]);
 	});
 
 	it('pads around the islands that the triangles cover before simplification', async () => {
