@@ -5,11 +5,13 @@
 // white, and with ?bloom the sphere must glow, as tests/image/hdr-limit.spec.ts checks. With ?nan a
 // plate beside the sphere gives off a bright light, and its upper half writes a NaN in every
 // channel instead: that half must draw black, the plate must draw, and with bloom the NaN must not
-// spread through the blur.
+// spread through the blur. With ?scale=<part> the scene draws at that fixed render scale, and the
+// final pass scales it up to the canvas.
 import { defineSketch } from '@null3d/engine';
 
 const BLOOM = new URL(import.meta.url).searchParams.has('bloom');
 const NAN = new URL(import.meta.url).searchParams.has('nan');
+const SCALE = Number(new URL(import.meta.url).searchParams.get('scale') ?? '1');
 
 /** The sphere's emissive intensity: a white emissive this bright passes the largest 16-bit float. */
 const GLOW = 100_000;
@@ -33,8 +35,12 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
-export default defineSketch(({ scene, materials, geometry, post }) => {
-	if (BLOOM) post.set({ bloom: { intensity: 0.02, threshold: 1, blend: 'add' } });
+export default defineSketch(({ scene, materials, geometry, post, quality }) => {
+	if (SCALE < 1) quality.set({ minRenderScale: SCALE, maxRenderScale: SCALE });
+	// Only the sphere glows: the threshold lies above the ?nan plate's light, so the plate's glow
+	// stays out of its NaN half. Bloom's first step limits the sphere's light to a ceiling above the
+	// threshold, so the glow takes a fifth of the chain's light to show around so small a sphere.
+	if (BLOOM) post.set({ bloom: { intensity: 0.2, threshold: 5, blend: 'add' } });
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,

@@ -173,6 +173,12 @@
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
+	"chromium-swiftshader/compat/hdr-limit-bloom-low.png": {
+		"test": "hdr-limit-bloom-low",
+		"tier": "compat",
+		"date": "2026-12-07",
+		"reason": "a new test: the branch has had no CI run that drew it; replace with CI's drawing"
+	},
 	"chromium-swiftshader/compat/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",
 		"tier": "compat",
@@ -424,6 +430,12 @@
 		"tier": "webgl2",
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+	},
+	"chromium-swiftshader/webgl2/hdr-limit-bloom-low.png": {
+		"test": "hdr-limit-bloom-low",
+		"tier": "webgl2",
+		"date": "2026-12-07",
+		"reason": "a new test: the branch has had no CI run that drew it; replace with CI's drawing"
 	},
 	"chromium-swiftshader/webgl2/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",
@@ -718,6 +730,12 @@
 		"tier": "webgpu",
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+	},
+	"chromium-swiftshader/webgpu/hdr-limit-bloom-low.png": {
+		"test": "hdr-limit-bloom-low",
+		"tier": "webgpu",
+		"date": "2026-12-07",
+		"reason": "a new test: the branch has had no CI run that drew it; replace with CI's drawing"
 	},
 	"chromium-swiftshader/webgpu/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",

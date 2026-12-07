@@ -4,9 +4,9 @@
 // A step down takes Jimenez's 13-tap filter (Call of Duty: Advanced Warfare): four groups of four
 // taps around the pixel and one group of the inner four, which read the source at half a target
 // pixel apart. The first step reads the scene color: it limits each tap to what a 16-bit float
-// holds, keeps the part of it that passes the threshold, and weighs each group by a Karis average,
-// so a single bright pixel cannot make the glow flicker as it moves. Each later step reads the
-// level above.
+// holds, keeps the part of it that passes the threshold, limits that to a ceiling above the
+// threshold, and weighs each group by a Karis average, so a single bright pixel cannot make the
+// glow flicker as it moves. Each later step reads the level above.
 //
 // A step up reads the level below with a 3x3 tent, one of its texels apart, and returns that light
 // times the step's mix, with the mix as alpha. The pipeline blends it over the target's own level
@@ -58,15 +58,28 @@ fn tap(uv: vec2f) -> vec3f {
     return limit_hdr(textureSampleLevel(source, source_sampler, at, 0.0).rgb);
 }
 
-/// A tap of a step down: on the first step, the part of the scene color that passes the
-/// threshold's soft step on its luminance.
+/// How many times brighter than the threshold's upper edge, or than white where the edge is lower,
+/// the first step lets a tap's brightest channel be.
+const CEILING = 128.0;
+
+/// A tap of a step down. On the first step: the part of the scene color that passes the
+/// threshold's soft step on its luminance, scaled down in its own hue until no channel passes the
+/// ceiling. The scene color of a sun's or a moon's disc can be thousands of times white across a
+/// patch of pixels, which the Karis average cannot tame, as every tap of a group is as bright.
+/// Every level of the chain would then stay far past white, and the tent of a coarse level's
+/// texels would show as a flat, hard-edged block after the tone curve.
 fn down_tap(uv: vec2f) -> vec3f {
     let c = tap(uv);
-    if settings.mode != 0u || settings.threshold <= 0.0 {
+    if settings.mode != 0u {
         return c;
     }
     let edge = settings.threshold + max(settings.knee, 0.0001);
-    return c * smoothstep(settings.threshold, edge, luminance(c));
+    var kept = c;
+    if settings.threshold > 0.0 {
+        kept = c * smoothstep(settings.threshold, edge, luminance(c));
+    }
+    let ceiling = CEILING * max(edge, 1.0);
+    return kept * (ceiling / max(max(kept.r, max(kept.g, kept.b)), ceiling));
 }
 
 /// The weight of a group of taps in a Karis average: a bright group counts less.
