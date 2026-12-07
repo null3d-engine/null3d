@@ -131,7 +131,8 @@ impl DebugView {
     /// The light-map views draw with a template of their own, whose debug view bits pick the
     /// view: none for the radiance, the low bit for the direction and the high bit for the zero
     /// texels. A pair whose material draws a light map (`light_map`) binds its maps through the
-    /// template that reads them; the zero view of a mesh that fell back from the second texture
+    /// template that reads them, and keeps the bits of a material with parallax, whose maps group
+    /// has a shape of its own; the zero view of a mesh that fell back from the second texture
     /// coordinates takes both bits, so it shows the fallback. Every other pair draws the view's
     /// marker through the template that binds no maps.
     pub const fn draw_key(self, key: DrawKey, light_map: LightMapUse) -> DrawKey {
@@ -170,11 +171,19 @@ impl DebugView {
                     | permutation::DEBUG_VIEW_HIGH,
                 faces,
             ),
-            Self::LightMap => light_map_view(0, light_map, faces),
-            Self::LightMapDirection => {
-                light_map_view(permutation::DEBUG_VIEW_LOW, light_map, faces)
-            }
-            Self::LightMapZero => light_map_view(permutation::DEBUG_VIEW_HIGH, light_map, faces),
+            Self::LightMap => light_map_view(0, light_map, key.permutation, faces),
+            Self::LightMapDirection => light_map_view(
+                permutation::DEBUG_VIEW_LOW,
+                light_map,
+                key.permutation,
+                faces,
+            ),
+            Self::LightMapZero => light_map_view(
+                permutation::DEBUG_VIEW_HIGH,
+                light_map,
+                key.permutation,
+                faces,
+            ),
         };
         DrawKey {
             template,
@@ -187,18 +196,33 @@ impl DebugView {
 }
 
 /// The template, permutation and state of a pair in the light-map view whose debug view bits are
-/// `view`: the template that binds the material's maps for a pair that draws its light map, with
-/// both bits in the zero view of a mesh that fell back from the second texture coordinates, and
-/// the marker's template, which has no view bits, for any other pair.
-const fn light_map_view(view: u32, light_map: LightMapUse, faces: u32) -> (u32, u32, u32) {
+/// `view`, from the permutation of the material's shading: the template that binds the material's
+/// maps for a pair that draws its light map, with both bits in the zero view of a mesh that fell
+/// back from the second texture coordinates, and the marker's template, which has no view bits,
+/// for any other pair. For a material with parallax, the maps template keeps the parallax bit, so
+/// the pipeline takes the layout of the parallax maps group that such a material binds, and the
+/// displacement bit, which the parallax bit needs. The view's builds move no vertex either way.
+const fn light_map_view(
+    view: u32,
+    light_map: LightMapUse,
+    material: u32,
+    faces: u32,
+) -> (u32, u32, u32) {
+    let parallax = if material & permutation::PARALLAX != 0 {
+        permutation::DISPLACEMENT | permutation::PARALLAX
+    } else {
+        0
+    };
     match light_map {
         LightMapUse::None => (template::LIGHT_MAP_VIEW, 0, faces),
         LightMapUse::FellBack if view == permutation::DEBUG_VIEW_HIGH => (
             template::LIGHT_MAP_VIEW_MAPS,
-            permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH,
+            permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH | parallax,
             faces,
         ),
-        LightMapUse::Mapped | LightMapUse::FellBack => (template::LIGHT_MAP_VIEW_MAPS, view, faces),
+        LightMapUse::Mapped | LightMapUse::FellBack => {
+            (template::LIGHT_MAP_VIEW_MAPS, view | parallax, faces)
+        }
     }
 }
 
@@ -527,6 +551,34 @@ mod tests {
         for line in lines {
             assert!(shader.contains(&line), "debug_view.wgsl lacks {line}");
         }
+    }
+
+    /// A material with parallax binds a maps group of the parallax shape, so its maps pipeline
+    /// keeps the bit that picks that layout, and the displacement bit that it needs. A displaced
+    /// material without parallax binds the plain shape and keeps neither, and the marker binds no
+    /// maps.
+    #[test]
+    fn a_parallax_pair_keeps_its_parallax_bits_where_it_binds_its_maps() {
+        let moved = permutation::DISPLACEMENT | permutation::PARALLAX;
+        let pair = |bits: u32| DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: bits | permutation::BUMP,
+            ..BLENDED
+        };
+        let (parallax, displaced) = (pair(moved), pair(permutation::DISPLACEMENT));
+        for (view, bits) in LIGHT_MAP_VIEWS {
+            let mapped = view.draw_key(parallax, LightMapUse::Mapped);
+            assert_eq!(mapped.permutation, bits | moved, "{view:?}");
+            let plain = view.draw_key(displaced, LightMapUse::Mapped);
+            assert_eq!(plain.permutation, bits, "{view:?}");
+            let marker = view.draw_key(parallax, LightMapUse::None);
+            assert_eq!(marker.permutation, 0, "{view:?}");
+        }
+        let fell_back = DebugView::LightMapZero.draw_key(parallax, LightMapUse::FellBack);
+        assert_eq!(
+            fell_back.permutation,
+            permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH | moved
+        );
     }
 
     #[test]

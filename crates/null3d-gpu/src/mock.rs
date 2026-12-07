@@ -7,7 +7,7 @@ use crate::caps::{
     TEXTURE_3D_SIZE,
 };
 use crate::drawlist::{
-    Command, NO_TARGET, Op, address, buffer_usage, compare, decode, filter, format, groups,
+    Command, NO_TARGET, Op, address, buffer_usage, compare, decode, filter, format, groups, layout,
     permutation, resource_kind, state_flags, template, texture_usage, upload_flags, vertex, view,
 };
 use std::collections::{HashMap, HashSet};
@@ -1157,7 +1157,9 @@ impl MockBackend {
     /// Fails when a group bound at a draw is not one that the pipeline's template binds at its
     /// index. WebGPU checks every bound group against the pipeline's layout when it draws, so a
     /// frame that binds another layout draws nothing on a device while this backend accepts it.
-    /// A template whose page decides its layouts is not judged.
+    /// The parallax forms of the frame group and the maps group, which a material with parallax
+    /// binds, may stand wherever the plain forms may. A template whose page decides its layouts is
+    /// not judged.
     fn check_bound_groups(&self, op: Op) -> Result<(), MockError> {
         let template = match self.pipeline_is_compute {
             true => self.compute_pipelines.get(&self.current_pipeline).copied(),
@@ -1172,19 +1174,24 @@ impl MockBackend {
         let Some(groups) = groups::of(template) else {
             return Ok(());
         };
-        for (index, &layout) in self.bound.iter().enumerate() {
-            if layout == 0 {
+        for (index, &bound) in self.bound.iter().enumerate() {
+            if bound == 0 {
                 continue;
             }
+            let plain = match bound {
+                layout::FRAME_PARALLAX => layout::FRAME,
+                layout::MATERIAL_MAPS_PARALLAX => layout::MATERIAL_MAPS,
+                _ => bound,
+            };
             if !groups
                 .get(index)
-                .is_some_and(|allowed| allowed.contains(&layout))
+                .is_some_and(|allowed| allowed.contains(&plain))
             {
                 return Err(MockError::WrongGroup {
                     op,
                     template,
                     index: index as u32,
-                    layout,
+                    layout: bound,
                 });
             }
         }

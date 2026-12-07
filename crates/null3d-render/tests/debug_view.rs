@@ -7,6 +7,8 @@
 mod common;
 
 use common::World;
+use null3d_core::layers::DEFAULT_LAYERS;
+use null3d_core::lights::SunShadow;
 use null3d_gpu::drawlist::{Op, permutation, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -17,6 +19,21 @@ type Commands = [(Op, Vec<u32>)];
 
 const LOW: u32 = permutation::DEBUG_VIEW_LOW;
 const HIGH: u32 = permutation::DEBUG_VIEW_HIGH;
+
+/// One cascade of 512 texels on each side, out to 30 m, on the default layer.
+const SUN: SunShadow = SunShadow {
+    cascades: 1,
+    map_size: 512,
+    bias: 0.5,
+    normal_bias: 1.0,
+    intensity: 1.0,
+    distance: 30.0,
+    auto: false,
+    contact: 0.0,
+    layers: DEFAULT_LAYERS,
+    hero: None,
+    hero_size: 0,
+};
 
 /// The permutation, without the bits that the device fixes, and the state flags of each debug view
 /// pipeline that a frame's list creates.
@@ -126,12 +143,22 @@ fn light_map_pipelines(commands: &Commands) -> Vec<(u32, u32)> {
 /// The world's lit and unlit objects draw no light map, so they take the marker's template in
 /// every light-map view. A light-mapped grid takes the view's own build of the template that binds
 /// its maps, and a grid whose light map reads the second set, which its mesh lacks, takes the
-/// fallback's build in the zero view.
+/// fallback's build in the zero view. A light-mapped grid with parallax takes the builds with the
+/// parallax and displacement bits. Under a sun that casts shadows, that grid casts with its own
+/// template's caster builds in the lit view, which move its vertices, and through the shadow depth
+/// template in the light-map views, which move none.
 fn check_light_maps<B: FrameBuilder>(mut world: World<B>, name: &str) {
     let mut mock = MockBackend::default();
-    world.add_light_mapped(4, false);
-    world.add_light_mapped(4, true);
-    world.step(&mut mock, true);
+    world.add_light_mapped(4, false, 0);
+    world.add_light_mapped(4, true, 0);
+    world.add_parallax(4);
+    world.renderer.settings_mut().set_sun_shadow(Some(SUN));
+    let lit = world.step(&mut mock, true);
+    assert_eq!(
+        casters(&lit),
+        [template::INSTANCED_STANDARD_MAPS],
+        "{name}: the lit view's casters"
+    );
     let mut made = Vec::new();
     for view in [
         DebugView::LightMap,
@@ -144,9 +171,11 @@ fn check_light_maps<B: FrameBuilder>(mut world: World<B>, name: &str) {
         assert!(debug_pipelines(&commands).is_empty(), "{name}: {view:?}");
         made.extend(light_map_pipelines(&commands));
         assert!(mock.draws > draws, "{name}: {view:?} draws");
+        assert!(casters(&commands).is_empty(), "{name}: {view:?} casters");
     }
     made.sort_unstable();
     let maps = template::LIGHT_MAP_VIEW_MAPS;
+    let moved = permutation::DISPLACEMENT | permutation::PARALLAX;
     assert_eq!(
         made,
         [
@@ -155,9 +184,21 @@ fn check_light_maps<B: FrameBuilder>(mut world: World<B>, name: &str) {
             (maps, LOW),
             (maps, HIGH),
             (maps, LOW | HIGH),
+            (maps, moved),
+            (maps, LOW | moved),
+            (maps, HIGH | moved),
         ],
         "{name}"
     );
+}
+
+/// The templates of the pipelines of a template's own caster builds that a frame's list creates.
+fn casters(commands: &Commands) -> Vec<u32> {
+    commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[2] & permutation::CASTER != 0)
+        .map(|(_, o)| o[1])
+        .collect()
 }
 
 #[test]

@@ -4126,8 +4126,11 @@ impl SceneSettings {
             return (key, self.texture_group(material, pipeline));
         }
         // A displaced material casts with its own template's caster builds, which move each vertex
-        // as its view does.
-        if pipeline.permutation & permutation::DISPLACEMENT != 0 {
+        // as its view does. A light-map debug view keeps the displacement bit of a material with
+        // parallax but moves no vertex, so its pair casts its mesh's shape.
+        if pipeline.permutation & permutation::DISPLACEMENT != 0
+            && pipeline.template == template::INSTANCED_STANDARD_MAPS
+        {
             let moved = permutation::DISPLACEMENT | permutation::PARALLAX | permutation::SKIN;
             let key = DrawKey {
                 template: pipeline.template,

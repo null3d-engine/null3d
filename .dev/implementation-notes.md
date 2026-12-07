@@ -1541,6 +1541,13 @@ the `DEBUG_VIEW_LEVELS` and `LOD_FADE` bits to the debug view template: 192 GLSL
 builds. That template stays in `shaders.ts`, where only development builds import it, so a release
 page downloads none of those builds.
 
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add two
+templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL builds and 2 WGSL
+builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds. Half of
+them are its parallax variants, which hold the `DISPLACEMENT` and `PARALLAX` bits and differ only in
+the maps group's layout, as the standard material's parallax caster builds do. Those variants grow
+the development module `shaders.ts` by about 150 KB.
+
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.
 Each is a case of the shader library, built for both targets. They add 2 GLSL builds and 2 WGSL

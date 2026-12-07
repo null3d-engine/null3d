@@ -66,8 +66,15 @@ The views draw with two development-only templates, which `debug_view.wgsl` buil
 `LIGHT_MAP_VIEW` definition. The maps template binds the material maps group and reads the second
 set of texture coordinates. Its two debug view bits pick the view.
 
-No bit draws the plain view, the low bit the direction and the high bit the zero view. Both bits mark a mesh that fell back from the
-second set.
+No bit draws the plain view, the low bit the direction and the high bit the zero view. Both bits
+mark a mesh that fell back from the second set.
+
+On WebGPU, a material with parallax binds its maps through a group of another layout. Its pairs
+keep the `PARALLAX` bit in the light-map views, and the `DISPLACEMENT` bit that the parallax bit
+needs, so the pipeline takes that layout. Two variants of the maps template always hold both bits.
+Their builds move no vertex: the views draw a displaced mesh without its displacement, as the other
+debug views do. So such a pair casts its shadow through the shadow depth template, as a pair in the
+other debug views does.
 
 The marker template binds no map. It draws dark blue for a material without a light map, or a mesh
 without texture coordinates. While a light-map view shows, the renderer picks the template for each
@@ -95,14 +102,22 @@ Options rejected:
   sample at the texel's center reads the same texel.
 - **Switches that rewrite the material values in TypeScript.** The core owns the direction's layer,
   the environment strength and the metalness in its rows. A sketch-thread rewrite would change the
-  sketch's own values, miss a light map that loads later, and need a list of every material. The upload's copy reaches all of them, and costs nothing while every
-  switch is off.
+  sketch's own values, miss a light map that loads later, and need a list of every material. The
+  upload's copy reaches all of them, and costs nothing while every switch is off.
+- **Parallax builds on WebGPU alone.** The core picks the same pipeline on both GPU paths, so
+  WebGL2 needs the builds too, as it does the standard material's parallax caster builds. They grow
+  the development shader module by about 150 KB, and a release page loads none of them.
+- **The marker for a material with parallax.** It would hide that material's light map, which is
+  what the views exist to show.
 
 ## Consequences
 
 - `crates/null3d-render/src/debug_view.rs` gains the three views, the template choice and the row
   switches, and `frame.rs` applies the switches at upload. `debug_view.wgsl` gains the light-map
   views, and `shaders.toml` their two templates. A production build holds neither template.
+- The mock GPU of the core's tests accepts the parallax layouts of the frame group and the maps
+  group wherever it accepts their plain layouts. Before, no core test drew a material with
+  parallax, and the mock refused the groups that WebGPU binds for one.
 - `ctx.debug` gains `lightMaps`, `lightMapDirections` and `metalEnvironment`. The page reads
   `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`, and `createEngine` takes `debug` under
   the address switches. `docs/api/debug.md`, `docs/guides/debugging.md` and the develop skill
