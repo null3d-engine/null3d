@@ -500,6 +500,9 @@ pub mod flag {
     /// The surface takes no light from the scene's reflection probes. It reads the environment's
     /// light alone where it lies inside a probe's box.
     pub const NO_PROBES: u32 = 1 << 17;
+    /// The surface takes none of the diffuse light of the environment, the reflection probes or
+    /// the probe grid, and keeps their reflection, for a surface whose light map holds that light.
+    pub const NO_ENVIRONMENT_DIFFUSE: u32 = 1 << 18;
     /// The shader takes none of the main directional light's contact shadows.
     pub const NO_CONTACT_SHADOWS: u32 = 1 << 20;
     /// The shader encodes its color without the tone curve on the 8-bit path, where it applies the
@@ -535,6 +538,7 @@ pub mod flag {
         (SECOND_UV_SLOTS, "SECOND_UV"),
         (LIGHT_MAP_RGBM, "LIGHT_MAP_RGBM"),
         (NO_PROBES, "NO_PROBES_FLAG"),
+        (NO_ENVIRONMENT_DIFFUSE, "NO_ENVIRONMENT_DIFFUSE_FLAG"),
         (NO_CONTACT_SHADOWS, "NO_CONTACT_SHADOWS_FLAG"),
         (NO_TONE_MAP, "NO_TONE_MAP"),
         (IRIDESCENCE, "IRIDESCENCE_FLAG"),

@@ -216,9 +216,92 @@ The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` tex
 
 </details>
 
-With `lightMapDirection`, the engine weights the light map at each pixel. The weight follows how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
+## The direction's weight
 
-The weight is a ratio against the bake's own normal, so a direction that points away from the surface weights the baked light to zero. A missing or stale direction is a blackout on those texels, not a small shading difference. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
+With `lightMapDirection`, the engine weights the light map at each pixel. The weight compares how far the shaded normal faces the stored direction with how far the mesh's own normal faces it. A normal map's relief then brightens where it faces the light of the bake, and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
+
+A well-formed bake stores a unit direction in world space. It points from the surface toward the light, and it lies in the surface's own hemisphere. The shader also takes a stored value that breaks these rules:
+
+- A direction below the surface is mirrored into the surface's hemisphere. A stale bake can leave one, and so can a direction that the bake worked out from direct light alone. The relief then takes light from the mirrored side, and the baked light stays.
+- A vector shorter than a quarter of unit length leans toward the mesh's normal. A zero texel gives one, and so do two opposing texels that the filter blends. A zero direction therefore lights the surface as light that falls straight onto it.
+- Without a normal map, the weight is exactly 1 for every stored value. With a normal map, it lies from 0 to 2. It reaches 0 only where the normal map bends the shaded normal past the surface's plane, away from the light.
+
+So a fault in the direction payload does not draw black. It draws relief lit from the wrong side, or flat light where the relief should show. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
+
+The guard leaves a unit direction in the surface's hemisphere exactly as it is. Three well-formed bakes still reach its other steps:
+
+- **The back face of a double-sided material.** The shader turns the mesh's normal toward the camera there, so a direction baked for the front lies below the back face. The mirror gives the back face the front's light, where a weight without the mirror would dim it to about a quarter.
+- **A grazing direction just under the plane.** Smoothed normals on a low-polygon mesh, under a low sun, can leave a direction a few degrees under the interpolated normal's plane. The mirror lifts it above the plane, which lowers a normal map's highlight there by up to a tenth: a weight of 1.44 in place of 1.57 at 5.7 degrees under the plane, with the normal map turned 30 degrees toward the light.
+- **A short filter blend.** Two texels of nearly opposite directions can blend to a vector shorter than a quarter. It leans a little toward the normal, which softens the relief by a few hundredths.
+
+<details>
+<summary>Technical details: the weight, step by step</summary>
+
+The shader reads the direction texel `t` at level 1. `n` is the mesh's interpolated unit normal, which faces the camera on the back faces of a double-sided material. `s` is the shaded normal after the normal map, and `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
+
+```text
+d = 2t - 1                      the stored vector, from -1 to 1 on each axis
+m = d - 2 min(n·d, 0) n         mirrored into the hemisphere of n
+v = m + max(0.25 - |d|, 0) n    leaned toward n when shorter than 0.25
+u = v / |v|
+weight = (1 + s·u) / (1 + n·u)
+L' = L × weight
+```
+
+After the mirror, `n·m` is 0 or more, and the lean adds a length of 0 or more along `n`. So `|v|` is never below 0.25/√2, about 0.18, and the division is always defined. `n·u` is 0 or more, so the denominator is at least 1, and the weight lies from 0 to 2. For a unit direction in the surface's hemisphere, `v` equals `d`, and the weight is the ratio of the two half-Lambert terms. A bake tool can write its directions against these steps.
+
+An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back as about 0.006 rather than 0. An `rgba16float` map reads an exact 0. Both are short vectors, and both lean to the normal.
+
+</details>
+
+## Metals and baked light
+
+A light map holds diffuse light. It lights a surface's diffuse color, and a metal has none, so a metal takes no light from its light map. It takes the light around it only by reflection: from the scene environment, or from a reflection probe. In a room with no direct light, a metal with `envIntensity: 0` under a light map draws black.
+
+A material's `envIntensity` scales the environment's light and the reflection probes' light alike: their reflections and their diffuse light. It does not scale the light probe grid. So `envIntensity: 0` takes away a surface's reflections, as well as the environment's diffuse light.
+
+A light-mapped surface at `envIntensity: 1` counts its diffuse light twice: once from its light map, and once from the environment or a probe. three.js adds the two as well, and the engine does the same by default. `environmentDiffuse: false` drops the second share and keeps the reflection. The light map then gives the diffuse light alone, and the environment or probe still gives the surface its gloss.
+
+## Indoor metals
+
+Indoors, the sky's environment puts the wrong room in a metal's reflection. A reflection probe that captures the light-mapped room gives the metal the right one:
+
+- Place a probe over the room with [`scene.createReflectionProbe`](../concepts/environment.md#reflection-probes), with its box on the room's walls.
+- Keep the metals at `envIntensity: 1`, the default, so they reflect the probe's capture.
+- Give every light-mapped surface `environmentDiffuse: false`. It keeps the probe's gloss, and its light map alone gives its diffuse light.
+- After a new bake, capture the probe again with `probe.capture()`.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials, geometry }) => {
+  const hall = await assets.loadGltf('/models/hall.glb');
+  scene.instantiate(hall);
+  const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
+  for (const file of hall.materialValues)
+    for (const material of file.materials) {
+      material.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
+      // The light map holds the room's diffuse light, so the probe adds only its reflection.
+      material.set({ environmentDiffuse: false });
+    }
+  // The probe captures the light-mapped hall, and its box sits on the hall's walls.
+  const probe = scene.createReflectionProbe({
+    box: { min: [-3, 0, -4], max: [3, 3, 2] },
+    position: [0, 1.4, -1.5],
+  });
+  scene.createMesh({
+    mesh: geometry.sphere({ radius: 0.2, widthSegments: 64, heightSegments: 32 }),
+    material: materials.standard({ color: '#e0a861', metalness: 1, roughness: 0.3 }),
+    position: [0, 1, -2],
+  });
+  // After a later bake swaps the maps, call probe.capture() so the metal reflects the new light.
+  return {};
+});
+```
+
+`probeReflections` decides whether a surface reads the probes at all. With `false`, a surface in the probe's box reads the environment instead, so a light-mapped wall would reflect the sky. Keep it on for this route. A matte surface that needs no gloss can take `envIntensity: 0` instead, which drops the probe and the environment together.
+
+A probe sees a metal prop too. A capture reads no probes, so the prop reflects only the environment there, and indoors it draws dark. Put the props on a layer that the camera draws and the probe's `layers` leave out. The [baked light demo](https://github.com/null3d-engine/null3d/tree/main/examples/baked-light) lights a brass vase and a steel ball this way.
 
 ## Save a grid that the engine baked
 

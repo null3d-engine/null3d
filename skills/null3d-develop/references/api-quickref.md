@@ -425,12 +425,16 @@ const brick = materials.standard({   // setMaps changes the maps later; the mesh
   lightMap: baked, lightMapIntensity: 1,     // baked light; load it with loadLightMap(url, { uvSet: 1 })
   lightMapDirection: bakedDirection,         // a directional bake: its directionTexture, the light
                                               // map's own texture with the direction in its level 1;
-                                              // bends the baked light with the normal map
+                                              // bends the baked light with the normal map; a
+                                              // direction below the surface or of zero length
+                                              // never darkens it
   lightMapOffset: [0, 0], lightMapRepeat: [1, 1],  // a bake's own placement of the light map; set() changes it
   lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8; set() changes it
   specularIntensityMap: spec, specularColorMap: tint,  // intensity in linear alpha; color in sRGB
-  envIntensity: 1,                   // the scene environment's light on this material
+  envIntensity: 1,                   // the environment's and the reflection probes' light on it
   probeReflections: true,            // the scene's reflection probes light it in their boxes
+  environmentDiffuse: true,          // false: no diffuse light from around it, reflections kept,
+                                     // for a light-mapped surface whose map holds that light
   uvTransform: { repeat: [4, 2], offset: [0, 0], rotation: 0 },  // every map; set() changes it
   mapUvTransforms: { emissiveMap: { repeat: [2, 2] } },  // one map's own, as a file gives it
 });
@@ -458,7 +462,7 @@ worn.destroy();   // objects that still use it draw nothing; its place frees onc
 - Full shaders work in `materials.shader`: a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one (`guides/custom-shaders`). They take no textures.
 - A custom material's `textures` option gives the textures that its WGSL declares, up to 6, fixed at creation. `references/shaders.md` section 4 has the rules. Standard texture maps do not reach `materials.shader`.
 - `material.destroy()` frees a material that no object needs. Objects that still use it draw nothing, and later calls with it throw E1101. Its textures stay: destroy them apart.
-- `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. With `probeReflections: false`, a surface keeps the environment's light where it lies in a reflection probe's box, and `set()` changes it. A ground plane made with `materials.shadowCatcher({ color, opacity })` shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
+- `envIntensity` scales the scene environment's light and the reflection probes' light on one standard material, times `setEnvironment`'s `intensity`; it does not scale the light probe grid. With `probeReflections: false`, a surface keeps the environment's light where it lies in a reflection probe's box, and `set()` changes it. A light map lights only the diffuse color, so a metal takes nothing from it: light a light-mapped room's metals with a reflection probe over the room at `envIntensity: 1`, and give the light-mapped surfaces `environmentDiffuse: false` so the probe adds their gloss without counting the map's light twice (`guides/baked-light-data#indoor-metals`). A ground plane made with `materials.shadowCatcher({ color, opacity })` shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
 - `set()` changes values cheaply at any time. A standard material's or a decal's maps change in place with `setMaps()`, which takes no new place in the table of 1,024 materials. A layer's maps need the layer at creation (`clearcoat: 0` and so on). The bump map, the displacement map and `parallax` stay as created, and a light map of another `scale` keeps the material's `lightMapIntensity`.
 - Other options that change the shader or the pipeline are fixed when you create the material. They are `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
 

@@ -322,6 +322,13 @@ const HEIGHT_NORMALS: u32 = 64u;
 
 /// The bit of a material's flags that says its light map holds RGBM texels.
 const LIGHT_MAP_RGBM: u32 = 65536u;
+/// The bit of a material's flags that drops the diffuse light of the environment, the reflection
+/// probes and the probe grid, and keeps their reflection (`flag::NO_ENVIRONMENT_DIFFUSE` in the
+/// core), for a surface whose light map holds that light.
+const NO_ENVIRONMENT_DIFFUSE_FLAG: u32 = 262144u;
+/// The length under which a light map's stored direction leans to the mesh's normal: a quarter of
+/// a unit direction. A well-formed bake's directions lie far above it.
+const SHORT_DIRECTION: f32 = 0.25;
 
 /// The base of the row's light map direction that shares the light map's own texture: add the mip
 /// level. A map's layer value stays below it, because it is a shared unit times the layer count
@@ -1539,15 +1546,22 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // turns toward that direction from the mesh's own normal, so a normal map's relief shows in
     // the baked light. A light map without a direction lights the surface evenly. The weight is
     // the surface's own half-Lambert term against the bake's, so a surface that faces as the bake
-    // did keeps its light; the bake's term is clamped so a surface that faces away from the light
-    // does not blow up.
+    // did keeps its light.
     if map_ready(light_map_direction) {
         let at = light_map_at(map_uv(flags, 5u, raw));
-        let direction = normalize(light_direction_texel(at).rgb * 2.0 - 1.0);
+        let stored = light_direction_texel(at).rgb * 2.0 - 1.0;
+        // A direction below the surface, which a stale bake or one of direct light alone leaves, is
+        // mirrored into the surface's hemisphere, so it cannot delete the baked light. A short
+        // vector, from a zero texel or from opposing texels that the filter blends, then leans to
+        // the mesh's normal. The mirror comes first, so the lean never cancels the vector.
+        let mirrored = stored - 2.0 * min(dot(input.normal, stored), 0.0) * input.normal;
+        let leaned = mirrored + input.normal * max(SHORT_DIRECTION - length(stored), 0.0);
+        let direction = normalize(leaned);
         let toward = dot(s.normal, direction);
         let baked = dot(input.normal, direction);
-        let weight = (0.5 + 0.5 * toward) / max(0.5 + 0.5 * baked, 0.25);
-        s.irradiance *= min(weight, 2.5);
+        // The bake's term is at least a half, so the weight lies between 0 and 2, and a surface
+        // without a normal map keeps its light whatever the direction holds.
+        s.irradiance *= (1.0 + toward) / (1.0 + baked);
     }
     return s;
 }
@@ -2452,8 +2466,13 @@ fn light_surface(
         }
 #endif
         var image = indirect_specular(m, radiance, irradiance, dfg);
+        // A surface whose light map holds the light around it takes only the reflection, and the
+        // reflection's multiple scattering, which reads the irradiance, stays whole: the diffuse
+        // light would count the map's light twice.
+        let diffuse_share = select(1.0, 0.0, (u32(material_row.strengths.z) & NO_ENVIRONMENT_DIFFUSE_FLAG) != 0u);
+        image.diffuse *= diffuse_share;
 #ifdef TRANSLUCENCY
-        back_indirect += environment_irradiance(env, -normal) * strength * occlusion;
+        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * diffuse_share;
 #endif
 #ifdef COAT_SHEEN
         // The sheen takes its share of the environment's light, and the coat reflects it at its

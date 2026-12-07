@@ -1,0 +1,177 @@
+// The baked-light regression fixture, on each GPU path (tests/pages/lightmap-regression.ts). One
+// light map holds the faults that a venue's bake can carry, and the scene has no environment and no
+// direct light, so the map alone lights the frames. The map loads without padding, and its loaded
+// direction keeps every zero texel of the file. In the file's 8-bit encoding and in a half-float
+// copy, where a zero direction reaches the shader as exactly 0:
+// - a direction exactly against the surface's normal, and one 150 degrees from it, keep the plain
+//   map's light: the shader mirrors them into the surface's hemisphere, where a weight without the
+//   mirror takes their light to 0 and to about a quarter;
+// - a block of zero-length directions keeps the plain map's light: it leans to the mesh's normal,
+//   where a plain normalize gives NaN for the half-float copy's exact zero;
+// - a block of zero-length directions inside the opposite ones keeps it too, along the edges where
+//   the filter blends the two, which a lean before the mirror cancels to zero;
+// - a block of zero radiance draws black, with the direction and without it.
+// The map with its direction must draw every pixel of the quad as the plain map does, since the
+// quad has no normal map: a mean over a block would hide a line one pixel wide.
+// A light map gives a metal nothing, so a light-mapped metal draws black until a room's reflection
+// probe and an environment strength of 1 give it the room's reflection, and black again at 0. A
+// metal draws the same with `environmentDiffuse: false`, which keeps every reflection. Under the
+// same probe, a light-mapped matte surface with the option keeps its plain map's light plus a faint
+// reflection, while the default adds the probe's diffuse light on top of the map's. Under a light
+// probe grid, which draws through the grid's own shader builds, the same holds in both encodings,
+// and the option drops the grid's diffuse light too. The page builds the map in code, so the test
+// keeps no reference image.
+import { expect, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+/** The mean color of a block of a frame, and its largest channel. */
+interface Block {
+	rgb: [number, number, number];
+	max: number;
+}
+
+/** What the page publishes. */
+interface LightmapRegressionResult {
+	tier: string;
+	ready: { formats: string[]; zeroDirections: number[] };
+	frames: Record<string, Record<string, Block>>;
+	steps: Record<string, number>;
+	failures: string[];
+	error?: string;
+}
+
+/** The zero texels of the fixture's direction: a block of 6 by 6 and one of 12 by 12. */
+const ZERO_DIRECTIONS = 6 * 6 + 12 * 12;
+/** The most that a block's channel may differ from the plain map's in the same place: rounding. */
+const SAME = 1.5;
+/**
+ * The largest step of one pixel between the map with its direction and the plain map. The weight
+ * is 1 on a quad without a normal map, so the two draw alike, and a GPU's division may round one
+ * pixel by a step.
+ */
+const ONE_STEP = 1;
+/**
+ * The largest channel of a black block: the final pass's dither moves a pixel by up to one 8-bit
+ * step.
+ */
+const BLACK = 1;
+/**
+ * The least that the lit map draws, so a comparison is not of two black blocks. The map's light
+ * lights a white matte surface at about 93 on every path, its texels' light over pi.
+ */
+const LEAST_LIT = 60;
+/**
+ * The least and the most that the probe's reflection adds to a matte surface without its diffuse
+ * light. It adds about 3, and the probe's diffuse light would add over 100.
+ */
+const LEAST_REFLECTION = 1.5;
+const MOST_REFLECTION = 12;
+/** The least that the probe's or the grid's diffuse light adds to a matte surface that takes it. */
+const LEAST_DIFFUSE = 40;
+/** The least that the metal draws when the probe's reflection reaches it. */
+const LEAST_METAL = 60;
+
+const PATHS = [
+	{ gpu: 'webgpu', tier: 'webgpu' },
+	{ gpu: 'compat', tier: 'webgpu-compat' },
+	{ gpu: 'webgl2', tier: 'webgl2' },
+] as const;
+
+/** Expects every channel of `block` within `most` of `reference`'s. */
+function expectNear(
+	block: Block | undefined,
+	reference: Block | undefined,
+	most: number,
+	what: string,
+) {
+	expect(block, what).toBeDefined();
+	expect(reference, what).toBeDefined();
+	for (let c = 0; c < 3; c++)
+		expect(
+			Math.abs((block?.rgb[c] ?? 0) - (reference?.rgb[c] ?? 0)),
+			`${what}, channel ${c}`,
+		).toBeLessThanOrEqual(most);
+}
+
+/** The mean of a block's three channels. */
+const mean = (block: Block | undefined) =>
+	((block?.rgb ?? [0, 0, 0]) as number[]).reduce((a, b) => a + b, 0) / 3;
+
+for (const { gpu, tier } of PATHS)
+	test(`a light map's faults draw as the fixture says on ${tier}`, async ({ page }) => {
+		test.setTimeout(120_000);
+		await page.setViewportSize({ width: 800, height: 600 });
+		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high`);
+		const result = await pageResult<LightmapRegressionResult>(page, 100_000);
+		expect(result.error).toBeUndefined();
+		expect(result.failures).toEqual([]);
+		expect(result.tier).toBe(tier);
+		const { frames, steps } = result;
+		const report = (name: string) =>
+			Object.entries(frames[name] ?? {})
+				.map(([place, block]) => `${place} ${block.rgb.map((c) => c.toFixed(1)).join('/')}`)
+				.join(', ');
+		for (const name of Object.keys(frames))
+			console.log(`LIGHTMAPREGRESSION ${tier} ${name}: ${report(name)}`);
+		console.log(`LIGHTMAPREGRESSION ${tier} steps: ${JSON.stringify(steps)}`);
+
+		// Both maps reach the shader with every zero direction of the file.
+		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
+		expect(result.ready.zeroDirections).toEqual([ZERO_DIRECTIONS, ZERO_DIRECTIONS]);
+
+		for (const light of ['', 'grid '])
+			for (const encoding of ['rgb8', 'half']) {
+				const plain = frames[`${light}plain:${encoding}`] ?? {};
+				const directional = frames[`${light}directional:${encoding}`] ?? {};
+				const what = `the ${encoding} map${light ? ' under the grid' : ''}`;
+				expect(mean(plain.lit), what).toBeGreaterThan(LEAST_LIT);
+				// The plain map lights every band alike apart from the zero block.
+				for (const place of ['opposed', 'zeroOpposed', 'below', 'zeroDirection'])
+					expectNear(plain[place], plain.lit, SAME, `${place} of ${what}`);
+				// The direction moves no pixel of a surface without a normal map, whatever it holds.
+				expect(steps[`${light}${encoding}`], `${what} with its direction`).toBeLessThanOrEqual(
+					ONE_STEP,
+				);
+				for (const place of ['lit', 'opposed', 'zeroOpposed', 'below', 'zeroDirection'])
+					expectNear(directional[place], plain[place], SAME, `${place} of ${what}, directional`);
+			}
+		for (const encoding of ['rgb8', 'half']) {
+			const plain = frames[`plain:${encoding}`] ?? {};
+			// Zero radiance draws black, with or without the direction.
+			expect(plain.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);
+			expect(frames[`directional:${encoding}`]?.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);
+			// A light map gives a metal nothing.
+			expect(plain.metal?.max).toBeLessThanOrEqual(BLACK);
+			expect(plain.metalKept?.max).toBeLessThanOrEqual(BLACK);
+		}
+		// The half-float copy holds the same light.
+		expectNear(frames['plain:half']?.lit, frames['plain:rgb8']?.lit, SAME, 'the half-float map');
+
+		const plain = frames['plain:rgb8'] ?? {};
+		const probe = frames.probe ?? {};
+		// The room's probe gives the metal its reflection, and an environment strength of 0 takes all
+		// of it away again. The option keeps every reflection of a metal.
+		expect(mean(probe.metal)).toBeGreaterThan(LEAST_METAL);
+		expectNear(probe.metalKept, probe.metal, SAME, 'the metal without diffuse light, probe');
+		expect(frames['metal-off']?.metal?.max).toBeLessThanOrEqual(BLACK);
+		// Without the probe, both matte surfaces draw the map's light alone.
+		expectNear(plain.kept, plain.lit, SAME, 'the matte surface without diffuse light, no probe');
+		expectNear(plain.doubled, plain.lit, SAME, 'the matte surface with diffuse light, no probe');
+		// Under the probe, the surface without diffuse light keeps the map's light and gains a faint
+		// reflection; the default adds the probe's diffuse light, counting the room's light twice.
+		const reflection = mean(probe.kept) - mean(plain.kept);
+		const diffuse = mean(probe.doubled) - mean(plain.doubled);
+		// Under the grid, the surface without diffuse light keeps the map's light and the probe's
+		// reflection, and the default takes the grid's light on top.
+		const grid = frames['grid plain:rgb8'] ?? {};
+		const gridReflection = mean(grid.kept) - mean(plain.kept);
+		const gridDiffuse = mean(grid.doubled) - mean(grid.kept);
+		console.log(
+			`LIGHTMAPREGRESSION ${tier}: the probe adds ${reflection.toFixed(1)} without diffuse light and ${diffuse.toFixed(1)} with it; the metal draws ${mean(probe.metal).toFixed(1)}; under the grid ${gridReflection.toFixed(1)} without diffuse light and ${gridDiffuse.toFixed(1)} more with it`,
+		);
+		expect(reflection).toBeGreaterThan(LEAST_REFLECTION);
+		expect(reflection).toBeLessThan(MOST_REFLECTION);
+		expect(diffuse).toBeGreaterThan(LEAST_DIFFUSE);
+		expect(gridReflection).toBeLessThan(MOST_REFLECTION);
+		expect(gridDiffuse).toBeGreaterThan(LEAST_DIFFUSE);
+	});
