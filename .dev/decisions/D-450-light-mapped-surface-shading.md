@@ -128,6 +128,16 @@ band differs from the first band's half beside it by at most 2 per pixel, the tw
 One run stored the normal in place of the 150-degree direction, which is how a guard that took the
 normal draws that half. There the 150-degree half differs by 11 to 12.
 
+The probes of the fixture's grid all hold the same light, so the grid adds the same light
+everywhere. Between squares of 16 pixels over the relief quads and the map quad, its light differs
+by 0.16 to 0.26% on the three paths.
+
+The test reads every path with 16-bit floats of scene color. WebGPU's default scene color,
+`rg11b10ufloat`, is written by rounding toward zero on this Mac's GPU. A smooth light then bands by
+one step of that format: at `?scene-format=rg11b10`, the `rgb8` relief quad's squares differ by
+2.1%. The fixture's figures above were drawn at that default, and 16-bit floats move WebGPU's by at
+most 0.4 levels.
+
 The baked light demo, with the probe and the two metals, started four times cold on each path on the
 same Mac. Each start opened the examples page at `?demo=baked-light` from `bun run dev`, in a new
 browser profile, at a load average of 17 to 18. The first frame came 1.18 to 1.76 s after the page
@@ -238,7 +248,9 @@ Rejected:
 - The test also draws the first two bands under a normal map tilted 45 degrees. There each faulted
   half of the second band draws every pixel as its mirror image beside it. The 150-degree half must
   draw as the 30-degree half, so a guard that gave a faulted texel the mesh's normal fails. The
-  check reads the frames without the probe grid, whose light differs by about 1% between places.
+  check reads the frames without the probe grid, under which the two halves draw only about 4 apart.
+- The test reads every path with 16-bit floats of scene color. An even probe grid must add the same
+  light over each relief quad and the map quad, within half a per cent.
 - The baked light demo puts a reflection probe over its room and two metal props on a layer that the
   probe leaves out. The room's light-mapped materials take `environmentDiffuse: false`.
 - The guide `guides/baked-light-data` gives the weight's formula, the guard and "Indoor metals" with

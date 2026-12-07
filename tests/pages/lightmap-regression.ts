@@ -8,7 +8,8 @@
 // every pixel of the map quad, so the test compares them. On each relief quad, which shows the
 // first two bands under a tilted normal map, it returns the largest step between each half of the
 // second band and the first band's half beside it, pixel by pixel, and the mean of each first half.
-import { createEngine } from '@null3d/engine';
+// Over each relief quad and the map quad it returns how evenly the grid adds its light.
+import { color, createEngine } from '@null3d/engine';
 import type { Frame } from './lib/frame-difference';
 import { run } from './lib/result';
 
@@ -22,6 +23,28 @@ const MAP = { x0: -0.64, y0: 0.76, x1: 0.64, y1: 1.4, width: 128, height: 64 } a
  * `band` in the world.
  */
 const RELIEF = { rgb8: -1.28, half: 0.64, y1: 0.4, band: 0.32 } as const;
+
+/** The quads whose light from the probe grid the page compares, by their corners in the world. */
+const GRID_QUADS = {
+	'relief rgb8': [
+		RELIEF.rgb8,
+		RELIEF.y1,
+		RELIEF.rgb8 + 2 * RELIEF.band,
+		RELIEF.y1 - 2 * RELIEF.band,
+	],
+	'relief half': [
+		RELIEF.half,
+		RELIEF.y1,
+		RELIEF.half + 2 * RELIEF.band,
+		RELIEF.y1 - 2 * RELIEF.band,
+	],
+	map: [MAP.x0, MAP.y1, MAP.x1, MAP.y0],
+} as const;
+/** The side of the squares that the grid's light is compared over, and the edge left out, in pixels. */
+const SQUARE = 16;
+const EDGE = 8;
+/** The linear light of each 8-bit sRGB level. */
+const LINEAR = Float64Array.from({ length: 256 }, (_, level) => color.srgbToLinear(level / 255));
 
 /** The places that the test reads: radiance texels of the map quad, and world points under it. */
 const TEXELS = {
@@ -134,6 +157,39 @@ function relief(frame: Frame, left: number): { top: ReliefHalf; bottom: ReliefHa
 	return { top: half(y0), bottom: half(y0 + band) };
 }
 
+/**
+ * How evenly `grid` adds light to `before` over the quad from `x0, y0` to `x1, y1`: the light added
+ * in each square inside the quad's edge, in linear light, gives the largest gap between two squares
+ * of one channel, as a share of that channel's mean light in `grid`.
+ */
+function gridSpread(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): number {
+	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
+	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
+	let spread = 0;
+	for (let c = 0; c < 3; c++) {
+		let least = Number.POSITIVE_INFINITY;
+		let most = Number.NEGATIVE_INFINITY;
+		let light = 0;
+		let count = 0;
+		for (let y = top + EDGE; y + SQUARE <= bottom - EDGE; y += SQUARE)
+			for (let x = left + EDGE; x + SQUARE <= right - EDGE; x += SQUARE) {
+				let added = 0;
+				for (let row = y; row < y + SQUARE; row++)
+					for (let column = x; column < x + SQUARE; column++) {
+						const at = 4 * (row * grid.width + column) + c;
+						const shown = LINEAR[grid.pixels[at] as number] as number;
+						added += shown - (LINEAR[before.pixels[at] as number] as number);
+						light += shown;
+						count++;
+					}
+				least = Math.min(least, added / (SQUARE * SQUARE));
+				most = Math.max(most, added / (SQUARE * SQUARE));
+			}
+		spread = Math.max(spread, (most - least) / (light / count));
+	}
+	return spread;
+}
+
 run('lightmap-regression', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
@@ -193,7 +249,7 @@ run('lightmap-regression', async () => {
 	const reliefs: Record<string, ReturnType<typeof relief>> = {};
 	// The map quad with the plain map and with its direction, in each encoding, under the light
 	// that the name before the encoding gives.
-	const swaps = async (light: string) => {
+	const swaps = async (light: string): Promise<Record<string, Frame>> => {
 		const shown: Record<string, Frame> = {};
 		for (const name of ['plain:rgb8', 'directional:rgb8', 'plain:half', 'directional:half']) {
 			shown[name] = await show(name);
@@ -206,6 +262,7 @@ run('lightmap-regression', async () => {
 			);
 			reliefs[`${light}${encoding}`] = relief(shown['plain:rgb8'] as Frame, RELIEF[encoding]);
 		}
+		return shown;
 	};
 	await swaps('');
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
@@ -217,9 +274,15 @@ run('lightmap-regression', async () => {
 	while ((probe.metal?.max ?? 0) < 32 && performance.now() < until)
 		probe = blocks(await engine.captureFrame());
 	frames.probe = blocks(await steady());
-	frames['metal-off'] = blocks(await show('metal-off'));
+	const probeOnly = await show('metal-off');
+	frames['metal-off'] = blocks(probeOnly);
 	await show('grid');
-	await swaps('grid ');
+	const underGrid = await swaps('grid ');
+	// The probe-only frame shows the map quad's last material, the half-float map with its
+	// direction, so the grid's frame of that material is the one to compare.
+	const gridSpreads: Record<string, number> = {};
+	for (const [quad, corners] of Object.entries(GRID_QUADS))
+		gridSpreads[quad] = gridSpread(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, failures };
+	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, gridSpreads, failures };
 });

@@ -18,16 +18,20 @@
 // it. The exact opposite draws as the normal, and the 150-degree direction as its mirror image, the
 // 30-degree direction, which draws brighter or darker than the normal by its tilt. A guard that
 // gave every faulted texel the normal would draw the 150-degree half as the normal. The relief
-// checks read the frames without the probe grid, whose light differs by about one per cent between
-// places.
+// checks read the frames without the probe grid, under which the two halves draw only about 4
+// apart.
 // A light map gives a metal nothing, so a light-mapped metal draws black until a room's reflection
 // probe and an environment strength of 1 give it the room's reflection, and black again at 0. A
 // metal draws the same with `environmentDiffuse: false`, which keeps every reflection. Under the
 // same probe, a light-mapped matte surface with the option keeps its plain map's light plus a faint
 // reflection, while the default adds the probe's diffuse light on top of the map's. Under a light
 // probe grid, which draws through the grid's own shader builds, the same holds in both encodings,
-// and the option drops the grid's diffuse light too. The page builds the map in code, so the test
-// keeps no reference image.
+// and the option drops the grid's diffuse light too. Every probe of the grid holds the same light,
+// so the grid adds the same light everywhere: over each relief quad and the map quad, the light it
+// adds in squares of 16 pixels differs by at most half a per cent of their light. Every path draws
+// 16-bit floats of scene color. WebGPU's default small-float scene color, which some GPUs write by
+// rounding toward zero, would band a smooth light by one of its steps. The page builds the map in
+// code, so the test keeps no reference image.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -50,6 +54,7 @@ interface LightmapRegressionResult {
 	frames: Record<string, Record<string, Block>>;
 	steps: Record<string, number>;
 	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
+	gridSpreads: Record<string, number>;
 	failures: string[];
 	error?: string;
 }
@@ -94,6 +99,12 @@ const LEAST_RELIEF = 4;
  * its own step of the final pass's dither.
  */
 const TWO_PLACES = 2;
+/**
+ * The largest gap between two squares of a quad in the light that the probe grid adds, as a share of
+ * their light. What is left of the dither in the squares' means spreads them by up to about a
+ * quarter of a per cent, and one step of a small-float scene color is one to three per cent.
+ */
+const EVEN_GRID = 0.005;
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -125,7 +136,7 @@ for (const { gpu, tier } of PATHS)
 	test(`a light map's faults draw as the fixture says on ${tier}`, async ({ page }) => {
 		test.setTimeout(120_000);
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high`);
+		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high&scene-format=rgba16f`);
 		const result = await pageResult<LightmapRegressionResult>(page, 100_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
@@ -139,6 +150,7 @@ for (const { gpu, tier } of PATHS)
 			console.log(`LIGHTMAPREGRESSION ${tier} ${name}: ${report(name)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} steps: ${JSON.stringify(steps)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} reliefs: ${JSON.stringify(result.reliefs)}`);
+		console.log(`LIGHTMAPREGRESSION ${tier} grid spreads: ${JSON.stringify(result.gridSpreads)}`);
 
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
@@ -209,4 +221,8 @@ for (const { gpu, tier } of PATHS)
 		expect(diffuse).toBeGreaterThan(LEAST_DIFFUSE);
 		expect(gridReflection).toBeLessThan(MOST_REFLECTION);
 		expect(gridDiffuse).toBeGreaterThan(LEAST_DIFFUSE);
+		// The grid adds the same light everywhere.
+		expect(Object.keys(result.gridSpreads)).toEqual(['relief rgb8', 'relief half', 'map']);
+		for (const [quad, spread] of Object.entries(result.gridSpreads))
+			expect(spread, `the grid's light over the ${quad} quad`).toBeLessThanOrEqual(EVEN_GRID);
 	});
