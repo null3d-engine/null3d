@@ -58,10 +58,15 @@ a source model and an optimized one, and say how much the padding would cover.
   share one position stream differ too, and none of 279 sample models has them. Such a set's
   island edges can lie up to half a 16-bit step from the stored ones.
 - The padding is one fill in a fixed order. First, the dark texels that a triangle touches, but
-  whose centers it does not cover, take the covered texels' colors. Then the space between islands
-  fills from both.
-- A fill of its own output changes no texel. On the reviewer's 10 real models, a second
-  `assets pad` keeps the bytes of every image.
+  whose centers it does not cover, take the covered texels' colors. That step grows rings only
+  until those texels have values. Then the space between islands fills from both.
+- Dark has one limit for each format, which the fill, the texture audit and the reports'
+  near-black shares read from one table. Each limit is at most the format's encode noise, and the
+  code refuses to load otherwise.
+- A fill of its own output changes no texel. Each choice of the fill reads only texels whose
+  values the fill keeps. So the bright inside texel that keeps a dark edge texel out of the fill
+  has its center covered too. On the reviewer's 10 real models, a second `assets pad` keeps the
+  bytes of every image.
 - Every command that reads a model without rewriting it reads every model that `assets pad`
   reads. A file that requires `KHR_meshopt_compression` gives the same result as its copy under
   `EXT_meshopt_compression`.
@@ -170,21 +175,52 @@ others come from the same chair after each command.
 In every run the leg's nearest black lies 16 texels out, which mip level 4 reads first. The
 optimizer stores the coordinates as 16-bit integers, so its triangles touch 26 more texels of the
 leg's paint, which the fill copies outward too. The JPEG and UASTC encodes lift part of the black
-off 0, and a rule of exact zeros would miss it. Each stays at most 32 of 255, which the lossy rule
-counts.
+off 0, and a rule of exact zeros would miss it. Each stays at most 16 of 255, within the dark limit
+of its format.
 
 | `assets texture-audit` on | Islands | Audit time | Peak memory | `assets pad` time |
 | --- | --- | --- | --- | --- |
-| A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 4.48 to 5.01 s | 0.39 GB | 2.68 to 3.14 s |
-| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 11.07 to 13.08 s | 0.96 GB | 6.00 to 7.67 s |
+| A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 1.29 to 1.52 s | 0.39 GB | 0.85 to 1.03 s |
+| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 3.94 to 4.76 s | 1.07 GB | 2.33 to 3.88 s |
+
+A scratch script filled 141 images of real models, fixtures and optimizer outputs, in PNG, JPEG,
+ETC1S and UASTC. On each, the first step that stops early gives the bytes of the whole first
+step, and a second fill changes no byte. Before the bright inside texel had to have its center
+covered, a second fill moved 2 texels of one statue map. There a texel whose corners the
+triangles cover, but not its center, turned bright, and the dark edge texels beside it left the
+sources.
+
+Within the ring of SheenChair's occlusion map, beside bright islands, the fill of the commit
+before left 54 pure-black and 1,141 near-black texels. It now leaves 56 and 160.
+
+A trace follows the fill's averages back to the texels they read. Each of the 216 reads a dark
+texel of the island's own, and 174 read only the island's own texels. The other 42 take up to a
+third of their weight from partly covered texels above the dark limit. Those lie at 17 to 209 of
+255, so they can only lift them.
+
+A probe counts the texels whose centers only one of the float and the rounded outlines covers.
+Of those, it counts the ones that end dark beside a bright island, at the fill's own dark limit.
+It finds 3 at the commit before and 1 now.
+
+That one, on BoomBox, is a partly covered texel at 12 that the first step sets to 14. It averages
+four covered texels of its island, at 10 to 21 of 255. So its dark is the island's own, and 1 is
+the probe's figure.
 
 How the texture audit's data was produced: the chair is the fixture of `texture-audit.test.ts`,
 which counts the PNG's figures by hand. A scratch script ran each command on it and read the JSON
 reports. Another wrote the two atlases, each island a square of its own color with black between.
 
 The times are whole runs of each command on Node 24.22, three each, on the machine above. They ran
-in the CPU lane of its job queue, at a load of 35 to 62, so a quiet machine runs both commands
-faster. The audit takes 1.6 to 1.7 times the pad's time.
+in the CPU lane of its job queue, at a load of 17 to 21. The audit's median time is 1.4 to 1.6
+times the pad's.
+
+The commit before the near-black fill ran in turns with them, and wrote the same reports and
+padded files. On the two atlases, its audit took 1.29 to 1.69 s and 3.98 to 4.49 s. Its pad took
+0.74 to 0.83 s and 2.89 to 3.66 s.
+
+The fill reads its texels through typed readers. On 25 images of real models and the two atlases,
+the fill alone takes 10.62 s on Node and 11.06 s on Bun 1.4.4. With one shared reader it takes
+12.07 s and 14.85 s, and gives the same bytes.
 
 ## Look
 
@@ -300,6 +336,17 @@ the sum by up to three times the noise, so the audit widens it by that much.
 A square darker or brighter than an island texel by more than that differs from it by more than
 the noise in some channel. So the at-risk rule, which compares each channel, names it too.
 
+A texel is dark when its red, green and blue are each at most its format's dark limit. That is 16
+of 255 in a PNG. In a lossy format it is the encode noise: 24 for JPEG and UASTC, and 40 for ETC1S.
+The fill's first step, the audit and the reports' near-black shares all use that limit.
+
+A PNG limit of 0 counted the near-black background of SheenChair's occlusion map as island
+color where a triangle touched it. The fill then copied it beside bright islands.
+
+Each dark limit is at most its format's noise. Two dark colors then differ by no more than the noise
+in any channel. So black beside a dark island, which the fill keeps, is no other color to the
+audit. A table holds both figures, and the code checks the inequality when it loads.
+
 The fill blends a color map in linear light. The sRGB encoding is concave, so each channel of a
 linear blend, read back in sRGB, is at least the plain blend of the bytes. The sum then stays at
 or above the darkest island's.
@@ -390,6 +437,9 @@ Options rejected for the texture audit:
 - One reader for every kind of array. V8 reads through a function several times slower once it
   has seen many kinds. With one reader, in the same runs, the audit gave the same reports in 11.86
   to 13.18 s and 36.18 to 37.34 s. The audit reads each array through a reader of its kind.
+- Near black by the sum of red, green and blue, at most 48. An island of (40, 4, 4) would then
+  count as dark, so the fill would keep the black at its edge. The audit's channel test names that
+  black, since its red differs by 40, more than the PNG's noise of 32.
 - A range with no move test. Without it, the audit named islands in 23 of 28 correctly padded
   models, 916 of them in ToyCar's padded maps. A test pads a normal map whose fill points out more
   than its islands' normals, and fails without the move test.

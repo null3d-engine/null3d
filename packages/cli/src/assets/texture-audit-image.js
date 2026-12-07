@@ -11,12 +11,13 @@ import { imageHeader } from './audit-image.js';
 import { fillSource, fullLevels } from './pad-image.js';
 import {
 	centerMask,
+	DARK_LIMIT,
+	ENCODE_NOISE,
 	f32,
 	f64,
 	gutterShare,
 	i32,
 	islandMasks,
-	NEAR_BLACK,
 	padIslands,
 	pureBlackShare,
 	u8,
@@ -24,7 +25,6 @@ import {
 	WRAP,
 	wrapped,
 } from './padding.js';
-import { basisCodec } from './textures.js';
 
 /** @import { TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
@@ -87,7 +87,7 @@ import { basisCodec } from './textures.js';
  *   island texel lies in it.
  * @property {number | null} gutterBlack The share of those texels whose red, green and blue are 0.
  * @property {number | null} gutterNearBlack The share of those texels whose red, green and blue are
- *   all at most the near-black value.
+ *   all at most the format's dark limit.
  * @property {{ now: number, padded: number } | null} covered The share of its texels that the
  *   islands' colors cover: the island texels, and the texels of the padding's ring around them
  *   that are not stray. Now, and after the fill, which covers the whole ring.
@@ -343,26 +343,6 @@ export function firstLevel(distance) {
 	let level = 0;
 	while (levelReach(level) < distance) level++;
 	return level;
-}
-
-/**
- * The least difference, in steps of 255, that the audit counts as another color in each format: how
- * far an encode and a second fill move a correctly padded gutter. Each figure is the smallest step
- * of 8 at which no correctly padded texture of the real sample models has an island at risk, plus
- * one step. D-452 gives the sweep.
- */
-export const ENCODE_NOISE = /** @type {const} */ ({ png: 32, jpeg: 24, etc1s: 40, uastc: 24 });
-
-/**
- * The encode noise of a texture's file.
- *
- * @param {string} mimeType
- * @param {Uint8Array} bytes
- */
-function encodeNoise(mimeType, bytes) {
-	if (mimeType === 'image/png') return ENCODE_NOISE.png;
-	if (mimeType === 'image/jpeg') return ENCODE_NOISE.jpeg;
-	return basisCodec(bytes) === 'uastc' ? ENCODE_NOISE.uastc : ENCODE_NOISE.etc1s;
 }
 
 /**
@@ -624,7 +604,7 @@ export async function measureTexture(job) {
 	};
 	if (width === 0 || height === 0) return empty;
 	const size = width * height;
-	const masks = source ? islandMasks(job.coverage, source.pixels, source.lossy) : undefined;
+	const masks = source ? islandMasks(job.coverage, source.pixels, source.format) : undefined;
 	const islands = masks?.islands ?? centerMask(job.coverage, width, height);
 	const labels = new Int32Array(size);
 	// A sampler that repeats the texture reads across its border, so distances to other islands
@@ -675,7 +655,7 @@ export async function measureTexture(job) {
 		const before = source.pixels.data;
 		const padded = { ...source.pixels, data: before.slice() };
 		padIslands(padded, masks, job.padding, source.kind);
-		const noise = encodeNoise(job.mimeType, job.bytes);
+		const noise = ENCODE_NOISE[source.format];
 		const stray = strayTexels(
 			source.pixels,
 			padded,
@@ -684,7 +664,7 @@ export async function measureTexture(job) {
 			reach,
 			wrap,
 			noise,
-			source.lossy,
+			source.format !== 'png',
 		);
 		const ring = chebyshevWalk(masks.mask, width, height, INSIDE);
 		let coveredNow = 0;
@@ -714,7 +694,7 @@ export async function measureTexture(job) {
 		}
 		measures = {
 			gutterBlack: pureBlackShare(source.pixels, islands),
-			gutterNearBlack: pureBlackShare(source.pixels, islands, NEAR_BLACK),
+			gutterNearBlack: pureBlackShare(source.pixels, islands, DARK_LIMIT[source.format]),
 			covered: { now: coveredNow / size, padded: coveredPadded / size },
 		};
 	}

@@ -25,10 +25,10 @@ import {
 } from './encoder.js';
 import { decodeImage, MAX_TEXTURE_SIDE, pngPixels, textureSize } from './images.js';
 import {
+	DARK_LIMIT,
 	gutterChanged,
 	gutterShare,
 	islandMasks,
-	NEAR_BLACK,
 	padIslands,
 	pureBlackShare,
 } from './padding.js';
@@ -36,7 +36,7 @@ import { basisCodec } from './textures.js';
 
 /** @import { Codec, TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
-/** @import { CoverageGroup, IslandMasks } from './padding.js' */
+/** @import { CoverageGroup, ImageFormat, IslandMasks } from './padding.js' */
 
 /**
  * An image to pad.
@@ -71,7 +71,7 @@ import { basisCodec } from './textures.js';
  *   when the tool could not read its pixels.
  * @property {BlackShares | null} gutterBlack The same share among the gutter's texels alone.
  * @property {BlackShares | null} gutterNearBlack The share of the gutter's texels whose red,
- *   green and blue all lie at or below the near-black value.
+ *   green and blue all lie at or below the format's dark limit.
  * @property {{ mean: number, max: number } | null} islandChange For a JPEG that encodes again, the
  *   mean and the largest change of a red, green or blue value of the island texels, out of 255.
  */
@@ -84,7 +84,7 @@ export const JPEG_QUALITY = 95;
  *
  * @typedef {object} FillSource
  * @property {Pixels} pixels The top level as 8-bit RGBA.
- * @property {boolean} lossy True for a JPEG or KTX2 file, whose encode moved its values a little.
+ * @property {ImageFormat} format PNG, JPEG, or the codec of a KTX2 file.
  * @property {TextureKind} kind How the fill averages: a KTX2 file of sRGB values fills as color,
  *   and a linear one as the normals or data that its slots read.
  * @property {number} levels The mip levels that the engine samples: a KTX2 file's own, and every
@@ -115,15 +115,16 @@ export async function fillSource(bytes, mimeType, kind) {
 	if (mimeType === 'image/png') {
 		const png = decodePngFile(bytes);
 		const pixels = pngPixels(png);
-		return { pixels, lossy: false, kind, levels: fullLevels(pixels.width, pixels.height), png };
+		return { pixels, format: 'png', kind, levels: fullLevels(pixels.width, pixels.height), png };
 	}
 	if (mimeType === 'image/jpeg') {
 		const pixels = decodeImage(bytes, 'image/jpeg');
-		return { pixels, lossy: true, kind, levels: fullLevels(pixels.width, pixels.height) };
+		return { pixels, format: 'jpeg', kind, levels: fullLevels(pixels.width, pixels.height) };
 	}
 	if (mimeType !== 'image/ktx2')
 		return `the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${mimeType || 'an image of no type'}`;
-	if (!basisCodec(bytes)) return 'it holds no Basis Universal data';
+	const codec = basisCodec(bytes);
+	if (!codec) return 'it holds no Basis Universal data';
 	let decoded;
 	try {
 		decoded = await decodeKtx2(bytes);
@@ -133,7 +134,7 @@ export async function fillSource(bytes, mimeType, kind) {
 	const { width, height, data, srgb } = decoded;
 	return {
 		pixels: { width, height, data },
-		lossy: true,
+		format: codec,
 		kind: srgb ? 'color' : kind === 'normal' ? 'normal' : 'data',
 		levels: imageHeader(bytes, mimeType).levels,
 	};
@@ -145,10 +146,12 @@ export async function fillSource(bytes, mimeType, kind) {
  * @param {Pixels | null} pixels
  * @param {Uint8Array | null} mask
  * @param {string} kept
+ * @param {ImageFormat | null} format The image's format, which sets what counts as near black;
+ *   null with no pixels.
  * @returns {PaddedImage}
  */
-function keptImage(pixels, mask, kept) {
-	const shares = pixels && sameShares(pixels, mask);
+function keptImage(pixels, mask, kept, format) {
+	const shares = pixels && format && sameShares(pixels, mask, DARK_LIMIT[format]);
 	return {
 		bytes: null,
 		kept,
@@ -167,11 +170,12 @@ function keptImage(pixels, mask, kept) {
  *
  * @param {Pixels} pixels
  * @param {Uint8Array | null} mask
+ * @param {number} darkest The format's dark limit, the largest channel of a near-black texel.
  */
-function sameShares(pixels, mask) {
+function sameShares(pixels, mask, darkest) {
 	const all = pureBlackShare(pixels);
 	const gutter = mask ? pureBlackShare(pixels, mask) : all;
-	const near = pureBlackShare(pixels, mask ?? undefined, NEAR_BLACK);
+	const near = pureBlackShare(pixels, mask ?? undefined, darkest);
 	return {
 		black: { before: all, after: all },
 		gutterBlack: { before: gutter, after: gutter },
@@ -233,14 +237,16 @@ function fill(pixels, source, masks, padding, kind, lossy) {
  * @param {Pixels} before
  * @param {Pixels} after
  * @param {Uint8Array} mask
+ * @param {ImageFormat} format
  */
-function shares(before, after, mask) {
+function shares(before, after, mask, format) {
+	const darkest = DARK_LIMIT[format];
 	return {
 		black: { before: pureBlackShare(before), after: pureBlackShare(after) },
 		gutterBlack: { before: pureBlackShare(before, mask), after: pureBlackShare(after, mask) },
 		gutterNearBlack: {
-			before: pureBlackShare(before, mask, NEAR_BLACK),
-			after: pureBlackShare(after, mask, NEAR_BLACK),
+			before: pureBlackShare(before, mask, darkest),
+			after: pureBlackShare(after, mask, darkest),
 		},
 	};
 }
@@ -342,10 +348,10 @@ function padPng(job, read) {
 	const { pixels } = read;
 	const png = /** @type {import('../png.js').PngImage} */ (read.png);
 	const source = { ...pixels, data: pixels.data.slice() };
-	const masks = islandMasks(job.coverage, source);
+	const masks = islandMasks(job.coverage, source, 'png');
 	const { islands, mask } = masks;
 	const kept = fill(pixels, source, masks, job.padding, job.kind, false);
-	if (kept) return keptImage(source, islands, kept);
+	if (kept) return keptImage(source, islands, kept, 'png');
 	const sameLayout = !png.palette && png.depth >= 8;
 	const gray = !png.palette && png.channels < 3;
 	const channels = sameLayout ? png.channels : (gray ? 1 : 3) + (seeThrough(pixels.data) ? 1 : 0);
@@ -378,7 +384,7 @@ function padPng(job, read) {
 		width: pixels.width,
 		height: pixels.height,
 		gutter: gutterShare(islands),
-		...shares(source, pixels, islands),
+		...shares(source, pixels, islands, 'png'),
 		islandChange: null,
 	};
 }
@@ -393,10 +399,10 @@ function padPng(job, read) {
  */
 function padJpeg(job, { pixels }) {
 	const source = { ...pixels, data: pixels.data.slice() };
-	const masks = islandMasks(job.coverage, source, true);
+	const masks = islandMasks(job.coverage, source, 'jpeg');
 	const { islands } = masks;
 	const kept = fill(pixels, source, masks, job.padding, job.kind, true);
-	if (kept) return keptImage(source, islands, kept);
+	if (kept) return keptImage(source, islands, kept, 'jpeg');
 	const encoded = jpeg.encode(
 		{ width: pixels.width, height: pixels.height, data: pixels.data },
 		JPEG_QUALITY,
@@ -425,7 +431,7 @@ function padJpeg(job, { pixels }) {
 		width: pixels.width,
 		height: pixels.height,
 		gutter: gutterShare(islands),
-		...shares(source, written, islands),
+		...shares(source, written, islands, 'jpeg'),
 		islandChange: { mean: values === 0 ? 0 : sum / values, max },
 	};
 }
@@ -440,19 +446,20 @@ function padJpeg(job, { pixels }) {
  * @param {FillSource} read The image as the fill reads it.
  * @returns {Promise<PaddedImage>}
  */
-async function padKtx2(job, { pixels, kind, levels }) {
+async function padKtx2(job, { pixels, kind, levels, format }) {
 	const { width, height } = pixels;
 	const source = { width, height, data: pixels.data.slice() };
-	const masks = islandMasks(job.coverage, source, true);
+	const masks = islandMasks(job.coverage, source, format);
 	const { islands } = masks;
 	const marked = paddingMark(job.bytes);
 	if (marked > 0 && marked >= job.padding)
-		return keptImage(source, islands, 'the tool padded it before');
+		return keptImage(source, islands, 'the tool padded it before', format);
 	if (keyValue(job.bytes, BAKE_KEY) === '1')
 		return keptImage(
 			source,
 			islands,
 			'its mip levels carry the roughness bake, which an encode from its top level would lose',
+			format,
 		);
 	const [w, h] = textureSize(width, height, MAX_TEXTURE_SIDE);
 	if (w !== width || h !== height)
@@ -460,6 +467,7 @@ async function padKtx2(job, { pixels, kind, levels }) {
 			source,
 			islands,
 			`the encoder would change its size of ${width} x ${height} texels to ${w} x ${h}`,
+			format,
 		);
 	const full = fullLevels(width, height);
 	if (levels !== 1 && levels !== full)
@@ -467,13 +475,12 @@ async function padKtx2(job, { pixels, kind, levels }) {
 			source,
 			islands,
 			`it holds ${levels} of its ${full} mip levels, and the encoder makes one level or all of them`,
+			format,
 		);
 	const kept = fill(pixels, source, masks, job.padding, kind, true);
-	if (kept) return keptImage(source, islands, kept);
-	// The shared read gives pixels only for a file of Basis Universal data.
-	const codec = /** @type {Codec} */ (basisCodec(job.bytes));
+	if (kept) return keptImage(source, islands, kept, format);
 	const bytes = withKeyValue(
-		await encodePixels(pixels, kind, codec, levels !== 1),
+		await encodePixels(pixels, kind, /** @type {Codec} */ (format), levels !== 1),
 		PADDING_KEY,
 		String(job.padding),
 	);
@@ -483,7 +490,7 @@ async function padKtx2(job, { pixels, kind, levels }) {
 		width,
 		height,
 		gutter: gutterShare(islands),
-		...shares(source, written, islands),
+		...shares(source, written, islands, format),
 		islandChange: null,
 	};
 }
@@ -498,7 +505,7 @@ async function padKtx2(job, { pixels, kind, levels }) {
 export async function padImageFile(job) {
 	try {
 		const read = await fillSource(job.bytes, job.mimeType, job.kind);
-		if (typeof read === 'string') return keptImage(null, null, read);
+		if (typeof read === 'string') return keptImage(null, null, read, null);
 		if (job.mimeType === 'image/png') return padPng(job, read);
 		if (job.mimeType === 'image/jpeg') return padJpeg(job, read);
 		return await padKtx2(job, read);
@@ -507,6 +514,7 @@ export async function padImageFile(job) {
 			null,
 			null,
 			`the tool cannot read it: ${error instanceof Error ? error.message : String(error)}`,
+			null,
 		);
 	}
 }

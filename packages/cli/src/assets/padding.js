@@ -25,6 +25,44 @@ import { linearToSrgb, srgbToLinear } from './images.js';
 /** The texels of ring that each island gets when a command asks for none. */
 export const DEFAULT_TEXTURE_PADDING = 8;
 
+/**
+ * The least difference, in steps of 255, that the texture audit counts as another color in each
+ * format: how far an encode and a second fill move a correctly padded gutter. Each figure is the
+ * smallest step of 8 at which no correctly padded texture of the real sample models has an island
+ * at risk, plus one step. D-452 gives the sweep.
+ */
+export const ENCODE_NOISE = /** @type {const} */ ({ png: 32, jpeg: 24, etc1s: 40, uastc: 24 });
+
+/**
+ * An image's format as the fill and the audit tell them apart: PNG, JPEG, or the codec of a KTX2
+ * file of Basis Universal data.
+ *
+ * @typedef {keyof typeof ENCODE_NOISE} ImageFormat
+ */
+
+/**
+ * The largest red, green and blue of a texel that counts as dark in each format, in the fill, the
+ * texture audit and the reports' near-black shares: a near-black value in a PNG, and the encode
+ * noise in a lossy format, whose encode lifts black further. A dark limit at most the format's
+ * noise keeps the fill and the audit in step. Two dark colors then differ by no more than the
+ * noise in any channel, so black beside a dark island, which the fill keeps, is no other color to
+ * the audit.
+ *
+ * @type {Readonly<Record<ImageFormat, number>>}
+ */
+export const DARK_LIMIT = Object.freeze({
+	png: 16,
+	jpeg: ENCODE_NOISE.jpeg,
+	etc1s: ENCODE_NOISE.etc1s,
+	uastc: ENCODE_NOISE.uastc,
+});
+
+for (const [format, limit] of Object.entries(DARK_LIMIT))
+	if (limit > ENCODE_NOISE[/** @type {ImageFormat} */ (format)])
+		throw new Error(
+			`the dark limit of ${format}, ${limit}, passes its encode noise, so the fill would keep black that the texture audit names`,
+		);
+
 /** How a sampler reads texture coordinates past 0 to 1, as glTF's wrap modes give it. */
 export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
 
@@ -62,14 +100,6 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
 const TILED_SPAN = 4;
 
 /**
- * The value at an index that the caller knows lies inside the array.
- *
- * @param {ArrayLike<number>} array
- * @param {number} i
- */
-const at = (array, i) => /** @type {number} */ (array[i]);
-
-/**
  * The value at an index that the caller knows lies inside a byte array. Each kind of array has
  * its own reader, so that the engine reads every kind as fast as a plain index. A reader that
  * sees many kinds reads each of them several times slower.
@@ -86,6 +116,15 @@ export const u8 = (array, i) => /** @type {number} */ (array[i]);
  * @param {number} i
  */
 export const u16 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
+ * The value at an index that the caller knows lies inside the fill's texels, 8-bit as stored or
+ * 16-bit in linear light.
+ *
+ * @param {Uint8Array | Uint16Array} array
+ * @param {number} i
+ */
+const texel = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The value at an index that the caller knows lies inside an array of 32-bit integers.
@@ -580,7 +619,7 @@ export function coverageMask(groups, width, height) {
  */
 export function centerMask(groups, width, height) {
 	const flags = coverageFlags(groups, width, height, CENTER);
-	for (let i = 0; i < flags.length; i++) flags[i] = at(flags, i) >> 1;
+	for (let i = 0; i < flags.length; i++) flags[i] = u8(flags, i) >> 1;
 	return flags;
 }
 
@@ -622,30 +661,37 @@ function inLinearLight(pixels, mask, fill) {
 	const { width, height, data } = pixels;
 	const linear = new Uint16Array(data.length);
 	for (let i = 0; i < data.length; i += 4) {
-		for (let c = 0; c < 3; c++) linear[i + c] = srgbToLinear(at(data, i + c));
-		linear[i + 3] = at(data, i + 3) * ALPHA_STEP;
+		for (let c = 0; c < 3; c++) linear[i + c] = srgbToLinear(u8(data, i + c));
+		linear[i + 3] = u8(data, i + 3) * ALPHA_STEP;
 	}
 	fill({ width, height, data: linear });
 	for (let t = 0; t < mask.length; t++) {
 		if (mask[t] === 1) continue;
 		const i = t * 4;
-		for (let c = 0; c < 3; c++) data[i + c] = linearToSrgb(at(linear, i + c));
-		data[i + 3] = rounded(at(linear, i + 3), ALPHA_STEP);
+		for (let c = 0; c < 3; c++) data[i + c] = linearToSrgb(u16(linear, i + c));
+		data[i + 3] = rounded(u16(linear, i + 3), ALPHA_STEP);
 	}
 }
 
 /**
  * Grows the islands by rings of one texel. Each texel of a ring takes the rounded average of its
  * eight neighbors that earlier rings or the islands filled, so the order of the texels in a ring
- * does not change the result. The rings stop at the image's border.
+ * does not change the result, and a ring's values do not depend on the rings after it. The rings
+ * stop at the image's border, and once every wanted texel has a value.
  *
  * @param {Texels} pixels
  * @param {Uint8Array} filled 1 for each filled texel; the rings' texels become 1.
  * @param {number} rings
+ * @param {Uint8Array} [wanted] 1 for each texel whose value the caller needs; every texel when
+ *   left out.
+ * @returns {number} The wanted texels that the rings leave empty.
  */
-function growRings(pixels, filled, rings) {
+function growRings(pixels, filled, rings, wanted) {
 	const { width, height, data } = pixels;
 	const queued = new Uint8Array(width * height);
+	let empty = 0;
+	for (let i = 0; i < filled.length; i++)
+		if (filled[i] === 0 && (!wanted || wanted[i] === 1)) empty++;
 	/** @type {number[]} */
 	let ring = [];
 	/** @param {number} i */
@@ -665,12 +711,15 @@ function growRings(pixels, filled, rings) {
 			}
 	};
 	for (let i = 0; i < filled.length; i++) if (filled[i] === 1) touch(i);
-	for (let r = 0; r < rings && ring.length > 0; r++) {
+	for (let r = 0; r < rings && ring.length > 0 && empty > 0; r++) {
 		const values = sameKind(data, ring.length * 4);
 		ring.forEach((i, k) => {
 			const x = i % width;
 			const y = (i - x) / width;
-			const sum = [0, 0, 0, 0];
+			let red = 0;
+			let green = 0;
+			let blue = 0;
+			let alpha = 0;
 			let count = 0;
 			for (let dy = -1; dy <= 1; dy++)
 				for (let dx = -1; dx <= 1; dx++) {
@@ -680,18 +729,26 @@ function growRings(pixels, filled, rings) {
 					const n = ny * width + nx;
 					if (filled[n] !== 1) continue;
 					count++;
-					for (let c = 0; c < 4; c++) sum[c] = at(sum, c) + at(data, n * 4 + c);
+					red += texel(data, n * 4);
+					green += texel(data, n * 4 + 1);
+					blue += texel(data, n * 4 + 2);
+					alpha += texel(data, n * 4 + 3);
 				}
-			for (let c = 0; c < 4; c++) values[k * 4 + c] = rounded(at(sum, c), count);
+			values[k * 4] = rounded(red, count);
+			values[k * 4 + 1] = rounded(green, count);
+			values[k * 4 + 2] = rounded(blue, count);
+			values[k * 4 + 3] = rounded(alpha, count);
 		});
 		const done = ring;
 		ring = [];
 		done.forEach((i, k) => {
 			data.set(values.subarray(k * 4, k * 4 + 4), i * 4);
 			filled[i] = 1;
+			if (!wanted || wanted[i] === 1) empty--;
 		});
 		for (const i of done) touch(i);
 	}
+	return empty;
 }
 
 /**
@@ -712,7 +769,10 @@ function pullPush(pixels, filled) {
 		const has = new Uint8Array(width * height);
 		for (let y = 0; y < height; y++)
 			for (let x = 0; x < width; x++) {
-				const sum = [0, 0, 0, 0];
+				let red = 0;
+				let green = 0;
+				let blue = 0;
+				let alpha = 0;
 				let count = 0;
 				for (let dy = 0; dy < 2; dy++)
 					for (let dx = 0; dx < 2; dx++) {
@@ -722,11 +782,18 @@ function pullPush(pixels, filled) {
 						const n = sy * top.width + sx;
 						if (top.has[n] !== 1) continue;
 						count++;
-						for (let c = 0; c < 4; c++) sum[c] = at(sum, c) + at(top.data, n * 4 + c);
+						red += texel(top.data, n * 4);
+						green += texel(top.data, n * 4 + 1);
+						blue += texel(top.data, n * 4 + 2);
+						alpha += texel(top.data, n * 4 + 3);
 					}
 				if (count === 0) continue;
 				has[y * width + x] = 1;
-				for (let c = 0; c < 4; c++) data[(y * width + x) * 4 + c] = rounded(at(sum, c), count);
+				const j = (y * width + x) * 4;
+				data[j] = rounded(red, count);
+				data[j + 1] = rounded(green, count);
+				data[j + 2] = rounded(blue, count);
+				data[j + 3] = rounded(alpha, count);
 			}
 		levels.push({ width, height, data, has });
 	}
@@ -755,9 +822,9 @@ function renormalize(pixels, mask) {
 	const { data } = pixels;
 	for (let i = 0; i < mask.length; i++) {
 		if (mask[i] === 1) continue;
-		const x = at(data, i * 4) / 127.5 - 1;
-		const y = at(data, i * 4 + 1) / 127.5 - 1;
-		const z = at(data, i * 4 + 2) / 127.5 - 1;
+		const x = u8(data, i * 4) / 127.5 - 1;
+		const y = u8(data, i * 4 + 1) / 127.5 - 1;
+		const z = u8(data, i * 4 + 2) / 127.5 - 1;
 		const length = Math.sqrt(x * x + y * y + z * z);
 		const [nx, ny, nz] = length > 0 ? [x / length, y / length, z / length] : [0, 0, 1];
 		data[i * 4] = Math.round((nx + 1) * 127.5);
@@ -775,10 +842,10 @@ function renormalize(pixels, mask) {
  *
  * Quantized texture coordinates and edges inside texels touch the black space past an island's
  * edge, and the fill would carry its black into the gutter. An edge texel has a corner that no
- * triangle covers, and an inside texel has all four covered. A dark edge texel with no bright
- * inside texel beside it, as in a thin dark stripe, belongs to a dark island and stays a source.
- * Dark means pure black, or in a lossy source, whose encode turns black into near-black values,
- * every channel within encode noise of 0.
+ * triangle covers, and an inside texel has its center and all four corners covered. The fill
+ * keeps an inside texel's value, so a second fill makes the same choice. A dark edge texel with
+ * no bright inside texel beside it, as in a thin dark stripe, belongs to a dark island and stays
+ * a source. Dark means every channel at most the format's dark limit.
  *
  * The third mask holds the dark texels that a triangle touches but whose centers it does not
  * cover. The fill gives them the island's colors first, and then copies them outward with the
@@ -786,12 +853,12 @@ function renormalize(pixels, mask) {
  *
  * @param {readonly CoverageGroup[]} coverage
  * @param {Pixels} source
- * @param {boolean} [lossy] True for a source that a lossy encode made, such as a JPEG or KTX2.
+ * @param {ImageFormat} [format] The format of the file that the source came from.
  * @returns {IslandMasks}
  */
-export function islandMasks(coverage, source, lossy = false) {
+export function islandMasks(coverage, source, format = 'png') {
 	const { width, height, data } = source;
-	const darkest = darkestValue(lossy);
+	const darkest = DARK_LIMIT[format];
 	const flags = coverageFlags(coverage, width, height, TOUCHED | CENTER | CORNER);
 	/** @param {number} t */
 	const dark = (t) => darkTexel(data, t, darkest);
@@ -809,16 +876,22 @@ export function islandMasks(coverage, source, lossy = false) {
 			0
 		);
 	};
-	/** True when a texel beside the one at a column and row is an inside texel and not dark. */
+	/**
+	 * True when a texel beside the one at a column and row is an inside texel and not dark. Only a
+	 * texel whose center the triangles cover counts, since the fill keeps its value.
+	 */
 	const brightInside = (/** @type {number} */ x, /** @type {number} */ y) => {
 		for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++)
-			for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++)
-				if ((nx !== x || ny !== y) && inside(nx, ny) && !dark(ny * width + nx)) return true;
+			for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+				const n = ny * width + nx;
+				if (n !== y * width + x && (u8(flags, n) & CENTER) !== 0 && inside(nx, ny) && !dark(n))
+					return true;
+			}
 		return false;
 	};
 	// One pass decides each dark texel that a triangle touches, and clears its touched flag when
-	// it leaves the fill's sources. The test reads only the corner flags and the source, so a
-	// cleared flag changes no later decision.
+	// it leaves the fill's sources. The test reads only the center and corner flags and the
+	// source, so a cleared flag changes no later decision.
 	const first = new Uint8Array(flags.length);
 	for (let y = 0, t = 0; y < height; y++)
 		for (let x = 0; x < width; x++, t++) {
@@ -883,10 +956,10 @@ export function padIslands(pixels, { islands, mask, first }, ring, kind, from = 
  */
 function fillFirst(pixels, islands, mask, first, ring, kind) {
 	if (!first.includes(1)) return mask;
-	const own = islands.map((island, t) => island & at(mask, t));
+	const own = islands.map((island, t) => island & u8(mask, t));
 	if (!own.includes(1)) return mask;
 	const early = { ...pixels, data: pixels.data.slice() };
-	padImage(early, own, ring, kind);
+	fillGutter(early, own, ring, kind, first);
 	const sources = mask.slice();
 	for (let t = 0; t < first.length; t++) {
 		if (first[t] !== 1) continue;
@@ -903,7 +976,7 @@ function fillFirst(pixels, islands, mask, first, ring, kind) {
  */
 export function gutterShare(mask) {
 	let island = 0;
-	for (let i = 0; i < mask.length; i++) island += at(mask, i);
+	for (let i = 0; i < mask.length; i++) island += u8(mask, i);
 	return island === 0 ? null : 1 - island / mask.length;
 }
 
@@ -922,24 +995,33 @@ export function gutterShare(mask) {
  */
 export function padImage(pixels, mask, ring, kind) {
 	let island = 0;
-	for (let i = 0; i < mask.length; i++) island += at(mask, i);
+	for (let i = 0; i < mask.length; i++) island += u8(mask, i);
 	if (island === 0) return null;
-	const gutter = (mask.length - island) / mask.length;
-	if (island === mask.length) return gutter;
+	if (island < mask.length) fillGutter(pixels, mask, ring, kind);
+	return (mask.length - island) / mask.length;
+}
+
+/**
+ * The fill of `padImage`, for an image with island and gutter texels. With `wanted`, it stops
+ * once those texels have their values, which are the values that the whole fill gives them, and
+ * leaves the rest of the gutter unfinished.
+ *
+ * @param {Pixels} pixels
+ * @param {Uint8Array} mask
+ * @param {number} ring
+ * @param {TextureKind} kind
+ * @param {Uint8Array} [wanted]
+ */
+function fillGutter(pixels, mask, ring, kind, wanted) {
 	/** @param {Texels} texels */
 	const fill = (texels) => {
 		const filled = mask.slice();
-		growRings(texels, filled, ring);
-		if (filled.includes(0)) pullPush(texels, filled);
+		if (growRings(texels, filled, ring, wanted) > 0) pullPush(texels, filled);
 	};
 	if (kind === 'color') inLinearLight(pixels, mask, fill);
 	else fill(pixels);
 	if (kind === 'normal') renormalize(pixels, mask);
-	return gutter;
 }
-
-/** The largest value of a channel, out of 255, of a near-black texel. */
-export const NEAR_BLACK = 16;
 
 /**
  * The share of an image's texels whose red, green and blue are all 0, or all at most `most`. By
@@ -949,7 +1031,7 @@ export const NEAR_BLACK = 16;
  *
  * @param {Pixels} pixels
  * @param {Uint8Array} [mask] 1 for each island texel, as `coverageMask` gives it.
- * @param {number} [most] The largest channel value that counts, such as `NEAR_BLACK`.
+ * @param {number} [most] The largest channel value that counts, such as a format's dark limit.
  * @param {boolean} [seen] True to leave fully transparent texels out of the black ones.
  */
 export function pureBlackShare({ data }, mask, most = 0, seen = false) {
@@ -958,8 +1040,8 @@ export function pureBlackShare({ data }, mask, most = 0, seen = false) {
 	for (let t = 0, i = 0; i < data.length; t++, i += 4) {
 		if (mask && mask[t] === 1) continue;
 		counted++;
-		if (seen && at(data, i + 3) === 0) continue;
-		if (at(data, i) <= most && at(data, i + 1) <= most && at(data, i + 2) <= most) black++;
+		if (seen && u8(data, i + 3) === 0) continue;
+		if (u8(data, i) <= most && u8(data, i + 1) <= most && u8(data, i + 2) <= most) black++;
 	}
 	return counted === 0 ? 0 : black / counted;
 }
@@ -971,34 +1053,26 @@ export function pureBlackShare({ data }, mask, most = 0, seen = false) {
 const CHANGE_STEP = 32;
 
 /**
- * The largest red, green and blue of a texel that the fill counts as dark: 0 in a lossless source,
- * and encode noise in a lossy one, whose encode turns black into near-black values.
- *
- * @param {boolean} lossy
- */
-const darkestValue = (lossy) => (lossy ? CHANGE_STEP : 0);
-
-/**
  * True when the texel at index `t` of RGBA pixels has red, green and blue all at most `darkest`.
  *
- * @param {Uint8Array | Uint16Array} data
+ * @param {Uint8Array} data
  * @param {number} t
  * @param {number} darkest
  */
 const darkTexel = (data, t, darkest) =>
-	at(data, t * 4) <= darkest && at(data, t * 4 + 1) <= darkest && at(data, t * 4 + 2) <= darkest;
+	u8(data, t * 4) <= darkest && u8(data, t * 4 + 1) <= darkest && u8(data, t * 4 + 2) <= darkest;
 
 /**
  * True when a channel of the texel at index `t` differs between two images of one size by more
  * than encode noise.
  *
- * @param {ArrayLike<number>} before
- * @param {ArrayLike<number>} after
+ * @param {Uint8Array} before
+ * @param {Uint8Array} after
  * @param {number} t
  */
 function texelMoved(before, after, t) {
 	for (let c = 0, i = t * 4; c < 4; c++, i++)
-		if (Math.abs(at(before, i) - at(after, i)) > CHANGE_STEP) return true;
+		if (Math.abs(u8(before, i) - u8(after, i)) > CHANGE_STEP) return true;
 	return false;
 }
 

@@ -19,7 +19,7 @@ import {
 	type CoverageGroup,
 	centerMask,
 	coverageMask,
-	NEAR_BLACK,
+	DARK_LIMIT,
 	pureBlackShare,
 	WRAP,
 } from './padding.js';
@@ -674,7 +674,7 @@ describe('assets pad', () => {
 		const { data } = imagePixels(output, 'base').pixels;
 		let dark = 0;
 		for (let t = 0; t < mask.length; t++)
-			if (mask[t] !== 1 && [0, 1, 2].every((c) => data[t * 4 + c]! <= NEAR_BLACK)) dark++;
+			if (mask[t] !== 1 && [0, 1, 2].every((c) => data[t * 4 + c]! <= DARK_LIMIT.jpeg)) dark++;
 		expect(dark).toBe(0);
 		const record = reportImage(report, 'base');
 		expect(record.gutterNearBlack?.before).toBeGreaterThan(0.9);
@@ -744,7 +744,7 @@ describe('assets pad', () => {
 		const output = join(scratch, 'bright-stripe-out.glb');
 		expect((await pad(input, output)).code).toBe(0);
 		const written = imagePixels(output, 'base').pixels;
-		expect(pureBlackShare(written, centers, NEAR_BLACK)).toBe(0);
+		expect(pureBlackShare(written, centers, DARK_LIMIT.png)).toBe(0);
 	});
 
 	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {

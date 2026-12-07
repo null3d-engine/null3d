@@ -244,11 +244,11 @@ Faces that read one color of a palette often have all three corners on one point
 
 An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The output stores most texture coordinates as 16-bit integers. A texel is then an island texel only when the triangles cover its center both before and after rounding.
 
-The fill copies outward every texel that a triangle touches, except black texels of two kinds. A black texel whose center no triangle covers first takes the colors of the island's covered texels, and then spreads with them. A black edge texel beside a bright inside texel keeps its value, and does not spread.
+The fill copies outward every texel that a triangle touches, except dark texels of two kinds. A dark texel whose center no triangle covers first takes the colors of the island's covered texels, and then spreads with them. A dark edge texel beside a bright inside texel keeps its value, and does not spread.
 
-Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would otherwise spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill. Each step reads only texels that the fill keeps, so a second fill of its output changes nothing.
+Quantized texture coordinates and edges that fall inside a texel touch such texels, and their dark would otherwise spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill. Each step reads only texels that the fill keeps, so a second fill of its output changes nothing.
 
-A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+A texel is dark when each channel is at most 16 of 255 in a PNG. A lossy encode lifts black further. So a JPEG or KTX2 source takes its encode noise as its limit: 24 for JPEG and UASTC, and 40 for ETC1S ([assets pad](../cli/null3d.md#assets-pad)).
 
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 

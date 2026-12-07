@@ -10,9 +10,9 @@ import { readArguments, UsageError } from '../args.js';
 import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
-import { DEFAULT_TEXTURE_PADDING } from './padding.js';
+import { DARK_LIMIT, DEFAULT_TEXTURE_PADDING, ENCODE_NOISE } from './padding.js';
 import { glTFIO, readModelToInspect } from './pipeline.js';
-import { auditReach, ENCODE_NOISE } from './texture-audit-image.js';
+import { auditReach } from './texture-audit-image.js';
 import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './textures.js';
 
 /** @import { Document, Mesh } from '@gltf-transform/core' */
@@ -34,10 +34,12 @@ into the islands' edges, so a color there that differs from an island's shows as
 black does. Nothing is written but the report.
 
 For each texture it gives the share of its texels between islands, and the share of those that are
-pure black and near black. It gives each island's nearest other island and the texels between
-them. It gives the share of the texture that the islands' colors cover: the islands, and the
-texels of the padding's ring around them that are not stray. It gives that share now and after
---texture-padding, and it names the islands at risk of seams.
+pure black and near black. Near black is what the fill counts as dark: each channel at most ${DARK_LIMIT.png}
+of 255 in a PNG, and at most the encode noise below in a JPEG or KTX2 image. It gives each
+island's nearest other island and the texels between them. It gives the share of the texture that
+the islands' colors cover: the islands, and the texels of the padding's ring around them that are
+not stray. It gives that share now and after --texture-padding, and it names the islands at risk
+of seams.
 
 The audit judges each texel between islands by its block at the first mip level whose samples of
 an island read it, or by its 4 x 4 block in a JPEG or KTX2 image when that is larger. The texel is

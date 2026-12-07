@@ -16,6 +16,7 @@ import { run as assets } from '../assets.js';
 import { decodePngRgba, encodePng } from '../png.js';
 import { encodePixels } from './encoder.js';
 import type { PadImageRecord } from './pad.js';
+import { DARK_LIMIT, ENCODE_NOISE, type ImageFormat } from './padding.js';
 import { glTFIO } from './pipeline.js';
 import type { TextureAuditReport } from './texture-audit.js';
 import { auditReach, firstLevel } from './texture-audit-image.js';
@@ -249,27 +250,54 @@ const SQUARES = Array.from(
 /**
  * A model of one mesh for each square, which reads a texture of the squares in the colors that
  * `color` gives each by its row and column, over `space`, opaque pure black by default. Its
- * sampler repeats the texture.
+ * sampler repeats the texture, a PNG unless `jpegQuality` asks for a JPEG. With `rim`, each
+ * square's triangles lie `rim.inset` texels inside it, so they leave out the centers of its outer
+ * ring of texels, which hold `rim.color`.
  */
 function squares(
 	rects: Rect[],
 	color: (row: number, column: number) => number[],
-	space = [0, 0, 0, 255],
+	{
+		space = [0, 0, 0, 255],
+		jpegQuality,
+		rim,
+	}: { space?: number[]; jpegQuality?: number; rim?: { inset: number; color: number[] } } = {},
 ) {
 	const data = new Uint8Array(TEXELS * 4);
 	for (let t = 0; t < TEXELS; t++) data.set(space, t * 4);
 	const doc = new Document();
 	doc.createBuffer();
-	const atlas = doc.createTexture('squares').setMimeType('image/png');
+	const atlas = doc.createTexture('squares').setMimeType(jpegQuality ? 'image/jpeg' : 'image/png');
 	const material = doc.createMaterial('squares').setBaseColorTexture(atlas);
 	for (const rect of rects) {
 		const [x0, y0, x1, y1] = rect;
 		const value = color(y0 / 8, x0 / 8);
-		for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set(value, (y * SIDE + x) * 4);
-		addMesh(doc, `square-${y0 / 8}-${x0 / 8}`, quad(doc, quadUvs(rect)).setMaterial(material));
+		for (let y = y0; y < y1; y++)
+			for (let x = x0; x < x1; x++) {
+				const edge = x === x0 || y === y0 || x === x1 - 1 || y === y1 - 1;
+				data.set(rim && edge ? rim.color : value, (y * SIDE + x) * 4);
+			}
+		const d = rim?.inset ?? 0;
+		const uvs = quadUvs([x0 + d, y0 + d, x1 - d, y1 - d]);
+		addMesh(doc, `square-${y0 / 8}-${x0 / 8}`, quad(doc, uvs).setMaterial(material));
 	}
-	atlas.setImage(encodePng({ width: SIDE, height: SIDE, data }));
+	const image = { width: SIDE, height: SIDE, data };
+	atlas.setImage(
+		jpegQuality ? new Uint8Array(jpeg.encode(image, jpegQuality).data) : encodePng(image),
+	);
 	return doc;
+}
+
+/** Numbers from 0 to 1 that a seed fixes, so a run of random colors repeats. */
+function seeded(seed: number) {
+	let state = seed >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let t = state;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+	};
 }
 
 /** Runs an asset command with the arguments, and returns its exit code and what it printed. */
@@ -941,11 +969,9 @@ describe('assets texture-audit', () => {
 			[0, 0, 0, 255],
 			[255, 255, 255, 255],
 		]) {
-			const doc = squares(
-				SQUARES,
-				(row, column) => PRIMARIES[(row + column) % 3] as number[],
+			const doc = squares(SQUARES, (row, column) => PRIMARIES[(row + column) % 3] as number[], {
 				space,
-			);
+			});
 			const { code, json } = await audit(await writeModel(`primaries-${space[0]}`, doc));
 			expect(code).toBe(1);
 			expect(json).toMatchObject({ atRisk: 64 });
@@ -978,6 +1004,112 @@ describe('assets texture-audit', () => {
 			expect(code).toBe(0);
 			expect(json).toMatchObject({ atRisk: 0, pass: true });
 		}
+	});
+
+	it("counts near black up to the format's dark limit, in the reports of both commands", async () => {
+		// A gutter of 20 of 255 lies above the dark limit of a PNG and within that of a JPEG.
+		const pixels = atlasPixels(PARTS, ['leg', LEG_PAINT], [20, 20, 20, 255]);
+		const png = await writeModel(
+			'gray-png',
+			chair({ bytes: encodePng(pixels), mimeType: 'image/png' }),
+		);
+		const jpg = await writeModel(
+			'gray-jpeg',
+			chair({ bytes: new Uint8Array(jpeg.encode(pixels, 95).data), mimeType: 'image/jpeg' }),
+		);
+		expect((await audit(png)).json?.textures[0]?.gutterNearBlack).toBe(0);
+		await padAgrees(png);
+		expect((await audit(jpg)).json?.textures[0]?.gutterNearBlack).toBeGreaterThan(
+			(0.9 * BLACK_TEXELS) / GUTTER_TEXELS,
+		);
+		await padAgrees(jpg);
+	});
+
+	it('names bright squares over black and no dark ones, in each format, and none once padded', async () => {
+		// Random squares over black. A dark square's channels lie at most its format's dark limit,
+		// so the fill keeps the black beside it, and the audit, whose noise is at least that limit,
+		// names nothing. A bright square's sum of red, green and blue lies more than twice the
+		// widened sum above black, so the audit names every one until assets pad fills the space.
+		const random = seeded(452);
+		const formats: [ImageFormat, string[]][] = [
+			['png', []],
+			['jpeg', []],
+			['etc1s', ['--texture-padding', '0']],
+			['uastc', ['--texture-padding', '0', '--texture-quality', 'high']],
+		];
+		for (const [format, args] of formats) {
+			const darkest = DARK_LIMIT[format];
+			const brightest = 6 * ENCODE_NOISE[format];
+			const dark = () => [0, 1, 2].map(() => Math.floor(random() * (darkest + 1)));
+			const bright = () => {
+				for (;;) {
+					const color = [0, 1, 2].map(() => Math.floor(random() * 256));
+					if (color.reduce((sum, v) => sum + v, 0) > brightest) return color;
+				}
+			};
+			for (const [shade, pick, before] of [
+				['dark', dark, 0],
+				['bright', bright, SQUARES.length],
+			] as const) {
+				const colors = SQUARES.map(() => [...pick(), 255]);
+				const doc = squares(SQUARES, (row, column) => colors[row * 8 + column] as number[], {
+					jpegQuality: format === 'jpeg' ? 95 : undefined,
+				});
+				let path = await writeModel(`random-${shade}-${format}`, doc);
+				if (args.length > 0) {
+					const out = join(scratch, `random-${shade}-${format}`);
+					expect((await run('optimize', path, out, ...args)).code).toBe(0);
+					log.mockClear();
+					error.mockClear();
+					path = join(out, basename(path));
+				}
+				const audited = await audit(path);
+				expect(audited.json?.textures[0]?.mimeType).toBe(
+					format === 'png' ? 'image/png' : format === 'jpeg' ? 'image/jpeg' : 'image/ktx2',
+				);
+				expect([format, shade, audited.json?.atRisk]).toEqual([format, shade, before]);
+				const { output } = await padAgrees(path);
+				const padded = await audit(output);
+				expect([format, shade, padded.json?.atRisk, padded.code]).toEqual([format, shade, 0, 0]);
+			}
+		}
+	});
+
+	it("gives a lossy file's near-black rim its island's color, in the pad, the optimizer and the audit", async () => {
+		// Each square's triangles leave out the centers of its outer ring of texels, which hold a
+		// gray above a PNG's dark limit and within a lossy format's. In a JPEG or KTX2 file the gray
+		// counts as dark: the fill gives the ring the square's color, and so does the audit's own
+		// fill, so the black beyond puts every square at risk until a pad fills it.
+		const gray = DARK_LIMIT.png + 4;
+		const rimmed = (jpegQuality?: number) =>
+			squares(SQUARES, () => [180, 180, 180, 255], {
+				jpegQuality,
+				rim: { inset: 0.6, color: [gray, gray, gray, 255] },
+			});
+		const jpegPath = await writeModel('rim-jpeg', rimmed(100));
+		const pngPath = await writeModel('rim-png', rimmed());
+		const sources: [string, string][] = [['jpeg', jpegPath]];
+		for (const [codec, args] of [
+			['etc1s', []],
+			['uastc', ['--texture-quality', 'high']],
+		] as const) {
+			const out = join(scratch, `rim-${codec}`);
+			expect((await run('optimize', pngPath, out, '--texture-padding', '0', ...args)).code).toBe(0);
+			log.mockClear();
+			error.mockClear();
+			sources.push([codec, join(out, 'rim-png.glb')]);
+		}
+		for (const [name, path] of sources) {
+			expect([name, (await audit(path)).json?.atRisk]).toEqual([name, SQUARES.length]);
+			const { output } = await padAgrees(path);
+			expect([name, (await audit(output)).json?.atRisk]).toEqual([name, 0]);
+		}
+		// The optimizer pads the JPEG as it encodes it.
+		const out = join(scratch, 'rim-optimized');
+		expect((await run('optimize', jpegPath, out)).code).toBe(0);
+		log.mockClear();
+		error.mockClear();
+		expect((await audit(join(out, 'rim-jpeg.glb'))).json?.atRisk).toBe(0);
 	});
 
 	it('counts fully transparent black, whose color filtering still blends into an island', async () => {

@@ -867,13 +867,24 @@ The command reads the triangles only to find the islands. Positions, normals, te
 
 An island is the texels whose centers the triangles cover, and they keep their values. The rest of the image is the space between islands.
 
-The fill copies outward every texel that a triangle touches, except two kinds of black texel. The first is a black texel whose center no triangle covers. The second is a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+The fill copies outward every texel that a triangle touches, except two kinds of dark texel. The first is a dark texel whose center no triangle covers. The second is a dark texel at an island's edge beside a bright inside texel.
 
-The fill works in a fixed order. First, each black texel of the first kind takes the colors that the island's covered texels give it. Then the space between islands fills from the island and those texels, while a black texel of the second kind keeps its value. Each step reads only texels that the fill keeps, so `assets pad` changes no texel of its own output.
+An edge texel has a corner that no triangle covers. An inside texel has its center and all four corners covered, so the fill keeps its value and a second fill makes the same choices.
 
-Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the black beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
+A texel is dark when its red, green and blue are each at most the dark limit of its file's format:
 
-A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+| Image | Dark limit, in steps of 255 |
+| --- | --- |
+| PNG | 16 |
+| JPEG | 24 |
+| KTX2, ETC1S | 40 |
+| KTX2, UASTC | 24 |
+
+A lossy encode lifts black above 0, so the limit of a lossy format is its encode noise, which [assets texture-audit](#assets-texture-audit) uses too. Each limit is at most that noise.
+
+The fill works in a fixed order. First, each dark texel of the first kind takes the colors that the island's covered texels give it. Then the space between islands fills from the island and those texels, while a dark texel of the second kind keeps its value. Each step reads only texels that the fill keeps, so `assets pad` changes no texel of its own output.
+
+Quantized texture coordinates or an edge inside a texel mark such dark space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the dark beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
 
 It writes an image again at its own size, and only when the fill changes its space between islands:
 
@@ -889,7 +900,7 @@ A model whose images all keep their bytes is copied byte for byte.
 
 The report has one line for each image. It gives the image's kind and size and the share of its texels between islands. It also gives the share of pure black texels before and after, over the whole image and over the space between islands. It then gives the share of near-black texels between islands, before and after.
 
-Pure black means red, green and blue all 0. Near black means each of them at most 16 of 255. The JSON file holds the same figures for each image.
+Pure black means red, green and blue all 0. Near black means each of them at most the format's dark limit. The JSON file holds the same figures for each image.
 
 The command copies the buffers and images that a `.gltf` or `.glb` file names, beside the output. An image file that several models of a folder name takes the islands of every model that reads it.
 
@@ -897,7 +908,7 @@ It has these limits:
 
 - A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold. Its transparency goes into an alpha channel, and it loses the chunks that depend on its layout, such as its transparency key and background color.
 - In a PNG with a transparency key, the fill may give a texel between islands the key's color. That texel moves one step off it, so it stays opaque.
-- In a PNG, only exact black at an island's edge stops the fill. The fill cannot tell a dark texel there that is not 0 from island color, so it copies it outward. The near-black share shows such texels.
+- An edge texel above the dark limit, such as 30 of 255 in a PNG, counts as island color. The fill copies it outward.
 - A dark outline painted on an island's edge texels keeps its color, but the space beside it takes the color of the island's inside.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
@@ -1048,7 +1059,7 @@ For each texture, the report gives these facts:
 
 - Its kind, type, size and mip levels.
 - The material slots that read it, each with its set of texture coordinates, and whether a texture transform moves the set.
-- The share of its texels between islands, and the share of those that are pure black and near black.
+- The share of its texels between islands, and the share of those that are pure black and near black, as [assets pad](#assets-pad) counts them.
 - The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that are not stray, as below. The difference is what `--texture-padding` would add.
 - The islands at risk of seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest stray texel of another color and its nearest other island.
 - The three closest pairs of islands, with the texels between them.

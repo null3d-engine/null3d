@@ -255,7 +255,7 @@ async function planImages(io, path, root, works) {
  * @property {{ before: number, after: number } | null} gutterBlack The same share among the
  *   texels outside every UV island.
  * @property {{ before: number, after: number } | null} gutterNearBlack The share of near-black
- *   texels outside every UV island: red, green and blue all at most 16 of 255.
+ *   texels outside every UV island: red, green and blue all at most the format's dark limit.
  * @property {{ mean: number, max: number } | null} islandChange A JPEG's change of the island
  *   texels' red, green and blue values, out of 255.
  * @property {{ before: number, after: number }} bytes
