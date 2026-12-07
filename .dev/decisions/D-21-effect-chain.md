@@ -203,6 +203,8 @@ A round glow reads the same on both, and Ultra reads 73 against 75.
 
 `hdr-limit-bloom-low` guards the read. It draws the HDR limit's sphere on Low at 640 x 360, where a base texel spans 5.6 pixels, more than the sphere. Within 20 pixels of the sphere, the darkest channel may change by at most 60 of 255 between neighboring pixels. The B-spline read draws 35 there on a Mac's GPU, and the linear read 103 to 104, at the block's edge.
 
+The four taps cost little. `bench/run.ts --compare` timed S1 with bloom on Low, 5 rounds against the merge base on a MacBook Pro M5 Max. The GPU time per frame went from 2.758 to 2.796 ms, 0.8% more, with 0.3% noise. The passes after bloom, the final pass among them, took 0.03 ms of it. `bun run bench:gpu-check` times S4 and S6 without bloom, so it cannot see the read.
+
 Ordinary bloom on Low keeps its light and size. The halo of a lit window loses its blocky corners and becomes rounded too. Below the scene's horizon, pixels change by 0.6 of 255 levels on average. 3.8% of them change by more than 8 levels.
 
 ### Mapping three.js's settings
