@@ -32,8 +32,15 @@ what a production page draws?
 
 The light-map debug page draws one quad that fills an 800 x 600 canvas. Its 40 x 30 light map
 gives each texel 20 x 20 pixels. The radiance holds a block of 8 x 7 zero texels in a ring of
-texels one step above zero. The image test `tests/image/lightmap-debug.spec.ts` reads the frames
-back on each GPU path:
+texels one step above zero. The same views then draw five more light maps over the same texels:
+
+- half floats;
+- a radiance and a direction in textures of the sketch's own;
+- a material with parallax;
+- the second set, over a quad that has one;
+- RGBM bytes.
+
+The image test `tests/image/lightmap-debug.spec.ts` reads the frames back on each GPU path:
 
 | Measure | WebGPU | Compatibility | WebGL2 |
 | --- | --- | --- | --- |
@@ -43,6 +50,11 @@ back on each GPU path:
 | Plain view on the patch, for 146, 116, 86 | 144-146, 115-117, 85-87 | 144-146, 115-117, 85-87 | 145-147, 115-117, 85-87 |
 | Zero direction in the direction view, each channel | 127-129 | 127-129 | 127-129 |
 | Direction along x in the direction view | 254-255, 127-129, 127-129 | 254-255, 127-129, 127-129 | 254-255, 127-129, 127-129 |
+| Magenta in and outside the block, for each of the five other light maps | 22,400 and 0 | 22,400 and 0 | 22,400 and 0 |
+| Patch of half floats, parallax and the second set, for 146, 116, 86 | 144-146, 115-117, 85-87 | 144-146, 115-117, 85-87 | 145-147, 115-117, 85-87 |
+| Patch of the sketch's own textures, for 168, 152, 133 | 167-169, 151-153, 132-134 | 167-169, 151-153, 132-134 | 167-169, 151-153, 132-134 |
+| Patch of RGBM, for 147, 117, 87 | 145-147, 115-117, 85-87 | 145-147, 115-117, 85-87 | 146-148, 116-118, 86-88 |
+| Zero direction of half floats, each channel | 126-128 | 126-128 | 126-128 |
 | Share of the lit frame that `lightMaps(false)` moves | 93.6% | 93.6% | 93.6% |
 | Share that `lightMapDirections(false)` moves | 40.4% | 40.4% | 40.2% |
 | Share that `metalEnvironment('off')` moves on a metal | 100.0% | 100.0% | 100.0% |
@@ -50,10 +62,14 @@ back on each GPU path:
 
 Each switch, given back, moves no pixel of the frame.
 
-How the data was produced: `bun run test:browser lightmap-debug.spec.ts` at commit ce2ac1eb1, once
-with headless Chrome 156 on an Apple M3 Max and once with `CI=1` on SwiftShader. Both runs
-printed the same figures, and every test passed. The patch's expected color is the radiance's
-linear value times the intensity of 0.5, encoded as sRGB.
+How the data was produced: `bun run test:browser lightmap-debug.spec.ts` at commit 005aeab44,
+with the depth prepass on. It ran once with headless Chrome 156 on an Apple M3 Max and once with
+`CI=1` on SwiftShader. Both runs printed the same figures, apart from one step of dither in the dark
+blue on WebGL2, and every test passed.
+
+The patch's expected color is the radiance's linear value times the intensity of 0.5, encoded as
+sRGB. The sketch's own textures hold the radiance's bytes
+as linear values. RGBM scales each byte by 32 over 255, times 8, before it decodes it as sRGB.
 
 ## Look
 
@@ -72,6 +88,7 @@ mark a mesh that fell back from the second set.
 On WebGPU, a material with parallax binds its maps through a group of another layout. Its pairs
 keep the `PARALLAX` bit in the light-map views, and the `DISPLACEMENT` bit that the parallax bit
 needs, so the pipeline takes that layout. Two variants of the maps template always hold both bits.
+
 Their builds move no vertex: the views draw a displaced mesh without its displacement, as the other
 debug views do. So such a pair casts its shadow through the shadow depth template, as a pair in the
 other debug views does.
@@ -118,12 +135,12 @@ Options rejected:
 - The mock GPU of the core's tests accepts the parallax layouts of the frame group and the maps
   group wherever it accepts their plain layouts. Before, no core test drew a material with
   parallax, and the mock refused the groups that WebGPU binds for one.
-- The WebGPU renderer makes each camera view's frame group of the parallax builds when a first
-  material with parallax appears after the view first drew. Before, it made that group only with
-  the view, so a later material with parallax drew with a group that did not exist, and the frame
-  loop stopped. The light-map page switches to its parallax material late, so it found this.
-- `ctx.debug` gains `lightMaps`, `lightMapDirections` and `metalEnvironment`. The page reads
-  `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`, and `createEngine` takes `debug` under
-  the address switches. `docs/api/debug.md`, `docs/guides/debugging.md` and the develop skill
-  describe them.
+- A first material with parallax now makes each camera view's frame group of the parallax builds
+  on WebGPU, even after the view first drew. Before, the renderer made that group only with the
+  view. So a later material with parallax drew with a group that did not exist, and the frame loop
+  stopped. The light-map page switches to its parallax material late, so it found this.
+- The sketch's `ctx.debug` gains `lightMaps`, `lightMapDirections` and `metalEnvironment`. The
+  page reads `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`. The `debug` start option of
+  `createEngine` sets the same switches, and the address wins over it. The pages
+  `docs/api/debug.md` and `docs/guides/debugging.md` and the develop skill describe them.
 - The pixel probe and the lit channels, which read the lit shader's own values, extend this record.

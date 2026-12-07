@@ -1543,10 +1543,11 @@ page downloads none of those builds.
 
 The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add two
 templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL builds and 2 WGSL
-builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds. Half of
-them are its parallax variants, which hold the `DISPLACEMENT` and `PARALLAX` bits and differ only in
-the maps group's layout, as the standard material's parallax caster builds do. Those variants grow
-the development module `shaders.ts` by about 150 KB.
+builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds.
+
+Half of the maps template's builds are its parallax variants. They hold the `DISPLACEMENT` and
+`PARALLAX` bits and differ only in the maps group's layout, as the standard material's parallax
+caster builds do. Those variants grow the development module `shaders.ts` by about 150 KB.
 
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.
