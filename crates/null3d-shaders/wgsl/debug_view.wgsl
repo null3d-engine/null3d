@@ -53,7 +53,7 @@ enable draw_index;
 #ifdef MAPS
 #import null3d::color::{luminance}
 #import null3d::globals::{Material}
-#import null3d::mesh::{map_layer, map_ready, material_light_map_direction, material_light_map_uv}
+#import null3d::mesh::{map_layer, map_ready, material_light_map_bake_scale, material_light_map_direction, material_light_map_uv}
 #import null3d::mesh::{material_map_uv}
 #import null3d::material_maps::{map_place}
 #import null3d::vertex::{mesh_second_uv, mesh_uv}
@@ -259,9 +259,12 @@ fn light_map_color(in: VertexOut, uv: vec4f) -> vec3f {
     if all(stored == vec3f(0.0)) {
         return srgb_to_linear(ZERO_TEXEL);
     }
+    // The threshold is the decoded radiance after the file's scale, as the pixel probe reads it.
+    let scale = material_light_map_bake_scale(in.material);
+    let lit = stored * scale;
     // A texel below the black threshold draws black even though it is not zero, so the view marks
     // it apart from the zero texels.
-    if max(max(stored.r, stored.g), stored.b) < NEAR_BLACK {
+    if max(max(lit.r, lit.g), lit.b) < NEAR_BLACK {
         return srgb_to_linear(NEAR_BLACK_TEXEL);
     }
     return vec3f(luminance(stored * m.strengths.y));

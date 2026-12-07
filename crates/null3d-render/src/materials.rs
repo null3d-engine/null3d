@@ -737,16 +737,20 @@ pub mod param {
     /// float. The next float holds the same for the thickness map, which samples the specular
     /// color slot's array. A shader reads each through the slot's binding, at the layer here.
     pub const VOLUME_LAYERS: usize = 72;
+    /// The scale of the light map's light that its file carries, apart from the material's
+    /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
+    /// texel with the black threshold at this scale, as the pixel probe does.
+    pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
     /// up. A map's own transform lets a file place each of its maps differently, as three.js keeps
     /// one transform for each texture.
-    pub const MAP_UV: usize = 76;
+    pub const MAP_UV: usize = 80;
     /// Floats that each map's transform takes in the row: its two rows and their spares.
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
-    pub const MAP_UV_TEXEL: u32 = 19;
+    pub const MAP_UV_TEXEL: u32 = 20;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -798,6 +802,7 @@ pub mod param {
             | ATTENUATION_DISTANCE
             | CLEARCOAT
             | CLEARCOAT_ROUGHNESS
+            | LIGHT_MAP_BAKE_SCALE
             | SHEEN_ROUGHNESS
             | DIFFUSE_TRANSMISSION
             | SUBSURFACE_RADIUS
@@ -1164,6 +1169,7 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::NORMAL_SCALE + 1] = 1.0;
     row[param::OCCLUSION_STRENGTH] = 1.0;
     row[param::LIGHT_MAP_INTENSITY] = 1.0;
+    row[param::LIGHT_MAP_BAKE_SCALE] = 1.0;
     row[param::EMISSIVE_INTENSITY] = 1.0;
     row[param::ENV_INTENSITY] = 1.0;
     row[param::UV_U] = 1.0;

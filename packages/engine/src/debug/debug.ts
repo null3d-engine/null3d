@@ -95,8 +95,10 @@ export interface PixelProbe {
 	 */
 	uv: [number, number] | null;
 	/**
-	 * The light map's radiance at the point, in linear light, after the engine's padding and the
-	 * file's scale, or null without a light map.
+	 * The light map's radiance at the point, in linear light, after the engine's padding, the
+	 * material's map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's
+	 * scale, before `lightMapIntensity` and before any least-radiance floor, or null without a
+	 * light map.
 	 */
 	radiance: [number, number, number] | null;
 	/**
@@ -112,7 +114,13 @@ export interface PixelProbe {
 	guardedDirection: [number, number, number] | null;
 	/** The direction weight that the frame drew, read back from the lit channel, or null. */
 	weight: number | null;
-	/** The share of the light that the environment and the probes give, 0 to 1, or null. */
+	/**
+	 * The share of the light that the environment and the reflection probes give: their diffuse
+	 * light and their reflection, over the light that the channel's shading drew. The channel
+	 * carries the standard material's skin, morph, instance, tangent, displacement, parallax, bump
+	 * and shadow features; a pair with a feature it does not carry, such as an area light, a coat,
+	 * a vertex colour or an alpha test, draws without that feature's light. 0 to 1, or null.
+	 */
 	environmentShare: number | null;
 	/** The light around the point. */
 	environment: PixelProbeEnvironment;
@@ -178,8 +186,9 @@ export interface Debug {
 	 * guarded direction and its weight, the light around the surface, the material's maps, and the
 	 * pixel that the frame drew. `x` and `y` are CSS pixels from the canvas's top-left corner, as
 	 * `scene.pick` takes them. The probe draws the lit channels for a few frames while it reads
-	 * them, so the view flickers. A development build keeps each light map's radiance payload in
-	 * memory for it. A release build refuses the call with E1213.
+	 * them, so the view flickers; it reads up to eight frames, so probe a scene that holds still.
+	 * A development build keeps each light map's radiance payload in memory for it. A release
+	 * build, and a held or paused page, refuses the call with E1213.
 	 *
 	 * The answer's `verdict` names the first cause that the probe found for a dark surface: near
 	 * black radiance, a direction that opposes the normal, a metal that takes no light around it, a

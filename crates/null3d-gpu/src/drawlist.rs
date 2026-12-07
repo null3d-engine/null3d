@@ -1900,7 +1900,7 @@ pub mod sizes {
     /// the light map's transform, the layers of the transmission and thickness maps, and the
     /// transforms of the maps of the row's slots from the second up. On WebGL2 each row is a row
     /// of thirty-seven `RGBA32_FLOAT` texels of a data texture.
-    pub const MATERIAL_BYTES: u32 = 592;
+    pub const MATERIAL_BYTES: u32 = 608;
     /// The map slots of a material: the textures of the [`super::layout::MATERIAL_MAPS`] layout,
     /// at bindings from 0, with each one's sampler at the bindings after every texture.
     pub const MAP_SLOTS: u32 = 8;

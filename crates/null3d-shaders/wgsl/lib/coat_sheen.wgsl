@@ -140,6 +140,19 @@ fn layered_environment(radiance: vec3f, to_view: vec3f, occlusion: f32) {
     coat_indirect += radiance * environment_brdf(vec3f(0.04), 1.0, dfg) * occlusion;
 }
 
+/// The light that the coat reflects from `radiance`, the environment's and the probes' light at
+/// its own normal and roughness, darkened by `occlusion`, without the screen-space or planar
+/// reflection that `layered_environment` mixes in. The pixel probe's share counts only this part.
+fn coat_environment_indirect(radiance: vec3f, to_view: vec3f, occlusion: f32) -> vec3f {
+    let current = surface_layers;
+    if current.coat <= 0.0 {
+        return vec3f(0.0);
+    }
+    let n_dot_v = saturate(dot(current.coat_normal, to_view));
+    let dfg = dfg_lut(n_dot_v, current.coat_roughness);
+    return radiance * environment_brdf(vec3f(0.04), 1.0, dfg) * occlusion * current.coat;
+}
+
 /// The share of the light below the coat that passes through it: 1 less the coat times its
 /// Fresnel term at the view angle. The Fresnel term runs from 0.04 head on to 1 at grazing angles.
 fn coat_transmittance(to_view: vec3f) -> f32 {

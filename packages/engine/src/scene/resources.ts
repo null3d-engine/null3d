@@ -100,6 +100,7 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
+	MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
 	MATERIAL_PARAM_LIGHT_MAP_SCALE,
@@ -3292,6 +3293,8 @@ function writeValues(
 			if (DEV) warnLightMapStrength(strength, id, call);
 			numbers[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			numbers[0] = scaled.bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
 		}
 	}
 	if ('specularIntensity' in values) {
@@ -3664,6 +3667,10 @@ function sendOneNumber(
 		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
 	sendValue(core, id, param, call);
+	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
+		core.callValues()[0] = scaled.bakeScale;
+		sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
+	}
 }
 
 /**
@@ -4514,6 +4521,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal The alpha mode and the blending that the inspector shows. */
 	declare private inspectorAlphaMode: string;
 	declare private inspectorBlending: string;
+	/** @internal The light map's own repeat and offset, as the inspector read them. */
+	declare private inspectorMapPlacement: [number, number, number, number];
 
 	/**
 	 * Where each map sits on the texture coordinates, as `set` last gave them: for every slot, the
@@ -4565,6 +4574,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				out[INSPECTOR_NUMBERS[k] as string] = numbers[k] as number;
 		out.alphaMode = this.inspectorAlphaMode ?? 'opaque';
 		out.blending = this.inspectorBlending ?? 'normal';
+		const placement = this.inspectorMapPlacement;
+		if (placement !== undefined) {
+			out.lightMapRepeat = [placement[0], placement[1]];
+			out.lightMapOffset = [placement[2], placement[3]];
+		}
 		return out;
 	}
 
@@ -4612,6 +4626,20 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorAlphaMode = 'opaque';
 		if (creation.blending !== undefined) this.inspectorBlending = creation.blending;
 		else if (defaults) this.inspectorBlending = 'normal';
+		const repeat = values.lightMapRepeat;
+		const offset = values.lightMapOffset;
+		if (repeat !== undefined || offset !== undefined) {
+			const placement = this.inspectorMapPlacement ?? [1, 1, 0, 0];
+			if (repeat !== undefined) {
+				placement[0] = repeat[0];
+				placement[1] = repeat[1];
+			}
+			if (offset !== undefined) {
+				placement[2] = offset[0];
+				placement[3] = offset[1];
+			}
+			this.inspectorMapPlacement = placement;
+		} else if (defaults) this.inspectorMapPlacement ??= [1, 1, 0, 0];
 		// The pixel probe reads the two switches that say what the material takes from the light
 		// around it, which no number holds.
 		const environmentDiffuse = (values as StandardValues).environmentDiffuse;
@@ -4778,6 +4806,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			if (DEV) warnLightMapStrength(strength, id, call);
 			core.callValues()[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			core.callValues()[0] = bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
 		}
 		state.options = next;
 	}

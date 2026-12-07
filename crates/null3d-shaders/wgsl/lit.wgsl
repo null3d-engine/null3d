@@ -274,7 +274,7 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef COAT_SHEEN
 #import null3d::globals::{MaterialCoatSheen}
-#import null3d::coat_sheen::{Layers, begin_layers, coat_environment, coat_facing, coat_transmittance}
+#import null3d::coat_sheen::{Layers, begin_layers, coat_environment, coat_environment_indirect, coat_facing, coat_transmittance}
 #import null3d::coat_sheen::{finish_layers, layered_ambient, layered_environment, layered_light}
 #import null3d::mesh::{material_anisotropy, material_coat_sheen, material_iridescence}
 #import null3d::iridescence::{eval_iridescence, schlick_to_reflectance}
@@ -2367,6 +2367,18 @@ fn light_surface(
         // light would count the map's light twice.
         let surrounding_diffuse = select(1.0, 0.0, (u32(material_row.strengths.z) & NO_ENVIRONMENT_DIFFUSE_FLAG) != 0u);
         image.diffuse *= surrounding_diffuse;
+#ifdef DEBUG_CHANNEL
+        // The environment's and the probes' light alone: their irradiance and their reflection,
+        // without the bounce light's share, the grid's irradiance, or a screen-space or planar
+        // reflection that takes the reflection's place in the frame.
+        var environment_image = indirect_specular(
+            m,
+            around.radiance,
+            around.irradiance * (1.0 - bounce_share),
+            dfg,
+        );
+        environment_image.diffuse *= surrounding_diffuse;
+#endif
 #ifdef TRANSLUCENCY
         back_indirect += environment_irradiance(env, -normal) * strength * occlusion * surrounding_diffuse;
 #endif
@@ -2376,15 +2388,33 @@ fn light_surface(
         let share = layered_ambient(irradiance, n_dot_v, occlusion);
         image.diffuse *= share;
         image.specular *= share;
+#ifdef DEBUG_CHANNEL
+        environment_image.diffuse *= share;
+        environment_image.specular *= share;
+#endif
         let coat_radiance = mix(coat_environment(env, to_view, strength), reflection.rgb, mirrored);
         layered_environment(coat_radiance, to_view, occlusion);
 #endif
         let fading = horizon_occlusion(to_view, normal, vertex_normal);
         let specular = image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #ifdef DEBUG_CHANNEL
+#ifdef COAT_SHEEN
+        // The coat's own share of the environment's reflection, without the screen-space or planar
+        // reflection that the frame mixes in.
+        let coat_environment_light = coat_environment_indirect(
+            coat_environment(env, to_view, strength),
+            to_view,
+            occlusion,
+        );
+#else
+        let coat_environment_light = vec3f(0.0);
+#endif
         // The environment's and the probes' whole share: their diffuse light and their reflection,
-        // which holds the multiple scattering that reads their irradiance.
-        debug_environment_light = image.diffuse * occlusion + specular;
+        // which holds the multiple scattering that reads their irradiance, with the coat's own
+        // reflection of them.
+        debug_environment_light = environment_image.diffuse * occlusion
+            + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading)
+            + coat_environment_light;
 #endif
         indirect += image.diffuse * occlusion + specular;
 #ifdef TRANSMISSION
@@ -2393,9 +2423,6 @@ fn light_surface(
         diffuse_light += image.diffuse * occlusion;
 #endif
     }
-#ifdef DEBUG_CHANNEL
-    debug_total_light = direct + indirect;
-#endif
     return direct + indirect;
 }
 
@@ -2684,6 +2711,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     let layered = finish_layers(outgoing, input.viewDirection);
 #else
     let layered = outgoing;
+#endif
+#ifdef DEBUG_CHANNEL
+    // The frame's light from every source: the reflected and transmitted light, with the coat's
+    // and sheen's layers, and without the surface's own emissive light.
+    debug_total_light = layered - s.emissive * engine_frame.output.exposure;
 #endif
     // The test comes last, after every derivative, which a discarded fragment still helps compute.
 #ifdef ALPHA_HASH

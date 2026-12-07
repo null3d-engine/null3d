@@ -270,6 +270,17 @@ describe('findEngineParts', () => {
 		]);
 	});
 
+	it("names a part that holds one of the package's vendored scripts", () => {
+		const vendored = [
+			{ name: 'page.js', module: 'page/engine.ts' },
+			{ name: 'page-payload.js', module: 'baked-light/payload.js', loadedBy: 'page.js' },
+		];
+		const page = built('src-A1.js', ['page/engine.ts'], 'import("./payload-P1.js")');
+		const payload = built('payload-P1.js', [], '', ['packages/engine/baked-light/payload.js']);
+		const found = findEngineParts([page, payload], vendored);
+		expect(found.get('page-payload.js')?.file).toBe('payload-P1.js');
+	});
+
 	it('leaves out a part loaded on demand that the build bundles into its loader', () => {
 		const eager = built('worker-W1.js', ['workers/worker.ts', 'render/draw.ts']);
 		const found = findEngineParts([page, pageRenderer, eager], parts);

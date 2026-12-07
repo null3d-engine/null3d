@@ -3915,9 +3915,27 @@ async function startEngine(
 			if (reply?.type === 'captured-image') return reply.image;
 			throw captureFailure(reply);
 		};
-		/** The pixel that the sketch's probe asks the page for, from the next frame it reads back. */
-		const probePixelAt = async (x: number, y: number): Promise<[number, number, number, number]> =>
-			capturedPixel(await capture(), x, y, options.canvas);
+		/**
+		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A
+		 * held or paused page draws no frame, so every read would give the frame that it holds, and
+		 * the probe refuses rather than answer a channel it never drew.
+		 */
+		const probePixelAt = async (
+			x: number,
+			y: number,
+		): Promise<[number, number, number, number]> => {
+			if (held !== undefined)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; a held page draws the frame it holds and no channel frame.',
+				);
+			if (Atomics.load(slots, Slot.Paused) !== 0)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; the engine is paused and draws no channel frame.',
+				);
+			return capturedPixel(await capture(), x, y, options.canvas);
+		};
 		probeFrame = probePixelAt;
 		const stopped = () => Atomics.load(slots, Slot.Running) === 0;
 

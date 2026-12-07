@@ -294,7 +294,7 @@ export async function probePixel(
 	let direction: [number, number, number] | null = null;
 	let guardedDirection: [number, number, number] | null = null;
 	if (lightMap && uv && lightMap.radiance && lightMap.encoding) {
-		const at = lightMapCoordinate(material, uv);
+		const at = lightMapCoordinate(material, values, uv);
 		const out: [number, number, number] = [0, 0, 0];
 		sampleRadiance(
 			out,
@@ -445,10 +445,15 @@ function directionLevelSize(lightMap: LightMapData): [number, number] {
 }
 
 /**
- * The light map's texture coordinates at a hit: the material's own transform for its light map,
- * with the defaults that it leaves out.
+ * The light map's texture coordinates at a hit, as the lit shader reads them: the material's own
+ * transform for its light map, then the map's own repeat and offset from `lightMapRepeat` and
+ * `lightMapOffset`, with the defaults that the material leaves out.
  */
-function lightMapCoordinate(material: Material | undefined, uv: Vec2Like): [number, number] {
+function lightMapCoordinate(
+	material: Material | undefined,
+	values: Readonly<Record<string, unknown>>,
+	uv: Vec2Like,
+): [number, number] {
 	const transform = material?.mapState?.transformOf('lightMap') as
 		| { offset?: readonly [number, number]; repeat?: readonly [number, number]; rotation?: number }
 		| undefined;
@@ -459,8 +464,14 @@ function lightMapCoordinate(material: Material | undefined, uv: Vec2Like): [numb
 	const s = Math.sin(rotation);
 	const u = uv[0] as number;
 	const v = uv[1] as number;
+	const placedU =
+		u * ((repeat[0] as number) * c) + v * ((repeat[0] as number) * s) + (offset[0] as number);
+	const placedV =
+		u * (-(repeat[1] as number) * s) + v * ((repeat[1] as number) * c) + (offset[1] as number);
+	const lightMapRepeat = values.lightMapRepeat as readonly [number, number] | undefined;
+	const lightMapOffset = values.lightMapOffset as readonly [number, number] | undefined;
 	return [
-		u * ((repeat[0] as number) * c) + v * ((repeat[0] as number) * s) + (offset[0] as number),
-		u * (-(repeat[1] as number) * s) + v * ((repeat[1] as number) * c) + (offset[1] as number),
+		placedU * (lightMapRepeat?.[0] ?? 1) + (lightMapOffset?.[0] ?? 0),
+		placedV * (lightMapRepeat?.[1] ?? 1) + (lightMapOffset?.[1] ?? 0),
 	];
 }

@@ -534,9 +534,19 @@ fn material_light_map_uv(id: u32) -> vec4f {
 #endif
 }
 
+/// The scale that material `id`'s light map file carries its light at, apart from the material's
+/// intensity, which the black threshold of the debug views applies.
+fn material_light_map_bake_scale(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(19u, id), 0).x;
+#else
+    return materials[id].light_map_bake.x;
+#endif
+}
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
-const MATERIAL_MAP_UV_TEXEL: u32 = 19u;
+const MATERIAL_MAP_UV_TEXEL: u32 = 20u;
 
 /// The two rows of a 2 x 3 matrix that places a map on the texture coordinates: the row that gives
 /// u, then the row that gives v. Each row's fourth float is a spare.

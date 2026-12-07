@@ -1503,10 +1503,14 @@ three pipelines differ by entry point rather than by def.
 
 The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add 144
 GLSL and 18 WGSL builds. The parallax variants of the template that binds a material's maps make 64
-and 8 of them. The two lit-channel templates of the same record's pixel probe add 320 GLSL and 92
-WGSL builds. They carry the bits that place a pair's vertices and bend its normal, so the channel
-draws the lit shading that the frame drew, and the parallax variant of the maps template binds the
-parallax layout. Both stay in `shaders.ts`, where only development builds import them.
+and 8 of them. The two lit-channel templates of the same record's pixel probe add 320 GLSL and 92 WGSL builds.
+They carry the bits that place a pair's vertices and bend its normal, so the channel draws the lit
+shading that the frame drew, and the parallax variant of the maps template binds the parallax
+layout. Both stay in `shaders.ts`, where only development builds import them. A pair with an area
+light, a coat and sheen, a vertex colour, light through it, weighted blending, row values or an
+alpha test draws the channel without that feature's light: covering every lit bit would add about
+65,600 GLSL and 25,380 WGSL builds and, in the one development module, about 4 GB of shader text,
+so the record states the limit and the first-use family that would lift it.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.

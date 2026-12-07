@@ -229,3 +229,44 @@ Options rejected:
 - **The probe sampling the normal map itself.** The shading normal depends on the tangent frame
   that the GPU derives from the pixel's derivatives, which the sketch thread does not have. The
   probe reads the shading normal from a lit channel instead.
+
+### Round 2: the placement, the scale, the share's coverage and the split
+
+The probe reads the texel that the frame draws. After the material's map transform it applies the
+map's own `lightMapRepeat` and `lightMapOffset`, as the lit shader's `light_map_at` does, and then
+the file's scale. A placed map therefore reports the radiance and direction that the lit surface
+shows.
+
+The near-black mark of the zero view and the probe's verdict share one unit: the decoded radiance
+after the file's scale and before `lightMapIntensity`. The strength in a material's row is the
+intensity times the scale, so the row now carries the scale alone in the float beside the map
+transforms (`LIGHT_MAP_BAKE_SCALE`). The view multiplies the stored texel by it before the
+threshold.
+
+The environment share counts the environment's and the reflection probes' light alone: their
+diffuse irradiance and their reflection, with its multiple scattering. It leaves out the bounce
+light and any screen-space or planar reflection. The total is the light that the channel's own
+shading drew, without the surface's own emissive light. The channel carries the standard
+material's skin, morph, index-read instance, tangent frame, displacement, parallax, bump and
+received shadows only. A pair with a feature the channel does not carry (an area light, a coat
+and sheen, a vertex colour, light through it, weighted blending, row values, an alpha test or a
+light probe grid) draws the shading without that feature's light, so its share is of the shading
+the channel drew, not of the frame's. The skin pass's subsurface scatter is not part of it either.
+The docs, the probe's TSDoc and this record say which light each side counts.
+
+Covering every lit bit was measured and rejected for now. Copying the lit and standard-maps
+permutation lists into the two channel entries, with two more entries for the probe grid, raises
+the manifest from 66,996 GLSL and 25,906 WGSL builds to 136,436 and 52,966. Because the channels
+must stay out of the device modules that a release page downloads, every build's composed text
+lands in the one development module, about 4.3 GB, which no typecheck or page build can read. The
+build count alone would be affordable; the module size is not. Lifting the limit needs the channel
+builds to be a first-use shader family, loaded by the renderer before the first channel pipeline,
+as the probe grid's and coat's families are. That is a later change with its own size and
+loading-path work. The split also writes the baked-light payload and the core constants that the
+channel's shading reads to files of their own in the development build; the size report names them
+as parts.
+
+A readback reads up to eight frames: the lit frame twice, the pick, and each channel twice. A
+scene that moves during the call can mix frames, and the docs say to probe a still frame. A held or
+paused page draws no new frame, so the probe refuses with E1213 rather than answer a channel that
+it never drew.

@@ -98,6 +98,7 @@ run('lightmap-debug', async () => {
 	const start = new URLSearchParams(location.search).has('start');
 	let ready = false;
 	let settled = 0;
+	const failures: string[] = [];
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/lightmap-debug-sketch.ts', import.meta.url),
@@ -105,12 +106,12 @@ run('lightmap-debug', async () => {
 		antialias: 'none',
 		// The start run's address turns the directions off, which wins over this option's value.
 		...(start && { debug: { view: 'lightmap-zero', lightMapDirections: true } }),
-		onSketchMessage(name) {
+		onSketchMessage(name, data) {
 			if (name === 'ready') ready = true;
 			if (name === 'settled') settled++;
+			if (name === 'sketch-error') failures.push(String(data));
 		},
 	});
-	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.code));
 	await engine.firstFrame;
 	await engine.presetChecked;
@@ -148,7 +149,13 @@ run('lightmap-debug', async () => {
 		for (const message of messages) {
 			const answered = settled + 1;
 			engine.postToSketch(message);
-			await waitFor(() => settled >= answered, 60_000, `the sketch’s answer to '${message}'`);
+			await waitFor(
+				() => settled >= answered || failures.length > 0,
+				60_000,
+				`the sketch’s answer to '${message}'`,
+			);
+			const failure = failures[0];
+			if (failure !== undefined) throw new Error(`the sketch failed: ${failure}`);
 		}
 		return steady();
 	};
@@ -198,6 +205,188 @@ run('lightmap-debug', async () => {
 	const metalOff = await after('metalEnvironment:off');
 	const metalOn = await after('metalEnvironment:on');
 	const metalBack = await after('metalEnvironment:material');
+
+	// The channels' values at points that the spec checks. Each probe draws the channels itself and
+	// reads one pixel back, so a probe and a channel frame are compared on the same still scene. A
+	// page that does not ask for them draws the same frames as before.
+	const channels: Record<string, unknown> = {};
+	if (new URLSearchParams(location.search).has('channels')) {
+		const probeAt = (x: number, y: number): Promise<Record<string, unknown>> =>
+			new Promise((resolve, reject) => {
+				const timer = setTimeout(() => {
+					off();
+					reject(new Error('the probe answered nothing'));
+				}, 60_000);
+				const off = engine.onSketchMessage((name, data) => {
+					if (name !== 'probed' && name !== 'probe-failed') return;
+					clearTimeout(timer);
+					off();
+					if (name === 'probed') resolve(data as Record<string, unknown>);
+					else reject(new Error(String(data)));
+				});
+				engine.postToSketch('pixel-probe', { x, y });
+			});
+		const framePixel = (frame: Frame, x: number, y: number) =>
+			pixel(frame, Math.round(x), Math.round(y));
+		const dot = (a: readonly number[], b: readonly number[]) =>
+			(a[0] as number) * (b[0] as number) +
+			(a[1] as number) * (b[1] as number) +
+			(a[2] as number) * (b[2] as number);
+		// The weight that the reported normals give, so the channel is checked against a second sum.
+		const weightOf = (probe: Record<string, unknown>) => {
+			const shaded = probe.shadingNormal as [number, number, number];
+			const mesh = probe.meshNormal as [number, number, number];
+			const guarded = probe.guardedDirection as [number, number, number];
+			return (1 + dot(shaded, guarded)) / (1 + dot(mesh, guarded));
+		};
+		// A pixel of `frame` where the channel's red byte is the most, or the least, along a row.
+		const extreme = (frame: Frame, y: number, most: boolean) => {
+			let best = [0, framePixel(frame, 0, y)[0]] as [number, number];
+			for (let x = 1; x < frame.width; x++) {
+				const value = framePixel(frame, x, y)[0];
+				if (most ? value > best[1] : value < best[1]) best = [x, value];
+			}
+			return best;
+		};
+		await after('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
+		const weightView = await after('view:lightmap-weight');
+		const high = extreme(weightView, Math.floor(weightView.height / 2), true);
+		const low = extreme(weightView, Math.floor(weightView.height / 2), false);
+		const highProbe = await probeAt(high[0], weightView.height / 2);
+		await after('view:lit');
+		const lowProbe = await probeAt(low[0], weightView.height / 2);
+		await after('view:lit');
+		channels.weightHigh = {
+			byte: high[1],
+			weight: highProbe.weight,
+			expected: weightOf(highProbe),
+		};
+		channels.weightLow = { byte: low[1], weight: lowProbe.weight, expected: weightOf(lowProbe) };
+
+		// The environment alone fills the share and the channel shows what the probe read. An area
+		// light brightens the lit frame but is not in the channel's build, so the share stays as it
+		// was: that is the documented limit.
+		const shareRow = Math.floor(weightView.height * 0.35);
+		const shareX = Math.floor(weightView.width * 0.6);
+		const litEnvironment = await after('view:lit');
+		const shareFrame = await after('view:environment-share');
+		const envShare = await probeAt(shareX, shareRow);
+		const litArea = await after('view:lit', 'light:area');
+		const areaFrame = await after('view:environment-share');
+		const areaShare = await probeAt(shareX, shareRow);
+		await after('view:lit', 'light:off');
+		channels.share = {
+			environment: envShare.environmentShare,
+			environmentByte: framePixel(shareFrame, shareX, shareRow)[0],
+			withArea: areaShare.environmentShare,
+			withAreaByte: framePixel(areaFrame, shareX, shareRow)[0],
+			litEnvironment: framePixel(litEnvironment, shareX, shareRow),
+			litArea: framePixel(litArea, shareX, shareRow),
+		};
+
+		// The grid's light joins the total but not the numerator.
+		const gridOnlyFrame = await after('environment:off', 'grid:on', 'view:environment-share');
+		const gridOnly = await probeAt(shareX, shareRow);
+		await after('view:lit');
+		const gridRoom = await after('environment:room', 'view:environment-share');
+		const gridRoomShare = await probeAt(shareX, shareRow);
+		await after('view:lit', 'grid:off', 'environment:off');
+		channels.grid = {
+			only: gridOnly.environmentShare,
+			onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
+			withEnvironment: gridRoomShare.environmentShare,
+			withEnvironmentByte: framePixel(gridRoom, shareX, shareRow)[0],
+		};
+
+		// The frame cuts the mask's hole; the channel's build carries no alpha test, so it draws the
+		// surface there: the documented limit.
+		const maskLit = await after('material:mask', 'environment:room', 'view:lit');
+		const maskFrame = await after('view:environment-share');
+		const holeAt = Math.floor(maskFrame.height * 0.8);
+		const solidAt = Math.floor(maskFrame.height * 0.2);
+		channels.mask = {
+			litHole: framePixel(maskLit, shareX, holeAt),
+			hole: framePixel(maskFrame, shareX, holeAt),
+			solid: framePixel(maskFrame, shareX, solidAt),
+		};
+
+		// A coat and a vertex colour draw the shading the channel's build carries, and the channel
+		// shows what the probe read.
+		const coatFrame = await after('material:coat', 'environment:room', 'view:environment-share');
+		const coatProbe = await probeAt(shareX, shareRow);
+		await after('view:lit');
+		const vertexFrame = await after(
+			'material:vertex',
+			'environment:room',
+			'view:environment-share',
+		);
+		const vertexProbe = await probeAt(shareX, shareRow);
+		await after('view:lit', 'light:off', 'environment:off');
+		channels.coat = {
+			share: coatProbe.environmentShare,
+			byte: framePixel(coatFrame, shareX, shareRow)[0],
+		};
+		channels.vertex = {
+			share: vertexProbe.environmentShare,
+			byte: framePixel(vertexFrame, shareX, shareRow)[0],
+		};
+
+		// A parallax pair draws its channel and reports a weight.
+		const parallaxFrame = await after('material:parallax', 'view:lightmap-weight');
+		const parallaxProbe = await probeAt(shareX, shareRow);
+		await after('view:lit');
+		channels.parallax = {
+			weight: parallaxProbe.weight,
+			byte: framePixel(parallaxFrame, shareX, shareRow)[0],
+		};
+
+		// A placed map reads the texel that the frame draws: at half the width, a pixel reads the map
+		// where a pixel half its distance reads it without the placement.
+		const placeY = Math.floor(weightView.height * 0.7);
+		const placeX = Math.floor(weightView.width * 0.85);
+		const shiftedX = Math.floor(weightView.width * 0.425);
+		await after('material:mapped', 'view:lit');
+		const mappedAtPlace = await probeAt(placeX, placeY);
+		const mappedAtShifted = await probeAt(shiftedX, placeY);
+		await after('material:placed');
+		const placedAtPlace = await probeAt(placeX, placeY);
+		await after('material:mapped');
+		channels.placed = {
+			placed: placedAtPlace.radiance,
+			mappedAtShifted: mappedAtShifted.radiance,
+			mappedAtPlace: mappedAtPlace.radiance,
+		};
+
+		// A map whose file scale is 2 lifts its byte-6 patch above the threshold: the zero view must
+		// not mark it, and the probe must not name it near-black.
+		const scaledView = await after('material:scaled', 'view:lightmap-zero');
+		const scaledProbe = await probeAt(
+			((LIGHT_MAP.patch.x + LIGHT_MAP.patch.w / 2) / LIGHT_MAP.width) * scaledView.width,
+			((LIGHT_MAP.patch.y + LIGHT_MAP.patch.h / 2) / LIGHT_MAP.height) * scaledView.height,
+		);
+		await after('view:lit');
+		const patchBox = pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS);
+		let scaledRed = 0;
+		for (let y = patchBox.y0; y < patchBox.y1; y++)
+			for (let x = patchBox.x0; x < patchBox.x1; x++)
+				if (isNearBlack(framePixel(scaledView, x, y))) scaledRed++;
+		channels.scaled = {
+			redInPatch: scaledRed,
+			radiance: scaledProbe.radiance,
+			verdict: scaledProbe.verdict,
+		};
+
+		// A paused engine draws no channel frame, so the probe refuses.
+		engine.setPaused(true);
+		let pausedError = '';
+		try {
+			await probeAt(shareX, shareRow);
+		} catch (error) {
+			pausedError = String(error);
+		}
+		engine.setPaused(false);
+		channels.paused = pausedError;
+	}
 	await engine.destroy();
 
 	const center = (box: TexelBox, scale: number) => {
@@ -244,6 +433,7 @@ run('lightmap-debug', async () => {
 		metalOnShare: changedShare(metalOn, metal),
 		metalOnOffShare: changedShare(metalOn, metalOff),
 		metalBackShare: changedShare(metalBack, metal),
+		channels,
 		failures,
 	};
 });
