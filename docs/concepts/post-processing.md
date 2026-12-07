@@ -115,10 +115,11 @@ Bloom works before the tone mapping, so it never clips at white on its own. On a
 <details>
 <summary>Technical details: how bloom draws</summary>
 
-1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture. Each later step reads the level above into the next level.
-2. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
-3. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
-4. The final pass reads the base once for each pixel, and blends it into the scene color before the tone mapping.
+1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture.
+2. The first step also scales down a very bright color, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge. A sun's or a moon's disc can be thousands of times brighter than white. Without the ceiling, its coarse levels would show as a flat, square block.
+3. Each later step reads the level above into the next level. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
+4. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
+5. The final pass reads the base once for each pixel, and blends it into the scene color before the tone mapping.
 
 </details>
 

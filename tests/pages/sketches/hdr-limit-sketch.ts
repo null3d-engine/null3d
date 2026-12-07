@@ -34,7 +34,10 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 export default defineSketch(({ scene, materials, geometry, post }) => {
-	if (BLOOM) post.set({ bloom: { intensity: 0.02, threshold: 1, blend: 'add' } });
+	// Only the sphere glows: the threshold lies above the ?nan plate's light, so the plate's glow
+	// stays out of its NaN half. Bloom's first step limits the sphere's light to a ceiling above the
+	// threshold, so the glow takes a fifth of the chain's light to show around so small a sphere.
+	if (BLOOM) post.set({ bloom: { intensity: 0.2, threshold: 5, blend: 'add' } });
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,

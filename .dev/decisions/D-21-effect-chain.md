@@ -2,7 +2,7 @@
 
 Status: decided and built. Bloom draws a mip chain, the only bloom in the core ([D-53](D-53-technique-defaults.md) ruling 1, after prototype P2). Low's base of 64 is the owner's decision, with the Pixel 11 as a known exception to the rule on bloom's GPU time. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion darkens the ambient light in the opaque pass. Its prepass takes 1.6% of the owner's iPad's GPU time, under the rule's 10%. Tasks: M2-F1, M2-F2, M2-F7.
 
-Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
+Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the threshold's upper edge, so a sun's or a moon's disc glows round instead of as a white block. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
 
 ## Question
 
@@ -151,6 +151,42 @@ On a Mac's GPU WebGPU draws the scene in `rg11b10ufloat`, with 6 bits of precisi
 
 `UnrealBloomPass`'s steps' references differ by 0.005% too. So the small format loses light, most in blue, and 16-bit levels avoid it. On a Mac they cost 0.07 to 0.13 ms more: one or two steps of the GPU timer. This likely explains the prototype's WebGL2 difference of up to 7 of 255 as well.
 
+### The first step's ceiling
+
+The physical sky draws the moon's disc as its light over its solid angle, about 6.4e-5 steradians. At a night exposure the disc is thousands of times brighter than white, over about 85 pixels at 1080 rows. The sun's disc reaches the HDR limit of 65,472.
+
+The first step's Karis average tames one bright pixel among dark ones. On the disc every tap of a group is as bright, so the average changes nothing. Without a ceiling, every level of the chain stays far past white. The tone curve then clips the tent of each coarse texel to a flat, hard-edged square of white.
+
+The first step scales each tap, in its own hue, until its brightest channel is at most a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge, both in exposed color. The ceiling follows the threshold, so a high threshold never cuts off its own brightest lights.
+
+The ceiling applies to the brightest channel. Luminance weighs blue at 0.07, so a ceiling on luminance would let a pure blue light keep 14 times the ceiling in its blue channel.
+
+The figures come from held frames of a scratch scene at 1920 x 1080. Chrome for Testing 156 drew them on WebGPU, on a MacBook Pro M5 Max. The command-line tool's runner drew one page at a time through the engine's hold mode.
+
+No other browser ran on the machine. Each pair drew the same tree twice: with the ceiling, and with the first step of its parent, e98468131.
+
+The scene is the website's night: `timeOfDay(22.5, { model: 'physical' })`, `moonIntensity` 0.8, the moon 30 degrees up, cloud coverage 0.16 and haze 0.15. Bloom has intensity 0.26, threshold 1.2 and knee 0.6. A white pixel has every channel at 250 or more.
+
+| Measure, within 150 pixels of the disc | No ceiling | Ceiling of 128 |
+| --- | --- | --- |
+| White pixels, Medium | 324 | 90, the disc itself |
+| White pixels, Ultra | 324 | 90 |
+| White pixels, Medium with automatic exposure | 1,144 | 136 |
+| White pixels, the afternoon sun's disc in view, Medium | 1,660 | 98 |
+| Light in a ring of 12 to 200 pixels, its spread over 13 frames that move the moon by 0.01 degrees each | 4.44% | 4.89% |
+
+The Low preset draws no bloom, so its picture does not change. The ceiling keeps the disc's own pixels: only bloom reads the limited light.
+
+The same scene drew ceilings of 32, 64, 128 and 256. Its threshold's upper edge is 1.98 in exposed color, so they limit a pixel to 63, 127, 253 and 507. At 32 and 64 the moon's glow shrinks to a few pixels around the disc. At 256 a slightly square core shows again.
+
+Glowing objects in the demos reach about 40 in exposed color. Windows give off 6, lanterns 12, neon 20 and the subsurface demo 40. They stay below the ceiling, so their glow does not change.
+
+On the Mac's GPU, `bun run test:images` drew the 139 tests whose scenes turn bloom on: 387 pictures on three GPU paths. 375 matched their references.
+
+`hdr-limit-bloom` and `hdr-limit-nan-bloom` moved on all three paths, since their sphere gives off 100,000. Six pictures of the Creek demo differ from their references by 0.11% to 0.43% of their pixels. They differ by the same amounts with and without the ceiling, so the ceiling does not move them.
+
+`tests/image/hdr-limit.spec.ts` guards the ceiling. Within 20 pixels of the sphere, at most 300 pixels may draw white. The ceiling draws 53 to 68 there. The chain without it draws 472 to 511 with the same settings.
+
 ### Mapping three.js's settings
 
 The porting skill's `scripts/map-bloom.mjs` holds the mapping, after the prototype's. It runs each source's steps on one row of texels, the response to a bright line one pixel wide. It uses three.js's sizes, taps, weights and bilinear reads. It runs the chain's steps the same way, one response per level. Then it picks each level's share of the glow, by least squares on the light summed outward from the line. A small penalty on uneven shares smooths them, as long as the fit's gap grows by at most half a point. Levels at the wide end with under 1% of the light drop, to save their passes. The source's total weight becomes the intensity: about 8.8 x `strength` for `UnrealBloomPass`.
@@ -275,9 +311,16 @@ Where it stays off. Its targets are float: one 32-bit float and two of four 16-b
 
 Its preset rows. The quality setting `aoScale` sets its targets' share of the render size. It is half on High and Ultra, which desktops run, and 0, off, on Low and Medium. A sketch turns it on with `post.set({ ao })`, as three.js adds `GTAOPass`. On Low and Medium it draws only after `quality.set({ aoScale })`. The governor's last step halves the scale to a quarter while it draws.
 
+## Look
+
+For the first step's ceiling, the options differ in look, and the ceiling of 128 looks best. Without a ceiling, a sun's or a moon's disc sits in a flat square of white.
+
+At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and the disc reads as a bare point. At 256 a square core shows again. At 128 the glow is soft and round, and the disc stays sharp.
+
 ## Decision
 
 1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It takes a 13-tap filter with a normalized Karis average. Later steps take the 13-tap filter alone. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, and mixes, adds or screens it in.
+   - The first step scales the light it keeps, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge, in exposed color.
    - Public settings: `intensity` (0.15), `threshold` (0), `knee` (0.1), `blend` (`'mix'`, energy-conserving), and `weights`, each of 10 reference levels' share of the glow. The default weights are the shares of Bevy's natural preset over 8 levels. The mixes of the steps up come from the weights, so no extra uniform layout or binding is needed.
    - The levels have the canvas's shape and a fixed number of texels on its shorter side, at most half of it. The quality setting `bloomSize` sets the base: 64 on Low, 512 on Medium, High and Ultra. Low's 64 is the owner's decision, with the Pixel 11 as a known exception to the cost rule. The governor's step halves a larger base once, by corners, with no GPU object. On Low it has no bloom step.
    - The levels are always `rgba16float`.
@@ -306,6 +349,12 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
 - Bloom on the 8-bit path's display color. The scene shaders clip color at white before bloom could see it, so an emissive light at 12 glows as one at 1. Its levels would also be 8-bit, which bands in the dark tails of a glow.
 - Bloom off in compatibility mode with MSAA, with the docs naming the tier. The owner allowed the move, and the image tests' presets use MSAA there, so no test would draw bloom in that mode.
 - An option of `createEngine` that names the effects a page will use, so the engine starts on HDR color. A page rarely knows its sketch's effects, and the move costs two frames once.
+- A Karis average on every step down, in place of the first step's ceiling. On the coarse levels a sun's or a moon's disc is one bright texel among dark ones, so the average would tame it. But it would tame every bright light's wide glow too, so ordinary bloom would lose most of its reach.
+- A limit on the brightness of the sky's discs alone, in the sky shaders. It fixes only the sky: an emissive or a sun's highlight far past white still draws a block. Reflections of the moon on water would dim, and the analytic sky's sun would need its own limit.
+- A ceiling on luminance. Luminance weighs blue at 0.07, so a saturated blue light would keep 14 times the ceiling in its blue channel and draw a block.
+- A ceiling in fixed units, with no regard for the threshold. A threshold above the ceiling would then cut off every light, and the brightest first.
+- A smooth roll-off below the ceiling. It would tame lights below the ceiling too, and move pictures of ordinary bloom, for no change in the disc's look.
+- Ceilings of 32, 64 and 256 times the threshold's upper edge. 32 and 64 shrink the moon's glow to a few pixels; 256 shows a square core again.
 - A composite pass at half size that sums the levels, as three.js draws. It writes and reads a half-size target once more per frame, to save four texture reads per pixel in the final pass.
 
 ## Notes for later effects

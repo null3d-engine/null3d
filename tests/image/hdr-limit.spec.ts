@@ -7,7 +7,9 @@
 // turns black, so it fails even before a test has references. The NaN tests draw a plate whose
 // upper half writes a NaN in every channel and whose lower half gives off light: the upper half
 // must draw black on every path, the lower half must draw, and with bloom the sphere beside it must
-// still glow, because a NaN that survives the blur covers the picture.
+// still glow, because a NaN that survives the blur covers the picture. With bloom, the glow must
+// also stay soft: bloom's first step limits the light it takes from a pixel, and without that limit
+// a light this bright clips the whole of the glow's radius to a flat, square block of white.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -33,13 +35,22 @@ const BLACK = 3;
 const LIT = 100;
 /** The lowest value of each channel that counts as white, out of 255. */
 const WHITE = 250;
-/** How far from the sphere's center bloom's glow must reach, in pixels. */
-const GLOW_RADIUS = 40;
+/**
+ * How far from the sphere's center bloom's glow must reach, in pixels. Bloom's first step limits
+ * the sphere's light to a ceiling above the threshold, so its glow reaches less far than its light
+ * alone would carry it.
+ */
+const GLOW_RADIUS = 20;
 /**
  * The darkest channel that a pixel within the glow's radius may have, out of 255. Under the
- * default curve, CI's software GPU draws at least 70 there, and a frame without bloom draws 0 to 5.
+ * default curve, a Mac's GPU draws 60 to 76 there, and a frame without bloom draws 0 to 5.
  */
 const GLOW_FLOOR = 40;
+/**
+ * The most pixels within the glow's radius that may draw white: the sphere and a small core around
+ * it. A Mac's GPU draws 53 to 68, and bloom without its first step's limit draws 472 to 511.
+ */
+const CLIPPED_MOST = 300;
 
 type Point = readonly [number, number];
 
@@ -97,6 +108,36 @@ function lightest(image: Image, center: Point, radius: number): { value: number;
 	return { value, at };
 }
 
+/** The pixels within `radius` of `center` whose every channel counts as white. */
+function whiteCount(image: Image, center: Point, radius: number): number {
+	let count = 0;
+	for (let y = center[1] - radius; y <= center[1] + radius; y++)
+		for (let x = center[0] - radius; x <= center[0] + radius; x++) {
+			if ((x - center[0]) ** 2 + (y - center[1]) ** 2 > radius * radius) continue;
+			const i = 4 * (y * image.width + x);
+			const low = Math.min(
+				image.pixels[i] ?? 0,
+				image.pixels[i + 1] ?? 0,
+				image.pixels[i + 2] ?? 0,
+			);
+			if (low >= WHITE) count++;
+		}
+	return count;
+}
+
+/**
+ * Checks that the sphere draws white and glows under bloom: the glow reaches its radius, and clips
+ * no more than a small core to white.
+ */
+function expectGlow(image: Image, id: string): void {
+	const sphere = darkest(image, SPHERE, 1);
+	expect.soft(sphere.value, `${id}: the sphere at ${sphere.at}`).toBeGreaterThanOrEqual(WHITE);
+	const glow = darkest(image, SPHERE, GLOW_RADIUS);
+	expect.soft(glow.value, `${id}: the glow at ${glow.at}`).toBeGreaterThanOrEqual(GLOW_FLOOR);
+	const clipped = whiteCount(image, SPHERE, GLOW_RADIUS);
+	expect.soft(clipped, `${id}: white pixels in the glow`).toBeLessThanOrEqual(CLIPPED_MOST);
+}
+
 for (const name of ['hdr-limit', 'hdr-limit-bloom'])
 	test(`${name}: light past the largest 16-bit float draws white on every tier`, async ({
 		page,
@@ -106,21 +147,18 @@ for (const name of ['hdr-limit', 'hdr-limit-bloom'])
 		expect(runs.length).toBe(3);
 		for (const run of runs) {
 			const image = await imageOf(page, run.path);
+			if (name === 'hdr-limit-bloom') {
+				expectGlow(image, run.id);
+				continue;
+			}
 			const sphere = darkest(image, SPHERE, 1);
 			expect
 				.soft(sphere.value, `${run.id}: the sphere at ${sphere.at}`)
 				.toBeGreaterThanOrEqual(WHITE);
-			if (name === 'hdr-limit') {
-				const highlight = darkest(image, HIGHLIGHT, 2);
-				expect
-					.soft(highlight.value, `${run.id}: the highlight at ${highlight.at}`)
-					.toBeGreaterThanOrEqual(WHITE);
-			} else {
-				const glow = darkest(image, SPHERE, GLOW_RADIUS);
-				expect
-					.soft(glow.value, `${run.id}: the glow at ${glow.at}`)
-					.toBeGreaterThanOrEqual(GLOW_FLOOR);
-			}
+			const highlight = darkest(image, HIGHLIGHT, 2);
+			expect
+				.soft(highlight.value, `${run.id}: the highlight at ${highlight.at}`)
+				.toBeGreaterThanOrEqual(WHITE);
 		}
 	});
 
@@ -142,13 +180,6 @@ for (const name of ['hdr-limit-nan', 'hdr-limit-nan-bloom', 'hdr-limit-nan-8-bit
 			if (name !== 'hdr-limit-nan-bloom') continue;
 			// A NaN that survived bloom's first step would poison the whole blur, so the sphere's
 			// glow must still reach its usual radius.
-			const sphere = darkest(image, SPHERE, 1);
-			expect
-				.soft(sphere.value, `${run.id}: the sphere at ${sphere.at}`)
-				.toBeGreaterThanOrEqual(WHITE);
-			const glow = darkest(image, SPHERE, GLOW_RADIUS);
-			expect
-				.soft(glow.value, `${run.id}: the glow at ${glow.at}`)
-				.toBeGreaterThanOrEqual(GLOW_FLOOR);
+			expectGlow(image, run.id);
 		}
 	});

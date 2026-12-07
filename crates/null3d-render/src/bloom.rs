@@ -3,8 +3,9 @@
 //! run between the scene passes and the final pass (see [`crate::frame_graph`]):
 //!
 //! 1. Steps down: the first reads the scene color, limits it to what a 16-bit float holds, keeps
-//!    what passes the threshold, and takes a 13-tap filter with a Karis average into the base
-//!    level. The scene color holds exposed color (see [`crate::output`]), so the threshold and its
+//!    what passes the threshold, limits that to a ceiling above the threshold so that a sun's or a
+//!    moon's disc cannot hold every level past white, and takes a 13-tap filter with a Karis
+//!    average into the base level. The scene color holds exposed color (see [`crate::output`]), so the threshold and its
 //!    soft edge take the exposure too: a threshold keeps its meaning in color before the exposure. Each later step takes the same filter, without the average, from the level above
 //!    into a level of half its size.
 //! 2. Steps up: from the smallest level back to the base, each step reads the level below with a
