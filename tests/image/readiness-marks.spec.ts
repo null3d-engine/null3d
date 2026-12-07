@@ -25,6 +25,7 @@ const MARKS = [
 	'upload-done',
 	'textures-resident',
 	'first-frame',
+	'settled',
 ] as const;
 
 type Mark = (typeof MARKS)[number];
@@ -43,6 +44,7 @@ const ORDER: readonly (readonly [Mark, Mark])[] = [
 	['setup-end', 'upload-done'],
 	['pipelines-ready', 'first-frame'],
 	['textures-resident', 'first-frame'],
+	['first-frame', 'settled'],
 ];
 
 /** The figures of the engine's own measurement that the marks repeat. */
@@ -89,9 +91,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 				`engine.html?gpu=${gpu}&preset=medium&sketch=textured&seconds=0.5&${mode.query}`,
 			);
 			const canvas = page.locator('canvas');
-			// The last two marks come once the GPU has finished the first frame and holds every
-			// texture; the others are in place by then.
-			for (const last of ['first-frame', 'textures-resident'])
+			// The last marks come once the GPU has finished the first frame and holds every texture,
+			// and once the scene has settled after it; the others are in place by then.
+			for (const last of ['first-frame', 'textures-resident', 'settled'])
 				await expect(canvas).toHaveAttribute(`data-null3d-${last}`, TIME, {
 					timeout: 30_000,
 				});

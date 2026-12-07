@@ -10,7 +10,8 @@
 //
 // A real GPU opens every demo. CI's software GPU takes minutes over a showcase's first frame and
 // over the work after it, past the page's limit, so there it opens a short list of light demos
-// whose settling covers a later texture group, an add-on's own ready promise and an asset load.
+// whose settling covers a later texture group and an add-on's own ready promise. A water or glTF
+// model scene there settles past the limit.
 import { expect, test } from '@playwright/test';
 import { DEMOS } from '../../examples/demos.ts';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
@@ -20,7 +21,7 @@ const PRESET = 'medium';
 /** True on the software GPU, where the test opens the short list. */
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
 /** The demos that the software GPU opens. */
-const SOFTWARE_LIST = new Set(['terrain', 'water', 'time-of-day', 'shared-textures', 'gltf-model']);
+const SOFTWARE_LIST = new Set(['terrain', 'time-of-day', 'shared-textures']);
 /** The start of the page's warning for a scene that did not settle in time. */
 const UNSETTLED = 'The scene did not settle within';
 /**

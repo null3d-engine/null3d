@@ -88,6 +88,7 @@ const START_MARKS = [
 	'data-null3d-upload-done',
 	'data-null3d-first-frame',
 	'data-null3d-textures-resident',
+	'data-null3d-settled',
 ];
 
 const isRed = (center: Center) => center.r > 160 && center.g < 90 && center.b < 90;
