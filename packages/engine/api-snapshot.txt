@@ -541,6 +541,7 @@ export interface Engine {
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
 	setPaused(paused: boolean): void;
+	readonly settled: Promise<void>;
 	simulateGpuLoss(): void;
 	stats(show?: StatsOverlayOptions | boolean): void;
 	swapScene(options: SceneSwapOptions): Promise<void>;
@@ -2523,6 +2524,7 @@ export interface SketchEngine {
 	readonly firstFrame: Promise<void>;
 	readonly held: boolean;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
+	settleAfter(work: PromiseLike<unknown>): void;
 	readonly viewport: SketchViewport;
 }
 

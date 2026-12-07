@@ -202,3 +202,47 @@ test('the address gives the route its start time, and an unreadable time starts 
 	expect(of('at=-3')).toBe(0);
 	expect(of('at=soon')).toBe(0);
 });
+
+test('the route slider moves the Auto camera to its time, and the route plays on from there', () => {
+	const at = 150;
+	const play = (slide: boolean) => {
+		const { context, time } = stub();
+		const camera = new StandInCamera();
+		const cinematic = createCinematic(context, camera as never, {
+			shots: SHOTS,
+			target: [0, 1.4, 0],
+			speed: 420,
+			// The clock stands at 7 s when the slider moves, so the route that starts there reads 7 s less.
+			start: slide ? 0 : at - 7,
+		});
+		time.now = 7;
+		cinematic.update(0);
+		if (slide) cinematic.select(String(at));
+		run(3, cinematic, time);
+		return [...camera.stored];
+	};
+	expect(moved(play(true), play(false))).toBeLessThan(EPSILON);
+});
+
+test('the route slider shows in Auto only, and follows the camera along the route', () => {
+	const { context, time } = stub();
+	const posted: { groups: { name: string; slider?: { value: number; readout?: string } }[] }[] = [];
+	(context as unknown as { page: { post: (name: string, data: unknown) => void } }).page.post = (
+		name,
+		data,
+	) => {
+		if (name === 'hud') posted.push(data as (typeof posted)[number]);
+	};
+	const cinematic = createCinematic(context, new StandInCamera() as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+		speed: 420,
+	});
+	const slider = () => posted.at(-1)?.groups.find((group) => group.name === 'camera')?.slider;
+	cinematic.update(0);
+	run(2, cinematic, time);
+	expect(slider()?.value).toBeCloseTo(2, 0);
+	expect(slider()?.readout).toBe('0:02');
+	cinematic.select('Manual');
+	expect(slider()).toBeUndefined();
+});

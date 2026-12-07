@@ -607,6 +607,16 @@ const GUARD_FRAMES = 16;
 const GUARD_SLACK = 2;
 /** How long a double-click's focus takes to ease the camera there, in seconds. */
 const FOCUS_SECONDS = 0.7;
+/** How often, in seconds, the page's route slider follows the camera along the route in Auto. */
+const ROUTE_SLIDER_EVERY = 0.15;
+/** The route slider's step, in seconds of the route. */
+const ROUTE_SLIDER_STEP = 0.1;
+
+/** A time in the route as minutes and seconds, such as `2:06`. */
+export function routeClock(seconds: number): string {
+	const whole = Math.max(0, Math.floor(seconds));
+	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
 /** The largest object a focus takes: the sky, the dome and the far cloud are no subject. */
 const FOCUS_RADIUS_MAX = 60;
 /** The most time between the presses of a double press, in seconds, and the most they may move. */
@@ -664,6 +674,32 @@ export function createCinematic(
 	/** How long the glide lasts, in seconds. */
 	let glideSeconds = GLIDE;
 	let announced = false;
+	/** When the controls model last went to the page, so the route slider follows at its own pace. */
+	let postedAt = Number.NEGATIVE_INFINITY;
+	/** The route's length rounded to the slider's step, and its start and end labels. */
+	const sliderEnd = Math.round(total / ROUTE_SLIDER_STEP) * ROUTE_SLIDER_STEP;
+	const sliderMarks = [
+		{ at: 0, label: routeClock(0) },
+		{ at: sliderEnd, label: routeClock(sliderEnd) },
+	];
+	/** Where the camera is in the route now, in seconds from its start, within one loop. */
+	const routeNow = (): number => {
+		const at = glide < 1 ? glideFrom + (time.now - glideStart) : time.now + phaseShift;
+		return ((at % total) + total) % total || 0;
+	};
+	/**
+	 * Moves the camera to `seconds` into the route at once, and the route plays on from there. A
+	 * glide back onto the route ends, and the guard against passing through objects starts afresh
+	 * from the new place.
+	 */
+	const seek = (seconds: number): void => {
+		phaseShift = Math.min(Math.max(seconds, 0), total) - time.now;
+		glide = 1;
+		primed = false;
+		certifiedUntil = Number.NEGATIVE_INFINITY;
+		routePose(time.now + phaseShift, pose);
+		apply(pose);
+	};
 
 	// The manual camera: the engine's orbit controls. A left drag or one finger turns the camera
 	// around its target, the wheel or a pinch zooms, and a right drag or two fingers pan. The keys
@@ -824,10 +860,28 @@ export function createCinematic(
 	/** Sends the whole controls model to the page, with the camera group first. */
 	const postControls = (): void => {
 		if (options.hud === false) return;
-		const groups: HudGroup[] = [
-			radioGroup('camera', 'Camera', CAMERA_OPTIONS, mode === 'manual' ? 'Manual' : 'Auto'),
-			...(options.groups?.() ?? []),
-		];
+		const cameraGroup = radioGroup(
+			'camera',
+			'Camera',
+			CAMERA_OPTIONS,
+			mode === 'manual' ? 'Manual' : 'Auto',
+		);
+		// In Auto a slider shows where the camera is in its route, and a drag moves it there.
+		if (mode === 'auto' && total > 0) {
+			const now = routeNow();
+			cameraGroup.slider = {
+				min: 0,
+				max: sliderEnd,
+				step: ROUTE_SLIDER_STEP,
+				value: Math.round(now / ROUTE_SLIDER_STEP) * ROUTE_SLIDER_STEP,
+				live: true,
+				marks: sliderMarks,
+				tip: 'Drag to move the camera to any point of its route. It flies on from there.',
+				readout: routeClock(now),
+			};
+		}
+		const groups: HudGroup[] = [cameraGroup, ...(options.groups?.() ?? [])];
+		postedAt = time.now;
 		page.post('hud', { groups, visible: true });
 		options.onControls?.(groups);
 	};
@@ -1003,6 +1057,12 @@ export function createCinematic(
 			toggleMode();
 		},
 		select(id) {
+			// The route slider posts a time in the route, which moves the camera there in Auto.
+			const seconds = id.trim() === '' ? Number.NaN : Number(id);
+			if (Number.isFinite(seconds)) {
+				if (mode === 'auto') seek(seconds);
+				return;
+			}
 			// Reset brings the camera back to the route's opening shot from wherever it is.
 			if (id === 'Reset') {
 				glidesToRoute(0);
@@ -1017,7 +1077,7 @@ export function createCinematic(
 			if (!announced) {
 				announced = true;
 				postControls();
-			}
+			} else if (mode === 'auto' && time.now - postedAt >= ROUTE_SLIDER_EVERY) postControls();
 			if (input.wasPressed(KEY.mode)) toggleMode();
 			for (const key of keys) if (input.wasPressed(key.code)) key.press();
 			// A double press on the canvas focuses the camera on what it hit.

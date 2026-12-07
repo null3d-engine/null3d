@@ -1597,7 +1597,9 @@ impl TextureStore {
     /// Counts the waiting textures of each residency group again, after the queue or a texture's
     /// state changed. A group's first-map count holds the textures whose texels wait. Its full
     /// count also holds those that still draw a reduced chain while their hidden full chain
-    /// uploads. It leaves hidden textures out, since their owner's count stands for them.
+    /// uploads. It leaves hidden textures out, since their owner's count stands for them, and a
+    /// texture whose queued texels are a rectangle that updates it: a rectangle goes only to a
+    /// texture that already holds every texel, so the texture stays resident while it waits.
     fn count_waiting(&mut self) {
         self.waiting_in = [0; RESIDENCY_GROUPS as usize];
         self.waiting_full_in = [0; RESIDENCY_GROUPS as usize];
@@ -1607,7 +1609,8 @@ impl TextureStore {
                 continue;
             }
             let group = usize::from(texture.residency);
-            if matches!(texture.state, State::Queued { .. }) {
+            if matches!(texture.state, State::Queued { source, .. } if !matches!(source, Source::Region { .. }))
+            {
                 self.waiting_in[group] += 1;
                 self.waiting_full_in[group] += 1;
             } else if texture.full_pending || texture.incoming != Handle::NONE {
@@ -3479,6 +3482,9 @@ mod tests {
         assert_eq!(h.store.set_region(texture, 0, 0, 4, 4).unwrap(), None);
         h.frame();
         assert!(h.store.set_region(texture, 0, 0, 4, 4).unwrap().is_some());
+        // The texture keeps every texel while its rectangle waits, so its group stays resident.
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+        assert_eq!(h.store.waiting_groups() | h.store.waiting_full_groups(), 0);
         // A rectangle waits for the one before it, and a frame uploads that one.
         assert!(h.store.set_region(texture, 4, 4, 2, 2).unwrap().is_none());
         h.frame();

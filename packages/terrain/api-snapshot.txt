@@ -42,6 +42,7 @@ export declare class Terrain {
 	heightAt(x: number, z: number): number;
 	get heightfield(): Heightfield;
 	normalAt(x: number, z: number, out: Float32Array | number[]): void;
+	readonly ready: Promise<void>;
 	setMorph(enabled: boolean): void;
 	setTint(tint: readonly [number, number, number]): void;
 	setVisible(visible: boolean): void;

@@ -257,9 +257,11 @@ test('a key swaps the weighted demo between its two blends, as the HUD does, and
 	// The label over the brazier names the blend on show.
 	const label = page.locator('.label');
 	await expect(label).toHaveText('Weighted blending', { timeout: PATIENCE });
-	// The page takes its loading overlay away on the engine's first frame, and a read before that
-	// one waits on a frame that is not coming, so the checks start from that frame.
-	await expect(page.locator('.loader')).toHaveCount(0, { timeout: FIRST_FRAME_MS });
+	// A read before the engine's first frame waits on a frame that is not coming, so the checks start
+	// from that frame, which the canvas marks.
+	await page
+		.locator('canvas[data-null3d-first-frame]')
+		.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
 	// The scene's own drift over the gap that the key's change is measured over.
 	const before = await readFrame(page);
 	await page.waitForTimeout(400);

@@ -199,7 +199,7 @@ export const SHOTS: readonly Shot[] = [
 	// Down the main street, then stop facing the church's blue dome.
 	{ position: [-58, 14, 165], target: DRIVE.dome, seconds: 6 },
 	// Pull slowly back and up from the dome, then rise out to the opening view.
-	{ position: [-25, 40, 140], target: [-92, 25, 186], seconds: 10 },
+	{ position: [-58, 60, 125], target: [-92, 25, 186], seconds: 10 },
 	{ position: [150, 150, 250], target: [-40, 40, 100], seconds: 18 },
 ];
 

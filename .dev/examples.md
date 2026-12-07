@@ -97,6 +97,8 @@ A visitor adds `?ui=off` to show the scene alone, for a screen recording on any 
 
 A demo with an Auto camera route also reads `?at=<seconds>`: its camera starts that many seconds into the route and plays on from there, looping as usual. `routeStart` in `examples/lib/cinematic.ts` reads it, and each sketch passes it to `createCinematic` as `start`, or adds it to the time that it gives `routePosition`. Island, Creek, Skyway, the showroom and the water demo take it. A time past the loop's end wraps, and a missing or unreadable one starts at 0. The scene's own clock, such as its hour and its traffic, still starts at 0. With `?ui=off`, it records one stretch of a long route: `?demo=island&ui=off&at=124`.
 
+In Auto, the Camera group of the controls shows a slider of the route's time, from 0:00 to the loop's end. It follows the camera about seven times a second, and a drag moves the camera to that time at once, from where the route plays on. Manual hides it. `createCinematic` adds it to the camera group itself, so every demo with a route gets it.
+
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
 ## The examples' shader list
