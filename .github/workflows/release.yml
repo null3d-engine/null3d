@@ -424,10 +424,11 @@ jobs:
       # The website tells readers to install the packages, so the sync starts only once npm serves
       # every one. npm scans each new version before it serves it. That takes minutes, and can
       # take more than a quarter of an hour for a large package. A finished publish job therefore
-      # does not mean that the packages can be installed. The long wait runs here rather than in
-      # the website's private repository, because this repository is public and its runners cost
-      # nothing. The pause between questions is a setting, so that the unit test can run this
-      # script with a stand-in for npm and no pause.
+      # does not mean that the packages can be installed. The version's page and its file appear
+      # at different times, so a package counts as served only when its file downloads. The long
+      # wait runs here rather than in the website's private repository, because this repository is
+      # public and its runners cost nothing. The pause between questions is a setting, so that the
+      # unit test can run this script with a stand-in for npm and no pause.
       - name: Wait until npm serves every package
         env:
           SPECS: ${{ needs.publish-npm.outputs.specs }}
@@ -441,7 +442,8 @@ jobs:
           fi
           deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
           for spec in $SPECS; do
-            until [ "$(npm view "$spec" version 2>/dev/null)" = "${spec##*@}" ]; do
+            until tarball="$(npm view "$spec" dist.tarball 2>/dev/null)" &&
+              [ -n "$tarball" ] && curl -fsIL -o /dev/null "$tarball"; do
               if [ "$(date +%s)" -ge "$deadline" ]; then
                 echo "::error::npm does not serve ${spec} after ${WAIT_MINUTES} minutes. Check the version's page on npmjs.com, then re-run this job."
                 exit 1
