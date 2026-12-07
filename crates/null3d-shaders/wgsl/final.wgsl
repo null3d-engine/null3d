@@ -229,7 +229,9 @@ struct Bloom {
 @group(0) @binding(8) var bloom_sampler: sampler;
 
 /// The glow at `uv` on the drawn corner, times the intensity, with its coverage. The base level
-/// covers the whole image in its own drawn corner. `pixels` is the size of the image in pixels.
+/// covers the whole image in its own drawn corner. `pixels` is the size of the canvas's image in
+/// pixels, whatever the render scale, since the upscale shows a texel's square at the canvas's
+/// size.
 fn glow(uv: vec2f, pixels: vec2f) -> vec4f {
     let extent = vec2f(textureDimensions(bloom_base));
     let corner = bloom.glow.xy;
@@ -252,8 +254,8 @@ fn glow(uv: vec2f, pixels: vec2f) -> vec4f {
 /// The most texels on the short side of a base that the glow reads with a cubic B-spline: Low's
 /// base, whose texel is wider than the disc of a sun or a moon. Larger bases keep the linear read.
 const COARSE_BASE = 128.0;
-/// How many pixels wide a texel of such a base must be before its square shows, and the glow reads
-/// it with the B-spline.
+/// How many canvas pixels tall a texel of such a base must be before its square shows, and the glow
+/// reads it with the B-spline.
 const WIDE_TEXEL = 4.0;
 
 /// The base level at `place`, in texels from the drawn corner's edge, read with a cubic B-spline
@@ -779,7 +781,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The pixel's place on the drawn corner, from 0 to 1 in the rows' own order, which every
     // target of the frame shares.
     let uv = local / size;
-    let light = glow(uv, size);
+    let light = glow(uv, scene);
     let shade = vignette(local, size);
     // The pixel's place in the corner, in texels from the center of its top-left texel. It stays
     // within the corner's texel centers, so no tap reads past the corner.
