@@ -70,6 +70,7 @@ function setup(shared = false) {
 			return builds.drawn ? FIRST_FRAME_PIPELINES : 0;
 		},
 		finished: () => Promise.resolve(),
+		confirmLoss: () => Promise.resolve(undefined),
 		resize() {},
 	} as unknown as Renderer;
 	const { slots } = controlViews(control);
@@ -113,6 +114,35 @@ describe('the render loop', () => {
 		expect(drawn).toEqual([1, 2]);
 		expect(Atomics.load(slots, Slot.FramePresented)).toBe(2);
 		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(2);
+	});
+
+	it('leaves a lost GPU to its recovery, and reports any other failure', async () => {
+		const run = (lost: string | undefined) => {
+			const { control, metrics, slots, renderer } = setup();
+			const forged = renderer as unknown as {
+				drawFrame: () => void;
+				confirmLoss: (error: unknown) => Promise<string | undefined>;
+			};
+			const faults: unknown[] = [];
+			forged.drawFrame = () => {
+				throw new Error('GPUTexture.createView: Unable to create view.');
+			};
+			forged.confirmLoss = () => Promise.resolve(lost);
+			const running = runRenderLoop(renderer, control, metrics, {}, undefined, (error) =>
+				faults.push(error),
+			);
+			Atomics.store(slots, Slot.FramesPublished, 1);
+			refresh(DISPLAY_HZ, 2);
+			return { faults, running };
+		};
+		const lost = run('the GPU device was lost');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(lost.faults).toEqual([]);
+		lost.running.stop();
+		const other = run(undefined);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(other.faults).toHaveLength(1);
+		other.running.stop();
 	});
 
 	it('holds ?fps= and still measures the display from every callback', () => {

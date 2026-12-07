@@ -54,6 +54,8 @@ interface SkyCheck {
 	 * frames in minutes there, past the test's limit, so its check runs on a real GPU alone.
 	 */
 	software?: boolean;
+	/** The preset to open, where a fault shows at one preset alone. The default is `PRESET`. */
+	preset?: 'low' | 'medium' | 'high';
 }
 
 /** The preset that every demo starts at. */
@@ -76,6 +78,9 @@ const SKIES: readonly SkyCheck[] = [
 	{ demo: 'skyway', mood: 'Midday', least: 60 },
 	{ demo: 'skyway', mood: 'Night', least: 12 },
 	{ demo: 'atmosphere', least: 15 },
+	// The aurora's green curtain lifts the night sky above black on every GPU path. Low turns the
+	// physical sky off and draws the analytic stand-in, whose gain must not dim the layer over it.
+	{ demo: 'aurora', least: 8, preset: 'low' },
 	{ demo: 'time-of-day', least: 40, software: true },
 	{ demo: 'ocean', least: 30, software: true },
 	{ demo: 'water', least: 50, software: true },
@@ -119,7 +124,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// first frame that draws, and a showcase's later loads would take minutes more.
 			test.setTimeout(600_000);
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
-			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${PRESET}`);
+			const preset = sky.preset ?? PRESET;
+			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}`);
 			const frame = await pageResult<SkyFrame>(page, 570_000);
 			expect(frame.error).toBeUndefined();
 			const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));

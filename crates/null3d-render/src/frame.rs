@@ -3028,6 +3028,15 @@ impl SceneSettings {
         }
     }
 
+    /// The factor of the background's own light, without the gain that an analytic stand-in takes:
+    /// an add-on's sky layer is lit by its own WGSL, so the gain that dims the stand-in sky must not
+    /// dim the layer over it.
+    pub fn layer_intensity(&self) -> f32 {
+        self.background
+            .filter(|_| !self.debug_view.is_debug())
+            .map_or(1.0, |background| background.intensity)
+    }
+
     /// The exposed background color that the camera's view draws as a background on the 8-bit
     /// path while the scene shaders shade it before their tone curve, or none: while the vignette
     /// is on. A clear alone would leave the color as it is. The vignette leaves a black clear

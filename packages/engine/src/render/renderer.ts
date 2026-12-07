@@ -82,6 +82,11 @@ export interface Renderer extends CanvasHolder {
 	}>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
 	readonly lost: Promise<string>;
+	/**
+	 * The reason for a failed GPU call when the device was lost, else undefined. A loss may take a
+	 * task to be reported, so this waits briefly for a loss-like failure.
+	 */
+	confirmLoss(error: unknown): Promise<string | undefined>;
 	/** Acts out a loss of the GPU, as a driver reset would cause, so the page can test recovery. */
 	simulateLoss(): void;
 	/** Resolves when the GPU has finished every frame submitted so far. */

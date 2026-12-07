@@ -28,34 +28,38 @@ export function runDirectLoop(
 	/** A frame that is recorded and waits to draw, or 0. */
 	let pending = 0;
 
-	const frame = guardFrame((timestamp) => {
-		if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
-		presenter.tick(timestamp);
-		presenter.wakeBeforeNextFrame();
-		presenter.applyResize();
-		if (pending === 0) {
-			const published = Atomics.load(slots, Slot.FramesPublished);
-			if (frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-				if (presenter.due(timestamp)) pending = published;
-			} else if (
-				runner.started &&
-				!runner.swapping &&
-				Atomics.load(slots, Slot.Paused) === 0 &&
-				presenter.due(timestamp)
-			) {
-				pending = runner.step(timestamp);
-				Atomics.store(slots, Slot.FramesPublished, pending);
+	const frame = guardFrame(
+		(timestamp) => {
+			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
+			presenter.tick(timestamp);
+			presenter.wakeBeforeNextFrame();
+			presenter.applyResize();
+			if (pending === 0) {
+				const published = Atomics.load(slots, Slot.FramesPublished);
+				if (frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
+					if (presenter.due(timestamp)) pending = published;
+				} else if (
+					runner.started &&
+					!runner.swapping &&
+					Atomics.load(slots, Slot.Paused) === 0 &&
+					presenter.due(timestamp)
+				) {
+					pending = runner.step(timestamp);
+					Atomics.store(slots, Slot.FramesPublished, pending);
+				}
 			}
-		}
-		if (pending !== 0 && presenter.ready(pending)) {
-			Atomics.store(slots, Slot.FramesTaken, pending);
-			// The setup's code on this thread waits for its frames to be taken.
-			Atomics.notify(slots, Slot.FramesTaken);
-			presenter.draw(pending, timestamp);
-			pending = 0;
-		}
-		requestAnimationFrame(frame);
-	}, fault);
+			if (pending !== 0 && presenter.ready(pending)) {
+				Atomics.store(slots, Slot.FramesTaken, pending);
+				// The setup's code on this thread waits for its frames to be taken.
+				Atomics.notify(slots, Slot.FramesTaken);
+				presenter.draw(pending, timestamp);
+				pending = 0;
+			}
+			requestAnimationFrame(frame);
+		},
+		fault,
+		(error) => presenter.confirmLoss(error),
+	);
 	requestAnimationFrame(frame);
 
 	return {

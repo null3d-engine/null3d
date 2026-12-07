@@ -753,7 +753,10 @@ impl BackgroundPass {
             return Ok(());
         }
         let clouds = settings.background().map_or([0.0; 4], |b| b.clouds());
-        let intensity = settings.background().map_or(1.0, |b| b.intensity);
+        // The layer's own light takes the background's intensity, but not the gain that dims an
+        // analytic stand-in's sky: on a preset without the physical sky, that gain would put out
+        // the layer itself.
+        let intensity = settings.layer_intensity();
         let uniform = LayerUniform::of(&layer, clouds, intensity);
         let ids = self.layer.ids;
         if !self.layer.created {

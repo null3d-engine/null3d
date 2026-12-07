@@ -348,8 +348,8 @@ fn start_fill(shown: &MapSky, sky: &MapSky, settled: bool) -> bool {
 }
 
 /// True when a map that shows `shown` starts a fill for the layer `layer`, which it showed as
-/// `shown_layer`: the layer is another one, its values changed, or its own clock has moved by the
-/// time that it asks the map to follow.
+/// `shown_layer`: another layer replaces it at once, and the same layer fills at the pace that its
+/// `refresh` names.
 fn start_layer_fill(
     shown_layer: Option<SkyLayer>,
     filled_at: f32,
@@ -359,13 +359,19 @@ fn start_layer_fill(
     let (Some(shown), Some(layer)) = (shown_layer, layer) else {
         return shown_layer != layer;
     };
-    if shown != layer {
+    // Another layer, or one whose map build changed, cannot wait: the map shows the wrong shader.
+    if shown.template != layer.template || shown.map != layer.map {
         return true;
     }
     // A layer whose own clock moves changes the map's texels between two frames, and the engine
     // cannot tell how fast: the layer says how often its map should capture it. A layer of 0 holds
-    // still, and leaves the map to fill when the sky or its values change.
-    layer.refresh > 0.0 && (clock - filled_at).abs() >= layer.refresh
+    // still, and leaves the map to fill when its values change. A layer that names a pace keeps it
+    // even while its values change, so a sketch that animates a value every frame cannot fill the
+    // map every frame.
+    if layer.refresh > 0.0 {
+        return (clock - filled_at).abs() >= layer.refresh;
+    }
+    shown != layer
 }
 
 /// One sky map.
@@ -976,6 +982,46 @@ mod tests {
         assert!(capture.take().is_none());
         let light = capture.light().expect("the light that landed");
         assert_eq!(light[LIGHT_COEFFICIENTS - 1][2], 1.5);
+    }
+
+    /// A layer that names a pace fills only at that pace, though a sketch changes its opacity every
+    /// frame: continuous value changes do not fill the sky map every frame.
+    #[test]
+    fn a_paced_layer_waits_for_its_refresh_between_fills() {
+        let layer = |opacity: f32| SkyLayer {
+            template: 7,
+            map: 9,
+            opacity,
+            sun: 0.2,
+            refresh: 0.5,
+        };
+        let shown = Some(layer(1.0));
+        assert!(
+            !start_layer_fill(shown, 2.0, 2.1, Some(layer(0.9))),
+            "a value change inside the pace does not fill"
+        );
+        assert!(
+            start_layer_fill(shown, 2.0, 2.5, Some(layer(0.9))),
+            "the fill starts once the pace has passed"
+        );
+    }
+
+    /// A still layer fills when its values change, and a different layer fills at once.
+    #[test]
+    fn a_still_layer_fills_on_a_change_and_a_new_layer_fills_at_once() {
+        let layer = |template: u32, opacity: f32| SkyLayer {
+            template,
+            map: 9,
+            opacity,
+            sun: 0.2,
+            refresh: 0.0,
+        };
+        let shown = Some(layer(7, 1.0));
+        assert!(!start_layer_fill(shown, 2.0, 2.1, Some(layer(7, 1.0))));
+        assert!(start_layer_fill(shown, 2.0, 2.1, Some(layer(7, 0.9))));
+        assert!(start_layer_fill(shown, 2.0, 2.1, Some(layer(8, 1.0))));
+        assert!(start_layer_fill(shown, 2.0, 2.1, None));
+        assert!(start_layer_fill(None, 2.0, 2.1, Some(layer(7, 1.0))));
     }
 
     /// A capture keeps the copy waiting until its read lands, and the landing clears the wait.

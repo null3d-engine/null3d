@@ -3408,6 +3408,7 @@ async function startEngine(
 			// The switch and the option can both only take the 8-bit path, and the switch wins.
 			hdr: switches.hdr && options.hdr !== false,
 			antialias: quality.settings.antialias,
+			mobile: deviceKind(presetRequest.hints) !== 'desktop',
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,

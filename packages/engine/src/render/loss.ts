@@ -11,6 +11,65 @@ import { DEV } from '../shared/dev';
 const RESTORE_TIMEOUT_MS = 5000;
 
 /**
+ * The failure of a call on a device that the browser took away. The engine reports it as the loss
+ * itself (E1302), with the reason, rather than as the command that happened to fail first.
+ */
+export class GpuLostError extends Error {
+	constructor(readonly reason: string) {
+		super(`E1302: the GPU device was lost: ${reason}`);
+		this.name = 'GpuLostError';
+	}
+}
+
+/**
+ * The words that WebKit throws when a device is already gone: a texture, view, buffer or shader
+ * module that cannot be made, a compute pass that cannot begin, and the typed-array range error of
+ * a read on an invalid buffer. A caller waits for `device.lost` before it calls a failure a loss;
+ * this text only says whether waiting is worthwhile.
+ */
+const LOSS_TEXT =
+	/Unable to (create|begin|make|finish|write|map)|Range consisting of offset and length are out of bounds|GPU\s*device(\s+was)?\s+lost|out of memory/i;
+
+/** True when `error` reads like a call on a device that is no longer valid. */
+export function deviceLossText(error: unknown): boolean {
+	const text = error instanceof Error ? error.message : String(error);
+	return LOSS_TEXT.test(text);
+}
+
+/**
+ * What a device's loss promise says, read at the moment a GPU call fails. A device may report the
+ * loss a task or two after the call that fails, so a loss-like failure waits briefly for it. Only
+ * the browser's own report makes a failure a loss.
+ */
+export class DeviceLossState {
+	private reason: string | undefined;
+	private settled = false;
+
+	constructor(device: GPUDevice) {
+		void device.lost.then((info) => {
+			this.settled = true;
+			// A device that the engine destroyed itself was not taken away.
+			if (info.reason !== 'destroyed') this.reason = info.message || 'the GPU device was lost';
+		});
+	}
+
+	/** The reason the device was lost, once the browser reported it. */
+	get lost(): string | undefined {
+		return this.reason;
+	}
+
+	/** The loss that explains `error`, waiting briefly for a loss that is on its way. */
+	async confirm(error: unknown): Promise<string | undefined> {
+		if (this.reason !== undefined) return this.reason;
+		if (this.settled || !deviceLossText(error)) return undefined;
+		await Promise.resolve();
+		if (this.reason !== undefined) return this.reason;
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		return this.reason;
+	}
+}
+
+/**
  * Resolves with the browser's reason when the device is lost. A device the renderer destroyed
  * itself never signals, unless `simulated` says it did so to act out a loss.
  */
