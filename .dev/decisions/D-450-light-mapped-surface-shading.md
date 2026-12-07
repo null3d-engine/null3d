@@ -236,9 +236,9 @@ Rejected:
   its reflection, and a matte surface with the option keeps only its gloss from the probe and the
   grid.
 - The test also draws the first two bands under a normal map tilted 45 degrees. There each faulted
-  half of the second band draws every pixel as its mirror image beside it. The 150-degree half must draw as the 30-degree
-  half, so a guard that gave a faulted texel the mesh's normal fails. The check reads the frames
-  without the probe grid, whose light differs by about 1% between places.
+  half of the second band draws every pixel as its mirror image beside it. The 150-degree half must
+  draw as the 30-degree half, so a guard that gave a faulted texel the mesh's normal fails. The
+  check reads the frames without the probe grid, whose light differs by about 1% between places.
 - The baked light demo puts a reflection probe over its room and two metal props on a layer that the
   probe leaves out. The room's light-mapped materials take `environmentDiffuse: false`.
 - The guide `guides/baked-light-data` gives the weight's formula, the guard and "Indoor metals" with
