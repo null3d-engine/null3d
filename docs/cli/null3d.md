@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -727,7 +727,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
 | `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC instead of ETC1S | `size` |
-| `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too, so distant surfaces show no dark seams. 0 leaves that space and every KTX2 input as they are | 8 |
+| `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too, so distant surfaces show no dark seams. 0 leaves that space and every KTX2 input as they are. It pads only the models that this run writes | 8 |
 | `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | The roughness levels of each metal-rough map whose material has a normal map take the normal map's detail, in UASTC |
 | `--compression <none\|meshopt>` | `none` leaves the buffers uncompressed, without `EXT_meshopt_compression` | `meshopt` |
 | `--no-blockers` | Gives no mesh a blocker for software occlusion culling | Blockers for meshes that enclose space |
@@ -739,11 +739,17 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 
 `--clusters` gives no tree to a mesh that more than four copies in the file draw. The tool cannot see the copies that page code places in an instance batch, so such a mesh still gets a tree. An instance batch always draws whole levels, so its copies draw the levels that `--clusters` writes beside the tree. [Cluster levels](../guides/assets-pipeline.md#cluster-levels) has the detail.
 
+The tool pads the images around the islands of the models that this run writes. A model that another tool wrote or copied keeps the space between its own islands, so run [`assets pad`](#assets-pad) on it. When a model in the output folder that this run did not write reads an image with the same pixels as one the run wrote, and black lies within reach of its islands on it, the tool warns. The warning names the model, the image, the models that share it and the `assets pad` command.
+
+A KTX2 input whose space still holds black that a mip level would show is encoded again in its own format. A KTX2 input with no such texel keeps its bytes, since a second encode loses detail. Its padding mark never decides.
+
+The tool cannot keep an extension that it does not understand, so it names each one that it drops, in the console and in the report. It keeps the extras of the scene, asset, nodes, meshes, materials, textures and images that the output holds. One texture serves every input texture entry that names one image, so the tool names any further entry whose extras have no home.
+
 A mesh's glTF extras change two steps for that mesh alone. `"occluder": false` gives it no blocker. `"occluder": true` makes it block with its own triangles when no blocker fits. `"quantizePositions": false` keeps its positions as 32-bit floats.
 
 Use it for a mesh that spreads small parts over a large space, such as a city's buildings merged by material. Integer steps would move their corners by centimeters.
 
-It exits with 1 when a model fails, after it writes the others. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`. [What assets optimize preserves](#what-assets-optimize-preserves) says what each step keeps.
+It exits with 1 when a model fails, after it writes the others. A model that requires `KHR_meshopt_compression` fails: the tool reads it, but would write it back under the older `EXT_meshopt_compression` name. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`. [What assets optimize preserves](#what-assets-optimize-preserves) says what each step keeps.
 
 `assets env` makes an environment map from an equirectangular HDR image, a Radiance (`.hdr`) or OpenEXR (`.exr`) file. The output is one KTX2 file. It holds a cube map with a level for each roughness, filtered as the engine's materials reflect light. It also holds nine spherical harmonics coefficients of the diffuse light.
 
@@ -820,7 +826,7 @@ The bake reads each material's base color factor and texture, its alpha mode and
 
 The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 
-An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
+An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked. It reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
 ### What assets optimize preserves
 
@@ -832,6 +838,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
 - Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
 - A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
+- An extension that the tool does not understand is dropped, and the report names it. The extras of the scene, asset, nodes, meshes, materials, textures and images that the output holds stay. A texture entry whose extras the output has no entry for is named in the report.
 
 `--check-light-uvs` measures one set of each base mesh, before the steps and after them. It measures `TEXCOORD_1`, or `TEXCOORD_0` with `--light-uv-set 0`. A light map reads its coordinates as the file stores them, so the check applies no texture transform. For each mesh it gives these figures:
 
@@ -859,6 +866,7 @@ bunx @null3d/cli assets pad models/chair.glb public/models/chair.glb --report pa
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--texture-padding <texels>` | The ring of texels around each UV island that copies the island's edge. The rest of the space between islands is filled too | 8 |
+| `--fail-black-share <share>` | Exits with 1 when an image keeps more than this share of the space between its islands as dark black that a fill would show beside an island, a share from 0 to 1 | No gate |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 
 The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the output is a file of the same kind, or a folder for it. With a folder, the output is a folder, and each model keeps its place in it. The output may not be the input.
@@ -867,19 +875,33 @@ The command reads the triangles only to find the islands. Positions, normals, te
 
 An island is the texels whose centers the triangles cover, and they keep their values. The rest of the image is the space between islands.
 
-The fill copies outward every texel that a triangle touches, except two kinds of black texel. The first is a black texel whose center no triangle covers. The second is a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+The fill copies outward every texel that a triangle touches, except two kinds of dark texel. The first is a dark texel whose center no triangle covers. The second is a dark texel at an island's edge beside a bright inside texel.
 
-Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the black beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
+An edge texel has a corner that no triangle covers. An inside texel has its center and all four corners covered, so the fill keeps its value and a second fill makes the same choices.
 
-A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+A texel is dark when its red, green and blue are each at most the dark limit of its file's format:
+
+| Image | Dark limit, in steps of 255 |
+| --- | --- |
+| PNG | 16 |
+| JPEG | 24 |
+| KTX2, ETC1S | 40 |
+| KTX2, UASTC | 24 |
+
+A lossy encode lifts black above 0, so the limit of a lossy format is its encode noise, which [assets texture-audit](#assets-texture-audit) uses too. Each limit is at most that noise.
+
+The fill works in a fixed order. First, each dark texel of the first kind takes the colors that the island's covered texels give it. Then the space between islands fills from the island and those texels, while a dark texel of the second kind keeps its value. Each step reads only texels that the fill keeps, so `assets pad` changes no texel of its own output.
+
+Quantized texture coordinates or an edge inside a texel mark such dark space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the dark beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
 
 It writes an image again at its own size, and only when the fill changes its space between islands:
 
 - A PNG stays a lossless PNG, with its color type, bit depth and transparency key. It keeps its ancillary chunks, such as text, gamma or a color profile. Its island texels keep their values. It is written again when the fill changes any texel between its islands.
 - A JPEG stays a JPEG, at quality 95. The encode moves the island texels a little, and the report gives the mean and the largest change.
-- A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own color space and level count. It takes the padding mark, so a later run keeps it.
+- A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own color space and level count. It takes the padding mark, which records its ring.
+- A later run decides by the pixels. It fills a KTX2 file again when the space still holds black that a mip level would show beside an island. Otherwise it keeps the bytes. The mark never blocks a repair.
 
-A second encode of a JPEG or KTX2 file loses a little detail. Such a file is written again when the fill changes its space by more than encode noise. It is also written when the fill leaves fewer pure black texels there, as for a dark island over a black space.
+A second encode of a JPEG or KTX2 file loses a little detail. Such a file is written again only when the fill would move a dark texel between its islands that a mip level would show beside an island, and that is not the islands' own dark. That is the black gate's figure. A bright texel of another color is a seam to [assets texture-audit](#assets-texture-audit), but a second encode moves it no closer to the island, so it does not trigger the encode. A file with no such dark texel keeps its bytes.
 
 Every other image keeps its bytes. That covers an image that no triangle reads, and one that the fill barely changes. It also covers a WebP image, or another type that the tool cannot read. The report names each one and the reason.
 
@@ -887,7 +909,9 @@ A model whose images all keep their bytes is copied byte for byte.
 
 The report has one line for each image. It gives the image's kind and size and the share of its texels between islands. It also gives the share of pure black texels before and after, over the whole image and over the space between islands. It then gives the share of near-black texels between islands, before and after.
 
-Pure black means red, green and blue all 0. Near black means each of them at most 16 of 255. The JSON file holds the same figures for each image.
+Last, it gives the share of the space between islands that is dark black a fill would show beside an island. That is the figure that `--fail-black-share` gates. A filled image leaves no such texel. An image that the command keeps with such black fails the gate when the share passes the limit.
+
+Pure black means red, green and blue all 0. Near black means each of them at most the format's dark limit. The JSON file holds the same figures for each image, and the limit that `--fail-black-share` set, or null.
 
 The command copies the buffers and images that a `.gltf` or `.glb` file names, beside the output. An image file that several models of a folder name takes the islands of every model that reads it.
 
@@ -895,14 +919,14 @@ It has these limits:
 
 - A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold. Its transparency goes into an alpha channel, and it loses the chunks that depend on its layout, such as its transparency key and background color.
 - In a PNG with a transparency key, the fill may give a texel between islands the key's color. That texel moves one step off it, so it stays opaque.
-- In a PNG, only exact black at an island's edge stops the fill. The fill cannot tell a dark texel there that is not 0 from island color, so it copies it outward. The near-black share shows such texels.
+- An edge texel above the dark limit, such as 30 of 255 in a PNG, counts as island color. The fill copies it outward.
 - A dark outline painted on an island's edge texels keeps its color, but the space beside it takes the color of the island's inside.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
 - The command writes only inside the output. An image outside the input folder keeps its bytes, as an image file there or inside a buffer file there. A buffer or image file outside the input folder is not copied, and the report names it.
 - The input folder is the folder that the command reads, or the model's own folder for a model file.
 
-It exits with 1 when a model fails, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
+It exits with 1 when a model fails, or when an image passes the `--fail-black-share` limit, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
 
 ### assets audit
 
@@ -916,6 +940,9 @@ bunx @null3d/cli assets audit public/models/room/room.glb --budget texture-budge
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--budget <file.json>` | Checks each model's images against the classes and limits of the file | The images are listed, and nothing is checked |
+| `--fail-black-share <share>` | Exits with 1 when an image keeps more than this share of the space between its islands as dark black that a fill would show beside an island, a share from 0 to 1. A KTX2 image that carries `assets pad`'s padding mark fails at the lower of this limit and 1% | No gate, except the mark's |
+| `--fail-dark-share <share>` | Exits with 1 when a base color map paints more than this share of its island texels dark, a share from 0 to 1 | The share is printed, and nothing fails |
+| `--texture-padding <texels>` | The ring of texels around each island that a fill would copy the island's edge into, which sets the mip levels that the black figure counts | 8 |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 | `--root <folder>` | The folder that paths start from, for the report and for the budget file's globs. It must hold the input | The budget file's folder, or with no budget file the input folder or a model file's own folder |
 
@@ -928,6 +955,10 @@ The input is a `.glb` or `.gltf` file, or a folder. In a folder, the command rea
 - The material slots that read it, and the light maps that a Needle file lists for its nodes in `NEEDLE_lightmaps`. An image that nothing reads is named.
 - For a base color map, the share of its texels between UV islands, as `assets pad` measures it.
 - For a base color map, the share of its texels that are pure black: red, green and blue 0, and alpha not 0.
+- For each image that triangles read, the share of the space between its islands that is dark black that a fill would show beside an island. That is the rule of [assets texture-audit](#assets-texture-audit). The figure counts the black within the padding's reach that is not the islands' own color. It is a share of the space between islands.
+- For a base color map, the share of its island texels whose brightest stored channel is below 90 of 255: shading that a bake painted into the map. A texel that every material hides does not count. That includes a texel below a mask's alpha cutoff, or at alpha 0 in a blend. Above 0.2 the line says that the surface darkens twice under a light map.
+
+A KTX2 image that carries `assets pad`'s padding mark promises filled space between its islands. It fails by default when that space keeps more dark black than 1% of the space between islands. The mark promises a fill. `--fail-black-share` sets the limit for every image, marked or not. A marked image takes the lower of the two limits. `--fail-dark-share` gates the painted-in shading. By itself the note never fails a run, since a dark material such as tyre rubber also passes 0.2.
 
 The black share decodes a PNG or JPEG image, and a KTX2 file through the engine's Basis Universal transcoder. It reads the first mip level, and divides by all its texels. The tool cannot decode a WebP or AVIF image, so it gives no black share for one, and says why.
 
@@ -992,9 +1023,9 @@ Each exception waives one limit of an image for the models that its globs match.
 
 The same file can hold the load limits that [`assets budget`](#assets-budget) checks. This command passes over them.
 
-The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
+The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read. It also names the limits: `failBlackShare` and `failDarkShare` hold what the options set, or null, and `markedBlackShare` holds the share above which a marked KTX2 image fails by default.
 
-The command exits with 1 when a limit fails, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
+The command exits with 1 when a limit fails, an image passes the black or dark share gate, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
 
 ### assets uv-audit
 
@@ -1030,7 +1061,113 @@ The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffe
 
 The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
-The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
+The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name, whose data and fields it shares.
+
+### assets texture-audit
+
+`assets texture-audit` finds the UV islands of each texture of a model, as `assets pad` finds them, and measures the space between them. No triangle samples that space, but filtering and mip levels blend it into the islands' edges. So a color there that differs from an island's, such as black, shows as a seam on the island.
+
+The command names the islands at risk before a frame shows the seam. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets texture-audit public/models/chair.glb
+bunx @null3d/cli assets texture-audit models/chair.glb --texture-padding 16 --report texture-audit.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--texture-padding <texels>` | The ring of texels around each island that the fill would copy the island's edge into, as in `assets optimize` and `assets pad`. It sets the mip levels that the audit checks | 8 |
+| `--fail-dark-share <share>` | Exits with 1 when a base color map paints more than this share of its island texels dark, a share from 0 to 1 | The share is printed, and nothing fails |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For each texture, the report gives these facts:
+
+- Its kind, type, size and mip levels.
+- The material slots that read it, each with its set of texture coordinates, and whether a texture transform moves the set.
+- The share of its texels between islands, and the share of those that are pure black and near black, as [assets pad](#assets-pad) counts them.
+- The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that are not stray, as below. The difference is what `--texture-padding` would add.
+- The islands at risk of seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest stray texel of another color and its nearest other island.
+- The three closest pairs of islands, with the texels between them.
+- For a texture that a material reads as its base color, the share of its island texels whose brightest stored channel is below 90 of 255. That is shading that a bake painted into the map. It darkens the surface twice under a light map. A texel that the material hides does not count: below a mask's alpha cutoff, or at alpha 0 in a blend. Above 0.2 the line says that shading may be painted into the map.
+
+The report of `assets pad` gives the same shares of the space between islands, as `gutter`, `gutterBlack.before` and `gutterNearBlack.before`.
+
+Take an image that `assets optimize` padded with a ring of 1 or 2. Past that ring it holds averages of farther islands. Mip levels 2 and 3 blend those averages in. So the audit at the default ring names the islands beside them.
+
+Those texels are bright, so `assets pad` keeps the image: a second encode would move that color no closer. It writes an image only when dark texels lie within reach, as in one the optimizer left with no ring. At the image's own ring, such as `--texture-padding 2`, the audit names none.
+
+The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them. Last, it gives its nearest stray texel of another color within the audit's reach, with the first mip level that reads it. The report also names the limit that `--fail-dark-share` set, or null.
+
+This is the report of a chair whose atlas packs its islands close, with pure black between them. The leg's author painted its color 15 texels out by hand:
+
+```text
+models/chair.glb: 1 texture, 3 islands at risk of seams, with --texture-padding 8
+  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 72.510% covered by the islands' colors, 91.113% after --texture-padding 8; 3 islands at risk through mip level 3
+    island 1 of seat (chair-seat): 900 texels; u 0 to 0.4688, v 0 to 0.4688; other color 1 texel away, from mip level 0; island 2 2 texels apart
+    island 2 of back (chair-back): 960 texels; u 0.5 to 1, v 0 to 0.4688; other color 1 texel away, from mip level 0; island 1 2 texels apart
+    island 3 of arm (chair-arm): 400 texels; u 0 to 0.3125, v 0.625 to 0.9375; other color 1 texel away, from mip level 0; island 1 10 texels apart
+    closest islands: 1 and 2, 2 texels apart; 3 and 1, 10 texels apart; 4 and 2, 16 texels apart
+```
+
+An island is a run of texels whose centers the triangles cover, joined by sides or corners. These are the texels that `assets pad` leaves as they are. Two charts whose texels touch make one island, since no texel lies between them.
+
+A texture takes the islands of every material slot that reads it. Each slot reads through its own set of texture coordinates and its own texture transform. A transform that names a set reads that set. A model's meshes name the islands that their triangles draw.
+
+Distances count texels as mip levels do. A distance is the larger of the steps across and down, so the texel beside an island on a diagonal lies one texel away. Two islands lie the distance less one texels apart. On an axis whose sampler repeats the texture, which is glTF's default, distances cross the border, as the GPU's samples do.
+
+#### Stray texels
+
+A mip level averages squares of texels, so the audit judges each texel between islands by the square that holds it. That is its square at the first mip level whose samples of an island can read it. In a JPEG or KTX2 image the square is at least 4 x 4 texels, the blocks that the codec encodes. The encode moves single texels much more than it moves the mean of such a block.
+
+A texel is stray when two things hold:
+
+- The padding's fill would move the mean color of its square by more than the encode noise.
+- That mean lies outside the colors of the island texels that the level can blend with it, widened by the encode noise. Those island texels lie in the squares of the next level around it. The audit checks each channel, and the sum of the red, green and blue too. It widens that sum by three times the noise, since the noise moves each of the three channels.
+
+The fill's own output passes, since a second fill does not move it. A gutter that another tool padded by copying the islands' edges passes too, since its squares hold the islands' own colors. Black beside a dark island is not stray: the island's own colors include it.
+
+A blend of the islands' colors is never darker than the darkest of them, or brighter than the brightest. So black or white between islands of pure red, green and blue is stray, though each of its channels lies within theirs.
+
+| Image | Encode noise, in steps of 255 |
+| --- | --- |
+| PNG | 32 |
+| JPEG | 24 |
+| KTX2, ETC1S | 40 |
+| KTX2, UASTC | 24 |
+| KTX2, UASTC, a normal map | 64 |
+
+Each figure is one step of 8 above the least noise at which no correctly padded sample texture has an island at risk. A PNG keeps its texels, but a fill can average differently. The pad fills an image that color and data slots share once, in linear light. The audit fills the copy that the data slots read as data.
+
+A normal map's UASTC figure is 64. The audit compares a decoded page with a fresh fill, and the fill renormalizes a normal map's gutter, which moves the recomputed block means further than a color map's. The encoder itself moves ToyCar's normal-map block means by at most 6 steps; the rest is the fill. The other formats keep their figure for every kind.
+
+A texel counts whatever its alpha, so fully transparent black counts too. Colors in glTF are not premultiplied, so filtering blends its color into the island beside it.
+
+#### The mip levels that the audit checks
+
+An island is at risk when its nearest stray texel lies within the reach of the levels that the audit checks. The stray texel's square must also differ from the island's color by more than the noise.
+
+A texel of mip level L averages a square of 2^L texels a side. A triangle's samples reach up to the next texel center past its island's edge. At each level, bilinear filtering blends the square that holds a sample with the next square. So the samples of level L read up to 1.5 × 2^L texels from an island, rounded down.
+
+Each level halves the padding's ring, so the audit checks the levels at which the ring is still one texel wide:
+
+| `--texture-padding` | Levels checked | Reach in texels |
+| --- | --- | --- |
+| 1 | 0 | 1 |
+| 2 or 3 | 0 to 1 | 3 |
+| 4 to 7 | 0 to 2 | 6 |
+| 8 to 15 | 0 to 3 | 12 |
+| 16 to 31 | 0 to 4 | 24 |
+
+A KTX2 file with fewer levels has fewer to check. The engine makes every level of a PNG or JPEG. The reach holds wherever an island's squares fall. So the audit may name an island whose own samples miss the stray square, and padding fixes such an island too.
+
+The audit does not check two cases:
+
+- A stray texel past the reach. The smaller levels still blend it in, but there the padding's ring is less than a texel wide anyway. The report gives no distance for it.
+- Anisotropic filtering, which reads farther along a slanted surface. At 16x, the samples of level 3 can read up to 76 texels along the slant.
+
+The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, and names the texture as not read.
+
+The command exits with 1 when an island is at risk, when a base color map passes the `--fail-dark-share` limit, or when it cannot read the pixels of a texture that triangles read. It also exits with 1 when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
 ### assets lightmap-report
 
@@ -1334,7 +1471,7 @@ A budget file without `gpuPaths` supports every path. That default is strict on 
 
 The report prints each class and then the scene, each limit with its result. A failed limit also prints how far over it is: in bytes below 1 MiB, and in MiB above.
 
-The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
+The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. It reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
 
 ## shaders record
 

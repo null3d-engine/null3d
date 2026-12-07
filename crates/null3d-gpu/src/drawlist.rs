@@ -2356,6 +2356,16 @@ pub mod template {
     /// [`WEIGHTED_DEPTH_MS`](super::layout::WEIGHTED_DEPTH_MS); on WebGL2 it reads the copy of one
     /// sample that the backend keeps, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY).
     pub const SINGLE_DEPTH: u32 = 105;
+    /// The light-map debug views of instanced meshes whose material draws no light map: one
+    /// marker color for each view, which the permutation's debug view bits pick, in place of the
+    /// material. Only development builds of the engine have it.
+    pub const LIGHT_MAP_VIEW: u32 = 106;
+    /// The light-map debug views of instanced meshes whose material draws a light map: the
+    /// sampled radiance, the stored direction, or each texel's radiance as a gray with exact zero
+    /// marked, which the permutation's debug view bits pick. It binds the material's maps at the
+    /// group after the frame's, as [`INSTANCED_STANDARD_MAPS`] does. Only development builds of
+    /// the engine have it.
+    pub const LIGHT_MAP_VIEW_MAPS: u32 = 107;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
@@ -2364,7 +2374,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 105] = [
+    pub const NAMES: [(&str, u32); 107] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2469,6 +2479,8 @@ pub mod template {
         ("BACKGROUND_CLOUDS_ATMOSPHERE", BACKGROUND_CLOUDS_ATMOSPHERE),
         ("SINGLE_COMPOSITE", SINGLE_COMPOSITE),
         ("SINGLE_DEPTH", SINGLE_DEPTH),
+        ("LIGHT_MAP_VIEW", LIGHT_MAP_VIEW),
+        ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2605,6 +2617,8 @@ pub mod groups {
             ],
         ),
         (template::DEBUG_VIEW, MESH),
+        (template::LIGHT_MAP_VIEW, MESH),
+        (template::LIGHT_MAP_VIEW_MAPS, MESH),
         (template::BLOOM, own!(layout::BLOOM)),
         (template::FINAL_BLOOM, own!(layout::FINAL_BLOOM)),
         (template::EXPOSURE_LUMINANCE, own!(layout::EFFECT)),

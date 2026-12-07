@@ -18,8 +18,8 @@ import {
 	readLightMap,
 	requirePayloadSize,
 } from '@null3d/engine/light-map-stats';
-import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { readArguments, readShare, UsageError } from '../args.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { imageHeader } from './audit-image.js';
 import {
 	classOf,
@@ -34,6 +34,8 @@ import { imageOf, readGltfFile } from './glb-patch.js';
 import { imageType } from './image-files.js';
 import { inputFiles, MODEL_FILE } from './optimize.js';
 import { readIslands } from './pad.js';
+import { fullLevels } from './pad-image.js';
+import { DEFAULT_TEXTURE_PADDING, KIND_ORDER, PAINTED_DARK } from './padding.js';
 import { glTFIO } from './pipeline.js';
 import { shownBytes } from './report.js';
 
@@ -43,14 +45,20 @@ import { shownBytes } from './report.js';
 /** @import { MeasureJob, Measures } from './audit-image.js' */
 /** @import { Budget, BudgetClass, ImageRule, Rules } from './budget-file.js' */
 /** @import { GltfFile } from './glb-patch.js' */
-/** @import { CoverageGroup } from './padding.js' */
+/** @import { AlphaRule, CoverageGroup } from './padding.js' */
 
 const OPTIONS = /** @type {const} */ ({
 	budget: { type: 'string' },
+	'fail-black-share': { type: 'string' },
+	'fail-dark-share': { type: 'string' },
+	'texture-padding': { type: 'string', default: String(DEFAULT_TEXTURE_PADDING) },
 	report: { type: 'string' },
 	root: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
+
+/** The most dark black that a marked image may keep in its gutter: 1 per cent. */
+export const MARKED_BLACK_GATE = 0.01;
 
 export const HELP = `Usage: bunx @null3d/cli assets audit <input> [options]
 
@@ -59,8 +67,12 @@ Lists the images of each model, and checks them against a budget file. The input
 
 For each image it gives its type, its size, its bytes, and whether the model holds it or names a
 file of its own. A KTX2 file also gives its mip levels and its Basis Universal format, ETC1S or
-UASTC. It names each image that nothing reads. For each base color map it gives the share of its
-texels between UV islands and the share of pure black texels.
+UASTC. It names each image that nothing reads. For each image that triangles read it gives the
+share of the space between its UV islands that a fill would show beside an island and that is
+dark: black that a correct padding removes. A base color map also gives the share of its texels
+between UV islands, the share of pure black texels, and the share of its island texels whose
+brightest channel is below ${PAINTED_DARK} of 255: shading that a bake painted into the map. Above a
+share of 0.2 of those, the text adds a note that the surface darkens twice under a light map.
 
 In a folder, it also lists the loose files that no model names: images, and the engine's light
 maps with their light and direction pages. A light map's page is found as the engine finds it: a
@@ -75,8 +87,17 @@ that nothing reads, and the largest black share of a base color map. Its excepti
 limit for named images, each with its reason. The command exits with 1 when a limit fails or a
 file cannot be read.
 
+A KTX2 image that carries \`assets pad\`'s padding mark promises filled space between its islands:
+it fails by default when that space keeps dark black that a fill would show, more than ${MARKED_BLACK_GATE}
+of its space between islands. --fail-black-share sets the limit for every image, marked or not.
+
 Options:
   --budget <file.json>   The classes and limits to check
+  --fail-black-share <share>  Exit with 1 when an image keeps more than this share of its space
+                              between islands as dark black that a fill would show, as 0.01
+  --fail-dark-share <share>   Exit with 1 when a base color map paints more than this share of
+                              its island texels dark, as 0.2
+  --texture-padding <texels>  The ring of texels that a fill copies an island's edge into (${DEFAULT_TEXTURE_PADDING})
   --report <file.json>   Also write the report as a JSON file
   --root <folder>        The folder that paths start from, which holds the input. Without it,
                          the budget file's folder, or with no budget file the input folder`;
@@ -85,6 +106,9 @@ Options:
  * @typedef {object} AuditArgs
  * @property {string} input
  * @property {string} [budget]
+ * @property {number} [failBlackShare]
+ * @property {number} [failDarkShare]
+ * @property {number} padding
  * @property {string} [report]
  * @property {string} [root]
  * @property {boolean} help
@@ -98,7 +122,7 @@ Options:
  */
 export function parseAuditArgs(args) {
 	const { values, positionals } = readArguments(args, OPTIONS, true);
-	if (values.help) return { input: '', help: true };
+	if (values.help) return { input: '', padding: 0, help: true };
 	if (positionals.length !== 1)
 		throw new UsageError(
 			`it takes one model file or folder, not ${counted(positionals.length, 'argument')}`,
@@ -108,9 +132,25 @@ export function parseAuditArgs(args) {
 		if (value !== undefined && !/\.json$/i.test(value))
 			throw new UsageError(`--${option} must name a .json file, not "${value}"`);
 	}
+	const padding = Number(values['texture-padding']);
+	if (!Number.isInteger(padding) || padding < 1)
+		throw new UsageError(
+			`--texture-padding takes a whole number of texels from 1, such as 8, not "${values['texture-padding']}"`,
+		);
+	const failBlackShare =
+		values['fail-black-share'] === undefined
+			? undefined
+			: readShare('--fail-black-share', values['fail-black-share'], '0.01');
+	const failDarkShare =
+		values['fail-dark-share'] === undefined
+			? undefined
+			: readShare('--fail-dark-share', values['fail-dark-share'], '0.2');
 	return {
 		input: resolve(/** @type {string} */ (positionals[0])),
+		padding,
 		...(values.budget !== undefined && { budget: resolve(values.budget) }),
+		...(failBlackShare !== undefined && { failBlackShare }),
+		...(failDarkShare !== undefined && { failDarkShare }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 		...(values.root !== undefined && { root: resolve(values.root) }),
 		help: false,
@@ -150,6 +190,11 @@ export function parseAuditArgs(args) {
  *   triangle of the model covers; else null.
  * @property {number | null} black For a base color map, the share of its texels that are pure
  *   black and not fully transparent; else null.
+ * @property {number | null} seam The share of the space between islands that a fill would show
+ *   beside an island and that is dark: black that a correct padding removes.
+ * @property {number | null} dark For a base color map, the share of its island texels whose
+ *   brightest channel is below {@link PAINTED_DARK}: shading painted into the map.
+ * @property {boolean} marked True for a KTX2 image that carries the tool's padding mark.
  * @property {string} [unmeasured] Why a base color map has no black share or no gutter share.
  */
 
@@ -183,7 +228,7 @@ export function parseAuditArgs(args) {
  * A limit that an image or a class failed.
  *
  * @typedef {object} Failure
- * @property {ImageRule | 'maxImageBytes'} rule
+ * @property {ImageRule | 'maxImageBytes' | 'maxGutterSeam' | 'maxDarkShare'} rule
  * @property {string | null} class
  * @property {string} [path] The path of the model or loose file, for a rule of an image.
  * @property {number} [index] The image's index in the model, or the page's in a light map.
@@ -242,6 +287,9 @@ export function parseAuditArgs(args) {
  * @property {Failure[]} failures
  * @property {Failure[]} waived
  * @property {string} blackRule What the black share counts.
+ * @property {number | null} failBlackShare The limit that `--fail-black-share` set, or null.
+ * @property {number | null} failDarkShare The limit that `--fail-dark-share` set, or null.
+ * @property {number} markedBlackShare The limit above which a marked KTX2 image fails by default.
  */
 
 /** The texels that the black share counts, as the report states it. */
@@ -334,26 +382,28 @@ const posix = (/** @type {string} */ path) => path.split(sep).join('/');
 const asBaseColor = (/** @type {ImageUse} */ use) => use.role === 'baseColor';
 
 /**
- * A base color map to measure, which several models or images may share, and the records that
- * take its figures.
+ * An image to measure, which several models or images may share, and the records that take its
+ * figures.
  *
  * @typedef {object} Measure
  * @property {MeasureJob} job
- * @property {ImageRecord[]} records One for each entry of the job's coverages.
+ * @property {{ record: ImageRecord, base: boolean }[]} records One for each entry of the job's
+ *   coverages, with true for a record that reads the image as its base color.
  * @property {(string | undefined)[]} notes Why an entry's triangles could not be read.
  */
 
 /**
- * Reads one model and its images, and adds its base color maps to the measures.
+ * Reads one model and its images, and adds the images that triangles read to the measures.
  *
  * @param {string} path
  * @param {string} base The folder that the report's paths start from.
- * @param {Map<string, Measure>} measures The base color maps so far, by where their bytes live.
+ * @param {Map<string, Measure>} measures The images so far, by where their bytes live.
  * @param {() => Promise<NodeIO>} reader
+ * @param {number} padding The ring of texels that a fill copies an island's edge into.
  * @returns {Promise<{ record: ModelRecord, keys: string[] }>} The model's record, and where each
  *   of its images' bytes live, in its images' order.
  */
-async function readModel(path, base, measures, reader) {
+async function readModel(path, base, measures, reader, padding) {
 	/** @type {ModelRecord} */
 	const record = {
 		path: posix(relative(base, path)),
@@ -375,8 +425,8 @@ async function readModel(path, base, measures, reader) {
 		return { record, keys };
 	}
 	const uses = imageUses(file.json, record.errors);
-	/** @type {{ index: number, record: ImageRecord, measure: Measure }[]} */
-	const bases = [];
+	/** @type {{ index: number, record: ImageRecord, bytes: Uint8Array, mimeType: string, key: string, base: boolean }[]} */
+	const used = [];
 	const images = /** @type {any[]} */ (file.json.images ?? []);
 	images.forEach((image, index) => {
 		let found;
@@ -413,6 +463,9 @@ async function readModel(path, base, measures, reader) {
 			uses: uses.get(index) ?? [],
 			gutter: null,
 			black: null,
+			seam: null,
+			dark: null,
+			marked: false,
 		};
 		// A file counts once by its real path, so two links to it are one stored image.
 		const key =
@@ -421,32 +474,61 @@ async function readModel(path, base, measures, reader) {
 				: realpathSync(filePath);
 		record.images.push(entry);
 		keys.push(key);
-		if (!entry.uses.some(asBaseColor)) return;
+		if (entry.uses.length === 0) return;
+		used.push({
+			index,
+			record: entry,
+			bytes,
+			mimeType,
+			key,
+			base: entry.uses.some(asBaseColor),
+		});
+	});
+	if (used.length === 0) return { record, keys };
+	/** @type {(CoverageGroup[] | undefined)[]} */
+	let coverage = [];
+	/** @type {import('./encoder.js').TextureKind[]} */
+	let kinds = [];
+	/** @type {(AlphaRule[] | null)[]} */
+	let alpha = [];
+	/** @type {string | undefined} */
+	let note;
+	try {
+		({ coverage, kinds, alpha } = await readIslands(await reader(), file));
+	} catch (error) {
+		note = `its triangles cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+	}
+	for (const { index, record: entry, bytes, mimeType, key, base } of used) {
+		const groups = coverage[index] ?? null;
+		if (!base && groups === null) continue;
 		let measure = measures.get(key);
 		if (!measure) {
 			measure = {
-				job: { bytes, mimeType, width: header.width, height: header.height, coverages: [] },
+				job: {
+					bytes,
+					mimeType,
+					width: entry.width,
+					height: entry.height,
+					levels: mimeType === 'image/ktx2' ? entry.levels : fullLevels(entry.width, entry.height),
+					kind: kinds[index] ?? 'data',
+					padding,
+					coverages: [],
+					alpha: [],
+				},
 				records: [],
 				notes: [],
 			};
 			measures.set(key, measure);
+		} else {
+			const kind = kinds[index] ?? 'data';
+			if (KIND_ORDER.indexOf(kind) < KIND_ORDER.indexOf(measure.job.kind ?? 'data'))
+				measure.job.kind = kind;
 		}
-		bases.push({ index, record: entry, measure });
-	});
-	if (bases.length === 0) return { record, keys };
-	/** @type {(CoverageGroup[] | undefined)[]} */
-	let coverage = [];
-	/** @type {string | undefined} */
-	let note;
-	try {
-		coverage = (await readIslands(await reader(), file)).coverage;
-	} catch (error) {
-		note = `its triangles cannot be read: ${error instanceof Error ? error.message : String(error)}`;
-	}
-	for (const { index, record: entry, measure } of bases) {
-		measure.job.coverages.push(coverage[index] ?? null);
-		measure.records.push(entry);
-		measure.notes.push(note ?? (coverage[index] ? undefined : 'no triangle reads it'));
+		measure.job.coverages.push(groups);
+		measure.job.alpha ??= [];
+		measure.job.alpha.push(base ? (alpha[index] ?? null) : null);
+		measure.records.push({ record: entry, base });
+		measure.notes.push(note ?? (groups ? undefined : 'no triangle reads it'));
 	}
 	return { record, keys };
 }
@@ -516,6 +598,9 @@ function looseImage(path, root) {
 		uses: [],
 		gutter: null,
 		black: null,
+		seam: null,
+		dark: null,
+		marked: false,
 	});
 	return record;
 }
@@ -765,6 +850,9 @@ function lightMapRecord(path, root, text, bytes) {
 			uses: [{ role: page.role, material: null }],
 			gutter: null,
 			black: null,
+			seam: null,
+			dark: null,
+			marked: false,
 		};
 		if ('bytes' in place) {
 			try {
@@ -965,11 +1053,22 @@ async function measureAll(measures) {
 					result = await pool.encode(job);
 				} catch (error) {
 					const unmeasured = `it cannot be measured: ${error instanceof Error ? error.message : String(error)}`;
-					result = { black: null, unmeasured, gutters: records.map(() => null) };
+					result = {
+						black: null,
+						unmeasured,
+						gutters: records.map(() => null),
+						seams: records.map(() => null),
+						dark: records.map(() => null),
+						marked: false,
+					};
 				}
-				records.forEach((record, k) => {
+				records.forEach(({ record, base }, k) => {
+					record.seam = result.seams[k] ?? null;
+					record.marked = result.marked;
+					if (!base) return;
 					record.black = result.black;
 					record.gutter = result.gutters[k] ?? null;
+					record.dark = result.dark[k] ?? null;
 					const unmeasured = [result.unmeasured, notes[k]].filter(Boolean).join('; ');
 					if (unmeasured) record.unmeasured = unmeasured;
 				});
@@ -979,21 +1078,6 @@ async function measureAll(measures) {
 		await pool.close();
 	}
 }
-
-/** A share as a percentage with two decimals. */
-const percent = (/** @type {number} */ share) => `${(100 * share).toFixed(2)}%`;
-
-/** The short names of the image types in the printed report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/webp', 'WebP'],
-	['image/avif', 'AVIF'],
-	['image/ktx2', 'KTX2'],
-]);
-
-/** An image type as the printed report names it. */
-const typeName = (/** @type {string} */ type) => TYPE_NAMES.get(type) ?? (type || 'no type');
 
 /** A class as a message names it. */
 const className = (/** @type {string | null} */ name) =>
@@ -1057,7 +1141,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 			check('imageTypes', rules.imageTypes.includes(image.mimeType), {
 				value: image.mimeType,
 				limit: rules.imageTypes,
-				message: `the type of ${image.name} is ${typeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(typeName).join(', ')} only`,
+				message: `the type of ${image.name} is ${imageTypeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(imageTypeName).join(', ')} only`,
 			});
 		if (kind === 'model' && rules.unreferencedImages === false)
 			check('unreferencedImages', image.uses.length > 0, {
@@ -1087,7 +1171,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 				limit: maxBlack,
 				message:
 					image.black !== null
-						? `${image.name} is ${percent(image.black)} pure black, more than the ${percent(maxBlack)} that ${owner} allows; fill the space between its UV islands with assets pad`
+						? `${image.name} is ${percent(image.black, 2)} pure black, more than the ${percent(maxBlack, 2)} that ${owner} allows; fill the space between its UV islands with assets pad`
 						: `the black share of ${image.name} cannot be measured, since ${image.unmeasured}`,
 			});
 	}
@@ -1172,6 +1256,51 @@ function figuresOf(models, loose) {
 }
 
 /**
+ * Checks the black that a fill would show between islands, and the shading painted into a base
+ * color map. A KTX2 image that carries the padding mark fails on its own when it keeps more black
+ * than the mark allows, since the mark promises filled space.
+ *
+ * @param {ModelRecord | LooseRecord} record
+ * @param {{ failBlackShare?: number, failDarkShare?: number }} gates
+ * @param {Pick<AuditReport, 'failures'>} outcome
+ */
+function checkGates(record, gates, outcome) {
+	for (const image of record.images) {
+		if (image.seam !== null) {
+			const limit = image.marked
+				? Math.min(MARKED_BLACK_GATE, gates.failBlackShare ?? MARKED_BLACK_GATE)
+				: gates.failBlackShare;
+			if (limit !== undefined && image.seam > limit)
+				outcome.failures.push({
+					rule: 'maxGutterSeam',
+					class: record.class,
+					path: record.path,
+					index: image.index,
+					image: image.name,
+					value: image.seam,
+					limit,
+					message: `${image.name} keeps ${percent(image.seam, 2)} of the space between its UV islands as dark black that a fill would show, more than the ${percent(limit, 2)} allowed${image.marked ? ', and its padding mark promises filled space' : ''}; fill it with assets pad`,
+				});
+		}
+		if (
+			gates.failDarkShare !== undefined &&
+			image.dark !== null &&
+			image.dark > gates.failDarkShare
+		)
+			outcome.failures.push({
+				rule: 'maxDarkShare',
+				class: record.class,
+				path: record.path,
+				index: image.index,
+				image: image.name,
+				value: image.dark,
+				limit: gates.failDarkShare,
+				message: `${image.name} paints ${percent(image.dark, 2)} of its island texels darker than ${PAINTED_DARK} of 255, more than the ${percent(gates.failDarkShare, 2)} allowed; the surface darkens twice under baked light`,
+			});
+	}
+}
+
+/**
  * Audits the models of a file or folder, and a folder's loose files, against a budget, with no
  * budget checking nothing. The images of every model are read first, then every base color map is
  * measured at once.
@@ -1180,9 +1309,11 @@ function figuresOf(models, loose) {
  * @param {Budget} [budget]
  * @param {string} [root] The folder that paths start from, which holds the input: by default the
  *   budget file's folder, or with no budget the input folder or a model file's own folder.
+ * @param {{ padding?: number, failBlackShare?: number, failDarkShare?: number }} [gates]
  * @returns {Promise<AuditReport>}
  */
-export async function auditModels(input, budget, root) {
+export async function auditModels(input, budget, root, gates = {}) {
+	const padding = gates.padding ?? DEFAULT_TEXTURE_PADDING;
 	const { folder, names } = inputFiles(input);
 	const base = root ?? (budget ? dirname(budget.path) : folder ? input : dirname(input));
 	const from = relative(base, input);
@@ -1202,7 +1333,9 @@ export async function auditModels(input, budget, root) {
 	const models = [];
 	for (const name of names)
 		if (MODEL_FILE.test(name))
-			models.push(await readModel(folder ? join(input, name) : input, base, measures, reader));
+			models.push(
+				await readModel(folder ? join(input, name) : input, base, measures, reader, padding),
+			);
 	const loose = folder
 		? looseFiles(input, names, base, new Set(models.flatMap((model) => model.keys)))
 		: [];
@@ -1235,6 +1368,7 @@ export async function auditModels(input, budget, root) {
 		const tally = tallies.get(budgetClass) ?? new Map();
 		tallies.set(budgetClass, tally);
 		if (budget) checkImages(record, budget, budgetClass, tally, outcome, kind);
+		checkGates(record, gates, outcome);
 		return group;
 	};
 	for (const model of models) place(model.record, 'model').models.push(model);
@@ -1281,6 +1415,9 @@ export async function auditModels(input, budget, root) {
 		totals: figuresOf(models, loose),
 		...outcome,
 		blackRule: BLACK_RULE,
+		failBlackShare: gates.failBlackShare ?? null,
+		failDarkShare: gates.failDarkShare ?? null,
+		markedBlackShare: MARKED_BLACK_GATE,
 	};
 }
 
@@ -1292,7 +1429,7 @@ export async function auditModels(input, budget, root) {
 function imageLine(image) {
 	const roles = [...new Set(image.uses.map((use) => use.role))];
 	const format = [
-		image.format ?? typeName(image.mimeType),
+		image.format ?? imageTypeName(image.mimeType),
 		image.codec?.toUpperCase(),
 		image.width > 0 ? `${image.width} x ${image.height}` : 'size unknown',
 		image.levels > 1 ? `${image.levels} levels` : undefined,
@@ -1303,8 +1440,16 @@ function imageLine(image) {
 	const readers = roles.length > 0 ? roles.join(', ') : 'nothing reads it';
 	const facts = [];
 	if (image.gutter !== null)
-		facts.push(`${(100 * image.gutter).toFixed(1)}% of its texels between UV islands`);
-	if (image.black !== null) facts.push(`${percent(image.black)} pure black`);
+		facts.push(`${percent(image.gutter, 1)} of its texels between UV islands`);
+	if (image.black !== null) facts.push(`${percent(image.black, 2)} pure black`);
+	if (image.seam !== null)
+		facts.push(
+			`${percent(image.seam, 2)} of the space between islands dark where a fill would show it`,
+		);
+	if (image.dark !== null)
+		facts.push(
+			`${percent(image.dark, 1)} of its island texels dark${image.dark > 0.2 ? '; shading may be painted into the color map, so under baked light the surface darkens twice' : ''}`,
+		);
 	if (image.unmeasured) facts.push(`not measured: ${image.unmeasured}`);
 	return `  ${image.name} (${readers}; ${format}; ${shownBytes(image.bytes)} ${where})${facts.length > 0 ? `: ${facts.join(', ')}` : ''}`;
 }
@@ -1408,6 +1553,10 @@ export function auditLines(report) {
 	lines.push(`${summary(report.totals)}: ${verdict}`);
 	if (report.models.some((model) => model.images.some((image) => image.black !== null)))
 		lines.push(`The black share counts ${report.blackRule}.`);
+	if (report.models.some((model) => model.images.some((image) => image.seam !== null)))
+		lines.push(
+			"Dark between islands counts the texels within the padding's reach that a fill would move and whose own color is dark, not the islands' own black.",
+		);
 	return lines;
 }
 
@@ -1418,7 +1567,8 @@ export function auditLines(report) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, budget, report, root, help } = parseAuditArgs(args);
+	const { input, budget, failBlackShare, failDarkShare, padding, report, root, help } =
+		parseAuditArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -1427,6 +1577,7 @@ export async function run(args) {
 		input,
 		budget === undefined ? undefined : readBudgetFile(budget),
 		root,
+		{ padding, failBlackShare, failDarkShare },
 	);
 	console.log(auditLines(result).join('\n'));
 	if (report) {

@@ -7,6 +7,27 @@ import { EngineError } from './engine-error';
 
 export { DEV };
 
+/** What a check does with a fault that it finds: warns, throws, or does nothing. */
+export type CheckMode = 'warn' | 'error' | 'off';
+
+/**
+ * The text of the error for `value`, which `call` got as its option `option`, when the value is not
+ * a check's mode, or undefined for `'warn'`, `'error'` or `'off'`. Each caller throws the text with
+ * its own code.
+ */
+export function checkModeFault(value: unknown, call: string, option: string): string | undefined {
+	if (value === 'warn' || value === 'error' || value === 'off') return undefined;
+	return `${call}() got the ${option} ${JSON.stringify(value)}: give 'warn', 'error' or 'off'.`;
+}
+
+/**
+ * True when a check of `mode` runs in this build: `'error'` in every build, and `'warn'` in a
+ * development build, where its warnings print.
+ */
+export function checkRuns(mode: CheckMode): boolean {
+	return mode === 'error' || (DEV && mode === 'warn');
+}
+
 /** Something an error message can name, such as '"Player" (slot 12)'. */
 export interface Described {
 	describe(): string;

@@ -19,6 +19,7 @@
 // handlers hear of it, wait for their pipelines on the thread that draws.
 
 import { DebugChannel } from '../debug/channel';
+import type { DebugStartOptions } from '../debug/debug';
 import { DebugDraw } from '../debug/draw';
 import { type DebugHost, SketchDebug } from '../debug/sketch-debug';
 import type { StatsRequest } from '../debug/stats-options';
@@ -74,6 +75,7 @@ import type { FetchFile } from '../scene/downloads';
 import { FrameCameras } from '../scene/frame-cameras';
 import { GltfExtensions } from '../scene/gltf-extensions';
 import { GradeTable } from '../scene/grade-table';
+import type { LightingCheck } from '../scene/lighting';
 import { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import type { Prefab } from '../scene/prefab';
@@ -991,7 +993,7 @@ export class SketchRunner {
 		private readonly holdScript?: HoldScript,
 		replay?: ReplayProgram,
 		record = false,
-		debugView?: string,
+		debugStart?: DebugStartOptions,
 	) {
 		this.replayProgram = replay;
 		this.records = record;
@@ -1250,10 +1252,10 @@ export class SketchRunner {
 			sketch.sendLabelSlot,
 		);
 		this.debugDraw = DEV ? new DebugDraw(this.core, host, scene) : undefined;
-		// The page's ?view switch applies before the sketch's setup, so a sketch that never calls
-		// debug.view still draws the view. A feature that registers an add-on view during the setup
+		// The page's debug switches apply before the sketch's setup, so a sketch that never calls
+		// the debug API still draws them. A feature that registers an add-on view during the setup
 		// starts it when it registers.
-		if (debugView !== undefined) this.debugDraw?.requestView(debugView);
+		if (debugStart !== undefined) this.debugDraw?.start(debugStart);
 		const debug = this.debugDraw ?? new SketchDebug(host);
 		if (DEV) {
 			// The channel reads the scene, the render passes and the quality settings that the
@@ -1403,6 +1405,7 @@ export class SketchRunner {
 					this.listed = listed.downloads;
 				}
 			}
+			const lighting = this.prepareLighting(options.lightingCheck);
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
 			this.record.markSetupStart();
 			const growing = performance.now();
@@ -1411,6 +1414,7 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
+			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
@@ -1444,6 +1448,30 @@ export class SketchRunner {
 			this.endLoads();
 			this.residency.endSetup();
 		}
+	}
+
+	/**
+	 * Sets what the scene's lighting check does, and starts the download of its rules where the
+	 * check runs in this build, so the download runs beside the setup. A failed download fails the
+	 * start at the check that ends the setup.
+	 */
+	private prepareLighting(mode: LightingCheck = 'warn'): Promise<void> {
+		const { scene } = this.context;
+		scene.setLightingCheck(mode);
+		const ready = scene.prepareLighting();
+		// A setup that fails first leaves the download's own failure with no one to hear it.
+		ready.catch(() => {});
+		return ready;
+	}
+
+	/**
+	 * Runs the scene's lighting check on the scene that the setup built, once its rules have
+	 * downloaded, before a frame draws it. With `'error'`, a fault fails the setup.
+	 */
+	private async checkSetupLighting(ready: Promise<void>): Promise<void> {
+		await ready;
+		const error = this.context.scene.checkLighting();
+		if (error) throw error;
 	}
 
 	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
@@ -1625,11 +1653,13 @@ export class SketchRunner {
 				startListedFiles(listed, sketch, pageUrl);
 				this.listed = listed.downloads;
 			}
+			const lighting = this.prepareLighting(options.lightingCheck);
 			this.record.markSetupStart();
 			const growing = performance.now();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
+			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
@@ -3254,6 +3284,12 @@ export class SketchRunner {
 		if (DEV) {
 			const unmarked = this.context.scene.unmarkedRows?.check();
 			if (unmarked) this.report(unmarked);
+		}
+		// The lighting check reads the scene as the frame's update left it, once the setup has built
+		// it. A frame with no change compares a count and the length of a list.
+		if (this.setUp) {
+			const lighting = this.context.scene.checkLighting();
+			if (lighting) this.report(lighting);
 		}
 		glue.updateBatches(frame);
 		if (!this.cellsWarned && glue.cellsRefused() !== 0) {

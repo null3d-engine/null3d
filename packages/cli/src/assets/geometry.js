@@ -720,22 +720,21 @@ function quantizeWeights(accessor) {
 }
 
 /**
- * Stores vertices in the integer types of KHR_mesh_quantization: positions in 14-bit steps of
- * their mesh's volume, normals and tangents in signed bytes, texture coordinates from 0 to 1 in
- * 16 bits, colors from 0 to 1 in 8 bits, and joint weights in bytes. Streams of other values keep
- * their floats, and so do the positions of a mesh whose extras ask for floats.
- *
- * Texture coordinates and colors take one form across each group of meshes that shares a volume,
- * as positions do: when any stream of one attribute in a group holds a value outside 0 to 1, every
- * stream of that attribute in the group keeps its floats. A set of texture coordinates also keeps
- * its floats across the group when 16 bits would collapse one of its triangles, so a light map's
- * narrow charts keep their area. A mesh's levels of detail are in its group, and the engine draws a
- * level only when its vertices take the base mesh's forms.
+ * The streams of texture coordinates and colors that the quantize step stores in integers, each
+ * group with its bits. Texture coordinates and colors take one form across each group of meshes
+ * that shares a volume, as positions do: when any stream of one attribute in a group holds a value
+ * outside 0 to 1, every stream of that attribute in the group keeps its floats. A set of texture
+ * coordinates also keeps its floats across the group when 16 bits would collapse one of its
+ * triangles, so a light map's narrow charts keep their area.
  *
  * @param {Document} doc
+ * @param {(semantic: string, accessor: Accessor) => void} [other] Takes each float stream of
+ *   another attribute, once.
+ * @returns {{ accessors: Accessor[], bits: 8 | 16 }[]}
  */
-export function quantizeMeshes(doc) {
-	let quantized = quantizeGroupPositions(doc);
+function fractionStreams(doc, other = () => {}) {
+	/** @type {{ accessors: Accessor[], bits: 8 | 16 }[]} */
+	const out = [];
 	const done = new Set();
 	for (const group of volumeGroups(doc)) {
 		/** @type {Map<string, Accessor[]>} */
@@ -744,15 +743,9 @@ export function quantizeMeshes(doc) {
 			for (const { owner, semantic, accessor } of vertexStreams(prim)) {
 				if (done.has(accessor) || !isFloat(accessor) || owner !== prim) continue;
 				done.add(accessor);
-				if (semantic === 'NORMAL' || semantic === 'TANGENT') {
-					quantizeUnit(accessor);
-					quantized = true;
-				} else if (semantic.startsWith('TEXCOORD_') || semantic.startsWith('COLOR_'))
+				if (semantic.startsWith('TEXCOORD_') || semantic.startsWith('COLOR_'))
 					fractions.set(semantic, [...(fractions.get(semantic) ?? []), accessor]);
-				else if (semantic === 'WEIGHTS_0' && accessor.getType() === 'VEC4') {
-					quantizeWeights(accessor);
-					quantized = true;
-				}
+				else other(semantic, accessor);
 			}
 		// Every primitive that reads a stream counts, a strip or fan that shares it with a list too.
 		const readers = group.flatMap((mesh) => mesh.listPrimitives());
@@ -760,10 +753,50 @@ export function quantizeMeshes(doc) {
 			if (!accessors.every(isFraction)) continue;
 			const color = semantic.startsWith('COLOR_');
 			if (!color && roundingCollapses(readers, semantic, new Set(accessors))) continue;
-			for (const accessor of accessors)
-				quantizeFraction(accessor, color ? COLOR_BITS : TEXCOORD_BITS);
-			quantized = true;
+			out.push({ accessors, bits: color ? COLOR_BITS : TEXCOORD_BITS });
 		}
 	}
-	if (quantized) doc.createExtension(KHRMeshQuantization).setRequired(true);
+	return out;
+}
+
+/**
+ * The streams of texture coordinates that the quantize step would store in 16 bits, as the
+ * document's triangles stand.
+ *
+ * @param {Document} doc
+ * @returns {Set<Accessor>}
+ */
+export function roundedTexcoords(doc) {
+	return new Set(
+		fractionStreams(doc)
+			.filter(({ bits }) => bits === TEXCOORD_BITS)
+			.flatMap(({ accessors }) => accessors),
+	);
+}
+
+/**
+ * Stores vertices in the integer types of KHR_mesh_quantization: positions in 14-bit steps of
+ * their mesh's volume, normals and tangents in signed bytes, texture coordinates from 0 to 1 in
+ * 16 bits, colors from 0 to 1 in 8 bits, and joint weights in bytes. Streams of other values keep
+ * their floats, and so do the positions of a mesh whose extras ask for floats. Texture coordinates
+ * and colors take their forms by group, as {@link fractionStreams} gives them. A mesh's levels of
+ * detail are in its group, and the engine draws a level only when its vertices take the base
+ * mesh's forms.
+ *
+ * @param {Document} doc
+ */
+export function quantizeMeshes(doc) {
+	let quantized = quantizeGroupPositions(doc);
+	const fractions = fractionStreams(doc, (semantic, accessor) => {
+		if (semantic === 'NORMAL' || semantic === 'TANGENT') {
+			quantizeUnit(accessor);
+			quantized = true;
+		} else if (semantic === 'WEIGHTS_0' && accessor.getType() === 'VEC4') {
+			quantizeWeights(accessor);
+			quantized = true;
+		}
+	});
+	for (const { accessors, bits } of fractions)
+		for (const accessor of accessors) quantizeFraction(accessor, bits);
+	if (quantized || fractions.length > 0) doc.createExtension(KHRMeshQuantization).setRequired(true);
 }

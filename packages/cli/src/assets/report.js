@@ -74,6 +74,10 @@ import { lightUvLines } from './light-uv-check.js';
  *   A texture whose sides are not whole blocks counts as uncompressed in each.
  * @property {number} textureMs The CPU time that the texture encodes took.
  * @property {number} ms The time the whole model took.
+ * @property {string[]} [droppedExtensions] The extensions that the input names and the output
+ *   does not: the tool cannot keep data it does not understand, so it names each one.
+ * @property {number[]} [droppedExtras] The input texture entries whose extras the output has no
+ *   entry for, as one texture serves every entry that names one image.
  * @property {{ permutations: string[], features: string[] }} shaders The permutation bits and the
  *   first-use shader files that the model's draws need, which the tool records with the file.
  * @property {DrawBucket[]} buckets The pipeline keys that the model's draws need, most objects
@@ -730,6 +734,14 @@ export function reportLines(report) {
 	lines.push(...textureNotes(report));
 	lines.push(...stageLines(report));
 	lines.push(...shaderLines(report));
+	if (report.droppedExtensions && report.droppedExtensions.length > 0)
+		lines.push(
+			`  dropped extensions: ${report.droppedExtensions.join(', ')}, which the tool does not understand; their data is not in the output`,
+		);
+	if (report.droppedExtras && report.droppedExtras.length > 0)
+		lines.push(
+			`  dropped extras: ${report.droppedExtras.map((index) => `textures[${index}]`).join(', ')}, since one texture serves every entry that names one image`,
+		);
 	return lines;
 }
 

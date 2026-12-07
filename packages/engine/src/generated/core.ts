@@ -45,6 +45,8 @@ export const LIGHT_KIND_TUBE = 7;
 export const LIGHT_COLOR_MAIN = 0;
 export const LIGHT_COLOR_GROUND = 1;
 
+export const LIGHT_DIRECTIONAL_KEPT = 4;
+
 export const LIGHT_VALUE_INTENSITY = 0;
 export const LIGHT_VALUE_RANGE = 1;
 export const LIGHT_VALUE_DECAY = 2;
@@ -219,7 +221,14 @@ export const SHADING_CUSTOM_CASTER = 1073741824;
 export const SHADING_CUSTOM_OBJECT_IDS = 2147483648;
 
 export const MATERIAL_FLAG_NO_PROBES = 131072;
+export const MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE = 262144;
 export const MATERIAL_FLAG_LIGHT_MAP_RGBM = 65536;
+
+export const MATERIAL_ROW_FLAGS = 14;
+
+export const PAIR_LIGHT_DRAWN = 1;
+export const PAIR_LIGHT_GRID = 2;
+export const PAIR_LIGHT_GRID_BESIDE_AREA = 4;
 
 export const MATERIAL_FEATURE_DOUBLE_SIDED = 1;
 export const MATERIAL_FEATURE_VERTEX_COLORS = 2;
@@ -261,6 +270,14 @@ export const DEBUG_VIEW_WIREFRAME = 4;
 export const DEBUG_VIEW_SHADOWS = 5;
 export const DEBUG_VIEW_MOTION = 6;
 export const DEBUG_VIEW_LEVELS = 7;
+export const DEBUG_VIEW_LIGHT_MAP = 8;
+export const DEBUG_VIEW_LIGHT_MAP_DIRECTION = 9;
+export const DEBUG_VIEW_LIGHT_MAP_ZERO = 10;
+
+export const DEBUG_ROWS_NO_LIGHT_MAPS = 1;
+export const DEBUG_ROWS_NO_LIGHT_MAP_DIRECTIONS = 2;
+export const DEBUG_ROWS_METAL_ENVIRONMENT_OFF = 4;
+export const DEBUG_ROWS_METAL_ENVIRONMENT_ON = 8;
 
 export const FOG_CURVE_NONE = 0;
 export const FOG_CURVE_LINEAR = 1;

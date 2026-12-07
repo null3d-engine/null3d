@@ -151,9 +151,12 @@ export function writeWordList(file: string, words: Iterable<number>, options?: {
 
 null3d assets audit <arguments>
 	--budget: string
+	--fail-black-share: string
+	--fail-dark-share: string
 	--help, -h: boolean = false
 	--report: string
 	--root: string
+	--texture-padding: string
 null3d assets budget <arguments>
 	--budget: string
 	--help, -h: boolean = false
@@ -224,6 +227,12 @@ null3d assets pack-orm <arguments>
 	--occlusion: string
 	--roughness: string
 null3d assets pad <arguments>
+	--fail-black-share: string
+	--help, -h: boolean = false
+	--report: string
+	--texture-padding: string
+null3d assets texture-audit <arguments>
+	--fail-dark-share: string
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
@@ -384,6 +393,7 @@ type ClusterSummary = {
 type Codec = "etc1s" | "uastc";
 
 type CoverageGroup = {
+	unrounded?: Float32Array<ArrayBufferLike> | undefined;
 	uvs: Float32Array;
 	wrapS: WrapCode;
 	wrapT: WrapCode;
@@ -456,6 +466,8 @@ type ModelReport = {
 	buckets: DrawBucket[];
 	budgetWarnings: PresetWarning[];
 	clusters: ClusterSummary;
+	droppedExtensions?: string[] | undefined;
+	droppedExtras?: number[] | undefined;
 	inputBytes: number;
 	lightUvs?: LightUvReport | undefined;
 	lodMeshes: number;

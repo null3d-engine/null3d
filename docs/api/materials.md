@@ -41,6 +41,12 @@ Without lights, a standard material draws black, apart from its emissive color. 
 
 Every material on this page draws on WebGPU, WebGPU's compatibility mode and WebGL2.
 
+## Material names
+
+Every create call takes a `name`, and `material.name` gives it. The scene's [lighting report](scene.md#the-lighting-report), its warnings and its errors show it, so a test can find a material by its name. The name is fixed when the material is created.
+
+A material from a model file takes the file's name for it. A material without a name shows as `material <n>`, with its number among the engine's materials.
+
 <details>
 <summary>Technical details: how the GPU paths differ</summary>
 
@@ -75,8 +81,9 @@ Roughness and metalness.
 | `ior` | 1 or more | 1.5 | The index of refraction of the non-metallic part. It sets how much light the surface reflects head on |
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
-| `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
+| `envIntensity` | 0 or more | 1 | The factor of the light around the surface: the scene environment's light and the reflection probes' light, their reflections and their diffuse light alike. It multiplies the intensity that `scene.setEnvironment` gives. It does not scale the light probe grid |
 | `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. |
+| `environmentDiffuse` | `true` or `false` | `true` | Whether the surface takes the diffuse light of the environment, the reflection probes and the light probe grid. `false` drops it and keeps their reflections, for a surface whose light map holds that light. It keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which `quality.set({ bounceRays: 0 })` turns off. See [Indoor metals](../guides/baked-light-data.md#indoor-metals) |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](material-layers.md#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
@@ -166,7 +173,17 @@ A mesh without a second set gives its first set to such a map.
 
 A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates.
 
-A directional light map also stores the light's direction at each texel. Give the map's `directionTexture` as `lightMapDirection`. That is the light map's own texture, and the material's normal map bends the baked light, so relief faces the light of the bake and turns away from it. The direction sits in the texture's second mip level, at half the radiance's sides, and the engine reads the radiance at level 0 alone. `assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
+A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
+
+The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's light. Where the bake holds the room's bounced light, the bounce light adds it a second time. Where that shows, turn it off for the page with `quality.set({ bounceRays: 0 })`.
+
+[Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
+
+A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
+
+A direction below the surface or of zero length does not darken the light. [The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the formula. The direction sits in the texture's second mip level, at half the radiance's sides. The engine reads the radiance at level 0 alone.
+
+`assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
 
 A normal map takes its frame from the mesh's tangents when the mesh has them, as `geometry.fromArrays` with `computeTangents` makes them. Otherwise the shader finds the frame from how the positions and the coordinates change between pixels.
 
@@ -258,6 +275,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
 A material with `vertexColors` draws a mesh without colors in its base color alone. The kind of material, standard or unlit, is fixed too.

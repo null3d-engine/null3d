@@ -17,6 +17,7 @@
 // caller hands it the engine's objects and error class.
 
 import { needlePlacement } from '../../baked-light/placement.js';
+import type { CheckMode } from '../errors/checks';
 import type { EngineError } from '../errors/engine-error';
 import {
 	FLAG_OCCLUDER,
@@ -172,6 +173,8 @@ export interface GltfContext {
 			| 'E1420',
 		message: string,
 	): EngineError;
+	/** True when a check of `mode` runs in this build: the engine's rule for every check mode. */
+	checkRuns(mode: CheckMode): boolean;
 	/** The handlers that add-ons registered for glTF extensions, if the page loaded any. */
 	extensionHandlers: readonly GltfExtensionHandler[];
 	/**
@@ -305,7 +308,7 @@ export function gltfRequest(
 		extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
 		cap: options.decodedMemoryMiB,
 		cache: workerMayCache(context),
-		lightMapUv: options.lightMapUvCheck !== 'off' && (DEV || options.lightMapUvCheck === 'error'),
+		lightMapUv: context.checkRuns(options.lightMapUvCheck ?? 'warn'),
 	};
 }
 
@@ -395,12 +398,8 @@ export async function loadGltf(
 			'E1208',
 			`${call}() got decodedMemoryMiB ${cap}, which is not a whole number of MiB from ${DECODED_MEMORY_MIB.min} to ${DECODED_MEMORY_MIB.max}.`,
 		);
+	// The asset loader refused any other mode before it downloaded the file.
 	const uvCheck = options.lightMapUvCheck ?? 'warn';
-	if (uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
-		throw context.error(
-			'E1208',
-			`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
-		);
 	const { data, bitmaps } = await parse(context, await file.arrayBuffer(), address, call, options);
 	reportLightMapUvs(context, data, address, call, uvCheck);
 	return makePrefab(context, data, bitmaps, address, call, options);
@@ -419,7 +418,7 @@ export function reportLightMapUvs(
 	data: GltfData,
 	address: URL,
 	call: string,
-	check: 'warn' | 'error' | 'off',
+	check: CheckMode,
 ): void {
 	const faults = data.lightMapUv;
 	if (!faults || check === 'off') return;
@@ -2002,8 +2001,22 @@ export class FileMaterials {
 		lightMap?: NodeLightMap,
 	): Material {
 		const { materials } = this.context;
-		const { unlit, values, maps } = this.valuesOf(k);
-		if (unlit) return materials.unlit({ ...values, vertexColors, map: maps.map });
+		const { name, unlit, values, maps } = this.valuesOf(k);
+		return unlit
+			? materials.unlit({ ...values, vertexColors, map: maps.map, name })
+			: this.standard({ ...values, name }, maps, vertexColors, flatShading, tangents, lightMap);
+	}
+
+	/** The file's standard material, with the options that `create` takes. */
+	private standard(
+		values: FileMaterialValues['values'],
+		maps: FileMaterialValues['maps'],
+		vertexColors: boolean,
+		flatShading: boolean,
+		tangents: boolean,
+		lightMap: NodeLightMap | undefined,
+	): Material {
+		const { materials } = this.context;
 		const options: StandardOptions = {
 			...values,
 			...maps,

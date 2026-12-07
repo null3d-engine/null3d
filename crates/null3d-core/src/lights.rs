@@ -759,6 +759,33 @@ impl LightTable {
         Ok(self.row(light)?.object)
     }
 
+    /// True when the range of light `light` meets the sphere of `center` and `radius`, with the
+    /// light's object where the last transform update placed it. Point, spot, rectangle and tube
+    /// lights have a range; the other kinds reach every place. A spot light's cone and an area
+    /// light's face are not tested, so a light that meets a sphere may still leave it dark. False
+    /// for a row that holds no light, and for a light whose object the scene has not created yet.
+    pub fn range_meets(
+        &self,
+        scene: &SceneStorage,
+        light: u32,
+        center: [f64; 3],
+        radius: f32,
+    ) -> bool {
+        let Ok(row) = self.row(light) else {
+            return false;
+        };
+        if !matches!(row.kind, kind::POINT | kind::SPOT | kind::RECT | kind::TUBE) {
+            return row.kind != kind::NONE;
+        }
+        let Some(slot) = lit_slot(scene, row.object) else {
+            return false;
+        };
+        let at = scene.cell_position(slot, scene.parity()).absolute();
+        let reach = f64::from(row.values[value::RANGE as usize]) + f64::from(radius);
+        let apart = (0..3).map(|k| (at[k] - center[k]).powi(2)).sum::<f64>();
+        reach >= 0.0 && apart <= reach * reach
+    }
+
     /// Sets one of a light's linear colors, by [`color`].
     pub fn set_color(&mut self, light: u32, which: u32, rgb: [f32; 3]) -> Result<(), CoreError> {
         let colors = &mut self.row_mut(light)?.colors;

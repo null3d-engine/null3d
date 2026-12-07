@@ -224,6 +224,18 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
 #import null3d::mesh::{MapUvRows, material_map_uv}
+#import null3d::material_maps::{NORMAL_SLOT, map_change, map_place}
+#ifdef WEBGL2
+#import null3d::material_maps::{unit_texel, unit_0_map, unit_1_map, unit_2_map, unit_3_map}
+#import null3d::material_maps::{unit_4_map, unit_5_map, unit_0_sampler, unit_1_sampler}
+#import null3d::material_maps::{unit_2_sampler, unit_3_sampler, unit_4_sampler, unit_5_sampler}
+#endif
+#ifdef DISPLACEMENT
+#import null3d::material_maps::{height_map, height_sampler, relief_heights}
+#endif
+#ifdef PARALLAX
+#import null3d::material_maps::{parallax_moves}
+#endif
 #else ifdef TRANSMISSION
 #import null3d::mesh::{world_direction}
 #else ifdef DECAL
@@ -322,6 +334,13 @@ const HEIGHT_NORMALS: u32 = 64u;
 
 /// The bit of a material's flags that says its light map holds RGBM texels.
 const LIGHT_MAP_RGBM: u32 = 65536u;
+/// The bit of a material's flags that drops the diffuse light of the environment, the reflection
+/// probes and the probe grid, and keeps their reflection (`flag::NO_ENVIRONMENT_DIFFUSE` in the
+/// core), for a surface whose light map holds that light.
+const NO_ENVIRONMENT_DIFFUSE_FLAG: u32 = 262144u;
+/// The length under which a light map's stored direction leans to the mesh's normal: a quarter of
+/// a unit direction. A well-formed bake's directions lie far above it.
+const SHORT_DIRECTION: f32 = 0.25;
 
 /// The base of the row's light map direction that shares the light map's own texture: add the mip
 /// level. A map's layer value stays below it, because it is a shared unit times the layer count
@@ -484,28 +503,10 @@ const COLOR_FAMILY_SHIFT: u32 = 4u;
 /// values by them. They live outside the surface record, which holds no specular values.
 var<private> specular_texel: vec4f;
 
-// The maps' bind group comes after the frame's group, and on WebGL2 after the groups of the draw
-// records and the data textures. On WebGPU it holds each slot's texture array, then each slot's
-// sampler. On WebGL2 it holds the shared units' texture arrays from binding 0, and their samplers
-// from the binding after the last slot's texture.
-#ifdef WEBGL2
-@group(3) @binding(0) var unit_0_map: texture_2d_array<f32>;
-@group(3) @binding(1) var unit_1_map: texture_2d_array<f32>;
-@group(3) @binding(2) var unit_2_map: texture_2d_array<f32>;
-@group(3) @binding(3) var unit_3_map: texture_2d_array<f32>;
-@group(3) @binding(4) var unit_4_map: texture_2d_array<f32>;
-@group(3) @binding(5) var unit_5_map: texture_2d_array<f32>;
-@group(3) @binding(8) var unit_0_sampler: sampler;
-@group(3) @binding(9) var unit_1_sampler: sampler;
-@group(3) @binding(10) var unit_2_sampler: sampler;
-@group(3) @binding(11) var unit_3_sampler: sampler;
-@group(3) @binding(12) var unit_4_sampler: sampler;
-@group(3) @binding(13) var unit_5_sampler: sampler;
-#ifdef DISPLACEMENT
-@group(3) @binding(16) var height_map: texture_2d_array<f32>;
-@group(3) @binding(17) var height_sampler: sampler;
-#endif
-#else
+// The maps' bind group comes after the frame's group. On WebGPU it holds each slot's texture
+// array, then each slot's sampler. null3d::material_maps declares the WebGL2 path's shared units
+// and the displacement map of both paths.
+#ifndef WEBGL2
 @group(1) @binding(0) var base_color_map: texture_2d_array<f32>;
 @group(1) @binding(1) var metal_rough_map: texture_2d_array<f32>;
 @group(1) @binding(2) var normal_map: texture_2d_array<f32>;
@@ -522,10 +523,6 @@ var<private> specular_texel: vec4f;
 @group(1) @binding(13) var light_sampler: sampler;
 @group(1) @binding(14) var specular_intensity_sampler: sampler;
 @group(1) @binding(15) var specular_color_sampler: sampler;
-#ifdef DISPLACEMENT
-@group(1) @binding(16) var height_map: texture_2d_array<f32>;
-@group(1) @binding(17) var height_sampler: sampler;
-#endif
 #endif
 
 /// Pixel rows count upward on WebGL2 and downward on WebGPU, so derivatives along y take this
@@ -556,10 +553,6 @@ struct RawUv {
     dy1: vec2f,
 }
 
-/// The map slot that holds a material's normal map, and the bump or displacement map that takes
-/// its place in the builds that read a height.
-const NORMAL_SLOT: u32 = 2u;
-
 /// The transform of the map that the pixel shows in `slot`: the base color map's two rows, which
 /// the values that every shader reads hold, or the two rows that the row keeps for another slot.
 fn slot_uv_rows(slot: u32) -> MapUvRows {
@@ -571,12 +564,8 @@ fn slot_uv_rows(slot: u32) -> MapUvRows {
 
 /// Texture coordinates through a map's transform, with their derivatives.
 fn transform_uv(rows: MapUvRows, uv: vec2f, dx: vec2f, dy: vec2f) -> MapUv {
-    let at = vec2f(dot(rows.u.xyz, vec3f(uv, 1.0)), dot(rows.v.xyz, vec3f(uv, 1.0)));
-    return MapUv(
-        at,
-        vec2f(dot(rows.u.xy, dx), dot(rows.v.xy, dx)),
-        vec2f(dot(rows.u.xy, dy), dot(rows.v.xy, dy)),
-    );
+    let at = map_place(rows.u, rows.v, uv);
+    return MapUv(at, map_change(rows.u, rows.v, dx), map_change(rows.u, rows.v, dy));
 }
 
 /// True when the map of `slot` reads the second texture coordinates. A slot below the volume maps'
@@ -604,37 +593,14 @@ fn map_uv(flags: u32, slot: u32, raw: RawUv) -> MapUv {
     }
     return transform_uv(rows, raw.uv, raw.dx, raw.dy);
 }
-
-/// The shift of the raw texture coordinates that moves a map with `rows` by `shift` in its own
-/// coordinates: the inverse of the matrix's linear part, which the transform applies to the raw
-/// coordinates. A matrix with no inverse, as a zero scale makes, shifts nothing.
-fn raw_shift(rows: MapUvRows, shift: vec2f) -> vec2f {
-    let a = rows.u.x;
-    let b = rows.u.y;
-    let c = rows.v.x;
-    let d = rows.v.y;
-    let det = a * d - b * c;
-    if abs(det) < 1e-20 {
-        return vec2f(0.0);
-    }
-    return vec2f((d * shift.x - b * shift.y) / det, (a * shift.y - c * shift.x) / det);
-}
 #endif
 
 #ifdef WEBGL2
 /// The texel of a map whose layer, as the row holds it, is `layer`, at `at`. The layer also names
-/// the shared unit that holds the map. GLSL ES 3.00 picks a sampler only with a constant, so a
-/// switch picks the unit at run time.
+/// the shared unit that holds the map.
 fn map_texel(layer: f32, at: MapUv) -> vec4f {
     let l = map_layer(layer);
-    switch map_unit(layer) {
-        case 0u: { return textureSampleGrad(unit_0_map, unit_0_sampler, at.uv, l, at.dx, at.dy); }
-        case 1u: { return textureSampleGrad(unit_1_map, unit_1_sampler, at.uv, l, at.dx, at.dy); }
-        case 2u: { return textureSampleGrad(unit_2_map, unit_2_sampler, at.uv, l, at.dx, at.dy); }
-        case 3u: { return textureSampleGrad(unit_3_map, unit_3_sampler, at.uv, l, at.dx, at.dy); }
-        case 4u: { return textureSampleGrad(unit_4_map, unit_4_sampler, at.uv, l, at.dx, at.dy); }
-        default: { return textureSampleGrad(unit_5_map, unit_5_sampler, at.uv, l, at.dx, at.dy); }
-    }
+    return unit_texel(map_unit(layer), l, at.uv, at.dx, at.dy);
 }
 
 // Each map reads through the shared unit that its layer names.
@@ -854,74 +820,6 @@ fn displacement(id: u32, values: vec4f, uv0: vec2f, uv1: vec2f) -> f32 {
     let at = vec2f(dot(u, vec3f(uv, 1.0)), dot(v, vec3f(uv, 1.0)));
     let texel = textureSampleLevel(height_map, height_sampler, at, map_layer(values.x), 0.0);
     return texel.r * values.y + values.z;
-}
-#endif
-
-#ifdef PARALLAX
-/// The fewest and the most steps of parallax's march: few where the view meets the surface head
-/// on, where the relief shifts little, and more toward grazing views.
-const PARALLAX_STEPS: vec2f = vec2f(8.0, 32.0);
-
-/// The displacement map's red channel at `at`, as the fragment stage reads it for parallax.
-fn height_texel(layer: f32, at: MapUv) -> f32 {
-#ifdef WEBGL2
-    return map_texel(layer, at).r;
-#else
-    return textureSampleGrad(height_map, height_sampler, at.uv, map_layer(layer), at.dx, at.dy).r;
-#endif
-}
-
-/// How far parallax occlusion mapping shifts the coordinates of the displacement map at `at`,
-/// where the view ray first meets the map's relief. The relief stands along the surface's normal
-/// `normal`, `scale` world units per unit of the map, and the pixel shows the surface at
-/// `surface` world units up it, as the moved vertices put it. The ray starts where it enters the
-/// relief and steps down through it, then finds the crossing between its last two steps.
-/// `along_x` and `along_y` are the position's changes across the pixel, in the GPU's row order.
-fn parallax_shift(
-    layer: f32,
-    at: MapUv,
-    normal: vec3f,
-    to_view: vec3f,
-    along_x: vec3f,
-    along_y: vec3f,
-    scale: f32,
-    surface: f32,
-) -> vec2f {
-    // The gradients of u and of v along the surface (the surface gradient of Mikkelsen's paper).
-    let r1 = cross(along_y, normal);
-    let r2 = cross(normal, along_x);
-    let det = dot(along_x, r1);
-    if abs(det) < 1e-20 || scale == 0.0 {
-        return vec2f(0.0);
-    }
-    let grad_u = (r1 * at.dx.x + r2 * at.dy.x) / det;
-    let grad_v = (r1 * at.dx.y + r2 * at.dy.y) / det;
-    // Coordinates per world unit of height along the ray toward the camera.
-    let facing = max(dot(to_view, normal), 0.1);
-    let per_height = vec2f(dot(grad_u, to_view), dot(grad_v, to_view)) / facing;
-    let top = max(scale, 0.0);
-    let bottom = min(scale, 0.0);
-    let steps = mix(PARALLAX_STEPS.y, PARALLAX_STEPS.x, facing);
-    let stride = (top - bottom) / steps;
-    var height = top;
-    var above = top - height_texel(layer, MapUv(at.uv + per_height * (top - surface), at.dx, at.dy)) * scale;
-    var below = above;
-    for (var k = 0u; k < u32(steps); k += 1u) {
-        if above <= 0.0 {
-            break;
-        }
-        height -= stride;
-        let relief = height_texel(layer, MapUv(at.uv + per_height * (height - surface), at.dx, at.dy)) * scale;
-        below = height - relief;
-        if below <= 0.0 {
-            // Between the step above the relief and this one below it, the crossing.
-            let share = above / max(above - below, 1e-6);
-            height += stride * (1.0 - share);
-            break;
-        }
-        above = below;
-    }
-    return per_height * (height - surface);
 }
 #endif
 
@@ -1381,27 +1279,14 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // Parallax shifts the coordinates of the set that the displacement map reads, where the view
     // ray meets its relief. The march works in that map's own coordinates, so its shift comes back
     // through the map's scale and turn, and each map then takes it through its own transform.
-    let values = custom_value(pixel_material, 0u);
-    let pixel_layer = custom_value(pixel_material, 2u).w;
-    if map_ready(pixel_layer) {
-        let rows = slot_uv_rows(NORMAL_SLOT);
-        let on_second = values.w != 0.0;
-        var at = transform_uv(rows, raw.uv, raw.dx, raw.dy);
-        if on_second {
-            at = transform_uv(rows, raw.uv1, raw.dx1, raw.dy1);
-        }
-        let along_y = position_dy * ROWS_UP;
-        let shift = parallax_shift(
-            pixel_layer, at, input.normal, input.viewDirection, position_dx, along_y,
-            height_scale, surface_height,
-        );
-        let moved = raw_shift(rows, shift);
-        if on_second {
-            raw.uv1 += moved;
-        } else {
-            raw.uv += moved;
-        }
-    }
+    let relief_rows = slot_uv_rows(NORMAL_SLOT);
+    let relief_moves = parallax_moves(
+        pixel_material, relief_rows.u, relief_rows.v, raw.uv, raw.dx, raw.dy, raw.uv1, raw.dx1,
+        raw.dy1, input.normal, input.viewDirection, position_dx, position_dy * ROWS_UP,
+        vec2f(height_scale, surface_height),
+    );
+    raw.uv += relief_moves.xy;
+    raw.uv1 += relief_moves.zw;
 #endif
     if map_ready(m.maps.x) {
         let texel = straight_texel(m, base_color_texel(m.maps.x, map_uv(flags, 0u, raw)));
@@ -1539,15 +1424,22 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // turns toward that direction from the mesh's own normal, so a normal map's relief shows in
     // the baked light. A light map without a direction lights the surface evenly. The weight is
     // the surface's own half-Lambert term against the bake's, so a surface that faces as the bake
-    // did keeps its light; the bake's term is clamped so a surface that faces away from the light
-    // does not blow up.
+    // did keeps its light.
     if map_ready(light_map_direction) {
         let at = light_map_at(map_uv(flags, 5u, raw));
-        let direction = normalize(light_direction_texel(at).rgb * 2.0 - 1.0);
+        let stored = light_direction_texel(at).rgb * 2.0 - 1.0;
+        // A direction below the surface, which a stale bake or one of direct light alone leaves, is
+        // mirrored into the surface's hemisphere, so it cannot delete the baked light. A short
+        // vector, from a zero texel or from opposing texels that the filter blends, then leans to
+        // the mesh's normal. The mirror comes first, so the lean never cancels the vector.
+        let mirrored = stored - 2.0 * min(dot(input.normal, stored), 0.0) * input.normal;
+        let leaned = mirrored + input.normal * max(SHORT_DIRECTION - length(stored), 0.0);
+        let direction = normalize(leaned);
         let toward = dot(s.normal, direction);
         let baked = dot(input.normal, direction);
-        let weight = (0.5 + 0.5 * toward) / max(0.5 + 0.5 * baked, 0.25);
-        s.irradiance *= min(weight, 2.5);
+        // The bake's term is at least a half, so the weight lies between 0 and 2, and a surface
+        // without a normal map keeps its light whatever the direction holds.
+        s.irradiance *= (1.0 + toward) / (1.0 + baked);
     }
     return s;
 }
@@ -2049,8 +1941,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     let values = custom_value(found.material, 0u);
     let moved = displacement(found.material, values, mesh_uv(v.uv0), mesh_second_uv(v.uv1));
     out.relative = relative_position(found, position + unit_normal * moved);
-    let stretch = length(world_direction(found, unit_normal));
-    out.heights = vec2f(values.y, moved - values.z) * stretch;
+    out.heights = relief_heights(world_direction(found, unit_normal), values, moved);
 #else
     out.relative = relative_position(found, position);
 #endif
@@ -2452,8 +2343,13 @@ fn light_surface(
         }
 #endif
         var image = indirect_specular(m, radiance, irradiance, dfg);
+        // A surface whose light map holds the light around it takes only the reflection, and the
+        // reflection's multiple scattering, which reads the irradiance, stays whole: the diffuse
+        // light would count the map's light twice.
+        let surrounding_diffuse = select(1.0, 0.0, (u32(material_row.strengths.z) & NO_ENVIRONMENT_DIFFUSE_FLAG) != 0u);
+        image.diffuse *= surrounding_diffuse;
 #ifdef TRANSLUCENCY
-        back_indirect += environment_irradiance(env, -normal) * strength * occlusion;
+        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * surrounding_diffuse;
 #endif
 #ifdef COAT_SHEEN
         // The sheen takes its share of the environment's light, and the coat reflects it at its

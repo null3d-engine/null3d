@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { checkDocsStyle, checkSubject, detailsBlockProblems, isTitleCase } from './docs-style';
+import {
+	checkDocsStyle,
+	checkSubject,
+	detailsBlockProblems,
+	isTitleCase,
+	recordPlaceholders,
+} from './docs-style';
 
 const rules = (md: string) => checkDocsStyle(md).map((f) => `${f.severity}:${f.rule}:${f.line}`);
 
@@ -297,5 +303,24 @@ describe('detailsBlockProblems edge cases', () => {
 		).toContain('empty');
 		expect(detailsBlockProblems(wrap('<h3>Inside</h3>'))[0]?.[1]).toContain('heading');
 		expect(detailsBlockProblems(wrap('Inside\n======'))[0]?.[1]).toContain('heading');
+	});
+});
+
+describe('recordPlaceholders', () => {
+	const found = (md: string) =>
+		recordPlaceholders(md).map((f) => `${f.severity}:${f.rule}:${f.line}`);
+
+	it('blocks capitals joined by underscores and to-do markers in prose, lists and tables', () => {
+		expect(found('A check costs about IDLE_1K for 1,000 meshes.')).toEqual(['error:placeholder:1']);
+		expect(found('The data.\n\nDATA_ROWS\n')).toEqual(['error:placeholder:3']);
+		expect(found('- SIZE_CONSEQUENCE')).toEqual(['error:placeholder:1']);
+		expect(found('| Run | Cost |\n| --- | --- |\n| idle | TBD |')).toEqual(['error:placeholder:3']);
+		expect(found('Fill in the runs. TODO')).toEqual(['error:placeholder:1']);
+	});
+
+	it('passes names in code format, code blocks, and capitals without an underscore', () => {
+		expect(found('The `TONE_MAP` build stays under [`BUILD_BUDGET`](x.rs).')).toEqual([]);
+		expect(found('```sh\nNULL3D_PORT=6290 bun run dev\n```')).toEqual([]);
+		expect(found('E1406 and W1446 on the GPU, by rule 41, in WebGL2.')).toEqual([]);
 	});
 });

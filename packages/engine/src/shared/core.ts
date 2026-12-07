@@ -632,6 +632,30 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	materialsWaiting(): number;
 	/**
+	 * The address of a live material's row, `SIZE_MATERIAL_BYTES` bytes that the `MATERIAL_PARAM_*`
+	 * codes place, as the sketch last set them, or 0 for a material that is not live. Read it before
+	 * the next call into the engine, which may move the row.
+	 */
+	materialRow(material: number): number;
+	/** A live material's `MATERIAL_FEATURE_*` bits, or 0 for a material that is not live. */
+	materialFeatures(material: number): number;
+	/**
+	 * What the pair of a mesh and a material, by engine ids, takes light from, whatever debug view
+	 * draws: the `PAIR_LIGHT_*` bits, or 0 for a pair that no pipeline draws.
+	 */
+	pairLight(mesh: number, material: number): number;
+	/**
+	 * 1 when the range of the light in row `light` meets the world bounding sphere of the object
+	 * `handle`, as the last transform update placed both, else 0. A light without a range reaches
+	 * every object.
+	 */
+	lightReaches(light: number, handle: number): number;
+	/**
+	 * 1 when a reflection probe at an intensity above 0 lights some of the world bounding sphere of
+	 * the object `handle`, as the last transform update placed it, else 0.
+	 */
+	probesReach(handle: number): number;
+	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
 	 * `mipmaps` has the GPU make the mip levels; without it, `levels` is the mip levels that its data
 	 * brings. The rest set its sampler with `ADDRESS_*` and `FILTER_*` codes. Returns its handle.
@@ -1349,6 +1373,13 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setDebugView(view: number): number;
 	/**
+	 * Forces the values of every material row that the GPU reads, from the next frame on, by the
+	 * bits of `DEBUG_ROWS_*` in `switches`: light-map intensity 0, no light-map direction, and every
+	 * metal's environment strength 0 or at least 1. 0 gives the GPU the materials' own values. The
+	 * core's rows keep the sketch's values.
+	 */
+	setDebugRows(switches: number): number;
+	/**
 	 * Draws every mesh of the main pass with the material whose id is `material` in place of its
 	 * own, or with its own materials with 0, from the next frame on.
 	 */
@@ -1590,6 +1621,11 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'moveMaterialUser',
 	'materialsTaken',
 	'materialsWaiting',
+	'materialRow',
+	'materialFeatures',
+	'pairLight',
+	'lightReaches',
+	'probesReach',
 	'createTexture',
 	'createVolumeTexture',
 	'createCubeTexture',
@@ -1743,6 +1779,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',
+	'setDebugRows',
 	'setOverrideMaterial',
 	'setDecalLayers',
 	'initAnimations',

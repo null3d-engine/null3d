@@ -500,6 +500,9 @@ pub mod flag {
     /// The surface takes no light from the scene's reflection probes. It reads the environment's
     /// light alone where it lies inside a probe's box.
     pub const NO_PROBES: u32 = 1 << 17;
+    /// The surface takes none of the diffuse light of the environment, the reflection probes or
+    /// the probe grid, and keeps their reflection, for a surface whose light map holds that light.
+    pub const NO_ENVIRONMENT_DIFFUSE: u32 = 1 << 18;
     /// The shader takes none of the main directional light's contact shadows.
     pub const NO_CONTACT_SHADOWS: u32 = 1 << 20;
     /// The shader encodes its color without the tone curve on the 8-bit path, where it applies the
@@ -535,6 +538,7 @@ pub mod flag {
         (SECOND_UV_SLOTS, "SECOND_UV"),
         (LIGHT_MAP_RGBM, "LIGHT_MAP_RGBM"),
         (NO_PROBES, "NO_PROBES_FLAG"),
+        (NO_ENVIRONMENT_DIFFUSE, "NO_ENVIRONMENT_DIFFUSE_FLAG"),
         (NO_CONTACT_SHADOWS, "NO_CONTACT_SHADOWS_FLAG"),
         (NO_TONE_MAP, "NO_TONE_MAP"),
         (IRIDESCENCE, "IRIDESCENCE_FLAG"),
@@ -1879,6 +1883,11 @@ impl MaterialTable {
     /// A material's row flags.
     fn flags(&self, id: u32) -> u32 {
         self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS] as u32
+    }
+
+    /// True when the map of slot `slot` of material `id` reads the second texture coordinates.
+    pub fn reads_second_uv(&self, id: u32, slot: MapSlot) -> bool {
+        self.flags(id) & (flag::SECOND_UV << slot as u32) != 0
     }
 
     /// True when a material with `id` exists.
@@ -3451,7 +3460,7 @@ mod tests {
         use null3d_gpu::drawlist::sizes;
         let mesh = include_str!("../../null3d-shaders/wgsl/lib/mesh.wgsl");
         assert!(mesh.contains(&format!("const UNIT_LAYERS: u32 = {UNIT_LAYERS}u;")));
-        let lit = include_str!("../../null3d-shaders/wgsl/lit.wgsl");
+        let maps = include_str!("../../null3d-shaders/wgsl/lib/material_maps.wgsl");
         let units = sizes::SHARED_MAP_UNITS;
         for k in 0..units {
             let texture =
@@ -3460,10 +3469,16 @@ mod tests {
                 "@group(3) @binding({}) var unit_{k}_sampler: sampler;",
                 MAP_SLOTS as u32 + k
             );
-            assert!(lit.contains(&texture), "lit.wgsl lacks {texture}");
-            assert!(lit.contains(&sampler), "lit.wgsl lacks {sampler}");
+            assert!(
+                maps.contains(&texture),
+                "material_maps.wgsl lacks {texture}"
+            );
+            assert!(
+                maps.contains(&sampler),
+                "material_maps.wgsl lacks {sampler}"
+            );
         }
-        assert!(!lit.contains(&format!("unit_{units}_map")));
+        assert!(!maps.contains(&format!("unit_{units}_map")));
         assert!(units as usize <= MAP_SLOTS);
     }
 

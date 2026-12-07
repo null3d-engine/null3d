@@ -33,13 +33,13 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::ao::{self, Ao, Contact};
-use crate::area_shading::AreaShading;
+use crate::area_shading::{AreaShading, shades_area_lights};
 use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
 use crate::debug_lines::DebugLines;
-use crate::debug_view::{self, DebugView};
+use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
 use crate::dof::{self, Dof, DofFrame};
 use crate::effects::{EFFECT_FLOATS, Effect, EffectJoins, EffectMaps, MAX_EFFECTS, MAX_TEXTURES};
 use crate::environment::{Environment, EnvironmentUniform};
@@ -66,7 +66,7 @@ use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, analytic_stand_in};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
 use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
-use crate::probe_shading::ProbeShading;
+use crate::probe_shading::{ProbeShading, probe_template};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -86,6 +86,17 @@ use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames};
 pub const NO_MESH: u32 = 0;
 /// Engine material ids count from 1 too: material table index plus one.
 pub const NO_MATERIAL: u32 = 0;
+
+/// The bits of [`SceneSettings::pair_light`]: what a mesh and material pair takes light from.
+pub mod pair_light {
+    /// A pipeline draws the pair.
+    pub const DRAWN: u32 = 1 << 0;
+    /// The pair's build reads the light probe grid while the scene holds no rectangle or tube
+    /// light.
+    pub const GRID: u32 = 1 << 1;
+    /// The pair's build reads the light probe grid while the scene holds a rectangle or tube light.
+    pub const GRID_BESIDE_AREA: u32 = 1 << 2;
+}
 
 /// The material that a mesh draws with: the scene's override material while it sets one, else the
 /// mesh's own. A sprite, line or particle material keeps its own, because it draws the rows of its
@@ -604,6 +615,25 @@ fn write_table_rows(
         }
     }
     Ok(())
+}
+
+/// Records the upload of whole material rows `rows`, from row `first` on, with the values that the
+/// debug switches force, which the switches' copy of the rows takes while they force any.
+fn write_material_rows(
+    list: &mut DrawList,
+    arena: &mut UploadArena,
+    table: MaterialStorage,
+    first: u32,
+    rows: &[f32],
+    (switches, copy): (RowSwitches, &mut Vec<f32>),
+) -> Result<(), RecordError> {
+    if switches.forces_nothing() {
+        return write_table_rows(list, arena, table, first, rows);
+    }
+    copy.clear();
+    copy.extend_from_slice(rows);
+    switches.apply(copy);
+    write_table_rows(list, arena, table, first, copy)
 }
 
 pub(crate) fn floats_as_bytes(floats: &[f32]) -> &[u8] {
@@ -1327,6 +1357,10 @@ pub struct SceneSettings {
     tiles: TileSettings,
     /// The materials' shading, or a debug view in its place.
     debug_view: DebugView,
+    /// What the debug switches force in the material rows that the GPU reads.
+    row_switches: RowSwitches,
+    /// The copy of the changed material rows with the switches' values, while a switch forces one.
+    switched_rows: Vec<f32>,
     /// The material that every mesh of the main pass draws with in place of its own, or
     /// [`NO_MATERIAL`] for none.
     override_material: u32,
@@ -1515,6 +1549,8 @@ impl SceneSettings {
             pixel_ratio: 1.0,
             tiles: TileSettings::default(),
             debug_view: DebugView::Lit,
+            row_switches: RowSwitches::default(),
+            switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
             parallax: true,
             moment_transparency: false,
@@ -1674,6 +1710,19 @@ impl SceneSettings {
     /// The materials' shading, or the debug view that draws in its place.
     pub fn debug_view(&self) -> DebugView {
         self.debug_view
+    }
+
+    /// Sets what the debug switches force in the material rows that the GPU reads, from the next
+    /// recorded frame on, for every material, those made later too. A change uploads every row
+    /// again; the core's own rows keep their values, so switches that force nothing restore them.
+    pub fn set_row_switches(&mut self, switches: RowSwitches) {
+        if switches != self.row_switches {
+            self.row_switches = switches;
+            self.materials.mark_changed();
+            if switches.forces_nothing() {
+                self.switched_rows = Vec::new();
+            }
+        }
     }
 
     /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
@@ -3245,7 +3294,8 @@ impl SceneSettings {
         }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
-            write_table_rows(list, arena, table, ids.start, rows)?;
+            let switches = (self.row_switches, &mut self.switched_rows);
+            write_material_rows(list, arena, table, ids.start, rows, switches)?;
         }
         if let Some(ids) = self.materials.take_values_changed() {
             let values = self.materials.values(ids.clone());
@@ -4087,8 +4137,11 @@ impl SceneSettings {
             return (key, self.texture_group(material, pipeline));
         }
         // A displaced material casts with its own template's caster builds, which move each vertex
-        // as its view does.
-        if pipeline.permutation & permutation::DISPLACEMENT != 0 {
+        // as its view does. A light-map debug view keeps the displacement bit of a material with
+        // parallax but moves no vertex, so its pair casts its mesh's shape.
+        if pipeline.permutation & permutation::DISPLACEMENT != 0
+            && pipeline.template == template::INSTANCED_STANDARD_MAPS
+        {
             let moved = permutation::DISPLACEMENT | permutation::PARALLAX | permutation::SKIN;
             let key = DrawKey {
                 template: pipeline.template,
@@ -4301,6 +4354,58 @@ impl SceneSettings {
         material: u32,
         row_values: bool,
     ) -> Option<DrawKey> {
+        let (key, decal, light_map) = self.shading_key(mesh, material, row_values)?;
+        if decal {
+            // A debug view draws no decals.
+            return (!self.debug_view.is_debug()).then_some(key);
+        }
+        Some(self.debug_view.draw_key(key, light_map))
+    }
+
+    /// What the pair of `mesh` and `material` takes light from in the camera's view, whatever
+    /// debug view draws, for the scene's lighting report and check: [`pair_light::DRAWN`] when a
+    /// pipeline draws the pair, [`pair_light::GRID`] when its build reads the light probe grid in a
+    /// scene without rectangle or tube lights, and [`pair_light::GRID_BESIDE_AREA`] when it reads
+    /// the grid in a scene with one. It asks [`probe_template`], which picks each frame's builds,
+    /// so the answer follows that choice. A material that blends by weight counts as drawing in
+    /// the camera's weighted layer, whose builds read no grid.
+    pub fn pair_light(&self, mesh: u32, material: u32) -> u32 {
+        let Some((key, decal, _)) = self.shading_key(mesh, material, false) else {
+            return 0;
+        };
+        if decal {
+            return pair_light::DRAWN;
+        }
+        let weighs = feature::weighs(self.materials.features(material - 1));
+        let permutation = key.permutation | if weighs { permutation::WEIGHTED } else { 0 };
+        let grid = |permutation: u32| probe_template(key.template, permutation) != key.template;
+        let beside_area = if shades_area_lights(key.template) {
+            permutation | permutation::AREA_LIGHTS
+        } else {
+            permutation
+        };
+        pair_light::DRAWN
+            | if grid(permutation) {
+                pair_light::GRID
+            } else {
+                0
+            }
+            | if grid(beside_area) {
+                pair_light::GRID_BESIDE_AREA
+            } else {
+                0
+            }
+    }
+
+    /// What the pair of `mesh` and `material` asks of its pipeline before a debug view changes it,
+    /// true for a decal's pair, and the light map that a light-map debug view draws, or `None`
+    /// when the pair draws nowhere.
+    fn shading_key(
+        &self,
+        mesh: u32,
+        material: u32,
+        row_values: bool,
+    ) -> Option<(DrawKey, bool, LightMapUse)> {
         if mesh == NO_MESH || material == NO_MATERIAL {
             return None;
         }
@@ -4308,7 +4413,9 @@ impl SceneSettings {
         let id = material - 1;
         let mut shading = self.materials.shading(id).ok()?;
         if self.materials.features(id) & feature::DECAL != 0 {
-            return self.decal_key(id, shading, format, row_values);
+            return self
+                .decal_key(id, shading, format, row_values)
+                .map(|key| (key, true, LightMapUse::None));
         }
         let uv0 = format & vertex::UV0 != 0;
         let live = |slot: MapSlot| self.textures.is_live(self.materials.map(id, slot));
@@ -4377,14 +4484,39 @@ impl SceneSettings {
                 | blend_state(features),
             bias: self.materials.depth_bias(id),
         });
-        key.map(|key| self.debug_view.draw_key(key))
+        let light_map = if self.debug_view.shows_light_maps() {
+            self.light_map_use(id, shading, format, layers)
+        } else {
+            LightMapUse::None
+        };
+        key.map(|key| (key, false, light_map))
+    }
+
+    /// How material `id` draws its light map on a mesh of vertex format `format` with `shading`,
+    /// which the light-map debug views show. Only the standard material's maps template draws one,
+    /// from the light slot's live texture, unless the slot holds a layer's map (`layers`). A light
+    /// map on the second texture coordinates falls back to the first on a mesh without a second
+    /// set.
+    fn light_map_use(&self, id: u32, shading: Shading, format: u32, layers: bool) -> LightMapUse {
+        if shading != Shading::StandardMaps
+            || layers
+            || !self
+                .textures
+                .is_live(self.materials.map(id, MapSlot::Light))
+        {
+            return LightMapUse::None;
+        }
+        if self.materials.reads_second_uv(id, MapSlot::Light) && format & vertex::UV1 == 0 {
+            LightMapUse::FellBack
+        } else {
+            LightMapUse::Mapped
+        }
     }
 
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
     /// the material has a live one, whatever texture coordinates the mesh has, since the box gives
     /// them. Each decal draws the back faces of its box with no depth test, so it draws with the
-    /// camera inside the box too, and blends its premultiplied color over the scene's. A debug
-    /// view draws no decals.
+    /// camera inside the box too, and blends its premultiplied color over the scene's.
     fn decal_key(
         &self,
         id: u32,
@@ -4392,9 +4524,6 @@ impl SceneSettings {
         format: u32,
         row_values: bool,
     ) -> Option<DrawKey> {
-        if self.debug_view.is_debug() {
-            return None;
-        }
         let shading = if shading == Shading::Lit && self.has_live_map(id) {
             Shading::StandardMaps
         } else {
@@ -4848,6 +4977,7 @@ pub(crate) const fn reads_material_maps(template: u32) -> bool {
     template == template::INSTANCED_STANDARD_MAPS
         || template == template::PROBE_GRID_MAPS
         || template == template::DECAL_MAPS
+        || template == template::LIGHT_MAP_VIEW_MAPS
         || template >= template::CUSTOM_FIRST
 }
 
@@ -4978,6 +5108,39 @@ mod tests {
             !SceneSettings::a_view_draws_template(&views, template + 1),
             "a template that no pass draws is released"
         );
+    }
+
+    /// The debug switches force their values in the rows that the GPU reads, and leave the
+    /// core's rows as the sketch set them.
+    #[test]
+    fn the_row_switches_force_their_values_in_the_uploaded_rows_alone() {
+        use crate::debug_view::row_switch;
+        let mut rows = vec![0.0; MATERIAL_FLOATS * 2];
+        rows[param::LIGHT_MAP_INTENSITY] = 0.75;
+        rows[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY] = 2.0;
+        let uploaded = |switches: RowSwitches, rows: &[f32]| {
+            let mut list = DrawList::with_capacity(256);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let table = MaterialStorage::Buffer {
+                table: 7,
+                values: 8,
+            };
+            let mut copy = Vec::new();
+            write_material_rows(&mut list, &mut arena, table, 3, rows, (switches, &mut copy))
+                .unwrap();
+            arena.bytes()[..rows.len() * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| f32::from_le_bytes(*bytes))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(uploaded(RowSwitches::default(), &rows), rows);
+        let switched = uploaded(RowSwitches::from_code(row_switch::NO_LIGHT_MAPS), &rows);
+        assert_eq!(switched[param::LIGHT_MAP_INTENSITY], 0.0);
+        assert_eq!(switched[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY], 0.0);
+        assert_eq!(rows[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY], 2.0);
     }
 
     /// A failed frame's copies never replay, so its large blocks do not wait out their frames.

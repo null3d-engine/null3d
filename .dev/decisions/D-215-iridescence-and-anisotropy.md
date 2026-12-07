@@ -13,7 +13,7 @@ glTF files describe thin films and brushed metal with two extensions. Without th
 - The intent of the two extensions, with three.js's `MeshPhysicalMaterial` (0.186.1) as the reference ([D-52](D-52-intent-parity.md)).
 - One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - A page that uses neither pays nothing: no download, no bind group change, no new row reads, and the other materials' builds stay as they are.
-- No new permutation value, so the shader build count stays within the figure of [BUILD_BUDGET](../../crates/null3d-shaders/src/manifest.rs).
+- No new permutation value, so the shader build count stays within the figure of [`BUILD_BUDGET`](../../crates/null3d-shaders/src/manifest.rs).
 - No new sampled texture binding on either path.
 
 ## What three.js does

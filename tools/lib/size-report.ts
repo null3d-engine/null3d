@@ -287,6 +287,11 @@ export interface EnginePart {
 	 */
 	onFirstCall?: boolean;
 	/**
+	 * True for a part that loads at its first call in a production build, and before the first frame
+	 * in a development build, whose default check reads it: the lighting report's and check's rules.
+	 */
+	developmentStart?: boolean;
+	/**
 	 * True for a part whose module the start's own files also hold: the bundler gives the start's
 	 * copy its own start chunk, which every page downloads before its first frame. Every page
 	 * downloads the module's code at its start, so no first-use check watches it, and the part's own
@@ -369,7 +374,9 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * and the texture generators that make their maps on the GPU load in the thread that draws. The
  * code that joins custom effects into fewer passes loads in the thread that draws with the first
  * effects that join. The area lights' tables' code loads in the thread that runs the sketch with
- * the first rectangle or tube light, which starts the tables' download.
+ * the first rectangle or tube light, which starts the tables' download. The lighting report's and
+ * check's rules load in the thread that runs the sketch with the first report, or before the first
+ * frame where the check runs: with `'error'`, or in a development build.
  */
 export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'early-core.js', module: 'page/early-core.ts' },
@@ -500,6 +507,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'page-light-images.js',
 		module: 'scene/light-images.ts',
 		loadedBy: 'page-sketch-runner.js',
+	},
+	{
+		name: 'page-lighting.js',
+		module: 'scene/lighting.ts',
+		loadedBy: 'page-sketch-runner.js',
+		onFirstCall: true,
+		developmentStart: true,
 	},
 	{
 		name: 'page-preset-check.js',
@@ -642,6 +656,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'sketch-worker-light-images.js',
 		module: 'scene/light-images.ts',
 		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-lighting.js',
+		module: 'scene/lighting.ts',
+		loadedBy: 'sketch-worker.js',
+		onFirstCall: true,
+		developmentStart: true,
 	},
 	{
 		name: 'sketch-worker-preset-check.js',

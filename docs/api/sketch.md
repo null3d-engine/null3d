@@ -179,6 +179,7 @@ for (const prefab of wave) scene.instantiate(prefab);
 | `cache` | the engine's own store | Where loads keep data that they make from files, such as transcoded KTX2 textures: a `CacheStore`, or `false` for none ([Choosing a store](assets.md#choosing-a-store)). The page's `?derived-cache=off` switch keeps none. |
 | `downloads` | none | The files that the setup loads, which start to download as soon as the module has loaded ([The download list](#the-download-list)) |
 | `serialLoadWarning` | true | False turns off a development build's warning for a load that waited for another one ([Loads one after another](#loads-one-after-another)) |
+| `lightingCheck` | `'warn'` | What the scene's lighting check does with a visible mesh that draws black (W1446) or lacks the texture coordinates of its light map (W1443). `'warn'` warns in a development build, `'error'` throws E1439 in every build, and `'off'` checks nothing ([The lighting check](scene.md#the-lighting-check)) |
 
 ```ts
 export default defineSketch(setup, { fixedRate: 120 });

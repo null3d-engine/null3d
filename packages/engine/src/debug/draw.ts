@@ -29,8 +29,15 @@ import {
 	type PerspectiveCamera,
 	type Scene,
 } from '../scene/scene';
-import type { DebugGridOptions, DebugLightOptions, DebugViewName } from './debug';
+import type {
+	DebugGridOptions,
+	DebugLightOptions,
+	DebugMetalEnvironment,
+	DebugStartOptions,
+	DebugViewName,
+} from './debug';
 import { type DebugHost, SketchDebug } from './sketch-debug';
+import { ENGINE_DEBUG_VIEWS, METAL_ENVIRONMENT_LIST } from './view-names';
 
 /** The points that the arrays first make room for: 2,048 lines. */
 const FIRST_POINTS = 4096;
@@ -129,6 +136,29 @@ function viewCode(view: string): number | undefined {
 			return C.DEBUG_VIEW_MOTION;
 		case 'levels':
 			return C.DEBUG_VIEW_LEVELS;
+		case 'lightmap':
+			return C.DEBUG_VIEW_LIGHT_MAP;
+		case 'lightmap-direction':
+			return C.DEBUG_VIEW_LIGHT_MAP_DIRECTION;
+		case 'lightmap-zero':
+			return C.DEBUG_VIEW_LIGHT_MAP_ZERO;
+		default:
+			return undefined;
+	}
+}
+
+/** The bits of the debug switches that give every metal's share of the environment's light. */
+const METAL_ENVIRONMENT = C.DEBUG_ROWS_METAL_ENVIRONMENT_OFF | C.DEBUG_ROWS_METAL_ENVIRONMENT_ON;
+
+/** The core's bits for `debug.metalEnvironment`'s mode, or undefined for another value. */
+function metalEnvironmentBits(mode: string): number | undefined {
+	switch (mode) {
+		case 'material':
+			return 0;
+		case 'off':
+			return C.DEBUG_ROWS_METAL_ENVIRONMENT_OFF;
+		case 'on':
+			return C.DEBUG_ROWS_METAL_ENVIRONMENT_ON;
 		default:
 			return undefined;
 	}
@@ -175,6 +205,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private highlighted: Object3D | undefined;
 	/** The direction a drawn light's light travels. */
 	private readonly direction = new Float64Array(3);
+	/** What the debug switches force in the material rows that the GPU reads, as the core's bits. */
+	private rowSwitches = 0;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -196,7 +228,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		if (this.applyView(view)) return;
 		throw new EngineError(
 			'E1213',
-			`debug.view() got ${JSON.stringify(view)}, which is not 'lit', 'normals', 'depth', 'wireframe', 'overdraw', 'shadows', 'motion' or 'levels', and no add-on feature registers a view with that name.`,
+			`debug.view() got ${JSON.stringify(view)}, which is not one of the engine's views (${ENGINE_DEBUG_VIEWS.map((name) => `'${name}'`).join(', ')}), and no add-on feature registers a view with that name.`,
 		);
 	}
 
@@ -210,6 +242,48 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		// engine's own view must not stay set under an add-on's view, as when one is registered now.
 		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
+	}
+
+	/** Starts the page's debug switches, before the sketch's setup. */
+	start({ view, lightMaps, lightMapDirections, metalEnvironment }: DebugStartOptions): void {
+		if (view !== undefined) this.requestView(view);
+		if (lightMaps !== undefined) this.lightMaps(lightMaps);
+		if (lightMapDirections !== undefined) this.lightMapDirections(lightMapDirections);
+		if (metalEnvironment !== undefined) this.metalEnvironment(metalEnvironment);
+	}
+
+	lightMaps(on = true): void {
+		this.switchRows('lightMaps', C.DEBUG_ROWS_NO_LIGHT_MAPS, on);
+	}
+
+	lightMapDirections(on = true): void {
+		this.switchRows('lightMapDirections', C.DEBUG_ROWS_NO_LIGHT_MAP_DIRECTIONS, on);
+	}
+
+	metalEnvironment(mode: DebugMetalEnvironment): void {
+		const bits = metalEnvironmentBits(mode);
+		if (bits === undefined)
+			throw new EngineError(
+				'E1213',
+				`debug.metalEnvironment() got ${JSON.stringify(mode)}, which is not ${METAL_ENVIRONMENT_LIST}.`,
+			);
+		this.setRows((this.rowSwitches & ~METAL_ENVIRONMENT) | bits);
+	}
+
+	/** Clears switch `bit` of the material rows for `on`, or sets it for false, for `call`. */
+	private switchRows(call: string, bit: number, on: boolean): void {
+		if (typeof on !== 'boolean')
+			throw new EngineError(
+				'E1213',
+				`debug.${call}() got ${JSON.stringify(on)}, which is not true or false.`,
+			);
+		this.setRows(on ? this.rowSwitches & ~bit : this.rowSwitches | bit);
+	}
+
+	/** Hands the core every switch of the material rows. */
+	private setRows(bits: number): void {
+		this.rowSwitches = bits;
+		this.core.glue.setDebugRows(bits);
 	}
 
 	/** True when `view` is one that the sketch may set, and it is now the active view. */

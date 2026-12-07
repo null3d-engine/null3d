@@ -43,6 +43,11 @@ const COMMANDS = {
 			'Compares two light maps as the engine draws them: payload sizes, zero shares, the radiance texels that got darker or lighter, the directions that turned',
 		load: () => import('./assets/lightmap-diff.js'),
 	},
+	'texture-audit': {
+		summary:
+			"Measures the space between a model's UV islands in each texture, and names the islands that its black would give dark seams",
+		load: () => import('./assets/texture-audit.js'),
+	},
 	budget: {
 		summary:
 			"Reports a scene's load by class and for its first view: downloads, texture memory, pipelines, triangles and draws",

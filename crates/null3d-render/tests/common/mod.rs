@@ -29,7 +29,7 @@ use null3d_render::frame::{FrameBuilder, FrameInput, NO_MESH, RecordError};
 use null3d_render::geometry::{Geometry, box_geometry, sphere_geometry};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::{ALL_LAYERS, RenderScale};
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::skinning;
 use null3d_render::textures::{Sampling, TextureDesc};
 use null3d_render::view::{View, ViewId};
@@ -516,6 +516,60 @@ impl<B: FrameBuilder> World<B> {
         ];
         self.scene.apply_commands(&commands, self.frame).unwrap();
         (texture, mesh, material + 1)
+    }
+
+    /// Adds a texture of `size` texels on each side with an image on its way, a lit material with
+    /// `features` that takes it as its light map, on the second texture coordinates when
+    /// `second_uv` holds, and a grid object that casts shadows, whose mesh has only the first set,
+    /// that draws with the material, in the current frame. Returns the engine id of the material.
+    pub fn add_light_mapped(&mut self, size: u32, second_uv: bool, features: u32) -> u32 {
+        let settings = self.renderer.settings_mut();
+        let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
+        let texture = settings.textures_mut().create(map_desc(size)).unwrap();
+        settings
+            .textures_mut()
+            .set_image(texture, size, size, 0)
+            .unwrap();
+        let material = settings
+            .materials_mut()
+            .create(Shading::Lit, features, [1.0; 4])
+            .unwrap();
+        settings
+            .materials_mut()
+            .set_map(material, MapSlot::Light, texture, second_uv)
+            .unwrap();
+        let object = self.scene.reserve().unwrap();
+        self.scene.set_local_radius(object, 1.0).unwrap();
+        let commands = [
+            Command::create(
+                object,
+                Handle::NONE,
+                mesh,
+                flags::VISIBLE | flags::CAST_SHADOWS,
+            ),
+            Command::set_material(object, material + 1),
+        ];
+        self.scene.apply_commands(&commands, self.frame).unwrap();
+        material + 1
+    }
+
+    /// Adds a light-mapped grid as `add_light_mapped` does, whose material takes parallax from a
+    /// displacement map of `size` texels on each side, and turns parallax on. Returns the engine id
+    /// of the material.
+    pub fn add_parallax(&mut self, size: u32) -> u32 {
+        let material = self.add_light_mapped(size, false, feature::PARALLAX);
+        let settings = self.renderer.settings_mut();
+        let height = settings.textures_mut().create(map_desc(size)).unwrap();
+        settings
+            .textures_mut()
+            .set_image(height, size, size, 0)
+            .unwrap();
+        settings
+            .materials_mut()
+            .set_displacement_map(material - 1, height, false)
+            .unwrap();
+        settings.set_parallax(true);
+        material
     }
 
     /// The thread that draws holds images 1 to `count`, of `size` texels on each side, and took

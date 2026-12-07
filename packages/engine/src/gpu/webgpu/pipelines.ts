@@ -158,6 +158,8 @@ import {
 	TEMPLATE_LIGHT_DEPTH_CLEAR_MS,
 	TEMPLATE_LIGHT_DEPTH_MS,
 	TEMPLATE_LIGHT_FIT,
+	TEMPLATE_LIGHT_MAP_VIEW,
+	TEMPLATE_LIGHT_MAP_VIEW_MAPS,
 	TEMPLATE_LIGHT_PLACE,
 	TEMPLATE_LIGHT_WRITE,
 	TEMPLATE_LINE,
@@ -227,6 +229,8 @@ import {
 	DEBUG_LINES_SHADER,
 	DEBUG_VIEW_SHADER,
 	type DeviceShaders,
+	LIGHT_MAP_VIEW_MAPS_SHADER,
+	LIGHT_MAP_VIEW_SHADER,
 	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 	type WgslShader,
@@ -1863,6 +1867,24 @@ export class Pipelines {
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME],
 				meshLocations: [0, 1],
+				vertexBuffers: INSTANCE_BUFFERS,
+			});
+			// The light-map views: the marker of a material that draws no light map, and the views
+			// of one that does, which read its maps and texture coordinates as the maps template does.
+			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW, {
+				label: 'light map view marker',
+				shader: LIGHT_MAP_VIEW_SHADER,
+				pipeline: 'main',
+				layouts: [LAYOUT_FRAME],
+				meshLocations: [0, 1],
+				vertexBuffers: INSTANCE_BUFFERS,
+			});
+			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW_MAPS, {
+				label: 'light map view',
+				shader: LIGHT_MAP_VIEW_MAPS_SHADER,
+				pipeline: 'main',
+				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
+				meshLocations: [0, 1, 2, 3],
 				vertexBuffers: INSTANCE_BUFFERS,
 			});
 		}

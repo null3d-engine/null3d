@@ -3,13 +3,27 @@ import { Document, type Primitive } from '@gltf-transform/core';
 import { KHRMaterialsVariants, KHRTextureTransform } from '@gltf-transform/extensions';
 import { transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
-import { encodePixels, keyValue, PADDING_KEY, paddingMark, withKeyValue } from './encoder.js';
+import {
+	type EncodedTexture,
+	encodePixels,
+	keyValue,
+	PADDING_KEY,
+	paddingMark,
+	type TextureJob,
+	withKeyValue,
+} from './encoder.js';
+import { encodeOnce } from './encoder-pool.js';
 import { resizeIslands, srgbToLinear } from './images.js';
 import {
 	type CoverageGroup,
+	centerMask,
 	coverageMask,
-	gutterChanged,
+	DARK_LIMIT,
+	ENCODE_NOISE,
+	type ImageFormat,
+	islandMasks,
 	padImage,
+	padIslands,
 	pureBlackShare,
 	WRAP,
 } from './padding.js';
@@ -45,6 +59,47 @@ describe('the island mask', () => {
 	it('keeps a sliver thinner than a texel', () => {
 		const mask = coverageMask([group([0.3, 0, 0.31, 0, 0.3, 1])], 10, 4);
 		expect(rows(mask, 10)).toEqual(Array(4).fill('0001000000'));
+	});
+
+	it('counts a center only when the stored and the source triangles both cover it', () => {
+		// In an 8 x 1 image, one stored square covers the centers of the third and fourth columns,
+		// and its source square only the fourth's. Another source square covers the centers of the
+		// seventh column, and its stored square stops short of them. The texels that a triangle
+		// touches come from the stored squares alone.
+		const square = (left: number, right: number) => [
+			left,
+			0,
+			right,
+			0,
+			left,
+			1,
+			right,
+			0,
+			right,
+			1,
+			left,
+			1,
+		];
+		const groups = [
+			{ ...group(square(0.25, 0.5)), unrounded: Float32Array.from(square(0.38, 0.5)) },
+			{ ...group(square(0.75, 0.8)), unrounded: Float32Array.from(square(0.75, 0.82)) },
+		];
+		expect(rows(centerMask(groups, 8, 1), 8)).toEqual(['00010000']);
+		expect(rows(coverageMask(groups, 8, 1), 8)).toEqual(['00110010']);
+	});
+
+	it('encodes again when only the source triangles of a texture differ', async () => {
+		let encodes = 0;
+		const encode = encodeOnce(async () => {
+			encodes++;
+			return {} as EncodedTexture;
+		});
+		const job = { bytes: new Uint8Array(4), kind: 'color', codec: 'etc1s', maxSide: 8, padding: 8 };
+		const stored = group([0, 0, 0.5, 0, 0, 0.5]);
+		const unrounded = { ...stored, unrounded: Float32Array.of(0, 0, 0.6, 0, 0, 0.6) };
+		for (const coverage of [[stored], [stored], [unrounded]])
+			await encode({ ...job, coverage } as TextureJob);
+		expect(encodes).toBe(2);
 	});
 
 	it('wraps a triangle across the image edge when the sampler repeats', () => {
@@ -205,46 +260,124 @@ describe('the gutter fill', () => {
 		}
 	});
 
+	it('gives the dark texels that an island partly covers its colors, and then fills nothing more', () => {
+		// A triangle across a 16 x 16 image, baked as a renderer that writes only the texels whose
+		// centers it covers: the texels that its slanted edge crosses stay black. Its colors change
+		// across it, so the order in which the fill takes its sources changes the gutter's colors.
+		const side = 16;
+		const coverage = [group([0.1, 0.1, 0.9, 0.1, 0.1, 0.9], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const image = islandImage(centers, side, [0, 0, 0, 255]);
+		for (let t = 0; t < centers.length; t++)
+			if (centers[t] === 1) image.data.set([60 + 12 * (t % side), 60 + 12 * (t >> 4), 90], t * 4);
+		const masks = islandMasks(coverage, image);
+		const partial = [...(masks.first ?? [])].flatMap((v, t) => (v === 1 ? [t] : []));
+		expect(partial.length).toBeGreaterThan(10);
+		padIslands(image, masks, 4, 'color');
+		for (const t of partial)
+			for (let c = 0; c < 3; c++) expect(image.data[t * 4 + c]).toBeGreaterThanOrEqual(60);
+		const once = image.data.slice();
+		const again = islandMasks(coverage, image);
+		expect(again.first?.includes(1)).toBe(false);
+		padIslands(image, again, 4, 'color');
+		expect(Buffer.from(image.data).equals(Buffer.from(once))).toBe(true);
+	});
+
+	it('gives the dark texels that an island partly covers the colors of its covered texels alone', () => {
+		// The same triangle on a near-black background, in one color. Every second texel that its
+		// slanted edge crosses holds a bright red that the renderer blended there, so it stays a
+		// source of the gutter's fill, but the dark texels beside it take the island's color.
+		const side = 16;
+		const coverage = [group([0.1, 0.1, 0.9, 0.1, 0.1, 0.9], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const image = islandImage(centers, side, [60, 120, 90, 255]);
+		for (let t = 0; t < centers.length; t++)
+			if (centers[t] === 0) image.data.set([12, 12, 12, 255], t * 4);
+		const crossed = [...(islandMasks(coverage, image).first ?? [])].flatMap((v, t) =>
+			v === 1 ? [t] : [],
+		);
+		expect(crossed.length).toBeGreaterThan(10);
+		const bright = crossed.filter((_, k) => k % 2 === 0);
+		for (const t of bright) image.data.set([250, 10, 10, 255], t * 4);
+		const masks = islandMasks(coverage, image);
+		const partial = [...(masks.first ?? [])].flatMap((v, t) => (v === 1 ? [t] : []));
+		expect(partial).toEqual(crossed.filter((_, k) => k % 2 === 1));
+		padIslands(image, masks, 4, 'data');
+		for (const t of partial)
+			expect([...image.data.subarray(t * 4, t * 4 + 4)]).toEqual([60, 120, 90, 255]);
+		const once = image.data.slice();
+		padIslands(image, islandMasks(coverage, image), 4, 'data');
+		expect(Buffer.from(image.data).equals(Buffer.from(once))).toBe(true);
+	});
+
+	it('fills the partly covered dark texels of a color map as the whole fill would', () => {
+		const side = 16;
+		const coverage = [group([0.1, 0.1, 0.9, 0.1, 0.1, 0.9], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const image = islandImage(centers, side, [0, 0, 0, 255]);
+		for (let t = 0; t < centers.length; t++)
+			if (centers[t] === 1) image.data.set([60 + 12 * (t % side), 60 + 12 * (t >> 4), 90], t * 4);
+		const masks = islandMasks(coverage, image);
+		const own = masks.islands.map((island, t) => island & (masks.mask[t] ?? 0));
+		const whole = { ...image, data: image.data.slice() };
+		padImage(whole, own, 4, 'color');
+		padIslands(image, masks, 4, 'color');
+		const partial = [...(masks.first ?? [])].flatMap((v, t) => (v === 1 ? [t] : []));
+		expect(partial.length).toBeGreaterThan(10);
+		for (const t of partial)
+			expect([...image.data.subarray(t * 4, t * 4 + 4)]).toEqual([
+				...whole.data.subarray(t * 4, t * 4 + 4),
+			]);
+	});
+
+	it('makes the same choices on its own output beside texels whose centers a slit leaves out', () => {
+		// Two rectangles with a slit between them that runs through the centers of one column. The
+		// triangles cover every corner of that column's texels but none of their centers. The left
+		// rectangle is dark and the right one bright, so the fill gives the black column a bright
+		// color. The dark edge texels beside the column stay sources of the second fill too.
+		const side = 16;
+		const quad = (left: number, right: number) => {
+			const [u0, u1, v0, v1] = [left / side, right / side, 2.4 / side, 12.6 / side];
+			return [u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1];
+		};
+		const coverage = [group([...quad(2, 6.4), ...quad(6.6, 12)], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const image = islandImage(centers, side, [200, 200, 200, 255]);
+		for (let t = 0; t < centers.length; t++)
+			if (centers[t] === 1 && t % side < 6) image.data.set([12, 12, 12, 255], t * 4);
+		const masks = islandMasks(coverage, image);
+		const slit = Array.from({ length: 9 }, (_, k) => (k + 3) * side + 6);
+		for (const t of slit) expect([masks.islands[t], masks.first?.[t]]).toEqual([0, 1]);
+		padIslands(image, masks, 4, 'data');
+		for (const t of slit) expect(image.data[t * 4]).toBeGreaterThan(DARK_LIMIT.png);
+		const once = image.data.slice();
+		padIslands(image, islandMasks(coverage, image), 4, 'data');
+		expect(Buffer.from(image.data).equals(Buffer.from(once))).toBe(true);
+	});
+
+	it("counts a texel as dark up to its format's dark limit, which is at most the format's noise", () => {
+		expect(DARK_LIMIT).toEqual({ png: 16, jpeg: 24, etc1s: 40, uastc: 24 });
+		const side = 16;
+		const coverage = [group([0.1, 0.1, 0.9, 0.1, 0.1, 0.9], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const crossed = (format: ImageFormat, value: number) => {
+			const image = islandImage(centers, side, [200, 150, 90, 255]);
+			for (let t = 0; t < centers.length; t++)
+				if (centers[t] === 0) image.data.set([value, value, value, 255], t * 4);
+			return [...(islandMasks(coverage, image, format).first ?? [])].filter((v) => v === 1).length;
+		};
+		for (const format of Object.keys(DARK_LIMIT) as ImageFormat[]) {
+			expect(DARK_LIMIT[format]).toBeLessThanOrEqual(ENCODE_NOISE[format]);
+			expect(crossed(format, DARK_LIMIT[format])).toBeGreaterThan(10);
+			expect(crossed(format, DARK_LIMIT[format] + 1)).toBe(0);
+		}
+	});
+
 	it('leaves an image with no island as it is, with no gutter to report', () => {
 		const empty = new Uint8Array(16);
 		const image = islandImage(empty, 4, [0, 0, 0, 255]);
 		expect(padImage(image, empty, 8, 'data')).toBeNull();
 		expect(image.data.every((v, i) => (i % 4 === 3 ? v === 255 : v === 0))).toBe(true);
-	});
-});
-
-describe('the test for a gutter that the fill changes', () => {
-	const mask = new Uint8Array(100);
-	mask.fill(1, 0, 50);
-	const image = (gutter: number[]) => {
-		const data = new Uint8Array(400);
-		for (let i = 0; i < 100; i++) data.set(i < 50 ? [180, 120, 60, 255] : gutter, i * 4);
-		return data;
-	};
-
-	it("counts a black gutter that takes the islands' colors", () => {
-		const before = image([0, 0, 0, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(true);
-	});
-
-	it('counts a dark outline one texel wide around the islands, though the rest was filled', () => {
-		const width = 200;
-		const outlined = new Uint8Array(width * 10);
-		outlined.fill(1);
-		const before = new Uint8Array(width * 10 * 4);
-		const after = new Uint8Array(width * 10 * 4);
-		for (let i = 0; i < width * 10; i++) {
-			const x = i % width;
-			if (x >= 5) outlined[i] = 0;
-			before.set(x === 5 ? [0, 0, 0, 255] : [180, 120, 60, 255], i * 4);
-			after.set([180, 120, 60, 255], i * 4);
-		}
-		expect(gutterChanged(before, after, outlined, width)).toBe(true);
-	});
-
-	it('does not count a gutter that a fill made before, moved a little by compression', () => {
-		const before = image([170, 128, 52, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(false);
 	});
 });
 

@@ -13,7 +13,7 @@ import {
 	SIXTEEN_BIT_STEP,
 	TRIANGLE_MODES,
 } from './mesh-reader.js';
-import { glTFIO, readModel } from './pipeline.js';
+import { glTFIO, readModelToInspect } from './pipeline.js';
 
 /** @import { Accessor, Document, Mesh } from '@gltf-transform/core' */
 
@@ -1214,7 +1214,7 @@ export async function run(args) {
 	}
 	let result;
 	try {
-		result = auditUvs(await readModel(await glTFIO(), input), input, set, strict);
+		result = auditUvs(await readModelToInspect(await glTFIO(), input), input, set, strict);
 	} catch (error) {
 		console.error(`${shownPath(input)}: ${error instanceof Error ? error.message : String(error)}`);
 		return 1;

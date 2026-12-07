@@ -403,6 +403,8 @@ mod tests {
             template::PARTICLE,
             template::PARTICLE_MAP,
             template::DEBUG_VIEW,
+            template::LIGHT_MAP_VIEW,
+            template::LIGHT_MAP_VIEW_MAPS,
         ] {
             let pair = shading(template, 0, 0);
             assert_eq!(key_of(pair, false, false), None, "template {template}");

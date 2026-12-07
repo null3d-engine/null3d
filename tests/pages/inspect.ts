@@ -1,6 +1,6 @@
 // Starts the engine with the boxes sketch and drives its inspection channel: lists the scene,
 // reads and changes an object, changes its material, selects it, reads the frame figures, the render
-// graph, the errors, a capture and the quality. A production build has no channel, so the page
+// graph, the errors, a capture, the quality and the lighting report. A production build has no channel, so the page
 // reports that it skipped, and the test skips with it.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
@@ -55,6 +55,11 @@ run('inspect', async () => {
 		const errors = (await inspect('errors')) as { errors: string[] };
 		const quality = (await inspect('setQuality', { preset: 'low' })) as { preset: string };
 		const capture = (await inspect('capture')) as { png: string; bytes: number };
+		const lighting = (await inspect('lighting')) as {
+			meshes: { name: string; paths: string[] }[];
+			warnings: unknown[];
+		};
+		const pathsOf = (name: string) => lighting.meshes.find((mesh) => mesh.name === name)?.paths;
 		return {
 			count: listing.count,
 			filtered: filtered.count,
@@ -71,6 +76,9 @@ run('inspect', async () => {
 			errors: errors.errors,
 			preset: quality.preset,
 			pngBytes: capture.bytes,
+			boxPaths: pathsOf('box'),
+			unlitPaths: pathsOf('unlit'),
+			lightingWarnings: lighting.warnings.length,
 		};
 	} finally {
 		await engine.destroy();
