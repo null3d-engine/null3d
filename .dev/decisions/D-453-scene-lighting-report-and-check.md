@@ -5,9 +5,11 @@ option `lightingCheck`, the raiser of W1443 and W1446, E1439 and the material `n
 engine. Task: none.
 
 Summary: The report reads the engine core's material rows, builds and places, and the scene's
-records, so every build gives the whole report. A path counts only where it reaches a
-part of the material that carries its color. The rules load on first use. On an Apple M3 Max, a
-frame with no change costs under 10 ns, and a check after a change about IDLE_1K for 1,000 meshes.
+records, so every build gives the whole report.
+
+A path counts only where it reaches a part of the material that carries its color. The rules load on first use. On an Apple M3 Max, a
+frame with no change costs about 3.6 ns. A check after a change takes 0.21 ms over 1,000 boxes lit only by 16
+lamps, and 11.23 ms over 10,000 lit by 128 lamps.
 
 ## Question
 
@@ -29,11 +31,23 @@ code. How does the engine list them for every project, and when does it warn or 
 
 | Measure | Figure | Run |
 | --- | --- | --- |
-DATA_ROWS
+| A frame with no change | 3.3 to 3.8 ns | `lighting-cost`, head `3b2ed60d8` |
+| A check after a change, 1,000 boxes and 16 lamps | 0.21 ms | `lighting-cost`, head `3b2ed60d8` |
+| A check after a change, 1,000 boxes and 128 lamps | 1.13 ms | `lighting-cost`, head `3b2ed60d8` |
+| A check after a change, 10,000 boxes and 16 lamps | 1.86 ms | `lighting-cost`, head `3b2ed60d8` |
+| A check after a change, 10,000 boxes and 128 lamps | 11.23 ms | `lighting-cost`, head `3b2ed60d8` |
+| The report, 1,000 boxes and 16 lamps | 0.74 ms | `lighting-cost`, head `3b2ed60d8` |
+| The report, 1,000 boxes and 128 lamps | 3.09 ms | `lighting-cost`, head `3b2ed60d8` |
+| The report, 10,000 boxes and 16 lamps | 5.88 ms | `lighting-cost`, head `3b2ed60d8` |
+| The report, 10,000 boxes and 128 lamps | 28.58 ms | `lighting-cost`, head `3b2ed60d8` |
 
 How the data was produced:
 
-DATA_RUNS
+The `lighting-cost` test page built a grid of boxes of one dielectric. It put 16 or 128 lamps above them, and each lamp's range covered a block of the boxes. Nothing else reached the boxes.
+
+So the check asked the engine core about the lamps in turn until one reached a box, its slow case. The sketch timed 15 rounds of each measure at its fifth frame and gave the median.
+
+Chrome ran it on this MacBook Pro's Apple M3 Max, on the WebGPU tier, with one Playwright worker. The job queue held a quiet window, so no other run shared the machine, and the 1-minute load was 5.2 before and 5.2 after. The command was `NULL3D_LIGHTING_COST=1 bun run test:browser -- lighting-cost.spec.ts --workers=1`. The check and the report run on the sketch's thread.
 
 ## Look
 
@@ -192,9 +206,10 @@ alone, so the bundler copies them into both files. A value import of the scene m
 scene's resources out of the sketch runner's file into a new file.
 
 A development build downloads the rules for the default `'warn'`. A release build downloads them
-only for a report or for `'error'`. A failed download gives E1406, which fails the start where the
-check needs it. The sketch runner keeps only the glue: the scene's change counts and the material
-list.
+only for a report or for `'error'`. A failed download gives E1406 to a report, and fails the start
+with `'error'`. With `'warn'`, it prints the cause once and the check stays off, since a check that
+only warns must not stop a page. The sketch runner keeps only the glue: the scene's change counts
+and the material list.
 
 ## Consequences
 
@@ -207,4 +222,4 @@ list.
   the report and the check, and the sketch page the option. The materials page and the three.js
   port mapping hold the name. The develop skill's quick reference and its troubleshooting table
   name them.
-- SIZE_CONSEQUENCE
+- The report and the check are a module of their own, which a release build downloads on first use and a development build before the first frame with the default check. At ff36bc781 it took 3.6 KB after Brotli for a page and 3.5 KB for the sketch worker; the sketch runner's own file was 78.8 KB there, against 77.6 KB at bdf87933f. A release build that asks for no report and no `'error'` downloads none of it.
