@@ -206,6 +206,10 @@ null3d assets pad <arguments>
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
+null3d assets texture-audit <arguments>
+	--help, -h: boolean = false
+	--report: string
+	--texture-padding: string
 null3d assets uv-audit <arguments>
 	--help, -h: boolean = false
 	--report: string

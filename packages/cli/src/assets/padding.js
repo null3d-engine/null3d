@@ -87,7 +87,7 @@ const f64 = (array, i) => /** @type {number} */ (array[i]);
  * @param {number} side
  * @param {WrapCode} wrap
  */
-function wrapped(i, side, wrap) {
+export function wrapped(i, side, wrap) {
 	if (wrap === WRAP.clamp) return i < 0 ? 0 : i >= side ? side - 1 : i;
 	if (wrap === WRAP.mirror) {
 		const m = ((i % (2 * side)) + 2 * side) % (2 * side);
@@ -730,11 +730,10 @@ function renormalize(pixels, mask) {
  */
 export function islandMasks(coverage, source, lossy = false) {
 	const { width, height, data } = source;
-	const darkest = lossy ? CHANGE_STEP : 0;
+	const darkest = darkestValue(lossy);
 	const flags = coverageFlags(coverage, width, height, TOUCHED | CENTER | CORNER);
 	/** @param {number} t */
-	const dark = (t) =>
-		u8(data, t * 4) <= darkest && u8(data, t * 4 + 1) <= darkest && u8(data, t * 4 + 2) <= darkest;
+	const dark = (t) => darkTexel(data, t, darkest);
 	/** True when the triangles cover all four corners of the texel at a column and row. */
 	const inside = (/** @type {number} */ x, /** @type {number} */ y) => {
 		const row = y * width;
@@ -870,8 +869,44 @@ export function pureBlackShare({ data }, mask, most = 0, seen = false) {
 	return counted === 0 ? 0 : black / counted;
 }
 
-/** The change of a channel, out of 255, past which a gutter texel counts as changed by the fill. */
+/**
+ * The change of a channel, out of 255, past which a gutter texel counts as changed by the fill: the
+ * noise of a lossy encode.
+ */
 const CHANGE_STEP = 32;
+
+/**
+ * The largest red, green and blue of a texel that the fill counts as dark: 0 in a lossless source,
+ * and encode noise in a lossy one, whose encode turns black into near-black values.
+ *
+ * @param {boolean} lossy
+ */
+export const darkestValue = (lossy) => (lossy ? CHANGE_STEP : 0);
+
+/**
+ * True when the texel at index `t` of RGBA pixels has red, green and blue all at most `darkest`.
+ *
+ * @param {Uint8Array | Uint16Array} data
+ * @param {number} t
+ * @param {number} darkest
+ */
+export const darkTexel = (data, t, darkest) =>
+	at(data, t * 4) <= darkest && at(data, t * 4 + 1) <= darkest && at(data, t * 4 + 2) <= darkest;
+
+/**
+ * True when one of the first `channels` channels of the texel at index `t` differs between two
+ * images of one size by more than encode noise.
+ *
+ * @param {ArrayLike<number>} before
+ * @param {ArrayLike<number>} after
+ * @param {number} t
+ * @param {number} [channels] 3 for red, green and blue alone, 4 with alpha.
+ */
+export function texelMoved(before, after, t, channels = 4) {
+	for (let c = 0, i = t * 4; c < channels; c++, i++)
+		if (Math.abs(at(before, i) - at(after, i)) > CHANGE_STEP) return true;
+	return false;
+}
 
 /** The share of the gutter that the fill must change for a KTX2 input to be encoded again. */
 const CHANGED_SHARE = 0.01;
@@ -901,9 +936,7 @@ export function gutterChanged(before, after, mask, width) {
 			(x < width - 1 && mask[i + 1] === 1) ||
 			mask[i - width] === 1 ||
 			mask[i + width] === 1;
-		let moved = false;
-		for (let c = 0; c < 4 && !moved; c++)
-			moved = Math.abs(at(before, i * 4 + c) - at(after, i * 4 + c)) > CHANGE_STEP;
+		const moved = texelMoved(before, after, i);
 		gutter++;
 		if (moved) changed++;
 		if (nextToIsland) {

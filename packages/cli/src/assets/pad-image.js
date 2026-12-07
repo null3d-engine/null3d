@@ -13,6 +13,7 @@
 import { encode as encodePng } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
+import { imageHeader } from './audit-image.js';
 import {
 	BAKE_KEY,
 	decodeKtx2,
@@ -33,7 +34,7 @@ import {
 } from './padding.js';
 import { basisCodec } from './textures.js';
 
-/** @import { TextureKind } from './encoder.js' */
+/** @import { Codec, TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
 /** @import { CoverageGroup } from './padding.js' */
 
@@ -77,6 +78,66 @@ import { basisCodec } from './textures.js';
 
 /** The quality of a JPEG that encodes again, from 1 to 100. */
 export const JPEG_QUALITY = 95;
+
+/**
+ * An image's pixels as the fill reads them.
+ *
+ * @typedef {object} FillSource
+ * @property {Pixels} pixels The top level as 8-bit RGBA.
+ * @property {boolean} lossy True for a JPEG or KTX2 file, whose encode moved its values a little.
+ * @property {TextureKind} kind How the fill averages: a KTX2 file of sRGB values fills as color,
+ *   and a linear one as the normals or data that its slots read.
+ * @property {number} levels The mip levels that the engine samples: a KTX2 file's own, and every
+ *   level down to one texel for an image that the engine makes the levels of.
+ * @property {import('fast-png').DecodedPng} [png] A PNG file as its decoder gives it.
+ */
+
+/**
+ * The mip levels of a full chain for an image of a size, down to one texel.
+ *
+ * @param {number} width
+ * @param {number} height
+ */
+export const fullLevels = (width, height) => Math.floor(Math.log2(Math.max(width, height, 1))) + 1;
+
+/**
+ * Reads an image as the fill does: a PNG and a JPEG with the tool's decoders, and the top level of
+ * a KTX2 file of Basis Universal data with the engine's transcoder. Gives why it cannot, for a KTX2
+ * file of other data, one that the transcoder refuses, and any other type. A damaged PNG or JPEG
+ * throws its decoder's message.
+ *
+ * @param {Uint8Array} bytes
+ * @param {string} mimeType
+ * @param {TextureKind} kind What the slots that read it hold.
+ * @returns {Promise<FillSource | string>}
+ */
+export async function fillSource(bytes, mimeType, kind) {
+	if (mimeType === 'image/png') {
+		const png = decodePngFile(bytes);
+		const pixels = pngPixels(png);
+		return { pixels, lossy: false, kind, levels: fullLevels(pixels.width, pixels.height), png };
+	}
+	if (mimeType === 'image/jpeg') {
+		const pixels = decodeImage(bytes, 'image/jpeg');
+		return { pixels, lossy: true, kind, levels: fullLevels(pixels.width, pixels.height) };
+	}
+	if (mimeType !== 'image/ktx2')
+		return `the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${mimeType || 'an image of no type'}`;
+	if (!basisCodec(bytes)) return 'it holds no Basis Universal data';
+	let decoded;
+	try {
+		decoded = await decodeKtx2(bytes);
+	} catch {
+		return 'the transcoder cannot read it';
+	}
+	const { width, height, data, srgb } = decoded;
+	return {
+		pixels: { width, height, data },
+		lossy: true,
+		kind: srgb ? 'color' : kind === 'normal' ? 'normal' : 'data',
+		levels: imageHeader(bytes, mimeType).levels,
+	};
+}
 
 /**
  * The record of an image that keeps its bytes, with its pixels measured once.
@@ -273,11 +334,12 @@ function seeThrough(data) {
  * that does not depend on the layout comes along.
  *
  * @param {PadJob} job
+ * @param {FillSource} read The image as the fill reads it.
  * @returns {PaddedImage}
  */
-function padPng(job) {
-	const png = decodePngFile(job.bytes);
-	const pixels = pngPixels(png);
+function padPng(job, read) {
+	const { pixels } = read;
+	const png = /** @type {import('fast-png').DecodedPng} */ (read.png);
 	const source = { ...pixels, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source);
 	const { islands, mask } = masks;
@@ -325,10 +387,10 @@ function padPng(job) {
  * on the islands too, which the result's island change measures from the new file.
  *
  * @param {PadJob} job
+ * @param {FillSource} read The image as the fill reads it.
  * @returns {PaddedImage}
  */
-function padJpeg(job) {
-	const pixels = decodeImage(job.bytes, 'image/jpeg');
+function padJpeg(job, { pixels }) {
 	const source = { ...pixels, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source, true);
 	const { islands } = masks;
@@ -368,37 +430,18 @@ function padJpeg(job) {
 }
 
 /**
- * The levels of a KTX2 file, from its header: a level count of 0 asks the reader to make the
- * levels, and the file holds one.
- *
- * @param {Uint8Array} ktx2
- */
-function ktx2Levels(ktx2) {
-	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
-	return Math.max(1, view.getUint32(40, true));
-}
-
-/**
  * A KTX2 file of Basis Universal data with its gutter filled, encoded again from its top level in
  * its own format, color space and size, with its own level count: one level, or every level down
  * to one texel. The fill averages as the file stores its values, so an sRGB file fills as color
  * and a linear one as the data or normals that its slots read.
  *
  * @param {PadJob} job
+ * @param {FillSource} read The image as the fill reads it.
  * @returns {Promise<PaddedImage>}
  */
-async function padKtx2(job) {
-	const codec = basisCodec(job.bytes);
-	if (!codec) return keptImage(null, null, 'it holds no Basis Universal data');
-	let decoded;
-	try {
-		decoded = await decodeKtx2(job.bytes);
-	} catch {
-		return keptImage(null, null, 'the transcoder cannot read it');
-	}
-	const { width, height, srgb } = decoded;
-	const pixels = { width, height, data: decoded.data };
-	const source = { width, height, data: decoded.data.slice() };
+async function padKtx2(job, { pixels, kind, levels }) {
+	const { width, height } = pixels;
+	const source = { width, height, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source, true);
 	const { islands } = masks;
 	const marked = paddingMark(job.bytes);
@@ -417,17 +460,17 @@ async function padKtx2(job) {
 			islands,
 			`the encoder would change its size of ${width} x ${height} texels to ${w} x ${h}`,
 		);
-	const levels = ktx2Levels(job.bytes);
-	const full = Math.floor(Math.log2(Math.max(width, height))) + 1;
+	const full = fullLevels(width, height);
 	if (levels !== 1 && levels !== full)
 		return keptImage(
 			source,
 			islands,
 			`it holds ${levels} of its ${full} mip levels, and the encoder makes one level or all of them`,
 		);
-	const kind = srgb ? 'color' : job.kind === 'normal' ? 'normal' : 'data';
 	const kept = fill(pixels, source, masks, job.padding, kind, true);
 	if (kept) return keptImage(source, islands, kept);
+	// The shared read gives pixels only for a file of Basis Universal data.
+	const codec = /** @type {Codec} */ (basisCodec(job.bytes));
 	const bytes = withKeyValue(
 		await encodePixels(pixels, kind, codec, levels !== 1),
 		PADDING_KEY,
@@ -453,9 +496,11 @@ async function padKtx2(job) {
  */
 export async function padImageFile(job) {
 	try {
-		if (job.mimeType === 'image/png') return padPng(job);
-		if (job.mimeType === 'image/jpeg') return padJpeg(job);
-		if (job.mimeType === 'image/ktx2') return await padKtx2(job);
+		const read = await fillSource(job.bytes, job.mimeType, job.kind);
+		if (typeof read === 'string') return keptImage(null, null, read);
+		if (job.mimeType === 'image/png') return padPng(job, read);
+		if (job.mimeType === 'image/jpeg') return padJpeg(job, read);
+		return await padKtx2(job, read);
 	} catch (error) {
 		return keptImage(
 			null,
@@ -463,9 +508,4 @@ export async function padImageFile(job) {
 			`the tool cannot read it: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
-	return keptImage(
-		null,
-		null,
-		`the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${job.mimeType}`,
-	);
 }

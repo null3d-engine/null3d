@@ -2,13 +2,14 @@
 
 Status: decided. The optimizer keeps a set of texture coordinates as floats where 16-bit steps
 would collapse a triangle, and its option `--check-light-uvs` measures one set. The command
-`assets uv-audit` measures a model's set mesh by mesh; a pending audit of texture gutters extends
-this record. Task: none.
+`assets uv-audit` measures a model's set mesh by mesh, and `assets texture-audit` names the UV
+islands of each texture that black between them would give dark seams. Task: none.
 
 Summary: The quantize step collapsed 5,816 of 23,328 light map triangles of a venue-like model at
 16 texels a meter, and 11,692 at 8. Keeping the floats of such a set leaves none collapsed, for
 28,072 more bytes on a 78,648-byte file. Of 70 sample models, two change: Knight grows by 12,312
-bytes, and ToyCar keeps one more set as floats.
+bytes, and ToyCar keeps one more set as floats. The texture audit names the islands beside black
+in a test chair's atlas, and none once the padding fills that space.
 
 ## Question
 
@@ -16,6 +17,13 @@ A bake lays a light map's charts out at its texel density. A thin cable then tak
 texel wide, whose columns are narrower than one 16-bit step of `assets optimize`. Which step of the
 optimizer collapses such a chart, and how does the optimizer keep it? How does an author check a
 model's light map coordinates before a bake and after the optimizer?
+
+A color atlas that packs its islands close, with black between them, shows dark seams. Texture
+filtering and mip levels blend the black into each island's edge. The captain's chairs of a game
+drew such seams until the texture padding filled that space.
+
+How does an author find the islands at risk before a frame shows a seam? The answer must hold for
+a source model and an optimized one, and say how much the padding would cover.
 
 ## Rule
 
@@ -29,6 +37,14 @@ model's light map coordinates before a bake and after the optimizer?
 - The optimizer cannot know which set a light map reads. A material's light map reads set 0
   unless its texture names another, and bakes usually write set 1. A rule for one set holds for
   both.
+- The texture audit finds the islands that the padding finds, with the padding's own code. It
+  reads the triangles of every slot that reads a texture, through the slot's set, transform and
+  wrap modes. It uses the padding's island and fill masks, its black rule for lossless and lossy
+  files, and the fill itself.
+- The output of `assets optimize` and `assets pad` has no island at risk, for every codec and
+  ring. An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S
+  and UASTC. Black beside a dark island is no seam, and is not at risk.
+- The audit's cost grows with the texels, not with the pairs of islands.
 
 ## Data
 
@@ -112,6 +128,39 @@ nodes that `KHR_node_visibility` hides, as the engine does.
 The reader decodes packed integers at full precision and rounds once, as the bake did before. On
 the optimized card tree of the page tests, the bake reads the same 2,432 values as at the base.
 
+The texture audit's test chair is a 64 x 64 atlas of four islands. The seat and the back lie 2
+texels apart, and the arm lies 10 texels below the seat. The leg's author painted its color 15
+texels out by hand, and pure black fills the rest. The test counts the PNG figures by hand; the
+others come from the same chair after each command.
+
+| Chair | Islands at risk | Covered now | Covered after padding | Pure black between islands | Near black |
+| --- | --- | --- | --- | --- | --- |
+| PNG | seat, back, arm | 3,035 texels | 3,732 texels | 52.698% | 52.698% |
+| JPEG at quality 95 | seat, back, arm | 3,035 | 3,732 | 39.568% | 52.698% |
+| `optimize --texture-padding 0`, ETC1S | seat, back, arm | 3,061 | 3,758 | 52.698% | 52.698% |
+| `optimize --texture-padding 0`, UASTC | seat, back, arm | 3,061 | 3,758 | 50.600% | 52.698% |
+| `optimize`, ETC1S or UASTC, ring 8 | none | 3,796 | 3,796 | 0% | 0% |
+| `optimize --texture-padding 1` or `2` | none | 3,796 | 3,796 | 0% | 0% |
+| `assets pad`, PNG or JPEG | none | 3,732 | 3,732 | 0% | 0% |
+
+In every run the leg's nearest black lies 16 texels out, which mip level 4 reads first. The
+optimizer stores the coordinates as 16-bit integers, so its triangles touch 26 more texels of the
+leg's paint, which the fill copies outward too. The JPEG and UASTC encodes lift part of the black
+off 0, and a rule of exact zeros would miss it. Each stays at most 32 of 255, which the lossy rule
+counts.
+
+| `assets texture-audit` on | Islands | Audit time | Peak memory | `assets pad` time |
+| --- | --- | --- | --- | --- |
+| A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 1.12 to 1.22 s | 0.38 GB | 1.19 to 1.28 s |
+| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 3.96 to 4.76 s | 0.96 GB | 2.87 to 3.17 s |
+
+How the texture audit's data was produced: the chair is the fixture of `texture-audit.test.ts`,
+which counts the PNG's figures by hand. A scratch script ran each command on it and read the JSON
+reports. Another wrote the two atlases, each island a square of its own color with black between.
+
+The times are whole runs of each command on Node 24.22, three each, on the machine above. They ran
+in the CPU lane of its job queue, at a load of 14 to 17.
+
 ## Look
 
 A collapsed light map triangle reads the texels of one line, which drew black spots in D-447's
@@ -176,6 +225,74 @@ So slivers side by side test only their neighbors. Slivers that cross at one pla
 halving once a half lies inside two of them. The search starts with the triangles that the point search marked, and skips a
 cell whose triangles are all marked.
 
+### The texture audit
+
+A seam goes dark when the GPU blends texels from outside an island into its edge. Bilinear
+filtering at level 0 reads the texel beside the edge. A texel of mip level L averages a square of
+2^L texels a side, and filtering blends the next square. So the samples of level L read texels up
+to 2^(L+1) - 1 from the island.
+
+Each level halves the padding's ring. So the audit checks the levels at which the ring is still one
+texel wide. For the default ring of 8, those are levels 0 to 3, which read 15 texels out. A KTX2
+file with fewer levels has fewer to check.
+
+An island is at risk when black that the fill would replace lies within that reach. Such black is
+a texel outside the islands that is dark by the fill's rule. The fill must also move its color by
+more than encode noise. Dark means red, green and blue 0 in a lossless file, and each at most 32 of
+255 in a lossy one.
+
+A fully transparent texel counts, as in `assets pad`: glTF colors are not premultiplied, so
+filtering blends its color into the edge. A dark island's fill copies its own color, so the black
+beside it is not at risk. The report gives every island's nearest black and the first level that
+reads it, past the reach too.
+
+The covered share is the share of the texture that the islands' colors cover. That is the island
+texels, and the texels of the padding's ring that hold no black that the fill would replace. The
+fill covers the whole ring, so after padding the share is the islands and the ring.
+
+The difference is what `--texture-padding` would add. The fill runs on a copy of the decoded
+pixels, through `padIslands`, so the figure is what the padding does and not a formula.
+
+The islands are the runs of texels, joined by sides or corners, whose centers the triangles
+cover. These are the texels that the padding keeps.
+
+A transform from every island gives each texel its nearest island and the distance to it. Where two
+neighbouring texels take different islands, the two islands lie at most the sum of their
+distances, plus one step, apart. The least such sum for an island is its distance from the nearest
+other island, in one pass over the texels.
+
+Distances are Chebyshev distances, the larger of the steps across and down, as mip levels square
+off. On an axis whose sampler repeats the texture, they cross the border, as the GPU's samples do.
+The fill's rings stop at the border, so the covered shares do not cross it.
+
+A model's meshes name the islands under the middles of their triangles. The audit reads a texture
+for every slot that reads it, each through its own set and transform, as the padding reads it.
+
+Options rejected for the texture audit:
+
+- A reach of the ring alone, 8 texels. Level 3 blends the next square of 8 texels, so black 9 to 15
+  texels out still darkens it.
+- A rule of any color that the fill would move past encode noise. On a padded ETC1S atlas, the
+  blocks where two islands' rings meet move by more than 32. That rule named 172 texels of the
+  optimizer's own output, and black is what the seams showed.
+- A rule of exact zeros. JPEG and UASTC lift black off 0: the chair's JPEG holds 39.568% exact
+  black where the PNG holds 52.698%.
+- The touched mask for the islands. A texel that two islands touch but neither covers is gutter,
+  and its black is the seam of a tight atlas.
+- Islands as charts of joined triangles. Two charts whose texels touch would report 0 texels
+  apart, but labelling charts needs a second rasterizer. Texel runs are what the fill keeps, and
+  no texel of space lies between charts that touch.
+- An option named `--padding`. The ring is the one that `assets optimize` and `assets pad` take
+  as `--texture-padding`.
+- A walk of the distances texel by texel from a queue. It took 5.4 to 6.6 s on the 4,096 atlas,
+  where the two-pass transform takes 4.0 to 4.8 s.
+
+The audit reads a model as `assets uv-audit` does, and refuses a file that requires
+`KHR_meshopt_compression`. `assets optimize` writes `EXT_meshopt_compression`, which it reads. It
+decodes PNG and JPEG with the tool's decoders, and KTX2 through the engine's Basis Universal
+transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives the islands
+and their distances from the size in the header, and says why it gives no black figures.
+
 ## Consequences
 
 - `packages/cli/src/assets/geometry.js` keeps such a set as floats; `light-uv-check.js` holds the
@@ -186,3 +303,10 @@ cell whose triangles are all marked.
   new. A file that requires `KHR_meshopt_compression` is refused with a message that names it.
 - `docs/cli/null3d.md` gains "What assets optimize preserves" and `assets uv-audit`; the asset
   pipeline guide names the floats rule; the develop skill's quick reference names both checks.
+- The command `assets texture-audit <model> [--texture-padding <texels>] [--report]` is new. It
+  exits with 1 when an island is at risk.
+- Its code is in `texture-audit.js`, and each texture is measured on a worker thread in
+  `texture-audit-image.js`. It shares the decode step of `pad-image.js`, the dark rule and change
+  test of `padding.js`, and the slot list of `textures.js`.
+- `docs/cli/null3d.md` gains `assets texture-audit`; the asset pipeline guide names it beside
+  `assets pad`; the develop skill and its quick reference name it.

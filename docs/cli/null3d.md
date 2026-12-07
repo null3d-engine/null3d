@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -1025,6 +1025,68 @@ The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffe
 The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
 The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
+
+### assets texture-audit
+
+`assets texture-audit` finds the UV islands of each texture of a model, as `assets pad` finds them, and measures the space between them. No triangle samples that space, but filtering and mip levels blend it into the islands' edges, so black there shows as a dark seam. The command names the islands at risk before a frame shows the seam. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets texture-audit public/models/chair.glb
+bunx @null3d/cli assets texture-audit models/chair.glb --texture-padding 16 --report texture-audit.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--texture-padding <texels>` | The ring of texels around each island that the fill would copy the island's edge into, as in `assets optimize` and `assets pad`. It sets the mip levels that the audit checks | 8 |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For each texture, the report gives these facts:
+
+- Its kind, type, size and mip levels.
+- The material slots that read it, each with its set of texture coordinates, and whether a texture transform moves the set.
+- The share of its texels between islands, and the share of those that are pure black and near black. `assets pad --report` gives the same shares as `gutter` and `gutterBlack.before`.
+- The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that hold no black that the fill would replace. The difference is what `--texture-padding` would add.
+- The islands at risk of dark seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest black and its nearest other island.
+- The three closest pairs of islands, with the texels between them.
+
+The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them, and its nearest black with the first mip level that reads it.
+
+This is the report of a chair whose atlas packs its islands close, with pure black between them. The leg's author painted its color 15 texels out by hand:
+
+```text
+models/chair.glb: 1 texture, 3 islands at risk of dark seams, with --texture-padding 8
+  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 74.097% covered by the islands' colors, 91.113% after --texture-padding 8; 3 islands at risk through mip level 3
+    island 1 of seat (chair-seat): 900 texels; u 0 to 0.4688, v 0 to 0.4688; black 1 texel away, from mip level 0; island 2 2 texels apart
+    island 2 of back (chair-back): 960 texels; u 0.5 to 1, v 0 to 0.4688; black 1 texel away, from mip level 0; island 1 2 texels apart
+    island 3 of arm (chair-arm): 400 texels; u 0 to 0.3125, v 0.625 to 0.9375; black 1 texel away, from mip level 0; island 1 10 texels apart
+    closest islands: 1 and 2, 2 texels apart; 3 and 1, 10 texels apart; 4 and 2, 16 texels apart
+```
+
+An island is a run of texels whose centers the triangles cover, joined by sides or corners. These are the texels that `assets pad` leaves as they are. Two charts whose texels touch make one island, since no texel lies between them.
+
+A texture takes the islands of every material slot that reads it. Each slot reads through its own set of texture coordinates and its own texture transform. A transform that names a set reads that set. A model's meshes name the islands that their triangles draw.
+
+Distances count texels as mip levels do. A distance is the larger of the steps across and down, so the texel beside an island on a diagonal lies one texel away. Two islands lie the distance less one texels apart. On an axis whose sampler repeats the texture, which is glTF's default, distances cross the border, as the GPU's samples do.
+
+Black that the fill would replace is a texel outside the islands that is black by the fill's own rule. The fill must also change its color by more than encode noise. In a PNG, black means red, green and blue 0. In a JPEG or KTX2 file, it means each of them at most 32 of 255, since a lossy encode lifts black a little.
+
+A fully transparent texel counts too. glTF colors are not premultiplied, so filtering blends its color into the island beside it. Black beside a dark island is not at risk, since the fill would copy the island's dark color there.
+
+An island is at risk when such black lies within the reach of the mip levels that the audit checks. A texel of level L averages a square of 2^L texels a side, and bilinear filtering blends the next square. So the samples of level L read texels up to 2^(L+1) - 1 from an island. Each level halves the padding's ring, so the audit checks the levels at which the ring is still one texel wide:
+
+| `--texture-padding` | Levels checked | Reach in texels |
+| --- | --- | --- |
+| 1 | 0 | 1 |
+| 2 or 3 | 0 to 1 | 3 |
+| 4 to 7 | 0 to 2 | 7 |
+| 8 to 15 | 0 to 3 | 15 |
+| 16 to 31 | 0 to 4 | 31 |
+
+A KTX2 file with fewer levels has fewer to check. The engine makes every level of a PNG or JPEG. The padding's fill leaves no black between the islands, so the output of `assets optimize` and `assets pad` has no island at risk. Black past the reach still darkens the levels below it, and the JSON file gives its distance and first level for every island.
+
+The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, says why it gives no black figures, and names no island at risk.
+
+The command exits with 1 when an island is at risk, or when the model cannot be read. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression. `assets optimize` writes `EXT_meshopt_compression`.
 
 ### assets budget
 

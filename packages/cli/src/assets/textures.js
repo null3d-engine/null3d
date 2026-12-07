@@ -602,6 +602,63 @@ function sharedTriangles(parts) {
 }
 
 /**
+ * A material slot that reads a texture: the material, the slot's texture coordinates and its
+ * sampler's wrap modes.
+ *
+ * @typedef {object} TextureReader
+ * @property {Material} material
+ * @property {string} slot The slot's name, such as `baseColorTexture`.
+ * @property {number} set The texture coordinate set that the slot reads, its texture transform's
+ *   own where it names one.
+ * @property {{ offset: number[], rotation: number, scale: number[] }} transform The slot's
+ *   KHR_texture_transform, or none.
+ * @property {WrapCode} wrapS
+ * @property {WrapCode} wrapT
+ */
+
+/**
+ * The material slots that read each texture, in the order of the textures' parents. A slot of a
+ * material's extension, such as a clear coat map, reads for each material that holds the
+ * extension. A texture that no material reads has no entry.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, TextureReader[]>}
+ */
+export function textureReaders(doc) {
+	/** @type {Map<Texture, TextureReader[]>} */
+	const readers = new Map();
+	for (const texture of doc.getRoot().listTextures()) {
+		/** @type {TextureReader[]} */
+		const found = [];
+		for (const edge of doc.getGraph().listParentEdges(texture)) {
+			const slot = edge.getName();
+			if (slot === 'textures') continue;
+			const parent = /** @type {any} */ (edge.getParent());
+			/** @type {TextureInfo | null} */
+			const info = parent.getRef?.(`${slot}Info`) ?? null;
+			if (!info) continue;
+			/** @type {Property[]} */
+			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
+			const { set, ...transform } = slotCoordinates(info);
+			const wrapS = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat);
+			const wrapT = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat);
+			for (const owner of owners)
+				if (owner.propertyType === 'Material')
+					found.push({
+						material: /** @type {Material} */ (owner),
+						slot,
+						set,
+						transform,
+						wrapS,
+						wrapT,
+					});
+		}
+		if (found.length > 0) readers.set(texture, found);
+	}
+	return readers;
+}
+
+/**
  * The triangles that read each texture, by the sampler that reads them: for each material slot
  * that names the texture, the triangles of every primitive drawn with the material, through the
  * slot's texture coordinate set and texture transform. A texture that no triangle reads has no
@@ -635,26 +692,12 @@ export function textureCoverage(doc) {
 	};
 	/** @type {Map<Texture, CoverageGroup[]>} */
 	const coverage = new Map();
-	for (const texture of doc.getRoot().listTextures()) {
+	for (const [texture, readers] of textureReaders(doc)) {
 		/** @type {CoverageGroup[]} */
 		const groups = [];
-		for (const edge of doc.getGraph().listParentEdges(texture)) {
-			const slot = edge.getName();
-			if (slot === 'textures') continue;
-			const parent = /** @type {any} */ (edge.getParent());
-			/** @type {TextureInfo | null} */
-			const info = parent.getRef?.(`${slot}Info`) ?? null;
-			if (!info) continue;
-			/** @type {Property[]} */
-			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
-			const { set, ...transform } = slotCoordinates(info);
-			const wrapS = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat);
-			const wrapT = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat);
-			for (const owner of owners) {
-				if (owner.propertyType !== 'Material') continue;
-				const uvs = trianglesOf(/** @type {Material} */ (owner), set, transform);
-				if (uvs.length > 0) groups.push({ wrapS, wrapT, uvs });
-			}
+		for (const { material, set, transform, wrapS, wrapT } of readers) {
+			const uvs = trianglesOf(material, set, transform);
+			if (uvs.length > 0) groups.push({ wrapS, wrapT, uvs });
 		}
 		if (groups.length > 0) coverage.set(texture, groups);
 	}
@@ -671,7 +714,7 @@ const VARIANT_LINKS = new Set(['Mapping', 'MappingList']);
  * @param {Material} material
  * @returns {Primitive[]}
  */
-function primitivesOf(material) {
+export function primitivesOf(material) {
 	/** @type {Set<Primitive>} */
 	const primitives = new Set();
 	/** @type {Property[]} */
