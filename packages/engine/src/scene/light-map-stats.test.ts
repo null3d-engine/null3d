@@ -568,6 +568,12 @@ test('a direction sample with the map’s encoding reads what the engine’s tex
 	expect(sampleDirection(out, zero, 0.5, 0.5, 'rgb8')[0]).toBeCloseTo(0.0058, 4);
 	expect(sampleDirection(out, zero, 0.5, 0.5, 'rgba16float')).toEqual([0, 0, 0]);
 	expect(() => sampleDirection(out, zero, 0.5, 0.5, 'rgb16' as 'rgb8')).toThrow();
+	// Each call gives a copy of its own, so a caller's write reaches no later call and no sample.
+	const written = directionSrgbBytes();
+	expect(written).not.toBe(directionSrgbBytes());
+	written.fill(0);
+	expect(directionSrgbBytes()).toEqual(table);
+	expect(sampleDirection(out, zero, 0.5, 0.5, 'rgb8')[0]).toBeCloseTo(0.0058, 4);
 });
 
 /** Expects three numbers to come within twelve decimals of `wanted`. */

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { directionSrgbBytes } from '../../baked-light/stats.js';
 import {
 	BAKED_LIGHT_FORMAT,
 	type BakedLightMapFile,
@@ -11,6 +12,7 @@ import {
 	lightMapTextures,
 	measuresPayloads,
 	metadataWarnings,
+	type OtherLightMaps,
 	readBakedLight,
 	readLightMapPayloads,
 	writeBakedProbeGrid,
@@ -374,7 +376,8 @@ test('a metadata member named __proto__ stays a member and changes no prototype'
 	// The member's proofOnly is not the metadata's own, so it raises no W1444.
 	const memory = lightMapFileMemory(file, 0, false);
 	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
-	expect(metadataWarnings(file, ADDRESS, memory, room, 0)).toEqual([]);
+	const others = { engineBytes: 0, gpuBytes: 0 };
+	expect(metadataWarnings(file, ADDRESS, memory, room, others)).toEqual([]);
 });
 
 test('metadata nested deeper than the call stack still freezes', () => {
@@ -563,14 +566,22 @@ test('the report gives the files’ figures, the loaded figures and the memory',
 
 test('a proof-only map raises W1444, and a map past a memory limit raises W1445', () => {
 	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
-	/** The warnings of a map's metadata, with `inFlight` bytes of other loads. */
-	const warn = (file: BakedLightMapFile, given: Partial<typeof room>, inFlight = 0) =>
+	/** The warnings of a map's metadata, with what the engine's other light maps take. */
+	const warn = (
+		file: BakedLightMapFile,
+		given: Partial<typeof room>,
+		others: Partial<OtherLightMaps> = {},
+	) =>
 		metadataWarnings(
 			file,
 			ADDRESS,
 			lightMapFileMemory(file, 8, false),
 			{ ...room, ...given },
-			inFlight,
+			{
+				engineBytes: 0,
+				gpuBytes: 0,
+				...others,
+			},
 		);
 	const file = mapFile(4, 4);
 	expect(warn(file, {})).toEqual([]);
@@ -593,26 +604,61 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	expect(engine[0]?.message).toContain(
 		"The load also makes up to 540.0 MiB of arrays on the page's JavaScript heap",
 	);
-	// The budget weighs the map's own levels, since the budget drops other textures' levels.
+	// The budget drops no level of a light map, so it weighs the map's levels with those of the
+	// light maps that the engine holds or is loading.
 	const budget = warn(big, { textureBudgetBytes: 128 * MiB });
 	expect(budget[0]?.message).toContain(
-		'its levels take 160.0 MiB of GPU memory, past the texture memory budget of 128.0 MiB on their own',
+		'its levels take 160.0 MiB of GPU memory, past the texture memory budget of 128.0 MiB, which drops no level of a light map',
 	);
 	expect(warn(big, { textureBudgetBytes: 160 * MiB })).toEqual([]);
+	// Two such maps each fit the Low preset's budget alone, and pass it together.
+	expect(warn(big, { textureBudgetBytes: 256 * MiB })).toEqual([]);
+	const second = warn(big, { textureBudgetBytes: 256 * MiB }, { gpuBytes: 160 * MiB });
+	expect(second[0]?.message).toContain(
+		'its levels take 160.0 MiB of GPU memory, and the light maps that the engine holds or is loading take 160.0 MiB more, 320.0 MiB in all, past the texture memory budget of 256.0 MiB',
+	);
 	// Room enough raises nothing, until other loads in flight fill it.
 	expect(warn(big, { engineRoomBytes: 200 * MiB })).toEqual([]);
-	const crowded = warn(big, { engineRoomBytes: 200 * MiB }, 50 * MiB);
+	const crowded = warn(big, { engineRoomBytes: 200 * MiB }, { engineBytes: 50 * MiB });
 	expect(crowded[0]?.message).toContain(
 		'its two levels need 160.0 MiB of engine memory, and other light-map loads hold 50.0 MiB more until their uploads end, 210.0 MiB in all, past the 200.0 MiB',
 	);
 	// A memory without a maximum, as a single-threaded page has, has no room to pass.
-	expect(warn(big, { engineRoomBytes: -1 }, 4096 * MiB)).toEqual([]);
+	expect(warn(big, { engineRoomBytes: -1 }, { engineBytes: 4096 * MiB })).toEqual([]);
 	// Both limits passed name both in one warning.
 	const both = warn(big, { engineRoomBytes: MiB, textureBudgetBytes: MiB });
 	expect(both).toHaveLength(1);
 	expect(both[0]?.message).toContain(
 		'under its maximum, so the load can fail for lack of memory; its levels take',
 	);
+});
+
+test('a write to the shared sRGB table changes no direction level that the engine writes', () => {
+	// A 2 x 2 rgb8 map whose direction level holds one texel, all axes zero.
+	const file = mapFile(2, 2, 'rgb8', true, 1, 1);
+	const map = readLightMapPayloads(
+		file,
+		new Uint8Array(2 * 2 * 3).fill(60).buffer,
+		new Int8Array(3).buffer,
+		[1, 1],
+		0,
+	);
+	const levels: Uint8Array[] = [];
+	const textures = {
+		fromDataLevels: ({ texels }: { texels: Uint8Array }) => {
+			levels.push(texels.slice());
+			return {};
+		},
+	} as unknown as Textures;
+	lightMapTextures(textures, map, 1, 1, 0, 'test');
+	directionSrgbBytes().fill(0);
+	lightMapTextures(textures, map, 1, 1, 0, 'test');
+	expect(levels[1]).toEqual(levels[0] as Uint8Array);
+	// The direction level follows the radiance's four texels of four bytes. A zero axis takes the
+	// byte nearest the middle of the range.
+	const zero = directionSrgbBytes()[127] as number;
+	expect(zero).toBeGreaterThan(0);
+	expect([...(levels[1] as Uint8Array).subarray(16, 19)]).toEqual([zero, zero, zero]);
 });
 
 test('the memory estimate counts every array that the load makes, and the most each can take', () => {

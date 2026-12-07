@@ -36,9 +36,9 @@ figures that agree? And what does a production build report?
 | The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 266 ms median, 252 ms least | A |
 | The development checks of that load, without `report` | 90 ms median, 83 ms least | A |
 | The checks with `report: true` | 121 ms median, 117 ms least | A |
-| The first-use reader file after Brotli | 3,470 bytes at the base, 5,411 bytes here | B |
-| The checks file after Brotli, new | 2,375 bytes | B |
-| The assets file after Brotli | 8,847 bytes at the base, 8,546 bytes here | B |
+| The first-use reader file after Brotli | 3,470 bytes at the base, 5,469 bytes here | B |
+| The checks file after Brotli, new | 2,376 bytes | B |
+| The assets file after Brotli | 8,847 bytes at the base, 8,616 bytes here | B |
 | The threaded engine core after Brotli | 623,989 bytes at the base, 623,871 bytes here | B |
 
 Run A: a Bun script outside the repository made the bench map and timed `readLightMapPayloads`
@@ -56,8 +56,8 @@ and 352 ms. The padding's time then stayed far above the 180 ms of D-447, which 
 less gutter on a quiet machine. So the ratios between the three rows say more than the times: the
 development checks take about a third of the padding's time, and the report about half.
 
-Run B: `bun run build` at the base commit e98468131 and at this branch, from the size report of
-each. The reader file grew by the level writers that left the assets file, the memory figure, the
+Run B: `bun run build:check-size`, which builds this branch and main's commit e98468131 and
+compares their size reports. The reader file grew by the level writers that left the assets file, the memory figure, the
 dark-texel test, the direction's sRGB table and the metadata warnings' messages. The checks, the
 figures and their messages make up the new checks file. Other files moved by a few bytes as the
 hashed names in them changed. With the core's count of its heap's bytes in use, the threaded core
@@ -128,12 +128,16 @@ No picture changes. The warnings print to the console and the report is data.
   room that a large request can still take. The room is the memory maximum, less the heap's start,
   the pages it keeps for small requests, its held block and the bytes in use. W1445 fires when the
   map's levels and those of other light-map loads in flight pass that room. An engine without a
-  maximum has no room figure, and the check is skipped. The levels in flight sit in one table for
-  each engine memory, so every loader on one memory counts the loads of the others.
-- W1445 also fires when the map's own GPU bytes pass the texture memory budget. The budget keeps
-  every level of a light map, whose texels no file could load again, and drops the largest levels
-  of textures from files to make room. So a map is a fault only when its own levels pass the whole
-  budget.
+  maximum has no room figure, and the check is skipped. The levels in flight sit in one ledger for
+  each engine's texture store, so every loader on one engine counts the loads of the others.
+- W1445 also fires when the light maps pass the texture memory budget: this map's GPU bytes, those
+  of the maps that the engine holds and those of the loads in flight. The budget drops levels only
+  of textures from files, which the page can load again, and stops at a floor. It keeps every level
+  of a light map, so no drop can make room under the light maps alone.
+- The ledger keeps the textures of the light maps that the loader made, and the texture store gives
+  their GPU bytes. A texture that was destroyed leaves the ledger at the next load, which never
+  asks the core about it. Other textures that keep their levels, such as those that a sketch makes
+  from data, do not count, since the warning names light maps.
 - W1445's figures are the engine's own. The docs say that they leave out what the browser and the
   device hold besides, such as a driver's copy of an upload.
 - Warning codes take numbers that no error code holds, so a number names one fault. A test checks
@@ -141,6 +145,9 @@ No picture changes. The warnings print to the console and the report is data.
 - `sampleDirection` takes the map's encoding and gives the value that the shader reads from the
   texture. An `rgb8` map's axis goes through the closest sRGB byte, and a half-float map's through
   the nearest half float. The loader writes its levels from the same table.
+- `directionSrgbBytes` gives each caller a copy of that table. The engine and the samplers read
+  the module's own table, which the package's export does not give, so a page's write to its copy
+  changes no level that the engine writes.
 - The writers of the light map's levels and textures live in the first-use reader, so the assets
   file that every page loads holds none of them.
 - `directionCheck` mirrors `lightMapUvCheck`: `'error'` refuses a W1441 or W1442 fault with E1434
@@ -154,8 +161,12 @@ Rejected:
 
 - The engine memory's size as the memory in use. The memory never shrinks, so after a large load
   its size stays near the maximum and W1445 would fire on every later map.
-- The texture memory in use against the budget. The budget makes room for a light map by dropping
-  levels of other textures, so a map that fits after the drops is no fault.
+- The texture memory in use against the budget. Textures from files drop levels to make room, so
+  their bytes are no fault of the map.
+- The map's own levels alone against the budget. Two maps that each fit can pass it together, and
+  no warning would come.
+- A figure from the core of every texture that the budget cannot drop. It needs a change to the
+  core, and it counts textures that the warning does not name.
 - Prose warnings. A test that matched a phrase broke when the words changed, and a reader could not
   look up a fault by name.
 - The payload checks in every build. They read every texel, which a shipped page pays on each load
@@ -183,9 +194,10 @@ Rejected:
   the codes.
 - `baked-light.test.ts`, `assets.test.ts`, `light-map-stats.test.ts` and `errors/release.test.ts`
   cover each function, option and code, the last on a production build of the loader, whose strict
-  load fetches the checks file.
-  `errors.test.ts` checks that no warning takes an error's number, and the core's heap tests check
-  its count of the bytes in use and the room.
+  load fetches the checks file. `assets.test.ts` loads two maps that each fit the texture budget
+  and pass it together, then destroys them and loads again. `errors.test.ts` checks that no
+  warning takes an error's number, and the core's heap tests check its count of the bytes in use
+  and the room.
 - `tests/image/lightmap-inspector.spec.ts` asserts W1441, and the inspector page reads the shared
   module. The baked-light fuzz target runs the warnings, the report, a strict load and the shared
   figures on payloads that it makes from each case, with a seed whose metadata holds provenance

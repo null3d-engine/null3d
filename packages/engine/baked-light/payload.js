@@ -223,12 +223,22 @@ let srgbBytes;
 /**
  * The sRGB byte that an `rgb8` map's texture holds for each value of a direction axis: the byte
  * whose decoded value comes closest to the axis's place in the range from -1 to 1. Index it with
- * the file's signed byte plus 127; the one signed byte below -127 takes the first entry. The
- * engine writes a direction level with it.
+ * the file's signed byte plus 127; the one signed byte below -127 takes the first entry. Each call
+ * gives a copy of its own, so a caller's write changes no level that the engine writes.
  *
  * @returns {Uint8Array}
  */
 export function directionSrgbBytes() {
+	return directionSrgbTable().slice();
+}
+
+/**
+ * The table of `directionSrgbBytes` that the engine writes direction levels with and the samplers
+ * read: the module's one copy, which no caller may change.
+ *
+ * @returns {Uint8Array}
+ */
+export function directionSrgbTable() {
 	if (srgbBytes) return srgbBytes;
 	const linear = srgbLinearTable();
 	srgbBytes = new Uint8Array(255);

@@ -17,7 +17,7 @@
 
 import {
 	DIRECTION_BYTES,
-	directionSrgbBytes,
+	directionSrgbTable,
 	type LightMapShape,
 	lightMapMemory,
 	markZeroRadiance,
@@ -666,12 +666,22 @@ export interface LightMapRoom {
 }
 
 /**
+ * @internal What the engine's other light maps take: the engine memory that the loads in progress
+ * hold until their uploads end, and the GPU bytes of the maps that the engine holds and of the
+ * loads in progress.
+ */
+export interface OtherLightMaps {
+	readonly engineBytes: number;
+	readonly gpuBytes: number;
+}
+
+/**
  * The warnings that a light map's metadata raises in every build, before its payloads download:
  * W1444 for a proof-only map, and W1445 when the map would not fit. `memory` is what the load
- * takes, and `inFlight` the engine memory that other light-map loads hold until their uploads end.
- * The engine memory fails the load when this load's levels and those in flight pass the room it has
- * left. The texture budget cannot hold a map whose own levels pass it, since a light map has no
- * levels that the budget can drop.
+ * takes, and `others` what the engine's other light maps take. The engine memory fails the load
+ * when this load's levels and those of the loads in progress pass the room it has left. The texture
+ * budget drops no level of a light map, so the light maps pass it when this map's levels, those of
+ * the maps that the engine holds and those of the loads in progress pass it together.
  *
  * @internal
  */
@@ -680,7 +690,7 @@ export function metadataWarnings(
 	address: string,
 	memory: LightMapMemory,
 	room: LightMapRoom,
-	inFlight: number,
+	others: OtherLightMaps,
 ): EngineWarning[] {
 	const warnings: EngineWarning[] = [];
 	if (file.metadata.proofOnly === true)
@@ -689,26 +699,32 @@ export function metadataWarnings(
 			message: `proof-only light map; do not judge the venue: ${address}. Its metadata sets proofOnly to true, which a bake leaves out of its final maps.`,
 		});
 	const passes: string[] = [];
-	const engineTotal = memory.engineBytes + inFlight;
+	const engineTotal = memory.engineBytes + others.engineBytes;
 	if (room.engineRoomBytes >= 0 && engineTotal > room.engineRoomBytes) {
-		const others =
-			inFlight > 0
-				? `, and other light-map loads hold ${amount(inFlight)} more until their uploads end, ${amount(engineTotal)} in all`
+		const loading =
+			others.engineBytes > 0
+				? `, and other light-map loads hold ${amount(others.engineBytes)} more until their uploads end, ${amount(engineTotal)} in all`
 				: '';
 		passes.push(
-			`its two levels need ${amount(memory.engineBytes)} of engine memory${others}, past the ${amount(room.engineRoomBytes)} that the memory has left under its maximum, so the load can fail for lack of memory`,
+			`its two levels need ${amount(memory.engineBytes)} of engine memory${loading}, past the ${amount(room.engineRoomBytes)} that the memory has left under its maximum, so the load can fail for lack of memory`,
 		);
 	}
-	if (room.textureBudgetBytes > 0 && memory.gpuBytes > room.textureBudgetBytes)
+	const gpuTotal = memory.gpuBytes + others.gpuBytes;
+	if (room.textureBudgetBytes > 0 && gpuTotal > room.textureBudgetBytes) {
+		const held =
+			others.gpuBytes > 0
+				? `, and the light maps that the engine holds or is loading take ${amount(others.gpuBytes)} more, ${amount(gpuTotal)} in all`
+				: '';
 		passes.push(
-			`its levels take ${amount(memory.gpuBytes)} of GPU memory, past the texture memory budget of ${amount(room.textureBudgetBytes)} on their own`,
+			`its levels take ${amount(memory.gpuBytes)} of GPU memory${held}, past the texture memory budget of ${amount(room.textureBudgetBytes)}, which drops no level of a light map`,
 		);
+	}
 	if (passes.length > 0)
 		warnings.push(
 			mapWarning(
 				'W1445',
 				address,
-				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map, the rgb8 encoding or a map for each part of the scene, or raise the limit after a measurement on the device`,
+				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map or the rgb8 encoding, destroy the light maps that the scene no longer draws, or raise the limit after a measurement on the device`,
 			),
 		);
 	return warnings;
@@ -1304,7 +1320,7 @@ function writeDirectionLevel(
 	if (!direction) throw new Error('the light map has no direction');
 	const texels = width * height;
 	if (encoding === 'rgb8') {
-		const closest = directionSrgbBytes();
+		const closest = directionSrgbTable();
 		for (let from = 0, at = 0; at < texels * 4; at += 4, from += 3) {
 			for (let c = 0; c < 3; c++) {
 				// A file may hold the one signed byte past -1, which the table's first entry takes.

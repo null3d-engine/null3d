@@ -814,7 +814,7 @@ export class Assets {
 	 * file](../../guides/baked-light-data.md) format, and makes the texture and the placement that
 	 * `scene.setLightProbeGrid` takes. The grid's coefficients are the four RGB values of L1
 	 * spherical harmonics per probe, in the shader's order. The first grid loads the reader, about
-	 * 6.8 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
+	 * 5.3 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
 	 * probe grid that this engine reads, and E1406 when the reader does not load.
 	 */
 	async loadLightProbeGrid(
@@ -860,17 +860,18 @@ export class Assets {
 	 * values times the scale. The texture reads the set of
 	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. Each lit
 	 * island extends into the unlit space by the ring that `padding` gives, 8 texels unless the
-	 * options set another number, in memory alone. The first light map loads the reader, about 5.4 KB
-	 * after Brotli, and the first load that checks its payloads loads the checks, about 2.4 KB more.
+	 * options set another number, in memory alone. The first light map loads the reader, about 5.3 KB
+	 * after Brotli, and the first load that checks its payloads loads the checks, about 2.3 KB more.
 	 * Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light map that this
 	 * engine reads or when `directionCheck: 'error'` refuses its direction, and E1406 when the reader
 	 * or the checks do not load.
 	 *
 	 * The result keeps the metadata file's JSON with every member that the engine does not read, and
 	 * lists the warnings that the load raised. Every build raises W1444 for a map whose metadata
-	 * sets `proofOnly: true`, and W1445 for a map whose levels would pass the memory maximum or the
-	 * texture memory budget. A development build, or a load with `report: true`, also raises W1440
-	 * for zero radiance texels, and W1441 and W1442 for direction faults.
+	 * sets `proofOnly: true`, and W1445 for a map whose levels would pass the memory maximum, or the
+	 * texture memory budget with the light maps that the engine holds. A development build, or a
+	 * load with `report: true`, also raises W1440 for zero radiance texels, and W1441 and W1442 for
+	 * direction faults.
 	 */
 	async loadLightMap(url: string | URL, options: LoadLightMapOptions = {}): Promise<LightMapData> {
 		const call = 'assets.loadLightMap';
@@ -926,18 +927,13 @@ export class Assets {
 		// two warnings come from the metadata alone, before the payloads download.
 		const memory = files.lightMapFileMemory(file, ring, measures);
 		const warnings: EngineWarning[] = [];
-		const core = this.makers?.core;
 		const room = {
-			engineRoomBytes: core?.glue.heapRoom() ?? -1,
+			engineRoomBytes: this.makers?.core.glue.heapRoom() ?? -1,
 			textureBudgetBytes: this.textures.memory.budgetBytes,
 		};
-		for (const warning of files.metadataWarnings(
-			file,
-			address.href,
-			memory,
-			room,
-			lightMapBytesInFlight(core),
-		))
+		const ledger = lightMapLedger(this.textures);
+		const others = { engineBytes: ledger.engineBytes, gpuBytes: lightMapGpuBytes(ledger) };
+		for (const warning of files.metadataWarnings(file, address.href, memory, room, others))
 			raiseWarning(warning.code, warning.message, warnings);
 		const radianceUrl = partAddress(file.radianceFile, address, call);
 		const directionUrl =
@@ -957,9 +953,10 @@ export class Assets {
 			expected = 2;
 		}
 		let decoded = 0;
-		// The levels count against the memory that later loads on the same engine memory project,
-		// until their upload ends.
-		reserveLightMapBytes(core, memory.engineBytes);
+		// The levels count against the memory that later loads on the same engine project, in engine
+		// memory until their upload ends, and on the GPU until the texture holds them.
+		ledger.engineBytes += memory.engineBytes;
+		ledger.gpuBytes += memory.gpuBytes;
 		try {
 			const [radiance, direction, checker] = await Promise.all([
 				this.downloads.load(radianceUrl, call, later).then((blob) => blob.arrayBuffer()),
@@ -994,6 +991,8 @@ export class Assets {
 				uvSet,
 				call,
 			);
+			ledger.textures.add(texture);
+			if (directionTexture) ledger.textures.add(directionTexture);
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
 			decoded++;
@@ -1017,7 +1016,8 @@ export class Assets {
 			for (let k = decoded; k < expected; k++) load.failedTexture(loadAddresses[k]!);
 			throw error;
 		} finally {
-			reserveLightMapBytes(core, -memory.engineBytes);
+			ledger.engineBytes -= memory.engineBytes;
+			ledger.gpuBytes -= memory.gpuBytes;
 		}
 	}
 
@@ -1025,7 +1025,7 @@ export class Assets {
 	 * Makes the file of a probe grid that `bakeProbes` made, in the [baked light
 	 * file](../../guides/baked-light-data.md) format, as bytes to save or send. The file holds the
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
-	 * tool give one format. The first call loads the writer, about 5.4 KB after Brotli. Throws E1108
+	 * tool give one format. The first call loads the writer, about 5.3 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
 	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
 	 */
@@ -1271,19 +1271,43 @@ async function lightMapChecker(what: string): Promise<LightMapChecker> {
 }
 
 /**
- * The level bytes of the light maps whose loads have not uploaded them yet, for each engine memory,
- * so the loads of every loader on one memory count against each other.
+ * The light maps of one engine: the level bytes of the loads that have not made their texture yet,
+ * in engine memory and on the GPU, and the textures of the maps that the engine holds. The texture
+ * memory budget drops no level of a light map, so a map's GPU bytes count until its texture is
+ * destroyed.
  */
-const lightMapBytes = new WeakMap<CoreMemory, number>();
-
-/** The level bytes that the light-map loads on `core` hold until their uploads end. */
-function lightMapBytesInFlight(core: CoreMemory | undefined): number {
-	return core ? (lightMapBytes.get(core) ?? 0) : 0;
+interface LightMapLedger {
+	engineBytes: number;
+	gpuBytes: number;
+	readonly textures: Set<Texture>;
 }
 
-/** Adds `bytes`, below 0 to release them, to the level bytes in flight on `core`. */
-function reserveLightMapBytes(core: CoreMemory | undefined, bytes: number): void {
-	if (core) lightMapBytes.set(core, lightMapBytesInFlight(core) + bytes);
+/**
+ * The light-map ledger of each texture store. An engine has one store, so the loads of every
+ * loader on one engine count against each other.
+ */
+const lightMapLedgers = new WeakMap<Textures, LightMapLedger>();
+
+/** The light-map ledger of `textures`, made at its first use. */
+function lightMapLedger(textures: Textures): LightMapLedger {
+	let ledger = lightMapLedgers.get(textures);
+	if (!ledger) {
+		ledger = { engineBytes: 0, gpuBytes: 0, textures: new Set() };
+		lightMapLedgers.set(textures, ledger);
+	}
+	return ledger;
+}
+
+/**
+ * The GPU bytes of the light maps that the ledger's engine holds, as its texture store counts them,
+ * and of the loads that have not made their texture yet. Forgets the textures that were destroyed.
+ */
+function lightMapGpuBytes(ledger: LightMapLedger): number {
+	let bytes = ledger.gpuBytes;
+	for (const texture of ledger.textures)
+		if (texture.live) bytes += texture.bytes;
+		else ledger.textures.delete(texture);
+	return bytes;
 }
 
 /** The address of a payload that a light map's metadata names, or E1434 for a name that is not one. */

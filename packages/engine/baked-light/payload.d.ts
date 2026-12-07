@@ -89,9 +89,16 @@ export declare function srgbLinearTable(): Float64Array;
 
 /**
  * The sRGB byte that an `rgb8` map's texture holds for each value of a direction axis, indexed by
- * the file's signed byte plus 127, with the byte below -127 at the first entry.
+ * the file's signed byte plus 127, with the byte below -127 at the first entry. Each call gives a
+ * copy of its own, so a caller's write changes no level that the engine writes.
  */
 export declare function directionSrgbBytes(): Uint8Array;
+
+/**
+ * The table of `directionSrgbBytes` that the engine writes direction levels with and the samplers
+ * read: the module's one copy, which no caller may change.
+ */
+export declare function directionSrgbTable(): Uint8Array;
 
 /** The value at `at` of an array of bytes whose length the caller has checked. */
 export declare function u8(values: Uint8Array, at: number): number;

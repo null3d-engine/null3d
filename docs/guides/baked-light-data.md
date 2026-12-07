@@ -178,7 +178,7 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 6.8 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 5.3 KB after Brotli. A page that reads no baked light file downloads none of it.
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
@@ -210,7 +210,7 @@ The measure reads each payload once, and a second time for the loaded figures wh
 
 On a 4096 x 4096 `rgb8` map with a 2048 x 2048 direction, the whole measure took about 0.12 s on an Apple M-series Mac that ran other jobs. The load's own padding and resample took about 0.27 s.
 
-The checks and the figures load as a file of their own, about 2.4 KB after Brotli, on the first load that measures its payloads. A load without `report` in a production build, and without `directionCheck: 'error'`, neither downloads nor runs them.
+The checks and the figures load as a file of their own, about 2.3 KB after Brotli, on the first load that measures its payloads. A load without `report` in a production build, and without `directionCheck: 'error'`, neither downloads nor runs them.
 
 </details>
 
@@ -304,7 +304,7 @@ The loader also raises warnings, which leave the map loaded. Each prints as `nul
 - W1441: zero-length direction texels at the direction level, after the padding and the resample, where the file's radiance is lit. A direction file of zero-length texels alone raises it too. A surface on such a texel lights as if the light fell straight onto it, and loses the normal map's relief. A zero direction under unlit radiance is valid, since no surface reads light there.
 - W1442: texels of the direction file whose length lies more than 2 steps from 127, so they are not unit vectors.
 - W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline. Any other value of `proofOnly`, such as `"yes"` or `1`, raises nothing.
-- W1445: a map whose two levels, with the levels of other light-map loads in progress, need more engine memory than is left under its maximum, or whose own levels take more GPU memory than the texture memory budget. The engine core counts the memory that it holds, so the room is what a large request can still take; an engine without a memory maximum, such as one on a single thread, checks the budget alone. The message names the map, the bytes it needs, the limit, and the most that the load's arrays take on the JavaScript heap. These figures leave out what the browser and the device hold besides, such as a driver's copy of an upload.
+- W1445: a map whose two levels, with the levels of other light-map loads in progress, need more engine memory than is left under its maximum, or whose levels, with those of the light maps that the engine holds or is loading, take more GPU memory than the texture memory budget. The budget drops no level of a light map, and a destroyed map's texture stops counting. The engine core counts the memory that it holds, so the room is what a large request can still take; an engine without a memory maximum, such as one on a single thread, checks the budget alone. The message names the map, the bytes it needs, the limit, and the most that the load's arrays take on the JavaScript heap. These figures leave out what the browser and the device hold besides, such as a driver's copy of an upload.
 
 A development build raises W1440, W1441 and W1442, and so does any build for a load with `report: true`. Those checks read every texel, so a production load downloads and runs them only on request. Every build raises W1444 and W1445. They read the metadata alone, before the payloads download, and a proof map or a page past its memory is a fault that a shipped build must show.
 

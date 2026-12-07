@@ -19,7 +19,7 @@
 
 import {
 	DIRECTION_BYTES,
-	directionSrgbBytes,
+	directionSrgbTable,
 	lightMapMemory,
 	markZeroRadiance,
 	number,
@@ -547,7 +547,7 @@ function axisTable(encoding) {
 		const place = byte / DIRECTION_UNIT / 2 + 0.5;
 		table[byte + 128] =
 			encoding === 'rgb8'
-				? number(srgbLinearTable(), u8(directionSrgbBytes(), clamp(byte + 127, 0, 254))) * 2 - 1
+				? number(srgbLinearTable(), u8(directionSrgbTable(), clamp(byte + 127, 0, 254))) * 2 - 1
 				: encoding === 'rgba16float'
 					? halfPrecision(place) * 2 - 1
 					: byte / DIRECTION_UNIT;

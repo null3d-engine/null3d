@@ -183,14 +183,21 @@ function roomFor(room: number): ModelMakers {
 	return { core: { glue: { heapRoom: () => room } } } as unknown as ModelMakers;
 }
 
+/** Fails a question about a texture that the stand-in core does not hold. */
+function notLive(texture: number): never {
+	throw new Error(`texture ${texture} is not live`);
+}
+
 /**
  * The engine's own textures over a core that stands in for the engine core, with room for one
  * texture of `side` texels a side and its levels, and a texture memory budget of `budget` bytes,
  * or none for 0. The core counts each texture's bytes as the engine core does: every level that
- * it holds, at four bytes a texel, or eight for half floats.
+ * it holds, at four bytes a texel, or eight for half floats. As the engine core does, it fails a
+ * question about a texture that was destroyed, and never gives its handle to another texture.
  */
 function stubbedTextures(side: number, budget = 0) {
 	const bytes = new Map<number, number>();
+	let handles = 0;
 	const glue = {
 		createTexture: (
 			width: number,
@@ -200,7 +207,7 @@ function stubbedTextures(side: number, budget = 0) {
 			_mips: boolean,
 			levels: number,
 		) => {
-			const handle = bytes.size + 1;
+			const handle = ++handles;
 			const texel = format === TEXTURE_FORMAT_HALF_FLOAT ? 8 : 4;
 			let total = 0;
 			for (let k = 0; k < levels; k++)
@@ -209,9 +216,13 @@ function stubbedTextures(side: number, budget = 0) {
 			return handle;
 		},
 		setTextureData: () => 1024,
+		destroyTexture: (texture: number) => {
+			bytes.delete(texture);
+			return 0;
+		},
 		textureStat: (field: number, texture: number) =>
 			field === TEXTURE_STAT_TEXTURE_BYTES
-				? (bytes.get(texture) ?? 0)
+				? (bytes.get(texture) ?? notLive(texture))
 				: field === TEXTURE_STAT_MAX_SIZE
 					? side
 					: field === TEXTURE_STAT_MEMORY_BUDGET
@@ -1379,7 +1390,7 @@ describe('baked light files', () => {
 			expect(over.texture.bytes).toBe(320);
 			expect(over.warnings.map((warning) => warning.code)).toEqual(['W1445']);
 			expect(over.warnings[0]?.message).toContain(
-				'its levels take 320 bytes of GPU memory, past the texture memory budget of 300 bytes on their own',
+				'its levels take 320 bytes of GPU memory, past the texture memory budget of 300 bytes, which drops no level of a light map',
 			);
 			// A budget that holds the map, and an engine memory without a maximum, raise nothing.
 			for (const budget of [320, 0]) {
@@ -1390,6 +1401,45 @@ describe('baked light files', () => {
 				).loadLightMap('/light/budget.json');
 				expect(fits.warnings).toEqual([]);
 			}
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('W1445 weighs the light maps that the engine holds against the budget, until each is destroyed', async () => {
+		serve({
+			'https://game.example/light/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+			'https://game.example/light/radiance.bin': new Uint8Array(8 * 8 * 3).fill(60),
+			'https://game.example/light/direction.bin': unitDirections(8 * 8),
+			'https://game.example/elsewhere/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+		});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// Each map takes 320 bytes, so two pass a budget of 500 that each fits alone.
+			const assets = new Assets(stubbedTextures(8, 500).textures, PAGE, roomFor(-1));
+			const first = await assets.loadLightMap('/light/budget.json');
+			expect(first.warnings).toEqual([]);
+			const second = await assets.loadLightMap('/light/budget.json');
+			expect(second.warnings.map((warning) => warning.code)).toEqual(['W1445']);
+			expect(second.warnings[0]?.message).toContain(
+				'its levels take 320 bytes of GPU memory, and the light maps that the engine holds or is loading take 320 bytes more, 640 bytes in all, past the texture memory budget of 500 bytes',
+			);
+			// A destroyed map gives its bytes back.
+			first.texture.destroy();
+			second.texture.destroy();
+			const third = await assets.loadLightMap('/light/budget.json');
+			expect(third.warnings).toEqual([]);
+			third.texture.destroy();
+			// A load in progress counts too, so of two loads at once only the later warns.
+			const together = await Promise.all([
+				assets.loadLightMap('/light/budget.json'),
+				assets.loadLightMap('/light/budget.json'),
+			]);
+			expect(together.map((map) => map.warnings.length)).toEqual([0, 1]);
+			for (const map of together) map.texture.destroy();
+			// A load whose payload is missing fails after its metadata, and gives its bytes back.
+			await expect(assets.loadLightMap('/elsewhere/budget.json')).rejects.toThrow();
+			expect((await assets.loadLightMap('/light/budget.json')).warnings).toEqual([]);
 		} finally {
 			warn.mockRestore();
 		}
