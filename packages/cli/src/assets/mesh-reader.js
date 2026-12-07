@@ -4,8 +4,7 @@
 // the texture padding and the UV checks read meshes here, so each of them reads strips, fans,
 // normalized integers and texture transforms in the same way.
 //
-// Every function reads a glTF-Transform document that `readModel` gave, which refuses a file that
-// requires KHR_meshopt_compression: glTF-Transform cannot decode it.
+// Every function reads a glTF-Transform document that `readModel` or `readModelToInspect` gave.
 //
 // The functions:
 // - `drawnPrimitives(doc)`: each primitive that the model's scene draws, once for each copy, with

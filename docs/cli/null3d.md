@@ -1024,7 +1024,7 @@ The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffe
 
 The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
-The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
+The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name, whose data and fields it shares.
 
 ### assets texture-audit
 
@@ -1086,7 +1086,7 @@ A KTX2 file with fewer levels has fewer to check. The engine makes every level o
 
 The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, says why it gives no black figures, and names no island at risk.
 
-The command exits with 1 when an island is at risk, or when the model cannot be read. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression. `assets optimize` writes `EXT_meshopt_compression`.
+The command exits with 1 when an island is at risk, or when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
 ### assets budget
 

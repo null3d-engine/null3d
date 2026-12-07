@@ -11,7 +11,7 @@ import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
-import { glTFIO, readModel } from './pipeline.js';
+import { glTFIO, readModelToInspect } from './pipeline.js';
 import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './textures.js';
 
 /** @import { Document, Mesh } from '@gltf-transform/core' */
@@ -421,7 +421,7 @@ export async function run(args) {
 	);
 	let result;
 	try {
-		const doc = await readModel(await glTFIO(), input);
+		const doc = await readModelToInspect(await glTFIO(), input);
 		result = await auditTextures(doc, input, padding, (job) => pool.encode(job));
 	} catch (error) {
 		console.error(`${shownPath(input)}: ${error instanceof Error ? error.message : String(error)}`);

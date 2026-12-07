@@ -692,28 +692,28 @@ describe('assets texture-audit', () => {
 		expect(out).toContain('closest islands: 1 and 2, 2 texels apart');
 	});
 
-	it('refuses a model that requires KHR_meshopt_compression, and names the extension', async () => {
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
 		const doc = chair(chairPng());
-		doc
-			.createExtension(EXTMeshoptCompression)
-			.setRequired(true)
-			.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
-		const bytes = await (await glTFIO()).writeBinary(doc);
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const bytes = Buffer.from(await (await glTFIO()).writeBinary(doc));
+		const older = join(scratch, 'chair-ext-meshopt.glb');
+		const newer = join(scratch, 'chair-khr-meshopt.glb');
+		writeFileSync(older, bytes);
 		// The newer name has the older name's length, so the file's chunk lengths still hold.
-		const renamed = Buffer.from(
-			Buffer.from(bytes)
-				.toString('latin1')
-				.split('EXT_meshopt_compression')
-				.join('KHR_meshopt_compression'),
-			'latin1',
+		writeFileSync(
+			newer,
+			Buffer.from(
+				bytes.toString('latin1').replaceAll('EXT_meshopt_compression', 'KHR_meshopt_compression'),
+				'latin1',
+			),
 		);
-		const path = join(scratch, 'chair-khr-meshopt.glb');
-		writeFileSync(path, renamed);
-		const { code, err } = await run('texture-audit', path);
-		expect(code).toBe(1);
-		expect(err).toEndWith(
-			'/chair-khr-meshopt.glb: chair-khr-meshopt.glb requires KHR_meshopt_compression, which the tool cannot decode. Save it with EXT_meshopt_compression or without mesh compression',
-		);
+		expect(readFileSync(newer).includes('EXT_meshopt_compression')).toBe(false);
+		const ext = await audit(older);
+		const khr = await audit(newer);
+		expect(khr.code).toBe(1);
+		expect(khr.code).toBe(ext.code);
+		expect({ ...khr.json, model: '' }).toEqual({ ...ext.json, model: '' });
+		expect(atRisk(khr.json)).toEqual({ 1: ['seat'], 2: ['back'], 3: ['arm'] });
 	});
 
 	it('lists a texture that no triangle reads', async () => {

@@ -45,6 +45,8 @@ a source model and an optimized one, and say how much the padding would cover.
   ring. An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S
   and UASTC. Black beside a dark island is no seam, and is not at risk.
 - The audit's cost grows with the texels, not with the pairs of islands.
+- Both audits read every model that `assets pad` reads. A file that requires
+  `KHR_meshopt_compression` gives the same report as its copy under `EXT_meshopt_compression`.
 
 ## Data
 
@@ -287,11 +289,24 @@ Options rejected for the texture audit:
 - A walk of the distances texel by texel from a queue. It took 5.4 to 6.6 s on the 4,096 atlas,
   where the two-pass transform takes 4.0 to 4.8 s.
 
-The audit reads a model as `assets uv-audit` does, and refuses a file that requires
-`KHR_meshopt_compression`. `assets optimize` writes `EXT_meshopt_compression`, which it reads. It
-decodes PNG and JPEG with the tool's decoders, and KTX2 through the engine's Basis Universal
-transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives the islands
+The audit decodes PNG and JPEG with the tool's decoders, and KTX2 through the engine's Basis
+Universal transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives the islands
 and their distances from the size in the header, and says why it gives no black figures.
+
+### Reading a model with Khronos meshopt
+
+The commands that only read a model read it through one shared step, `readModelToInspect` in
+`pipeline.js`. These are `assets uv-audit`, `assets texture-audit`, and the island read of
+`assets pad` and `assets audit`. The step renames `KHR_meshopt_compression` to
+`EXT_meshopt_compression` in the reader's copy of the JSON. The two names share their data and
+fields, and glTF-Transform 4.5.1 knows the older name only.
+
+Only a plain read of glTF-Transform fails on the Khronos name, with "Missing required extension"
+([D-432](D-432-pad-keeps-model-bytes.md)). The tool can decode such a file. The audits' tests
+read a chair and a model of UV faults under each name, and the two reports are the same.
+
+A command that rewrites a model, such as `assets optimize`, still refuses a file that requires
+the Khronos name, with a message that names it. The library would write the older name back.
 
 ## Consequences
 
@@ -300,7 +315,9 @@ and their distances from the size in the header, and says why it gives no black 
 - `assets optimize` takes `--check-light-uvs[=warn|error]` and `--light-uv-set <0|1>`, and its
   report and JSON gain `lightUvs`. The bare option warns, and never takes the next argument as
   its value. `assets uv-audit <model> [--set 0|1] [--strict] [--report]` is
-  new. A file that requires `KHR_meshopt_compression` is refused with a message that names it.
+  new.
+- `pipeline.js` gains `readModelToInspect`, the read step of the commands that only read a
+  model. `pad.js` reads its islands through it, in place of a rename of its own.
 - `docs/cli/null3d.md` gains "What assets optimize preserves" and `assets uv-audit`; the asset
   pipeline guide names the floats rule; the develop skill's quick reference names both checks.
 - The command `assets texture-audit <model> [--texture-padding <texels>] [--report]` is new. It

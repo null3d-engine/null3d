@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
+import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
 import { run as assets } from '../assets.js';
 import { MODE } from './mesh-reader.js';
+import { glTFIO } from './pipeline.js';
 import type { UvAuditReport } from './uv-audit.js';
 
 const log = spyOn(console, 'log').mockImplementation(() => {});
@@ -537,7 +539,7 @@ describe('assets uv-audit', () => {
 		scaledBudget(60_000),
 	);
 
-	it('refuses wrong arguments, and a file that requires KHR_meshopt_compression', async () => {
+	it('refuses wrong arguments', async () => {
 		const path = await faults();
 		expect((await audit()).err).toContain('it takes one model file, not 0 arguments');
 		error.mockClear();
@@ -550,20 +552,33 @@ describe('assets uv-audit', () => {
 		expect((await audit(path, '--report', 'out.txt')).err).toContain(
 			'--report must name a .json file',
 		);
-		error.mockClear();
-		const meshopt = join(scratch, 'meshopt.gltf');
+	});
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(await faults());
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const bytes = Buffer.from(await io.writeBinary(doc));
+		const older = join(scratch, 'faults-ext-meshopt.glb');
+		const newer = join(scratch, 'faults-khr-meshopt.glb');
+		writeFileSync(older, bytes);
+		// The newer name has the older name's length, so the file's chunk lengths still hold.
 		writeFileSync(
-			meshopt,
-			JSON.stringify({
-				asset: { version: '2.0' },
-				extensionsUsed: ['KHR_meshopt_compression'],
-				extensionsRequired: ['KHR_meshopt_compression'],
-			}),
+			newer,
+			Buffer.from(
+				bytes.toString('latin1').replaceAll('EXT_meshopt_compression', 'KHR_meshopt_compression'),
+				'latin1',
+			),
 		);
-		const refused = await audit(meshopt);
-		expect(refused.code).toBe(1);
-		expect(refused.err).toContain(
-			'meshopt.gltf requires KHR_meshopt_compression, which the tool cannot decode. Save it with EXT_meshopt_compression or without mesh compression',
-		);
+		expect(readFileSync(newer).includes('EXT_meshopt_compression')).toBe(false);
+		/** The report of a model, without its path. */
+		const reportOf = async (path: string) => {
+			const report = `${path}.json`;
+			expect((await audit(path, '--report', report)).code).toBe(0);
+			return { ...(JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport), model: '' };
+		};
+		const ext = await reportOf(older);
+		expect(await reportOf(newer)).toEqual(ext);
+		expect(ext.totals.triangles).toBe(19);
 	});
 });

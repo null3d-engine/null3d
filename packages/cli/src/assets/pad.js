@@ -7,10 +7,10 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { readArguments, UsageError } from '../args.js';
 import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
-import { imageOf, MESHOPT, patchGltf, readGltfFile } from './glb-patch.js';
+import { imageOf, patchGltf, readGltfFile } from './glb-patch.js';
 import { findModels, MODEL_FILE } from './optimize.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
-import { DRACO, glTFIO, namedUris, useDraco } from './pipeline.js';
+import { glTFIO, namedUris, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 import { textureCoverage, textureKinds } from './textures.js';
 
@@ -159,27 +159,6 @@ const KIND_ORDER = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
 const READ_TYPES = new Set(['image/png', 'image/jpeg', 'image/ktx2']);
 
 /**
- * Renames the newer meshopt extension of a glTF JSON to the older one, whose data and fields it
- * shares, since glTF-Transform's reader knows the older name only. The JSON is the reader's own
- * copy.
- *
- * @param {any} json
- */
-function asOlderMeshopt(json) {
-	const [newer, older] = MESHOPT;
-	for (const list of [json.extensionsUsed, json.extensionsRequired])
-		list?.forEach((/** @type {string} */ name, /** @type {number} */ i) => {
-			if (name === newer) list[i] = older;
-		});
-	for (const item of [...(json.bufferViews ?? []), ...(json.buffers ?? [])]) {
-		const extension = item.extensions?.[newer];
-		if (!extension) continue;
-		item.extensions[older] = extension;
-		delete item.extensions[newer];
-	}
-}
-
-/**
  * The triangles that read each image of a model, and the kind of the slots that read it, by image
  * index. glTF-Transform reads the model only for these: nothing that it reads is written.
  *
@@ -188,16 +167,7 @@ function asOlderMeshopt(json) {
  * @returns {Promise<{ coverage: (CoverageGroup[] | undefined)[], kinds: TextureKind[] }>}
  */
 export async function readIslands(io, file) {
-	if ((file.json.extensionsUsed ?? []).includes(DRACO)) await useDraco(io);
-	let doc;
-	try {
-		const jsonDoc = await io.readAsJSON(file.path);
-		asOlderMeshopt(jsonDoc.json);
-		doc = await io.readJSON(jsonDoc);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`${basename(file.path)} is not a glTF file the tool can read: ${message}`);
-	}
+	const doc = await readModelToInspect(io, file.path);
 	// The reader makes one texture for each image, in the images' order.
 	const textures = doc.getRoot().listTextures();
 	const coverage = textureCoverage(doc);

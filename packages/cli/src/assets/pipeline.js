@@ -20,6 +20,7 @@ import { NULL3D_CLUSTERS, Null3dClusters } from './cluster-extension.js';
 import { bandClusters, clusterSummary, planClusters, storeClusters } from './clusters.js';
 import { dedup, dedupAccessors } from './dedup.js';
 import { quantizeMeshes, reorderMeshes } from './geometry.js';
+import { MESHOPT } from './glb-patch.js';
 import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import {
 	orderLevels,
@@ -167,15 +168,28 @@ export const DRACO = 'KHR_draco_mesh_compression';
 let dracoDecoder;
 
 /**
- * The Khronos mesh compression extension that the tool's glTF library cannot decode. A file that
- * requires it is refused with a message that names it, ahead of the library's own message.
+ * The Khronos name of meshopt's extension, which the tool's glTF library does not know. A model
+ * that a command rewrites is refused when it requires it, with a message that names it, ahead of
+ * the library's own message.
  */
 export const KHR_MESHOPT = 'KHR_meshopt_compression';
 
 /**
- * Reads a model, and turns a reader's failure into a message that names the file. A model with
- * Draco data loads Draco's decoder first, so the tool rewrites it without Draco. A model that
- * requires KHR_meshopt_compression is refused, since the tool cannot read its meshes.
+ * A reader's failure as a message that names the file.
+ *
+ * @param {string} path
+ * @param {unknown} error
+ */
+const unreadable = (path, error) =>
+	new Error(
+		`${basename(path)} is not a glTF file the tool can read: ${error instanceof Error ? error.message : String(error)}`,
+	);
+
+/**
+ * Reads a model that a command rewrites, and turns a reader's failure into a message that names
+ * the file. A model with Draco data loads Draco's decoder first, so the tool rewrites it without
+ * Draco. A model that requires KHR_meshopt_compression is refused: the glTF library reads it only
+ * under the older EXT_meshopt_compression name, and would write that name.
  *
  * @param {NodeIO} io
  * @param {string} path
@@ -190,8 +204,53 @@ export async function readModel(io, path) {
 	try {
 		return await io.read(path);
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`${basename(path)} is not a glTF file the tool can read: ${message}`);
+		throw unreadable(path, error);
+	}
+}
+
+/**
+ * Renames meshopt's Khronos extension in a glTF JSON to the older EXT_meshopt_compression, whose
+ * data and fields it shares, since the glTF library knows the older name only. The JSON is the
+ * reader's own copy.
+ *
+ * @param {any} json
+ */
+function asOlderMeshopt(json) {
+	const [newer, older] = MESHOPT;
+	for (const list of [json.extensionsUsed, json.extensionsRequired])
+		list?.forEach((/** @type {string} */ name, /** @type {number} */ i) => {
+			if (name === newer) list[i] = older;
+		});
+	for (const item of [...(json.bufferViews ?? []), ...(json.buffers ?? [])]) {
+		const extension = item.extensions?.[newer];
+		if (!extension) continue;
+		item.extensions[older] = extension;
+		delete item.extensions[newer];
+	}
+}
+
+/**
+ * Reads a model for a command that writes no model from it, such as an audit, a report or the
+ * texture padding, and turns a reader's failure into a message that names the file. A model that
+ * requires KHR_meshopt_compression is read under the older EXT_meshopt_compression name, whose
+ * data and fields it shares. A model with Draco data loads Draco's decoder first.
+ *
+ * @param {NodeIO} io
+ * @param {string} path
+ */
+export async function readModelToInspect(io, path) {
+	let jsonDoc;
+	try {
+		jsonDoc = await io.readAsJSON(path);
+	} catch (error) {
+		throw unreadable(path, error);
+	}
+	if ((jsonDoc.json.extensionsUsed ?? []).includes(DRACO)) await useDraco(io);
+	asOlderMeshopt(jsonDoc.json);
+	try {
+		return await io.readJSON(jsonDoc);
+	} catch (error) {
+		throw unreadable(path, error);
 	}
 }
 
@@ -200,7 +259,7 @@ export async function readModel(io, path) {
  *
  * @param {NodeIO} io
  */
-export async function useDraco(io) {
+async function useDraco(io) {
 	dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
 	io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
 }
