@@ -28,7 +28,7 @@ import {
 } from '@null3d/engine/light-map-stats';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
-import { lightMapText, pagePlace } from './audit.js';
+import { hasOwnAddress, lightMapText, pagePlace, shownPageName, withShownNames } from './audit.js';
 import {
 	areaCorners,
 	drawnPrimitives,
@@ -44,6 +44,7 @@ import { shownBytes } from './report.js';
 
 const OPTIONS = /** @type {const} */ ({
 	map: { type: 'string' },
+	'map-index': { type: 'string', default: '0' },
 	mesh: { type: 'string', multiple: true },
 	uv: { type: 'string', default: '1' },
 	threshold: { type: 'string', default: '0.001' },
@@ -59,12 +60,16 @@ const OPTIONS = /** @type {const} */ ({
 /** The holes that the report lists, in print and in JSON, and the holes listed under each node. */
 export const LISTED_HOLES = 20;
 
+/** The nodes that the report names for each light map index that it leaves out. */
+export const LISTED_NODES = 20;
+
 export const HELP = `Usage: bunx @null3d/cli assets lightmap-report --map <map.json> [--mesh <model.glb>]... [options]
 
 Reads a light map in the engine's baked-light format as assets.loadLightMap reads it, and prints
 the load's report: the radiance texels that are exactly zero and those that are near-black, in the
-files and after the load's padding; the holes that lit texels enclose after it (W1440); the
-direction's faults (W1441, W1442); and the GPU, engine and heap memory that the load takes.
+files and after the load's padding; the texels with a channel that is not finite; the holes that
+lit texels enclose after the padding (W1440); the direction's faults (W1441, W1442); and the GPU,
+engine and heap memory that the load takes.
 
 A texel or a sample is near-black when its largest channel, in linear light after the file's
 scale, is below --min-radiance. The default lies midway between the decodes of sRGB bytes 7 and 8
@@ -98,13 +103,23 @@ The holes are listed worst first, in print and in the JSON report alike: the hol
 touch first, then the larger, at most ${LISTED_HOLES}, with a count of the rest.
 
 A node's light map placement comes from its NEEDLE_components MeshRenderer, as the engine reads
-it. --scale and --offset place the coordinates of the nodes without one, as the material's
-lightMapRepeat and lightMapOffset do. The report names each node's placement.
+it. A node whose MeshRenderer names another light map index than --map-index is left out, and so
+is one whose index draws no map, such as -1, 1.5 or "0". The report lists the nodes left out by
+index, with a count. --scale and --offset place the coordinates of the nodes whose Needle data
+names no light map index, as the material's lightMapRepeat and lightMapOffset do. The report names
+each node's placement.
+
+A page whose name is an address of its own, such as https://cdn.example/page.bin, //cdn.example/
+page.bin or https:page.bin, is another site's, which the command cannot read. An inline page, a
+data: address, is read from its name as a download reads it.
 
 It exits with 1 when:
-  - the engine refuses the map, a page cannot be read, or the direction has a W1441 or W1442
-    fault, which the loader's directionCheck 'error' refuses;
+  - the engine refuses the map, a page cannot be read, its radiance holds a texel with a channel
+    that is not finite, or the direction has a W1441 or W1442 fault, which the loader's
+    directionCheck 'error' refuses;
   - a model cannot be read;
+  - no node of the models reads --map, while some name a light map index: the message names the
+    indexes that they name;
   - a node's mesh lacks the set that --uv names (W1443): it draws the wrong light, and the
     scene's strict lighting check refuses it; --uv 0 names the first set;
   - a node's share of exact-zero, near-black or below -0.5 samples is more than --threshold.
@@ -114,6 +129,8 @@ raise W1446, which needs the scene's lights: the page's lighting check raises it
 
 Options:
   --map <map.json>        The light map's metadata file
+  --map-index <n>         The index of --map among the light maps that the models' Needle data
+                          names (0)
   --mesh <model>          A .glb or .gltf model that the map lights; give it once for each model
   --uv <0|1>              The set of texture coordinates that the load's uvSet names (1)
   --threshold <share>     The largest share of a node's samples, from 0 to 1, that may be exactly
@@ -132,6 +149,8 @@ Options:
 /**
  * @typedef {object} LightmapReportArgs
  * @property {string} map
+ * @property {number} mapIndex The index of the map among the light maps that the models' Needle
+ *   data names.
  * @property {string[]} meshes
  * @property {0 | 1} uv
  * @property {number} threshold
@@ -169,6 +188,7 @@ export function parseLightmapReportArgs(args) {
 	const { values } = readArguments(args, OPTIONS, false);
 	const parsed = {
 		map: '',
+		mapIndex: 0,
 		meshes: /** @type {string[]} */ ([]),
 		uv: /** @type {0 | 1} */ (1),
 		threshold: 0.001,
@@ -191,6 +211,11 @@ export function parseLightmapReportArgs(args) {
 				`--mesh reads .glb and .gltf models, not "${basename(mesh)}". Run bunx @null3d/cli assets convert first`,
 			);
 	}
+	const mapIndex = Number(values['map-index']);
+	if (!/^[0-9]+$/.test(values['map-index']) || !Number.isSafeInteger(mapIndex))
+		throw new UsageError(
+			`--map-index takes a whole number of 0 or more, not "${values['map-index']}"`,
+		);
 	if (values.uv !== '0' && values.uv !== '1')
 		throw new UsageError(`--uv takes 0 or 1, not "${values.uv}"`);
 	const threshold = Number(values.threshold);
@@ -200,6 +225,7 @@ export function parseLightmapReportArgs(args) {
 	return {
 		...parsed,
 		map,
+		mapIndex,
 		meshes: meshes.map((mesh) => resolve(mesh)),
 		uv: values.uv === '0' ? 0 : 1,
 		threshold,
@@ -266,7 +292,8 @@ export function mapOptions(values, maps) {
  * @typedef {object} MapReport
  * @property {string} path
  * @property {{ width: number, height: number, encoding: string, scale: number, directionWidth: number, directionHeight: number, radianceFile: string, directionFile: string | null } | null} file
- *   The metadata, or null for a file that the engine refuses.
+ *   The metadata, or null for a file that the engine refuses. A page's name longer than a message
+ *   shows, such as an inline page's, is cut to its start and its length.
  * @property {number} padding
  * @property {number} minRadiance The near-black line, in linear light after the file's scale.
  * @property {[number, number] | null} directionLevel The sides of the direction level that the
@@ -340,6 +367,19 @@ export function mapOptions(values, maps) {
  * @property {{ samples: number, zero: number, nearBlack: number, judged: number, below: number, belowHalf: number, outside: number }} totals
  * @property {string[]} fallbackMeshes The meshes that lack the set and read their first one.
  * @property {string[]} missingMeshes The meshes that have neither set.
+ * @property {LeftOut[]} leftOut The nodes that it leaves out, by the light map index that they name.
+ */
+
+/**
+ * The nodes of a model that name one light map index other than the map's, which the command leaves
+ * out.
+ *
+ * @typedef {object} LeftOut
+ * @property {unknown} index The index as the node's MeshRenderer gives it.
+ * @property {boolean} draws False for an index that draws no map: one that is not a whole number of
+ *   0 or more, such as Unity's -1 for a renderer without a light map.
+ * @property {number} nodes
+ * @property {string[]} names The first of their names, at most the report's list.
  */
 
 /**
@@ -347,6 +387,8 @@ export function mapOptions(values, maps) {
  *
  * @typedef {object} LightmapReport
  * @property {MapReport} map
+ * @property {number} mapIndex The index of the map among the light maps that the models' Needle
+ *   data names.
  * @property {0 | 1} uv
  * @property {number} threshold
  * @property {ModelReport[]} models
@@ -377,25 +419,26 @@ const PLACEHOLDER_SITE = 'https://root.invalid';
 
 /**
  * True when a page's name starts at its site's root, such as `/light/page.bin`: where it lands
- * depends on the root, which the map's own folder does not give. The name is read from two folders
- * of different names, each deeper than the name can climb, so a name from the root lands at one
- * place from both, and any other name of the site lands inside each folder.
+ * depends on the root, which the map's own folder does not give. A name with an address of its own
+ * is another site's, never the root's. Any other name is read from two folders of different names,
+ * each deeper than the name can climb, so a name from the root lands at one place from both, and
+ * any other name of the site lands inside each folder.
  *
  * @param {string} name
  */
 function fromSiteRoot(name) {
-	const [first, second] = ['a', 'b'].map((folder) =>
-		payloadAddress(name, `${PLACEHOLDER_SITE}/${`${folder}/`.repeat(name.length + 1)}map.json`),
+	if (hasOwnAddress(name)) return false;
+	const [first, second] = ['a', 'b'].map(
+		(folder) =>
+			payloadAddress(name, `${PLACEHOLDER_SITE}/${`${folder}/`.repeat(name.length + 1)}map.json`)
+				.pathname,
 	);
-	return (
-		first?.origin === PLACEHOLDER_SITE &&
-		second?.origin === PLACEHOLDER_SITE &&
-		first.pathname === second.pathname
-	);
+	return first === second;
 }
 
 /**
- * The bytes of a light map's page, found by the engine's rule from the metadata's address.
+ * The bytes of a light map's page, found by the engine's rule from the metadata's address, or read
+ * from an inline page's name.
  *
  * @param {string} name
  * @param {string} path The metadata file.
@@ -412,14 +455,16 @@ function pageBytes(name, path, root, key) {
 	const place = pagePlace(name, path, root ?? parse(path).root);
 	if ('address' in place)
 		throw new Error(
-			`its ${key} is served from another site, at ${place.address}, so the command cannot read it`,
+			`its ${key} is served from another site, at ${shownPageName(name)}, so the command cannot read it`,
 		);
 	let bytes;
-	try {
-		bytes = readFileSync(place.file);
-	} catch (error) {
-		throw new Error(`its ${key} ${name} cannot be read: ${reasonOf(error)}`);
-	}
+	if ('bytes' in place) bytes = place.bytes;
+	else
+		try {
+			bytes = readFileSync(place.file);
+		} catch (error) {
+			throw new Error(`its ${key} ${name} cannot be read: ${reasonOf(error)}`);
+		}
 	return /** @type {ArrayBuffer} */ (
 		bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
 	);
@@ -470,8 +515,8 @@ export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root =
 		scale: file.scale,
 		directionWidth: file.directionWidth,
 		directionHeight: file.directionHeight,
-		radianceFile: file.radianceFile,
-		directionFile: file.directionFile ?? null,
+		radianceFile: shownPageName(file.radianceFile),
+		directionFile: file.directionFile === undefined ? null : shownPageName(file.directionFile),
 	};
 	if (file.metadata.proofOnly === true)
 		report.warnings.push({
@@ -492,7 +537,7 @@ export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root =
 	try {
 		levels = readLightMapPayloads(file, radianceBytes, directionBytes, level, padding);
 	} catch (error) {
-		return refuse(reasonOf(error));
+		return refuse(withShownNames(reasonOf(error), [file.radianceFile, file.directionFile]));
 	}
 	const { width, height, encoding, scale } = file;
 	const fileRadiance = { bytes: new Uint8Array(radianceBytes), width, height, encoding, scale };
@@ -654,24 +699,37 @@ function edgeOf(sx, sy, ex, ey) {
 const edgeValue = (edge, x, y) => edge.sign * (edge.dx * (y - edge.y) - edge.dy * (x - edge.x));
 
 /**
- * The placement of a node's light map coordinates: its Needle MeshRenderer's, as the engine reads
- * it, or the options' for a node without one.
+ * How a node reads the map. A node whose Needle MeshRenderer names the map's index reads it at the
+ * placement that the engine reads, and a node whose Needle data names no index reads it at the
+ * options' placement. A node that names another index reads another map, and one whose index the
+ * engine's reader refuses, such as -1, draws no map: each gives the index as it stands.
  *
  * @param {any} jsonNode The node's JSON.
- * @param {[number, number]} scale
- * @param {[number, number]} offset
- * @returns {Placement}
+ * @param {LightmapReportArgs} args
+ * @returns {{ placement: Placement } | { index: unknown, draws: boolean }}
  */
-function placementOf(jsonNode, scale, offset) {
-	const needle = needleLightMap(jsonNode?.extensions?.NEEDLE_components);
-	if (!needle) return { source: 'options', index: null, repeat: scale, offset };
-	const placed = needlePlacement(needle);
-	return {
-		source: 'NEEDLE_components',
-		index: needle.index,
-		repeat: [placed.repeat[0], placed.repeat[1]],
-		offset: [placed.offset[0], placed.offset[1]],
-	};
+function nodeMap(jsonNode, args) {
+	const extension = jsonNode?.extensions?.NEEDLE_components;
+	const needle = needleLightMap(extension);
+	if (needle) {
+		if (needle.index !== args.mapIndex) return { index: needle.index, draws: true };
+		const placed = needlePlacement(needle);
+		return {
+			placement: {
+				source: 'NEEDLE_components',
+				index: needle.index,
+				repeat: [placed.repeat[0], placed.repeat[1]],
+				offset: [placed.offset[0], placed.offset[1]],
+			},
+		};
+	}
+	// The engine's reader takes the first MeshRenderer, so its index alone decides.
+	const components = extension?.builtin_components;
+	const renderer = Array.isArray(components)
+		? components.find((component) => component?.name === 'MeshRenderer')
+		: undefined;
+	if (renderer?.lightmapIndex !== undefined) return { index: renderer.lightmapIndex, draws: false };
+	return { placement: { source: 'options', index: null, repeat: args.scale, offset: args.offset } };
 }
 
 /**
@@ -697,7 +755,7 @@ const dotOf = (a, b) =>
  * @param {any} json The model's JSON, for the placement that the reader drops.
  * @param {ReadMap} map
  * @param {LightmapReportArgs} args
- * @returns {{ nodes: NodeState[], fallbackMeshes: string[], missingMeshes: string[] }}
+ * @returns {{ nodes: NodeState[], fallbackMeshes: string[], missingMeshes: string[], leftOut: LeftOut[] }}
  */
 export function sampleModel(doc, json, map, args) {
 	const radiance = /** @type {RadiancePayload} */ (map.radiance);
@@ -715,6 +773,10 @@ export function sampleModel(doc, json, map, args) {
 	const jsonNodes = Array.isArray(json?.nodes) ? json.nodes : [];
 	/** @type {Map<Node, NodeState>} */
 	const states = new Map();
+	/** @type {Map<Node, ReturnType<typeof nodeMap>>} */
+	const reads = new Map();
+	/** @type {Map<string, LeftOut>} */
+	const leftOut = new Map();
 	/** @type {Set<string>} */
 	const fallbackMeshes = new Set();
 	/** @type {Set<string>} */
@@ -739,16 +801,29 @@ export function sampleModel(doc, json, map, args) {
 	for (const drawn of drawnPrimitives(doc)) {
 		const { node, mesh, primitive, matrix, copy, hidden } = drawn;
 		if (!TRIANGLE_MODES.has(primitive.getMode())) continue;
+		const index = nodeIndex.get(node) ?? -1;
+		let read = reads.get(node);
+		if (!read) {
+			read = nodeMap(jsonNodes[index], args);
+			reads.set(node, read);
+			if ('index' in read) {
+				const key = indexText(read.index);
+				const group = leftOut.get(key) ?? { ...read, nodes: 0, names: [] };
+				leftOut.set(key, group);
+				group.nodes++;
+				if (group.names.length < LISTED_NODES) group.names.push(node.getName() || `node ${index}`);
+			}
+		}
+		if (!('placement' in read)) continue;
 		let state = states.get(node);
 		if (!state) {
-			const index = nodeIndex.get(node) ?? -1;
 			state = {
 				name: node.getName() || `node ${index}`,
 				index,
 				mesh: mesh.getName() || `mesh ${meshIndex.get(mesh) ?? -1}`,
 				hidden,
 				copies: 0,
-				placement: placementOf(jsonNodes[index], args.scale, args.offset),
+				placement: read.placement,
 				triangles: 0,
 				samples: 0,
 				zero: 0,
@@ -886,6 +961,7 @@ export function sampleModel(doc, json, map, args) {
 		nodes: [...states.values()],
 		fallbackMeshes: [...fallbackMeshes].sort(),
 		missingMeshes: [...missingMeshes].sort(),
+		leftOut: [...leftOut.values()],
 	};
 }
 
@@ -920,6 +996,7 @@ async function sampleModels(map, args) {
 			totals: { samples: 0, zero: 0, nearBlack: 0, judged: 0, below: 0, belowHalf: 0, outside: 0 },
 			fallbackMeshes: [],
 			missingMeshes: [],
+			leftOut: [],
 		};
 		models.push(model);
 		let doc;
@@ -939,6 +1016,7 @@ async function sampleModels(map, args) {
 		}
 		model.fallbackMeshes = sampled.fallbackMeshes;
 		model.missingMeshes = sampled.missingMeshes;
+		model.leftOut = sampled.leftOut;
 		for (const state of sampled.nodes) {
 			const { touched, copyCount, ...node } = state;
 			node.copies = copyCount;
@@ -1072,8 +1150,16 @@ export async function lightmapReport(args) {
 			for (const reason of node.fails)
 				failures.push(`${shownPath(model.path)} ${node.name}: ${reason}`);
 	}
+	if (models.every((model) => model.nodes.length === 0)) {
+		const named = namedIndexes(models.flatMap((model) => model.leftOut));
+		if (named.length > 0)
+			failures.push(
+				`no node of the models reads light map ${args.mapIndex}, and their nodes name ${named.join(', ')}; give --map-index the index of --map among the models' light maps`,
+			);
+	}
 	return {
 		map: map.report,
+		mapIndex: args.mapIndex,
 		uv: args.uv,
 		threshold: args.threshold,
 		models,
@@ -1081,6 +1167,36 @@ export async function lightmapReport(args) {
 		pass: failures.length === 0,
 	};
 }
+
+/**
+ * The light map indexes that groups of left-out nodes name, with the nodes that name each over all
+ * the groups, in the order first named.
+ *
+ * @param {readonly LeftOut[]} groups
+ * @returns {string[]}
+ */
+function namedIndexes(groups) {
+	/** @type {Map<string, { draws: boolean, nodes: number }>} */
+	const byIndex = new Map();
+	for (const group of groups) {
+		const key = indexText(group.index);
+		const known = byIndex.get(key) ?? { draws: group.draws, nodes: 0 };
+		known.nodes += group.nodes;
+		byIndex.set(key, known);
+	}
+	return [...byIndex].map(
+		([index, { draws, nodes }]) =>
+			`${draws ? 'light map' : 'index'} ${index} (${counted(nodes, 'node')}${draws ? '' : ', which draws no map'})`,
+	);
+}
+
+/**
+ * A light map index as a node's MeshRenderer gives it, in JSON, so a text such as "0" keeps its
+ * quotes.
+ *
+ * @param {unknown} index
+ */
+const indexText = (index) => JSON.stringify(index) ?? String(index);
 
 /** @param {number} n */
 export const whole = (n) => n.toLocaleString('en-US');
@@ -1182,6 +1298,10 @@ export function lightmapReportLines(report) {
 		if (model.missingMeshes.length > 0)
 			lines.push(
 				`  W1443: ${model.missingMeshes.join(', ')} ${model.missingMeshes.length === 1 ? 'has' : 'have'} no ${set}${report.uv === 1 ? ' and no TEXCOORD_0' : ''}, so the light map has no place there`,
+			);
+		for (const group of model.leftOut)
+			lines.push(
+				`  left out: ${counted(group.nodes, 'node')} that ${group.nodes === 1 ? 'names' : 'name'} ${group.draws ? `light map ${indexText(group.index)}, not ${report.mapIndex}` : `index ${indexText(group.index)}, which draws no map`}: ${group.names.join(', ')}${group.nodes > group.names.length ? `, and ${whole(group.nodes - group.names.length)} more` : ''}`,
 			);
 		for (const node of model.nodes) {
 			const { placement } = node;

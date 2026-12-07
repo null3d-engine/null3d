@@ -935,7 +935,11 @@ A fully transparent texel never counts as black here. A cut-out map, such as a l
 
 In a folder, the command also lists the loose files that no model names. Those are each PNG, JPEG, WebP, AVIF or KTX2 image, and each light map in the engine's [baked-light format](../guides/baked-light-data.md). A light map's images are its light page and its direction page, at the sizes that its metadata gives. Each page must hold the bytes of its size, as the engine's reader checks.
 
-The command finds a page as the engine does. It reads the page's name as an address from the metadata file's address, and the root folder stands for the site's root. So a name with a query or an escape, or a name from the site's root, finds the file that the engine downloads. A page that another site serves is listed as not checked, with its address, and it does not fail the audit.
+The command finds a page as the engine does. It reads the page's name as an address from the metadata file's address, and the root folder stands for the site's root. An escape or a query in a name finds the file that the engine downloads. A name that starts at the site's root finds it too.
+
+A name with an address of its own is another site's, whatever host it names. A page that another site serves is listed as not checked, with its address, and it does not fail the audit. An inline page, a `data:` address, is read from the metadata file, which counts its bytes once.
+
+A metadata file up to one mebibyte is read whole. A larger one is read whole only when its first bytes look like a light map's metadata. An inline page can make the file as large as its page. A file that looks like one is listed as too large to read above 256 MiB, never skipped in silence.
 
 After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats and the images inside the models. They count the stored images by the map role that reads them, such as `baseColor` or `clearcoat`.
 
@@ -1040,6 +1044,7 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--map <map.json>` | The light map's metadata file | Required |
+| `--map-index <n>` | The index of `--map` among the light maps that the models' Needle data names | 0 |
 | `--mesh <model>` | A `.glb` or `.gltf` model that the map lights. Give it once for each model | The map's figures alone |
 | `--uv <0\|1>` | The set of texture coordinates that the load's `uvSet` names | 1 |
 | `--threshold <share>` | The largest share of a node's samples, from 0 to 1, that may be exactly zero, near-black or below -0.5 | 0.001 |
@@ -1061,7 +1066,7 @@ The report lists at most 20 holes, worst first, in print and in the JSON file al
 
 The command finds each page as the loader does, from the metadata's address. A page named from the site's root, such as `/light/page.bin`, lands where the root is, so without `--root` it fails, and the message names `--root`. Any other name, one that climbs above the map's folder too, is read from the map's folder on disk. A page's address stops at the site's root, so with `--root` a climb above it stops there too.
 
-Without `--root`, a name that climbs above the site's root cannot be detected. A page that another site serves cannot be read, so the map fails.
+Without `--root`, a name that climbs above the site's root cannot be detected. A name with an address of its own is another site's, whatever host it names, such as `https://cdn.example/page.bin`, `//cdn.example/page.bin` or `https:page.bin`. Those cannot be read, so the map fails. An inline page, a `data:` address, is read from its name as a download reads it.
 
 For each model and each of its nodes, the report gives these figures:
 
@@ -1074,13 +1079,16 @@ For each model and each of its nodes, the report gives these figures:
 
 The samples are the centers of the map's texels inside each triangle, and each triangle's centroid. A center on an edge that two triangles share counts once. The radiance is filtered at level 0 after the padding, and the direction is read at the level that the load makes. So the shares count texels of the map, not area on the screen.
 
-The direction is in world space, so the cosines assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it.
+The direction is in world space. The cosines therefore assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it. The option `--map-index` names the index of the map that it measures.
+
+The report leaves out a node that names another light map index. It lists such nodes by index, with a count. A node whose index draws no map is left out too, as -1, 1.5 or "0" is. The options `--scale` and `--offset` place only the nodes whose Needle data names no index.
 
 The command exits with 1 in these cases:
 
-- The engine refuses the map, or a page cannot be read.
+- The engine refuses the map, a page cannot be read, or the radiance holds a texel with a channel that is not finite.
 - The direction has a W1441 or W1442 fault, which `directionCheck: 'error'` refuses.
 - A model cannot be read.
+- No node of the models reads `--map`, while some name a light map index. The message names the indexes that they name.
 - A node's mesh lacks the set that `--uv` names (W1443). The node draws the wrong light, and the scene's strict lighting check refuses it. Pass `--uv 0` for a map on the first set.
 - A node's share of exact-zero, near-black or below -0.5 samples is more than `--threshold`. A share equal to it passes.
 

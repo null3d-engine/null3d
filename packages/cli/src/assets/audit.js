@@ -1,7 +1,16 @@
 // null3d assets audit: lists the images of a model or a folder of models, with what the download
 // and the GPU pay for each, and checks them against a budget file. Nothing is written but the
 // report.
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+	closeSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
 	BAKED_LIGHT_FORMAT,
@@ -54,7 +63,10 @@ UASTC. It names each image that nothing reads. For each base color map it gives 
 texels between UV islands and the share of pure black texels.
 
 In a folder, it also lists the loose files that no model names: images, and the engine's light
-maps with their light and direction pages.
+maps with their light and direction pages. A light map's page is found as the engine finds it: a
+name from another site is listed as not checked, and a data: page is read from the metadata file.
+A metadata file that looks like a light map's is read whole up to 256 MiB, and a larger one is
+listed as too large to read.
 
 A budget file sorts the models and loose files into classes by globs of their paths from the
 budget file's folder, and sets each class's limits: the largest side of an image, by map role
@@ -126,7 +138,8 @@ export function parseAuditArgs(args) {
  * @property {string} [format] A light map page's format, such as `rgb8`.
  * @property {'view' | 'data' | 'file'} place Where its bytes live: a buffer view, a data address, or
  *   a file of its own.
- * @property {string} [file] Its file's path from the root folder.
+ * @property {string} [file] Its file's path from the root folder: for a light map's inline page, the
+ *   metadata file that holds it.
  * @property {number} width 0 when its header gives no size.
  * @property {number} height
  * @property {number} levels The mip levels that it stores.
@@ -441,8 +454,20 @@ async function readModel(path, base, measures, reader) {
 /** The endings of the image files that the loose files of a folder may be. */
 const IMAGE_FILE = /\.(?:ktx2|png|jpe?g|webp|avif)$/i;
 
-/** The largest JSON file that the audit reads to see whether it is a light map's metadata. */
-const LIGHT_MAP_MOST_BYTES = 1 << 20;
+/** The largest JSON file that the audit reads whole to see whether it is a light map's metadata. */
+const LIGHT_MAP_READ_BYTES = 1 << 20;
+
+/**
+ * The head of a larger JSON file that the audit reads to see whether it looks like a light map's
+ * metadata, which an inline page can make as large as the page.
+ */
+const LIGHT_MAP_HEAD_BYTES = 1 << 16;
+
+/**
+ * The largest light map's metadata that the audit reads, well above any real map with inline
+ * pages. A larger file that looks like one is listed as too large to read.
+ */
+export const LIGHT_MAP_MOST_BYTES = 256 * (1 << 20);
 
 /** The reason of a caught error. */
 const reasonOf = (/** @type {unknown} */ error) =>
@@ -498,6 +523,115 @@ function looseImage(path, root) {
 /** The address that stands for the root folder when a light map's page name is read as an address. */
 const ROOT_ADDRESS = 'https://root.invalid/';
 
+/** Another address for the root folder, on another host, which `hasOwnAddress` reads a name from too. */
+const OTHER_ROOT_ADDRESS = 'https://other-root.invalid/';
+
+/**
+ * True when a light map's page name is an address of its own, which no site's address changes: a
+ * name with a scheme, such as `https://cdn.example/r.bin`, `https:r.bin` or `data:...`, and a name
+ * that names a host, such as `//cdn.example/r.bin`, which lands on that host from both stand-ins
+ * for the site. Such a name is never a file of the site. Throws the engine's reason for a name that
+ * is not an address.
+ *
+ * @param {string} name
+ */
+export function hasOwnAddress(name) {
+	if (URL.canParse(name)) return true;
+	return payloadAddress(name, ROOT_ADDRESS).host === payloadAddress(name, OTHER_ROOT_ADDRESS).host;
+}
+
+/**
+ * A page's name or address as a message gives it: in full when short, else its start and its
+ * length, so an inline page does not fill the message.
+ *
+ * @param {string} name
+ */
+export const shownPageName = (name) =>
+	name.length <= 120 ? name : `${name.slice(0, 80)}... (${counted(name.length, 'character')})`;
+
+/**
+ * An engine's message with each long page name of `names` cut as `shownPageName` cuts it.
+ *
+ * @param {string} message
+ * @param {readonly (string | undefined)[]} names
+ */
+export function withShownNames(message, names) {
+	let shown = message;
+	for (const name of names)
+		if (name !== undefined && shownPageName(name) !== name)
+			shown = shown.replaceAll(name, shownPageName(name));
+	return shown;
+}
+
+/**
+ * The bytes of an inline page, a `data:` address, as a download reads them by the fetch standard:
+ * the part after the first comma with its escapes decoded, then decoded from base64 when the part
+ * before the comma ends in `;base64`. Throws an `Error` for an address that a download refuses.
+ *
+ * @param {URL} address
+ * @returns {Uint8Array}
+ */
+export function dataPageBytes(address) {
+	const whole = new URL(address.href);
+	whole.hash = '';
+	const input = whole.href.slice('data:'.length);
+	const comma = input.indexOf(',');
+	if (comma < 0) throw new Error('it has no comma before its data');
+	const type = input.slice(0, comma).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+	const body = percentDecoded(input.slice(comma + 1));
+	if (!/;\x20*base64$/i.test(type)) return body;
+	let text = Buffer.from(body)
+		.toString('latin1')
+		.replace(/[\t\n\f\r ]/g, '');
+	if (text.length % 4 === 0) text = text.replace(/==?$/, '');
+	if (text.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(text))
+		throw new Error('its base64 does not decode');
+	return new Uint8Array(Buffer.from(text, 'base64'));
+}
+
+/**
+ * The bytes of a text whose `%` escapes of two hex digits stand for bytes, with the other characters
+ * as their UTF-8 bytes.
+ *
+ * @param {string} text
+ * @returns {Uint8Array}
+ */
+function percentDecoded(text) {
+	const bytes = new TextEncoder().encode(text);
+	const out = new Uint8Array(bytes.length);
+	let length = 0;
+	for (let at = 0; at < bytes.length; at++) {
+		const byte = /** @type {number} */ (bytes[at]);
+		const digits = byte === 0x25 && at + 2 < bytes.length ? hexByte(bytes, at + 1) : -1;
+		if (digits < 0) out[length++] = byte;
+		else {
+			out[length++] = digits;
+			at += 2;
+		}
+	}
+	return out.subarray(0, length);
+}
+
+/**
+ * The byte that two hex digits at `at` give, or -1 when they are not two hex digits.
+ *
+ * @param {Uint8Array} bytes
+ * @param {number} at
+ */
+function hexByte(bytes, at) {
+	const value = (/** @type {number} */ byte) =>
+		byte >= 48 && byte <= 57
+			? byte - 48
+			: byte >= 65 && byte <= 70
+				? byte - 55
+				: byte >= 97 && byte <= 102
+					? byte - 87
+					: -1;
+	const high = value(/** @type {number} */ (bytes[at]));
+	const low = value(/** @type {number} */ (bytes[at + 1]));
+	return high < 0 || low < 0 ? -1 : high * 16 + low;
+}
+
 /** A part of an address's path with its escapes decoded, or as it is when they do not decode. */
 const decodedPart = (/** @type {string} */ part) => {
 	try {
@@ -511,15 +645,29 @@ const decodedPart = (/** @type {string} */ part) => {
  * Where a light map's page lies, by the engine's rule: its name read as an address from the
  * metadata's address, with the root folder standing for the site's root, or the metadata's folder
  * when the metadata lies outside the root. A page of the site is a file there, from the address's
- * path with its escapes decoded. A page that another site serves is its address. Throws the
- * engine's reason for a name that is not an address.
+ * path with its escapes decoded. An inline page, a `data:` address, is its bytes. Any other page
+ * with an address of its own (`hasOwnAddress`) is another site's, whatever host it names, and is
+ * its name.
+ * Throws the engine's reason for a name that is not an address, and the download's for an inline
+ * page that does not decode.
  *
  * @param {string} name
  * @param {string} path The metadata file.
  * @param {string} root
- * @returns {{ file: string } | { address: string }}
+ * @returns {{ file: string } | { address: string } | { bytes: Uint8Array }}
  */
 export function pagePlace(name, path, root) {
+	if (hasOwnAddress(name)) {
+		const address = new URL(name, ROOT_ADDRESS);
+		if (address.protocol !== 'data:') return { address: name };
+		try {
+			return { bytes: dataPageBytes(address) };
+		} catch (error) {
+			throw new Error(
+				`its file name ${JSON.stringify(shownPageName(name))} is an inline page that a download refuses: ${reasonOf(error)}`,
+			);
+		}
+	}
 	const fromRoot = relative(root, path);
 	const outside = fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
 	const site = outside ? dirname(path) : root;
@@ -528,13 +676,12 @@ export function pagePlace(name, path, root) {
 		ROOT_ADDRESS,
 	);
 	const address = payloadAddress(name, metadata);
-	if (address.origin !== metadata.origin) return { address: address.href };
 	const parts = address.pathname.split('/').filter(Boolean).map(decodedPart);
 	const file = join(site, ...parts);
 	const climb = relative(site, file);
 	if (climb === '..' || climb.startsWith(`..${sep}`) || isAbsolute(climb))
 		throw new Error(
-			`its file name ${JSON.stringify(name)} decodes to a path outside the site's root`,
+			`its file name ${JSON.stringify(shownPageName(name))} decodes to a path outside the site's root`,
 		);
 	return { file };
 }
@@ -545,7 +692,7 @@ export function pagePlace(name, path, root) {
  * through the engine's own light-map reader, so each fault that the engine refuses is an error with
  * the engine's message; a page whose file cannot be read is one too. Each page is found by the
  * engine's rule (`pagePlace`), and a page that another site serves is a note, as the audit cannot
- * read it.
+ * read it. An inline page's bytes lie inside the metadata file, which counts them once.
  *
  * @param {string} path The metadata file.
  * @param {string} root
@@ -604,8 +751,34 @@ function lightMapRecord(path, root, text, bytes) {
 		}
 		if ('address' in place) {
 			record.notes.push(
-				`its ${page.key} is not checked: another site serves it, at ${place.address}`,
+				`its ${page.key} is not checked: another site serves it, at ${shownPageName(place.address)}`,
 			);
+			return;
+		}
+		const image = {
+			index,
+			mimeType: 'application/octet-stream',
+			format: page.format,
+			width: page.width,
+			height: page.height,
+			levels: 1,
+			uses: [{ role: page.role, material: null }],
+			gutter: null,
+			black: null,
+		};
+		if ('bytes' in place) {
+			try {
+				requirePayloadSize(file, page.payload, place.bytes.byteLength);
+			} catch (error) {
+				record.errors.push(withShownNames(reasonOf(error), [page.name]));
+			}
+			record.images.push({
+				...image,
+				name: `inline ${page.key}`,
+				place: 'data',
+				file: posix(relative(root, path)),
+				bytes: place.bytes.byteLength,
+			});
 			return;
 		}
 		const at = place.file;
@@ -623,19 +796,11 @@ function lightMapRecord(path, root, text, bytes) {
 		}
 		record.bytes += size;
 		record.images.push({
-			index,
+			...image,
 			name: basename(at),
-			mimeType: 'application/octet-stream',
-			format: page.format,
 			place: 'file',
 			file: posix(relative(root, at)),
-			width: page.width,
-			height: page.height,
-			levels: 1,
 			bytes: size,
-			uses: [{ role: page.role, material: null }],
-			gutter: null,
-			black: null,
 		});
 	});
 	return { record, file };
@@ -654,19 +819,34 @@ export function lightMapText(bytes) {
 
 /**
  * The record of a JSON file that a folder holds, when it is a light map in the engine's
- * baked-light format, or undefined for a file of another kind and for one too large to be a
- * light map's metadata.
+ * baked-light format, or undefined for a file of another kind. A file up to a mebibyte is read
+ * whole. A larger one is read whole only when its head looks like a light map's metadata
+ * (`looksLikeLightMap`), since inline pages make such a file as large as its pages. One that looks
+ * like one past the largest that the audit reads is listed as too large to read, never left out.
  *
  * @param {string} path The metadata file.
  * @param {string} root
+ * @param {number} [most] The largest metadata file that it reads.
  * @returns {LooseRecord | undefined}
  */
-export function lightMapOf(path, root) {
+export function lightMapOf(path, root, most = LIGHT_MAP_MOST_BYTES) {
 	let bytes;
 	let text;
 	try {
 		bytes = statSync(path).size;
-		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
+		if (bytes > LIGHT_MAP_READ_BYTES && !looksLikeLightMap(path)) return undefined;
+		if (bytes > most)
+			return {
+				path: posix(relative(root, path)),
+				kind: 'light map',
+				class: null,
+				bytes,
+				images: [],
+				errors: [],
+				notes: [
+					`it is not checked: it looks like a light map's metadata, and at ${shownBytes(bytes)} it is larger than the ${shownBytes(most)} that the audit reads`,
+				],
+			};
 		text = lightMapText(readFileSync(path));
 		const json = JSON.parse(text);
 		if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
@@ -674,6 +854,30 @@ export function lightMapOf(path, root) {
 		return undefined;
 	}
 	return lightMapRecord(path, root, text, bytes).record;
+}
+
+/**
+ * True when a JSON file's head looks like a light map's metadata: a JSON object, after a byte-order
+ * mark and white space, whose head names the light-map format or kind or a light-map page member.
+ *
+ * @param {string} path
+ */
+function looksLikeLightMap(path) {
+	const head = new Uint8Array(LIGHT_MAP_HEAD_BYTES);
+	const handle = openSync(path, 'r');
+	let read;
+	try {
+		read = readSync(handle, head, 0, head.length, 0);
+	} finally {
+		closeSync(handle);
+	}
+	const text = lightMapText(head.subarray(0, read)).trimStart();
+	return (
+		text.startsWith('{') &&
+		[`"${BAKED_LIGHT_FORMAT}"`, '"light-map"', '"radianceFile"', '"directionFile"'].some((member) =>
+			text.includes(member),
+		)
+	);
 }
 
 /**

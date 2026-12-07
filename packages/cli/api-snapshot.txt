@@ -184,6 +184,7 @@ null3d assets lightmap-diff <arguments>
 null3d assets lightmap-report
 	--help, -h: boolean = false
 	--map: string
+	--map-index: string = "0"
 	--mesh: string, repeatable
 	--min-radiance: string
 	--offset: string = "0,0"

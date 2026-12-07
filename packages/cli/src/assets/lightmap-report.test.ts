@@ -22,6 +22,7 @@ import {
 import { run as assets } from '../assets.js';
 import {
 	LISTED_HOLES,
+	LISTED_NODES,
 	type LightmapReport,
 	readMap,
 	triangleSamples,
@@ -60,8 +61,11 @@ interface NodeSpec {
 	normal?: number[] | null;
 	rotation?: number[];
 	scale?: number[];
-	/** A Needle MeshRenderer's light map index and lightmapScaleOffset. */
-	needle?: { index: number; x?: number; y?: number; z?: number; w?: number };
+	/**
+	 * A Needle MeshRenderer's light map index, as it stands, and lightmapScaleOffset. Without an
+	 * index the renderer names none.
+	 */
+	needle?: { index?: unknown; x?: number; y?: number; z?: number; w?: number };
 	hidden?: boolean;
 	/** The translations of the node's copies, with EXT_mesh_gpu_instancing. */
 	copies?: number[][];
@@ -587,7 +591,7 @@ describe('the samples', () => {
 			// Needle's offset counts from the top: z 0.5, w 0 places the node at v from 0.5 to 1.
 			{ name: 'needle-lit', corners: whole, needle: { index: 0, x: 0.5, y: 0.5, z: 0.5, w: 0 } },
 			// z 0, w 0.5 places it at u and v from 0 to 0.5, which the options would not.
-			{ name: 'needle-dark', corners: whole, needle: { index: 2, x: 0.5, y: 0.5, z: 0, w: 0.5 } },
+			{ name: 'needle-dark', corners: whole, needle: { index: 0, x: 0.5, y: 0.5, z: 0, w: 0.5 } },
 			{ name: 'options', corners: whole },
 		]);
 		const {
@@ -612,7 +616,7 @@ describe('the samples', () => {
 		});
 		expect(nodeOf(result, 'needle-dark')).toMatchObject({
 			zeroShare: 1,
-			placement: { source: 'NEEDLE_components', index: 2, offset: [0, 0] },
+			placement: { source: 'NEEDLE_components', index: 0, offset: [0, 0] },
 		});
 		expect(nodeOf(result, 'options')).toMatchObject({
 			zero: 0,
@@ -625,6 +629,128 @@ describe('the samples', () => {
 		expect(out).toContain(
 			"options (mesh options-mesh): placed by the options' scale 0.5 0.5, offset 0.5 0.5",
 		);
+	});
+
+	it('samples the nodes of --map-index and those that name no index, and lists the others by index', async () => {
+		// Lit but for a hole, which the nodes of other indexes cover and those of the map do not.
+		const map = writeMap('indexed', {
+			width: 8,
+			height: 8,
+			lit: (x, y) => (x >= 4 && x < 6 && y >= 4 && y < 6 ? null : LIT),
+		});
+		const lit = quad(0, 0, 0.4, 0.4);
+		const whole = quad(0, 0, 1, 1);
+		const model = await writeModel('indexed', [
+			{ name: 'zero', corners: lit, needle: { index: 0 } },
+			{ name: 'one-a', corners: whole, needle: { index: 1 } },
+			{ name: 'one-b', corners: whole, needle: { index: 1 } },
+			{ name: 'unlit', corners: whole, needle: { index: -1 } },
+			{ name: 'half', corners: whole, needle: { index: 1.5 } },
+			{ name: 'text', corners: whole, needle: { index: '0' } },
+			{ name: 'no-index', corners: lit, needle: {} },
+			{ name: 'plain', corners: lit },
+		]);
+		const {
+			code,
+			out,
+			report: result,
+		} = await report('--map', map, '--mesh', model, '--padding', '0');
+		expect(code).toBe(0);
+		expect(result.mapIndex).toBe(0);
+		const [read] = result.models;
+		expect(read?.nodes.map((node) => [node.name, node.placement.source])).toEqual([
+			['zero', 'NEEDLE_components'],
+			['no-index', 'options'],
+			['plain', 'options'],
+		]);
+		expect(read?.totals.samples).toBe(read?.nodes.reduce((sum, node) => sum + node.samples, 0));
+		expect(read?.totals.zero).toBe(0);
+		expect(result.map.holes.listed).toEqual([
+			expect.objectContaining({ texels: 4, samples: 0, nodes: [] }),
+		]);
+		expect(read?.leftOut).toEqual([
+			{ index: 1, draws: true, nodes: 2, names: ['one-a', 'one-b'] },
+			{ index: -1, draws: false, nodes: 1, names: ['unlit'] },
+			{ index: 1.5, draws: false, nodes: 1, names: ['half'] },
+			{ index: '0', draws: false, nodes: 1, names: ['text'] },
+		]);
+		expect(out).toContain('  left out: 2 nodes that name light map 1, not 0: one-a, one-b');
+		expect(out).toContain('  left out: 1 node that names index -1, which draws no map: unlit');
+		expect(out).toContain('  left out: 1 node that names index "0", which draws no map: text');
+		// The nodes of index 1 read the map when --map-index names it, and sample the hole.
+		const other = await report('--map', map, '--mesh', model, '--padding', '0', '--map-index', '1');
+		expect(other.code).toBe(1);
+		expect(other.report.models[0]?.nodes.map((node) => node.name)).toEqual([
+			'one-a',
+			'one-b',
+			'no-index',
+			'plain',
+		]);
+		expect(nodeOf(other.report, 'one-a').holesTouched).toBe(1);
+		expect(other.report.models[0]?.leftOut[0]).toEqual({
+			index: 0,
+			draws: true,
+			nodes: 1,
+			names: ['zero'],
+		});
+	});
+
+	it("lists at most the report's nodes for an index, with a count of the rest", async () => {
+		const map = writeMap('many-indexed', { width: 4, height: 4, lit: () => LIT });
+		const model = await writeModel(
+			'many-indexed',
+			Array.from({ length: 23 }, (_, k) => ({
+				name: `n${k}`,
+				corners: quad(0, 0, 1, 1),
+				needle: { index: k === 0 ? 0 : 3 },
+			})),
+		);
+		const { out, report: result } = await report('--map', map, '--mesh', model);
+		expect(result.models[0]?.leftOut).toEqual([
+			{
+				index: 3,
+				draws: true,
+				nodes: 22,
+				names: Array.from({ length: LISTED_NODES }, (_, k) => `n${k + 1}`),
+			},
+		]);
+		expect(out).toContain(
+			`  left out: 22 nodes that name light map 3, not 0: ${Array.from({ length: LISTED_NODES }, (_, k) => `n${k + 1}`).join(', ')}, and 2 more`,
+		);
+	});
+
+	it('fails a run in which no node of any model reads the map while some name an index', async () => {
+		const map = writeMap('unread', { width: 4, height: 4, lit: () => LIT });
+		const whole = quad(0, 0, 1, 1);
+		const first = await writeModel('unread-a', [
+			{ name: 'a', corners: whole, needle: { index: 1 } },
+		]);
+		const second = await writeModel('unread-b', [
+			{ name: 'b', corners: whole, needle: { index: 2 } },
+			{ name: 'c', corners: whole, needle: { index: -1 } },
+			{ name: 'd', corners: whole, needle: { index: 1 } },
+		]);
+		const both = await report('--map', map, '--mesh', first, '--mesh', second);
+		expect(both.code).toBe(1);
+		expect(both.report.failures).toEqual([
+			"no node of the models reads light map 0, and their nodes name light map 1 (2 nodes), light map 2 (1 node), index -1 (1 node, which draws no map); give --map-index the index of --map among the models' light maps",
+		]);
+		// The run is judged whole: one run for each map over the same models passes each, though
+		// a model in it has no node of that map.
+		for (const index of ['1', '2'])
+			expect(
+				(await report('--map', map, '--mesh', first, '--mesh', second, '--map-index', index)).code,
+			).toBe(0);
+		// A model without Needle data reads the map, so the run passes.
+		const plain = await writeModel('unread-c', [{ name: 'e', corners: whole }]);
+		expect((await report('--map', map, '--mesh', first, '--mesh', plain)).code).toBe(0);
+		// Nodes whose indexes draw no map alone fail the run too.
+		const unlit = await writeModel('unread-d', [
+			{ name: 'f', corners: whole, needle: { index: -1 } },
+		]);
+		expect((await report('--map', map, '--mesh', unlit)).report.failures).toEqual([
+			"no node of the models reads light map 0, and their nodes name index -1 (1 node, which draws no map); give --map-index the index of --map among the models' light maps",
+		]);
 	});
 
 	it('counts the samples outside 0 to 1, which read the edge texel', async () => {
@@ -874,6 +1000,14 @@ describe('the threshold', () => {
 			['--map', 'm.json', '--root', '/somewhere/else'],
 		])
 			expect(await run(...args)).toBe(1);
+		error.mockClear();
+		for (const index of ['-1', '1.5', 'x', '', ' 1', '1e2'])
+			expect(await run('--map', 'm.json', `--map-index=${index}`)).toBe(1);
+		expect(error.mock.calls.map((call) => String(call[0]))).toEqual(
+			['-1', '1.5', 'x', '', ' 1', '1e2'].map((index) =>
+				expect.stringContaining(`--map-index takes a whole number of 0 or more, not "${index}"`),
+			),
+		);
 	});
 });
 
@@ -1249,5 +1383,121 @@ describe('the pages', () => {
 					'its radianceFile is served from another site, at https://cdn.example/pages.bin, so the command cannot read it',
 			},
 		]);
+	});
+
+	it('never reads a name with an address of its own as a file of the site, with --root or without', async () => {
+		const site = join(scratch, 'own-address');
+		mkdirSync(join(site, 'maps'), { recursive: true });
+		const made = writeMap('own', { width: 2, height: 2, lit: () => LIT });
+		// The files that each name would find as a path of the site, from the root or the map.
+		const page = readFileSync(join(scratch, 'own-radiance.bin'));
+		writeFileSync(join(site, 'pages.bin'), page);
+		writeFileSync(join(site, 'maps', 'pages.bin'), page);
+		const path = join(site, 'maps', 'own.json');
+		const metadata = JSON.parse(readFileSync(made, 'utf8'));
+		for (const name of [
+			'https://root.invalid/pages.bin',
+			'//root.invalid/pages.bin',
+			'https:pages.bin',
+			'HTTPS://cdn.example/pages.bin',
+			'\\\\cdn.example\\pages.bin',
+		]) {
+			writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: name }));
+			for (const root of [[], ['--root', site]]) {
+				const result = await report('--map', path, ...root);
+				expect(result.code).toBe(1);
+				expect(result.report.map.faults).toEqual([
+					{
+						code: null,
+						message: `its radianceFile is served from another site, at ${name}, so the command cannot read it`,
+					},
+				]);
+			}
+		}
+	});
+
+	it('reads a name that climbs two folders from the map, with no --root', async () => {
+		const site = join(scratch, 'climb');
+		mkdirSync(join(site, 'deep', 'er'), { recursive: true });
+		mkdirSync(join(site, 'textures'), { recursive: true });
+		const made = writeMap('climb', { width: 2, height: 2, lit: () => LIT });
+		writeFileSync(
+			join(site, 'textures', 'x.bin'),
+			readFileSync(join(scratch, 'climb-radiance.bin')),
+		);
+		const path = join(site, 'deep', 'er', 'climb.json');
+		writeFileSync(
+			path,
+			JSON.stringify({
+				...JSON.parse(readFileSync(made, 'utf8')),
+				radianceFile: '../../textures/x.bin',
+			}),
+		);
+		const climbed = await report('--map', path);
+		expect(climbed.code).toBe(0);
+		expect(climbed.report.map.faults).toEqual([]);
+		expect(climbed.report.map.figures?.file.radiance.zero).toBe(0);
+	});
+
+	it('measures an inline page in base64 and in percent form, as a download reads it', async () => {
+		const made = writeMap('inline', {
+			width: 16,
+			height: 16,
+			lit: (x, y) => (x < 8 || y < 2 ? [x * 16, y * 16, 100] : null),
+			direction: { width: 8, height: 8, at: () => [0, 0, 127] },
+		});
+		const metadata = JSON.parse(readFileSync(made, 'utf8'));
+		const radiance = readFileSync(join(scratch, 'inline-radiance.bin'));
+		const direction = readFileSync(join(scratch, 'inline-direction.bin'));
+		const base64 = (bytes: Uint8Array) =>
+			`data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`;
+		const percent = (bytes: Uint8Array) =>
+			`data:,${[...bytes].map((byte) => `%${byte.toString(16).padStart(2, '0')}`).join('')}`;
+		/** A long name as the report gives it. */
+		const shown = (name: string) => `${name.slice(0, 80)}... (${name.length} characters)`;
+		const onDisk = await report('--map', made);
+		expect(onDisk.report.map.faults).toEqual([]);
+		const onDiskFile = onDisk.report.map.file;
+		if (!onDiskFile) throw new Error('the map on disk was not read');
+		const path = join(scratch, 'inline-page.json');
+		for (const [radianceFile, directionFile] of [
+			[base64(radiance), percent(direction)],
+			[percent(radiance), base64(direction)],
+		] as const) {
+			writeFileSync(path, JSON.stringify({ ...metadata, radianceFile, directionFile }));
+			const inline = await report('--map', path);
+			expect(inline.code).toBe(onDisk.code);
+			expect(inline.report.map.faults).toEqual([]);
+			expect(inline.report.map.figures).toEqual(onDisk.report.map.figures);
+			expect(inline.report.map.file).toEqual({
+				...onDiskFile,
+				radianceFile: shown(radianceFile),
+				directionFile: shown(directionFile),
+			});
+		}
+		// A page of the wrong size gets the engine's refusal, with its long name cut.
+		const short = base64(radiance.subarray(1));
+		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: short }));
+		expect((await report('--map', path)).report.map.faults).toEqual([
+			{
+				code: null,
+				message: `its "${shown(short)}" holds 767 bytes, and 16 x 16 texels of 3 bytes need 768`,
+			},
+		]);
+		// A page that a download refuses fails with the download's reason.
+		for (const [name, reason] of [
+			['data:;base64,AAEC=A==', 'its base64 does not decode'],
+			['data:no-comma', 'it has no comma before its data'],
+		]) {
+			writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: name }));
+			const refused = await report('--map', path);
+			expect(refused.code).toBe(1);
+			expect(refused.report.map.faults).toEqual([
+				{
+					code: null,
+					message: `its file name "${name}" is an inline page that a download refuses: ${reason}`,
+				},
+			]);
+		}
 	});
 });

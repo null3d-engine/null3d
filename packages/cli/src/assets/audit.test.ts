@@ -8,6 +8,7 @@ import {
 	setDefaultTimeout,
 	spyOn,
 } from 'bun:test';
+import * as fs from 'node:fs';
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -32,8 +33,17 @@ import {
 import { imageSize } from '../../../engine/src/scene/file-limits.ts';
 import { run as assets } from '../assets.js';
 import { encodePng } from '../png.js';
-import { type AuditReport, auditLines, auditModels, BLACK_RULE } from './audit.js';
+import {
+	type AuditReport,
+	auditLines,
+	auditModels,
+	BLACK_RULE,
+	dataPageBytes,
+	LIGHT_MAP_MOST_BYTES,
+	lightMapOf,
+} from './audit.js';
 import { headerSize, imageHeader, measureImage } from './audit-image.js';
+import { sceneBudget, sceneOf } from './budget.js';
 import { budgetOf } from './budget-file.js';
 import { encodePixels } from './encoder.js';
 import { type CoverageGroup, coverageMask, WRAP } from './padding.js';
@@ -745,6 +755,11 @@ describe('the loose files of a folder', () => {
 			['../../../../abs/r.bin', 'abs/r.bin'],
 			['https://cdn.example/r.bin', null],
 			['//cdn.example/r.bin?v=2', null],
+			// A name with an address of its own is another site's, even on the host that stands for
+			// the site, and even with the scheme alone, which a site of that scheme reads as a path.
+			['https://root.invalid/abs/r.bin', null],
+			['//root.invalid/abs/r.bin', null],
+			['https:r.bin', null],
 		];
 		for (const [k, [name]] of table.entries())
 			writeFileSync(
@@ -767,12 +782,13 @@ describe('the loose files of a folder', () => {
 		expect(maps.map((record) => record.images[0]?.name ?? null)).toEqual(
 			table.map(([, file]) => (file === null ? null : file.replace(/^.*\//, ''))),
 		);
-		expect(maps.at(-2)?.notes).toEqual([
-			'its radianceFile is not checked: another site serves it, at https://cdn.example/r.bin',
-		]);
-		expect(maps.at(-1)?.notes).toEqual([
-			'its radianceFile is not checked: another site serves it, at https://cdn.example/r.bin?v=2',
-		]);
+		expect(maps.map((record) => record.notes)).toEqual(
+			table.map(([name, file]) =>
+				file === null
+					? [`its radianceFile is not checked: another site serves it, at ${name}`]
+					: [],
+			),
+		);
 		// A note does not fail the audit.
 		expect(report.pass).toBe(true);
 		expect(auditLines(report)).toContain(
@@ -791,6 +807,210 @@ describe('the loose files of a folder', () => {
 		expect(broken.loose.find((record) => record.path === 'maps/m99.json')?.errors).toEqual([
 			'its file name "http://[" is not an address.',
 		]);
+	});
+
+	it('decodes an inline page as a browser downloads it, and refuses what a download refuses', () => {
+		// Each address with the bytes that Chromium and Firefox download from it, or null for one
+		// whose download fails.
+		const table: [string, string | null][] = [
+			['data:,abc', '616263'],
+			['data:,a%20b%2', '6120622532'],
+			['data:,%zz%41', '257a7a41'],
+			['data:application/octet-stream;base64,AAECAw==', '00010203'],
+			['data:;base64,AAECAw', '00010203'],
+			['data:;base64,AAECA', null],
+			['data:;base64,AAEC=A==', null],
+			['data:;base64,AA EC Aw==', '00010203'],
+			['data:;base64,AAECAw=', null],
+			['data:;base64,AAE%43Aw==', '00010203'],
+			['data:;BASE64,AAECAw==', '00010203'],
+			['data:; base64,AAECAw==', '00010203'],
+			['data:;base64 ,AAECAw==', '00010203'],
+			['data:text/plain;charset=utf-8;base64,aGk=', '6869'],
+			['data:;base64,aGk=#frag', '6869'],
+			['data:,a#b#c', '61'],
+			['data:abc', null],
+			['data:;base64,', ''],
+			['data:;base64,=', null],
+			['data:;base64,====', null],
+			['data:,\u00e9', 'c3a9'],
+			['data:;base64,-_-_', null],
+			['data:;base64,AAEC\u00e9', null],
+			[' data:,lead', '6c656164'],
+			['data:,trail   ', '747261696c'],
+			['data:;base64,AA\tEC\nAw==', '00010203'],
+			['data:,%00%ff', '00ff'],
+			['DATA:,upper', '7570706572'],
+			['data:;base64;x=1,AAAA', '41414141'],
+			['data:;base64%20,AAAA', '41414141'],
+			['data:;base64,AAAA====', null],
+			['data:;base64,A===', null],
+			['data:;base64,AB==', '00'],
+			['data:;base64,ABC=', '0010'],
+			['data:;base64,ABCD=', null],
+		];
+		const decoded = table.map(([name]) => {
+			try {
+				return Buffer.from(dataPageBytes(new URL(name))).toString('hex');
+			} catch {
+				return null;
+			}
+		});
+		expect(decoded).toEqual(table.map(([, bytes]) => bytes));
+	});
+
+	it('measures an inline page inside its metadata file, and refuses one of the wrong size or that does not decode', async () => {
+		const inline = join(scratch, 'inline-light');
+		writeLightMap(join(inline, 'room.json'), 8, 4);
+		const metadata = JSON.parse(readFileSync(join(inline, 'room.json'), 'utf8'));
+		const radiance = readFileSync(join(inline, 'room-radiance.bin'));
+		const direction = readFileSync(join(inline, 'room-direction.bin'));
+		rmSync(join(inline, 'room-radiance.bin'));
+		rmSync(join(inline, 'room-direction.bin'));
+		const base64 = (bytes: Uint8Array) =>
+			`data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`;
+		const percent = (bytes: Uint8Array) =>
+			`data:,${[...bytes].map((byte) => `%${byte.toString(16).padStart(2, '0')}`).join('')}`;
+		writeFileSync(
+			join(inline, 'room.json'),
+			JSON.stringify({
+				...metadata,
+				radianceFile: base64(radiance),
+				directionFile: percent(direction),
+			}),
+		);
+		const report = await auditModels(inline);
+		const [record] = report.loose;
+		expect(record?.errors).toEqual([]);
+		expect(record?.notes).toEqual([]);
+		// The metadata file holds the pages, so its size counts them, and they count no file of
+		// their own.
+		expect(record?.bytes).toBe(statSync(join(inline, 'room.json')).size);
+		expect(record?.images).toEqual([
+			expect.objectContaining({
+				name: 'inline radianceFile',
+				place: 'data',
+				file: 'room.json',
+				width: 8,
+				height: 8,
+				bytes: 8 * 8 * 3,
+				uses: [{ role: 'lightMap', material: null }],
+			}),
+			expect.objectContaining({
+				name: 'inline directionFile',
+				place: 'data',
+				file: 'room.json',
+				bytes: 4 * 4 * 3,
+				uses: [{ role: 'lightMapDirection', material: null }],
+			}),
+		]);
+		expect(report.totals.loose).toEqual({ count: 2, bytes: 8 * 8 * 3 + 4 * 4 * 3 });
+		expect(auditLines(report)).toContain(
+			`  inline radianceFile (lightMap; rgb8 8 x 8; ${shownBytes(8 * 8 * 3)} in room.json)`,
+		);
+		// A page of the wrong size gets the engine's refusal, and one that does not decode the
+		// download's.
+		const short = base64(radiance.subarray(1));
+		writeFileSync(
+			join(inline, 'room.json'),
+			JSON.stringify({ ...metadata, radianceFile: short, directionFile: 'data:;base64,AAECA' }),
+		);
+		const refused = await auditModels(inline);
+		expect(refused.pass).toBe(false);
+		expect(refused.loose[0]?.errors).toEqual([
+			`its "${short.slice(0, 80)}... (${short.length} characters)" holds 191 bytes, and 8 x 8 texels of 3 bytes need 192`,
+			'its file name "data:;base64,AAECA" is an inline page that a download refuses: its base64 does not decode',
+		]);
+	});
+
+	describe('light map metadata over a mebibyte', () => {
+		const large = join(scratch, 'large-light');
+		// A page of 1,024 x 512 texels, whose base64 makes the metadata file 2 MiB.
+		const side = [1024, 512] as const;
+		const page = new Uint8Array(side[0] * side[1] * 3).map((_, k) => k % 251);
+		const name = `data:application/octet-stream;base64,${Buffer.from(page).toString('base64')}`;
+		const members = {
+			format: 'null3d.baked-light',
+			version: 2,
+			kind: 'light-map',
+			width: side[0],
+			height: side[1],
+			encoding: 'rgb8',
+		};
+		const write = (file: string, text: string) => {
+			mkdirSync(large, { recursive: true });
+			writeFileSync(join(large, file), text);
+			return join(large, file);
+		};
+		/** The record of a metadata file, or undefined for one that the audit leaves out. */
+		const recordOf = (path: string, most?: number) => {
+			const read = spyOn(fs, 'readFileSync');
+			try {
+				const record = lightMapOf(path, large, most);
+				return {
+					record,
+					readWhole: read.mock.calls.some(([file]) => file === path),
+				};
+			} finally {
+				read.mockRestore();
+			}
+		};
+
+		it('reads one whose head names the format or a page, with a byte-order mark or white space first', () => {
+			const first = write('first.json', JSON.stringify({ ...members, radianceFile: name }));
+			const after = write('after.json', JSON.stringify({ radianceFile: name, ...members }));
+			const marked = write(
+				'marked.json',
+				`\uFEFF \n\t${JSON.stringify({ ...members, radianceFile: name })}`,
+			);
+			expect(statSync(first).size).toBeGreaterThan(2 * (1 << 20));
+			for (const path of [first, after, marked]) {
+				const { record, readWhole } = recordOf(path);
+				expect(readWhole).toBe(true);
+				expect(record?.errors).toEqual([]);
+				expect(record?.notes).toEqual([]);
+				expect(record?.images).toEqual([
+					expect.objectContaining({ place: 'data', bytes: page.byteLength }),
+				]);
+			}
+		});
+
+		it('lists one past the largest that it reads as too large, and never reads it', () => {
+			const path = write('capped.json', JSON.stringify({ ...members, radianceFile: name }));
+			const size = statSync(path).size;
+			const { record, readWhole } = recordOf(path, 1 << 21);
+			expect(readWhole).toBe(false);
+			expect(record).toEqual({
+				path: 'capped.json',
+				kind: 'light map',
+				class: null,
+				bytes: size,
+				images: [],
+				errors: [],
+				notes: [
+					`it is not checked: it looks like a light map's metadata, and at ${shownBytes(size)} it is larger than the ${shownBytes(1 << 21)} that the audit reads`,
+				],
+			});
+			expect(LIGHT_MAP_MOST_BYTES).toBe(256 * (1 << 20));
+		});
+
+		it('never reads a JSON file of another kind whole', () => {
+			const rows = Array.from({ length: 1 << 17 }, (_, k) => ({ row: k, value: k * 2 }));
+			const path = write('rows.json', JSON.stringify({ rows }));
+			expect(statSync(path).size).toBeGreaterThan(1 << 20);
+			expect(recordOf(path)).toEqual({ record: undefined, readWhole: false });
+		});
+
+		it("counts the file once in a scene's budget", async () => {
+			const path = write('first.json', JSON.stringify({ ...members, radianceFile: name }));
+			const scene = sceneOf({ lightMaps: [{ file: 'first.json', firstView: true }] }, 'scene.json');
+			const result = await sceneBudget(join(large, 'scene.json'), scene, undefined);
+			expect(result.errors).toEqual([]);
+			expect(result.warnings).toEqual([]);
+			expect(result.files.map((file) => [file.path, file.bytes])).toEqual([
+				['first.json', statSync(path).size],
+			]);
+		});
 	});
 
 	it('leaves out the loose files of a model given alone', async () => {
