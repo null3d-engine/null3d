@@ -15,7 +15,16 @@
 //
 // This module loads on first use, so a page that reads no baked light file downloads none of it.
 
-import { DEV } from '../shared/dev';
+import {
+	DIRECTION_TOLERANCE,
+	DIRECTION_UNIT,
+	type DirectionStats,
+	directionStats,
+	lightMapMemory,
+	lightMapStats,
+	radianceStats,
+} from '../../baked-light/stats.js';
+import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
 import {
@@ -25,7 +34,9 @@ import {
 	PROBE_FLOATS,
 	type ProbeCounts,
 } from './light-probes';
-import type { Texture } from './textures';
+import type { MemoryRoom, Texture } from './textures';
+
+export { directionLevelSize } from '../../baked-light/stats.js';
 
 /** The marker that every baked light file carries. */
 export const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
@@ -52,6 +63,8 @@ export interface BakedProbeGrid {
 /** The metadata of a split light map: where its binary payloads lie and how to read them. */
 export interface BakedLightMapFile {
 	readonly kind: 'light-map';
+	/** The file's JSON as it holds it, with the members that the engine does not read, frozen. */
+	readonly metadata: LightMapMetadata;
 	readonly width: number;
 	readonly height: number;
 	readonly encoding: LightMapEncoding;
@@ -92,6 +105,165 @@ export interface BakedLightMapData {
 	 * ring for the direction. It is undefined for a light map without a direction.
 	 */
 	readonly direction: Int8Array | undefined;
+	/** The texels across and down of `direction`, or 0 without one. */
+	readonly directionWidth: number;
+	readonly directionHeight: number;
+}
+
+/**
+ * A light map file's metadata as the file holds it: the engine's own members, which the load
+ * checked, and every member that the engine does not read, such as a bake tool's record of the
+ * scene it baked. A page or a test can read such a member to refuse a stale bake. `proofOnly: true`
+ * marks a map that a bake made to check its pipeline, and the load logs W1444 for it in every
+ * build. The object and every object in it are frozen.
+ *
+ * @category api/assets
+ */
+export interface LightMapMetadata {
+	/** The format's marker. */
+	readonly format: 'null3d.baked-light';
+	/** The format's version for a light map. */
+	readonly version: 2;
+	/** The file's kind. */
+	readonly kind: 'light-map';
+	/** The radiance's texels across. */
+	readonly width: number;
+	/** The radiance's texels down. */
+	readonly height: number;
+	/** How the radiance file encodes its texels. */
+	readonly encoding: LightMapEncoding;
+	/** The radiance file's name. */
+	readonly radianceFile: string;
+	/** Every other member, as the file holds it. */
+	readonly [member: string]: unknown;
+}
+
+/**
+ * The zero texels of a light map's radiance.
+ *
+ * @category api/assets
+ */
+export interface LightMapRadianceStats {
+	/** The texels across. */
+	readonly width: number;
+	/** The texels down. */
+	readonly height: number;
+	/** The texels in all. */
+	readonly texels: number;
+	/** The texels whose three color channels are exactly zero. */
+	readonly zero: number;
+	/** `zero` as a share of `texels`, from 0 to 1. */
+	readonly zeroShare: number;
+	/**
+	 * The zero texels whose zero region touches no edge of the page, through the texels beside
+	 * each other across and down: holes that lit texels enclose, rather than gutter.
+	 */
+	readonly enclosed: number;
+}
+
+/**
+ * The least, the largest and the mean value of one axis of a light map's direction, in the
+ * payload's steps, where 127 is a unit vector.
+ *
+ * @category api/assets
+ */
+export interface LightMapAxisStats {
+	/** The least value. */
+	readonly min: number;
+	/** The largest value. */
+	readonly max: number;
+	/** The mean value. */
+	readonly mean: number;
+}
+
+/**
+ * The figures of a light map's direction. Lengths and axes are in the payload's steps, where 127
+ * is a unit vector, and leave the zero-length texels out.
+ *
+ * @category api/assets
+ */
+export interface LightMapDirectionStats {
+	/** The texels across. */
+	readonly width: number;
+	/** The texels down. */
+	readonly height: number;
+	/** The texels in all. */
+	readonly texels: number;
+	/** The texels whose three axes are zero. */
+	readonly zero: number;
+	/**
+	 * The zero texels that lie under lit radiance. For the loaded direction, the file's own
+	 * radiance decides which texels are lit, so the padding's ring does not count.
+	 */
+	readonly zeroUnderLit: number;
+	/** The texels whose y axis is below zero. */
+	readonly down: number;
+	/** The texels whose length lies more than 2 steps from 127. */
+	readonly offUnit: number;
+	/** The shortest length, or 0 when every texel is zero. */
+	readonly lengthMin: number;
+	/** The longest length, or 0 when every texel is zero. */
+	readonly lengthMax: number;
+	/** The x axis. */
+	readonly x: LightMapAxisStats;
+	/** The y axis. */
+	readonly y: LightMapAxisStats;
+	/** The z axis. */
+	readonly z: LightMapAxisStats;
+}
+
+/**
+ * The figures of a light map's radiance and of its direction, if it has one.
+ *
+ * @category api/assets
+ */
+export interface LightMapPayloadStats {
+	/** The radiance's figures. */
+	readonly radiance: LightMapRadianceStats;
+	/** The direction's figures, or undefined for a map without a direction. */
+	readonly direction: LightMapDirectionStats | undefined;
+}
+
+/**
+ * The memory that a light map takes as it loads, in bytes.
+ *
+ * @category api/assets
+ */
+export interface LightMapMemory {
+	/** The GPU bytes of the radiance level. */
+	readonly radianceLevelBytes: number;
+	/** The GPU bytes of the direction level, or 0 for a map without a direction. */
+	readonly directionLevelBytes: number;
+	/** The GPU bytes of both levels. */
+	readonly gpuBytes: number;
+	/** The bytes of the engine's memory that hold both levels until their upload ends. */
+	readonly engineBytes: number;
+	/**
+	 * The bytes of every copy that the load makes on the page's JavaScript heap: the downloaded
+	 * payloads, a padded copy of each while padding is on, the direction resampled to its level
+	 * when the file holds another size, and the buffer of both levels.
+	 */
+	readonly hostBytes: number;
+	/** `engineBytes` and `hostBytes` together. */
+	readonly peakBytes: number;
+}
+
+/**
+ * What a light map's load measured, with the `report` option of `assets.loadLightMap`. `file`
+ * describes the payloads as the bake wrote them. `loaded` describes the textures that the GPU
+ * reads: the radiance after the load's padding, and the direction at its level after the padding
+ * and the resample. The two agree for a map loaded with `padding: 0` whose direction file is at
+ * half the radiance's sides.
+ *
+ * @category api/assets
+ */
+export interface LightMapReport {
+	/** The payloads as the files hold them. */
+	readonly file: LightMapPayloadStats;
+	/** The payloads as the textures hold them. */
+	readonly loaded: LightMapPayloadStats;
+	/** The memory that the load takes. */
+	readonly memory: LightMapMemory;
 }
 
 /**
@@ -127,6 +299,15 @@ export interface LightMapData {
 	 * a direction.
 	 */
 	readonly directionTexture: Texture | undefined;
+	/**
+	 * The metadata file's JSON as it holds it, frozen, with every member that the engine does not
+	 * read, such as a bake tool's record of the scene it baked.
+	 */
+	readonly metadata: LightMapMetadata;
+	/** What the load measured, with the load's `report` option, or undefined without it. */
+	readonly report: LightMapReport | undefined;
+	/** The warnings that the load raised, which the console shows too. */
+	readonly warnings: readonly EngineWarning[];
 }
 
 /** The bytes of each texel of a light map's radiance, by encoding. */
@@ -320,6 +501,7 @@ function readLightMapFile(file: Record<string, unknown>): BakedLightMapFile {
 		file.directionFile === undefined ? undefined : fileName(file.directionFile, 'directionFile');
 	return {
 		kind: 'light-map',
+		metadata: freezeAll(file) as unknown as LightMapMetadata,
 		width,
 		height,
 		encoding,
@@ -361,6 +543,8 @@ export function readLightMapPayloads(
 		);
 	const bytes = new Uint8Array(radiance);
 	let signed: Int8Array | undefined;
+	let directionWidth = 0;
+	let directionHeight = 0;
 	if (file.directionFile !== undefined) {
 		if (!direction) throw new Error(`its ${quote(file.directionFile)} was not downloaded`);
 		const directionTexels = file.directionWidth * file.directionHeight;
@@ -370,16 +554,6 @@ export function readLightMapPayloads(
 				`its ${quote(file.directionFile)} holds ${direction.byteLength} bytes, and ${file.directionWidth} x ${file.directionHeight} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
 			);
 		const raw = new Int8Array(direction);
-		if (DEV) {
-			// A payload whose bytes do not match its declared dimensions already fails the check
-			// above, which every build refuses. Zero-length directions are valid in a bake's unlit
-			// space, but a payload with none at all gives every surface no baked light.
-			const stats = directionStats(raw);
-			if (stats.zero > 0)
-				console.warn(
-					`null3D: a light map's direction payload has ${stats.zero} of ${stats.texels} texels of zero length. A zero direction weights no baked light. Check that the bake wrote the direction for every texel.`,
-				);
-		}
 		const [targetWidth, targetHeight] = directionSize ?? [width, height];
 		// Pad at the payload's own size, so a resample keeps the ring's lit edge beside each
 		// island instead of blending the black gutter into it. The ring is half the radiance's at
@@ -399,9 +573,250 @@ export function readLightMapPayloads(
 						targetWidth,
 						targetHeight,
 					);
+		directionWidth = targetWidth;
+		directionHeight = targetHeight;
 	}
 	const paddedRadiance = padding > 0 ? padRadiance(bytes, width, height, encoding, padding) : bytes;
-	return { width, height, encoding, scale, radiance: paddedRadiance, direction: signed };
+	return {
+		width,
+		height,
+		encoding,
+		scale,
+		radiance: paddedRadiance,
+		direction: signed,
+		directionWidth,
+		directionHeight,
+	};
+}
+
+/**
+ * What a light map's load checks in its payloads: whether it gives a report, whether the build is
+ * a development build, what a direction fault does, and the load's padding ring.
+ *
+ * @internal
+ */
+export interface LightMapChecks {
+	/** True to give the report; the payload warnings are raised in every build then. */
+	readonly report: boolean;
+	/** True in a development build, which raises the payload warnings. */
+	readonly dev: boolean;
+	/** `'error'` refuses a direction fault in every build, and `'off'` skips the direction checks. */
+	readonly directionCheck: 'warn' | 'error' | 'off';
+	/** The load's padding ring in texels. */
+	readonly padding: number;
+}
+
+/**
+ * The memory that a light map's load takes, from its metadata and padding.
+ *
+ * @internal
+ */
+export function lightMapFileMemory(file: BakedLightMapFile, padding: number): LightMapMemory {
+	return lightMapMemory({
+		width: file.width,
+		height: file.height,
+		encoding: file.encoding,
+		scale: file.scale,
+		direction: file.directionFile !== undefined,
+		directionWidth: file.directionWidth,
+		directionHeight: file.directionHeight,
+		padding,
+	});
+}
+
+/**
+ * The warnings that a light map's metadata raises in every build, before its payloads download:
+ * W1444 for a proof-only map, and W1445 when the map's levels would pass the engine memory's
+ * maximum or the texture memory budget. `memory` is what the load takes, `room` gives the engine
+ * memory and the textures as they stand, and `inFlight` the levels of other light-map loads that
+ * have not reached the GPU yet. The engine memory's size stands for what it holds, which it bounds
+ * from above. A maximum or a budget of 0 bounds nothing.
+ *
+ * @internal
+ */
+export function metadataWarnings(
+	file: BakedLightMapFile,
+	address: string,
+	memory: LightMapMemory,
+	room: MemoryRoom,
+	inFlight: number,
+): EngineWarning[] {
+	const warnings: EngineWarning[] = [];
+	if (file.metadata.proofOnly === true)
+		warnings.push({
+			code: 'W1444',
+			message: `proof-only light map; do not judge the venue: ${address}. Its metadata sets proofOnly to true, which a bake leaves out of its final maps.`,
+		});
+	const others = inFlight > 0 ? `, the ${amount(inFlight)} of light-map loads in flight` : '';
+	const passes: string[] = [];
+	const engineTotal = room.engineBytes + inFlight + memory.engineBytes;
+	if (room.engineMaximumBytes > 0 && engineTotal > room.engineMaximumBytes)
+		passes.push(
+			`its two levels take ${amount(memory.engineBytes)} of engine memory, which with the ${amount(room.engineBytes)} that the memory holds now${others} projects ${amount(engineTotal)}, past the memory maximum of ${amount(room.engineMaximumBytes)}`,
+		);
+	const textureTotal = room.textureBytes + inFlight + memory.gpuBytes;
+	if (room.textureBudgetBytes > 0 && textureTotal > room.textureBudgetBytes)
+		passes.push(
+			`its textures take ${amount(memory.gpuBytes)} of GPU memory, which with the ${amount(room.textureBytes)} that textures take now${others} projects ${amount(textureTotal)}, past the texture memory budget of ${amount(room.textureBudgetBytes)}`,
+		);
+	if (passes.length > 0)
+		warnings.push(
+			mapWarning(
+				'W1445',
+				address,
+				`${passes.join('; ')}. The load also holds ${amount(memory.hostBytes)} of copies on the page's JavaScript heap. Use a smaller map, the rgb8 encoding or a map for each part of the scene, or raise the limit after a measurement on the device`,
+			),
+		);
+	return warnings;
+}
+
+/**
+ * Measures a light map's payloads, and gives the report that the load asked for and the warnings
+ * that the payloads raise. `radiance` and `direction` are the downloaded files, and `map` is what
+ * `readLightMapPayloads` made of them. W1440 counts the zero radiance texels that lit texels
+ * enclose after the padding: holes that the padding could not fill, while zero texels joined to the
+ * page's edge are gutter. W1441 counts the zero-length direction texels at the direction level,
+ * after the padding and the resample, which can blend opposing directions to zero, whose radiance
+ * in the file is lit; an all-zero direction file raises it too. W1442 counts the texels of the
+ * direction file that are not unit vectors, before the resample shortens blended ones. With
+ * `directionCheck: 'error'`, a W1441 or W1442 fault throws an `Error` that names it.
+ *
+ * @internal
+ */
+export function checkLightMapPayloads(
+	file: BakedLightMapFile,
+	radiance: ArrayBuffer,
+	direction: ArrayBuffer | undefined,
+	map: BakedLightMapData,
+	address: string,
+	checks: LightMapChecks,
+): { report: LightMapReport | undefined; warnings: EngineWarning[] } {
+	const warnings: EngineWarning[] = [];
+	const hasDirection = file.directionFile !== undefined && direction !== undefined;
+	const raise = checks.report || checks.dev;
+	const directionChecks =
+		hasDirection && checks.directionCheck !== 'off' && (raise || checks.directionCheck === 'error');
+	if (!raise && !directionChecks) return { report: undefined, warnings };
+	const { width, height, encoding, scale } = file;
+	const fileRadiance = { bytes: new Uint8Array(radiance), width, height, encoding, scale };
+	const fileDirection = hasDirection
+		? { bytes: new Int8Array(direction), width: file.directionWidth, height: file.directionHeight }
+		: undefined;
+	const loadedRadiance = { bytes: map.radiance, width, height, encoding, scale };
+	const loadedDirection = map.direction && {
+		bytes: map.direction,
+		width: map.directionWidth,
+		height: map.directionHeight,
+	};
+	// A load that neither padded nor resampled keeps the files' own bytes, so their figures serve.
+	const unchanged =
+		map.radiance.buffer === radiance &&
+		(map.direction === undefined ||
+			(map.direction.buffer === direction &&
+				map.directionWidth === file.directionWidth &&
+				map.directionHeight === file.directionHeight));
+	let report: LightMapReport | undefined;
+	if (checks.report) {
+		const fileStats = lightMapStats(fileRadiance, fileDirection);
+		report = {
+			file: fileStats,
+			loaded: unchanged ? fileStats : lightMapStats(loadedRadiance, loadedDirection, fileRadiance),
+			memory: lightMapFileMemory(file, checks.padding),
+		};
+	}
+	// Without a report, each check measures only what its warning needs.
+	const loaded = report
+		? report.loaded.radiance
+		: raise
+			? radianceStats(loadedRadiance)
+			: undefined;
+	if (loaded && loaded.enclosed > 0)
+		warnings.push(
+			mapWarning(
+				'W1440',
+				address,
+				`${count(loaded.enclosed, loaded.texels)} radiance texels are exactly zero in holes that lit texels enclose after the load's padding, so a surface whose light map coordinates land on them draws no baked light. Re-bake the charts that hold them. Zero texels joined to the page's edge are gutter, which raises nothing`,
+			),
+		);
+	if (directionChecks && fileDirection && loadedDirection) {
+		const faults = directionFaults(
+			report?.file.direction ?? directionStats(fileDirection),
+			report?.loaded.direction ?? directionStats(loadedDirection, fileRadiance),
+			address,
+		);
+		const first = faults[0];
+		if (checks.directionCheck === 'error' && first)
+			throw new Error(`directionCheck 'error' refused it for ${first.code}: ${first.detail}`);
+		if (raise) for (const fault of faults) warnings.push(fault.warning);
+	}
+	return { report, warnings };
+}
+
+/** The W1441 and W1442 faults of a light map's direction, each as a warning and as its detail. */
+function directionFaults(
+	inFile: DirectionStats,
+	loaded: DirectionStats,
+	address: string,
+): { code: WarningCode; detail: string; warning: EngineWarning }[] {
+	const faults: { code: WarningCode; detail: string }[] = [];
+	if (inFile.zero === inFile.texels)
+		faults.push({
+			code: 'W1441',
+			detail:
+				'its direction file holds only zero-length texels, so no surface gets a direction. Re-bake the direction, or leave directionFile out of the metadata for a map without one',
+		});
+	else if (loaded.zeroUnderLit > 0)
+		faults.push({
+			code: 'W1441',
+			detail: `${count(loaded.zeroUnderLit, loaded.texels)} texels of its ${loaded.width} x ${loaded.height} direction level have zero length after the load's padding and resample, where the file's radiance is lit. Re-bake the direction for every lit texel, and write the direction file at half the radiance's sides so the load does not resample it`,
+		});
+	if (inFile.offUnit > 0)
+		faults.push({
+			code: 'W1442',
+			detail: `${count(inFile.offUnit, inFile.texels)} texels of its direction file are not unit vectors: their lengths run from ${steps(inFile.lengthMin)} to ${steps(inFile.lengthMax)} steps, and a unit vector is ${DIRECTION_UNIT} within ${DIRECTION_TOLERANCE}. Write each direction as its unit vector times ${DIRECTION_UNIT}`,
+		});
+	return faults.map((fault) => ({
+		...fault,
+		warning: mapWarning(fault.code, address, fault.detail),
+	}));
+}
+
+/** A warning about the light map at `address`, as the load raises it. */
+function mapWarning(code: WarningCode, address: string, detail: string): EngineWarning {
+	return { code, message: `light map ${address}: ${detail}.` };
+}
+
+/** `part` of `whole`, as a message gives it. */
+function count(part: number, whole: number): string {
+	return `${part.toLocaleString('en-US')} of ${whole.toLocaleString('en-US')}`;
+}
+
+/** A length in a direction payload's steps, to one decimal. */
+function steps(length: number): string {
+	return length.toFixed(1);
+}
+
+/** Bytes in MiB or KiB to one decimal, or in bytes below a KiB. */
+function amount(bytes: number): string {
+	if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+	if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+	return `${bytes} bytes`;
+}
+
+/**
+ * Freezes a parsed JSON value and every object and array in it. The walk keeps its own stack, so
+ * a file nested deeper than the call stack still freezes.
+ */
+function freezeAll<T>(value: T): T {
+	const stack: unknown[] = [value];
+	while (stack.length > 0) {
+		const item = stack.pop();
+		if (typeof item !== 'object' || item === null) continue;
+		Object.freeze(item);
+		if (Array.isArray(item)) for (const element of item) stack.push(element);
+		else for (const key of Object.keys(item)) stack.push((item as Record<string, unknown>)[key]);
+	}
+	return value;
 }
 
 /**
@@ -624,32 +1039,6 @@ function averageRadiance(
 		out[to + c * 2] = half & 0xff;
 		out[to + c * 2 + 1] = half >> 8;
 	}
-}
-
-/**
- * The counts that a light map's direction payload gives: its texel count, the texels whose three
- * axes are zero, and the texels whose y axis points down. A zero direction weights no baked
- * light, and a down direction can put a floor in shadow. The development warning and the
- * repository's inspector read these counts.
- *
- * @internal
- */
-export function directionStats(direction: Int8Array): {
-	texels: number;
-	zero: number;
-	down: number;
-} {
-	const texels = Math.floor(direction.length / DIRECTION_BYTES);
-	let zero = 0;
-	let down = 0;
-	for (let at = 0; at + DIRECTION_BYTES <= direction.length; at += DIRECTION_BYTES) {
-		const x = direction[at] as number;
-		const y = direction[at + 1] as number;
-		const z = direction[at + 2] as number;
-		if (x === 0 && y === 0 && z === 0) zero++;
-		if (y < 0) down++;
-	}
-	return { texels, zero, down };
 }
 
 /**

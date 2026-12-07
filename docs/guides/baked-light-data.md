@@ -176,11 +176,33 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 3.4 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 5.9 KB after Brotli. A page that reads no baked light file downloads none of it.
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
 The loader pads each lit island at load, so a sample beside it reads the island's edge instead of the unlit space. `padding` sets the ring's width in texels at the radiance's resolution, and the default is 8. The direction takes a ring of half as many texels, rounded up. Padding is in memory only, a large map copies each payload once during the build, the padded direction stays beside the map, and a ring of 0 turns it off.
+
+The result keeps the metadata file's JSON as `metadata`, frozen, with the members that the engine does not read. A bake tool can record there what it baked, such as a hash of each scene file. A page or a test can then read it to refuse a stale bake.
+
+`warnings` lists what the load found, each as a `{ code, message }`. The console also prints each one, as `null3D W1441: <message>`. A test asserts the codes, which stay fixed while a message's words change. [What the loader checks](#what-the-loader-checks) lists them.
+
+`report: true` measures the map as it loads and gives the figures as `report`. `report.file` describes the payloads as the bake wrote them. `report.loaded` describes the textures after the padding and the resample.
+
+Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance. `report.memory` gives the GPU bytes of both levels, and the engine memory and JavaScript copies that the load holds until the upload ends. The figures come from `@null3d/engine/light-map-stats`. That module imports nothing, so a Node tool can import it to compute the same figures from the files.
+
+```ts
+const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1, report: true });
+if (map.metadata.proofOnly === true) page.post('banner', 'Proof bake: do not judge the light');
+const loaded = map.report?.loaded.direction;
+console.log(`${loaded?.zeroUnderLit} zero directions under light`, map.warnings);
+```
+
+<details>
+<summary>Technical details: what the report costs</summary>
+
+The measure reads each payload once, and a second time for the loaded figures when the load padded or resampled them. It keeps one byte for each radiance texel while it looks for enclosed holes, and one for each direction texel. On a 4096 x 4096 `rgb8` map with a 2048 x 2048 direction, the whole measure took about 0.55 s on a busy Apple M-series Mac, where the load's own padding and resample took about 0.8 s. A load without `report`, in a production build, measures nothing.
+
+</details>
 
 A model's own materials take a light map in place with [`setMaps`](../api/materials.md#changing-the-maps), so a new bake makes no new material. [`prefab.materialValues`](../api/assets.md#the-materials-of-a-model) tells which materials can take one:
 
@@ -265,6 +287,18 @@ The repository's light-map inspector page shows a map's radiance and its directi
 - a payload that is not base64.
 
 A download that fails, or a reader that does not load, throws one of the loader errors that [Assets](../api/assets.md#errors) lists.
+
+The loader also raises warnings, which leave the map loaded. Each prints as `null3D <code>: <message>`, which names the map's address, and goes into the map's `warnings`:
+
+- W1440: zero radiance texels in holes that lit texels enclose after the padding. A surface whose coordinates land in such a hole draws no baked light. Zero texels joined to the page's edge are gutter and raise nothing.
+- W1441: zero-length direction texels at the direction level, after the padding and the resample, where the file's radiance is lit. A direction file of zero-length texels alone raises it too. A zero direction under unlit radiance is valid, since no surface reads light there.
+- W1442: texels of the direction file whose length lies more than 2 steps from 127, so they are not unit vectors.
+- W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline.
+- W1445: a map whose two levels would pass the engine memory's maximum, counted with the memory's size and the other light-map loads in flight, or would pass the texture memory budget. The message names the map, the projected total and the limit.
+
+A development build raises W1440, W1441 and W1442, and so does any build for a load with `report: true`. Those checks read every texel, so a production load runs them only on request. Every build raises W1444 and W1445. They read the metadata alone, before the payloads download, and a proof map or a page past its memory is a fault that a shipped build must show.
+
+`directionCheck` sets what a direction fault does. `'warn'` is the default. `'error'` refuses the map with [E1434](../errors/E1434.md) in every build, and the message names the code, so an asset test can fail on a bad bake. `'off'` skips the direction checks.
 
 ## Limits
 

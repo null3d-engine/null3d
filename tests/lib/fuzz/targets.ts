@@ -15,6 +15,10 @@ import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-f
 import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
 import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
 import {
+	checkLightMapPayloads,
+	directionLevelSize,
+	lightMapFileMemory,
+	metadataWarnings,
 	readBakedLight,
 	readLightMapPayloads,
 } from '../../../packages/engine/src/scene/baked-light.ts';
@@ -481,7 +485,7 @@ export const TARGETS: readonly Target[] = [
 	{
 		name: 'baked-light',
 		reads:
-			"baked light files, probe grids and light maps (`readBakedLight`), and a light map's payloads at the sizes its metadata gives (`readLightMapPayloads`)",
+			"baked light files, probe grids and light maps (`readBakedLight`), a light map's payloads at the sizes its metadata gives (`readLightMapPayloads`), and the load's warnings and report of them (`metadataWarnings`, `checkLightMapPayloads`)",
 		mutators: TEXT,
 		read(bytes) {
 			const file = readBakedLight(text(bytes));
@@ -493,11 +497,31 @@ export const TARGETS: readonly Target[] = [
 			const direction = file.directionWidth * file.directionHeight * 3;
 			if (!(radiance <= PAYLOAD_MOST && direction <= PAYLOAD_MOST))
 				throw new Error("the payloads are past the harness's size");
-			readLightMapPayloads(
+			const radianceBytes = new ArrayBuffer(radiance);
+			const directionBytes =
+				file.directionFile === undefined ? undefined : new ArrayBuffer(direction);
+			const memory = lightMapFileMemory(file, 8);
+			// A small memory maximum and budget, so every map passes them and the warning's text is
+			// made.
+			const room = {
+				engineBytes: 1,
+				engineMaximumBytes: 1,
+				textureBytes: 1,
+				textureBudgetBytes: 1,
+			};
+			metadataWarnings(file, 'fuzz/light-map.json', memory, room, 1);
+			const map = readLightMapPayloads(
 				file,
-				new ArrayBuffer(radiance),
-				file.directionFile === undefined ? undefined : new ArrayBuffer(direction),
+				radianceBytes,
+				directionBytes,
+				directionLevelSize(file.width, file.height),
 			);
+			checkLightMapPayloads(file, radianceBytes, directionBytes, map, 'fuzz/light-map.json', {
+				report: true,
+				dev: true,
+				directionCheck: 'warn',
+				padding: 8,
+			});
 		},
 		refuses: plainError,
 	},

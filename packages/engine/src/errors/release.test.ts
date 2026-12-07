@@ -1,11 +1,17 @@
 // Release builds drop the development checks: the Vite plugin defines the development constant as
 // false in production builds, and the bundler removes every check as dead code. This builds the
-// scene API and the sketch runner, which runs the frame loop, both ways and compares.
+// scene API and the sketch runner, which runs the frame loop, both ways and compares. It also builds
+// the asset loader as a shipped game does and loads a light map with it, for the warnings that every
+// build keeps.
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import null3d from '@null3d/vite-plugin';
 import { build, type Rollup } from 'vite';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { ResidencyGroups } from '../scene/residency';
+import type { Textures } from '../scene/textures';
 
 /** The component names of the vector checks, which only the development checks contain. */
 const CHECK_CODE = /["']x["'],\s*["']y["'],\s*["']z["'],\s*["']w["']/;
@@ -55,6 +61,106 @@ describe('release builds', () => {
 			console.log(
 				`scene API, minified: ${development.length} bytes with checks, ${release.length} without`,
 			);
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
+		'raise the light-map warnings that every build raises, and the payload ones only on request',
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), 'null3d-release-'));
+			const realFetch = globalThis.fetch;
+			const realWarn = console.warn;
+			try {
+				await build({
+					configFile: false,
+					logLevel: 'silent',
+					mode: 'production',
+					plugins: [null3d()],
+					build: {
+						outDir: folder,
+						emptyOutDir: true,
+						minify: true,
+						lib: {
+							entry: join(import.meta.dirname, '..', 'scene/assets.ts'),
+							formats: ['es'],
+							fileName: 'assets',
+						},
+					},
+				});
+				const { Assets } = (await import(join(folder, 'assets.js'))) as {
+					Assets: typeof import('../scene/assets').Assets;
+				};
+				// A 3 x 3 map whose metadata marks a proof, with a dark texel in its middle that lit
+				// texels enclose, and a zero direction.
+				const answers: Record<string, string | Uint8Array> = {
+					'https://game.example/map.json': JSON.stringify({
+						format: 'null3d.baked-light',
+						version: 2,
+						kind: 'light-map',
+						width: 3,
+						height: 3,
+						encoding: 'rgb8',
+						directionWidth: 1,
+						directionHeight: 1,
+						radianceFile: 'radiance.bin',
+						directionFile: 'direction.bin',
+						proofOnly: true,
+					}),
+					'https://game.example/radiance.bin': new Uint8Array(27).fill(9).fill(0, 12, 15),
+					'https://game.example/direction.bin': new Uint8Array(3),
+				};
+				globalThis.fetch = (async (input: string | URL) => {
+					const body = answers[String(input)];
+					if (body === undefined) return new Response('', { status: 404 });
+					return new Response(body as BodyInit, {
+						headers: { 'content-length': String(body.length) },
+					});
+				}) as typeof fetch;
+				const printed: string[] = [];
+				console.warn = (message: unknown) => printed.push(String(message));
+				const room = {
+					engineBytes: 1000,
+					engineMaximumBytes: 1010,
+					textureBytes: 0,
+					textureBudgetBytes: 0,
+				};
+				const made = { width: 3, height: 3 };
+				const textures = {
+					residency: new ResidencyGroups(),
+					memoryRoom: () => room,
+					fromDataLevels: () => made,
+					fromData: () => made,
+				} as unknown as Textures;
+				const shipped = await new Assets(textures, 'https://game.example/').loadLightMap(
+					'/map.json',
+				);
+				// A release build drops the payload checks, but not the proof and the memory ones.
+				expect(shipped.warnings.map((warning) => warning.code)).toEqual(['W1444', 'W1445']);
+				expect(printed[0]).toStartWith(
+					'null3D W1444: proof-only light map; do not judge the venue: https://game.example/map.json',
+				);
+				expect(printed[1]).toStartWith('null3D W1445: light map https://game.example/map.json');
+				const reported = await new Assets(textures, 'https://game.example/').loadLightMap(
+					'/map.json',
+					{ report: true, padding: 0 },
+				);
+				expect(reported.warnings.map((warning) => warning.code)).toEqual([
+					'W1444',
+					'W1445',
+					'W1440',
+					'W1441',
+				]);
+				expect(reported.report?.file.radiance.zero).toBe(1);
+				const refused = new Assets(textures, 'https://game.example/').loadLightMap('/map.json', {
+					directionCheck: 'error',
+				});
+				await expect(refused).rejects.toThrow("directionCheck 'error' refused it for W1441");
+			} finally {
+				globalThis.fetch = realFetch;
+				console.warn = realWarn;
+				rmSync(folder, { recursive: true, force: true });
+			}
 		},
 		scaledBudget(60_000),
 	);

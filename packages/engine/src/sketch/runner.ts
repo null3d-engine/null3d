@@ -1033,7 +1033,12 @@ export class SketchRunner {
 		);
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
-		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
+		this.core = new CoreMemory(
+			glue,
+			sketch.memory,
+			glue.arraysMovedAddress(),
+			(device.memoryMaximumMiB ?? 0) * 1024 * 1024,
+		);
 		const {
 			shadowTiles,
 			shadowTileSize,

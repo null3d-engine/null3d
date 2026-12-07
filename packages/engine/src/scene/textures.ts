@@ -343,6 +343,22 @@ export interface TextureMemory {
 }
 
 /**
+ * @internal The engine memory and the texture memory as they stand, in bytes. A maximum or a budget
+ * of 0 bounds nothing: a page without worker threads has a memory that grows as it needs, and a
+ * texture budget of 0 is none.
+ */
+export interface MemoryRoom {
+	/** The engine memory's size now. */
+	readonly engineBytes: number;
+	/** The engine memory's declared maximum, or 0. */
+	readonly engineMaximumBytes: number;
+	/** The GPU bytes that every texture holds now. */
+	readonly textureBytes: number;
+	/** The texture memory budget, or 0. */
+	readonly textureBudgetBytes: number;
+}
+
+/**
  * @internal Loads a texture's texels again from its file without the largest `level` mip levels,
  * and gives them to `target`, a hidden texture of that size.
  */
@@ -2061,6 +2077,19 @@ export class Textures {
 	 */
 	get memoryBytes(): number {
 		return this.stat(TEXTURE_STAT_MEMORY_BYTES);
+	}
+
+	/**
+	 * @internal The engine memory and the texture memory as they stand, which a load projects its
+	 * own bytes against.
+	 */
+	memoryRoom(): MemoryRoom {
+		return {
+			engineBytes: this.core.bytes,
+			engineMaximumBytes: this.core.maximumBytes,
+			textureBytes: this.memoryBytes,
+			textureBudgetBytes: this.stat(TEXTURE_STAT_MEMORY_BUDGET),
+		};
 	}
 
 	/**

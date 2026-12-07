@@ -44,7 +44,8 @@ const ENGINE = 'packages/engine';
 /**
  * The folders of the engine package that a page loads files from. The modules that the engine
  * shares with the asset tool sit beside its code: the level planner in `levels`, the texture
- * memory rules in `textures`, and the preset table's shared rows in `quality`.
+ * memory rules in `textures`, the preset table's shared rows in `quality`, and the light-map
+ * figures in `baked-light`.
  */
 export const CDN_FOLDERS: readonly string[] = [
 	'lib',
@@ -53,6 +54,7 @@ export const CDN_FOLDERS: readonly string[] = [
 	'levels',
 	'textures',
 	'quality',
+	'baked-light',
 ];
 
 /** The default folder that the build writes. */

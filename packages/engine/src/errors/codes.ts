@@ -608,7 +608,7 @@ const DOCS = {
 	E1434: {
 		title: 'Baked light file not read',
 		cause:
-			'assets.loadLightProbeGrid() or assets.loadLightMap() downloaded a file that this engine cannot read as baked light data. The file may not be JSON, may have the wrong format marker, version or kind, or may have a field whose size does not match the counts or size that the file gives. The message names the fault.',
+			"assets.loadLightProbeGrid() or assets.loadLightMap() downloaded a file that this engine cannot read as baked light data. The file may not be JSON, may have the wrong format marker, version or kind, or may have a field whose size does not match the counts or size that the file gives. A light map loaded with directionCheck: 'error' is also refused when its direction has a fault: zero-length texels where the file's radiance is lit, or a file of zero-length texels alone (W1441), or texels that are not unit vectors (W1442). The message names the fault, and for a direction fault its warning code.",
 		example:
 			'E1434: assets.loadLightProbeGrid() could not read https://example.com/light/grid.json: its version is 2, and a probe grid takes version 1.',
 		see: ['guides/baked-light-data'],

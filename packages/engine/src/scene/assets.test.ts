@@ -93,8 +93,11 @@ function fakeTextures() {
 	const datas: TextureData[] = [];
 	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
+	// The engine memory and the texture memory as a load sees them: no maximum and no budget.
+	const room = { engineBytes: 0, engineMaximumBytes: 0, textureBytes: 0, textureBudgetBytes: 0 };
 	const textures = {
 		residency: new ResidencyGroups(),
+		memoryRoom: () => ({ ...room }),
 		maxSize: 4096,
 		useDefaultCacheStore() {},
 		cacheNamespace: async () => undefined,
@@ -140,7 +143,7 @@ function fakeTextures() {
 			set.push([texture, image, premultiplied]);
 		},
 	} as unknown as Textures;
-	return { textures, made, reloads, set, datas, dataLevels, volumes };
+	return { textures, made, reloads, set, datas, dataLevels, volumes, room };
 }
 
 /**
@@ -1017,6 +1020,133 @@ describe('baked light files', () => {
 			'E1208: assets.loadLightMap() got the uvSet 2: give 0 or 1.',
 		);
 		expect(fetched).toHaveLength(0);
+	});
+
+	test('refuses a report or a directionCheck that it does not know, before it downloads', async () => {
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		const report = 'yes' as unknown as boolean;
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { report }))).toBe(
+			'E1208: assets.loadLightMap() got the report yes: give true or false.',
+		);
+		const directionCheck = 'loud' as unknown as 'warn';
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { directionCheck }))).toBe(
+			`E1208: assets.loadLightMap() got the directionCheck "loud": give 'warn', 'error' or 'off'.`,
+		);
+		expect(fetched).toHaveLength(0);
+	});
+
+	test('gives the metadata with the members it does not read, and the report it asks for', async () => {
+		const answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"kind": "light-map",',
+			'"kind": "light-map",\n\t"sourceRoomSha256": "c0ffee",\n\t"bake": { "samples": 512 },',
+		);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const plain = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+			);
+			expect(plain.metadata).toMatchObject({
+				format: 'null3d.baked-light',
+				width: 2,
+				sourceRoomSha256: 'c0ffee',
+				bake: { samples: 512 },
+			});
+			expect(Object.isFrozen(plain.metadata.bake)).toBe(true);
+			expect(plain.report).toBeUndefined();
+			expect(plain.warnings).toEqual([]);
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			// The fixture's four texels are lit, and its one direction texel points up.
+			expect(map.report?.file.radiance).toEqual({
+				width: 2,
+				height: 2,
+				texels: 4,
+				zero: 0,
+				zeroShare: 0,
+				enclosed: 0,
+			});
+			expect(map.report?.loaded.direction).toMatchObject({
+				width: 1,
+				height: 1,
+				zero: 0,
+				lengthMin: 127,
+				y: { min: 127, max: 127, mean: 127 },
+			});
+			expect(map.report?.memory).toMatchObject({
+				radianceLevelBytes: 16,
+				directionLevelBytes: 4,
+				gpuBytes: 20,
+			});
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('raises W1444 and W1445 from the metadata, before the payloads download', async () => {
+		serve({
+			'https://game.example/light/light-map.json': fixture('light-map').replace(
+				'"kind": "light-map",',
+				'"kind": "light-map",\n\t"proofOnly": true,',
+			),
+		});
+		const { textures, room } = fakeTextures();
+		room.engineBytes = 1000;
+		room.engineMaximumBytes = 1010;
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// The payloads are missing, so the load fails after the two warnings.
+			expect(
+				await codeOf(new Assets(textures, PAGE).loadLightMap('/light/light-map.json')),
+			).toStartWith('E1411');
+			const printed = warn.mock.calls.map((call) => String(call[0]));
+			expect(printed).toHaveLength(2);
+			expect(printed[0]).toBe(
+				'null3D W1444: proof-only light map; do not judge the venue: https://game.example/light/light-map.json. Its metadata sets proofOnly to true, which a bake leaves out of its final maps.',
+			);
+			expect(printed[1]).toStartWith(
+				'null3D W1445: light map https://game.example/light/light-map.json: its two levels take 20 bytes of engine memory, which with the 1000 bytes that the memory holds now projects 1020 bytes, past the memory maximum of 1010 bytes',
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('a development load lists W1441 for a zero direction under lit radiance', async () => {
+		const answers = served();
+		answers['https://game.example/light/direction.bin'] = Buffer.alloc(3);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+			);
+			expect(map.warnings.map((warning) => warning.code)).toEqual(['W1441']);
+			expect(warn.mock.calls[0]?.[0]).toBe(`null3D W1441: ${map.warnings[0]?.message}`);
+			const off = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ directionCheck: 'off' },
+			);
+			expect(off.warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('directionCheck error refuses a map whose direction has a fault, with E1434', async () => {
+		const answers = served();
+		answers['https://game.example/light/direction.bin'] = Buffer.from([0, 90, 0]);
+		serve(answers);
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		expect(
+			await codeOf(assets.loadLightMap('/light/light-map.json', { directionCheck: 'error' })),
+		).toStartWith(
+			"E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: directionCheck 'error' refused it for W1442: 1 of 1 texels of its direction file are not unit vectors",
+		);
 	});
 
 	test('reports each part of a split light map to onProgress', async () => {

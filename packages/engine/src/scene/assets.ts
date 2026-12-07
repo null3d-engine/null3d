@@ -10,6 +10,8 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
+import { raiseWarning } from '../errors/warn';
+import type { EngineWarning } from '../errors/warnings';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -103,6 +105,23 @@ export interface LoadLightMapOptions extends LoadGroupOptions {
 	 * E1208 for a value that is not a whole number of 0 or more.
 	 */
 	padding?: number;
+	/**
+	 * True to measure the map as it loads and give the figures as `LightMapData.report`: the zero
+	 * texels of the radiance, the direction's lengths, axes and zero texels under lit radiance,
+	 * both as the files hold them and as the textures hold them, and the memory that the load
+	 * takes. It also raises W1440, W1441 and W1442 in a release build. The measure reads each
+	 * payload once or twice, which takes tens of milliseconds for a map of 4096 x 4096 texels. The
+	 * default is false.
+	 */
+	report?: boolean;
+	/**
+	 * What the load does when the direction has a fault: zero-length texels under lit radiance,
+	 * or a file of zero-length texels alone (W1441), or texels that are not unit vectors (W1442).
+	 * `'warn'` raises the warnings in a development build, and in any build that asks for the
+	 * report. `'error'` refuses the map with E1434 in every build, for an asset test. `'off'`
+	 * skips the direction checks. The default is `'warn'`. Throws E1208 for another value.
+	 */
+	directionCheck?: 'warn' | 'error' | 'off';
 }
 
 /**
@@ -796,7 +815,7 @@ export class Assets {
 	 * file](../../guides/baked-light-data.md) format, and makes the texture and the placement that
 	 * `scene.setLightProbeGrid` takes. The grid's coefficients are the four RGB values of L1
 	 * spherical harmonics per probe, in the shader's order. The first grid loads the reader, about
-	 * 3.4 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
+	 * 5.9 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when the file is not a
 	 * probe grid that this engine reads, and E1406 when the reader does not load.
 	 */
 	async loadLightProbeGrid(
@@ -842,47 +861,84 @@ export class Assets {
 	 * values times the scale. The texture reads the set of
 	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. Each lit
 	 * island extends into the unlit space by the ring that `padding` gives, 8 texels unless the
-	 * options set another number, in memory alone. The first light map loads the reader, about 3.4 KB
+	 * options set another number, in memory alone. The first light map loads the reader, about 5.9 KB
 	 * after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light
-	 * map that this engine reads, and E1406 when the reader does not load.
+	 * map that this engine reads or when `directionCheck: 'error'` refuses its direction, and E1406
+	 * when the reader does not load.
+	 *
+	 * The result keeps the metadata file's JSON with every member that the engine does not read, and
+	 * lists the warnings that the load raised. Every build raises W1444 for a map whose metadata
+	 * sets `proofOnly: true`, and W1445 for a map whose levels would pass the memory maximum or the
+	 * texture memory budget. A development build, or a load with `report: true`, also raises W1440
+	 * for zero radiance texels, and W1441 and W1442 for direction faults.
 	 */
 	async loadLightMap(url: string | URL, options: LoadLightMapOptions = {}): Promise<LightMapData> {
 		const call = 'assets.loadLightMap';
-		const { uvSet = 0, padding } = options;
-		if (DEV && uvSet !== 0 && uvSet !== 1)
-			throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
-		if (DEV && padding !== undefined && (!Number.isInteger(padding) || padding < 0))
-			throw new EngineError(
-				'E1208',
-				`${call}() got the padding ${padding}: give a whole number of 0 or more.`,
-			);
+		const { uvSet = 0, padding, report = false, directionCheck = 'warn' } = options;
+		if (DEV) {
+			if (uvSet !== 0 && uvSet !== 1)
+				throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
+			if (padding !== undefined && (!Number.isInteger(padding) || padding < 0))
+				throw new EngineError(
+					'E1208',
+					`${call}() got the padding ${padding}: give a whole number of 0 or more.`,
+				);
+			if (typeof report !== 'boolean')
+				throw new EngineError(
+					'E1208',
+					`${call}() got the report ${String(report)}: give true or false.`,
+				);
+			if (directionCheck !== 'warn' && directionCheck !== 'error' && directionCheck !== 'off')
+				throw new EngineError(
+					'E1208',
+					`${call}() got the directionCheck ${JSON.stringify(directionCheck)}: give 'warn', 'error' or 'off'.`,
+				);
+		}
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority);
 		try {
 			await load.waitForTurn();
-			return await this.lightMap(address, uvSet, padding, load, call);
+			return await this.lightMap(address, uvSet, padding, report, directionCheck, load, call);
 		} finally {
 			load.end();
 		}
 	}
+
+	/** The level bytes of the light maps whose loads have not uploaded them yet. */
+	private lightMapBytesInFlight = 0;
 
 	/** The light map of `loadLightMap`, as one load of a residency group. */
 	private async lightMap(
 		address: URL,
 		uvSet: 0 | 1,
 		padding: number | undefined,
+		report: boolean,
+		directionCheck: 'warn' | 'error' | 'off',
 		load: TextureLoad,
 		call: string,
 	): Promise<LightMapData> {
 		const later = load.group !== 0;
 		const text = await (await this.downloads.load(address, call, later)).text();
 		const file = await bakedLightFile(text, address, call, 'light-map');
+		const files = await bakedLightReader(`${call}() of ${address}`);
+		const ring = padding ?? files.DEFAULT_LIGHT_MAP_PADDING;
+		// A proof map, or a map past the page's memory, is a fault in a release build too, so these
+		// two warnings come from the metadata alone, before the payloads download.
+		const memory = files.lightMapFileMemory(file, ring);
+		const warnings: EngineWarning[] = [];
+		for (const warning of files.metadataWarnings(
+			file,
+			address.href,
+			memory,
+			this.textures.memoryRoom(),
+			this.lightMapBytesInFlight,
+		))
+			raiseWarning(warning.code, warning.message, warnings);
 		const radianceUrl = partAddress(file.radianceFile, address, call);
 		const directionUrl =
 			file.directionFile === undefined ? undefined : partAddress(file.directionFile, address, call);
 		// The direction shares the light map's texture at its second mip level, at half the sides.
-		const directionWidth = Math.max(1, Math.floor(file.width / 2));
-		const directionHeight = Math.max(1, Math.floor(file.height / 2));
+		const [directionWidth, directionHeight] = files.directionLevelSize(file.width, file.height);
 		// A 1 x 1 light map has no second mip level on either GPU path, so its direction takes a
 		// texture of its own and the material reads it through the light map's array.
 		const mipDirection = file.width > 1 || file.height > 1;
@@ -897,6 +953,8 @@ export class Assets {
 			expected = 2;
 		}
 		let decoded = 0;
+		// The levels count against the memory that later loads project, until their upload ends.
+		this.lightMapBytesInFlight += memory.engineBytes;
 		try {
 			const [radiance, direction] = await Promise.all([
 				this.downloads.load(radianceUrl, call, later).then((blob) => blob.arrayBuffer()),
@@ -904,19 +962,27 @@ export class Assets {
 					? undefined
 					: this.downloads.load(directionUrl, call, later).then((blob) => blob.arrayBuffer()),
 			]);
-			const files = await bakedLightReader(`${call}() of ${address}`);
 			let map: BakedLightMapData;
+			let measured: ReturnType<typeof files.checkLightMapPayloads>;
 			try {
 				map = files.readLightMapPayloads(
 					file,
 					radiance,
 					direction,
 					[directionWidth, directionHeight],
-					padding,
+					ring,
 				);
+				measured = files.checkLightMapPayloads(file, radiance, direction, map, address.href, {
+					report,
+					dev: DEV,
+					directionCheck,
+					padding: ring,
+				});
 			} catch (error) {
 				throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
 			}
+			for (const warning of measured.warnings)
+				raiseWarning(warning.code, warning.message, warnings);
 			let texture: Texture;
 			let directionTexture: Texture | undefined;
 			if (map.direction && mipDirection) {
@@ -956,10 +1022,15 @@ export class Assets {
 				texture,
 				direction: map.direction,
 				directionTexture,
+				metadata: file.metadata,
+				report: measured.report,
+				warnings,
 			};
 		} catch (error) {
 			for (let k = decoded; k < expected; k++) load.failedTexture(loadAddresses[k]!);
 			throw error;
+		} finally {
+			this.lightMapBytesInFlight -= memory.engineBytes;
 		}
 	}
 
@@ -967,7 +1038,7 @@ export class Assets {
 	 * Makes the file of a probe grid that `bakeProbes` made, in the [baked light
 	 * file](../../guides/baked-light-data.md) format, as bytes to save or send. The file holds the
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
-	 * tool give one format. The first call loads the writer, about 3.4 KB after Brotli. Throws E1108
+	 * tool give one format. The first call loads the writer, about 5.9 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
 	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
 	 */
@@ -1365,17 +1436,26 @@ function radianceTexture(textures: Textures, map: BakedLightMapData, uvSet: 0 | 
 }
 
 /**
- * The radiance's texels in the light map's storage, level 0 at the radiance's size: four sRGB
- * bytes for an rgb8 map, or four half floats for an rgba16float map, scaled by the file's scale.
- * The bytes of a level that the file already holds come back as a view of the file, so no copy is
- * made.
+ * The radiance's texels in the light map's storage, level 0 at the radiance's size: four half
+ * floats per texel, scaled by the file's scale. A file at a scale of 1 already holds them, so the
+ * level comes back as a view of the file.
  */
 function radianceLevelBytes(map: BakedLightMapData): Uint8Array {
+	const { radiance } = map;
+	if (map.scale === 1)
+		return new Uint8Array(radiance.buffer, radiance.byteOffset, radiance.byteLength);
+	return writeRadianceLevel(map, new Uint8Array(map.width * map.height * 8));
+}
+
+/**
+ * Writes the radiance's level 0 into `out`: four sRGB bytes per texel for an rgb8 map, or four
+ * half floats per texel for an rgba16float map, scaled by the file's scale.
+ */
+function writeRadianceLevel(map: BakedLightMapData, out: Uint8Array): Uint8Array {
 	const { width, height, encoding, scale, radiance } = map;
 	const texels = width * height;
 	if (encoding === 'rgb8') {
-		const out = new Uint8Array(texels * 4);
-		for (let from = 0, at = 0; at < out.length; at += 4, from += 3) {
+		for (let from = 0, at = 0; at < texels * 4; at += 4, from += 3) {
 			out[at] = radiance[from] as number;
 			out[at + 1] = radiance[from + 1] as number;
 			out[at + 2] = radiance[from + 2] as number;
@@ -1383,9 +1463,11 @@ function radianceLevelBytes(map: BakedLightMapData): Uint8Array {
 		}
 		return out;
 	}
-	if (scale === 1) return new Uint8Array(radiance.buffer, radiance.byteOffset, radiance.byteLength);
-	const out = new Uint8Array(texels * 8);
-	const halves = new Uint16Array(out.buffer);
+	if (scale === 1) {
+		out.set(radiance);
+		return out;
+	}
+	const halves = new Uint16Array(out.buffer, out.byteOffset, texels * 4);
 	const source = new Uint16Array(radiance.buffer, radiance.byteOffset, texels * 4);
 	for (let at = 0; at < texels * 4; at += 4) {
 		halves[at] = toHalfFloat(halfToFloat(source[at] as number) * scale);
@@ -1399,8 +1481,9 @@ function radianceLevelBytes(map: BakedLightMapData): Uint8Array {
 /**
  * The two-level texture of a split light map: the radiance at level 0, and the direction at level
  * 1 at half the radiance's sides. Both levels take the map's format and color space, so a shader
- * reads the direction through the light map's own binding at level 1. The texture is a data
- * texture, so the memory budget keeps its levels.
+ * reads the direction through the light map's own binding at level 1. The two levels are written
+ * straight into the one buffer that the upload takes. The texture is a data texture, so the memory
+ * budget keeps its levels.
  */
 function lightMapWithDirection(
 	textures: Textures,
@@ -1410,12 +1493,12 @@ function lightMapWithDirection(
 	uvSet: 0 | 1,
 	call: string,
 ): Texture {
-	const radiance = radianceLevelBytes(map);
-	const direction = directionLevelBytes(map, directionWidth, directionHeight);
-	const texels = new Uint8Array(radiance.length + direction.length);
-	texels.set(radiance, 0);
-	texels.set(direction, radiance.length);
 	const srgb = map.encoding === 'rgb8';
+	const texelBytes = srgb ? 4 : 8;
+	const radianceBytes = map.width * map.height * texelBytes;
+	const texels = new Uint8Array(radianceBytes + directionWidth * directionHeight * texelBytes);
+	writeRadianceLevel(map, texels.subarray(0, radianceBytes));
+	writeDirectionLevel(map, directionWidth, directionHeight, texels.subarray(radianceBytes));
 	return textures.fromDataLevels(
 		{
 			width: map.width,
@@ -1432,18 +1515,22 @@ function lightMapWithDirection(
 }
 
 /**
- * The direction's texels at the direction level's size, in the light map's format and color
- * space. An sRGB texture holds the byte whose decoded value comes closest to each axis's value,
- * and a linear texture keeps each axis at half precision.
+ * Writes the direction's texels at the direction level's size into `out`, in the light map's
+ * format and color space. An sRGB texture holds the byte whose decoded value comes closest to each
+ * axis's value, and a linear texture keeps each axis at half precision.
  */
-function directionLevelBytes(map: BakedLightMapData, width: number, height: number): Uint8Array {
+function writeDirectionLevel(
+	map: BakedLightMapData,
+	width: number,
+	height: number,
+	out: Uint8Array,
+): Uint8Array {
 	const { direction, encoding } = map;
 	if (!direction) throw new Error('the light map has no direction');
 	const texels = width * height;
 	if (encoding === 'rgb8') {
 		const closest = sRGBBytes();
-		const out = new Uint8Array(texels * 4);
-		for (let from = 0, at = 0; at < out.length; at += 4, from += 3) {
+		for (let from = 0, at = 0; at < texels * 4; at += 4, from += 3) {
 			for (let c = 0; c < 3; c++) {
 				// A file may hold the one signed byte past -1, which the table's first entry takes.
 				const entry = Math.max(0, Math.min(254, (direction[from + c] as number) + 127));
@@ -1453,8 +1540,7 @@ function directionLevelBytes(map: BakedLightMapData, width: number, height: numb
 		}
 		return out;
 	}
-	const out = new Uint8Array(texels * 8);
-	const halves = new Uint16Array(out.buffer);
+	const halves = new Uint16Array(out.buffer, out.byteOffset, texels * 4);
 	for (let from = 0, at = 0; at < texels * 4; at += 4, from += 3) {
 		for (let c = 0; c < 3; c++)
 			halves[at + c] = toHalfFloat((direction[from + c] as number) / 127 / 2 + 0.5);
@@ -1476,7 +1562,12 @@ function separateDirectionTexture(
 	uvSet: 0 | 1,
 ): Texture {
 	const srgb = map.encoding === 'rgb8';
-	const texels = directionLevelBytes(map, width, height);
+	const texels = writeDirectionLevel(
+		map,
+		width,
+		height,
+		new Uint8Array(width * height * (srgb ? 4 : 8)),
+	);
 	return textures.fromData({
 		width,
 		height,
