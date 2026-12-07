@@ -1177,6 +1177,31 @@ describe('baked light files', () => {
 		}
 	});
 
+	test("counts the near-black texels after the map's scale", async () => {
+		const answers: Answers = served();
+		// At a scale of 4, byte 1 stays below the line, and bytes 4 and 2 rise above it. At scale 1
+		// all three lie below it.
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"scale": 1,',
+			'"scale": 4,',
+		);
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			4, 4, 4, 1, 1, 1, 0, 0, 2, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 1, nearBlackShare: 0.25 });
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	test('raises W1444 and W1445 from the metadata, before the payloads download', async () => {
 		serve({
 			'https://game.example/light/light-map.json': fixture('light-map').replace(

@@ -3552,7 +3552,7 @@ export interface LightMapFinding {
 export interface LightMapFindingFigures {
 	readonly fileDirection?: DirectionStats;
 	readonly loadedDirection?: DirectionStats;
-	readonly loadedRadiance?: RadianceStats;
+	readonly loadedRadiance?: RadianceZeros;
 }
 
 export interface LightMapLevels {
@@ -3603,7 +3603,6 @@ export interface LightMapStats {
 	readonly radiance: RadianceStats;
 }
 
-export declare const NEAR_BLACK_BYTE: 8;
 export declare const NEAR_BLACK_RADIANCE: number;
 
 export interface RadianceDiff {
@@ -3631,12 +3630,15 @@ export interface RadiancePayload {
 	readonly width: number;
 }
 
-export interface RadianceStats {
-	readonly enclosed: number;
-	readonly height: number;
+export interface RadianceStats extends RadianceZeros {
 	readonly minRadiance: number;
 	readonly nearBlack: number;
 	readonly nearBlackShare: number;
+}
+
+export interface RadianceZeros {
+	readonly enclosed: number;
+	readonly height: number;
 	readonly texels: number;
 	readonly width: number;
 	readonly zero: number;
@@ -3665,6 +3667,7 @@ export interface ZeroRegions {
 }
 
 export declare function bilinearTexels(width: number, height: number, u: number, v: number): [number, number, number, number, number, number];
+export declare function bilinearTexelsAt(width: number, height: number, x: number, y: number): [number, number, number, number, number, number];
 export declare function directionDiff(before: DirectionDiffMap, after: DirectionDiffMap, thresholdDegrees: number): DirectionDiff;
 export declare function directionLevelSize(width: number, height: number): [number, number];
 export declare function directionSrgbBytes(): Uint8Array;
@@ -3681,11 +3684,14 @@ export declare function payloadAddress(name: string, metadata: URL | string): UR
 export declare function radianceDiff(before: RadianceDiffMap, after: RadianceDiffMap, thresholdSteps: number): RadianceDiff;
 export declare function radianceStats(radiance: RadiancePayload, minRadiance?: number): RadianceStats;
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
+export declare function radianceZeros(radiance: RadiancePayload): RadianceZeros;
 export declare function readLightMap(text: string): LightMapFile;
 export declare function readLightMapPayloads(file: LightMapFile, radiance: ArrayBuffer, direction?: ArrayBuffer, directionSize?: readonly [number, number], padding?: number): LightMapLevels;
 export declare function requirePayloadSize(file: LightMapFile, payload: 'direction' | 'radiance', bytes: number): void;
 export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
+export declare function sampleDirectionAt<T extends Vec3Out>(out: T, direction: DirectionPayload, x: number, y: number, encoding?: LightMapEncoding): T;
 export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
+export declare function sampleRadianceAt<T extends Vec3Out>(out: T, radiance: RadiancePayload, x: number, y: number): T;
 export declare function zeroRegions(radiance: RadiancePayload): ZeroRegions;
 
 // Entry point @null3d/engine/math

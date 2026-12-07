@@ -37,8 +37,8 @@ export interface DirectionPayload {
 	readonly height: number;
 }
 
-/** The zero and near-black texels of a radiance payload. */
-export interface RadianceStats {
+/** The zero texels of a radiance payload: the figures that W1440 reads. */
+export interface RadianceZeros {
 	readonly width: number;
 	readonly height: number;
 	readonly texels: number;
@@ -51,6 +51,10 @@ export interface RadianceStats {
 	 * each other across and down: holes that lit texels enclose, rather than gutter.
 	 */
 	readonly enclosed: number;
+}
+
+/** The zero and near-black texels of a radiance payload. */
+export interface RadianceStats extends RadianceZeros {
 	/**
 	 * The near-black line that `nearBlack` used, in linear light after the map's scale: by default
 	 * `NEAR_BLACK_RADIANCE`.
@@ -68,7 +72,7 @@ export interface RadianceStats {
 /** The figures that `lightMapFindings` judges; it judges a warning only with its figures. */
 export interface LightMapFindingFigures {
 	/** The radiance as the load made it, padded: W1440 reads its enclosed texels. */
-	readonly loadedRadiance?: RadianceStats;
+	readonly loadedRadiance?: RadianceZeros;
 	/** The direction file: W1441 reads its zero texels, and W1442 its texels off unit length. */
 	readonly fileDirection?: DirectionStats;
 	/** The direction level as the load made it: W1441 reads its zero texels under lit radiance. */
@@ -229,12 +233,10 @@ export declare const DIRECTION_TOLERANCE: 2;
 /** The length below which a stored direction leans toward the mesh's normal, as a share of one. */
 export declare const SHORT_DIRECTION: 0.25;
 
-/** The sRGB byte whose decode is the default near-black line: the bytes below it are black. */
-export declare const NEAR_BLACK_BYTE: 8;
-
 /**
- * The default near-black line, in linear light: the module's own sRGB decode of `NEAR_BLACK_BYTE`
- * at scale 1, about 0.0024. The same value serves both encodings.
+ * The default near-black line, in linear light at scale 1: the midpoint between the module's own
+ * sRGB decodes of bytes 7 and 8, about 0.0023. Byte 7 lies below it and byte 8 above it, in an
+ * `rgb8` map and as the nearest half float alike.
  */
 export declare const NEAR_BLACK_RADIANCE: number;
 
@@ -249,6 +251,13 @@ export declare function nearBlack(
 	blue: number,
 	minRadiance?: number,
 ): boolean;
+
+/**
+ * The zero texels of a radiance payload and those in holes that lit texels enclose: the figures of
+ * `radianceStats` without the near-black count. Throws an `Error` when the payload's bytes do not
+ * match its size.
+ */
+export declare function radianceZeros(radiance: RadiancePayload): RadianceZeros;
 
 /**
  * The zero texels of a radiance payload, those in holes that lit texels enclose, and the texels
@@ -307,11 +316,8 @@ export declare function lightMapReport(
 ): LightMapReport;
 
 /**
- * The four texels around a texture coordinate and their weights, as the bilinear filter of
- * `sampleRadiance` and `sampleDirection` reads them, clamped at the edges: the texels at the top
- * left, top right, bottom left and bottom right, as indices row by row, then the weights across and
- * down of the right and bottom texels. A coordinate on a texel's centre gives that texel all the
- * weight.
+ * The four texels around a texture coordinate and their weights: `bilinearTexelsAt` at the
+ * coordinate times each side.
  */
 export declare function bilinearTexels(
 	width: number,
@@ -321,14 +327,40 @@ export declare function bilinearTexels(
 ): [number, number, number, number, number, number];
 
 /**
- * Samples a radiance payload at a texture coordinate with a bilinear filter that clamps at the
- * edges, and writes its linear light, times the payload's scale, into `out`.
+ * The four texels around a place in texel units and their weights, as the bilinear filter of
+ * `sampleRadianceAt` and `sampleDirectionAt` reads them, clamped at the edges: the texels at the top
+ * left, top right, bottom left and bottom right, as indices row by row, then the weights across and
+ * down of the right and bottom texels. Texel `i` spans `i` to `i + 1`, so its centre is at
+ * `i + 0.5`, and a place on it gives that texel all the weight, exactly.
+ */
+export declare function bilinearTexelsAt(
+	width: number,
+	height: number,
+	x: number,
+	y: number,
+): [number, number, number, number, number, number];
+
+/**
+ * Samples a radiance payload at a texture coordinate: `sampleRadianceAt` at the coordinate times
+ * each side.
  */
 export declare function sampleRadiance<T extends Vec3Out>(
 	out: T,
 	radiance: RadiancePayload,
 	u: number,
 	v: number,
+): T;
+
+/**
+ * Samples a radiance payload at a place in texel units, as `bilinearTexelsAt` reads it, with a
+ * bilinear filter that clamps at the edges, and writes its linear light, times the payload's scale,
+ * into `out`. A place on a texel's centre reads that texel exactly.
+ */
+export declare function sampleRadianceAt<T extends Vec3Out>(
+	out: T,
+	radiance: RadiancePayload,
+	x: number,
+	y: number,
 ): T;
 
 /**
@@ -342,6 +374,18 @@ export declare function sampleDirection<T extends Vec3Out>(
 	direction: DirectionPayload,
 	u: number,
 	v: number,
+	encoding?: LightMapEncoding,
+): T;
+
+/**
+ * Samples a direction payload at a place in texel units, as `bilinearTexelsAt` reads it, as
+ * `sampleDirection` does at a texture coordinate.
+ */
+export declare function sampleDirectionAt<T extends Vec3Out>(
+	out: T,
+	direction: DirectionPayload,
+	x: number,
+	y: number,
 	encoding?: LightMapEncoding,
 ): T;
 

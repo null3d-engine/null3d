@@ -12,7 +12,7 @@ import {
 	type LightMapFinding,
 	lightMapFindings,
 	lightMapReport,
-	radianceStats,
+	radianceZeros,
 } from '../../baked-light/stats.js';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import {
@@ -76,11 +76,12 @@ export function checkLightMapPayloads(
 				unchanged ? undefined : { radiance: loadedRadiance, direction: loadedDirection },
 			)
 		: undefined;
-	// Without a report, each check measures only what its warning needs.
+	// Without a report, each check measures only what its warning needs: W1440 counts no near-black
+	// texels.
 	const loaded = report
 		? report.loaded.radiance
 		: raise
-			? radianceStats(loadedRadiance)
+			? radianceZeros(loadedRadiance)
 			: undefined;
 	const directions =
 		directionChecks && fileDirection && loadedDirection

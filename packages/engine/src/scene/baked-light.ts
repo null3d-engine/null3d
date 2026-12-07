@@ -129,8 +129,8 @@ export interface LightMapRadianceStats {
 	 */
 	readonly enclosed: number;
 	/**
-	 * The near-black line, in linear light after the map's scale: the decode of sRGB byte 8 at
-	 * scale 1, the same for both encodings.
+	 * The near-black line, in linear light after the map's scale: the midpoint between the decodes
+	 * of sRGB bytes 7 and 8 at scale 1, the same for both encodings.
 	 */
 	readonly minRadiance: number;
 	/**

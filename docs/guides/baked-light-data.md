@@ -192,7 +192,7 @@ The result keeps the metadata file's JSON as `metadata`, frozen, with the member
 
 Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance.
 
-Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the decode of sRGB byte 8. That line is about 0.0024 for both encodings.
+Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the line. The line lies midway between the decodes of sRGB bytes 7 and 8, about 0.0023, for both encodings. So byte 7 is near-black and byte 8 is not, in an `rgb8` page and as the nearest half float alike.
 
 Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the count.
 
@@ -200,9 +200,13 @@ Such a texel draws black on the screen, though it is not exactly zero. A dark ba
 
 The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
 
-The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. Its `lightMapShape` gives the sizes that the memory figures read.
+The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `radianceZeros` gives the zero figures that W1440 reads, without the near-black count, which a development load leaves out. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. Its `lightMapShape` gives the sizes that the memory figures read.
 
-The module's `sampleRadiance` reads the radiance as the GPU's filter does, and `bilinearTexels` gives the four texels and the weights that the filter blends. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding. Its `nearBlack` decides whether one decoded value is near-black, at the line `NEAR_BLACK_RADIANCE` or at one that the caller gives.
+The module's `sampleRadiance` reads the radiance as the GPU's filter does, and `bilinearTexels` gives the four texels and the weights that the filter blends. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
+
+These take a texture coordinate. Each has an `At` form, such as `sampleRadianceAt`, that takes a place in texels, where texel `i` spans `i` to `i + 1`. A place on a texel's center reads that texel alone, exactly. A coordinate turned back into texels can land a hair beside the center, so that the filter weighs a neighbor too.
+
+Its `nearBlack` decides whether one decoded value is near-black, at the line `NEAR_BLACK_RADIANCE` or at one that the caller gives.
 
 The module's `radianceDiff` compares two maps' radiance as the engine draws it, on the first map's grid, in steps of the sRGB curve. It reads each map's padded level, and only the texels that either file lights compare. Its `directionDiff` compares two direction files over the texels under lit radiance. It counts the turns past a threshold and the texels that became or stopped being zero.
 

@@ -9,22 +9,21 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
 import { needleLightMap, needlePlacement } from '@null3d/engine/light-map-placement';
 import {
-	bilinearTexels,
+	bilinearTexelsAt,
 	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	directionWeight,
 	lightMapFindings,
 	lightMapReport,
 	lightMapShape,
-	NEAR_BLACK_BYTE,
 	NEAR_BLACK_RADIANCE,
 	nearBlack,
 	payloadAddress,
 	readLightMap,
 	readLightMapPayloads,
 	SHORT_DIRECTION,
-	sampleDirection,
-	sampleRadiance,
+	sampleDirectionAt,
+	sampleRadianceAt,
 	zeroRegions,
 } from '@null3d/engine/light-map-stats';
 import { readArguments, UsageError } from '../args.js';
@@ -68,16 +67,17 @@ files and after the load's padding; the holes that lit texels enclose after it (
 direction's faults (W1441, W1442); and the GPU, engine and heap memory that the load takes.
 
 A texel or a sample is near-black when its largest channel, in linear light after the file's
-scale, is below --min-radiance. The default is the decode of sRGB byte ${NEAR_BLACK_BYTE} at scale 1, about
-${NEAR_BLACK_RADIANCE.toPrecision(2)}, for both encodings. The compare is strict: at a line above 0 the exact zeros are
-near-black too, and at --min-radiance 0 nothing is. The exact zeros keep their own figure.
+scale, is below --min-radiance. The default lies midway between the decodes of sRGB bytes 7 and 8
+at scale 1, about ${NEAR_BLACK_RADIANCE.toPrecision(2)}, for both encodings, so byte 7 is near-black and byte 8 is not. The
+compare is strict: at a line above 0 the exact zeros are near-black too, and at --min-radiance 0
+nothing is. The exact zeros keep their own figure.
 
 With models, it samples the map where each node of each model reads it, as the GPU does: the
 radiance with the bilinear filter at level 0 after the padding, and the direction at the level
 that the load makes, decoded as the engine decodes its encoding. The samples are the centers of
 the map's texels that lie inside each triangle, with a center on an edge that two triangles share
-counted once, and each triangle's centroid. The shares count texels of the map, not area on the
-screen. For each model and node it gives:
+counted once, and each triangle's centroid. A sample at a texel's center reads that texel alone.
+The shares count texels of the map, not area on the screen. For each model and node it gives:
   - the share of samples whose radiance is exactly (0, 0, 0), and the share that are near-black;
   - the least direction length over the near-black samples, as a share of a unit vector, which
     reads against the shader's quarter length below which it leans a direction to the normal;
@@ -94,8 +94,8 @@ bake did. Without a normal map the shader gives the direction no weight, so a di
 surface changes nothing there. Points and lines are left out, and so are texel centers more than
 one map's width or height beyond its edge.
 
-The holes are listed worst first, in print and in the JSON report alike: those that samples touch,
-by their samples, then the others by size, at most ${LISTED_HOLES}, with a count of the rest.
+The holes are listed worst first, in print and in the JSON report alike: the holes that samples
+touch first, then the larger, at most ${LISTED_HOLES}, with a count of the rest.
 
 A node's light map placement comes from its NEEDLE_components MeshRenderer, as the engine reads
 it. --scale and --offset place the coordinates of the nodes without one, as the material's
@@ -118,8 +118,8 @@ Options:
   --uv <0|1>              The set of texture coordinates that the load's uvSet names (1)
   --threshold <share>     The largest share of a node's samples, from 0 to 1, that may be exactly
                           zero, near-black, or below -0.5 (0.001)
-  --min-radiance <linear> The near-black line, in linear light after the file's scale (the decode
-                          of sRGB byte ${NEAR_BLACK_BYTE})
+  --min-radiance <linear> The near-black line, in linear light after the file's scale (midway
+                          between the decodes of sRGB bytes 7 and 8)
   --padding <texels>      The load's padding, as assets.loadLightMap takes it (${DEFAULT_LIGHT_MAP_PADDING})
   --scale <u,v>           The coordinates' scale for nodes without a Needle placement (1,1)
   --offset <u,v>          The coordinates' offset for nodes without a Needle placement (0,0)
@@ -565,8 +565,9 @@ export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root =
  * Calls `visit` for each sample of one triangle, whose corners lie at texel units of a map
  * `width` x `height` texels: each texel centre inside it, then its centroid. A centre on an edge
  * counts for the triangle on the edge's top or left, so two triangles that share the edge count
- * it once. `visit` takes the sample's place in texel units and the weights of the three corners.
- * Centres more than one map's width or height beyond its edge are left out.
+ * it once, as the GPU's top-left rule gives it. `visit` takes the sample's place in texel units
+ * and the weights of the three corners. Centres more than one map's width or height beyond its
+ * edge are left out.
  *
  * @param {number} ax
  * @param {number} ay
@@ -588,9 +589,9 @@ export function triangleSamples(ax, ay, bx, by, cx, cy, width, height, visit) {
 		const qx = flip ? bx : cx;
 		const qy = flip ? by : cy;
 		const total = Math.abs(area);
-		const keepA = topOrLeft(qx - px, qy - py);
-		const keepP = topOrLeft(ax - qx, ay - qy);
-		const keepQ = topOrLeft(px - ax, py - ay);
+		const edgeA = edgeOf(px, py, qx, qy);
+		const edgeP = edgeOf(qx, qy, ax, ay);
+		const edgeQ = edgeOf(ax, ay, px, py);
 		const left = Math.max(Math.floor(Math.min(ax, px, qx) - 0.5), -width);
 		const right = Math.min(Math.ceil(Math.max(ax, px, qx) - 0.5), 2 * width - 1);
 		const top = Math.max(Math.floor(Math.min(ay, py, qy) - 0.5), -height);
@@ -599,12 +600,12 @@ export function triangleSamples(ax, ay, bx, by, cx, cy, width, height, visit) {
 			const y = j + 0.5;
 			for (let i = left; i <= right; i++) {
 				const x = i + 0.5;
-				const wa = (qx - px) * (y - py) - (qy - py) * (x - px);
-				if (wa < 0 || (wa === 0 && !keepA)) continue;
-				const wp = (ax - qx) * (y - qy) - (ay - qy) * (x - qx);
-				if (wp < 0 || (wp === 0 && !keepP)) continue;
-				const wq = (px - ax) * (y - ay) - (py - ay) * (x - ax);
-				if (wq < 0 || (wq === 0 && !keepQ)) continue;
+				const wa = edgeValue(edgeA, x, y);
+				if (wa < 0 || (wa === 0 && !edgeA.keep)) continue;
+				const wp = edgeValue(edgeP, x, y);
+				if (wp < 0 || (wp === 0 && !edgeP.keep)) continue;
+				const wq = edgeValue(edgeQ, x, y);
+				if (wq < 0 || (wq === 0 && !edgeQ.keep)) continue;
 				visit(x, y, wa / total, (flip ? wq : wp) / total, (flip ? wp : wq) / total);
 			}
 		}
@@ -613,13 +614,39 @@ export function triangleSamples(ax, ay, bx, by, cx, cy, width, height, visit) {
 }
 
 /**
- * True for an edge, running `dx` across and `dy` down, whose points count for its triangle: a
- * consistent half of the directions, so an edge and its reverse never both count.
+ * An edge of a triangle wound with positive area, from (sx, sy) to (ex, ey), as `edgeValue` reads
+ * it. The value is taken from the edge's lesser end, by y and then x, and negated for an edge that
+ * runs the other way, so the two triangles that share an edge get exact negatives of one value, and
+ * a point on the edge is on it for both. `keep` is true for an edge whose points count for its
+ * triangle: a consistent half of the directions, so an edge and its reverse never both count.
  *
- * @param {number} dx
- * @param {number} dy
+ * @param {number} sx
+ * @param {number} sy
+ * @param {number} ex
+ * @param {number} ey
  */
-const topOrLeft = (dx, dy) => dy > 0 || (dy === 0 && dx < 0);
+function edgeOf(sx, sy, ex, ey) {
+	const forward = sy < ey || (sy === ey && sx < ex);
+	const dy = ey - sy;
+	return {
+		x: forward ? sx : ex,
+		y: forward ? sy : ey,
+		dx: forward ? ex - sx : sx - ex,
+		dy: forward ? dy : sy - ey,
+		sign: forward ? 1 : -1,
+		keep: dy > 0 || (dy === 0 && ex - sx < 0),
+	};
+}
+
+/**
+ * Twice the signed area that an edge from `edgeOf` makes with the point (x, y): positive inside a
+ * triangle wound with positive area, and 0 on the edge.
+ *
+ * @param {ReturnType<typeof edgeOf>} edge
+ * @param {number} x
+ * @param {number} y
+ */
+const edgeValue = (edge, x, y) => edge.sign * (edge.dx * (y - edge.y) - edge.dy * (x - edge.x));
 
 /**
  * The placement of a node's light map coordinates: its Needle MeshRenderer's, as the engine reads
@@ -672,6 +699,9 @@ export function sampleModel(doc, json, map, args) {
 	const { direction, labels } = map;
 	const encoding = radiance.encoding;
 	const { width, height } = radiance;
+	// A place in the radiance's texels, times these, is the same place in the direction level's.
+	const acrossDirection = direction ? direction.width / width : 1;
+	const downDirection = direction ? direction.height / height : 1;
 	const minRadiance = map.report.minRadiance;
 	const root = doc.getRoot();
 	/** @type {Map<Node, number>} */
@@ -789,12 +819,12 @@ export function sampleModel(doc, json, map, args) {
 				beyond(cy, height)
 			)
 				record.outsideTriangles++;
+			// Each sample reads the map at its place in texels, so a texel's centre reads that texel
+			// alone, as the GPU's filter does.
 			triangleSamples(ax, ay, bx, by, cx, cy, width, height, (x, y, wa, wb, wc) => {
-				const u = x / width;
-				const v = y / height;
 				record.samples++;
-				if (u < 0 || u > 1 || v < 0 || v > 1) record.outside++;
-				sampleRadiance(rgb, radiance, u, v);
+				if (x < 0 || x > width || y < 0 || y > height) record.outside++;
+				sampleRadianceAt(rgb, radiance, x, y);
 				const red = rgb[0] ?? 0;
 				const green = rgb[1] ?? 0;
 				const blue = rgb[2] ?? 0;
@@ -802,7 +832,7 @@ export function sampleModel(doc, json, map, args) {
 				const black = nearBlack(red, green, blue, minRadiance);
 				if (black) record.nearBlack++;
 				if (labels) {
-					const [tl, tr, bl, br, across, down] = bilinearTexels(width, height, u, v);
+					const [tl, tr, bl, br, across, down] = bilinearTexelsAt(width, height, x, y);
 					touchedBySample.clear();
 					touch(tl, (1 - across) * (1 - down));
 					touch(tr, across * (1 - down));
@@ -812,7 +842,7 @@ export function sampleModel(doc, json, map, args) {
 						record.touched.set(hole, (record.touched.get(hole) ?? 0) + 1);
 				}
 				if (!direction) return;
-				sampleDirection(stored, direction, u, v, encoding);
+				sampleDirectionAt(stored, direction, x * acrossDirection, y * downDirection, encoding);
 				const length = lengthOf(stored);
 				if (black && (record.leastLength === null || length < record.leastLength))
 					record.leastLength = length;

@@ -3,6 +3,8 @@ import { realpathSync } from 'node:fs';
 import { srgbLinearTable } from '../../baked-light/payload.js';
 import type * as stats from '../../baked-light/stats.js';
 import {
+	bilinearTexels,
+	bilinearTexelsAt,
 	DIRECTION_UNIT,
 	type DirectionPayload,
 	directionDiff,
@@ -14,15 +16,17 @@ import {
 	lightMapReport,
 	lightMapStats,
 	markZeroRadiance,
-	NEAR_BLACK_BYTE,
 	NEAR_BLACK_RADIANCE,
 	nearBlack,
 	type RadiancePayload,
 	radianceDiff,
 	radianceStats,
 	radianceTexelBytes,
+	radianceZeros,
 	sampleDirection,
+	sampleDirectionAt,
 	sampleRadiance,
+	sampleRadianceAt,
 	zeroRegions,
 } from '../../baked-light/stats.js';
 import type {
@@ -48,6 +52,9 @@ function halves(width: number, height: number, texels: readonly number[][]): Rad
 	});
 	return { bytes: new Uint8Array(values.buffer), width, height, encoding: 'rgba16float' };
 }
+
+/** The module's linear light of an sRGB byte. */
+const decode = (byte: number) => srgbLinearTable()[byte] ?? Number.NaN;
 
 /** A direction payload of the given texels, three signed bytes each. */
 function directions(width: number, height: number, texels: readonly number[][]): DirectionPayload {
@@ -137,13 +144,26 @@ test('a radiance texel is zero when its three channels are, in either encoding',
 	expect(lightMapStats(float).direction).toBeUndefined();
 });
 
-test("the near-black line is the module's decode of sRGB byte 8, and the compare is strict", () => {
-	const decode = (byte: number) =>
-		sampleRadiance(new Float64Array(3), rgb8(1, 1, [[byte, byte, byte]]), 0.5, 0.5)[0] ?? 0;
-	expect(NEAR_BLACK_BYTE).toBe(8);
-	expect(NEAR_BLACK_RADIANCE).toBe(decode(8));
+test("the near-black line lies midway between the module's decodes of sRGB bytes 7 and 8, and the compare is strict", () => {
+	expect(NEAR_BLACK_RADIANCE).toBe((decode(7) + decode(8)) / 2);
 	expect(nearBlack(decode(7), 0, 0)).toBe(true);
 	expect(nearBlack(decode(8), 0, 0)).toBe(false);
+	// The half float nearest to each byte's decode lies on the byte's side of the line.
+	expect(nearBlack(halfToFloat(toHalfFloat(decode(7))), 0, 0)).toBe(true);
+	expect(nearBlack(halfToFloat(toHalfFloat(decode(8))), 0, 0)).toBe(false);
+	// The filter's blend of the two bytes at half weight lands on the line from either side, so it
+	// is not black.
+	for (const pair of [
+		[7, 8],
+		[8, 7],
+	]) {
+		const blend = rgb8(
+			2,
+			1,
+			pair.map((byte) => [byte, byte, byte]),
+		);
+		expect(sampleRadianceAt(new Float64Array(3), blend, 1, 0.5)[0]).toBe(NEAR_BLACK_RADIANCE);
+	}
 	// The largest channel decides: a texel with one channel on the line is not black, whatever its
 	// luminance.
 	expect(nearBlack(0, 0, NEAR_BLACK_RADIANCE)).toBe(false);
@@ -168,9 +188,11 @@ test('a radiance texel is near-black when its largest decoded channel times the 
 	expect(radianceStats({ ...rgb8(1, 1, [[4, 4, 4]]), scale: 4 }).nearBlack).toBe(0);
 	expect(radianceStats(rgb8(1, 1, [[4, 4, 4]])).nearBlack).toBe(1);
 	expect(radianceStats(page(0)).nearBlack).toBe(4);
+	// The line is after the scale: byte 7 at a scale of 1.1 lies above it, and byte 8 at 0.9 below.
+	expect(radianceStats({ ...rgb8(1, 1, [[7, 7, 7]]), scale: 1.1 }).nearBlack).toBe(0);
+	expect(radianceStats({ ...rgb8(1, 1, [[8, 8, 8]]), scale: 0.9 }).nearBlack).toBe(1);
 	// A line set to a texel's decoded value leaves that texel out.
-	const eight = NEAR_BLACK_RADIANCE;
-	expect(radianceStats(rgb8(1, 1, [[8, 8, 8]]), eight).nearBlack).toBe(0);
+	expect(radianceStats(rgb8(1, 1, [[8, 8, 8]]), decode(8)).nearBlack).toBe(0);
 	expect(radianceStats(page(), 0).nearBlack).toBe(0);
 	expect(radianceStats(page(), 2).nearBlack).toBe(4);
 	// Half floats: the half values on each side of the line.
@@ -187,6 +209,56 @@ test('a radiance texel is near-black when its largest decoded channel times the 
 	expect(radianceStats({ ...float, scale: 0.5 }).nearBlack).toBe(2);
 	for (const line of [-1, Number.NaN, Number.POSITIVE_INFINITY])
 		expect(() => radianceStats(float, line)).toThrow('the near-black line must be a finite number');
+});
+
+test('a half-float near-black count gives the verdict of each channel for every half word', () => {
+	// Every half word on red, and two other orders of them on green and blue.
+	const words = new Uint16Array(0x10000 * 4);
+	for (let word = 0; word < 0x10000; word++)
+		words.set([word, (word * 7919) & 0xffff, (word * 104729 + 13) & 0xffff, 0x3c00], word * 4);
+	const page: RadiancePayload = {
+		bytes: new Uint8Array(words.buffer),
+		width: 256,
+		height: 256,
+		encoding: 'rgba16float',
+	};
+	for (const [scale, line] of [
+		[1, NEAR_BLACK_RADIANCE],
+		[1, 0],
+		[0.5, 0],
+		[0.5, NEAR_BLACK_RADIANCE],
+		[4, 0.01],
+		[0, NEAR_BLACK_RADIANCE],
+	] as const) {
+		let expected = 0;
+		for (let texel = 0; texel < 0x10000; texel++) {
+			const [r, g, b] = [0, 1, 2].map((c) => halfToFloat(words[texel * 4 + c] ?? 0) * scale);
+			if (nearBlack(r ?? 0, g ?? 0, b ?? 0, line)) expected++;
+		}
+		expect(radianceStats({ ...page, scale }, line).nearBlack).toBe(expected);
+	}
+});
+
+test('the zero figures alone match those of the stats, without the near-black count', () => {
+	const page = rgb8(3, 3, [
+		[200, 200, 200],
+		[200, 200, 200],
+		[200, 200, 200],
+		[200, 200, 200],
+		[0, 0, 0],
+		[200, 200, 200],
+		[200, 200, 200],
+		[7, 7, 7],
+		[0, 0, 0],
+	]);
+	const zeros = radianceZeros(page);
+	expect(zeros).toEqual({ width: 3, height: 3, texels: 9, zero: 2, zeroShare: 2 / 9, enclosed: 1 });
+	expect(radianceStats(page)).toEqual({
+		...zeros,
+		minRadiance: NEAR_BLACK_RADIANCE,
+		nearBlack: 3,
+		nearBlackShare: 3 / 9,
+	});
 });
 
 test('a load report counts the near-black texels of the files and of the padded level', () => {
@@ -737,6 +809,57 @@ test('a radiance sample blends four texels in linear light, and clamps at the ed
 	expect(sampleRadiance(new Float64Array(3), float, 0.5, 0.5)).toEqual(
 		new Float64Array([0.25, 1.5, 32752]),
 	);
+});
+
+test('a sample at a place in texels reads a texel centre alone, at every side where the coordinate does not', () => {
+	// At most sides, some texel centre turned into a coordinate and back lands a hair off the centre,
+	// so the coordinate's filter weighs a neighbour. The place in texels reads the texel alone.
+	let offCentre = 0;
+	for (let side = 1; side <= 64; side++)
+		for (let texel = 0; texel < side; texel++) {
+			const [, , , , across] = bilinearTexels(side, 1, (texel + 0.5) / side, 0.5);
+			const [left, right, , , exact] = bilinearTexelsAt(side, 1, texel + 0.5, 0.5);
+			if (across !== 0) offCentre++;
+			expect([left, exact]).toEqual([texel, 0]);
+			expect(right).toBe(Math.min(texel + 1, side - 1));
+		}
+	expect(offCentre).toBeGreaterThan(0);
+	// Texel 7 of 11, between a hole and a darker texel: the coordinate blends in a neighbour, and the
+	// place in texels does not.
+	const row = rgb8(11, 1, [
+		...Array.from({ length: 6 }, () => [200, 200, 200]),
+		[0, 0, 0],
+		[8, 8, 8],
+		[7, 7, 7],
+		[200, 200, 200],
+		[200, 200, 200],
+	]);
+	expect(bilinearTexels(11, 1, 7.5 / 11, 0.5)[4]).not.toBe(0);
+	expect(sampleRadianceAt(new Float64Array(3), row, 7.5, 0.5)[0]).toBe(decode(8));
+	// A place gives what its coordinate gives at a side where the coordinate comes back exactly.
+	const map = {
+		...rgb8(
+			4,
+			2,
+			Array.from({ length: 8 }, (_, k) => [k * 30, 0, 255 - k * 30]),
+		),
+	};
+	const steer = directions(2, 1, [
+		[127, 0, 0],
+		[0, 127, 0],
+	]);
+	for (const [x, y] of [
+		[0.5, 0.5],
+		[1.25, 1.75],
+		[3, 1],
+	] as const) {
+		expect(sampleRadianceAt([0, 0, 0], map, x, y)).toEqual(
+			sampleRadiance([0, 0, 0], map, x / 4, y / 2),
+		);
+		expect(sampleDirectionAt([0, 0, 0], steer, x / 2, y / 2, 'rgb8')).toEqual(
+			sampleDirection([0, 0, 0], steer, x / 4, y / 2, 'rgb8'),
+		);
+	}
 });
 
 test('a half float decodes as the engine decodes it, for every bit pattern', () => {

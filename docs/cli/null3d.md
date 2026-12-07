@@ -1043,7 +1043,7 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 | `--mesh <model>` | A `.glb` or `.gltf` model that the map lights. Give it once for each model | The map's figures alone |
 | `--uv <0\|1>` | The set of texture coordinates that the load's `uvSet` names | 1 |
 | `--threshold <share>` | The largest share of a node's samples, from 0 to 1, that may be exactly zero, near-black or below -0.5 | 0.001 |
-| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | The decode of sRGB byte 8, about 0.0024 |
+| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
 | `--padding <texels>` | The load's `padding` | 8 |
 | `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
 | `--root <folder>` | The folder that stands for the site's root. It must hold the map | A page named from the site's root fails. Any other name is read from the map's folder |
@@ -1098,7 +1098,7 @@ bunx @null3d/cli assets lightmap-diff old/hall.json public/light/hall.json --thr
 | --- | --- | --- |
 | `--threshold <steps>` | The steps of the sRGB curve that a radiance channel must pass to count as changed: a finite number of 0 or more | 0.5 steps |
 | `--angle <degrees>` | The turn that a direction must pass to count as changed | 5 degrees |
-| `--min-radiance <linear>` | The near-black line of each map's share, in linear light after the file's `scale` | The decode of sRGB byte 8, about 0.0024 |
+| `--min-radiance <linear>` | The near-black line of each map's share, in linear light after the file's `scale` | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
 | `--padding <texels>` | The load's `padding` | 8 |
 | `--root <folder>` | The folder that stands for the site's root. It must hold both maps | A page named from the site's root fails. Any other name is read from its map's folder |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |

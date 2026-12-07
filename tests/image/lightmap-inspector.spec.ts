@@ -65,6 +65,25 @@ test('the inspector reports a direction payload that points down and has zero te
 	expect(result.warnings[0]?.message).toContain('1 of 16 texels of its 4 x 4 direction level');
 });
 
+test("the inspector counts the near-black texels after the file's scale", async ({ page }) => {
+	// The same payloads at a scale of 0.004: the lit island's brightest channel, byte 180, falls
+	// below the line, so every texel is near-black, where at scale 1 only the 48 zero texels are.
+	await page.goto('lightmap-inspector.html?map=./assets/light/dark-scale.json');
+	const result = await pageResult<InspectorResult>(page, 30_000);
+	expect(result.error).toBeUndefined();
+	expect([result.nearBlack, result.texels]).toEqual([64, 64]);
+	const light = join(REPO_ROOT, 'tests/pages/assets/light');
+	const metadata = readLightMap(readFileSync(join(light, 'dark-scale.json'), 'utf8'));
+	const payload = {
+		bytes: new Uint8Array(readFileSync(join(light, metadata.radianceFile))),
+		width: metadata.width,
+		height: metadata.height,
+		encoding: metadata.encoding,
+	};
+	expect(radianceStats({ ...payload, scale: metadata.scale }).nearBlack).toBe(64);
+	expect(radianceStats({ ...payload, scale: 1 }).nearBlack).toBe(48);
+});
+
 test('the inspector raises no W1441 where the load’s padding fills the zero block', async ({
 	page,
 }) => {

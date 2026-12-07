@@ -9,7 +9,6 @@ import {
 	DEFAULT_LIGHT_MAP_PADDING,
 	DIRECTION_UNIT,
 	directionDiff,
-	NEAR_BLACK_BYTE,
 	radianceDiff,
 } from '@null3d/engine/light-map-stats';
 import { readArguments, UsageError } from '../args.js';
@@ -78,8 +77,8 @@ Options:
                           changed (${THRESHOLD_STEPS})
   --angle <degrees>       The turn that a direction must pass to count as changed, in degrees
                           (${THRESHOLD_DEGREES})
-  --min-radiance <linear> The near-black line, in linear light after the file's scale (the decode
-                          of sRGB byte ${NEAR_BLACK_BYTE})
+  --min-radiance <linear> The near-black line, in linear light after the file's scale (midway
+                          between the decodes of sRGB bytes 7 and 8)
   --padding <texels>      The load's padding, as assets.loadLightMap takes it (${DEFAULT_LIGHT_MAP_PADDING})
   --root <folder>         The folder that stands for the site's root; it must hold both maps.
                           Without it, a page named from the root, such as /light/page.bin, fails,

@@ -61,14 +61,14 @@ export const DIRECTION_TOLERANCE = 2;
  */
 export const SHORT_DIRECTION = 0.25;
 
-/** The sRGB byte whose decode is the default near-black line: the bytes below it are black. */
-export const NEAR_BLACK_BYTE = 8;
-
 /**
- * The default near-black line, in linear light: the module's own sRGB decode of the byte that marks
- * it, at scale 1. The same value serves both encodings.
+ * The default near-black line, in linear light at scale 1: the midpoint between the module's own
+ * sRGB decodes of bytes 7 and 8. An `rgb8` texel at byte 7 lies below it and one at byte 8 above it,
+ * and so does the half float nearest to either decode, so the same line serves both encodings. The
+ * filter's blend of the two decodes at half weight gives this value from either side.
  */
-export const NEAR_BLACK_RADIANCE = number(srgbLinearTable(), NEAR_BLACK_BYTE);
+export const NEAR_BLACK_RADIANCE =
+	(number(srgbLinearTable(), 7) + number(srgbLinearTable(), 8)) / 2;
 
 /**
  * True when a decoded radiance is near-black: its largest channel, in linear light after the map's
@@ -96,17 +96,14 @@ export function nearBlack(red, green, blue, minRadiance = NEAR_BLACK_RADIANCE) {
 function nearBlackTexels(radiance, minRadiance) {
 	if (!(minRadiance >= 0 && minRadiance < Number.POSITIVE_INFINITY))
 		throw new Error(`the near-black line must be a finite number of 0 or more, not ${minRadiance}`);
+	const { bytes, encoding } = radiance;
 	const texels = radiance.width * radiance.height;
+	const scale = radiance.scale ?? 1;
+	// A texel is black when each of its three channels is below the line, so a table of each byte's
+	// or half word's verdict counts it.
+	const black = blackTable(encoding, scale, minRadiance);
 	let count = 0;
-	if (radiance.encoding === 'rgb8') {
-		// The decode rises with the byte, so a texel is black when each of its three bytes is.
-		const scale = radiance.scale ?? 1;
-		const black = new Uint8Array(256);
-		for (let byte = 0; byte < 256; byte++) {
-			const value = number(srgbLinearTable(), byte) * scale;
-			black[byte] = nearBlack(value, value, value, minRadiance) ? 1 : 0;
-		}
-		const { bytes } = radiance;
+	if (encoding === 'rgb8') {
 		for (let texel = 0; texel < texels; texel++) {
 			const at = texel * 3;
 			count +=
@@ -114,17 +111,45 @@ function nearBlackTexels(radiance, minRadiance) {
 		}
 		return count;
 	}
-	for (let texel = 0; texel < texels; texel++)
-		if (
-			nearBlack(
-				radianceValue(radiance, texel, 0),
-				radianceValue(radiance, texel, 1),
-				radianceValue(radiance, texel, 2),
-				minRadiance,
-			)
-		)
-			count++;
+	for (let texel = 0; texel < texels; texel++) {
+		const at = texel * 8;
+		count +=
+			u8(black, halfWord(bytes, at)) &
+			u8(black, halfWord(bytes, at + 2)) &
+			u8(black, halfWord(bytes, at + 4));
+	}
 	return count;
+}
+
+/**
+ * The last table of channel verdicts that `blackTable` made for each encoding, with the scale and
+ * the line that it judged, so the counts of one map's file and level, and the loads that follow at
+ * the same scale and line, share it.
+ *
+ * @type {Map<string, { scale: number, minRadiance: number, black: Uint8Array }>}
+ */
+const blackTables = new Map();
+
+/**
+ * For each code of a channel of `encoding`, an sRGB byte or a half word, 1 when `nearBlack` judges
+ * its decoded light times `scale` below `minRadiance`, and 0 otherwise.
+ *
+ * @param {import('./stats').LightMapEncoding} encoding
+ * @param {number} scale
+ * @param {number} minRadiance
+ * @returns {Uint8Array}
+ */
+function blackTable(encoding, scale, minRadiance) {
+	const made = blackTables.get(encoding);
+	if (made && made.scale === scale && made.minRadiance === minRadiance) return made.black;
+	const bytes = encoding === 'rgb8';
+	const black = new Uint8Array(bytes ? 256 : 65536);
+	for (let code = 0; code < black.length; code++) {
+		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
+		black[code] = nearBlack(value, value, value, minRadiance) ? 1 : 0;
+	}
+	blackTables.set(encoding, { scale, minRadiance, black });
+	return black;
 }
 
 /**
@@ -132,7 +157,20 @@ function nearBlackTexels(radiance, minRadiance) {
  * when its zero region, joined through the texels beside it across and down, touches no edge of the
  * page: lit texels surround it, so it is a hole in a chart rather than gutter. A diagonal step does
  * not join two zero texels, as a chart's rim drawn with diagonal steps seals the space inside it.
- * The near-black texels are those that `nearBlack` judges below `minRadiance`.
+ * These are the figures that W1440 reads, without the near-black count.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @returns {import('./stats').RadianceZeros}
+ */
+export function radianceZeros(radiance) {
+	const { width, height } = radiance;
+	const zeros = new Uint8Array(width * height);
+	return zeroFigures(width, height, zeros, markZeroRadiance(radiance, zeros));
+}
+
+/**
+ * The zero texels of a radiance payload, as `radianceZeros` gives them, and its near-black texels:
+ * those that `nearBlack` judges below `minRadiance`.
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @param {number} [minRadiance]
@@ -267,17 +305,33 @@ function measure(radiance, zeros, zero, direction, litZeros, litRadiance, minRad
 	const black = nearBlackTexels(radiance, minRadiance);
 	return {
 		radiance: {
-			width,
-			height,
-			texels: width * height,
-			zero,
-			zeroShare: zero / (width * height),
-			enclosed: zero === 0 ? 0 : enclosedZero(zeros, width, height),
+			...zeroFigures(width, height, zeros, zero),
 			minRadiance,
 			nearBlack: black,
 			nearBlackShare: black / (width * height),
 		},
 		direction: figures,
+	};
+}
+
+/**
+ * The zero figures of a radiance payload of `width` x `height` texels whose zero texels `zeros`
+ * marks, `zero` of them.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {Uint8Array} zeros
+ * @param {number} zero
+ * @returns {import('./stats').RadianceZeros}
+ */
+function zeroFigures(width, height, zeros, zero) {
+	return {
+		width,
+		height,
+		texels: width * height,
+		zero,
+		zeroShare: zero / (width * height),
+		enclosed: zero === 0 ? 0 : enclosedZero(zeros, width, height),
 	};
 }
 
@@ -738,22 +792,38 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 /**
  * The four texels around a texture coordinate and their weights, as a bilinear filter that clamps
- * at the edges reads them, for a grid of `width` x `height` texels: `sampleRadiance` and
- * `sampleDirection` blend these. A texel's weight is the product of its weights across and down; a
- * coordinate on a texel's centre gives that texel all the weight. At an edge the right or bottom
- * texel is the left or top one again.
+ * at the edges reads them, for a grid of `width` x `height` texels: `bilinearTexelsAt` at the
+ * coordinate's place in texels.
  *
  * @param {number} width
  * @param {number} height
  * @param {number} u
  * @param {number} v
+ * @returns {[number, number, number, number, number, number]}
+ */
+export function bilinearTexels(width, height, u, v) {
+	return bilinearTexelsAt(width, height, u * width, v * height);
+}
+
+/**
+ * The four texels around a place in texel units, and their weights, as a bilinear filter that
+ * clamps at the edges reads them, for a grid of `width` x `height` texels: `sampleRadianceAt` and
+ * `sampleDirectionAt` blend these. Texel `i` spans `i` to `i + 1`, so its centre lies at `i + 0.5`,
+ * and a texture coordinate's place is the coordinate times the side. A texel's weight is the product
+ * of its weights across and down; a place on a texel's centre gives that texel all the weight,
+ * exactly. At an edge the right or bottom texel is the left or top one again.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {number} x
+ * @param {number} y
  * @returns {[number, number, number, number, number, number]} the texels at the top left, top
  *   right, bottom left and bottom right, as indices row by row, and the weights across and down
  *   of the right and bottom texels
  */
-export function bilinearTexels(width, height, u, v) {
-	const across = clamp(u * width - 0.5, 0, width - 1);
-	const down = clamp(v * height - 0.5, 0, height - 1);
+export function bilinearTexelsAt(width, height, x, y) {
+	const across = clamp(x - 0.5, 0, width - 1);
+	const down = clamp(y - 0.5, 0, height - 1);
 	const left = Math.floor(across);
 	const top = Math.floor(down);
 	const right = Math.min(left + 1, width - 1);
@@ -769,10 +839,8 @@ export function bilinearTexels(width, height, u, v) {
 }
 
 /**
- * Samples a radiance payload at a texture coordinate as the GPU's bilinear filter does with the
- * engine's light-map sampler, which clamps at the edges: an `rgb8` texel turns into linear light
- * before the filter blends it. Writes the red, green and blue linear light, times the payload's
- * scale, into `out` and returns it. A coordinate outside 0 to 1 reads the edge texel.
+ * Samples a radiance payload at a texture coordinate, as `sampleRadianceAt` does at the
+ * coordinate's place in texels.
  *
  * @template {import('./stats').Vec3Out} T
  * @param {T} out
@@ -782,13 +850,31 @@ export function bilinearTexels(width, height, u, v) {
  * @returns {T}
  */
 export function sampleRadiance(out, radiance, u, v) {
+	return sampleRadianceAt(out, radiance, u * radiance.width, v * radiance.height);
+}
+
+/**
+ * Samples a radiance payload at a place in texel units, which `bilinearTexelsAt` describes, as the
+ * GPU's bilinear filter does with the engine's light-map sampler, which clamps at the edges: an
+ * `rgb8` texel turns into linear light before the filter blends it. Writes the red, green and blue
+ * linear light, times the payload's scale, into `out` and returns it. A place outside the page
+ * reads the edge texel.
+ *
+ * @template {import('./stats').Vec3Out} T
+ * @param {T} out
+ * @param {import('./stats').RadiancePayload} radiance
+ * @param {number} x
+ * @param {number} y
+ * @returns {T}
+ */
+export function sampleRadianceAt(out, radiance, x, y) {
 	const { width, height } = radiance;
 	requireSize(radiance.bytes, width, height, radianceTexelBytes(radiance.encoding), 'radiance');
-	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexels(
+	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexelsAt(
 		width,
 		height,
-		u,
-		v,
+		x,
+		y,
 	);
 	for (let c = 0; c < 3; c++) {
 		const upper = mix(
@@ -855,12 +941,8 @@ function halfPrecision(value) {
 }
 
 /**
- * Samples a direction payload at a texture coordinate with a bilinear filter that clamps at the
- * edges. Writes the blended direction, as a share of a unit vector on each axis, into `out` and
- * returns it. With the map's `encoding`, each texel's axes are the values that the engine's
- * texture holds for them, as `directionWeight` needs them to match the GPU; without it, they are
- * the file's bytes over 127. The blend of two directions is shorter than either, and the blend of
- * opposing ones can reach zero, as the GPU's filter gives it.
+ * Samples a direction payload at a texture coordinate, as `sampleDirectionAt` does at the
+ * coordinate's place in texels.
  *
  * @template {import('./stats').Vec3Out} T
  * @param {T} out
@@ -871,14 +953,34 @@ function halfPrecision(value) {
  * @returns {T}
  */
 export function sampleDirection(out, direction, u, v, encoding) {
+	return sampleDirectionAt(out, direction, u * direction.width, v * direction.height, encoding);
+}
+
+/**
+ * Samples a direction payload at a place in texel units, which `bilinearTexelsAt` describes, with a
+ * bilinear filter that clamps at the edges. Writes the blended direction, as a share of a unit
+ * vector on each axis, into `out` and returns it. With the map's `encoding`, each texel's axes are
+ * the values that the engine's texture holds for them, as `directionWeight` needs them to match the
+ * GPU; without it, they are the file's bytes over 127. The blend of two directions is shorter than
+ * either, and the blend of opposing ones can reach zero, as the GPU's filter gives it.
+ *
+ * @template {import('./stats').Vec3Out} T
+ * @param {T} out
+ * @param {import('./stats').DirectionPayload} direction
+ * @param {number} x
+ * @param {number} y
+ * @param {import('./stats').LightMapEncoding} [encoding]
+ * @returns {T}
+ */
+export function sampleDirectionAt(out, direction, x, y, encoding) {
 	const { width, height, bytes } = direction;
 	requireSize(bytes, width, height, DIRECTION_BYTES, 'direction');
 	const table = axisTable(encoding);
-	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexels(
+	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexelsAt(
 		width,
 		height,
-		u,
-		v,
+		x,
+		y,
 	);
 	/** @param {number} at */
 	const value = (at) => number(table, i8(bytes, at) + 128);
@@ -1006,7 +1108,13 @@ export function radianceDiff(before, after, thresholdSteps) {
 			const texel = y * width + x;
 			if (lit[texel] === 0) continue;
 			compared++;
-			if (resampled) sampleRadiance(sample, next, (x + 0.5) / width, (y + 0.5) / height);
+			if (resampled)
+				sampleRadianceAt(
+					sample,
+					next,
+					((x + 0.5) * next.width) / width,
+					((y + 0.5) * next.height) / height,
+				);
 			else for (let c = 0; c < 3; c++) sample[c] = radianceValue(next, texel, c);
 			let moved = 0;
 			let sum = 0;
@@ -1106,7 +1214,13 @@ export function directionDiff(before, after, thresholdDegrees) {
 			const ax = i8(old.bytes, at);
 			const ay = i8(old.bytes, at + 1);
 			const az = i8(old.bytes, at + 2);
-			if (resampled) sampleDirection(sample, next, (x + 0.5) / width, (y + 0.5) / height);
+			if (resampled)
+				sampleDirectionAt(
+					sample,
+					next,
+					((x + 0.5) * next.width) / width,
+					((y + 0.5) * next.height) / height,
+				);
 			else for (let c = 0; c < 3; c++) sample[c] = i8(next.bytes, at + c);
 			const [bx, by, bz] = /** @type {[number, number, number]} */ (sample);
 			const lengthA = Math.hypot(ax, ay, az);

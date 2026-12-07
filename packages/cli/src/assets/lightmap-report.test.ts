@@ -6,6 +6,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRNodeVisibility } from '@gltf-transform/extensions';
 import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
 import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
+import { srgbLinearTable } from '../../../engine/baked-light/payload.js';
 import {
 	directionLevelSize,
 	type LightMapFile,
@@ -215,7 +216,7 @@ describe('the map report', () => {
 		expect(result.map.holes.count).toBe(2);
 		expect(result.map.figures?.loaded.radiance).toMatchObject({ zero: 2, enclosed: 2 });
 		expect(out).toContain(
-			'holes.json: rgb8 8 x 4, scale 1, no direction, padding 0, near-black below 0.00243 linear',
+			'holes.json: rgb8 8 x 4, scale 1, no direction, padding 0, near-black below 0.00228 linear',
 		);
 		expect(out).toContain(
 			'holes, worst first: 2 of 2; give --mesh to find those that a mesh samples',
@@ -241,6 +242,27 @@ describe('the map report', () => {
 			more: 0,
 			cut: false,
 		});
+	});
+
+	it('prints a proof-only map as W1444, a warning that passes', async () => {
+		const map = writeMap('proof', {
+			width: 2,
+			height: 2,
+			lit: () => LIT,
+			metadata: { proofOnly: true },
+		});
+		const { code, out, report: result } = await report('--map', map);
+		expect(code).toBe(0);
+		expect(result.map.faults).toEqual([]);
+		expect(result.map.warnings).toEqual([
+			{
+				code: 'W1444',
+				message: 'its metadata marks it proofOnly: a proof bake, whose light is not the final one',
+			},
+		]);
+		expect(out).toContain(
+			'  warning W1444: its metadata marks it proofOnly: a proof bake, whose light is not the final one',
+		);
 	});
 
 	it('reads metadata that starts with a byte-order mark, as the engine does', async () => {
@@ -361,6 +383,113 @@ describe('the samples', () => {
 			expect(wb * 4).toBeCloseTo(x, 12);
 			expect(wc * 4).toBeCloseTo(y, 12);
 		});
+	});
+
+	it('counts a centre on an edge that two triangles share once, at grid steps that are not powers of two', () => {
+		/** The texel centres that a set of triangles visits, and how often, without the centroids. */
+		const visits = (triangles: number[][]) => {
+			const seen = new Map<string, number>();
+			for (const [ax, ay, bx, by, cx, cy] of triangles as [
+				number,
+				number,
+				number,
+				number,
+				number,
+				number,
+			][]) {
+				const taken: string[] = [];
+				triangleSamples(ax, ay, bx, by, cx, cy, 32, 32, (x, y) => taken.push(`${x},${y}`));
+				taken.pop();
+				for (const key of taken) seen.set(key, (seen.get(key) ?? 0) + 1);
+			}
+			return seen;
+		};
+		// Squares of 16 texels split into cells along each diagonal in turn, wound both ways: the
+		// diagonals pass through texel centres, and their corners fall between grid points.
+		for (const step of [1.6, 16 / 6, 16 / 3, 1]) {
+			const cells = Math.round(16 / step);
+			const point = (i: number, j: number) => [i * step, j * step];
+			const triangles: number[][] = [];
+			for (let j = 0; j < cells; j++)
+				for (let i = 0; i < cells; i++) {
+					const [a, b, c, d] = [point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)];
+					const halves = (i + j) % 2 === 0 ? [a, b, c, a, c, d] : [a, b, d, b, c, d];
+					for (let t = 0; t < 6; t += 3) {
+						const [p, q, r] = [halves[t], halves[t + 1], halves[t + 2]] as number[][];
+						triangles.push(
+							i % 2 === 0
+								? [...(p ?? []), ...(q ?? []), ...(r ?? [])]
+								: [...(p ?? []), ...(r ?? []), ...(q ?? [])],
+						);
+					}
+				}
+			const seen = visits(triangles);
+			const twice = [...seen].filter(([, count]) => count > 1);
+			expect(twice).toEqual([]);
+			expect(seen.size).toBe(256);
+		}
+		// A fan of six triangles about a texel centre visits the centre once.
+		const fan: number[][] = [];
+		for (let k = 0; k < 6; k++) {
+			const at = (n: number) => [
+				8.5 + 3 * Math.cos((n * Math.PI) / 3),
+				8.5 + 3 * Math.sin((n * Math.PI) / 3),
+			];
+			fan.push([8.5, 8.5, ...(at(k) ?? []), ...(at(k + 1) ?? [])]);
+		}
+		const around = visits(fan);
+		expect(around.get('8.5,8.5')).toBe(1);
+		expect([...around.values()].every((count) => count === 1)).toBe(true);
+		// A triangle with no area gives its centroid alone.
+		const flat: number[][] = [];
+		triangleSamples(0.5, 0.5, 1.5, 1.5, 2.5, 2.5, 8, 8, (x, y, wa, wb, wc) =>
+			flat.push([x, y, wa, wb, wc]),
+		);
+		expect(flat).toEqual([[1.5, 1.5, 1 / 3, 1 / 3, 1 / 3]]);
+	});
+
+	it('reads a sample on a texel centre from that texel alone, where the centre as a coordinate does not come back', async () => {
+		// Texel 7 of row 1 lies on the line, with a hole on its left and a darker texel on its right.
+		// At widths 11 and 29 the centre turned into a coordinate and back lands a hair to the left
+		// and to the right of it; at 12 it comes back exactly.
+		for (const width of [11, 12, 29]) {
+			const map = writeMap(`centre-${width}`, {
+				width,
+				height: 3,
+				lit: (x, y) =>
+					y !== 1 ? LIT : x === 6 ? null : x === 7 ? [8, 8, 8] : x === 8 ? [7, 7, 7] : LIT,
+			});
+			// One triangle about texel 7's centre, whose centroid lies up and to the right, over lit
+			// texels and texel 8.
+			const model = await writeModel(`centre-${width}`, [
+				{
+					name: 'centre',
+					corners: [
+						[7.3 / width, 1 / 3],
+						[7.9 / width, 1 / 3],
+						[7.6 / width, 1.9 / 3],
+					],
+				},
+			]);
+			const { code, report: result } = await report(
+				'--map',
+				map,
+				'--mesh',
+				model,
+				'--padding',
+				'0',
+				'--min-radiance',
+				String(srgbLinearTable()[8]),
+			);
+			expect(result.map.holes.count).toBe(1);
+			expect(nodeOf(result, 'centre')).toMatchObject({
+				samples: 2,
+				zero: 0,
+				nearBlack: 0,
+				holesTouched: 0,
+			});
+			expect(code).toBe(0);
+		}
 	});
 
 	it('reads u across the columns and v down the rows, at texel centres', async () => {
@@ -725,13 +854,14 @@ describe('near-black', () => {
 		return halfToFloat(half) >= value ? halfToFloat(half) : halfToFloat(half + 1);
 	};
 
-	it('fails a node over texels below the line and passes one on it, in both encodings', async () => {
+	it('fails a node over texels below the line and passes one at or above it, in both encodings', async () => {
 		const model = await writeModel('flat', [{ name: 'flat', corners: quad(0, 0, 1, 1) }]);
-		expect(decoded(8)).toBeCloseTo(NEAR_BLACK_RADIANCE, 15);
+		// The line lies midway between the decodes of bytes 7 and 8.
+		expect((decoded(7) + decoded(8)) / 2).toBeCloseTo(NEAR_BLACK_RADIANCE, 15);
 		const below = halfToFloat(toHalfFloat(decoded(7)));
 		for (const [encoding, under, on] of [
 			['rgb8', [7, 7, 7], [8, 8, 8]],
-			// Each channel below the line but one, which is on it: the largest channel decides.
+			// Each channel below the line but one, which is above it: the largest channel decides.
 			['rgb8', [7, 7, 7], [0, 8, 3]],
 			['rgba16float', [below, below, below], [0, 0, halfAtLeast(NEAR_BLACK_RADIANCE)]],
 		] as const) {
@@ -781,6 +911,7 @@ describe('near-black', () => {
 		);
 		const byte8 = writeMap('byte-eight', { width: 4, height: 4, lit: () => [8, 8, 8] });
 		// A line on the decode of byte 9 takes in byte 8; a line on byte 8's value leaves it out.
+		expect(decoded(8)).toBe(srgbLinearTable()[8] as number);
 		const raised = await report(
 			'--map',
 			byte8,
@@ -799,9 +930,19 @@ describe('near-black', () => {
 			'--mesh',
 			model,
 			'--min-radiance',
-			String(NEAR_BLACK_RADIANCE),
+			String(decoded(8)),
 		);
 		expect(nodeOf(onIt.report, 'scaled').nearBlack).toBe(0);
+		// Byte 7 lies below the default line, and at a scale of 1.1 above it.
+		const seven = writeMap('byte-seven-scaled', {
+			width: 4,
+			height: 4,
+			lit: () => [7, 7, 7],
+			metadata: { scale: 1.1 },
+		});
+		expect(nodeOf((await report('--map', seven, '--mesh', model)).report, 'scaled').nearBlack).toBe(
+			0,
+		);
 		// At 0 nothing is near-black, and the exact zeros keep their own figure.
 		const black = writeMap('all-zero', { width: 4, height: 4, lit: () => null });
 		const none = await report(
@@ -922,7 +1063,7 @@ describe('near-black', () => {
 		expect(tool.report.figures?.file.radiance).toEqual(loader.file.radiance);
 		expect(tool.report.figures?.loaded.radiance).toEqual(loader.loaded.radiance);
 		// Six texels of each of three dark kinds: the zeros, byte 7, and the texel whose largest
-		// channel is byte 7. Byte 8 is on the line. The padding fills the zeros from their
+		// channel is byte 7. Byte 8 lies above the line. The padding fills the zeros from their
 		// neighbours, so the padded level holds none.
 		expect(loader.file.radiance).toMatchObject({ zero: 6, nearBlack: 18 });
 		expect(loader.loaded.radiance.zero).toBe(0);
