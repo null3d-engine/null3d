@@ -1,17 +1,20 @@
 // A development-only page that shows a light map's two payloads as a bake wrote them. It reads a
-// light map file from `?map=` (relative to this page), parses it with the engine's own reader at
-// padding 0, draws the radiance and the direction vectors with a legend, and reports the counts
-// that find a stale or missing direction: the byte size, the zero-length texels, and the share
-// whose y axis points down. It also shows the development warning that the reader raises for a
-// zero-length direction. The page is in tests/pages and is never part of a production engine
-// bundle.
+// light map file from `?map=` (relative to this page), parses it with the engine's own reader,
+// draws the radiance and the direction vectors with a legend, and reports the counts that find a
+// stale or missing direction: the byte size, the zero-length texels, those under lit radiance,
+// the share whose y axis points down, and the texels that are not unit vectors. The counts come
+// from the light-map figures that the engine's loader and the asset tool share. It also lists the
+// warnings that the loader's checks raise for a load at `?padding=`, 0 unless the address gives
+// another ring. The page is in tests/pages and is never part of a production engine bundle.
+import { directionLevelSize, lightMapStats } from '@null3d/engine/light-map-stats';
+import type { EngineWarning } from '../../packages/engine/src/errors/warnings';
 import {
-	directionStats,
 	type LightMapEncoding,
 	readBakedLight,
 	readLightMapPayloads,
 } from '../../packages/engine/src/scene/baked-light';
 import { halfToFloat } from '../../packages/engine/src/scene/half-float';
+import { checkLightMapPayloads } from '../../packages/engine/src/scene/light-map-checks';
 import { run } from './lib/result';
 
 /** The result that the test reads. */
@@ -26,10 +29,12 @@ interface InspectorResult {
 	texels: number;
 	zero: number;
 	zeroShare: number;
+	zeroUnderLit: number;
 	down: number;
 	downShare: number;
+	offUnit: number;
 	badCells: number;
-	warnings: string[];
+	warnings: EngineWarning[];
 	error?: string;
 }
 
@@ -151,13 +156,18 @@ function drawDirection(
 run('lightmap-inspector', async () => {
 	const params = new URLSearchParams(location.search);
 	const source = new URL(params.get('map') ?? './assets/light/bad-direction.json', location.href);
+	const padding = Number(params.get('padding') ?? 0);
 	const stats = element('pre', 'stats');
 	const faults = element('pre', 'faults');
-	const warnings: string[] = [];
-	const original = console.warn;
-	console.warn = (...args: unknown[]) => {
-		warnings.push(args.map(String).join(' '));
-		original(...args);
+	const empty = {
+		texels: 0,
+		zero: 0,
+		zeroShare: 0,
+		zeroUnderLit: 0,
+		down: 0,
+		downShare: 0,
+		offUnit: 0,
+		badCells: 0,
 	};
 	try {
 		const text = await (await fetch(source)).text();
@@ -180,6 +190,30 @@ run('lightmap-inspector', async () => {
 		);
 		element('p', 'radiance-note').textContent =
 			`${file.width} x ${file.height} ${file.encoding}, ${radianceBytes} bytes`;
+		// The loader's own read and checks, which refuse a payload of the wrong size.
+		const loaded = readLightMapPayloads(
+			file,
+			radiance,
+			direction,
+			directionLevelSize(file.width, file.height),
+			padding,
+		);
+		const { warnings } = checkLightMapPayloads(file, radiance, direction, loaded, source.href, {
+			report: false,
+			dev: true,
+			directionCheck: 'warn',
+			padding,
+		});
+		const raw = direction === undefined ? undefined : new Int8Array(direction);
+		const figures = lightMapStats(
+			{
+				bytes: new Uint8Array(radiance),
+				width: file.width,
+				height: file.height,
+				encoding: file.encoding,
+			},
+			raw && { bytes: raw, width: file.directionWidth, height: file.directionHeight },
+		);
 		const result: InspectorResult = {
 			radiance: {
 				width: file.width,
@@ -187,52 +221,48 @@ run('lightmap-inspector', async () => {
 				encoding: file.encoding,
 				bytes: radianceBytes,
 			},
-			texels: 0,
-			zero: 0,
-			zeroShare: 0,
-			down: 0,
-			downShare: 0,
-			badCells: 0,
+			...empty,
 			warnings,
 		};
-		if (direction === undefined) {
+		const counts = figures.direction;
+		if (raw === undefined || counts === undefined) {
 			stats.textContent = 'the map has no direction payload';
 		} else {
-			const map = readLightMapPayloads(
-				file,
-				radiance,
-				direction,
-				[file.directionWidth, file.directionHeight],
-				0,
-			);
-			const counts = directionStats(map.direction as Int8Array);
-			const bytes = map.direction?.byteLength ?? 0;
 			result.direction = {
 				width: file.directionWidth,
 				height: file.directionHeight,
-				bytes,
+				bytes: raw.byteLength,
 				declaredBytes: file.directionWidth * file.directionHeight * 3,
 			};
 			result.texels = counts.texels;
 			result.zero = counts.zero;
-			result.zeroShare = counts.texels === 0 ? 0 : counts.zero / counts.texels;
+			result.zeroShare = counts.zero / counts.texels;
+			result.zeroUnderLit = counts.zeroUnderLit;
 			result.down = counts.down;
-			result.downShare = counts.texels === 0 ? 0 : counts.down / counts.texels;
+			result.downShare = counts.down / counts.texels;
+			result.offUnit = counts.offUnit;
 			result.badCells = drawDirection(
 				element('canvas', 'direction'),
 				file.directionWidth,
 				file.directionHeight,
-				map.direction as Int8Array,
+				raw,
 			);
+			const share = (part: number) =>
+				`${part} of ${counts.texels} (${((part / counts.texels) * 100).toFixed(1)}%)`;
 			stats.textContent = [
-				`radiance ${file.width} x ${file.height} ${file.encoding}, ${radianceBytes} bytes`,
-				`direction ${file.directionWidth} x ${file.directionHeight}, ${bytes} bytes (declared ${result.direction.declaredBytes})`,
-				`zero length ${counts.zero} of ${counts.texels} (${(result.zeroShare * 100).toFixed(1)}%)`,
-				`points down ${counts.down} of ${counts.texels} (${(result.downShare * 100).toFixed(1)}%)`,
+				`radiance ${file.width} x ${file.height} ${file.encoding}, ${radianceBytes} bytes, ${figures.radiance.zero} zero`,
+				`direction ${file.directionWidth} x ${file.directionHeight}, ${raw.byteLength} bytes (declared ${result.direction.declaredBytes})`,
+				`zero length ${share(counts.zero)}, under lit radiance ${counts.zeroUnderLit}`,
+				`points down ${share(counts.down)}`,
+				`not unit length ${share(counts.offUnit)}, lengths ${counts.lengthMin.toFixed(1)} to ${counts.lengthMax.toFixed(1)}`,
 			].join('\n');
-			if (warnings.length > 0) faults.textContent = warnings.join('\n');
-			else if (counts.zero === 0 && counts.down === 0) faults.textContent = 'no direction fault';
 		}
+		if (warnings.length > 0)
+			faults.textContent = warnings
+				.map((warning) => `null3D ${warning.code}: ${warning.message}`)
+				.join('\n');
+		else if (counts && counts.zero === 0 && counts.down === 0)
+			faults.textContent = 'no direction fault';
 		return { ...result };
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
@@ -240,16 +270,9 @@ run('lightmap-inspector', async () => {
 		faults.textContent = message;
 		return {
 			radiance: { width: 0, height: 0, encoding: 'rgb8', bytes: 0 },
-			texels: 0,
-			zero: 0,
-			zeroShare: 0,
-			down: 0,
-			downShare: 0,
-			badCells: 0,
-			warnings,
+			...empty,
+			warnings: [],
 			error: message,
 		};
-	} finally {
-		console.warn = original;
 	}
 });

@@ -102,6 +102,23 @@ enum Drop {
     Reload,
 }
 
+/// True when the rules that never change let a texture drop one more level: a texture that the
+/// page can load again, and not a hidden one, which `dropped` levels have left at the size of
+/// `key`. It has dropped fewer than [`MAX_DROPPED_LEVELS`], it is a 2D texture of two levels or
+/// more, its next size splits into whole blocks of its format, and it holds at least
+/// [`MIN_DROP_BYTES`].
+fn may_drop(slot: &TextureSlot, key: ArrayKey, dropped: u32) -> bool {
+    let block = format::block_size(key.format);
+    slot.owner == Handle::NONE
+        && slot.reloadable
+        && dropped < MAX_DROPPED_LEVELS
+        && key.kind == Kind::Layers
+        && key.mips >= 2
+        && format::level_size(slot.full[0], dropped + 1).is_multiple_of(block)
+        && format::level_size(slot.full[1], dropped + 1).is_multiple_of(block)
+        && key.layer_bytes() * u64::from(key.depth) >= MIN_DROP_BYTES
+}
+
 /// The budget, its loads again, and the estimate of need under way.
 #[derive(Debug, Default)]
 pub(super) struct Budget {
@@ -315,11 +332,8 @@ impl TextureStore {
         }
     }
 
-    /// The GPU bytes of a texture that the GPU holds without its largest `dropped` levels, and
-    /// without the levels that a progressive first map holds back.
-    fn bytes_at(&self, slot: &TextureSlot, dropped: u32) -> u64 {
-        let key = self.arrays[slot.array as usize].key;
-        let removed = dropped + slot.held_back;
+    /// The array that a texture takes without its largest `removed` levels.
+    fn key_at(&self, slot: &TextureSlot, removed: u32) -> ArrayKey {
         let width = format::level_size(slot.full[0], removed);
         let height = format::level_size(slot.full[1], removed);
         let mips = if slot.mipmaps {
@@ -327,7 +341,40 @@ impl TextureStore {
         } else {
             slot.full_levels() - removed
         };
-        format::layer_bytes(key.format, width, height, mips) * u64::from(key.depth)
+        ArrayKey {
+            width,
+            height,
+            mips,
+            ..self.arrays[slot.array as usize].key
+        }
+    }
+
+    /// The GPU bytes of a texture that the GPU holds without its largest `dropped` levels, and
+    /// without the levels that a progressive first map holds back.
+    fn bytes_at(&self, slot: &TextureSlot, dropped: u32) -> u64 {
+        let key = self.key_at(slot, dropped + slot.held_back);
+        key.layer_bytes() * u64::from(key.depth)
+    }
+
+    /// The GPU bytes that the textures take once the budget has dropped every level that it can:
+    /// each texture at the size that the rules of [`may_drop`] stop it at, from its full chain,
+    /// in arrays without free layers. A texture that the page cannot load again counts whole,
+    /// and a hidden texture counts in its owner's place, which it takes when it swaps in.
+    pub fn memory_floor(&self) -> u64 {
+        self.handles
+            .live()
+            .iter_ones()
+            .map(|index| &self.textures[index as usize])
+            .filter(|slot| slot.owner == Handle::NONE)
+            .map(|slot| {
+                let mut dropped = 0;
+                while may_drop(slot, self.key_at(slot, dropped), dropped) {
+                    dropped += 1;
+                }
+                let key = self.key_at(slot, dropped);
+                key.layer_bytes() * u64::from(key.depth)
+            })
+            .sum()
     }
 
     /// The GPU bytes that the textures will take once the next recorded frame has sized every
@@ -427,24 +474,11 @@ impl TextureStore {
 
     /// How a texture can drop its largest level now, if it can.
     fn drop_kind(&self, slot: &TextureSlot) -> Option<Drop> {
-        if slot.owner != Handle::NONE
-            || !slot.reloadable
-            || slot.moving
+        let key = self.arrays[slot.array as usize].key;
+        if slot.moving
             || slot.reload.is_some()
             || slot.held_back > 0
-            || slot.dropped >= MAX_DROPPED_LEVELS
-        {
-            return None;
-        }
-        let key = self.arrays[slot.array as usize].key;
-        let block = format::block_size(key.format);
-        let width = format::level_size(slot.full[0], slot.dropped + 1);
-        let height = format::level_size(slot.full[1], slot.dropped + 1);
-        if key.kind != Kind::Layers
-            || key.mips < 2
-            || !width.is_multiple_of(block)
-            || !height.is_multiple_of(block)
-            || key.layer_bytes() * u64::from(key.depth) < MIN_DROP_BYTES
+            || !may_drop(slot, key, slot.dropped)
         {
             return None;
         }
@@ -944,6 +978,92 @@ mod tests {
             h.store.memory_bytes(),
             format::layer_bytes(format::RGBA8_UNORM_SRGB, 256, 256, 2)
         );
+    }
+
+    #[test]
+    fn the_floor_is_the_memory_that_the_textures_take_once_the_budget_dropped_all_it_can() {
+        let mut h = Harness::new();
+        // Files: a large one drops three levels, a 256-texel one two, until its chain holds less
+        // than the smallest worth dropping, and a 64-texel one none.
+        let files = [1024, 256, 64].map(|size| loaded(&mut h, 1, size)[0]);
+        // A texture that the page cannot load again, and a light map's two levels of data.
+        let image = h.texture(512, 512);
+        h.image(image, 512, 512);
+        h.arrive(h.images.len() as u32);
+        let light = h
+            .store
+            .create(TextureDesc {
+                mipmaps: false,
+                levels: 2,
+                ..desc(256, 256)
+            })
+            .unwrap();
+        fill(&mut h.store, light, 256, 256);
+        h.frame();
+        let floor = h.store.memory_floor();
+        let light_bytes = format::layer_bytes(format::RGBA8_UNORM_SRGB, 256, 256, 2);
+        assert_eq!(
+            floor,
+            layer_bytes(128, 128) + 2 * layer_bytes(64, 64) + layer_bytes(512, 512) + light_bytes
+        );
+        h.store.set_memory_budget(1);
+        for _ in 0..16 {
+            h.frame();
+        }
+        assert_eq!(dropped(&h, &files), [3, 2, 0]);
+        assert_eq!(h.store.memory_bytes(), floor, "the drops end at the floor");
+        assert_eq!(h.store.memory_floor(), floor, "the drops do not move it");
+        // A load again fills a hidden texture, which counts in its owner's place.
+        h.store.set_memory_budget(1 << 40);
+        h.frame();
+        let texture = h.store.take_reload().unwrap();
+        let (_, hidden) = h.store.reload_of(texture).unwrap();
+        assert!(h.store.is_live(hidden));
+        assert_eq!(h.store.memory_floor(), floor);
+    }
+
+    #[test]
+    fn the_floor_holds_whole_the_textures_that_the_budget_never_drops_a_level_of() {
+        let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
+        let whole = |h: &mut Harness, texture: Handle, width: u32, height: u32| {
+            fill(&mut h.store, texture, width, height);
+            h.store.set_reloadable(texture).unwrap();
+            h.frame();
+            let slot = *h.store.slot(texture).unwrap();
+            assert_eq!(h.store.drop_kind(&slot), None, "the budget keeps it whole");
+            h.store.bytes(texture).unwrap()
+        };
+        // From files, each at least the smallest worth dropping: a cube, a 3D texture, one level
+        // of a 2D texture, and blocks of 4 x 4 texels whose next size splits into no whole blocks.
+        let cube = h.store.create_cube(128, 5, format::RGBA16_FLOAT).unwrap();
+        let volume = h
+            .store
+            .create_volume(64, 64, 16, format::RGBA8_UNORM)
+            .unwrap();
+        let single = h
+            .store
+            .create(TextureDesc {
+                mipmaps: false,
+                levels: 1,
+                ..desc(512, 512)
+            })
+            .unwrap();
+        let blocks = h.store.create(astc_desc(1028, 1028, 2)).unwrap();
+        let mut sum = whole(&mut h, cube, 128, 128);
+        sum += whole(&mut h, volume, 64, 64);
+        sum += whole(&mut h, single, 512, 512);
+        sum += whole(&mut h, blocks, 1028, 1028);
+        assert!(sum > 4 * MIN_DROP_BYTES);
+        assert_eq!(h.store.memory_floor(), sum);
+        // A file in the same blocks whose sizes split into whole ones drops to its third level.
+        let even = h.store.create(astc_desc(1024, 1024, 11)).unwrap();
+        fill(&mut h.store, even, 1024, 1024);
+        h.store.set_reloadable(even).unwrap();
+        h.frame();
+        let slot = *h.store.slot(even).unwrap();
+        assert!(h.store.drop_kind(&slot).is_some());
+        let third = format::layer_bytes(format::ASTC_4X4_UNORM_SRGB, 128, 128, 8);
+        assert_eq!(h.store.memory_floor(), sum + third);
     }
 
     #[test]

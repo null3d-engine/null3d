@@ -424,6 +424,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
+	// The checks of a light map's payloads load only for a load that measures them.
+	{
+		name: 'page-light-map-checks.js',
+		module: 'scene/light-map-checks.ts',
+		loadedBy: 'page-assets.js',
+	},
 	// The half-float helpers are read by several of the start's own modules, so the bundler writes
 	// them to a file of their own that every page loads: a part of the start, not a first-use file.
 	{
@@ -536,6 +542,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-baked-light.js',
 		module: 'scene/baked-light.ts',
+		loadedBy: 'sketch-worker-assets.js',
+	},
+	{
+		name: 'sketch-worker-light-map-checks.js',
+		module: 'scene/light-map-checks.ts',
 		loadedBy: 'sketch-worker-assets.js',
 	},
 	{

@@ -46,7 +46,7 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `skyEnvironment()` | The light of the scene's sky, as an `Environment` that follows the sky background |
 | `loadCubemap(urls)` | A `Cubemap` of six images, a sky box for `scene.setBackground`. [Cube maps](#cube-maps) says what it reads |
 | `loadLightProbeGrid(url)` | A version 1 probe grid baked outside the engine, as the options that `scene.setLightProbeGrid` takes. [Baked light](#baked-light) says what it reads |
-| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap`, with the light's direction in its second mip level at half the radiance's sides. Its `uvSet` names the texture coordinates that the texture reads, and its `padding` sets the ring that extends each lit island into the unlit space |
+| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap`, with the light's direction in its second mip level at half the radiance's sides. Its `uvSet` names the texture coordinates that the texture reads, its `padding` sets the ring that extends each lit island into the unlit space, `report` asks for the map's figures, and `directionCheck` sets what a direction fault does. The result keeps the metadata and lists the load's warnings |
 | `lightProbeGridFile(grid)` | The bytes of the baked light file of a grid that `bakeProbes` made |
 | `loadJson(url)` | The file parsed as JSON. [Large JSON files](#large-json-files) gives the limit |
 | `loadBinary(url)` | The file's bytes, as an `ArrayBuffer` |
@@ -388,6 +388,16 @@ The loader pads each lit island at load, so a sample beside it reads its edge in
 
 The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 
+The loaded map keeps the metadata file's JSON as `metadata`, frozen, with the members that the engine does not read. A bake tool can keep its record of the scene it baked there. `warnings` lists the warnings that the load raised, as `{ code, message }`. The console prints each as `null3D <code>: <message>`.
+
+Every build raises W1444 for a map whose metadata sets `proofOnly: true`; any other value raises nothing. Every build also raises W1445 when the map's levels, with those of other light-map loads in progress, need more engine memory than is left under the memory maximum, or when its levels, with those of other light-map loads in progress and the textures that the engine holds, take more GPU memory than the texture memory budget. The held textures count at the fewest levels that the budget can leave them, and it drops no level of a light map or of a texture made from data. Its message also gives the most that the load's arrays take on the JavaScript heap. A development build adds three checks of the payloads, and `report: true` runs them in any build. Their code downloads with the first load that runs them:
+
+- W1440: zero radiance texels in holes that the padding could not fill.
+- W1441: zero-length directions where the radiance is lit.
+- W1442: directions that are not unit vectors.
+
+`report: true` also gives the map's figures and memory as `report`. `directionCheck: 'error'` refuses a map with a W1441 or W1442 fault, with E1434 in every build, for an asset test. `'off'` skips the direction checks. [What the loader checks](../guides/baked-light-data.md#what-the-loader-checks) describes each code.
+
 ```ts
 import { defineSketch } from '@null3d/engine';
 
@@ -407,7 +417,7 @@ export default defineSketch(async ({ scene, assets, materials, page }) => {
 });
 ```
 
-The first load of either kind loads the reader, about 3.4 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
+The first load of either kind loads the reader, about 5.3 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
 
 The radiance and direction levels take GPU memory together and pass through the engine's shared memory, which has [a maximum](engine.md#memory). [Baked light data](../guides/baked-light-data.md#large-baked-maps) gives the figures, the memory limits and the choices for a very large venue.
 
@@ -572,7 +582,7 @@ Each call rejects with an engine error that says how to fix the problem:
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |
-| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a version that is wrong for its kind, a count that does not match its payload, or text that stopped early |
+| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a version that is wrong for its kind, a count that does not match its payload, or text that stopped early. `loadLightMap` with `directionCheck: 'error'` also refuses a direction fault |
 | [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader or the baked light reader did not download, when the first such file, table or grid loads |
 | [E1213](../errors/E1213.md) | `builtinEnvironment` got a name that no built-in environment has |
 | [E1413](../errors/E1413.md) | A file from another origin, whose server did not allow the page to read it |

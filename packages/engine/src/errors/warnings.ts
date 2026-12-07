@@ -1,0 +1,95 @@
+// The engine's warning codes: each code's title, cause and fix. A warning is a fault that the engine
+// reports and draws through, unlike an error, which stops the call. It prints as
+// `null3D W1440: <message>`, and the call that raised it lists it as `{ code, message }`, so a test
+// asserts the code rather than a phrase of the message. The baked light guide holds the table that
+// readers see. The engine's runtime code never imports this file, so no page downloads this text: it
+// imports the type alone, and raises a warning through warn.ts.
+
+/**
+ * The code of an engine warning: `W` and four digits. The baked light guide lists each code's
+ * cause and fix.
+ *
+ * @category api/engine
+ */
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
+
+/**
+ * A warning that a call raised: its code, and the message that the console shows after
+ * `null3D <code>: `.
+ *
+ * @category api/engine
+ */
+export interface EngineWarning {
+	/** The warning's code, such as `W1441`. */
+	readonly code: WarningCode;
+	/** What the engine found, the object it found it in, and how to fix it. */
+	readonly message: string;
+}
+
+/** One code's text for the docs. */
+export interface WarningEntry {
+	/** A short name for the warning. */
+	title: string;
+	/** What the engine found, in one or two sentences. */
+	cause: string;
+	/** How to fix it. */
+	fix: string;
+	/** Where the engine raises it. */
+	raisedBy: string;
+}
+
+/** Each warning code's docs text. */
+export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
+	W1440: {
+		title: 'Zero radiance texels',
+		cause:
+			"A light map's radiance holds texels whose three channels are exactly zero in holes that lit texels enclose, after the load's padding. A surface whose light map coordinates land on them draws no baked light. A hole that no mesh samples, such as gutter that charts close off, does no harm. Zero texels joined to the page's edge are gutter between charts, which is normal and raises nothing.",
+		fix: "Run `bunx @null3d/cli assets lightmap-report` with a `--mesh` for each of the scene's models: it names the holes that a mesh samples. Re-bake the charts that hold them, or raise the padding when they lie just outside a chart. Leave zero texels between charts as they are.",
+		raisedBy: 'assets.loadLightMap(), in development builds and for a load with `report: true`.',
+	},
+	W1441: {
+		title: 'Missing light map direction',
+		cause:
+			"A directional light map's direction has zero-length texels under lit radiance, at the direction level that the shader reads, or its direction file holds only zero-length texels. A surface on such texels lights as if the light fell straight onto it, and loses the normal map's relief. The count includes zero texels that the load's resample makes from opposing directions. A zero-length direction under unlit radiance is normal and does not count.",
+		fix: "Check that the bake wrote the direction for every lit texel. Write the direction file at half the radiance's sides, so the load does not resample it. Pass `directionCheck: 'error'` in an asset test to refuse such a map.",
+		raisedBy:
+			"assets.loadLightMap(), in development builds and for a load with `report: true`, unless `directionCheck` is 'off'. `directionCheck: 'error'` refuses the map with E1434 in every build.",
+	},
+	W1442: {
+		title: 'Light map direction not unit length',
+		cause:
+			"A directional light map's direction file holds texels whose length lies more than 2 steps from 127, so they are not unit vectors. The engine reads the file's own texels for this check, before the load's resample shortens blended texels.",
+		fix: 'Write each direction as its unit vector times 127, rounded to the nearest whole number on each axis.',
+		raisedBy:
+			"assets.loadLightMap(), in development builds and for a load with `report: true`, unless `directionCheck` is 'off'. `directionCheck: 'error'` refuses the map with E1434 in every build.",
+	},
+	W1443: {
+		title: 'Light map on a missing UV set',
+		cause:
+			'A mesh draws with a material whose light map reads the second set of texture coordinates, and the mesh has only one set. The mesh reads its first set in place of the second, so the light map lands in the wrong place.',
+		fix: 'Give the mesh a second set of texture coordinates for the light map, or load the light map with `uvSet: 0` when the first set is the one that the bake used.',
+		raisedBy:
+			"The scene's lighting check, for each visible mesh whose light map reads a set of texture coordinates that the mesh lacks.",
+	},
+	W1444: {
+		title: 'Proof-only light map',
+		cause:
+			"A light map's metadata sets `proofOnly: true`. A bake marks a map that way while it checks its pipeline, before the final bake: the map does not show the scene's real light.",
+		fix: 'Load the final bake, whose metadata leaves `proofOnly` out. Judge the scene only under it.',
+		raisedBy: 'assets.loadLightMap(), in every build.',
+	},
+	W1445: {
+		title: 'Light map past a memory limit',
+		cause:
+			"A light map would not fit in the page's memory. Its two levels, with those of other light-map loads in progress, need more engine memory than the engine core has left under the memory maximum; or its levels, with those of other light-map loads in progress and the textures that the engine holds, take more GPU memory than the texture memory budget. The held textures count at the fewest levels that the budget can leave them, and it drops no level of a light map or of a texture made from data. An engine without a memory maximum checks the budget alone. The message names the map, the bytes it needs and the limit, and the most that the load's own arrays take on the page's JavaScript heap. These are the engine's figures: they leave out what the browser and the device hold besides, such as a driver's copy of an upload.",
+		fix: 'Use a smaller map or the `rgb8` encoding, load a tile of the map for each part of the scene in turn, and destroy the light maps and data textures that the scene no longer draws. Raise the memory maximum or `textureMemoryMiB` only after a measurement on the device.',
+		raisedBy: 'assets.loadLightMap(), in every build.',
+	},
+	W1446: {
+		title: 'Mesh with no light',
+		cause:
+			'A visible mesh has no light path, so it draws black. Its material is not unlit and has no emissive color, no light map that it can use, no environment light, no probe and no scene light that reaches it. A metal takes nothing from a light map, so a metal under a light map alone has no path.',
+		fix: 'Give the mesh a light path: an environment, a probe grid or reflection probe, a scene light whose layers reach it, a light map on a material with a diffuse color, or an emissive or unlit material.',
+		raisedBy: "The scene's lighting check, for each visible mesh with no light path.",
+	},
+};

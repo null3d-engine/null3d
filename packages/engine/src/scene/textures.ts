@@ -43,6 +43,7 @@ import {
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_MEMORY_BUDGET,
 	TEXTURE_STAT_MEMORY_BYTES,
+	TEXTURE_STAT_MEMORY_FLOOR,
 	TEXTURE_STAT_RELOAD_LEVEL,
 	TEXTURE_STAT_RELOAD_TEXTURE,
 	TEXTURE_STAT_TEXTURE_BYTES,
@@ -2053,6 +2054,15 @@ export class Textures {
 
 	private stat(field: number, texture = 0): number {
 		return this.core.glue.textureStat(field, texture);
+	}
+
+	/**
+	 * @internal The GPU bytes that the textures take once the memory budget has dropped every
+	 * level that it can: a texture that the page cannot load again, such as a light map or one
+	 * made from data, whole, and one from a file at the fewest levels that the budget leaves it.
+	 */
+	memoryFloorBytes(): number {
+		return this.stat(TEXTURE_STAT_MEMORY_FLOOR);
 	}
 
 	/**

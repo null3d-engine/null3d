@@ -446,6 +446,9 @@ pub mod texture_stat {
     pub const WAITING_FULL_GROUPS: u32 = 21;
     /// The mip levels that a progressive first map holds back, until its full chain swaps in.
     pub const HELD_BACK_LEVELS: u32 = 22;
+    /// The GPU bytes that the textures take once the memory budget has dropped every level that
+    /// it can.
+    pub const MEMORY_FLOOR: u32 = 23;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1515,6 +1518,7 @@ pub fn typescript() -> String {
                 ("WAITING_GROUPS", texture_stat::WAITING_GROUPS),
                 ("WAITING_FULL_GROUPS", texture_stat::WAITING_FULL_GROUPS),
                 ("HELD_BACK_LEVELS", texture_stat::HELD_BACK_LEVELS),
+                ("MEMORY_FLOOR", texture_stat::MEMORY_FLOOR),
             ],
         ),
         (
