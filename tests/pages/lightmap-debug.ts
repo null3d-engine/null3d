@@ -52,24 +52,44 @@ function channelRange(frame: Frame, box: ReturnType<typeof pixelsOf>) {
 /** True for a magenta pixel within the output's one step of dither. */
 const isMagenta = ([r, g, b]: [number, number, number]) => r >= 254 && g <= 1 && b >= 254;
 
+/** True for a near-black mark: red within the output's one step of dither. */
+const isNearBlack = ([r, g, b]: [number, number, number]) => r >= 254 && g <= 1 && b <= 1;
+
 /**
- * The magenta pixels of the zero view inside and outside the zero block, and the most that any
- * other pixel's channels differ from each other: the view shows every other texel as a gray.
+ * The zero view's marks: the magenta pixels inside and outside the zero block, the near-black
+ * pixels inside and outside the block's ring, and the most that any other pixel's channels differ
+ * from each other, since the view shows the other texels as a gray.
  */
 function zeroMarks(frame: Frame) {
 	const block = pixelsOf(LIGHT_MAP.zero, TEXEL_PIXELS);
+	const ring = pixelsOf(LIGHT_MAP.ring, TEXEL_PIXELS);
 	let inside = 0;
 	let outside = 0;
+	let nearBlackInside = 0;
+	let nearBlackOutside = 0;
 	let grayOff = 0;
 	for (let y = 0; y < frame.height; y++)
 		for (let x = 0; x < frame.width; x++) {
 			const color = pixel(frame, x, y);
+			const inBlock = x >= block.x0 && x < block.x1 && y >= block.y0 && y < block.y1;
+			const inRing = x >= ring.x0 && x < ring.x1 && y >= ring.y0 && y < ring.y1;
 			if (isMagenta(color)) {
-				if (x >= block.x0 && x < block.x1 && y >= block.y0 && y < block.y1) inside++;
+				if (inBlock) inside++;
 				else outside++;
+			} else if (isNearBlack(color)) {
+				if (inRing && !inBlock) nearBlackInside++;
+				else nearBlackOutside++;
 			} else grayOff = Math.max(grayOff, Math.max(...color) - Math.min(...color));
 		}
-	return { inside, outside, block: (block.x1 - block.x0) * (block.y1 - block.y0), grayOff };
+	return {
+		inside,
+		outside,
+		block: (block.x1 - block.x0) * (block.y1 - block.y0),
+		nearBlackInside,
+		nearBlackOutside,
+		ring: (ring.x1 - ring.x0) * (ring.y1 - ring.y0) - (block.x1 - block.x0) * (block.y1 - block.y0),
+		grayOff,
+	};
 }
 
 run('lightmap-debug', async () => {

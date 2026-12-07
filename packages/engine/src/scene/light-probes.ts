@@ -282,6 +282,8 @@ const CALL = 'setLightProbeGrid';
 export class SceneLightProbeGrid implements ViewHolder {
 	private values: Float32Array | undefined;
 	private generation = -1;
+	/** @internal True while the scene sets a grid. */
+	on = false;
 
 	constructor(private readonly core: CoreMemory) {
 		core.holdViews(this);
@@ -314,6 +316,7 @@ export class SceneLightProbeGrid implements ViewHolder {
 		}
 		const status = this.core.glue.setLightProbeGrid(grid ? grid.texture.handle : 0);
 		this.core.check(status, CALL, 'a light probe grid', true);
+		this.on = grid !== null;
 	}
 
 	/** The core's block of values, through a view made again after the memory grew. */

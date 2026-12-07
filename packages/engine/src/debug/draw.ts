@@ -35,7 +35,9 @@ import type {
 	DebugMetalEnvironment,
 	DebugStartOptions,
 	DebugViewName,
+	PixelProbe,
 } from './debug';
+import { probePixel as runProbe } from './probe';
 import { type DebugHost, SketchDebug } from './sketch-debug';
 import { ENGINE_DEBUG_VIEWS, METAL_ENVIRONMENT_LIST } from './view-names';
 
@@ -142,6 +144,10 @@ function viewCode(view: string): number | undefined {
 			return C.DEBUG_VIEW_LIGHT_MAP_DIRECTION;
 		case 'lightmap-zero':
 			return C.DEBUG_VIEW_LIGHT_MAP_ZERO;
+		case 'lightmap-weight':
+			return C.DEBUG_VIEW_LIGHT_MAP_WEIGHT;
+		case 'environment-share':
+			return C.DEBUG_VIEW_ENVIRONMENT_SHARE;
 		default:
 			return undefined;
 	}
@@ -207,6 +213,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private readonly direction = new Float64Array(3);
 	/** What the debug switches force in the material rows that the GPU reads, as the core's bits. */
 	private rowSwitches = 0;
+	/** The view that the sketch last set, which the pixel probe gives back after its channels. */
+	private activeView: DebugViewName = 'lit';
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -225,7 +233,10 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	}
 
 	view(view: DebugViewName): void {
-		if (this.applyView(view)) return;
+		if (this.applyView(view)) {
+			this.activeView = view;
+			return;
+		}
 		throw new EngineError(
 			'E1213',
 			`debug.view() got ${JSON.stringify(view)}, which is not one of the engine's views (${ENGINE_DEBUG_VIEWS.map((name) => `'${name}'`).join(', ')}), and no add-on feature registers a view with that name.`,
@@ -237,11 +248,57 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	 * feature has registered yet: an add-on that registers it later starts it.
 	 */
 	requestView(view: string): void {
-		if (this.applyView(view)) return;
+		if (this.applyView(view)) {
+			this.activeView = view;
+			return;
+		}
 		// Store the name, so a feature that registers it during the sketch's setup starts it. The
 		// engine's own view must not stay set under an add-on's view, as when one is registered now.
 		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
+		this.activeView = view;
+	}
+
+	/**
+	 * Reads what the frame shows at a point, in a development build: the light map's radiance and
+	 * direction, the weight and the environment's share that the lit channels draw, the shading
+	 * normal, the light around the surface and the frame's pixel. The probe draws the lit channels
+	 * for a few frames while it reads them, and then gives the sketch's view back.
+	 */
+	async probePixel(x: number, y: number): Promise<PixelProbe> {
+		if (!Number.isFinite(x) || !Number.isFinite(y))
+			throw new EngineError(
+				'E1203',
+				`debug.probePixel() got ${x} and ${y}, which take finite numbers.`,
+			);
+		const read = this.host.probePixel;
+		if (read === undefined)
+			throw new EngineError(
+				'E1213',
+				'debug.probePixel() needs a development build. Run the Vite dev server, not a production build.',
+			);
+		const saved = this.activeView;
+		try {
+			return await runProbe(this.scene, x, y, {
+				// An earlier probe may have left a channel frame in the pipeline, so the first read
+				// draws the view that the probe before it showed. The second draws the current view.
+				final: async () => {
+					await read(x, y);
+					return read(x, y);
+				},
+				channel: async (code) => {
+					// The frame loop may have taken a frame before the switch reached the renderer, so
+					// the first read draws the view before it. The second draws the channel.
+					this.core.glue.setDebugView(code);
+					await read(x, y);
+					return read(x, y);
+				},
+			});
+		} finally {
+			// A view that an add-on registered and then dropped cannot come back, so the materials
+			// draw rather than leave a channel showing.
+			if (!this.applyView(saved)) this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+		}
 	}
 
 	/** Starts the page's debug switches, before the sketch's setup. */

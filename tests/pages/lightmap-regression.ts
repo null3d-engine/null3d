@@ -264,7 +264,50 @@ run('lightmap-regression', async () => {
 		}
 		return shown;
 	};
+	// The pixel probe: the page asks the sketch what the frame gives at a world point, and the
+	// sketch answers with the values that the lit channels and the light map's payloads give.
+	const probes: Record<string, unknown> = {};
+	const probeAt = (point: readonly [number, number]): Promise<unknown> =>
+		new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				off();
+				reject(new Error('the pixel probe answered nothing'));
+			}, 60_000);
+			const off = engine.onSketchMessage((name, data) => {
+				if (name !== 'probed' && name !== 'probe-failed') return;
+				clearTimeout(timer);
+				off();
+				if (name === 'probed') resolve(data);
+				else reject(new Error(String(data)));
+			});
+			const [x, y] = cssAt(point);
+			engine.postToSketch('pixel-probe', { x, y });
+		});
+	const texelPoint = (texel: readonly [number, number]): [number, number] => [
+		MAP.x0 + ((texel[0] + 0.5) / MAP.width) * (MAP.x1 - MAP.x0),
+		MAP.y1 - ((texel[1] + 0.5) / MAP.height) * (MAP.y1 - MAP.y0),
+	];
+	/** A world point in CSS pixels from the canvas's top-left corner, as the probe takes them. */
+	function cssAt([x, y]: readonly [number, number]): [number, number] {
+		if (canvas === null) throw new Error('the page has no canvas');
+		const width = canvas.clientWidth;
+		const height = canvas.clientHeight;
+		const viewWidth = (VIEW_HEIGHT * width) / height;
+		return [
+			((x + viewWidth / 2) / viewWidth) * width,
+			((VIEW_HEIGHT / 2 - y) / VIEW_HEIGHT) * height,
+		];
+	}
 	await swaps('');
+	// The pixel probe draws the lit channels for a few frames, so only the page that asks for it
+	// runs it. The fixture still draws the half-float map with its direction and lights its metals
+	// with no environment, so the probe names each of the three faults before the room's probe
+	// arrives.
+	if (new URLSearchParams(location.search).has('probe')) {
+		probes.zeroRadiance = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		probes.opposed = await probeAt(texelPoint(TEXELS.opposed));
+		probes.metal = await probeAt(POINTS.metal);
+	}
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;
 	engine.postToSketch('probe');
@@ -284,5 +327,14 @@ run('lightmap-regression', async () => {
 	for (const [quad, corners] of Object.entries(GRID_QUADS))
 		gridSpreads[quad] = gridSpread(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, gridSpreads, failures };
+	return {
+		tier: engine.capabilities.tier,
+		ready,
+		frames,
+		steps,
+		reliefs,
+		gridSpreads,
+		probes,
+		failures,
+	};
 });

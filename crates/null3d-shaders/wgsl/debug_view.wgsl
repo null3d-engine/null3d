@@ -29,7 +29,9 @@ enable draw_index;
 // - DEBUG_VIEW_LOW, light map direction: the stored direction as a color, 0.5 + 0.5 d, as the
 //   texel holds it, so a zero direction shows mid-gray;
 // - DEBUG_VIEW_HIGH, light map zero: the radiance of the texel under the pixel, times the
-//   intensity, as a gray, and magenta where the texel's stored radiance is exactly zero;
+//   intensity, as a gray, magenta where the texel's stored radiance is exactly zero, and red where
+//   its largest decoded channel lies below the black threshold, so a near-black texel that draws
+//   black shows too;
 // - both bits: orange, for a mesh whose light map reads the second texture coordinates, which the
 //   mesh lacks, so the light map reads the first set in their place.
 //
@@ -109,6 +111,12 @@ const HIDDEN_LIGHT: vec3f = vec3f(1.0, 0.05, 0.85);
 const NOTHING_SHOWN: vec3f = vec3f(0.05, 0.1, 0.4);
 /// The zero view's mark for a texel whose stored radiance is exactly zero, as sRGB.
 const ZERO_TEXEL: vec3f = vec3f(1.0, 0.0, 1.0);
+/// The zero view's mark for a texel whose radiance draws as black without being exactly zero, as
+/// sRGB.
+const NEAR_BLACK_TEXEL: vec3f = vec3f(1.0, 0.0, 0.0);
+/// The least linear radiance that a texel can hold and still draw as light, at scale 1: the decode
+/// of sRGB byte 8.
+const NEAR_BLACK: f32 = 0.0024282;
 /// The zero view's color for a mesh whose light map fell back from the second texture
 /// coordinates, as sRGB.
 const FELL_BACK: vec3f = vec3f(1.0, 0.5, 0.0);
@@ -250,6 +258,11 @@ fn light_map_color(in: VertexOut, uv: vec4f) -> vec3f {
     let stored = radiance_of(m, map_texel(layer, (cell + 0.5) / size, 0.0));
     if all(stored == vec3f(0.0)) {
         return srgb_to_linear(ZERO_TEXEL);
+    }
+    // A texel below the black threshold draws black even though it is not zero, so the view marks
+    // it apart from the zero texels.
+    if max(max(stored.r, stored.g), stored.b) < NEAR_BLACK {
+        return srgb_to_linear(NEAR_BLACK_TEXEL);
     }
     return vec3f(luminance(stored * m.strengths.y));
 #else

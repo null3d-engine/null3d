@@ -6100,6 +6100,23 @@ export class Scene implements ViewHolder {
 		return this.reflectionProbes.create(options, 'scene.createReflectionProbe');
 	}
 
+	/** @internal The scene's environment and its values, for the pixel probe. */
+	probeEnvironment(): ReturnType<SceneEnvironment['state']> {
+		return (
+			this.sceneEnvironment?.state() ?? { environment: null, intensity: 0, rotation: [0, 0, 0] }
+		);
+	}
+
+	/** @internal The live reflection probe whose box holds `point`, or null. */
+	probeReflectionProbeAt(point: readonly number[]): ReflectionProbe | null {
+		return this.reflectionProbes?.at(point) ?? null;
+	}
+
+	/** @internal True while the scene sets a light probe grid. */
+	get probeGridOn(): boolean {
+		return this.sceneProbeGrid?.on === true;
+	}
+
 	/**
 	 * Lights the scene with a grid of irradiance probes, or with none for null. The grid's light
 	 * takes the place of the environment's diffuse light where `environmentWeight` says so, so
@@ -6228,6 +6245,32 @@ export class Scene implements ViewHolder {
 	 * GPU pass cannot draw, and finds the texture coordinates of a pixel that it did pick.
 	 */
 	private pickByRay(x: number, y: number, frame: number): PickHit | null {
+		const hit = this.rayHitAt(x, y, frame);
+		if (hit === null) return null;
+		const uv = hit.uv;
+		return {
+			object: hit.object as PickHit['object'],
+			instance: hit.instance,
+			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
+			hasUv: hit.hasUv === true,
+		};
+	}
+
+	/**
+	 * @internal The full ray hit at a point of the canvas, from the camera of `frame`, or of the
+	 * camera as it stands for a frame below 0. The pixel probe reads the triangle, the point and the
+	 * mesh's own normal and texture coordinates from it. The hit object is reused, so a caller copies
+	 * what it keeps before another raycast.
+	 */
+	probeRayHit(x: number, y: number): RaycastHit | null {
+		return this.rayHitAt(x, y, this.core.glue.pickFrame());
+	}
+
+	/**
+	 * Casts the ray of a canvas point, as [`Self::pickByRay`] describes, and returns the hit object
+	 * itself, which each call reuses.
+	 */
+	private rayHitAt(x: number, y: number, frame: number): RaycastHit | null {
 		const active = this.activeCamera;
 		const live = active !== undefined && active.destroyedFrame === -1 ? active : undefined;
 		// The ray and hit are made once, when the first pick needs them.
@@ -6240,6 +6283,9 @@ export class Scene implements ViewHolder {
 				normal: [0, 0, 0],
 				uv: [0, 0],
 				hasUv: false,
+				uv1: [0, 0],
+				hasUv1: false,
+				meshNormal: [0, 0, 0],
 				distance: 0,
 				triangle: -1,
 			};
@@ -6269,13 +6315,7 @@ export class Scene implements ViewHolder {
 		if (!this.raycast(ray.origin, ray.direction, { layers }, hit) || hit.object === null) {
 			return null;
 		}
-		const uv = hit.uv;
-		return {
-			object: hit.object,
-			instance: hit.instance,
-			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
-			hasUv: hit.hasUv === true,
-		};
+		return hit;
 	}
 
 	/**

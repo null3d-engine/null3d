@@ -209,6 +209,9 @@ const newHit = (): RaycastHit => ({
 	instance: -1,
 	point: [0, 0, 0],
 	normal: [0, 0, 0],
+	uv1: [0, 0],
+	hasUv1: false,
+	meshNormal: [0, 0, 0],
 	distance: 0,
 	triangle: -1,
 });
@@ -244,6 +247,9 @@ describe('raycasts', () => {
 			// `hasUv` reports the absence.
 			uv: [Number.NaN, Number.NaN],
 			hasUv: false,
+			uv1: [0, 0],
+			hasUv1: false,
+			meshNormal: [0, 0, 0],
 			distance: 4.5,
 			triangle: 7,
 		});

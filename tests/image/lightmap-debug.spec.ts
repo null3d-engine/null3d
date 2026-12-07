@@ -25,6 +25,9 @@ interface ZeroMarks {
 	inside: number;
 	outside: number;
 	block: number;
+	nearBlackInside: number;
+	nearBlackOutside: number;
+	ring: number;
 	grayOff: number;
 }
 
@@ -110,6 +113,15 @@ function expectZeroMarks(zero: ZeroMarks, what: string) {
 	expect(zero.grayOff, `${what}: the other texels' gray`).toBeLessThanOrEqual(STEPS);
 }
 
+/**
+ * Expects the near-black marks on the ring around the zero block alone: the ring's texels lie one
+ * sRGB step above zero, which draws black, and the view marks them red.
+ */
+function expectNearBlackMarks(zero: ZeroMarks, what: string) {
+	expect(zero.nearBlackInside, `${what}: near-black marks on the ring`).toBe(zero.ring);
+	expect(zero.nearBlackOutside, `${what}: near-black marks outside the ring`).toBe(0);
+}
+
 /** Expects every pixel of `range` within `STEPS` of `want`. */
 function expectRange(range: Range, want: readonly number[], what: string) {
 	expectNear(range.least, want, `${what}, darkest`);
@@ -140,6 +152,7 @@ for (const { gpu, tier } of PATHS) {
 		expect([result.width, result.height]).toEqual([800, 600]);
 		// Magenta covers the zero block exactly, and every other texel shows as a gray.
 		expectZeroMarks(result.zero, 'the light map');
+		expectNearBlackMarks(result.zero, 'the light map');
 		// The plain view shows the radiance times the intensity, and black where the radiance is 0.
 		const patch = scaled(LIGHT_MAP.patch.texel, linear);
 		expectRange(result.plainPatch, patch, 'the patch in the plain view');

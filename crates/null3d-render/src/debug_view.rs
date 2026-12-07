@@ -26,6 +26,9 @@
 //!   surface, before the direction weights it. A pair whose material draws a light map draws with
 //!   the light-map view template that binds its maps; every other pair draws one marker color with
 //!   the light-map view template that binds none (see [`LightMapUse`]).
+//! - light-map weight, environment share and shading normal: the lit shader's own shading, with
+//!   one value in place of the color, which the frame's clock names. The shading normal is not a
+//!   public view: the pixel probe sets it while it reads the value back.
 //!
 //! A debug view also clears to black, hides the background texture and draws without the tone
 //! mapping and the exposure, so its colors reach the canvas as the shader writes them.
@@ -53,6 +56,13 @@ pub mod code {
     pub const LIGHT_MAP: u32 = 8;
     pub const LIGHT_MAP_DIRECTION: u32 = 9;
     pub const LIGHT_MAP_ZERO: u32 = 10;
+    /// The direction weight against the shading normal, drawn as the weight over two.
+    pub const LIGHT_MAP_WEIGHT: u32 = 11;
+    /// The share of the light that the environment and the reflection probes give a surface.
+    pub const ENVIRONMENT_SHARE: u32 = 12;
+    /// The shading normal after the normal map, which the pixel probe reads back. It is not one
+    /// of the engine's public views: only `debug.probePixel` sets it.
+    pub const SHADING_NORMAL: u32 = 13;
 }
 
 /// How a mesh and material pair draws its light map, which the light-map views show.
@@ -84,6 +94,9 @@ pub enum DebugView {
     LightMap = code::LIGHT_MAP as isize,
     LightMapDirection = code::LIGHT_MAP_DIRECTION as isize,
     LightMapZero = code::LIGHT_MAP_ZERO as isize,
+    LightMapWeight = code::LIGHT_MAP_WEIGHT as isize,
+    EnvironmentShare = code::ENVIRONMENT_SHARE as isize,
+    ShadingNormal = code::SHADING_NORMAL as isize,
 }
 
 impl DebugView {
@@ -101,6 +114,9 @@ impl DebugView {
             code::LIGHT_MAP => Self::LightMap,
             code::LIGHT_MAP_DIRECTION => Self::LightMapDirection,
             code::LIGHT_MAP_ZERO => Self::LightMapZero,
+            code::LIGHT_MAP_WEIGHT => Self::LightMapWeight,
+            code::ENVIRONMENT_SHARE => Self::EnvironmentShare,
+            code::SHADING_NORMAL => Self::ShadingNormal,
             _ => return None,
         })
     }
@@ -117,6 +133,27 @@ impl DebugView {
             self,
             Self::LightMap | Self::LightMapDirection | Self::LightMapZero
         )
+    }
+
+    /// True for the views that draw the lit shader's own shading with one value in place of the
+    /// color: the light map's weight, the environment's share of the light, or the shading normal.
+    /// Their keys are the lit shading's, with the template and bits of the lit channel's builds.
+    pub const fn shows_lit_channels(self) -> bool {
+        matches!(
+            self,
+            Self::LightMapWeight | Self::EnvironmentShare | Self::ShadingNormal
+        )
+    }
+
+    /// The code that the lit channel's shader reads from the frame's clock, or 0 for a view that
+    /// is not a lit channel.
+    pub const fn lit_channel(self) -> f32 {
+        match self {
+            Self::LightMapWeight => 1.0,
+            Self::EnvironmentShare => 2.0,
+            Self::ShadingNormal => 3.0,
+            _ => 0.0,
+        }
     }
 
     /// The key that a mesh and material pair draws with in this view, from the key of its
@@ -184,6 +221,9 @@ impl DebugView {
                 key.permutation,
                 faces,
             ),
+            Self::LightMapWeight | Self::EnvironmentShare | Self::ShadingNormal => {
+                lit_channel_key(key.permutation, key.template, faces)
+            }
         };
         DrawKey {
             template,
@@ -224,6 +264,42 @@ const fn light_map_view(
             (template::LIGHT_MAP_VIEW_MAPS, view | parallax, faces)
         }
     }
+}
+
+/// The template, permutation and state of a pair in a lit channel view, from the permutation of
+/// the material's shading and the template that draws it: the lit channel's template, which binds
+/// the material's maps for the standard material's maps builds, with the bits that place the
+/// pair's vertices and bend its normal. A pair whose shading is not the standard material's own,
+/// such as an unlit, sprite, particle, decal or custom pair, draws the light-map views' marker,
+/// since it has no lit shading for the channel to show.
+const fn lit_channel_key(material: u32, source: u32, faces: u32) -> (u32, u32, u32) {
+    let lit = matches!(
+        source,
+        template::INSTANCED_LIT
+            | template::INSTANCED_STANDARD_MAPS
+            | template::PROBE_GRID
+            | template::PROBE_GRID_MAPS
+    );
+    if !lit {
+        return (template::LIGHT_MAP_VIEW, 0, faces);
+    }
+    let maps = matches!(
+        source,
+        template::INSTANCED_STANDARD_MAPS | template::PROBE_GRID_MAPS
+    );
+    if maps {
+        let bits = material
+            & (permutation::SKIN
+                | permutation::MORPH
+                | permutation::INSTANCE_INDEX
+                | permutation::VERTEX_TANGENT
+                | permutation::DISPLACEMENT
+                | permutation::PARALLAX
+                | permutation::BUMP);
+        return (template::DEBUG_LIT_CHANNEL_MAPS, bits, faces);
+    }
+    let bits = material & (permutation::SKIN | permutation::MORPH | permutation::INSTANCE_INDEX);
+    (template::DEBUG_LIT_CHANNEL, bits, faces)
 }
 
 /// Bits of the code that `setDebugRows` takes: what the debug switches force in the material rows
@@ -292,6 +368,8 @@ pub const fn shades_with_lights(template: u32) -> bool {
         || template == template::PROBE_GRID_MAPS
         || template == template::DECAL
         || template == template::DECAL_MAPS
+        || template == template::DEBUG_LIT_CHANNEL
+        || template == template::DEBUG_LIT_CHANNEL_MAPS
         || template >= template::CUSTOM_FIRST
 }
 
@@ -340,10 +418,10 @@ mod tests {
 
     #[test]
     fn codes_name_each_view_once() {
-        for view in 0..11 {
+        for view in 0..14 {
             assert_eq!(DebugView::from_code(view).map(|v| v as u32), Some(view));
         }
-        assert_eq!(DebugView::from_code(11), None);
+        assert_eq!(DebugView::from_code(14), None);
         assert!(DebugView::Motion.is_debug());
         assert_eq!(
             DebugView::Motion.draw_key(BLENDED, LightMapUse::None),
@@ -572,6 +650,69 @@ mod tests {
             fell_back.permutation,
             permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH | moved
         );
+    }
+
+    /// A lit channel view draws a standard material's pair through the lit channel's build, with
+    /// the bits that place its vertices, and binds the material's maps for a maps build. A pair
+    /// whose shading is not the standard material's draws the marker.
+    #[test]
+    fn a_lit_channel_view_keeps_the_pairs_placement_bits() {
+        let lit = DrawKey {
+            template: template::INSTANCED_LIT,
+            permutation: permutation::SKIN | permutation::TONE_MAP | permutation::TRANSMISSION,
+            ..BLENDED
+        };
+        let maps = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: permutation::SKIN
+                | permutation::VERTEX_TANGENT
+                | permutation::DISPLACEMENT
+                | permutation::PARALLAX
+                | permutation::BUMP
+                | permutation::ALPHA_MASK,
+            ..BLENDED
+        };
+        for view in [
+            DebugView::LightMapWeight,
+            DebugView::EnvironmentShare,
+            DebugView::ShadingNormal,
+        ] {
+            assert!(view.is_debug() && view.shows_lit_channels(), "{view:?}");
+            let plain = view.draw_key(lit, LightMapUse::None);
+            assert_eq!(plain.template, template::DEBUG_LIT_CHANNEL, "{view:?}");
+            assert_eq!(plain.permutation, permutation::SKIN, "{view:?}");
+            assert_eq!(plain.state, state_flags::CULL_NONE);
+            let mapped = view.draw_key(maps, LightMapUse::None);
+            assert_eq!(
+                mapped.template,
+                template::DEBUG_LIT_CHANNEL_MAPS,
+                "{view:?}"
+            );
+            assert_eq!(
+                mapped.permutation,
+                permutation::SKIN
+                    | permutation::VERTEX_TANGENT
+                    | permutation::DISPLACEMENT
+                    | permutation::PARALLAX
+                    | permutation::BUMP,
+                "{view:?}"
+            );
+            assert_eq!(mapped.vertex_format, BLENDED.vertex_format);
+            // The shading views draw no marker of their own: a pair with another shading shows
+            // the light-map views' dark blue.
+            let unlit = view.draw_key(
+                DrawKey {
+                    template: template::INSTANCED_UNLIT,
+                    ..BLENDED
+                },
+                LightMapUse::None,
+            );
+            assert_eq!(unlit.template, template::LIGHT_MAP_VIEW, "{view:?}");
+            assert_eq!(unlit.permutation, 0, "{view:?}");
+            assert!(view.lit_channel() > 0.0, "{view:?}");
+        }
+        assert_eq!(DebugView::Lit.lit_channel(), 0.0);
+        assert!(!DebugView::LightMap.shows_lit_channels());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ---
 id: api/debug
 title: Debug drawing and views
-summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; debug.view, the light-map views, debug.cullingSpheres, the ?view switch and add-on views; the light-map switches and the debug start option; debug.shadowCamera; the in-page inspector and engine.inspect."
+summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; debug.view, the light-map views and the lit channels, debug.cullingSpheres, the ?view switch and add-on views; the light-map switches and the debug start option; debug.probePixel; debug.shadowCamera; the in-page inspector and engine.inspect."
 ---
 
 # Debug drawing and views
@@ -133,7 +133,9 @@ export default defineSketch(({ debug, input }) => {
 | `'levels'` | One color for each [level of detail](../concepts/lod.md) that a draw picks: blue for the base mesh, then green, yellow, orange, red, purple and cyan for the first six lower levels, and gray for every level past them. Where two levels hand over in a fading band, a dither mixes the two colors. A source that the size rule or a draw range hid draws at its base level in a striped magenta marker, so the view shows what the culling dropped instead of a hole |
 | `'lightmap'` | The light that each material's [light map](materials.md#texture-maps) gives, times its `lightMapIntensity` and the bake's scale, before the light's direction weights it |
 | `'lightmap-direction'` | The direction that a directional light map stores, as 0.5 + 0.5 × the direction: x as red, y as green and z as blue. A zero direction is mid-gray, 128 in each channel. A light map without a direction shows dark blue |
-| `'lightmap-zero'` | The light map's light as a gray, and each texel whose stored light is exactly 0 in magenta, one texel at a time with no blending. An RGBM texel counts by its decoded light, so a texel whose alpha is 0 is a zero texel whatever its color. A material without a light map shows dark blue. A mesh that lacks the second set of texture coordinates, on a material whose light map reads that set, shows orange |
+| `'lightmap-zero'` | The light map's light as a gray, each texel whose stored light is exactly 0 in magenta, and each texel whose largest decoded channel lies below the black threshold in red, one texel at a time with no blending. The black threshold is the decode of sRGB byte 8 at scale 1, about 0.0024 linear. An RGBM texel counts by its decoded light, so a texel whose alpha is 0 is a zero texel whatever its color. A material without a light map shows dark blue. A mesh that lacks the second set of texture coordinates, on a material whose light map reads that set, shows orange |
+| `'lightmap-weight'` | The weight that a directional light map gives the surface at each pixel, after the normal map and the guard, drawn as the weight over two: mid-gray is a weight of 1, black removes the baked light and white doubles it. A material without a directional light map shows dark blue, as do its surfaces without one |
+| `'environment-share'` | The share of the light at each pixel that comes from the environment and the reflection probes, diffuse and reflection together, from 0 to 1, before the exposure and the tone mapping. A surface that takes no light around it is black. A pair that the standard material does not draw, such as an unlit, sprite or custom pair, shows dark blue |
 
 - A debug view clears to black and hides the background texture. It uses no tone mapping and no exposure, so its colors reach the canvas as the table gives them. The motion view colors every pixel, the background too, and a background that the camera's turn moves shows that motion.
 - The motion view shows the engine's motion vectors, which [the render graph](../concepts/render-graph.md#motion-vectors) explains. While it shows, the engine keeps the last frame's transforms and skinning results on the GPU. In other frames it keeps nothing and draws no motion pass. In [hold mode](../guides/testing.md#hold-mode) the engine draws the frame before the held one too, so the held frame shows one step of motion.
@@ -143,6 +145,8 @@ export default defineSketch(({ debug, input }) => {
 - The levels view reads the level of each draw from the culling that picks it. Each level is a bucket of its own, so the view needs no shader for each material. Its first frame builds the pipelines that carry the level code, so the levels can be missing for a few frames after a change.
 - The light-map views show the texels that the material reads. A light map from `assets.loadLightMap` holds its padding: each lit island extends into the unlit space by 8 texels, unless the load sets another `padding`. Load the map with `padding: 0` to see the bake's own zero texels in the zero view. Every GPU path adds up to a step of dither to each channel, so magenta can read 254 or 1 in a channel.
 - The light-map views draw a displaced mesh without its displacement. On a material with parallax, they move the texture coordinates as the material does, so they read the texels that the lit surface shows.
+- The weight view draws the lit shader's own weight, after the normal map and the guard. The standard material's shading draws it, with the weight over two in place of the color. A pair that another material draws, such as an unlit, sprite, particle, decal or custom pair, shows dark blue.
+- The environment share draws the same shading, with the share of the light from the environment and the probes in place of the color. Both add up to a step of dither, as the other views do.
 - A material without a light map, or a mesh without texture coordinates, shows dark blue in every light-map view. The other two views draw a mesh that fell back from the second set with its first set, as the lit shading does.
 - Debug views work in development builds only. In a release build, `debug.view` does nothing, and the build holds none of the views' shaders or drawing code. A few small parts stay, because the engine shares them: the scene's traversal of objects whose meshes have levels, and the culling's level code. Together they add about 2.4 KB after Brotli to a single-threaded build, and less to a pipelined one. In a development build, a name that the engine does not know, and that no add-on feature registers, fails with [E1213](../errors/E1213.md).
 - The engine core, which every build shares, keeps the light-map views' choice of template and the switches' copy of the material rows. They add about 1.3 KB after Brotli to a single-threaded build, and less to a pipelined one.
@@ -201,6 +205,42 @@ const engine = await createEngine({
   debug: new URLSearchParams(location.search).has('no-bake') ? { lightMaps: false } : undefined,
 });
 ```
+
+### The pixel probe
+
+`debug.probePixel(x, y)` reads what the frame gives at a point of the canvas, in a development build. `x` and `y` are CSS pixels. They start at the canvas's top-left corner. `scene.pick` takes the same kind of point. The call is async. It picks the surface. It reads the final pixel from the frame.
+
+It draws the lit channels for a few frames to read the weight and the environment's share back from the GPU. Because it changes the view while it runs, the view flickers for those frames. A reflection probe that captures during those frames records the channel that shows then, so call `probe.capture()` again after the probe.
+
+The answer gives the object's description and its batch row. It gives the hit triangle and point, and the light map's texture coordinates. It reports the radiance and the stored direction at the point.
+
+It gives the mesh's and the shading normals, the guarded direction and its weight. It gives the share of the light from the environment and the probes. It also gives the material's maps by slot, the light around the point, the frame's pixel, and a `verdict`.
+
+| Field | What it holds |
+| --- | --- |
+| `radiance` | The light map's light at the point, in linear light, after the engine's padding and the file's scale, before the material's `lightMapIntensity` |
+| `direction` | The stored direction as the GPU reads it, after the filter's blend |
+| `meshNormal`, `shadingNormal` | The mesh's interpolated normal, and the normal after the normal map and the guard's other inputs, which the lit channel draws |
+| `guardedDirection`, `weight` | The direction after the mirror and the lean, and the weight that the frame drew, read from the `lightmap-weight` channel |
+| `environmentShare` | The share of the light from the environment and the reflection probes, read from the `environment-share` channel |
+| `environment` | The scene's environment intensity, the material's `envIntensity`, `environmentDiffuse` and `probeReflections`, the reflection probe whose box holds the point, and the environment's irradiance at the mesh normal |
+| `pixel` | The red, green, blue and alpha of the frame's pixel, from 0 to 255 |
+
+The `verdict` names the first cause that the probe found for a dark surface, in this order:
+
+| Verdict | When |
+| --- | --- |
+| `'near-black radiance'` | The radiance at the point is below the black threshold: the decode of sRGB byte 8 at scale 1, about 0.0024 linear |
+| `'direction opposes the normal'` | The stored direction points below the surface: its dot product with the mesh's normal is below 0 |
+| `'metal with no environment'` | A metal whose `envIntensity` is 0, or whose scene has no environment or reflection probe that reaches the point |
+| `'mesh lacks the light map UV set'` | The light map reads the second texture coordinates, and the mesh has no second set |
+| `'no light regime'` | A lit surface with no light map, no light around it, no direct light on its layers and no emissive color |
+
+A surface whose verdict is null has a light path that the probe does not fault. The probe runs in development builds only. A release build refuses the call with [E1213](../errors/E1213.md).
+
+A development build keeps each loaded light map's radiance payload beside the direction payload that it keeps anyway, so the probe can sample the map. That is 3 bytes a texel for an `rgb8` map and 8 for an `rgba16float` one, on top of the map's GPU texture. A scene that loads many light maps pays this memory in its development build only.
+
+The probe applies the material's light map transform and the file's scale. It reports the map's radiance before the material's `lightMapIntensity`.
 
 ### Views from add-ons
 

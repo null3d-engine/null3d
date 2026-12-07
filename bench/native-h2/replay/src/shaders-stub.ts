@@ -34,6 +34,8 @@ export const DEBUG_LINES_SHADER = variants();
 export const DEBUG_VIEW_SHADER = variants();
 export const LIGHT_MAP_VIEW_SHADER = variants();
 export const LIGHT_MAP_VIEW_MAPS_SHADER = variants();
+export const DEBUG_LIT_CHANNEL_SHADER = variants();
+export const DEBUG_LIT_CHANNEL_MAPS_SHADER = variants();
 export const MOTION_VIEW_SHADER = variants();
 export const TIMER_MARK_SHADER = variant(0);
 

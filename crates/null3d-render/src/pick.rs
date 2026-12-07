@@ -405,6 +405,8 @@ mod tests {
             template::DEBUG_VIEW,
             template::LIGHT_MAP_VIEW,
             template::LIGHT_MAP_VIEW_MAPS,
+            template::DEBUG_LIT_CHANNEL,
+            template::DEBUG_LIT_CHANNEL_MAPS,
         ] {
             let pair = shading(template, 0, 0);
             assert_eq!(key_of(pair, false, false), None, "template {template}");

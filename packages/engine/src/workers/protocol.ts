@@ -262,6 +262,11 @@ export type WorkerReply =
 	/** The sketch asked to show or hide the stats overlay, which the page draws. */
 	| { type: 'stats'; show: StatsRequest }
 	/**
+	 * The sketch's pixel probe asks the page to read the point's pixel of the next frame, which the
+	 * page answers with `probe-pixel-reply`.
+	 */
+	| { type: 'probe-pixel'; id: number; x: number; y: number }
+	/**
 	 * The table and slot in the label tables of a label's id, and the slot's generation, or a slot of
 	 * -1 once the id has none.
 	 */
@@ -354,6 +359,16 @@ export type SketchWorkerMessage =
 	| SketchPost
 	/** A development build's inspection call, which the worker answers with `inspect-reply`. */
 	| { type: 'inspect'; id: number; call: string; args?: unknown }
+	/**
+	 * The page's answer to the sketch's pixel probe: the point's red, green, blue and alpha bytes,
+	 * or why the page could not read them.
+	 */
+	| {
+			type: 'probe-pixel-reply';
+			id: number;
+			pixel?: [number, number, number, number];
+			message?: string;
+	  }
 	/** Asks the sketch worker to save the recording of the session so far. */
 	| { type: 'save-recording' }
 	/** Hot updates of the project's WGSL on the dev server, for the sketch's custom materials. */

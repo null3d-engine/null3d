@@ -73,6 +73,15 @@ let earlyAddons: EarlyAddons | undefined;
 let swapQueue: Promise<void> = Promise.resolve();
 /** The swaps that the page cancelled before they had freed the old scene. */
 const swapCancelled = new Set<number>();
+/**
+ * The pixel probes that wait for the page's answer, by their id: the probe's resolve and reject.
+ */
+const probeWaiters = new Map<
+	number,
+	{ resolve: (pixel: [number, number, number, number]) => void; reject: (error: Error) => void }
+>();
+/** The id that the next pixel probe takes. */
+let nextProbeId = 0;
 
 const step = startSteps('sketch');
 
@@ -171,6 +180,12 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					twoStepProbe: message.twoStepProbe,
 					loadFrames: message.loadFrames,
 					showStats: (show) => replyToPage({ type: 'stats', show }),
+					probePixel: (x, y) =>
+						new Promise((resolve, reject) => {
+							const id = ++nextProbeId;
+							probeWaiters.set(id, { resolve, reject });
+							replyToPage({ type: 'probe-pixel', id, x, y });
+						}),
 					wantJobs,
 					sendLabelSlot: (id, table, slot, generation) =>
 						replyToPage({ type: 'label', id, table, slot, generation }),
@@ -301,6 +316,12 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 	} else if (message.type === 'job-workers') {
 		// The on-demand loader sends its tasks only to the workers that run.
 		if (jobTaskHost) jobTaskHost.running = message.running;
+	} else if (message.type === 'probe-pixel-reply') {
+		const waiter = probeWaiters.get(message.id);
+		if (waiter === undefined) return;
+		probeWaiters.delete(message.id);
+		if (message.pixel !== undefined) waiter.resolve(message.pixel);
+		else waiter.reject(new Error(message.message ?? 'the page read no pixel'));
 	} else if (message.type === 'wgsl') {
 		runner?.updateShaders(message.updates);
 	} else if (message.type === 'inspect') {

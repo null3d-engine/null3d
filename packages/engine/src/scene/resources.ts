@@ -4440,6 +4440,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** The name that errors from `setUniform` give the call, made once. */
 	protected readonly oneCall: string;
 
+	/** @internal True while the material takes the environment's diffuse light, for the pixel probe. */
+	environmentDiffuse = true;
+	/** @internal True while the material reflects a reflection probe's light, for the pixel probe. */
+	probeReflections = true;
+
 	/**
 	 * @internal How far the material's displacement moves vertices at most, in the mesh's units,
 	 * which grows the bounds of objects with it: the farthest it has moved them, or 0.
@@ -4607,6 +4612,14 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorAlphaMode = 'opaque';
 		if (creation.blending !== undefined) this.inspectorBlending = creation.blending;
 		else if (defaults) this.inspectorBlending = 'normal';
+		// The pixel probe reads the two switches that say what the material takes from the light
+		// around it, which no number holds.
+		const environmentDiffuse = (values as StandardValues).environmentDiffuse;
+		if (environmentDiffuse !== undefined) this.environmentDiffuse = environmentDiffuse;
+		else if (defaults) this.environmentDiffuse = true;
+		const probeReflections = (values as StandardValues).probeReflections;
+		if (probeReflections !== undefined) this.probeReflections = probeReflections;
+		else if (defaults) this.probeReflections = true;
 	}
 
 	/** @internal The engine core's id. Throws E1101 once the material is destroyed or a swap freed it. */

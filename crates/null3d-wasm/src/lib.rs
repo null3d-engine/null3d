@@ -6708,6 +6708,11 @@ fn write_hit(out: &mut [f64], hit: Option<&QueryHit>) {
         let uv = query::HIT_UV as usize;
         out[uv] = f64::NAN;
         out[uv + 1] = f64::NAN;
+        let uv1 = query::HIT_UV1 as usize;
+        out[uv1] = f64::NAN;
+        out[uv1 + 1] = f64::NAN;
+        let mesh_normal = query::HIT_MESH_NORMAL as usize;
+        out[mesh_normal..mesh_normal + 3].fill(f64::NAN);
         return;
     };
     let (slot, batch, row) = match hit.source {
@@ -6734,6 +6739,15 @@ fn write_hit(out: &mut [f64], hit: Option<&QueryHit>) {
     out[query::HIT_BACK_FACING as usize] = f64::from(hit.back_facing);
     for k in 0..2 {
         out[uv + k] = hit.uv.map_or(f64::NAN, |pair| f64::from(pair[k]));
+    }
+    let uv1 = query::HIT_UV1 as usize;
+    out[query::HIT_HAS_UV1 as usize] = f64::from(hit.uv1.is_some());
+    for k in 0..2 {
+        out[uv1 + k] = hit.uv1.map_or(f64::NAN, |pair| f64::from(pair[k]));
+    }
+    let mesh_normal = query::HIT_MESH_NORMAL as usize;
+    for k in 0..3 {
+        out[mesh_normal + k] = hit.mesh_normal.map_or(f64::NAN, |n| f64::from(n[k]));
     }
 }
 

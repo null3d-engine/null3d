@@ -165,7 +165,7 @@ enable draw_index;
 #ifdef MORPH
 #import null3d::mesh::{Morphed, morph_vertex}
 #endif
-#import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish_exposed_material, finish_material, fogged, fragment_color}
+#import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
 #import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
 #import null3d::mesh::{relative_position, world_normal}
 #ifndef DECAL
@@ -349,6 +349,20 @@ const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
 
 /// The row of the material that the pixel shows, which the fragment shader reads once.
 var<private> material_row: Material;
+
+#ifdef DEBUG_CHANNEL
+/// The light map's direction weight at the current fragment, which the `lightmap-weight` lit
+/// channel draws over two. One without a light map's direction.
+var<private> debug_weight: f32 = 1.0;
+/// True when the material's directional light map weights the surface at the current fragment.
+var<private> debug_has_direction: bool = false;
+/// The light that the environment and the reflection probes give the current surface, and the
+/// light that every source gives it, which the `environment-share` lit channel compares.
+var<private> debug_environment_light: vec3f = vec3f(0.0);
+var<private> debug_total_light: vec3f = vec3f(0.0);
+/// The weight view's mark for a surface with no directional light map, as sRGB.
+const NOTHING_SHOWN_SRGB: vec3f = vec3f(0.05, 0.1, 0.4);
+#endif
 
 #ifdef MAPS
 /// The material that the pixel shows, which names the transforms that its row keeps for its maps.
@@ -1439,7 +1453,12 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         let baked = dot(input.normal, direction);
         // The bake's term is at least a half, so the weight lies between 0 and 2, and a surface
         // without a normal map keeps its light whatever the direction holds.
-        s.irradiance *= (1.0 + toward) / (1.0 + baked);
+        let weight = (1.0 + toward) / (1.0 + baked);
+        s.irradiance *= weight;
+#ifdef DEBUG_CHANNEL
+        debug_weight = weight;
+        debug_has_direction = true;
+#endif
     }
     return s;
 }
@@ -2362,6 +2381,11 @@ fn light_surface(
 #endif
         let fading = horizon_occlusion(to_view, normal, vertex_normal);
         let specular = image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
+#ifdef DEBUG_CHANNEL
+        // The environment's and the probes' whole share: their diffuse light and their reflection,
+        // which holds the multiple scattering that reads their irradiance.
+        debug_environment_light = image.diffuse * occlusion + specular;
+#endif
         indirect += image.diffuse * occlusion + specular;
 #ifdef TRANSMISSION
         diffuse_light += image.diffuse * occlusion;
@@ -2369,6 +2393,9 @@ fn light_surface(
         diffuse_light += image.diffuse * occlusion;
 #endif
     }
+#ifdef DEBUG_CHANNEL
+    debug_total_light = direct + indirect;
+#endif
     return direct + indirect;
 }
 
@@ -2744,6 +2771,36 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #endif
 }
 
+#ifdef DEBUG_CHANNEL
+/// The lit channel that the frame asks for, in place of the surface's color: the light map's
+/// direction weight over two, the environment's share of the surface's light from zero to one, or
+/// the shading normal as 0.5 + 0.5 n. Each is written as a display value, which the output's
+/// encoding then puts on the canvas.
+fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
+    // The surface's shading takes the screen's derivatives, which must run in control flow that
+    // every pixel shares. Draw it before the channel decides what to show.
+    _ = shade(s, input, pixel);
+    let channel = engine_frame.clock.w;
+    if channel == 1.0 {
+        // A material without a directional light map has no weight to show.
+        if !debug_has_direction {
+            return finish(srgb_to_linear(NOTHING_SHOWN_SRGB), pixel.xy);
+        }
+        // A weight of one shows mid-gray, black removes the baked light and white doubles it.
+        return finish(srgb_to_linear(vec3f(saturate(debug_weight * 0.5))), pixel.xy);
+    }
+    if channel == 3.0 {
+        return finish(srgb_to_linear(normalize(s.normal) * 0.5 + 0.5), pixel.xy);
+    }
+    // The share takes the frame's own light: drawing the surface's shading writes the light that
+    // the environment and the probes give it beside the light of every source.
+    let environment = dot(debug_environment_light, vec3f(0.2126, 0.7152, 0.0722));
+    let total = dot(debug_total_light, vec3f(0.2126, 0.7152, 0.0722));
+    let share = select(0.0, saturate(environment / total), total > 1e-6);
+    return finish(srgb_to_linear(vec3f(share)), pixel.xy);
+}
+#endif
+
 #ifdef CUSTOM_UNLIT
 /// The color of a surface that shows its own color: its emissive light, fogged and finished as a
 /// lit surface's light is, after the same tests of its alpha, with no lights, shadows or
@@ -3103,7 +3160,11 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
         textureLoad(moment_store, vec2u(in.clip.xy), 0),
     );
 #else
+#ifdef DEBUG_CHANNEL
+    return debug_channel(s, input, in.clip);
+#else
     return shade(s, input, in.clip);
+#endif
 #endif
 #endif
 #endif

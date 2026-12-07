@@ -147,7 +147,7 @@ function evenGrid(level: number): LightProbeGridData {
 }
 
 export default defineSketch(async (context) => {
-	const { scene, materials, geometry, assets, quality, post, page, textures } = context;
+	const { scene, materials, geometry, assets, quality, post, page, textures, debug } = context;
 	// The light map alone lights the surfaces, and the canvas shows its linear light in sRGB.
 	quality.set({ governor: false, bounceRays: 0 });
 	post.set({ toneMapping: 'none', exposure: 1 });
@@ -251,7 +251,16 @@ export default defineSketch(async (context) => {
 			map.warnings.map(({ code, message }) => ({ code, message })),
 		),
 	});
-	page.onMessage((message) => {
+	page.onMessage((message, data) => {
+		if (message === 'pixel-probe') {
+			// The page asks what the frame gives at a point, before it changes the scene's light.
+			const { x, y } = data as { x: number; y: number };
+			void debug.probePixel(x, y).then(
+				(probe) => page.post('probed', probe),
+				(error) => page.post('probe-failed', String(error)),
+			);
+			return;
+		}
 		if (message === 'probe') {
 			scene.createReflectionProbe({
 				box: { min: [-3, -2, -1], max: [3, 2, 9] },

@@ -1492,7 +1492,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,676 GLSL builds and 25,814 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 66,996 GLSL builds and 25,906 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1503,7 +1503,10 @@ three pipelines differ by entry point rather than by def.
 
 The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add 144
 GLSL and 18 WGSL builds. The parallax variants of the template that binds a material's maps make 64
-and 8 of them.
+and 8 of them. The two lit-channel templates of the same record's pixel probe add 320 GLSL and 92
+WGSL builds. They carry the bits that place a pair's vertices and bend its normal, so the channel
+draws the lit shading that the frame drew, and the parallax variant of the maps template binds the
+parallax layout. Both stay in `shaders.ts`, where only development builds import them.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.

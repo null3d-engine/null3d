@@ -9,6 +9,10 @@ export type {
 	DebugStartOptions,
 	DebugView,
 	DebugViewName,
+	PixelProbe,
+	PixelProbeEnvironment,
+	PixelProbeMap,
+	PixelProbeVerdict,
 } from './debug/debug';
 export type { FrameStats, FrameStatsStep, FrameStatsThread } from './debug/stats';
 export type { StatsCorner, StatsOverlayOptions } from './debug/stats-options';

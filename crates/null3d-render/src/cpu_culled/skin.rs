@@ -39,7 +39,7 @@ use crate::sorted::SkinnedPipeline;
 const NOT_SKINNED: u32 = u32::MAX;
 
 /// The templates with MORPH builds.
-const MORPH_TEMPLATES: [u32; 13] = [
+const MORPH_TEMPLATES: [u32; 15] = [
     template::INSTANCED_LIT,
     template::INSTANCED_STANDARD_MAPS,
     template::PROBE_GRID,
@@ -49,6 +49,8 @@ const MORPH_TEMPLATES: [u32; 13] = [
     template::DEBUG_VIEW,
     template::LIGHT_MAP_VIEW,
     template::LIGHT_MAP_VIEW_MAPS,
+    template::DEBUG_LIT_CHANNEL,
+    template::DEBUG_LIT_CHANNEL_MAPS,
     template::SHADOW_DEPTH,
     template::SHADOW_CUTOUT,
     template::SHADOW_CUTOUT_MAP,
