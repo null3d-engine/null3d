@@ -83,6 +83,7 @@ const FRAME_STEPS = new Set([
 
 const CAPABILITIES: EngineCapabilities = {
 	tier: 'webgl2',
+	sceneColorRounding: null,
 	threaded: false,
 	features: ['WEBGL_multi_draw'],
 	limits: {},
@@ -695,8 +696,10 @@ async function start(
 				parallelCompile: true,
 				freshShaders: false,
 				sceneColor: FORMAT_RGBA16_FLOAT,
+				sceneColorTruncates: false,
 				antialias: C.ANTIALIAS_MSAA,
 				effectsSceneColor: FORMAT_RGBA16_FLOAT,
+				effectsSceneColorTruncates: false,
 				effectsAntialias: C.ANTIALIAS_MSAA,
 				occlusionTargets: true,
 				motionTargets: [true, true],
@@ -2074,7 +2077,7 @@ describe('SketchRunner', () => {
 		const quality = context.quality as unknown as { lower(): Promise<void> };
 		await quality.lower();
 		runner.step(1000 / 60);
-		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
 	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
@@ -2095,13 +2098,13 @@ describe('SketchRunner', () => {
 		);
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		runner.step(0);
-		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 		const quality = context.quality as unknown as { lower(): Promise<void> };
 		await quality.lower();
 		expect(context.quality.settings.antialias).toBe('fxaa');
 		runner.step(1000 / 60);
 		runner.step(2000 / 60);
-		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
 	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {
@@ -2121,7 +2124,7 @@ describe('SketchRunner', () => {
 		chosen.runner.step(2000 / 60);
 		chosen.runner.step(3000 / 60);
 		expect(moves(chosen.calls)).toEqual([
-			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA],
+			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
 		]);
 		const page = await start(() => ({}), undefined, {
 			quality: {

@@ -7,6 +7,11 @@ interface FloatTargetTest {
 	samples: number;
 }
 
+interface PackedTargetTest extends FloatTargetTest {
+	/** How the device writes the packed format, or null where the test could not tell. */
+	roundsTowardZero: boolean | null;
+}
+
 interface CapabilitiesResult {
 	error?: string;
 	report: {
@@ -16,7 +21,7 @@ interface CapabilitiesResult {
 			floatRenderTargets: {
 				rgba16f: FloatTargetTest;
 				rgba32f: FloatTargetTest;
-				r11fG11fB10f: FloatTargetTest;
+				r11fG11fB10f: PackedTargetTest;
 				rg16f: FloatTargetTest;
 			} | null;
 		};
@@ -36,10 +41,12 @@ test('the capability report says which float textures WebGL2 renders into', asyn
 	const refused = { complete: false, readsBack: false, samples: 0 };
 	const full = webgl2.extensions.EXT_color_buffer_float === true;
 	const half = full || webgl2.extensions.EXT_color_buffer_half_float === true;
-	expect(webgl2.floatRenderTargets).toEqual({
+	expect(webgl2.floatRenderTargets).toMatchObject({
 		rgba16f: half ? works : refused,
 		rgba32f: full ? works : refused,
 		r11fG11fB10f: full ? works : refused,
 		rg16f: half ? works : refused,
 	});
+	// The packed format's conversion is measured where the format draws, and null elsewhere.
+	expect([true, false, null]).toContain(webgl2.floatRenderTargets?.r11fG11fB10f.roundsTowardZero);
 });

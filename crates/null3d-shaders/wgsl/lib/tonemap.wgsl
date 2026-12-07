@@ -32,15 +32,24 @@ const NONE: u32 = 3u;
 const AGX_PUNCHY: u32 = 4u;
 
 /// How the output maps scene color to the display: the exposure, which scene shaders multiply into
-/// the colors of materials and textures, and the tone mapping, by code. Only the final pass reads
-/// the last two words: its flags, and the size the scene drew at in pixels, the width in the low
-/// 16 bits and the height in the high 16. The final pass's exposure is 1, and it reads none.
+/// the colors of materials and textures, and the tone mapping, by code. The final pass reads the
+/// last two words: its flags, and the size the scene drew at in pixels, the width in the low 16
+/// bits and the height in the high 16. The final pass's exposure is 1, and it reads none. Scene
+/// shaders read the flag that says that they write the packed small float format, and the flag that
+/// says how the device converts into it.
 struct Output {
     exposure: f32,
     tone_mapping: u32,
     flags: u32,
     render_size: u32,
 }
+
+/// The flag that tells the scene shaders that they write the packed small float format, whose
+/// steps are coarser than the scene's light.
+const SMALL_SCENE_COLOR: u32 = 1024u;
+/// The flag that tells the scene shaders that the device writes the packed small float format by
+/// rounding toward zero, so the dither adds the half step that the conversion takes away.
+const SCENE_COLOR_TRUNCATES: u32 = 2048u;
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
 /// mapping, the exposed color is clipped at 1.
@@ -108,6 +117,34 @@ fn vignette_place(pixel: vec2f, target_height: f32) -> vec2f {
 #endif
 }
 
+/// The least step of the packed small float format at `c`, for each channel: 6 mantissa bits for red
+/// and green and 5 for blue, so a value from `2^e` up to the next power of two steps by `2^(e-6)` or
+/// `2^(e-5)`. A zero or subnormal value takes the smallest exponent that keeps the shift in range.
+fn small_color_step(c: vec3f) -> vec3f {
+    let exponent = max((bitcast<vec3u>(max(c, vec3f(0.0))) >> vec3u(23u)) & vec3u(255u), vec3u(7u));
+    let red_green = bitcast<f32>((exponent.x - 6u) << 23u);
+    let blue = bitcast<f32>((exponent.z - 5u) << 23u);
+    return vec3f(red_green, red_green, blue);
+}
+
+/// The color that a scene shader writes into the HDR scene color: `limited` with one step of the
+/// packed small float format's dither where the target is that format. A device that truncates
+/// takes the half step that its conversion removes, so the jitter runs from 0 to one step there; a
+/// device that rounds to nearest takes it either side of the value. The mean is the value either
+/// way, and the format's steps show as dither rather than as bands.
+fn scene_color_write(limited: vec3f, pixel: vec2f, settings: Output) -> vec3f {
+#ifndef TONE_MAP
+    if (settings.flags & SMALL_SCENE_COLOR) == 0u {
+        return limited;
+    }
+    let jitter = null3d::noise::random2(pixel);
+    let share = select(jitter, jitter - 0.5, (settings.flags & SCENE_COLOR_TRUNCATES) == 0u);
+    return limit_hdr(limited + share * small_color_step(limited));
+#else
+    return limited;
+#endif
+}
+
 /// The color that a scene shader writes for exposed linear color `c` at framebuffer position
 /// `pixel` of a target of `size` pixels and `target_height` rows: `c` itself into the HDR scene
 /// color, which the final pass tone maps, or on the 8-bit path (the TONE_MAP builds), `c` darkened
@@ -127,7 +164,7 @@ fn finish(
     let shaded = limited * vignette(vignette_place(pixel, target_height), size, shape);
     return vec4f(encode(tone_map(shaded, settings), pixel), 1.0);
 #else
-    return vec4f(limited, 1.0);
+    return vec4f(scene_color_write(limited, pixel, settings), 1.0);
 #endif
 }
 

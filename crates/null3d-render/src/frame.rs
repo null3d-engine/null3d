@@ -60,7 +60,7 @@ use crate::materials::{
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
 use crate::outline::Outline;
-use crate::output::{Antialias, Output, SceneColor, ToneMapping};
+use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, analytic_stand_in};
@@ -4484,6 +4484,16 @@ impl SceneSettings {
         };
         let (width, height) = (width as f32, height as f32);
         let output = self.drawn_output();
+        // The scene shaders dither their writes into the packed small float format, whose steps
+        // are coarser than the scene's light; the conversion's rounding decides where the dither
+        // sits. Other formats and the 8-bit path need neither flag.
+        let mut output_uniform = output.uniform();
+        if self.canvas.scene_color.format() == null3d_gpu::drawlist::format::RG11B10_UFLOAT {
+            output_uniform.flags |= OutputUniform::SMALL_SCENE_COLOR;
+            if self.canvas.scene_color.rounds_toward_zero() {
+                output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
+            }
+        }
         let uniform = FrameUniform {
             view_proj,
             view: camera.view,
@@ -4500,7 +4510,7 @@ impl SceneSettings {
             fill_color: self.lighting.fill_color,
             ambient: self.lighting.ambient,
             hemisphere: self.lighting.hemisphere,
-            output: output.uniform(),
+            output: output_uniform,
             fog: {
                 let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
                 // The volumetric fog's sun light replaces the glow in the camera's view.

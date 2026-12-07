@@ -678,6 +678,7 @@ pub fn init_engine(
     capabilities: u32,
     max_texture_size: u32,
     scene_color: u32,
+    scene_color_truncates: bool,
     antialias: u32,
     transparent: bool,
     cell_culling: bool,
@@ -737,7 +738,7 @@ pub fn init_engine(
         return fail(codes::NOT_READY, [1, 0]);
     }
     let canvas = CanvasOutput {
-        scene_color: SceneColor::from_format(scene_color),
+        scene_color: SceneColor::from_format(scene_color).rounding(scene_color_truncates),
         antialias: Antialias::from_code(antialias).unwrap_or_default(),
         transparent,
     };
@@ -5616,12 +5617,14 @@ pub fn set_outline(on: bool) -> u32 {
 
 /// Draws the scene into a target of format `scene_color` with anti-aliasing mode `antialias`, by
 /// code, from the next frame on: the HDR color that an effect needs, on a device that started on
-/// the 8-bit path. The next frame makes the targets and the pipelines that draw into them again.
+/// the 8-bit path. `truncates` says whether the device writes the packed small float format by
+/// rounding toward zero, as the start-up probe measured. The next frame makes the targets and the
+/// pipelines that draw into them again.
 #[wasm_bindgen(js_name = setCanvasOutput)]
-pub fn set_canvas_output(scene_color: u32, antialias: u32) -> u32 {
+pub fn set_canvas_output(scene_color: u32, antialias: u32, truncates: bool) -> u32 {
     with_engine(|e| {
         e.renderer.set_canvas_output(
-            SceneColor::from_format(scene_color),
+            SceneColor::from_format(scene_color).rounding(truncates),
             Antialias::from_code(antialias).unwrap_or_default(),
         );
         e.structure_changed = true;

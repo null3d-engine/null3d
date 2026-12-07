@@ -37,6 +37,7 @@ export interface CoreGlue extends CoreErrors {
 		capabilities: number,
 		maxTextureSize: number,
 		sceneColor: number,
+		sceneColorTruncates: boolean,
 		antialias: number,
 		transparent: boolean,
 		cellCulling: boolean,
@@ -1270,7 +1271,7 @@ export interface CoreGlue extends CoreErrors {
 	 * Draws the scene into a target of another format, by code, with another anti-aliasing mode, by
 	 * code, from the next frame on.
 	 */
-	setCanvasOutput(sceneColor: number, antialias: number): number;
+	setCanvasOutput(sceneColor: number, antialias: number, truncates: boolean): number;
 	/**
 	 * Says whether the device draws the motion target with one sample, and with MSAA's samples, as
 	 * the page's device check found.

@@ -118,6 +118,12 @@ export interface WebGPUReport {
 	/** Why the probe chose that draw path, or why it did not measure. */
 	drawPath: DrawPathReason;
 	/**
+	 * How the device converts a shader's color into the packed small float scene color: `toward-zero`
+	 * where it truncates, as the start-up probe measured, or `nearest`. Null where the format cannot
+	 * be drawn into, or the probe could not tell.
+	 */
+	sceneColorRounding: 'toward-zero' | 'nearest' | null;
+	/**
 	 * Reported for the record. The engine reads no meaning from it, and only compares it with an
 	 * earlier start's, to tell whether a stored preset check came from the same GPU.
 	 */
@@ -169,7 +175,17 @@ export interface WebGL2Report {
 	floatRenderTargets: {
 		rgba16f: { complete: boolean; readsBack: boolean; samples: number };
 		rgba32f: { complete: boolean; readsBack: boolean; samples: number };
-		r11fG11fB10f: { complete: boolean; readsBack: boolean; samples: number };
+		/**
+		 * The packed small float format, and whether the device writes it by rounding toward zero
+		 * rather than to nearest, so that the scene shaders can dither its steps. Null where the
+		 * test could not tell.
+		 */
+		r11fG11fB10f: {
+			complete: boolean;
+			readsBack: boolean;
+			samples: number;
+			roundsTowardZero: boolean | null;
+		};
 		rg16f?: { complete: boolean; readsBack: boolean; samples: number };
 	} | null;
 	/**
@@ -240,6 +256,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 		transientAttachments: false,
 		directDraws: false,
 		drawPath: 'no-probe',
+		sceneColorRounding: null,
 		adapterInfo: null,
 	};
 	const gpu = globalThis.navigator?.gpu;
@@ -270,6 +287,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 			// keeps its current path.
 			directDraws: false,
 			drawPath: 'no-probe',
+			sceneColorRounding: null,
 			adapterInfo: info
 				? {
 						vendor: info.vendor,
@@ -388,6 +406,48 @@ export function probeFloatTarget(
 }
 
 /**
+ * The color whose clear tells how the device converts into the packed small float format: a quarter
+ * of a step above a representable value, with different mantissa widths in the channels.
+ */
+const ROUNDING_COLOR = [1.008, 1.008, 1.33, 1] as const;
+/** What a clear to `ROUNDING_COLOR` reads back as after truncation and after rounding to nearest. */
+const TRUNCATED_COLOR = [1, 1, 1.3125] as const;
+const ROUNDED_COLOR = [1.015625, 1.015625, 1.34375] as const;
+
+/**
+ * Whether a WebGL2 device writes the packed small float format by rounding toward zero, from a clear
+ * to a value between two of its steps and a readback. Null where the format cannot be drawn into, or
+ * where the readback matches neither conversion.
+ */
+export function probePackedRounding(gl: WebGL2RenderingContext): boolean | null {
+	const texture = gl.createTexture();
+	const framebuffer = gl.createFramebuffer();
+	try {
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R11F_G11F_B10F, 1, 1);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+		if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
+		gl.clearColor(...ROUNDING_COLOR);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		const pixel = new Float32Array(4);
+		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+		const matches = (want: readonly number[]) =>
+			want.every((value, channel) => Math.abs((pixel[channel] as number) - value) <= 1e-4);
+		if (matches(TRUNCATED_COLOR)) return true;
+		if (matches(ROUNDED_COLOR)) return false;
+		return null;
+	} catch {
+		return null;
+	} finally {
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.deleteFramebuffer(framebuffer);
+		gl.deleteTexture(texture);
+		clearErrors(gl);
+	}
+}
+
+/**
  * What a WebGL2 context offers. `multiDraw` false reports the context as a device without
  * `WEBGL_multi_draw`, which a page switch uses to draw the fallback that such a device takes.
  */
@@ -434,7 +494,10 @@ function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL
 			floatRenderTargets: {
 				rgba16f: probeFloatTarget(gl, gl.RGBA16F),
 				rgba32f: probeFloatTarget(gl, gl.RGBA32F),
-				r11fG11fB10f: probeFloatTarget(gl, gl.R11F_G11F_B10F),
+				r11fG11fB10f: {
+					...probeFloatTarget(gl, gl.R11F_G11F_B10F),
+					roundsTowardZero: probePackedRounding(gl),
+				},
 				rg16f: probeFloatTarget(gl, gl.RG16F, false),
 			},
 			renderer: debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : null,
@@ -598,7 +661,12 @@ export async function probeCapabilities(
 		transferControlToOffscreen:
 			typeof HTMLCanvasElement === 'function' &&
 			'transferControlToOffscreen' in HTMLCanvasElement.prototype,
-		webgpu: { ...webgpu, directDraws, drawPath },
+		webgpu: {
+			...webgpu,
+			directDraws,
+			drawPath,
+			sceneColorRounding: 'sceneColorRounding' in worker ? worker.sceneColorRounding : null,
+		},
 		webgl2,
 		worker,
 	};
