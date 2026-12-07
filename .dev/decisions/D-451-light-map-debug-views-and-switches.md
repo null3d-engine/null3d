@@ -132,9 +132,11 @@ Options rejected:
 - `crates/null3d-render/src/debug_view.rs` gains the three views, the template choice and the row
   switches, and `frame.rs` applies the switches at upload. `debug_view.wgsl` gains the light-map
   views, and `shaders.toml` their two templates. A production build holds neither template.
-- The mock GPU of the core's tests accepts the parallax layouts of the frame group and the maps
-  group wherever it accepts their plain layouts. Before, no core test drew a material with
-  parallax, and the mock refused the groups that WebGPU binds for one.
+- The mock GPU of the core's tests takes the parallax layouts of the frame group and the maps
+  group on WebGPU exactly where a pipeline's permutation has parallax, as the page lays the
+  pipeline out, and the plain layouts everywhere else. It also judges the plain frame group, whose
+  layout id it used to read as no group. Before, no core test drew a material with parallax, and
+  the mock refused the groups that WebGPU binds for one.
 - A first material with parallax now makes each camera view's frame group of the parallax builds
   on WebGPU, even after the view first drew. Before, the renderer made that group only with the
   view. So a later material with parallax drew with a group that did not exist, and the frame loop
