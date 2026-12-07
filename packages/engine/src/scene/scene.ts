@@ -6606,6 +6606,11 @@ export class Scene implements ViewHolder {
 		const frame = nextFrame(this.time.frame);
 		core.checkGrowth(glue.beginFrame(frame, 0, 0, false), QUEUED_CHANGE, undefined, true);
 		core.checkGrowth(glue.updateTransforms(), 'the first query', undefined, true);
+		if (DEV) {
+			// As the runner checks before each batch update, which clears the rows' marks.
+			const unmarked = this.unmarkedRows?.check();
+			if (unmarked) throw unmarked;
+		}
 		core.checkGrowth(glue.updateBatches(frame), 'the first query', undefined, true);
 	}
 
