@@ -53,14 +53,19 @@ weight with no guard, with a floor of a quarter on the bake's term and a cap of 
 | A well-formed unit direction in the hemisphere, any normal map | 1 | r | r, the same bits |
 | Exactly against the normal, no normal map | 1 | 0 | 1 |
 | 150 degrees from the normal, no normal map | 1 | 0.268 | 1 |
-| Zero, `rgb8` (0.006 on each axis), upward surface | 0.010 | 1 | 1 |
-| Zero, `rgba16float`, any surface | 0 | NaN | 1 |
+| Zero, `rgb8` (0.006 on each axis), upward surface, no normal map | 0.010 | 1 | 1 |
+| Zero, `rgb8`, upward surface, normal map turned 30 degrees either way | 0.010 | 0.768 to 1.134 | 0.927 to 0.939 |
+| Zero, `rgba16float`, any surface, no normal map | 0 | NaN | 1 |
+| Zero, `rgba16float`, normal map turned 30 degrees | 0 | NaN | 0.933 |
 | The back face of a double-sided material, light 30 degrees off the front normal | 1 | 0.268 | 1 |
 | 2 degrees under the surface's plane, normal map turned 30 degrees toward it | 1 | 1.523 | 1.478 |
-| 5.7 degrees under the plane, the same normal map | 1 | 1.567 | 1.441 |
+| 5.7 degrees under the plane, the same normal map | 1 | 1.567 | 1.440 |
 | 10 degrees under the plane, the same normal map | 1 | 1.624 | 1.400 |
 | A 55/45 filter blend of two directions 10 degrees above the plane, the same normal map | 0.200 | 1.070 | 1.041 |
 | A 60/40 blend of the same pair | 0.263 | 1.172 | 1.172 |
+
+A zero direction leans to the mesh's normal. Under a normal map it then weights `(1 + s·n) / 2`,
+and the relief shades as under light from straight above the surface.
 
 The rows from the back face down are bakes that a renderer makes on purpose:
 
@@ -115,6 +120,13 @@ even light.
 | The probe's addition to the matte quad by default: its gloss and its diffuse light | 123.1 / 123.2 / 123.7 |
 | The grid's addition over the option, by default | 72.0 / 72.4 / 72.3 |
 | The metal under the probe, without and with the option | 253.3 and 253.4 / 253.4 and 253.5 / 253.3 and 253.5 |
+
+The relief quads ran on the same paths, under a normal map tilted 45 degrees. The first band's
+halves draw 86.3 to 86.4 along the normal and 95.3 to 95.7 at 30 degrees. Each half of the second
+band differs from the first band's half beside it by at most 2 per pixel, the two places' dither.
+
+One run stored the normal in place of the 150-degree direction, so that half drew as a guard that
+took the normal draws it. There the 150-degree half differs by 11 to 12.
 
 The baked light demo, with the probe and the two metals, started four times cold on each path on the
 same Mac. Each start used a new browser profile and this branch's dev server, at a load average of
@@ -183,10 +195,12 @@ and by one elsewhere. That light is the irradiance of the environment, the refle
 probe grid, and the light through a thin surface's back. Their reflection and its
 multiple-scattering term stay.
 
-The option keeps the screen-space bounce light, which comes from the surfaces on screen and not from
-the environment. Where a bake holds the room's bounced light, the bounce light counts it twice. Then
-`quality.set({ bounceRays: 0 })` turns it off for the page. A scene with a probe grid draws no
-bounce light.
+The option keeps the screen-space bounce light, which comes from the surfaces on screen. Where a
+bake holds the room's bounced light, the bounce light adds it a second time. Where that shows,
+`quality.set({ bounceRays: 0 })` turns it off for the page.
+
+In the baked light demo the bounce light changes about 0.1% of the pixels, so the demo keeps it. A
+scene with a probe grid draws no bounce light.
 
 The shader reads the bit where it already reads the row's flags. A material without the bit runs the
 same code with a factor of one. A sheen keeps its environment term, which is a reflection lobe that
@@ -220,6 +234,10 @@ Rejected:
   without the probe grid. Each faulted block draws as the plain map's. A metal under a probe takes
   its reflection, and a matte surface with the option keeps only its gloss from the probe and the
   grid.
+- The test also draws the first two bands under a normal map tilted 45 degrees. There each faulted
+  half of the second band draws every pixel as its mirror image beside it. The 150-degree half must draw as the 30-degree
+  half, so a guard that gave a faulted texel the mesh's normal fails. The check reads the frames
+  without the probe grid, whose light differs by about 1% between places.
 - The baked light demo puts a reflection probe over its room and two metal props on a layer that the
   probe leaves out. The room's light-mapped materials take `environmentDiffuse: false`.
 - The guide `guides/baked-light-data` gives the weight's formula, the guard and "Indoor metals" with

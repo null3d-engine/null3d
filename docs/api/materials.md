@@ -169,7 +169,7 @@ A light map adds baked light to the ambient light. A bake often places its light
 
 A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
 
-The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's light. Where the bake holds the room's bounced light, the bounce light counts it twice. Turn it off for the page with `quality.set({ bounceRays: 0 })`.
+The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's light. Where the bake holds the room's bounced light, the bounce light adds it a second time. Where that shows, turn it off for the page with `quality.set({ bounceRays: 0 })`.
 
 [Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
 

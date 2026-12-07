@@ -271,15 +271,13 @@ Indoors, the sky's environment puts the wrong room in a metal's reflection. A re
 - Place a probe over the room with [`scene.createReflectionProbe`](../concepts/environment.md#reflection-probes), with its box on the room's walls.
 - Keep the metals at `envIntensity: 1`, the default, so they reflect the probe's capture.
 - Give every light-mapped surface `environmentDiffuse: false`. It keeps the probe's gloss, and its light map alone gives its diffuse light.
-- Where the bake holds the room's bounced light, turn the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light) off with `quality.set({ bounceRays: 0 })`. The option keeps that light, since it is not the environment's, so it would count the bake's bounce twice.
+- The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's. Where the bake holds the room's bounced light, that light adds it a second time. Where the extra light shows, turn it off with `quality.set({ bounceRays: 0 })`. In the baked light demo it changes about 0.1% of the pixels, so the demo keeps it.
 - After a new bake, capture the probe again with `probe.capture()`.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, assets, materials, geometry, quality }) => {
-  // The bake holds the hall's bounced light, so the screen-space bounce light stays off.
-  quality.set({ bounceRays: 0 });
+export default defineSketch(async ({ scene, assets, materials, geometry }) => {
   const hall = await assets.loadGltf('/models/hall.glb');
   scene.instantiate(hall);
   const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });

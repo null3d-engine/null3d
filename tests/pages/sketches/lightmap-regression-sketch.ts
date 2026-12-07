@@ -1,8 +1,9 @@
 // The baked-light regression fixture: one light map, written in code, that holds each fault a venue
 // can bake. Its four bands lie side by side on one quad that faces the camera. The first band is
-// lit, with its direction along the quad's normal. The second is lit, with a direction that points
-// into the surface: exactly against the normal in its top half, as a direction worked out from
-// lights above leaves an underside, and 150 degrees from it in its bottom half. A block of
+// lit, with its direction along the quad's normal in its top half and 30 degrees from it in its
+// bottom half. The second is lit, with a direction that points into the surface: exactly against
+// the normal in its top half, as a direction worked out from lights above leaves an underside, and
+// 150 degrees from it in its bottom half, the mirror image of the first band's. A block of
 // zero-length directions sits inside the top half, so the GPU's filter blends a zero texel with an
 // opposite one along its edges. The third band is lit along the normal, with a block of zero-length
 // directions. The fourth holds a block of zero radiance. The map loads without padding, so the
@@ -12,7 +13,14 @@
 // pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
 // exactly one eighth, where a direction that leans before its mirror cancels to zero.
 //
-// Under the map quad, four quads read the first band's light: a metal, a metal that takes no
+// Two relief quads under the map quad show the middle of its first two bands with their direction,
+// one in each encoding, under a normal map that tilts the surface 45 degrees across the bands. Their
+// coordinates change at one rate along both axes, so the tangent frame keeps the whole tilt. There the
+// direction's weight differs from 1, so each half of the second band must draw as the first band's
+// half beside it, the mirror image of its direction: an exact opposite as the normal, and the
+// 150-degree direction as the 30-degree one, which a guard that took the normal would draw darker.
+//
+// Under the relief quads, four quads read the first band's light: a metal, a metal that takes no
 // diffuse light from around it, a matte surface that takes none, and a matte surface with the
 // default. The scene has no environment and no direct light, so the map alone lights the first
 // frames. The page swaps the map quad between the plain map and the map with its direction, in the
@@ -37,6 +45,10 @@ const ZERO_OPPOSED = [24, 4, 6] as const;
 const ZERO_DIRECTION = [34, 10, 12] as const;
 /** The map quad's corners in the world: 256 by 128 pixels of a 600-pixel-tall canvas. */
 const MAP_QUAD = [-0.64, 0.76, 0.64, 1.4] as const;
+/** The relief quads' left edges, one for each encoding, and their bottom and top. */
+const RELIEF = { rgb8: -1.28, half: 0.64, y0: -0.24, y1: 0.4 } as const;
+/** A tangent-space normal turned 45 degrees across the bands, as linear bytes. */
+const TILTED_NORMAL = [218, 128, 218, 255] as const;
 
 /** Whether the texel at column `x` and row `y` lies in a square block of first texel and side. */
 function inBlock(x: number, y: number, [first, top, side]: readonly [number, number, number]) {
@@ -53,15 +65,19 @@ function radianceBytes(): Uint8Array {
 	return bytes;
 }
 
+/** The across-the-bands axis of a direction 30 or 150 degrees from the normal, in signed bytes. */
+const ACROSS = Math.round(0.5 * 127);
+
 /** The direction at the direction level, as three signed bytes of 127 a texel. */
 function directionBytes(): Uint8Array {
 	const [width, height] = [WIDTH / 2, HEIGHT / 2];
 	const bytes = new Int8Array(width * height * 3);
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
+			const top = y < height / 2;
 			let axes = [0, 0, 127];
-			if (x >= BAND && x < 2 * BAND)
-				axes = y < height / 2 ? [0, 0, -127] : [Math.round(0.5 * 127), 0, -110];
+			if (x < BAND && !top) axes = [ACROSS, 0, 110];
+			if (x >= BAND && x < 2 * BAND) axes = top ? [0, 0, -127] : [ACROSS, 0, -110];
 			if (inBlock(x, y, ZERO_OPPOSED) || inBlock(x, y, ZERO_DIRECTION)) axes = [0, 0, 0];
 			bytes.set(axes, (y * width + x) * 3);
 		}
@@ -178,7 +194,28 @@ export default defineSketch(async (context) => {
 		mesh: geometry.fromArrays(quad(...MAP_QUAD, [0, 0, 1, 1])),
 		material: byMessage['plain:rgb8'] as Material,
 	});
-	// The four quads under it read the inside of the first band.
+	// The relief quads, in the free space under the map quad.
+	const normalMap = textures.fromData({
+		width: 4,
+		height: 4,
+		colorSpace: 'linear',
+		data: new Uint8Array(4 * 4 * 4).map((_, at) => TILTED_NORMAL[at % 4] as number),
+	});
+	for (const [encoding, map] of Object.entries(maps)) {
+		const left = RELIEF[encoding as 'rgb8' | 'half'];
+		scene.createMesh({
+			mesh: geometry.fromArrays(
+				quad(left, RELIEF.y0, left + 0.64, RELIEF.y1, [0, 0.25, 0.5, 0.75]),
+			),
+			material: materials.standard({
+				...matte,
+				lightMap: map.texture,
+				lightMapDirection: map.directionTexture,
+				normalMap,
+			}),
+		});
+	}
+	// The four quads under them read the inside of the first band.
 	const firstBand = [0.03, 0.1, 0.22, 0.9];
 	const lightMap = maps.rgb8?.texture;
 	const shiny = { color: '#ffffff', metalness: 1, roughness: 0.25, lightMap, envIntensity: 0 };

@@ -13,6 +13,13 @@
 // - a block of zero radiance draws black, with the direction and without it.
 // The map with its direction must draw every pixel of the quad as the plain map does, since the
 // quad has no normal map: a mean over a block would hide a line one pixel wide.
+// Under a normal map tilted 45 degrees, the weight differs from 1, and the relief quads show the
+// mirror at work: each half of the second band draws every pixel as the first band's half beside
+// it. The exact opposite draws as the normal, and the 150-degree direction as its mirror image, the
+// 30-degree direction, which draws brighter or darker than the normal by its tilt. A guard that
+// gave every faulted texel the normal would draw the 150-degree half as the normal. The relief
+// checks read the frames without the probe grid, whose light differs by about one per cent between
+// places.
 // A light map gives a metal nothing, so a light-mapped metal draws black until a room's reflection
 // probe and an environment strength of 1 give it the room's reflection, and black again at 0. A
 // metal draws the same with `environmentDiffuse: false`, which keeps every reflection. Under the
@@ -30,12 +37,19 @@ interface Block {
 	max: number;
 }
 
+/** A half of a relief quad's first band: its mean, and its largest step from the second band's. */
+interface ReliefHalf {
+	mean: number;
+	step: number;
+}
+
 /** What the page publishes. */
 interface LightmapRegressionResult {
 	tier: string;
 	ready: { formats: string[]; zeroDirections: number[] };
 	frames: Record<string, Record<string, Block>>;
 	steps: Record<string, number>;
+	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
 	failures: string[];
 	error?: string;
 }
@@ -70,6 +84,16 @@ const MOST_REFLECTION = 12;
 const LEAST_DIFFUSE = 40;
 /** The least that the metal draws when the probe's reflection reaches it. */
 const LEAST_METAL = 60;
+/**
+ * The least difference between a relief quad's first-band halves. Under the tilted normal map the
+ * 30-degree direction and the normal draw about 9 apart, so the normal map and the direction act.
+ */
+const LEAST_RELIEF = 4;
+/**
+ * The largest step between two pixels in different places that draw the same light: each carries
+ * its own step of the final pass's dither.
+ */
+const TWO_PLACES = 2;
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -114,6 +138,7 @@ for (const { gpu, tier } of PATHS)
 		for (const name of Object.keys(frames))
 			console.log(`LIGHTMAPREGRESSION ${tier} ${name}: ${report(name)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} steps: ${JSON.stringify(steps)}`);
+		console.log(`LIGHTMAPREGRESSION ${tier} reliefs: ${JSON.stringify(result.reliefs)}`);
 
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
@@ -137,6 +162,16 @@ for (const { gpu, tier } of PATHS)
 			}
 		for (const encoding of ['rgb8', 'half']) {
 			const plain = frames[`plain:${encoding}`] ?? {};
+			// Under the tilted normal map, each faulted half draws as its mirror image, without the grid.
+			const relief = result.reliefs[encoding];
+			const what = `the ${encoding} relief quad`;
+			expect(relief, what).toBeDefined();
+			expect(
+				Math.abs((relief?.bottom.mean ?? 0) - (relief?.top.mean ?? 0)),
+				`the tilt between the halves of ${what}`,
+			).toBeGreaterThan(LEAST_RELIEF);
+			expect(relief?.top.step, `the opposed half of ${what}`).toBeLessThanOrEqual(TWO_PLACES);
+			expect(relief?.bottom.step, `the 150-degree half of ${what}`).toBeLessThanOrEqual(TWO_PLACES);
 			// Zero radiance draws black, with or without the direction.
 			expect(plain.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);
 			expect(frames[`directional:${encoding}`]?.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);

@@ -2469,10 +2469,10 @@ fn light_surface(
         // A surface whose light map holds the light around it takes only the reflection, and the
         // reflection's multiple scattering, which reads the irradiance, stays whole: the diffuse
         // light would count the map's light twice.
-        let diffuse_share = select(1.0, 0.0, (u32(material_row.strengths.z) & NO_ENVIRONMENT_DIFFUSE_FLAG) != 0u);
-        image.diffuse *= diffuse_share;
+        let surrounding_diffuse = select(1.0, 0.0, (u32(material_row.strengths.z) & NO_ENVIRONMENT_DIFFUSE_FLAG) != 0u);
+        image.diffuse *= surrounding_diffuse;
 #ifdef TRANSLUCENCY
-        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * diffuse_share;
+        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * surrounding_diffuse;
 #endif
 #ifdef COAT_SHEEN
         // The sheen takes its share of the environment's light, and the coat reflects it at its

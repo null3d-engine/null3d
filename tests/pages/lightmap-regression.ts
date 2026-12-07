@@ -5,7 +5,9 @@
 // the plain map and the map with its direction under a light probe grid, in both encodings. It
 // returns the mean color of a block at the middle of each fault and of each quad under the map, in
 // each frame, and the largest step between each frame with the direction and its plain frame over
-// every pixel of the map quad, so the test compares them.
+// every pixel of the map quad, so the test compares them. On each relief quad, which shows the
+// first two bands under a tilted normal map, it returns the largest step between each half of the
+// second band and the first band's half beside it, pixel by pixel, and the mean of each first half.
 import { createEngine } from '@null3d/engine';
 import type { Frame } from './lib/frame-difference';
 import { run } from './lib/result';
@@ -14,10 +16,16 @@ import { run } from './lib/result';
 const VIEW_HEIGHT = 3;
 /** The map quad's corners in the world, and the radiance's texels across and down. */
 const MAP = { x0: -0.64, y0: 0.76, x1: 0.64, y1: 1.4, width: 128, height: 64 } as const;
+/**
+ * The relief quads' left edges, one for each encoding, and their top. Each shows the middle half of
+ * the map's first two bands side by side, and a band's width and half the quad's height are both
+ * `band` in the world.
+ */
+const RELIEF = { rgb8: -1.28, half: 0.64, y1: 0.4, band: 0.32 } as const;
 
 /** The places that the test reads: radiance texels of the map quad, and world points under it. */
 const TEXELS = {
-	/** The first band: lit, with its direction along the normal. */
+	/** The first band's bottom half: lit, with a direction 30 degrees from the normal. */
 	lit: [16, 32],
 	/** The second band's top half: a direction exactly against the normal. */
 	opposed: [38, 16],
@@ -94,6 +102,38 @@ function largestStep(a: Frame, b: Frame): number {
 	return largest;
 }
 
+/** A half of a relief quad's first band: its mean, and its largest step from the second band's. */
+interface ReliefHalf {
+	mean: number;
+	step: number;
+}
+
+/**
+ * The top and bottom halves of the relief quad whose left edge lies at `left`. Each half leaves out
+ * an eighth of the band on every side, where the filter blends the band with its neighbour.
+ */
+function relief(frame: Frame, left: number): { top: ReliefHalf; bottom: ReliefHalf } {
+	const [x0, y0] = pixelAt(frame, left, RELIEF.y1);
+	const band = Math.round((RELIEF.band * frame.height) / VIEW_HEIGHT);
+	const margin = band / 8;
+	const half = (from: number): ReliefHalf => {
+		let sum = 0;
+		let count = 0;
+		let step = 0;
+		for (let row = from + margin; row < from + band - margin; row++)
+			for (let column = x0 + margin; column < x0 + band - margin; column++)
+				for (let c = 0; c < 3; c++) {
+					const first = frame.pixels[4 * (row * frame.width + column) + c] as number;
+					const second = frame.pixels[4 * (row * frame.width + column + band) + c] as number;
+					step = Math.max(step, Math.abs(first - second));
+					sum += first;
+					count++;
+				}
+		return { mean: sum / count, step };
+	};
+	return { top: half(y0), bottom: half(y0 + band) };
+}
+
 run('lightmap-regression', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
@@ -150,6 +190,7 @@ run('lightmap-regression', async () => {
 
 	const frames: Record<string, Record<string, Block>> = {};
 	const steps: Record<string, number> = {};
+	const reliefs: Record<string, ReturnType<typeof relief>> = {};
 	// The map quad with the plain map and with its direction, in each encoding, under the light
 	// that the name before the encoding gives.
 	const swaps = async (light: string) => {
@@ -158,11 +199,13 @@ run('lightmap-regression', async () => {
 			shown[name] = await show(name);
 			frames[`${light}${name}`] = blocks(shown[name]);
 		}
-		for (const encoding of ['rgb8', 'half'])
+		for (const encoding of ['rgb8', 'half'] as const) {
 			steps[`${light}${encoding}`] = largestStep(
 				shown[`directional:${encoding}`] as Frame,
 				shown[`plain:${encoding}`] as Frame,
 			);
+			reliefs[`${light}${encoding}`] = relief(shown['plain:rgb8'] as Frame, RELIEF[encoding]);
+		}
 	};
 	await swaps('');
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
@@ -178,5 +221,5 @@ run('lightmap-regression', async () => {
 	await show('grid');
 	await swaps('grid ');
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, ready, frames, steps, failures };
+	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, failures };
 });
