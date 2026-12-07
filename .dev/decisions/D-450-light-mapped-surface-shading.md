@@ -129,6 +129,14 @@ even light.
 | The grid's addition over the option, by default | 72.0 / 72.4 / 72.3 |
 | The metal under the probe, without and with the option | 253.3 and 253.4 / 253.4 and 253.5 / 253.3 and 253.5 |
 
+The least radiance ran on the same paths. The fixture's zero block and a block of two sRGB steps
+draw 33.6 with a least radiance of 0.05. The figure holds whether the sketch gives the option at
+creation, with `set` or with `setUniform`.
+
+It holds on an 8-bit map at scale 4 and its half-float copy too. The floor is decoded light over
+pi, as the white matte surface draws it: sRGB level 34. Without the option the two-step block draws
+under one level.
+
 The relief quads ran on the same paths, under a normal map tilted 45 degrees. The first band's
 halves draw 86.3 to 86.4 along the normal and 95.3 to 95.7 at 30 degrees. Each half of the second
 band differs from the first band's half beside it by at most 2 per pixel, the two places' dither.
