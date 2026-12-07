@@ -235,7 +235,8 @@ struct MaterialRow {
     light_map_uv: vec4f,
     /// The layers of the transmission and thickness maps in the texture arrays of the specular
     /// slots, which the shader samples through those slots' bindings: the transmission map's layer,
-    /// then the thickness map's, each a negative value where the map draws nothing.
+    /// then the thickness map's, each a negative value where the map draws nothing. The third is
+    /// the least radiance that a light map texel draws, divided by the bake's scale, or 0 for none.
     volume: vec4f,
     /// The transforms of the maps of the row slots from the second up, two `vec4f`s each: the 2 x 3
     /// matrix's row that gives u, then the row that gives v. The base color map's two rows are
@@ -281,4 +282,7 @@ struct Material {
     more_maps: vec4f,
     /// The specular color, which tints the dielectric reflectance, and the specular intensity.
     specular: vec4f,
+    /// The least radiance that a light map's texels draw, divided by the bake's scale, or 0 for
+    /// none, as the row's volume holds it.
+    least_radiance: f32,
 }

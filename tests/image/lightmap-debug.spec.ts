@@ -8,7 +8,8 @@
 // the lit frame, and giving it back must restore the frame. The same marks must hold for a light
 // map of half floats, for a radiance and a direction in textures of the sketch's own, for a
 // material with parallax, for the second set over a quad that has one, and for RGBM bytes, whose
-// zero block is zero only once decoded. The main run draws with
+// zero block is zero only once decoded. A material's least radiance shows in the plain view in its
+// zero block. The main run draws with
 // the depth prepass. A second run starts with `createEngine`'s `debug` option under an address
 // switch, which wins over the option's value, with the sketch on a worker and on the page's
 // thread. The page builds its light map in code, so the test keeps no reference image.
@@ -59,6 +60,8 @@ interface LightmapDebugResult {
 interface OtherMarks {
 	zero: ZeroMarks;
 	plainPatch: Range;
+	/** The plain view's color of the zero block's middle. */
+	plainZero: Color;
 	directionZero: Range;
 	directionX: Range;
 }
@@ -93,6 +96,9 @@ const NOTHING_SHOWN = [13, 26, 102];
 /** The linear value of an sRGB channel from 0 to 1, and back. */
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const srgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+
+/** The level that the plain view draws under the floor material's least radiance. */
+const FLOORED = Math.round(srgb(LIGHT_MAP.lightMapMinRadiance * LIGHT_MAP.intensity) * 255);
 
 /** Expects each channel of `color` within `STEPS` of `want`'s. */
 function expectNear(color: readonly number[], want: readonly number[], what: string) {
@@ -152,7 +158,7 @@ for (const { gpu, tier } of PATHS) {
 		// The other light maps show the same marks. A texture of the sketch's own holds the
 		// radiance's bytes as linear values, RGBM scales them by its alpha before it decodes them as
 		// sRGB, and neither the second set's light map nor the RGBM one has a direction.
-		const { half, own, parallax, secondSet, rgbm } = result.others;
+		const { half, own, parallax, secondSet, rgbm, floor } = result.others;
 		for (const [name, marks] of Object.entries(result.others)) expectZeroMarks(marks.zero, name);
 		for (const [name, marks] of [
 			['half', half],
@@ -171,6 +177,9 @@ for (const { gpu, tier } of PATHS) {
 			scaled(LIGHT_MAP.patch.texel, (c) => linear(c * rgbmScale)),
 			'rgbm: the patch',
 		);
+		// The plain view shows the material's least radiance in the zero block, as the lit shader
+		// draws it.
+		expectNear(floor.plainZero, [FLOORED, FLOORED, FLOORED], 'floor: the zero block');
 		for (const [name, marks] of [
 			['half', half],
 			['own', own],

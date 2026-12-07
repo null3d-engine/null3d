@@ -310,6 +310,24 @@ An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back
 
 </details>
 
+## The least light a map draws
+
+A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels draw black, and the patch looks like a missing light map rather than a dark corner. The material option `lightMapMinRadiance` gives every texel a least radiance:
+
+```ts
+for (const file of hall.materialValues) {
+  // An unlit material takes no light map, and neither does one with a coat or a sheen.
+  if (file.unlit || file.values.clearcoat !== undefined) continue;
+  for (const material of file.materials)
+    material.set({ lightMapMinRadiance: 0.05 });
+}
+```
+
+- The value is linear and in the units of the file's decoded radiance. The floor applies to each channel after the file's `scale`, and before `lightMapIntensity` and the direction's weight. A map of another scale therefore keeps the same least radiance.
+- The default is 0, which changes no texel. The floor applies only above 0, so a half-float map's small negative texels draw as they do without it.
+- A bake should lift its own darkest chart texels. This option is the renderer's guarantee for a map that cannot be baked again.
+- The floor comes before the direction's weight, so a normal map still shades the floored light. It changes neither the material's reflection nor the light probe grid's light.
+
 ## Metals and baked light
 
 A light map holds diffuse light. It lights a surface's diffuse color, and a metal has none, so a metal takes no light from its light map. It takes the light around it only by reflection: from the scene environment, or from a reflection probe. In a room with no direct light, a metal with `envIntensity: 0` under a light map draws black.

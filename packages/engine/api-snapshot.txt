@@ -435,7 +435,7 @@ export type DebugViewName = (string & {}) | DebugView;
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -1442,6 +1442,7 @@ export interface LightingReportMaterial {
 		readonly address: null | string;
 		readonly directional: boolean;
 		readonly intensity: number;
+		readonly minRadiance: number;
 		readonly scale: number;
 		readonly uvSet: 0 | 1;
 	};
@@ -2913,6 +2914,7 @@ export interface StandardValues extends MaterialOptions {
 	iridescenceThicknessRange?: readonly [number, number];
 	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapIntensity?: number;
+	lightMapMinRadiance?: number;
 	lightMapOffset?: readonly [number, number];
 	lightMapRepeat?: readonly [number, number];
 	mapUvTransforms?: MapUvTransforms;

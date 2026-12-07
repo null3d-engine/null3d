@@ -383,6 +383,7 @@ fn material_of(id: u32) -> Material {
     m.maps = textureLoad(materials, vec2u(6u, id), 0);
     m.more_maps = textureLoad(materials, vec2u(7u, id), 0);
     m.specular = textureLoad(materials, vec2u(8u, id), 0);
+    m.least_radiance = textureLoad(materials, vec2u(18u, id), 0).z;
     return m;
 #else
     return Material(
@@ -395,6 +396,7 @@ fn material_of(id: u32) -> Material {
         materials[id].maps,
         materials[id].more_maps,
         materials[id].specular,
+        materials[id].volume.z,
     );
 #endif
 }
@@ -575,6 +577,16 @@ fn material_volume_layers(id: u32) -> vec2f {
     return textureLoad(materials, vec2u(18u, id), 0).xy;
 #else
     return materials[id].volume.xy;
+#endif
+}
+
+/// The least radiance that material `id`'s light map texel draws, divided by the bake's scale, or
+/// 0 for no floor.
+fn material_light_map_min_radiance(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(18u, id), 0).z;
+#else
+    return materials[id].volume.z;
 #endif
 }
 

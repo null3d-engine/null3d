@@ -1344,7 +1344,12 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
 #else
     if map_ready(m.more_maps.y) {
         let texel = light_map_texel(m.more_maps.y, light_map_at(map_uv(flags, 5u, raw)));
-        s.irradiance = texel.rgb * m.strengths.y;
+        // The least radiance applies per channel to the decoded sample after the file's scale, so
+        // the row holds it divided by the scale. It is off at 0, where a half-float map keeps the
+        // small negative texels that a filter leaves.
+        let least = m.least_radiance;
+        let radiance = select(texel.rgb, max(texel.rgb, vec3f(least)), least > 0.0);
+        s.irradiance = radiance * m.strengths.y;
     }
     // A material that lets light through a thin surface keeps its diffuse transmission maps in
     // the specular maps' slots, which read the same channels.

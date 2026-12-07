@@ -75,6 +75,7 @@ Roughness and metalness.
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
 | `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
+| `lightMapMinRadiance` | 0 or more | 0 | The least light that the light map's texels draw, in the file's decoded light. It lifts a bake's darkest texels without a re-bake |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start |
 | `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch |
 | `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Change it with a light map of the other kind that [`setMaps`](#changing-the-maps) gives |
@@ -203,7 +204,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 
 Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
 
@@ -229,7 +230,7 @@ floor.set({ lightMapRepeat: [0.5, 0.5], lightMapOffset: [0.5, 0] });
 
 It takes the maps of the Texture maps table and `lightMapDirection`. The bump map, the displacement map and `parallax` stay as the material was created. The other maps follow the rules of a new material, so the material draws as one created with them would:
 
-- A light map's `scale` multiplies the material's `lightMapIntensity`. A light map with another scale keeps the intensity that you gave.
+- A light map's `scale` multiplies the material's `lightMapIntensity`. A light map with another scale keeps the intensity that you gave. It also keeps `lightMapMinRadiance`, which counts in the file's decoded light and is written again divided by the new scale.
 - A light map that goes takes its direction with it, unless the call gives a direction too. The light map's placement and decode stay in the material for the next light map.
 - A map that comes to fill a slot takes its own entry of `mapUvTransforms`, or else `uvTransform`.
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.

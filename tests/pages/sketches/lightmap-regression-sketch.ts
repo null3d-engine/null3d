@@ -6,8 +6,12 @@
 // 150 degrees from it in its bottom half, the mirror image of the first band's. A block of
 // zero-length directions sits inside the top half, so the GPU's filter blends a zero texel with an
 // opposite one along its edges. The third band is lit along the normal, with a block of zero-length
-// directions. The fourth holds a block of zero radiance. The map loads without padding, so the
-// shader reads each fault as the file holds it.
+// directions. The fourth holds a block of zero radiance and a block a few sRGB steps above it. The
+// map loads without padding, so the shader reads each fault as the file holds it. The half-float
+// copy also holds a block of small negative radiance, which an 8-bit map cannot hold: the least
+// radiance leaves it alone at 0 and lifts it to a floor above 0. Materials of the same map with a
+// least radiance show how the option lifts the two dark blocks, at creation and with `set` and
+// `setUniform`, and through a map of another bake's scale and its half-float copy.
 //
 // The map quad draws two pixels for each radiance texel, four for each direction texel, from a
 // pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
@@ -19,6 +23,8 @@
 // direction's weight differs from 1, so each half of the second band must draw as the first band's
 // half beside it, the mirror image of its direction: an exact opposite as the normal, and the
 // 150-degree direction as the 30-degree one, which a guard that took the normal would draw darker.
+// A third relief quad carries a floor above the band's light with the direction: the weight shades
+// the lifted light, which a floor after the weight would draw flat.
 //
 // Under the relief quads, four quads read the first band's light: a metal, a metal that takes no
 // diffuse light from around it, a matte surface that takes none, and a matte surface with the
@@ -29,7 +35,7 @@
 // Last, it sets a light probe grid of even white light, which draws every lit surface through the
 // grid's own shader builds, and swaps the map quad again.
 import { defineSketch, type LightMapData, LightProbeGridData, type Material } from '@null3d/engine';
-import { lightMapUrl } from '../lib/light-map-files';
+import { halfRadiance, lightMapUrl, withHalfBlock } from '../lib/light-map-files';
 
 /** The radiance's texels across and down. The direction level is half of each. */
 const WIDTH = 128;
@@ -40,6 +46,21 @@ const BAND = WIDTH / 8;
 const LIT = 160;
 /** The block of zero radiance in the fourth band: its first column and row, and its side. */
 const ZERO_RADIANCE = [100, 20, 24] as const;
+/** A block of near-black radiance in the fourth band, below the zero block, and its sRGB byte. */
+const NEAR_BLACK = [96, 44, 12] as const;
+const NEAR_BLACK_BYTE = 2;
+/** A block that only the half-float map holds, with a radiance slightly below zero, and its side. */
+const NEGATIVE = [112, 52, 4] as const;
+const NEGATIVE_RADIANCE = -0.02;
+/** The least radiance that the floored materials draw, in the file's decoded light. */
+const FLOOR = 0.05;
+/**
+ * The floor of the material over the relief, in the file's decoded light. It is above the lit
+ * band's light, so the floor lifts every texel and the direction's weight shades the lifted light.
+ */
+const ORDER_FLOOR = 0.5;
+/** The left edge of the relief quad whose material carries the floor and the direction. */
+const ORDER_RELIEF = 1.36;
 /** The blocks of zero-length directions, at the direction level: in the second band and the third. */
 const ZERO_OPPOSED = [24, 4, 6] as const;
 const ZERO_DIRECTION = [34, 10, 12] as const;
@@ -55,13 +76,16 @@ function inBlock(x: number, y: number, [first, top, side]: readonly [number, num
 	return x >= first && x < first + side && y >= top && y < top + side;
 }
 
-/** The radiance as three sRGB bytes a texel: lit everywhere but the zero block. */
+/** The radiance as three sRGB bytes a texel: lit everywhere but the two dark blocks. */
 function radianceBytes(): Uint8Array {
 	const bytes = new Uint8Array(WIDTH * HEIGHT * 3);
 	for (let y = 0; y < HEIGHT; y++)
-		for (let x = 0; x < WIDTH; x++)
-			if (!inBlock(x, y, ZERO_RADIANCE))
-				bytes.fill(LIT, (y * WIDTH + x) * 3, (y * WIDTH + x + 1) * 3);
+		for (let x = 0; x < WIDTH; x++) {
+			const at = (y * WIDTH + x) * 3;
+			if (inBlock(x, y, ZERO_RADIANCE)) continue;
+			const byte = inBlock(x, y, NEAR_BLACK) ? NEAR_BLACK_BYTE : LIT;
+			bytes.fill(byte, at, at + 3);
+		}
 	return bytes;
 }
 
@@ -82,33 +106,6 @@ function directionBytes(): Uint8Array {
 			bytes.set(axes, (y * width + x) * 3);
 		}
 	return new Uint8Array(bytes.buffer);
-}
-
-/** The half float closest to `value`, for a value of 0 to 1 that needs no subnormal. */
-function toHalf(value: number): number {
-	if (value === 0) return 0;
-	const exponent = Math.floor(Math.log2(value));
-	let mantissa = Math.round((value / 2 ** exponent - 1) * 1024);
-	let biased = exponent + 15;
-	if (mantissa === 1024) {
-		mantissa = 0;
-		biased++;
-	}
-	return (biased << 10) | mantissa;
-}
-
-/** The radiance as linear half floats, four a texel: the same light as the 8-bit payload. */
-function halfBytes(source: Uint8Array): Uint8Array {
-	const linear = (byte: number) => {
-		const c = byte / 255;
-		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-	};
-	const halves = new Uint16Array(WIDTH * HEIGHT * 4);
-	for (let from = 0, at = 0; at < halves.length; at += 4, from += 3) {
-		for (let c = 0; c < 3; c++) halves[at + c] = toHalf(linear(source[from + c] as number));
-		halves[at + 3] = toHalf(1);
-	}
-	return new Uint8Array(halves.buffer);
 }
 
 /** A quad in the plane z = 0 that faces the camera, between two corners, and its map coordinates. */
@@ -175,13 +172,45 @@ export default defineSketch(
 					width: WIDTH,
 					height: HEIGHT,
 					encoding: 'rgba16float',
-					radiance: halfBytes(radiance),
+					radiance: halfRadiance(radiance),
 					direction,
 				}),
 				unpadded,
 			),
 		};
 		const matte = { color: '#ffffff', roughness: 1, metalness: 0 } as const;
+		// A copy of the 8-bit map at another bake's scale, and its half-float copy at the same light,
+		// so the same least radiance draws the same light on three routes.
+		const scaled = await assets.loadLightMap(
+			lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 4, radiance, direction }),
+			unpadded,
+		);
+		const scaledHalf = await assets.loadLightMap(
+			lightMapUrl({
+				width: WIDTH,
+				height: HEIGHT,
+				encoding: 'rgba16float',
+				radiance: halfRadiance(radiance, 4),
+				direction,
+			}),
+			unpadded,
+		);
+		// A half-float map whose lit band carries a block of small negative radiance, which an 8-bit
+		// map cannot hold. The least radiance leaves a negative texel alone until a floor is above 0.
+		const negative = await assets.loadLightMap(
+			lightMapUrl({
+				width: WIDTH,
+				height: HEIGHT,
+				encoding: 'rgba16float',
+				radiance: withHalfBlock(halfRadiance(radiance), WIDTH, NEGATIVE, [
+					NEGATIVE_RADIANCE,
+					NEGATIVE_RADIANCE,
+					NEGATIVE_RADIANCE,
+				]),
+				direction,
+			}),
+			unpadded,
+		);
 		const byMessage: Record<string, Material> = {};
 		for (const [encoding, map] of Object.entries(maps)) {
 			byMessage[`plain:${encoding}`] = materials.standard({ ...matte, lightMap: map.texture });
@@ -191,6 +220,35 @@ export default defineSketch(
 				lightMapDirection: map.directionTexture,
 			});
 		}
+		// The least radiance, on the routes that a sketch can give it: at creation, with `set` and
+		// with `setUniform`, and through a map of another scale in both encodings.
+		const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+		floorSet.set({ lightMapMinRadiance: FLOOR });
+		const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+		floorUniform.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:set'] = floorSet;
+		byMessage['floor:uniform'] = floorUniform;
+		byMessage['floor:scale4'] = materials.standard({
+			...matte,
+			lightMap: scaled.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		byMessage['floor:half4'] = materials.standard({
+			...matte,
+			lightMap: scaledHalf.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		// The negative block without the option draws as it does without a least radiance, and with it
+		// draws the floor, which is the test that a "no floor" is not a clamp at 0.
+		byMessage['negative:plain'] = materials.standard({
+			...matte,
+			lightMap: negative.texture,
+		});
+		byMessage['negative:floor'] = materials.standard({
+			...matte,
+			lightMap: negative.texture,
+			lightMapMinRadiance: FLOOR,
+		});
 		const surface = scene.createMesh({
 			mesh: geometry.fromArrays(quad(...MAP_QUAD, [0, 0, 1, 1])),
 			material: byMessage['plain:rgb8'] as Material,
@@ -216,6 +274,21 @@ export default defineSketch(
 				}),
 			});
 		}
+		// A floored material with the direction over the same relief. The floor is above the band's
+		// light, so the floor lifts every texel and the direction's weight shades the lifted light: a
+		// floor that came after the weight would draw the floor flat.
+		scene.createMesh({
+			mesh: geometry.fromArrays(
+				quad(ORDER_RELIEF, RELIEF.y0, ORDER_RELIEF + 0.64, RELIEF.y1, [0, 0.25, 0.5, 0.75]),
+			),
+			material: materials.standard({
+				...matte,
+				lightMap: maps.rgb8?.texture,
+				lightMapDirection: maps.rgb8?.directionTexture,
+				normalMap,
+				lightMapMinRadiance: ORDER_FLOOR,
+			}),
+		});
 		// The four quads under them read the inside of the first band.
 		const firstBand = [0.03, 0.1, 0.22, 0.9];
 		const lightMap = maps.rgb8?.texture;
