@@ -250,7 +250,9 @@ Rejected:
   draw as the 30-degree half, so a guard that gave a faulted texel the mesh's normal fails. The
   check reads the frames without the probe grid, under which the two halves draw only about 4 apart.
 - The test reads every path with 16-bit floats of scene color. An even probe grid must add the same
-  light over each relief quad and the map quad, within half a per cent.
+  light over each relief quad and the map quad, within half a per cent. Its light takes the place
+  of the room probe's diffuse light, and must change each quad's light by a tenth at least. A grid
+  that lights nothing leaves the probe's light, which the first check alone reads as even.
 - Each load of the fixture's map, in both encodings, warns with the codes of
   [D-449](D-449-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
   576 of 8,192 radiance texels, and W1441 counts 180 of 2,048 direction texels.

@@ -8,7 +8,8 @@
 // every pixel of the map quad, so the test compares them. On each relief quad, which shows the
 // first two bands under a tilted normal map, it returns the largest step between each half of the
 // second band and the first band's half beside it, pixel by pixel, and the mean of each first half.
-// Over each relief quad and the map quad it returns how evenly the grid adds its light.
+// Over each relief quad and the map quad it returns how much the grid changes the light, and how
+// evenly.
 import { color, createEngine } from '@null3d/engine';
 import type { Frame } from './lib/frame-difference';
 import { run } from './lib/result';
@@ -157,19 +158,28 @@ function relief(frame: Frame, left: number): { top: ReliefHalf; bottom: ReliefHa
 	return { top: half(y0), bottom: half(y0 + band) };
 }
 
+/** How the probe grid changes the light over a quad, as shares of the light under the grid. */
+interface GridLight {
+	/** The largest gap between two squares in one channel's change. */
+	spread: number;
+	/** The change of the channel that changes least, with its sign. */
+	change: number;
+}
+
 /**
- * How evenly `grid` adds light to `before` over the quad from `x0, y0` to `x1, y1`: the light added
- * in each square inside the quad's edge, in linear light, gives the largest gap between two squares
- * of one channel, as a share of that channel's mean light in `grid`.
+ * How `grid` changes the light of `before` over the quad from `x0, y0` to `x1, y1`, in linear light,
+ * over the squares inside the quad's edge. Each figure is a share of a channel's light in `grid`.
  */
-function gridSpread(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): number {
+function gridLight(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): GridLight {
 	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
 	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
 	let spread = 0;
+	let change = Number.POSITIVE_INFINITY;
 	for (let c = 0; c < 3; c++) {
 		let least = Number.POSITIVE_INFINITY;
 		let most = Number.NEGATIVE_INFINITY;
 		let light = 0;
+		let total = 0;
 		let count = 0;
 		for (let y = top + EDGE; y + SQUARE <= bottom - EDGE; y += SQUARE)
 			for (let x = left + EDGE; x + SQUARE <= right - EDGE; x += SQUARE) {
@@ -184,10 +194,12 @@ function gridSpread(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly numbe
 					}
 				least = Math.min(least, added / (SQUARE * SQUARE));
 				most = Math.max(most, added / (SQUARE * SQUARE));
+				total += added;
 			}
 		spread = Math.max(spread, (most - least) / (light / count));
+		if (Math.abs(total / light) < Math.abs(change)) change = total / light;
 	}
-	return spread;
+	return { spread, change };
 }
 
 run('lightmap-regression', async () => {
@@ -280,9 +292,9 @@ run('lightmap-regression', async () => {
 	const underGrid = await swaps('grid ');
 	// The probe-only frame shows the map quad's last material, the half-float map with its
 	// direction, so the grid's frame of that material is the one to compare.
-	const gridSpreads: Record<string, number> = {};
+	const gridLights: Record<string, GridLight> = {};
 	for (const [quad, corners] of Object.entries(GRID_QUADS))
-		gridSpreads[quad] = gridSpread(underGrid['directional:half'] as Frame, probeOnly, corners);
+		gridLights[quad] = gridLight(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, gridSpreads, failures };
+	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, gridLights, failures };
 });

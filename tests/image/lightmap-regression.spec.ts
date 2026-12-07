@@ -30,7 +30,8 @@
 // probe grid, which draws through the grid's own shader builds, the same holds in both encodings,
 // and the option drops the grid's diffuse light too. Every probe of the grid holds the same light,
 // so the grid adds the same light everywhere: over each relief quad and the map quad, the light it
-// adds in squares of 16 pixels differs by at most half a per cent of their light. Every path draws
+// adds in squares of 16 pixels differs by at most half a per cent of their light. The grid's light
+// must also differ from the room probe's, so a grid that lights nothing fails. Every path draws
 // 16-bit floats of scene color. WebGPU's default small-float scene color, which some GPUs write by
 // rounding toward zero, would band a smooth light by one of its steps. The page builds the map in
 // code, so the test keeps no reference image.
@@ -60,7 +61,7 @@ interface LightmapRegressionResult {
 	frames: Record<string, Record<string, Block>>;
 	steps: Record<string, number>;
 	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
-	gridSpreads: Record<string, number>;
+	gridLights: Record<string, { spread: number; change: number }>;
 	failures: string[];
 	error?: string;
 }
@@ -116,6 +117,13 @@ const TWO_PLACES = 2;
  * quarter of a per cent, and one step of a small-float scene color is one to three per cent.
  */
 const EVEN_GRID = 0.005;
+/**
+ * The least change of a quad's light under the probe grid, as a share of the light under it. The
+ * grid's diffuse light takes the place of the room probe's, which is brighter, so the map quad
+ * darkens by about 77% of its light under the grid and each relief quad by about 22%. A grid that
+ * lights nothing leaves the probe's light, a change of 0, which the spread alone reads as even.
+ */
+const LEAST_GRID_CHANGE = 0.1;
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -165,7 +173,7 @@ for (const { gpu, tier } of PATHS)
 			console.log(`LIGHTMAPREGRESSION ${tier} ${name}: ${report(name)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} steps: ${JSON.stringify(steps)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} reliefs: ${JSON.stringify(result.reliefs)}`);
-		console.log(`LIGHTMAPREGRESSION ${tier} grid spreads: ${JSON.stringify(result.gridSpreads)}`);
+		console.log(`LIGHTMAPREGRESSION ${tier} grid light: ${JSON.stringify(result.gridLights)}`);
 
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
@@ -251,8 +259,12 @@ for (const { gpu, tier } of PATHS)
 		expect(diffuse).toBeGreaterThan(LEAST_DIFFUSE);
 		expect(gridReflection).toBeLessThan(MOST_REFLECTION);
 		expect(gridDiffuse).toBeGreaterThan(LEAST_DIFFUSE);
-		// The grid adds the same light everywhere.
-		expect(Object.keys(result.gridSpreads)).toEqual(['relief rgb8', 'relief half', 'map']);
-		for (const [quad, spread] of Object.entries(result.gridSpreads))
+		// The grid changes the light over each quad, and the same everywhere.
+		expect(Object.keys(result.gridLights)).toEqual(['relief rgb8', 'relief half', 'map']);
+		for (const [quad, { spread, change }] of Object.entries(result.gridLights)) {
+			expect(Math.abs(change), `the grid's change over the ${quad} quad`).toBeGreaterThan(
+				LEAST_GRID_CHANGE,
+			);
 			expect(spread, `the grid's light over the ${quad} quad`).toBeLessThanOrEqual(EVEN_GRID);
+		}
 	});
