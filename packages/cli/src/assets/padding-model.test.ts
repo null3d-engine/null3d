@@ -150,13 +150,15 @@ const untransformed = ({ offset: [ox, oy], scale: [sx, sy] }: Transform, u: numb
 
 /**
  * Writes a model of one quad for each island, whose texture coordinates cover the island, with a
- * material that reads the given maps, and returns its path.
+ * material that reads the given maps, and returns its path. With `files`, the model is a glTF
+ * file whose buffer and images are files beside it, which the reader gives as Node buffers.
  */
 async function writeModel(
 	name: string,
 	islands: Island[],
 	maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile },
 	transform?: Transform,
+	{ files = false }: { files?: boolean } = {},
 ) {
 	const doc = new Document();
 	const buffer = doc.createBuffer();
@@ -181,8 +183,12 @@ async function writeModel(
 		type: 'VEC3' | 'VEC2' | 'SCALAR',
 		array: Float32Array<ArrayBuffer> | Uint16Array<ArrayBuffer>,
 	) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
-	const texture = (name: string, { bytes, mimeType }: ImageFile) =>
-		doc.createTexture(name).setImage(bytes).setMimeType(mimeType);
+	const texture = (map: string, { bytes, mimeType }: ImageFile) =>
+		doc
+			.createTexture(map)
+			.setImage(bytes)
+			.setMimeType(mimeType)
+			.setURI(files ? `${name}-${map}.${mimeType.split('/')[1]}` : '');
 	const material = doc.createMaterial('islands').setBaseColorTexture(texture('base', maps.base));
 	if (transform) {
 		const info = material.getBaseColorTextureInfo();
@@ -208,8 +214,14 @@ async function writeModel(
 		.setMaterial(material);
 	const mesh = doc.createMesh('quads').addPrimitive(primitive);
 	doc.createScene().addChild(doc.createNode('quads').setMesh(mesh));
-	const path = join(scratch, `${name}.glb`);
 	const io = new NodeIO().registerExtensions([KHRTextureBasisu, KHRTextureTransform]);
+	if (files) {
+		const path = join(scratch, `${name}.gltf`);
+		buffer.setURI(`${name}.bin`);
+		await io.write(path, doc);
+		return path;
+	}
+	const path = join(scratch, `${name}.glb`);
 	writeFileSync(path, await io.writeBinary(doc));
 	return path;
 }
@@ -563,6 +575,41 @@ describe('texture padding', () => {
 		expect(out.record).toMatchObject({ kind: 'kept', padding: 8 });
 		expect(model.report.texturePadding.unpadded).toEqual([]);
 		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('keeps each KTX2 page of a model whose images are files beside it whole', async () => {
+		// The reader gives such images as Node buffers, and a buffer's slice shares its memory, so
+		// a thread's job must take a copy and leave the model's own image whole.
+		const model = await padded;
+		const ktx2Of = (name: string) =>
+			({ bytes: textureFile(model, name).ktx2, mimeType: 'image/ktx2' }) as const;
+		const maps = { base: ktx2Of('base'), normal: ktx2Of('normal'), orm: ktx2Of('orm') };
+		const path = await writeModel('kept-files', ISLANDS, maps, undefined, { files: true });
+		const again = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		for (const [name, { bytes }] of Object.entries(maps)) {
+			const out = textureFile(again, name);
+			expect(out.record).toMatchObject({ kind: 'kept' });
+			expect(Buffer.from(out.ktx2).equals(Buffer.from(bytes))).toBe(true);
+		}
+	});
+
+	it('bakes the metal-rough map of a model whose KTX2 images are files beside it', async () => {
+		// Each map's gutter is black, so each encodes again. The normal map's job goes to a thread
+		// before the metal-rough map's, which carries the same normal map file for its bake.
+		const path = await writeModel(
+			'bake-files',
+			ISLANDS,
+			{
+				base: await islandKtx2(ISLANDS, 'color', 'etc1s'),
+				normal: await islandKtx2(ISLANDS, 'normal', 'uastc', NORMAL),
+				orm: await islandKtx2(ISLANDS, 'data', 'uastc', ORM),
+			},
+			undefined,
+			{ files: true },
+		);
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(model, 'orm').record.baked).toBe(true);
+		expect(model.report.unbaked).toEqual([]);
 	});
 
 	it('keeps its own baked metal-rough map on a second run, still counted as baked', async () => {
