@@ -67,6 +67,9 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The newest frame that the thread that draws drew with every pipeline built, or `u32::MAX`
     /// for the frame being recorded, as when every pipeline is always built.
     pub pipelines_built: u32,
+    /// True when the frames that record next draw, false for frames that load only, whose draws
+    /// and dispatches the thread that draws drops.
+    pub draws: bool,
     /// A light table that each frame gathers its lights from, as the engine does, or `None` to
     /// take `lights` and `shadow_lights` as they are.
     pub light_table: Option<LightTable>,
@@ -214,6 +217,7 @@ impl<B: FrameBuilder> World<B> {
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
+            draws: true,
             light_table: None,
             render_scale: RenderScale::FULL,
             animations: None,
@@ -403,6 +407,7 @@ impl<B: FrameBuilder> World<B> {
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
             pipelines_built: built,
+            draws: self.draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
         };

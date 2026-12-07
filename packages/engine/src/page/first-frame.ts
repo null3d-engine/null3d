@@ -1,5 +1,5 @@
-// `engine.firstFrame`, `engine.texturesResident` and `engine.resident`: each resolves once the start
-// reaches it, and rejects when the engine stops drawing first, so a page that waits only for one
+// `engine.firstFrame`, `engine.texturesResident`, `engine.resident` and `engine.settled`: each
+// resolves once the start reaches it, and rejects when the engine stops drawing first, so a page that waits only for one
 // hears why it never came. The engine starts its frames once the setup has run, and the preset
 // check measures them during play, so a failure of the thread that draws at its start comes after
 // `createEngine` has resolved.
@@ -86,6 +86,38 @@ export class TexturesResident extends StartSignal {
 				// A page that ends its engine without waiting for this promise reports no error, so
 				// the stop's own reason downloads no fixes.
 				new EngineError('E1420', 'the engine stopped before its textures were on the GPU.', false),
+		);
+	}
+}
+
+/**
+ * The settled signal: after the first frame, no texture waits for its full chain, no load runs, no
+ * pipeline builds, the preset check has ended and no work that the sketch named holds it, for a
+ * short quiet time.
+ */
+export class SceneSettled extends StartSignal {
+	/** The scene has settled. */
+	reached(): void {
+		this.settle();
+	}
+
+	/**
+	 * A texture stayed waiting to upload while the engine memory was full, so the scene may never
+	 * settle. The promise rejects with `error`, and a later `reached` changes nothing.
+	 */
+	stalled(error: EngineError): void {
+		this.fail(error);
+	}
+
+	/**
+	 * The engine draws no more frames before the scene settled. The promise rejects with `failure`,
+	 * the failure that ended the frames, or with E1420 for a stop that no failure caused.
+	 */
+	stopped(failure?: EngineError): void {
+		this.fail(
+			failure ??
+				// A page that ends its engine without waiting for this promise reports no error.
+				new EngineError('E1420', 'the engine stopped before its scene settled.', false),
 		);
 	}
 }

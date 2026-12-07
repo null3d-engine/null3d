@@ -24,7 +24,13 @@ import { awaitLater } from '../shared/await-later';
 import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { drawingSenders, ImageTable } from '../shared/images';
-import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
+import {
+	clearJobTasks,
+	hearJobWorkers,
+	type JobTaskHost,
+	jobAsker,
+	setJobTasks,
+} from '../shared/task-host';
 import type { TextureProgressFigures } from '../shared/texture-progress';
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
@@ -186,6 +192,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					groupLoads: (loading) => replyToPage({ type: 'group-loads', loading }),
 					residentFull: (group) => replyToPage({ type: 'resident-full', group }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
+					settled: () => replyToPage({ type: 'settled' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
@@ -300,7 +307,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		wakeWaiters();
 	} else if (message.type === 'job-workers') {
 		// The on-demand loader sends its tasks only to the workers that run.
-		if (jobTaskHost) jobTaskHost.running = message.running;
+		if (jobTaskHost) hearJobWorkers(jobTaskHost, message.running);
 	} else if (message.type === 'wgsl') {
 		runner?.updateShaders(message.updates);
 	} else if (message.type === 'inspect') {

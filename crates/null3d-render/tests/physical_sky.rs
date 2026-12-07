@@ -175,6 +175,66 @@ fn the_sky_waits_for_its_tables_on_webgl2() {
     )));
 }
 
+/// Frames that load only, whose draws the thread that draws drops, draw no table and leave every
+/// table waiting, so the first frame that draws draws them all and shows the sky. A sky that
+/// changes in such a frame draws its sky view in the next frame that draws.
+fn the_tables_wait_for_a_frame_that_draws<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let mut atmosphere = Atmosphere::default();
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    world.draws = false;
+    let commands = world.step(&mut mock, false);
+    let tables = pipelines_of(&commands, template::SKY_TABLE);
+    let background = pipelines_of(&commands, template::BACKGROUND_ATMOSPHERE);
+    assert_eq!((tables.len(), background.len()), (1, 1));
+    assert!(steps(&commands, tables[0]).is_empty());
+    assert!(!draws_with(&commands, background[0]));
+    let commands = world.step(&mut mock, false);
+    assert!(
+        steps(&commands, tables[0]).is_empty(),
+        "a frame that loads only draws no table"
+    );
+    world.draws = true;
+    let commands = world.step(&mut mock, false);
+    assert_eq!(
+        steps(&commands, tables[0]),
+        [0, 1, 2],
+        "the first frame that draws draws every table"
+    );
+    assert!(draws_with(&commands, background[0]));
+
+    atmosphere.sun_position = [0.3, 0.1, -1.0];
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    world.draws = false;
+    assert!(steps(&world.step(&mut mock, false), tables[0]).is_empty());
+    world.draws = true;
+    assert_eq!(
+        steps(&world.step(&mut mock, false), tables[0]),
+        [2],
+        "the moved sun's sky view waits for a frame that draws"
+    );
+    assert!(steps(&world.step(&mut mock, false), tables[0]).is_empty());
+}
+
+#[test]
+fn the_tables_wait_for_a_frame_that_draws_on_webgpu() {
+    the_tables_wait_for_a_frame_that_draws(World::new());
+}
+
+#[test]
+fn the_tables_wait_for_a_frame_that_draws_on_webgl2() {
+    the_tables_wait_for_a_frame_that_draws(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
 #[test]
 fn the_air_reaches_the_frame_block_and_the_analytic_sky_stands_in() {
     let mut world = World::new();

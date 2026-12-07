@@ -503,6 +503,55 @@ fn tiles_draw_again_while_a_pipeline_may_still_build() {
     assert_eq!(world.renderer.tiles().drawn(), 0);
 }
 
+/// Checks that a spot light's tile and the sun's hero tile stay waiting through frames that load
+/// only, whose draws the thread that draws drops, and draw in the first frame that draws, on either
+/// builder.
+fn tiles_wait_for_a_frame_that_draws<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    let hero = world.objects[0];
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let (_, sun) = world.add_sun(2);
+    world
+        .light_table
+        .as_mut()
+        .unwrap()
+        .set_hero(sun, hero)
+        .unwrap();
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    world.draws = false;
+    step(&mut world, &mut mock, true);
+    let planned = world.renderer.tiles().drawn();
+    assert_eq!(planned, 2, "the spot light's tile and the hero's");
+    for _ in 0..3 {
+        step(&mut world, &mut mock, false);
+        assert_eq!(
+            world.renderer.tiles().drawn(),
+            planned,
+            "a frame that loads only leaves every tile waiting"
+        );
+    }
+    world.draws = true;
+    step(&mut world, &mut mock, false);
+    assert_eq!(world.renderer.tiles().drawn(), planned);
+    step(&mut world, &mut mock, false);
+    assert_eq!(
+        world.renderer.tiles().drawn(),
+        0,
+        "a frame that drew them leaves them drawn"
+    );
+}
+
+#[test]
+fn webgpu_tiles_wait_for_a_frame_that_draws() {
+    tiles_wait_for_a_frame_that_draws(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_tiles_wait_for_a_frame_that_draws() {
+    tiles_wait_for_a_frame_that_draws(CpuCulledRenderer::new(CpuCulledConfig::default()));
+}
+
 #[test]
 fn without_tiles_in_the_budget_spot_lights_cast_no_shadows() {
     let none = TileSettings {

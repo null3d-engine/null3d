@@ -19,7 +19,8 @@ import { startDemo } from './lib/run';
 import { sourceUrl } from './lib/source';
 
 /** The quality presets that `?preset=` may name, from the lightest. A production build reads no
- * URL switches, so this page reads the preset itself and gives it to each demo's engine. */
+ * URL switches, so this page reads the preset, `?stats=off` and `?ui=off` itself and gives them to
+ * each demo's engine. */
 const PRESETS: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
 
 const params = new URLSearchParams(location.search);
@@ -211,6 +212,10 @@ function welcome(missing?: string): void {
 			'Each demo is one sketch, of under 150 lines, that shows what the engine does. Pick one from the list of demos to run it live.',
 		),
 		element('p', "Add ?gpu=webgl2 or ?gpu=compat to a demo's address to force a GPU path."),
+		element(
+			'p',
+			'Add ?ui=off to show the scene alone, for a screen recording, and ?stats=off to hide its frame rate too. ?at=<seconds> starts a camera tour that far in.',
+		),
 	);
 	stage.append(box);
 }
@@ -534,6 +539,10 @@ async function runDemo(demo: Demo): Promise<void> {
 			picks: Object.fromEntries(params),
 			hud,
 			preset,
+			// ?ui=off shows the scene alone, for a screen recording.
+			ui: params.get('ui') !== 'off',
+			// A production build reads no switches, so the page reads ?stats=off itself.
+			stats: params.get('stats') !== 'off',
 		});
 	} catch (error) {
 		sheet.showError(error instanceof Error ? error.message : String(error));

@@ -36,6 +36,7 @@ describe('readiness marks', () => {
 			'upload-done',
 			'textures-resident',
 			'first-frame',
+			'settled',
 		]);
 		expect(PIPELINES_COUNT_ATTRIBUTE).toBe('data-null3d-pipelines-count');
 	});
@@ -114,8 +115,11 @@ describe('readiness marks', () => {
 			header.firstFrameDoneTime - performance.timeOrigin,
 			0,
 		);
-		// Each mark has its performance entry at the attribute's time.
-		for (const name of READINESS_MARKS.filter((mark) => mark !== 'core-ready')) {
+		// Each mark that the header holds has its performance entry at the attribute's time. The page
+		// marks the start's core and its settled scene itself, as it hears of them.
+		for (const name of READINESS_MARKS.filter(
+			(mark) => mark !== 'core-ready' && mark !== 'settled',
+		)) {
 			const entries = performance.getEntriesByName(`null3d-${name}`);
 			expect(entries).toHaveLength(1);
 			expect(entries[0]?.startTime).toBeCloseTo(timeOf(canvas, name), 0);

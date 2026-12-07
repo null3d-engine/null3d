@@ -9,6 +9,7 @@
 // trim or the lights, and the car takes the change at once. The scene shows no controls panel: the
 // route plays by itself.
 import { defineSketch } from '@null3d/engine';
+import { routeStart } from '../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../lib/layers';
 import type { ShadowReach } from '../lib/shadow-range';
 import { createMoods, isMood } from '../lib/stage';
@@ -120,6 +121,7 @@ export default defineSketch(async (ctx) => {
 	// and shows no controls panel.
 	const hud = createHud(ctx, {
 		camera,
+		start: routeStart(params),
 		sun,
 		shadowReach: SHADOW_REACH,
 		target,

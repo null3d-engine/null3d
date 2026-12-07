@@ -147,6 +147,7 @@ fn record_frame<B: FrameBuilder>(
         shadow_lights: &world.shadow_lights,
         light_table: world.light_table.as_ref(),
         pipelines_built: frame,
+        draws: true,
         animations: world.animations.as_ref(),
         morphs: &world.morphs,
     };

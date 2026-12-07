@@ -48,6 +48,21 @@ It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload 
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 
+### Wait for the whole scene
+
+`engine.settled` resolves once the scene has finished loading after its first frame. It waits for the first frame, then for every texture of every residency group to hold its full chain, every load to end, every pipeline to finish building, the preset check to end, and every piece of work that the sketch names with [`ctx.engine.settleAfter`](sketch.md#the-engine-field). All of these must hold for a short quiet time, so a scene whose next load starts just as one ends does not settle between them. The canvas then takes the `data-null3d-settled` [readiness mark](../guides/testing.md#readiness-marks).
+
+Await it to hold a loading screen until nothing on the screen changes or sharpens any more. Await `engine.firstFrame` and `engine.texturesResident` instead to show the scene as soon as its first view is ready, and let the rest arrive in view.
+
+```ts
+// main.ts: the loading screen covers the whole load
+const engine = await createEngine(canvas, { sketch: './sketch.ts' });
+await engine.settled;
+loader.remove();
+```
+
+It does not wait for a model's levels that load as the camera comes close, which may never load, or for a still camera's frames to blend. A held frame settles with the first frame. It resolves once per start: a load after it, or a scene that `swapScene` brings in, does not reopen it. It rejects as `engine.texturesResident` does.
+
 ### Residency groups
 
 A scene can load more textures than its first view shows. Give the rest a group of their own, and the first frame waits for the first view's textures alone. Each texture load takes a `group` option, a name of your choice, and so does a texture that the sketch makes in code ([Textures](textures.md#options)). A load that names no group belongs to `'first-view'`.

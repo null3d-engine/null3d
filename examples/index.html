@@ -1140,6 +1140,19 @@
 					color: #9cc2ff;
 				}
 			}
+			/* With ?ui=off the scene shows alone, for a screen recording: the demo's controls hide over
+			   it, and the page's own bar and sidebar make way for a stage that fills the window. */
+			[data-ui="off"] .corner,
+			[data-ui="off"] .choices,
+			[data-ui="off"] .hud,
+			[data-ui="off"] .pad,
+			[data-ui="off"] .sound-toggle,
+			[data-ui="off"] .hud__toast { display: none !important; }
+			body:has(.stage[data-ui="off"]) { display: block; }
+			body:has(.stage[data-ui="off"]) .bar,
+			body:has(.stage[data-ui="off"]) .sidebar,
+			body:has(.stage[data-ui="off"]) .backdrop { display: none; }
+			.stage[data-ui="off"] { position: fixed; inset: 0; }
 			@media (prefers-reduced-motion: reduce) {
 				.sidebar, .sidebar.open { transition: none; }
 				.loader { transition: none; }

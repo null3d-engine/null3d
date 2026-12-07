@@ -40,7 +40,7 @@ import { createTerrain, terrainTextures } from '@null3d/terrain';
 
 const ground = (x: number, z: number) => 20 * Math.sin(x * 0.02) * Math.cos(z * 0.02);
 
-export default defineSketch((ctx) => {
+export default defineSketch(async (ctx) => {
   const { scene, textures } = ctx;
   // A camera above the ground. The first-scene guide adds the light.
   const camera = scene.createPerspectiveCamera({ fov: 55, position: [0, 40, 120], target: [0, 0, 0] });
@@ -59,6 +59,10 @@ export default defineSketch((ctx) => {
 
   // Made once, outside onUpdate, so a frame allocates nothing.
   const at = [0, 0, 0];
+  // The first view's blocks build before the first frame, so it never draws without its ground.
+  camera.getWorldPosition(at);
+  terrain.update(at);
+  await terrain.ready;
   return {
     onUpdate() {
       camera.getWorldPosition(at);
@@ -69,6 +73,8 @@ export default defineSketch((ctx) => {
 ```
 
 [`TerrainOptions`](reference/terrain.md#terrainoptions) lists every option with its default, [`TerrainLayer`](reference/terrain.md#terrainlayer) every layer field, and [`Terrain`](reference/terrain.md#terrain) every member of the object that `createTerrain` returns.
+
+The blocks build on the engine's job workers, in the frames after `update` asks for them. A setup that returns without them draws its first frames with no ground, and the background shows where it should be. So call `update` once in the setup with the first view's camera position, and await `terrain.ready`, which resolves once the ground's first selection is built and draws. A camera that moves while the first selection builds never cuts it short: the ground builds the newest view after it. A page with a loading screen that should not hold its first frame passes `terrain.ready` to `ctx.engine.settleAfter` instead, so the screen stays until the ground is in.
 
 Options out of range throw an `Error` at `createTerrain`, which carries no engine code; [`TerrainOptions`](reference/terrain.md#terrainoptions) gives each range.
 

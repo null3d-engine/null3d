@@ -1343,6 +1343,10 @@ pub(crate) struct FrameGraph {
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
     refill_served: u32,
+    /// True when the frame being recorded draws. A frame that loads only runs no draw or dispatch,
+    /// so it serves no refill, moves no pass's state on, and leaves the exposure meter and the
+    /// volumetric fog to start again in the next frame that draws.
+    frame_draws: bool,
     /// The views, as a mask of places, whose full-screen pass has its pipeline built.
     fullscreen_built: u32,
     /// True when the frame being recorded made, released or moved a texture of the plan. A
@@ -1601,6 +1605,7 @@ impl FrameGraph {
             moves: 0,
             refill: 0,
             refill_served: 0,
+            frame_draws: true,
             fullscreen_built: 0,
             shadow_map: false,
             cascade_format: CascadeDepth::default().format(),
@@ -4120,6 +4125,11 @@ impl FrameGraph {
         }
     }
 
+    /// Says whether the frame about to be recorded draws (see [`crate::frame::FrameInput::draws`]).
+    pub(crate) fn set_frame_draws(&mut self, draws: bool) {
+        self.frame_draws = draws;
+    }
+
     /// Switches the pick's passes on once they are declared. A frame without a pick leaves them on:
     /// the plan keeps their targets, and the frame's skip of their step draws nothing.
     pub(crate) fn set_picking_draws(&mut self, on: bool) {
@@ -4915,7 +4925,11 @@ impl FrameGraph {
         }
         self.refill &= !std::mem::take(&mut self.refill_served);
         self.textures_made = (compiled || resized || rescaled) && self.make_textures(list)?;
-        self.refill_served = self.refill & !(self.fullscreen_views & !self.fullscreen_built);
+        self.refill_served = if self.frame_draws {
+            self.refill & !(self.fullscreen_views & !self.fullscreen_built)
+        } else {
+            0
+        };
         self.begin_compute_frame(list)?;
         Ok(())
     }
@@ -4943,7 +4957,7 @@ impl FrameGraph {
             let ready = !pass.maps.any() || pass.maps.group != 0;
             let runs = ready && target.is_some() && self.compute_runs(place);
             let drawn = view_size(&self.declared_views[place]).made(self.canvas, self.scale);
-            let steps = runs && !(pass.history && self.refills_only(place));
+            let steps = runs && self.frame_draws && !(pass.history && self.refills_only(place));
             self.compute.begin_frame(place, pass, steps, drawn);
             // A target made anew holds no state, so the states that the pass holds reach it.
             if runs && pass.history && self.refills(place) {
@@ -4993,6 +5007,7 @@ impl FrameGraph {
             self.fallback_seen[place] = Some(seen);
             let ready = !pass.maps.any() || pass.maps.group != 0;
             let runs = ready
+                && self.frame_draws
                 && target.is_some()
                 && self.fullscreen_runs(place)
                 && !(pass.history && self.refills_only(place));
@@ -5622,8 +5637,14 @@ impl FrameGraph {
             .expect("the meter reads the color that the final pass reads");
         let size = (self.canvas, self.scale);
         let made = self.textures_made;
+        let draws = self.frame_draws;
         let meter = self.exposure_meter();
         meter.prepare(list, arena, size, frame, source, made)?;
+        // A frame that loads only meters nothing, so it records none of the meter's steps, and the
+        // next frame that draws takes its stops at once.
+        if !draws {
+            meter.skip();
+        }
         Ok(Some(meter.texel()))
     }
 
@@ -6065,8 +6086,14 @@ impl FrameGraph {
         });
         self.fog_textures = found;
         let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
-        self.fog_steps()
-            .prepare(list, arena, frame_size, &frame, sources, made)
+        let draws = self.frame_draws;
+        let steps = self.fog_steps();
+        steps.prepare(list, arena, frame_size, &frame, sources, made)?;
+        // A frame that loads only fills no grid, so the next frame reads no last grid.
+        if !draws {
+            steps.forget_history();
+        }
+        Ok(())
     }
 
     /// Binds the copy of the camera's opaque color to the scene color and depth that it reads

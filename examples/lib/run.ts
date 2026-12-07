@@ -104,6 +104,15 @@ export interface StartOptions {
 	 */
 	hud?: HTMLElement;
 	/**
+	 * False shows the scene alone, for a screen recording: the page's `?ui=off`. The demo's stage
+	 * element, the canvas's parent, takes `data-ui="off"`, and the page's styles hide the controls
+	 * under it: the title chip and its help, the choices, the controls HUD, the drive pad, the sound
+	 * button and the toasts. Every part is still made, so the keys, the camera, the preset and the
+	 * animation run as they do with the controls. The stats overlay follows `stats` alone. True,
+	 * the default, shows the controls.
+	 */
+	ui?: boolean;
+	/**
 	 * Aborting it removes the listeners, the loading overlay and the controls HUD that this demo
 	 * added, so a page that starts a second demo in the same document leaves nothing of the first.
 	 * The page still owns the canvas, its own elements and the engine. A demo's page part also stops
@@ -112,8 +121,6 @@ export interface StartOptions {
 	signal?: AbortSignal;
 }
 
-/** How long the loading overlay waits after the last loading message before it hides, in ms. */
-const LOADER_QUIET_MS = 400;
 /** The most of the sketch's early messages that the page keeps, as the engine keeps its own. */
 const MAX_EARLY_MESSAGES = 256;
 
@@ -151,9 +158,15 @@ export async function startDemo({
 	choices,
 	picks,
 	hud,
+	ui = true,
 	signal,
 }: StartOptions): Promise<Engine> {
 	const started = startingPicks(demo, picks);
+	const stageElement = canvas.parentElement;
+	if (!ui && stageElement) {
+		stageElement.dataset.ui = 'off';
+		signal?.addEventListener('abort', () => delete stageElement.dataset.ui);
+	}
 	// The demos zoom with the wheel and a trackpad pinch, which would otherwise scroll or zoom the page.
 	canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false, signal });
 	// The loading overlay covers the canvas from before the engine starts until the first frame draws.
@@ -163,42 +176,24 @@ export async function startDemo({
 	// A demo with a backdrop draws over a page: the backdrop and the labels' layer go behind the
 	// canvas, and the engine draws on a see-through canvas above them.
 	const behind = demo.backdrop === true;
-	if (behind) {
-		const parent = canvas.parentElement;
-		if (parent) {
-			const page = createBackdrop();
-			parent.insertBefore(page, canvas);
-			// The canvas paints over the backdrop and the labels. A canvas in the page's flow keeps
-			// its place with a relative position, which changes no layout.
-			if (getComputedStyle(canvas).position === 'static') canvas.style.position = 'relative';
-			if (labels) parent.insertBefore(labels, canvas);
-			// A stopped demo takes its backdrop away with it, as it takes its overlay.
-			signal?.addEventListener('abort', () => page.remove());
-		}
+	if (behind && stageElement) {
+		const page = createBackdrop();
+		stageElement.insertBefore(page, canvas);
+		// The canvas paints over the backdrop and the labels. A canvas in the page's flow keeps its
+		// place with a relative position, which changes no layout.
+		if (getComputedStyle(canvas).position === 'static') canvas.style.position = 'relative';
+		if (labels) stageElement.insertBefore(labels, canvas);
+		// A stopped demo takes its backdrop away with it, as it takes its overlay.
+		signal?.addEventListener('abort', () => page.remove());
 	}
-	// A scene that builds in stages posts its own loading messages, and its worker can outlive the
-	// engine's first frame. The overlay then waits for a quiet gap after the last message or the
-	// frame, so it fades once at the end of the build rather than twice over a drawn scene.
+	// The overlay covers the canvas until the scene has settled: its first frame, then the work that
+	// follows it, such as later textures, plants that grow and pipelines that build. Its bar counts
+	// that work, and it closes once, over a finished scene, when `engine.settled` resolves.
 	let firstFrame = false;
-	let firstFrameAt = 0;
-	/** When the last loading message arrived before the first frame, or 0 if none did. */
-	let lastLoadingAt = 0;
-	const hideWhenQuiet = (): void => {
-		if (!firstFrame) return;
-		// A scene that posts nothing hides at the first frame. One that reports stages before the
-		// frame waits for a quiet gap after the frame, so a stage that arrives late never changes a
-		// card that is already going. A message after the frame cannot hold the card open: the frame
-		// is what the card waited for, and work that follows it, such as plants that grow while the
-		// meadow draws, appears on the live scene instead.
-		const from = lastLoadingAt === 0 ? 0 : Math.max(lastLoadingAt, firstFrameAt);
-		const wait = from + LOADER_QUIET_MS - performance.now();
-		if (wait > 0) window.setTimeout(hideWhenQuiet, wait);
-		else loader.hide();
-	};
 	const reachedFirstFrame = (): void => {
+		if (firstFrame) return;
 		firstFrame = true;
-		firstFrameAt = performance.now();
-		hideWhenQuiet();
+		loader.frameDrawn();
 	};
 	let engine: Engine | undefined;
 	/** The presses that arrived before the engine existed, which wait for it. */
@@ -234,18 +229,17 @@ export async function startDemo({
 	 */
 	const growingBar = (data: unknown): void => {
 		const at = data as { done?: unknown; total?: unknown } | undefined;
-		const counted = at !== undefined && typeof at.done === 'number' && typeof at.total === 'number';
-		showTitleBar(
-			'demo-growth',
-			counted ? percentOf(at.done as number, at.total as number) : undefined,
-		);
+		if (at === undefined || typeof at.done !== 'number' || typeof at.total !== 'number') {
+			showTitleBar('demo-growth', undefined);
+			return;
+		}
+		showTitleBar('demo-growth', percentOf(at.done, at.total));
+		loader.growth(at.done, at.total);
 	};
 	const laterTextures = new LaterTextures();
 	const handleMessage = (type: string, data: unknown): void => {
 		if (type === 'loading') {
-			if (!firstFrame) lastLoadingAt = performance.now();
 			loader.note(data);
-			hideWhenQuiet();
 			return;
 		}
 		if (type === 'growing') {
@@ -253,15 +247,10 @@ export async function startDemo({
 			return;
 		}
 		if (type === 'starting') {
-			// A scene's own start-up work, counted against the stage it runs in. The message keeps the
-			// card quiet until the work ends, so a scene that grows its first plants does not lose the
-			// overlay to the quiet timer while they are still building.
+			// A scene's own start-up work, counted against the stage it runs in.
 			const at = data as { done?: unknown; total?: unknown } | undefined;
-			if (typeof at?.done === 'number' && typeof at?.total === 'number') {
-				if (!firstFrame) lastLoadingAt = performance.now();
+			if (typeof at?.done === 'number' && typeof at?.total === 'number')
 				loader.work(at.done, at.total);
-				hideWhenQuiet();
-			}
 			return;
 		}
 		for (const reader of pageReaders) reader(type, data);
@@ -290,15 +279,16 @@ export async function startDemo({
 			stats: stats && { collapsed: true },
 			sketchData: started,
 			onProgress: (stage: StartupStage, progress?: StartupProgress) => {
-				// The loader hears of the first frame through `hideWhenQuiet`, with any last message.
 				if (stage === 'first-frame') {
 					reachedFirstFrame();
 					return;
 				}
-				// A later residency group's textures reach the GPU after the first frame, so the bar
-				// under the title counts them, not the loader.
+				// A later residency group's textures reach the GPU after the first frame. The bar under
+				// the title and the overlay both count them.
 				if (laterTextures.note(stage, progress)) {
-					showTitleBar('demo-detail', laterTextures.share());
+					const share = laterTextures.share();
+					showTitleBar('demo-detail', share);
+					if (share !== undefined) loader.laterTextures(share);
 					return;
 				}
 				loader.stage(stage, progress);
@@ -317,7 +307,7 @@ export async function startDemo({
 	// scene posts at its start. The same handler carries the loading progress that a scene posts.
 	// Every demo may name a setting's new value in a toast, as the showcase controls do. A demo with
 	// controls shows its toast through the HUD's own, so one line shows at a time.
-	const own = controls ? undefined : createToast(canvas.parentElement ?? document.body);
+	const own = controls ? undefined : createToast(stageElement ?? document.body);
 	if (own) signal?.addEventListener('abort', () => own.dispose());
 	const toast = own ?? { show: (text: string) => controls?.notify(text), dispose() {} };
 	engineReaders = labels ? [labelReader(engine, labels), toastReader(toast)] : [toastReader(toast)];
@@ -326,22 +316,31 @@ export async function startDemo({
 	// it existed now reach the handlers that need it, in the order that the sketch sent them.
 	for (const [type, data] of early.splice(0))
 		for (const reader of engineReaders) reader(type, data);
-	// The overlay leaves once the first frame is drawn and the scene's own loading has gone quiet,
-	// so a stage that reports after the frame never changes a card that is already going. An engine
-	// that stops drawing before its first frame leaves the overlay to say why, unless the page
-	// aborted the demo, or the start failed for a reason that the overlay already shows: both stop
-	// the engine themselves.
+	// An engine that stops drawing before its first frame leaves the overlay to say why, unless the
+	// page aborted the demo, or the start failed for a reason that the overlay already shows: both
+	// stop the engine themselves.
 	let failedStart = false;
 	void engine.firstFrame.then(reachedFirstFrame, (error: unknown) => {
 		if (signal?.aborted || failedStart) return;
 		loader.fail(error instanceof Error ? error.message : String(error));
 		if (hud) hud.hidden = true;
 	});
+	// The overlay leaves once the scene has settled, and the stage takes `data-scene-ready` for the
+	// tools that wait for a finished scene. A texture that stalls for engine memory after the first
+	// frame never lets the scene settle, so the overlay leaves the drawn scene to show what it has.
+	const showScene = (): void => {
+		if (signal?.aborted || failedStart) return;
+		loader.hide();
+		if (stageElement) stageElement.dataset.sceneReady = '';
+	};
+	void engine.settled.then(showScene, () => {
+		if (firstFrame) showScene();
+	});
+	if (stageElement) signal?.addEventListener('abort', () => delete stageElement.dataset.sceneReady);
 	// A demo with sound shows its speaker over the canvas's top right corner and plays its sound
 	// from the start. A held frame shows no controls, so it plays no sound.
-	const stage = canvas.parentElement;
-	if (demo.sound && hud && stage)
-		addSoundButton(engine, stage, stopWithDemo(engine, signal).signal);
+	if (demo.sound && hud && stageElement)
+		addSoundButton(engine, stageElement, stopWithDemo(engine, signal).signal);
 	// Browsers lock the pointer only right after the user acts, and refuse it on phones.
 	if (demo.pointerLock)
 		canvas.addEventListener('click', () => engine.requestPointerLock().catch(() => {}), { signal });
@@ -431,7 +430,13 @@ export interface Loader {
 	 * the scene's counted phase under the main bar.
 	 */
 	work(done: number, total: number): void;
-	/** Fades the overlay out; the first frame is drawn. */
+	/** The first frame is drawn: the overlay goes on to count the work that follows it. */
+	frameDrawn(): void;
+	/** Shows the share in whole percent of the later residency groups' textures on the GPU. */
+	laterTextures(percent: number): void;
+	/** Shows the scene's own work after its start, such as the plants that it grows. */
+	growth(done: number, total: number): void;
+	/** Fades the overlay out; the scene has settled. */
 	hide(): void;
 	/** Shows the error text in place of the progress; the start failed. */
 	fail(text: string): void;
@@ -439,6 +444,8 @@ export interface Loader {
 
 /** The text that the main bar names while the sketch starts. */
 const START_TEXT = 'Starting the sketch';
+/** The key of the scene lane's phase that stands for uncounted work after the first frame. */
+const FINISH_KEY = 'finish';
 
 /** The parts of a phase's row that the overlay updates. */
 interface PhaseRow {
@@ -454,8 +461,10 @@ interface PhaseRow {
  * of work as it happens — the engine's download, the engine and its workers starting, the scene's
  * files and its build. Each phase appears in its lane when its work begins and gives way when the
  * next phase of that lane begins, so a finished phase never keeps a bar. A phase whose work is
- * counted shows its percentage, and one without a total leaves its bar moving. The overlay fades
- * out when the first frame is drawn, and shows the error instead when the start fails.
+ * counted shows its percentage, and one without a total leaves its bar moving. After the first
+ * frame the overlay stays, and counts the work that follows it: the later textures and the scene's
+ * own growth, or a moving bar while the scene finishes work that it does not count. It fades out
+ * once the scene has settled, and shows the error instead when the start fails.
  */
 export function createLoader(canvas: HTMLCanvasElement): Loader {
 	const host = canvas.parentElement ?? document.body;
@@ -507,6 +516,8 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 	const laneKeys: Record<LoadLane, string> = { engine: '', files: '', scene: '' };
 	/** True once the sketch posts its own messages, which only a running engine can send. */
 	let sceneStarted = false;
+	/** The counted shares of the work after the first frame, by kind, from 0 to 1. */
+	const afterShares = new Map<'textures' | 'growth', number>();
 	let painted = 0;
 	let hidden = false;
 	/** The timer that takes the overlay away after its fade, which a later failure cancels. */
@@ -610,9 +621,19 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 		clearPhase('engine');
 	};
 
+	/** Counts one kind of the work after the first frame in the main bar, beside the others. */
+	const countAfter = (kind: 'textures' | 'growth', share: number): void => {
+		afterShares.set(kind, share);
+		let sum = 0;
+		for (const value of afterShares.values()) sum += value;
+		main.settling(sum / afterShares.size);
+		// Counted work after the frame takes the place of the finishing phase that stood for it.
+		if (laneKeys.scene === FINISH_KEY) clearPhase('scene');
+	};
+
 	const hide = (): void => {
 		if (hidden) return;
-		// The first frame earns the whole bar, which the fade then carries out.
+		// The settled scene earns the whole bar, which the fade then carries out.
 		main.finish();
 		percent.textContent = '100%';
 		fill.style.width = '100%';
@@ -643,12 +664,51 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 			});
 			main.build(value);
 		},
+		frameDrawn() {
+			if (hidden) return;
+			main.frameDrawn();
+			clearPhase('engine');
+			clearPhase('files');
+			if (afterShares.size === 0) {
+				laneKeys.scene = FINISH_KEY;
+				showPhase('scene', { key: FINISH_KEY, text: 'Finishing the scene' });
+			}
+			schedulePaint();
+		},
+		laterTextures(share) {
+			if (hidden) return;
+			laneKeys.files = 'later-textures';
+			showPhase('files', { key: 'later-textures', text: 'Loading textures', value: share / 100 });
+			countAfter('textures', share / 100);
+		},
+		growth(done, total) {
+			if (hidden || !(total > 0) || done < 0) return;
+			beginScene();
+			laneKeys.scene = 'growth';
+			const value = Math.min(1, done / total);
+			showPhase('scene', {
+				key: 'growth',
+				text: 'Growing the scene',
+				detail: `${done} of ${total}`,
+				value,
+			});
+			countAfter('growth', value);
+		},
 		stage(stage, progress) {
-			if (stage === 'first-frame') {
-				hide();
+			const now = performance.now();
+			if (stage === 'texture-decode' || stage === 'texture-upload') {
+				// The first view's textures, which the first frame waits for.
+				const done = progress?.done ?? 0;
+				const total = progress?.total ?? 0;
+				laneKeys.files = 'textures';
+				showPhase('files', {
+					key: 'textures',
+					text: stage === 'texture-decode' ? 'Decoding textures' : 'Uploading textures',
+					detail: total > 0 ? `${done} of ${total}` : undefined,
+					value: total > 0 ? done / total : undefined,
+				});
 				return;
 			}
-			const now = performance.now();
 			if (stage === 'core-download') {
 				const done = progress?.done ?? 0;
 				const total = progress?.total ?? 0;

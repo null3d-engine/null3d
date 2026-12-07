@@ -326,6 +326,16 @@ A scene whose first view draws progressive textures hides the loader at `engine.
 
 `engine.texturesResident` waits for every full chain. A loader that waits for it holds the screen longer than the first picture needs. Wait for `engine.resident(group, { full: true })` only where the detail matters before the next step. A still capture is such a step.
 
+A loader that should stay until nothing on the screen changes any more, such as a showcase's or a demo's, waits for `engine.settled`. It resolves once the first frame has drawn, every chain is full, no load runs, no pipeline builds, and every promise that the sketch gave `ctx.engine.settleAfter` has ended. Name in the setup the work that the engine cannot see: growth over many frames, a later group loaded in `engine.firstFrame.then`, an add-on's streaming such as `terrain.ready`. Give the start a fixed share of the bar, fill the rest from the later counts, and hold the bar below 100% until `engine.settled` resolves.
+
+```ts
+// sketch.ts, in the setup
+engine.settleAfter(engine.firstFrame.then(() => loadProps(assets)));
+// main.ts
+await engine.settled;
+loader.hide();
+```
+
 ### Sketch: name the phases
 
 The `downloads` option starts the first view's files as the module loads. The setup counts their bytes, waits for them, then decodes and builds. It posts each phase with `page.post('loading', ...)`.

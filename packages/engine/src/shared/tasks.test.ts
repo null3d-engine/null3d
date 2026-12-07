@@ -9,7 +9,13 @@ import { serveTasks, type TaskAnswer, type TaskRequest } from '../workers/tasks'
 import { stopHelperWorkers } from './helper-workers';
 import { runTask } from './run-task';
 import { TaskFailure } from './task-failure';
-import { clearJobTasks, jobAsker, setJobTasks } from './task-host';
+import {
+	clearJobTasks,
+	hearJobWorkers,
+	type JobTaskHost,
+	jobAsker,
+	setJobTasks,
+} from './task-host';
 import { moduleKey } from './task-modules';
 import { tasksPending } from './task-pending';
 import {
@@ -77,7 +83,7 @@ describe('runTask', () => {
 		expect(await runTaskWithError<string>({ name: 'ktx2' }, 2, [], error)).toBe('next engine');
 	});
 
-	test('starts the tasks on the second of two job workers, and asks for twice the job workers while each has a task', async () => {
+	test('starts the tasks on the second of two job workers, asks for twice the job workers while each has a task, and holds a task while every worker has one', async () => {
 		const asked: number[] = [];
 		const calls: number[] = [];
 		setJobTasks({
@@ -89,7 +95,7 @@ describe('runTask', () => {
 		for (let k = 0; k < 5; k++) runTaskWithError({ name: 'ktx2' }, k, [], error).catch(() => {});
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(asked).toEqual([2, 4, 5]);
-		expect(calls).toEqual([1, 2, 3, 4, 1]);
+		expect(calls).toEqual([1, 2, 3, 4]);
 	});
 
 	test("sends a software start's tasks to every job worker while the host reserves none for frames", async () => {
@@ -111,7 +117,7 @@ describe('runTask', () => {
 	test('reserves the first job worker again once the host stops taking loads', async () => {
 		const calls: number[] = [];
 		const host = {
-			ports: Array.from({ length: 2 }, () => jobPort()),
+			ports: Array.from({ length: 2 }, () => jobPort('done')),
 			running: [0, 1] as readonly number[],
 			reserveFrameWorker: false as boolean | undefined,
 			call: (index: number) => calls.push(index),
@@ -119,28 +125,24 @@ describe('runTask', () => {
 		};
 		setJobTasks(host);
 		// Both tasks go to both workers while no frame worker is reserved.
-		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
-		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await Promise.all([0, 1].map((k) => runTaskWithError({ name: 'ktx2' }, k, [], error)));
 		expect(calls).toEqual([0, 1]);
 		// The loads end, so the first worker stays in the job loop for the frames again.
 		host.reserveFrameWorker = true;
-		runTaskWithError({ name: 'ktx2' }, 2, [], error).catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await runTaskWithError({ name: 'ktx2' }, 2, [], error);
 		expect(calls).toEqual([0, 1, 1]);
 	});
 
 	test('keeps the first worker free for frames while the host reserves it', async () => {
 		const calls: number[] = [];
 		setJobTasks({
-			ports: Array.from({ length: 2 }, () => jobPort()),
+			ports: Array.from({ length: 2 }, () => jobPort('done')),
 			running: [0, 1],
 			call: (index) => calls.push(index),
 			want: jobAsker(2, () => {}),
 		});
-		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
-		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		// The second task waits for the second worker's answer to the first.
+		await Promise.all([0, 1].map((k) => runTaskWithError({ name: 'ktx2' }, k, [], error)));
 		expect(calls).toEqual([1, 1]);
 	});
 
@@ -157,6 +159,59 @@ describe('runTask', () => {
 		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(calls).toEqual([1, 3]);
+	});
+
+	test('holds a burst of tasks until a job worker has room, and sends them to the workers that start meanwhile', async () => {
+		const calls: number[] = [];
+		const host: JobTaskHost = {
+			ports: Array.from({ length: 4 }, () => jobPort()),
+			running: [0, 1],
+			call: (index) => calls.push(index),
+			want: jobAsker(4, () => {}),
+		};
+		setJobTasks(host);
+		const tasks = Array.from({ length: 6 }, (_, k) =>
+			runTaskWithError({ name: 'ktx2' }, k, [], error).catch((thrown: unknown) => thrown),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		// Worker 0 stays for the frames, and worker 1 takes one task: the rest wait on this thread.
+		expect(calls).toEqual([1]);
+		hearJobWorkers(host, [0, 1, 2, 3]);
+		expect(calls).toEqual([1, 2, 3]);
+		// A stop fails the tasks that wait, and lowers the count of each.
+		stopHelperWorkers();
+		for (const failure of await Promise.all(tasks)) expect(failure).toBeInstanceOf(TaskFailure);
+		expect(tasksPending()).toBe(0);
+	});
+
+	test('sends a task that waits for room once its job worker answers', async () => {
+		const calls: number[] = [];
+		const channel = new MessageChannel();
+		channels.push(channel);
+		const requests: TaskRequest[] = [];
+		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => requests.push(event.data);
+		const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+		setJobTasks({
+			ports: [channel.port2],
+			running: [0],
+			call: (index) => calls.push(index),
+			want: jobAsker(1, () => {}),
+		});
+		const answers = [0, 1, 2].map((k) => runTaskWithError<string>({ name: 'ktx2' }, k, [], error));
+		await settled();
+		expect(calls).toEqual([0]);
+		expect(requests.map((request) => request[2])).toEqual([0]);
+		for (let k = 1; k <= 2; k++) {
+			const last = requests[k - 1] as TaskRequest;
+			channel.port1.postMessage([last[0], `task ${last[2]}`] satisfies TaskAnswer);
+			await settled();
+			expect(calls).toHaveLength(k + 1);
+			expect(requests.map((request) => request[2])).toEqual([0, 1, 2].slice(0, k + 1));
+		}
+		const last = requests[2] as TaskRequest;
+		channel.port1.postMessage([last[0], 'task 2'] satisfies TaskAnswer);
+		expect(await Promise.all(answers)).toEqual(['task 0', 'task 1', 'task 2']);
+		expect(tasksPending()).toBe(0);
 	});
 
 	test('lowers the count when a task never reaches its worker', async () => {
@@ -267,7 +322,7 @@ describe('runTask', () => {
 	test('runs the first task on the first job worker that the page reports, and the next on the second once both run', async () => {
 		const calls: number[] = [];
 		const host = {
-			ports: Array.from({ length: 2 }, () => jobPort()),
+			ports: Array.from({ length: 2 }, () => jobPort('done')),
 			running: undefined as readonly number[] | undefined,
 			call: (index: number) => calls.push(index),
 			want: jobAsker(2, () => {}),
@@ -281,9 +336,7 @@ describe('runTask', () => {
 		expect(calls).toEqual([0]);
 		// Once both run, the first stays free for the frames, and the second takes the next tasks.
 		host.running = [0, 1];
-		void runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
-		void runTaskWithError({ name: 'ktx2' }, 2, [], error).catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await Promise.all([1, 2].map((k) => runTaskWithError({ name: 'ktx2' }, k, [], error)));
 		expect(calls).toEqual([0, 1, 1]);
 	});
 
@@ -297,16 +350,14 @@ describe('runTask', () => {
 			want: jobAsker(4, (count) => asked.push(count)),
 		};
 		setJobTasks(host);
-		// The second task finds the only worker that takes tasks busy, and asks for more.
+		// The second task finds the only worker that takes tasks busy, asks for more, and waits.
 		for (let k = 0; k < 2; k++) runTaskWithError({ name: 'ktx2' }, k, [], error).catch(() => {});
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(asked).toEqual([2, 4]);
-		expect(calls).toEqual([1, 1]);
-		// The third job worker is ready before the fourth: the next task goes to it.
-		host.running = [0, 1, 2];
-		runTaskWithError({ name: 'ktx2' }, 2, [], error).catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(calls).toEqual([1, 1, 2]);
+		expect(calls).toEqual([1]);
+		// The third job worker is ready before the fourth: the task that waits goes to it.
+		hearJobWorkers(host, [0, 1, 2]);
+		expect(calls).toEqual([1, 2]);
 	});
 
 	test('lets the core ask for the first job workers while an engine runs', () => {

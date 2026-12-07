@@ -186,6 +186,15 @@ export function routeTimeline(shots: readonly Shot[]): Route {
 }
 
 /**
+ * The time in a demo's camera route at which its Auto camera starts, in seconds, from the page
+ * address's `?at=<seconds>`. A missing, negative or unreadable value starts at 0.
+ */
+export function routeStart(params: URLSearchParams): number {
+	const at = Number(params.get('at'));
+	return Number.isFinite(at) && at > 0 ? at : 0;
+}
+
+/**
  * Writes the route's pose at a phase into `out`: the camera's position, then the point it looks at.
  * The phase wraps around the loop, and a shot that holds keeps its own pose for its whole length.
  * This is the one interpolation of a route, so a test that samples the route checks what the player
@@ -250,6 +259,11 @@ export function routePosition(route: Route, phase: number, out: Float32Array): v
 export interface CinematicOptions {
 	/** The shots of the route, in the order that the loop plays them. */
 	shots: readonly Shot[];
+	/**
+	 * The time in the route, in seconds, at which Auto starts; the route plays on from there and
+	 * loops as usual. A time past the loop's end wraps. The default is 0, the route's first shot.
+	 */
+	start?: number;
 	/** The mutable point that the camera looks at, which the depth-of-field lens focuses on. */
 	target: [number, number, number];
 	/**
@@ -641,8 +655,8 @@ export function createCinematic(
 	/** The time at which a glide started, so the glide can follow the route as it runs. */
 	let glideStart = 0;
 	let mode: 'auto' | 'manual' = 'auto';
-	/** The shift that keeps the route's phase, after a glide has landed on it. */
-	let phaseShift = 0;
+	/** The shift that keeps the route's phase, from its start and after a glide has landed on it. */
+	let phaseShift = options.start ?? 0;
 	/** How far the glide has gone, from 0 to 1; 1 means the route drives the camera. */
 	let glide = 1;
 	/** The phase that a glide resumes from. */

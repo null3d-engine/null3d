@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { quat, vec3 } from '@null3d/engine';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { SHOTS } from '../showcase/island/sketch';
-import { type Cinematic, createCinematic } from './cinematic';
+import { type Cinematic, createCinematic, routeStart } from './cinematic';
 
 /** How far the camera may move at the switch, and over the frames after it, in meters. */
 const EPSILON = 1e-3;
@@ -171,4 +171,34 @@ test('a takeover during the glide back to Auto keeps the camera where it is', ()
 		moved(held, mid),
 		`the camera jumped ${moved(held, mid).toFixed(4)} m at the takeover`,
 	).toBeLessThan(EPSILON);
+});
+
+test('a route that starts at a set time plays on from there, as the whole route does', () => {
+	const at = 150;
+	const play = (start: number | undefined, from: number, seconds: number) => {
+		const { context, time } = stub();
+		const camera = new StandInCamera();
+		const cinematic = createCinematic(context, camera as never, {
+			shots: SHOTS,
+			target: [0, 1.4, 0],
+			speed: 420,
+			start,
+		});
+		time.now = from;
+		cinematic.update(0);
+		run(seconds, cinematic, time);
+		return [...camera.stored];
+	};
+	// The camera that starts at the set time stands where the whole route stands at that time, and
+	// keeps doing so as it plays on.
+	expect(moved(play(at, 0, 0.5), play(undefined, at, 0.5))).toBeLessThan(EPSILON);
+	expect(moved(play(at, 0, 4), play(undefined, at, 4))).toBeLessThan(EPSILON);
+});
+
+test('the address gives the route its start time, and an unreadable time starts at 0', () => {
+	const of = (search: string) => routeStart(new URLSearchParams(search));
+	expect(of('at=126.5')).toBe(126.5);
+	expect(of('')).toBe(0);
+	expect(of('at=-3')).toBe(0);
+	expect(of('at=soon')).toBe(0);
 });

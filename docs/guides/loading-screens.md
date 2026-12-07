@@ -362,6 +362,8 @@ void engine.resident('detail').then(hideDetailBar); // the later textures are on
 
 `engine.texturesResident` covers every load that the setup calls, in every group. So a loader that waits for it also waits for the later group. When the later loads start at the first frame, the promise resolves with the first view, before they start.
 
+A loader that should stay until nothing on the screen changes any more waits for `engine.settled` instead: [Hold the loader until the scene settles](#hold-the-loader-until-the-scene-settles).
+
 Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call. To show the later group whole when it arrives, see [A later loading stage](#a-later-loading-stage).
 
 ### A reduced first map
@@ -375,6 +377,28 @@ const ground = assets.loadTexture('/textures/ground.ktx2', { progressive: true, 
 The first frame draws the reduced chain, and the full chain swaps in behind it from the same download. `holdBackLevels` takes 1, 2 or 3. One level halves the width and height, which is a quarter of the texels; two levels take a quarter of each, and three an eighth. The engine keeps a copy of the data until the full chain is up, so the file downloads once. [Textures](../api/textures.md#options) gives the option and its error.
 
 A page that hides its loader at `engine.firstFrame` and `engine.resident()` draws the reduced chains. The full chains arrive after it. `engine.resident(group, { full: true })` waits for them, and `engine.texturesResident` waits for every full chain of every group. So a loader that waits for the second promise holds the screen longer than the first picture needs.
+
+### Hold the loader until the scene settles
+
+A scene that keeps loading after its first frame changes in view: a later group's maps sharpen, plants grow in, shaders build as new objects appear. A page that should show the scene only once all of this is over waits for `engine.settled`. It resolves once the first frame has drawn, every texture holds its full chain, no load runs, no pipeline builds, and every piece of work that the sketch named has ended, and all of this has held for a short quiet time ([Engine](../api/engine.md#wait-for-the-whole-scene)).
+
+The engine sees its own loads, uploads and pipeline builds. Work of the sketch's own, such as plants that it grows over many frames, a later group that it loads in `engine.firstFrame.then`, or an add-on's streamed blocks, it cannot see. The sketch names that work with `ctx.engine.settleAfter(promise)` in the setup:
+
+```ts
+// sketch.ts, in the setup
+engine.settleAfter(engine.firstFrame.then(() => loadProps(assets)));
+engine.settleAfter(terrain.ready);
+```
+
+```ts
+// main.ts
+await engine.settled;
+loader.hide();
+```
+
+Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, fill that share at the first frame, and let the later stages fill the rest: the later groups' `texture-upload` counts and the sketch's own counted messages. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
+
+The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A product page or a game that should be usable at once reveals at the first frame instead.
 
 ## The preset check
 

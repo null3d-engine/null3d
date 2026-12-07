@@ -93,6 +93,10 @@ A page that names a preset skips that check. A phone would then start at High, a
 
 `startDemo` shows the engine's stats overlay through the engine's `stats` option, so the examples page and the website both show it. It sits over the canvas's top-right corner, the engine's default, collapsed to its frame rate. The demo's chip sits at the top left, so the two stay apart. The examples page keeps the chip's width clear of the collapsed overlay, and hides the overlay while the phone's drawer is open. A page passes `stats: false` to leave it off. A visitor adds `?stats=off` to the address to hide it, or `?stats=open` to open the card. A click on the frame rate opens the card: each thread's CPU time and the GPU time against the target, memory, and the counts. Collapsed, the overlay costs nothing more than a page without it. While the card is open, the engine times one frame in eleven on the GPU. It also reads back the counts of the objects that the GPU culls. That costs a little GPU time and a few small objects on those frames ([D-116](decisions/D-116-stats-overlay-figures.md)). A held frame never shows the overlay, so the held frames match the image tests.
 
+A visitor adds `?ui=off` to show the scene alone, for a screen recording on any device, a phone or a tablet included. The page passes `ui: false` to `startDemo`, which sets `data-ui="off"` on the demo's stage element, the canvas's parent. The examples page's styles hide the controls under it: the title chip with its key help, the choices, the controls HUD and its handle, the drive pad, the sound button and the toasts. The website takes those styles through its sync, and hides its own close button the same way. `startDemo` still makes every part, so the keys, the camera, the preset and the animation run as they do with the controls. The stats overlay follows `stats` alone: `?ui=off&stats=on` keeps the frame rate, and `?ui=off&stats=off` hides it. The examples page also hides its bar and its sidebar, and its stage fills the window.
+
+A demo with an Auto camera route also reads `?at=<seconds>`: its camera starts that many seconds into the route and plays on from there, looping as usual. `routeStart` in `examples/lib/cinematic.ts` reads it, and each sketch passes it to `createCinematic` as `start`, or adds it to the time that it gives `routePosition`. Island, Creek, Skyway, the showroom and the water demo take it. A time past the loop's end wraps, and a missing or unreadable one starts at 0. The scene's own clock, such as its hour and its traffic, still starts at 0. With `?ui=off`, it records one stretch of a long route: `?demo=island&ui=off&at=124`.
+
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
 ## The examples' shader list
@@ -135,8 +139,12 @@ A mesh made in code gets the same levels of detail and culling as a mesh from a 
 Every demo reaches its first frame within ten seconds of the page opening. A developer's computer
 with a GPU of its own is the reference, and the engine's download and the first draw sit inside
 that time (hard rule 43).
-Work that the first frame does not need arrives after it. A scene therefore fills in rather than holds
-a card.
+Work that the first frame does not need arrives after it, behind the loading card. The card stays
+until the scene has settled, when `engine.settled` resolves: every texture holds its full chain, no
+load runs, no pipeline builds, and the work that the sketch names with `ctx.engine.settleAfter` has
+ended. So the viewer never sees the scene fill in. The card's bar counts that work after the first
+frame, and the stage takes `data-scene-ready` as the card closes, for the tools that wait for a
+finished scene ([D-449](decisions/D-449-loading-card-waits-for-settled-scene.md)).
 
 Measure a start with a cold browser profile at `localhost` on this machine. Record the load average
 with the figure. The module cache, the assets cache and the shader cache each change the result, so a

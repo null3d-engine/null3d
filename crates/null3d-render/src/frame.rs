@@ -299,6 +299,11 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
+    /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
+    /// so work that a builder records once and then counts as done waits for a frame that draws,
+    /// as it waits for its pipelines to build.
+    pub draws: bool,
     /// Skeletons, clips and animated instances, with the skinning matrices of the frame's
     /// animation step, once the scene has any.
     pub animations: Option<&'a Animations>,
@@ -318,9 +323,11 @@ impl FrameInput<'_> {
 /// recomputed but that holds its pose did not change. The still-camera accumulation then
 /// compares the list and the arena to decide whether the frame changed at all (see
 /// [`crate::still`]). `enabled` is false where the page turns the accumulation off, such as in hold
-/// mode and the image tests.
+/// mode and the image tests. A frame that loads only never settles, as it blends nothing into the
+/// history that it would count.
 pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
     enabled
+        && input.draws
         && !input.structure_changed
         && !input.scene.rows_changed().any()
         && !input.batches.changed()
@@ -2308,13 +2315,16 @@ impl SceneSettings {
     /// What temporal anti-aliasing resolves with in this frame of `scene`'s positions of `parity`,
     /// on a canvas of `canvas` pixels at render scale `scale`, or `None` while it is off or without
     /// a camera. It takes the camera's offset for this frame, which the camera's view then draws
-    /// with, and keeps what the camera sees for the next frame. Call it once per recorded frame.
+    /// with, and keeps what the camera sees for the next frame. Call it once per recorded frame. A
+    /// frame that does not draw, `draws` false, writes no history, so the two frames that draw
+    /// after it start the history again.
     pub(crate) fn taa_frame(
         &mut self,
         scene: &SceneStorage,
         parity: usize,
         canvas: (u32, u32),
         scale: RenderScale,
+        draws: bool,
     ) -> Option<TaaFrame> {
         let Some(settings) = self.taa() else {
             self.taa_last = None;
@@ -2341,7 +2351,11 @@ impl SceneSettings {
         // The resolve reads the history of the other parity, so both must hold a frame before
         // either is trusted.
         let reset = previous.is_none() || self.taa_frames < 2;
-        self.taa_frames = self.taa_frames.saturating_add(1);
+        self.taa_frames = if draws {
+            self.taa_frames.saturating_add(1)
+        } else {
+            0
+        };
         // The history holds the colors that the frame before wrote, under the exposure it drew
         // with. A frame that changes the exposure scales the history into its own before blending.
         let exposure = self.drawn_output().exposure;
@@ -3520,15 +3534,16 @@ impl SceneSettings {
     /// Moves the views on to the next frame: each mirror view takes the camera's layers unless it
     /// has its own, and the preset's size unless it has its own, and each view that draws once in
     /// several frames moves its turn on, drawing at once into a texture of a new size for the
-    /// frame's canvas `canvas` and render scale `scale`. A builder calls it once per frame, before
-    /// it syncs its graph with the views.
-    pub(crate) fn pace_views(&mut self, canvas: (u32, u32), scale: RenderScale) {
+    /// frame's canvas `canvas` and render scale `scale`. A frame that does not draw, `draws` false,
+    /// uses up no view's turn. A builder calls it once per frame, before it syncs its graph with
+    /// the views.
+    pub(crate) fn pace_views(&mut self, canvas: (u32, u32), scale: RenderScale, draws: bool) {
         let camera_layers = self.views[ViewId::CAMERA.index()].layers();
         let halvings = self.mirror_halvings;
         for view in self.views.iter_mut().skip(1) {
             view.follow_camera(halvings, camera_layers);
             let made = view.target().graph_size().made(canvas, scale);
-            view.target_mut().pace(made);
+            view.target_mut().pace(made, draws);
         }
     }
 
@@ -3911,6 +3926,10 @@ impl SceneSettings {
         if frame.is_none() {
             self.shadow_schedule.reset();
             self.moving_casters.forget();
+        } else if !input.draws {
+            // The cascades that this frame planned draw nothing, so every cascade draws in the next
+            // frame that draws.
+            self.shadow_schedule.reset();
         }
         frame
     }
