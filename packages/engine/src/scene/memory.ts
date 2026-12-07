@@ -51,14 +51,12 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 
 	/**
 	 * `movedAddress` is the address of the core's count of moves of viewed arrays, or 0 for a core
-	 * whose arrays move only when the memory grows. `maximumBytes` is the memory's declared
-	 * maximum, or 0 for a memory that no maximum bounds.
+	 * whose arrays move only when the memory grows.
 	 */
 	constructor(
 		public glue: CoreGlue,
 		memory: WebAssembly.Memory,
 		private readonly movedAddress = 0,
-		readonly maximumBytes = 0,
 	) {
 		super(memory);
 		this.holdViews(this);

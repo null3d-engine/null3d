@@ -1,13 +1,13 @@
 # D-449: Light-map diagnostics and warning codes
 
 Status: decided and built. The shared figures module, the load's `report`, `metadata`, `warnings`
-and `directionCheck`, and the table of warning codes W1440 to W1445 are in the engine. The load
-raises all but W1443, whose raiser, the scene's lighting check, is pending. Task: none.
+and `directionCheck`, and the table of warning codes W1440 to W1446 are in the engine. The load
+raises all but W1443 and W1446, whose raiser, the scene's lighting check, is pending. Task: none.
 
 Summary: Engine warnings print as `null3D W14xx: <message>`, and a light map's load also returns
 each as `{ code, message }`, so tests assert codes. The load keeps its metadata and gives a report
 on request, from one module without imports, `@null3d/engine/light-map-stats`. Every build raises
-the proof-only and memory warnings; the payload checks cost about 0.4 s on a 4096 x 4096 map in a
+the proof-only and memory warnings; the payload checks cost about 0.2 s on a 4096 x 4096 map in a
 development build, and a production load without `report` skips them.
 
 ## Question
@@ -31,20 +31,28 @@ figures that agree? And what does a production build report?
 
 | Measure | Figure | Run |
 | --- | --- | --- |
-| The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 834 ms median, 594 ms least | A |
-| The development checks of that load, without `report` | 376 ms median, 294 ms least | A |
-| The checks with `report: true` | 556 ms median, 530 ms least | A |
-| The first-use reader file after Brotli | 3,470 bytes at the base, 5,938 bytes here | B |
-| The assets file after Brotli | 8,847 bytes at the base, 9,131 bytes here | B |
+| The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 665 ms median, 521 ms least | A |
+| The development checks of that load, without `report` | 241 ms median, 193 ms least | A |
+| The checks with `report: true` | 352 ms median, 216 ms least | A |
+| The first-use reader file after Brotli | 3,470 bytes at the base, 6,769 bytes here | B |
+| The assets file after Brotli | 8,847 bytes at the base, 8,432 bytes here | B |
+| The threaded engine core after Brotli | 623,989 bytes at the base, 623,871 bytes here | B |
 
 Run A: a Bun script outside the repository made the bench map and timed `readLightMapPayloads`
 and `checkLightMapPayloads` seven times each, after the first run warmed them. It ran on one thread
-in Bun 1.4.4 on a 14-core Apple M-series Mac, through the machine's job queue, while other jobs held
-the load average between 28 and 38. So the times are high against D-447's 180 ms for a smaller
-gutter on a quiet machine, and the ratios between the three rows say more than the times.
+in Bun 1.4.4 on a 14-core Apple M-series Mac, through the machine's job queue. Other jobs held the
+load average between 34 and 41.
+
+A second run just after it gave medians of 867, 234 and 375 ms. The padding's time stays far above
+the 180 ms of D-447, which read a map with less gutter on a quiet machine. So the ratios between
+the three rows say more than the times: the development checks take about a third of the padding's
+time, and the report about half.
 
 Run B: `bun run build` at the base commit e98468131 and at this branch, from the size report of
-each. The page and the sketch worker files differ by under 20 bytes.
+each. The page file and the sketch worker file each grew by 44 bytes. The reader file grew by
+the figures, the checks and their messages, and by the level writers that left the assets file.
+With the core's count of its heap's bytes in use, the threaded core came out 118 bytes smaller and
+the single-threaded core 249 bytes larger.
 
 The bench map holds square charts of 200 texels with gutters of 56. That leaves 29% of its
 radiance texels zero, all joined to the page's edge, and one zero texel inside each chart that the
@@ -68,16 +76,39 @@ No picture changes. The warnings print to the console and the report is data.
   - a JS copy of the shader's guarded direction weight.
 - `errors/warnings.ts` holds the codes with their title, cause and fix, as `codes.ts` holds the
   errors, and no runtime file imports it. `errors/warn.ts` prints a warning and collects it.
+- A radiance texel is zero when its three color channels are, a negative zero included, and its
+  alpha does not count. The padding and the figures share that one test, so the padding fills
+  exactly the texels that the figures count.
 - W1440 counts zero radiance texels in holes that lit texels enclose after the padding. Gutter
-  joined to the page's edge does not count.
+  joined to the page's edge does not count. Zero texels join through the texels beside them across
+  and down, not through corners. A chart's rim drawn with diagonal steps seals the space inside it,
+  so a corner between two rim texels does not make a hole into gutter.
 - W1441 counts zero-length direction texels at the direction level, after the padding and the
-  resample, where the file's own radiance is lit. An all-zero direction file raises it too.
+  resample, where the file's own radiance is lit. An all-zero direction file raises it too. A
+  direction texel lies under lit radiance when, on each side, it holds a lit radiance texel's
+  center. Where the direction is finer than the radiance, its own center falls on that texel
+  instead, so a finer direction file has no texel that misses the light under it. A direction of
+  any size then maps onto the radiance with no rounding rule of its own.
 - W1442 counts direction file texels whose length lies more than 2 steps from 127.
 - A development build raises those three, and so does any build for a load with `report: true`.
-- W1444 marks `proofOnly: true`. W1445 marks levels that would pass the memory maximum or the
-  texture budget. Every build raises both from the metadata, before the payloads download.
-- The memory projection adds the engine memory's size, which bounds what it holds, and the levels
-  of other light-map loads still in flight.
+- W1444 marks `proofOnly: true`, and any other value raises nothing. W1445 marks levels that would
+  not fit. Every build raises both from the metadata, before the payloads download.
+- The engine core counts the bytes that its heap's live allocations hold. From that it gives the
+  room that a large request can still take. The room is the memory maximum, less the heap's start,
+  the pages it keeps for small requests, its held block and the bytes in use. W1445 fires when the
+  map's levels and those of other light-map loads in flight pass that room. An engine without a maximum has no
+  room figure, and the check is skipped.
+- W1445 also fires when the map's own GPU bytes pass the texture memory budget. The budget keeps
+  every level of a light map, whose texels no file could load again, and drops the largest levels
+  of textures from files to make room. So a map is a fault only when its own levels pass the whole
+  budget.
+- Warning codes take numbers that no error code holds, so a number names one fault. A test checks
+  both tables.
+- `sampleDirection` takes the map's encoding and gives the value that the shader reads from the
+  texture. An `rgb8` map's axis goes through the closest sRGB byte, and a half-float map's through
+  the nearest half float. The loader writes its levels from the same table.
+- The writers of the light map's levels and textures live in the first-use reader, so the assets
+  file that every page loads holds none of them.
 - `directionCheck` mirrors `lightMapUvCheck`: `'error'` refuses a W1441 or W1442 fault with E1434
   in every build, and `'off'` skips the direction checks.
 - `LightMapData` gains `metadata`, the file's JSON frozen with every member kept, `report` and
@@ -87,6 +118,10 @@ No picture changes. The warnings print to the console and the report is data.
 
 Rejected:
 
+- The engine memory's size as the memory in use. The memory never shrinks, so after a large load
+  its size stays near the maximum and W1445 would fire on every later map.
+- The texture memory in use against the budget. The budget makes room for a light map by dropping
+  levels of other textures, so a map that fits after the drops is no fault.
 - Prose warnings. A test that matched a phrase broke when the words changed, and a reader could not
   look up a fault by name.
 - The payload checks in every build. They read every texel, which a shipped page pays on each load
@@ -96,7 +131,12 @@ Rejected:
 - Judging lit texels by the padded radiance. The padding's ring is not the bake's light, so a zero
   direction there is not a fault.
 - A public figures API inside the engine's main entry. The module without imports serves a Node
-  tool and a page alike, and a page that never asks for it downloads none of it.
+  tool and a page alike, and a page that loads no baked light file downloads none of it.
+- A second first-use file for the checks alone. The padding's zero test, the memory figure and the
+  direction table that writes the levels come from the same module in every build, so the reader
+  holds it anyway. The checks and their messages ride in the reader's file, and a production page
+  that loads a light map downloads them once without running them. A file of their own would cost a
+  development page another request, and the size report a new file.
 
 ## Consequences
 
@@ -106,6 +146,8 @@ Rejected:
   the codes.
 - `baked-light.test.ts`, `assets.test.ts`, `light-map-stats.test.ts` and `errors/release.test.ts`
   cover each function, option and code, the last on a production build of the loader.
+  `errors.test.ts` checks that no warning takes an error's number, and the core's heap tests check
+  its count of the bytes in use and the room.
 - `tests/image/lightmap-inspector.spec.ts` asserts W1441, and the inspector page reads the shared
   module. The baked-light fuzz target runs the warnings and the report, with a seed whose metadata
   holds provenance members.

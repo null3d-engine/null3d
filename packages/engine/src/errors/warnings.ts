@@ -11,7 +11,7 @@
  *
  * @category api/engine
  */
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445';
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
 
 /**
  * A warning that a call raised: its code, and the message that the console shows after
@@ -43,7 +43,7 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 	W1440: {
 		title: 'Zero radiance texels',
 		cause:
-			"A light map's radiance holds texels whose three channels are exactly zero after the load's padding. A surface whose light map coordinates land on them draws no baked light. Zero texels in unlit space between charts are normal; a zero texel inside a chart draws a black patch.",
+			"A light map's radiance holds texels whose three channels are exactly zero in holes that lit texels enclose, after the load's padding. A surface whose light map coordinates land on them draws no baked light. Zero texels joined to the page's edge are gutter between charts, which is normal and raises nothing.",
 		fix: 'Find where the zero texels lie. Re-bake the charts that hold them, or raise the padding when they lie just outside a chart. Leave zero texels between charts as they are.',
 		raisedBy: 'assets.loadLightMap(), in development builds and for a load with `report: true`.',
 	},
@@ -80,8 +80,15 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 	W1445: {
 		title: 'Light map past a memory limit',
 		cause:
-			"A light map's projected bytes pass the page's limit. Its two levels, with the engine memory that the page holds when the load starts, pass the memory maximum; or its GPU bytes, with the textures' bytes, pass the texture memory budget. The message names the map, the projected total and the limit.",
+			"A light map would not fit in the page's memory. Its two levels, with those of other light-map loads in progress, need more engine memory than the engine core has left under the memory maximum; or its own levels take more GPU memory than the whole texture memory budget. An engine without a memory maximum checks the budget alone. The message names the map, the bytes it needs and the limit.",
 		fix: 'Use a smaller map, the `rgb8` encoding, or a tile of the map for each part of the scene. Raise the memory maximum or `textureMemoryMiB` only after a measurement on the device.',
 		raisedBy: 'assets.loadLightMap(), in every build.',
+	},
+	W1446: {
+		title: 'Mesh with no light',
+		cause:
+			'A visible mesh has no light path, so it draws black. Its material is not unlit and has no emissive color, no light map that it can use, no environment light, no probe and no scene light that reaches it. A metal takes nothing from a light map, so a metal under a light map alone has no path.',
+		fix: 'Give the mesh a light path: an environment, a probe grid or reflection probe, a scene light whose layers reach it, a light map on a material with a diffuse color, or an emissive or unlit material.',
+		raisedBy: "The scene's lighting check, for each visible mesh with no light path.",
 	},
 };

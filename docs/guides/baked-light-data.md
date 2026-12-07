@@ -176,7 +176,7 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 5.9 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 6.8 KB after Brotli. A page that reads no baked light file downloads none of it.
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
@@ -188,7 +188,7 @@ The result keeps the metadata file's JSON as `metadata`, frozen, with the member
 
 `report: true` measures the map as it loads and gives the figures as `report`. `report.file` describes the payloads as the bake wrote them. `report.loaded` describes the textures after the padding and the resample.
 
-Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance. `report.memory` gives the GPU bytes of both levels, and the engine memory and JavaScript copies that the load holds until the upload ends. The figures come from `@null3d/engine/light-map-stats`. That module imports nothing, so a Node tool can import it to compute the same figures from the files.
+Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance. `report.memory` gives the GPU bytes of both levels, the engine memory that the load holds until the upload ends, and the copies of the payloads and levels that it makes on the JavaScript heap. The padding's and the measure's working arrays come on top of those copies. The figures come from `@null3d/engine/light-map-stats`. That module imports nothing, so a Node tool can import it to compute the same figures from the files: its `lightMapReport` gives the report that a load gives. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
 
 ```ts
 const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1, report: true });
@@ -200,7 +200,7 @@ console.log(`${loaded?.zeroUnderLit} zero directions under light`, map.warnings)
 <details>
 <summary>Technical details: what the report costs</summary>
 
-The measure reads each payload once, and a second time for the loaded figures when the load padded or resampled them. It keeps one byte for each radiance texel while it looks for enclosed holes, and one for each direction texel. On a 4096 x 4096 `rgb8` map with a 2048 x 2048 direction, the whole measure took about 0.55 s on a busy Apple M-series Mac, where the load's own padding and resample took about 0.8 s. A load without `report`, in a production build, measures nothing.
+The measure reads each payload once, and a second time for the loaded figures when the load padded or resampled them. While it looks for enclosed holes, it keeps one byte for each texel of the radiance file, one for each texel of the loaded radiance, and one for each direction texel. On a 4096 x 4096 `rgb8` map with a 2048 x 2048 direction, the whole measure took about 0.35 s on a busy Apple M-series Mac, where the load's own padding and resample took about 0.7 s. A load without `report`, in a production build, measures nothing.
 
 </details>
 
@@ -290,11 +290,11 @@ A download that fails, or a reader that does not load, throws one of the loader 
 
 The loader also raises warnings, which leave the map loaded. Each prints as `null3D <code>: <message>`, which names the map's address, and goes into the map's `warnings`:
 
-- W1440: zero radiance texels in holes that lit texels enclose after the padding. A surface whose coordinates land in such a hole draws no baked light. Zero texels joined to the page's edge are gutter and raise nothing.
+- W1440: zero radiance texels in holes that lit texels enclose after the padding. A surface whose coordinates land in such a hole draws no baked light. Zero texels joined to the page's edge are gutter and raise nothing. Gutter that charts close off from every edge counts as a hole when it is wider than the padding can fill, so leave each gutter a path to an edge of the page.
 - W1441: zero-length direction texels at the direction level, after the padding and the resample, where the file's radiance is lit. A direction file of zero-length texels alone raises it too. A zero direction under unlit radiance is valid, since no surface reads light there.
 - W1442: texels of the direction file whose length lies more than 2 steps from 127, so they are not unit vectors.
-- W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline.
-- W1445: a map whose two levels would pass the engine memory's maximum, counted with the memory's size and the other light-map loads in flight, or would pass the texture memory budget. The message names the map, the projected total and the limit.
+- W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline. Any other value of `proofOnly`, such as `"yes"` or `1`, raises nothing.
+- W1445: a map whose two levels, with the levels of other light-map loads in progress, need more engine memory than is left under its maximum, or whose own levels take more GPU memory than the texture memory budget. The engine core counts the memory that it holds, so the room is what a large request can still take. An engine without a memory maximum, such as one on a single thread, checks the budget alone. The message names the map, the bytes it needs and the limit.
 
 A development build raises W1440, W1441 and W1442, and so does any build for a load with `report: true`. Those checks read every texel, so a production load runs them only on request. Every build raises W1444 and W1445. They read the metadata alone, before the payloads download, and a proof map or a page past its memory is a fault that a shipped build must show.
 

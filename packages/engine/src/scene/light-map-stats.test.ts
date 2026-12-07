@@ -1,14 +1,18 @@
 import { expect, test } from 'bun:test';
+import { realpathSync } from 'node:fs';
 import type * as stats from '../../baked-light/stats.js';
 import {
 	DIRECTION_UNIT,
 	type DirectionPayload,
 	directionDiff,
 	directionLevelSize,
+	directionSrgbBytes,
 	directionStats,
 	directionWeight,
 	lightMapMemory,
+	lightMapReport,
 	lightMapStats,
+	markZeroRadiance,
 	type RadiancePayload,
 	radianceDiff,
 	radianceStats,
@@ -22,6 +26,7 @@ import type {
 	LightMapMemory,
 	LightMapPayloadStats,
 	LightMapRadianceStats,
+	LightMapReport,
 } from './baked-light';
 import { halfToFloat, toHalfFloat } from './half-float';
 
@@ -44,6 +49,15 @@ function directions(width: number, height: number, texels: readonly number[][]):
 	return { bytes: new Int8Array(texels.flat()), width, height };
 }
 
+test('a tool imports the module by its package name', async () => {
+	// The asset tool's package links the engine, as a project's does.
+	const tool = new URL('../../../cli/', import.meta.url).pathname;
+	const found = realpathSync(Bun.resolveSync('@null3d/engine/light-map-stats', tool));
+	expect(found).toBe(realpathSync(new URL('../../baked-light/stats.js', import.meta.url).pathname));
+	const published = await import(found);
+	expect(published.lightMapStats).toBe(lightMapStats);
+});
+
 test('the module imports nothing, so Node runs it as the asset tool loads it', async () => {
 	const text = await Bun.file(new URL('../../baked-light/stats.js', import.meta.url)).text();
 	// The type annotations name the declaration file in comments, which load nothing.
@@ -64,6 +78,8 @@ test('the shared module’s figures fit the public report types both ways', () =
 	const payloadBack: stats.LightMapStats = {} as LightMapPayloadStats;
 	const memory: LightMapMemory = {} as stats.LightMapMemory;
 	const memoryBack: stats.LightMapMemory = {} as LightMapMemory;
+	const report: LightMapReport = {} as stats.LightMapReport;
+	const reportBack: stats.LightMapReport = {} as LightMapReport;
 	expect([
 		radiance,
 		radianceBack,
@@ -75,7 +91,9 @@ test('the shared module’s figures fit the public report types both ways', () =
 		payloadBack,
 		memory,
 		memoryBack,
-	]).toHaveLength(10);
+		report,
+		reportBack,
+	]).toHaveLength(12);
 });
 
 test('a radiance texel is zero when its three channels are, in either encoding', () => {
@@ -156,6 +174,9 @@ test('a zero texel is enclosed when its zero region touches no edge of the page'
 	// Texels that touch the gutter only at a corner stay enclosed.
 	const corner = page('##.', '#.#', '.##');
 	expect(lightMapStats(corner).radiance).toMatchObject({ zero: 3, enclosed: 1 });
+	// A chart whose rim runs in diagonal steps seals the five texels inside it.
+	const diamond = page('..#..', '.#.#.', '#...#', '.#.#.', '..#..');
+	expect(lightMapStats(diamond).radiance).toMatchObject({ zero: 17, enclosed: 5 });
 	// A long winding hole is filled without a deep stack.
 	const side = 512;
 	const rows = Array.from({ length: side }, (_, y) =>
@@ -172,6 +193,9 @@ test('a zero texel is enclosed when its zero region touches no edge of the page'
 	const winding = lightMapStats(page(...rows)).radiance;
 	expect(winding.enclosed).toBe(winding.zero);
 	expect(winding.zero).toBeGreaterThan(side * 200);
+	// Charts that run along every edge enclose the gutter between them.
+	const framed = page('#####', '#...#', '#.#.#', '#...#', '#####');
+	expect(lightMapStats(framed).radiance).toMatchObject({ zero: 8, enclosed: 8 });
 	// Every texel at an edge is gutter.
 	expect(
 		lightMapStats(
@@ -181,6 +205,67 @@ test('a zero texel is enclosed when its zero region touches no edge of the page'
 			]),
 		).radiance.enclosed,
 	).toBe(0);
+});
+
+test('a 4096 x 4096 page of charts counts the hole in each chart, and none of its gutter', () => {
+	// Charts of 200 texels a side every 256 texels, each with one zero texel at its middle.
+	const side = 4096;
+	const bytes = new Uint8Array(side * side * 3);
+	for (let y = 0; y < side; y++) {
+		if (y % 256 >= 200) continue;
+		for (let x = 0; x < side; x += 256)
+			bytes.fill(60, (y * side + x) * 3, (y * side + x + 200) * 3);
+		if (y % 256 === 100)
+			for (let x = 100; x < side; x += 256)
+				bytes.fill(0, (y * side + x) * 3, (y * side + x + 1) * 3);
+	}
+	const figures = radianceStats({ bytes, width: side, height: side, encoding: 'rgb8' });
+	expect(figures.enclosed).toBe(16 * 16);
+	expect(figures.zero).toBe(16 * 16 * (256 * 256 - 200 * 200 + 1));
+});
+
+test('the zero mask marks the zero texels, and a mask of another size throws', () => {
+	const radiance = rgb8(3, 1, [
+		[0, 0, 0],
+		[1, 0, 0],
+		[0, 0, 0],
+	]);
+	const zeros = new Uint8Array(3);
+	expect(markZeroRadiance(radiance, zeros)).toBe(2);
+	expect([...zeros]).toEqual([1, 0, 1]);
+	expect(() => markZeroRadiance(radiance, new Uint8Array(2))).toThrow(
+		'the mask holds 2 bytes, and 3 x 1 texels need 3',
+	);
+});
+
+test('a report gives the files’ figures, the loaded ones judged by the file’s light, and the memory', () => {
+	const shape = { width: 2, height: 1, encoding: 'rgb8', direction: true, padding: 0 } as const;
+	const file = {
+		radiance: rgb8(2, 1, [
+			[5, 5, 5],
+			[0, 0, 0],
+		]),
+		direction: directions(2, 1, [
+			[0, 127, 0],
+			[0, 0, 0],
+		]),
+	};
+	const kept = lightMapReport(shape, file);
+	expect(kept.loaded).toBe(kept.file);
+	expect(kept.memory).toEqual(lightMapMemory(shape));
+	// The padding lit the second texel, but the bake left it dark, so its zero direction is not a
+	// fault.
+	const padded = {
+		...file,
+		radiance: rgb8(2, 1, [
+			[5, 5, 5],
+			[5, 5, 5],
+		]),
+	};
+	const report = lightMapReport(shape, file, padded);
+	expect(report.file.radiance.zero).toBe(1);
+	expect(report.loaded.radiance.zero).toBe(0);
+	expect(report.loaded.direction).toMatchObject({ zero: 1, zeroUnderLit: 0 });
 });
 
 test('another radiance can decide which direction texels lie under light', () => {
@@ -247,14 +332,60 @@ test('a direction texel lies under lit radiance when a lit radiance texel’s ce
 		[0, 0, 0],
 	]);
 	expect(lightMapStats(radiance, direction).direction?.zeroUnderLit).toBe(1);
-	// A direction larger than the radiance marks only the texels that hold a radiance center.
+	// A direction larger than the radiance lies under light wherever its own center falls on a lit
+	// texel.
 	const small = rgb8(1, 1, [[5, 5, 5]]);
-	const large = directions(
-		3,
-		3,
-		Array.from({ length: 9 }, () => [0, 0, 0]),
-	);
-	expect(lightMapStats(small, large).direction?.zeroUnderLit).toBe(1);
+	const zeroDirections = (width: number, height: number) =>
+		directions(
+			width,
+			height,
+			Array.from({ length: width * height }, () => [0, 0, 0]),
+		);
+	expect(lightMapStats(small, zeroDirections(3, 3)).direction?.zeroUnderLit).toBe(9);
+	const lit = (width: number, height: number) =>
+		rgb8(
+			width,
+			height,
+			Array.from({ length: width * height }, () => [5, 5, 5]),
+		);
+	expect(lightMapStats(lit(4, 4), zeroDirections(8, 8)).direction?.zeroUnderLit).toBe(64);
+	expect(lightMapStats(lit(3, 3), zeroDirections(7, 7)).direction?.zeroUnderLit).toBe(49);
+	// Finer across and coarser down: the one lit texel of a 2 x 4 radiance, in its last row, lies
+	// under the two texels of a 4 x 1 direction whose centers fall across it.
+	const lastRow = rgb8(2, 4, [
+		[0, 0, 0],
+		[0, 0, 0],
+		[0, 0, 0],
+		[0, 0, 0],
+		[0, 0, 0],
+		[0, 0, 0],
+		[5, 5, 5],
+		[0, 0, 0],
+	]);
+	expect(lightMapStats(lastRow, zeroDirections(4, 1)).direction?.zeroUnderLit).toBe(2);
+	// A 3 x 3 direction over an 8 x 8 radiance: radiance columns 0-2, 3-4 and 5-7 fall in direction
+	// columns 0, 1 and 2, and the rows likewise. Lit texels at (3, 4) and (7, 0) lie in direction
+	// texels (1, 1) and (2, 0).
+	const cells = Array.from({ length: 64 }, () => [0, 0, 0]);
+	cells[4 * 8 + 3] = [5, 5, 5];
+	cells[7] = [5, 5, 5];
+	const eight = rgb8(8, 8, cells);
+	const set = (width: number, height: number, up: readonly number[] = []) =>
+		directions(
+			width,
+			height,
+			Array.from({ length: width * height }, (_, at) =>
+				up.includes(at) ? [0, 127, 0] : [0, 0, 0],
+			),
+		);
+	expect(lightMapStats(eight, set(3, 3)).direction?.zeroUnderLit).toBe(2);
+	expect(lightMapStats(eight, set(3, 3, [4, 2])).direction?.zeroUnderLit).toBe(0);
+	expect(lightMapStats(eight, set(3, 3, [0, 1, 3, 5, 6, 7, 8])).direction?.zeroUnderLit).toBe(2);
+	// At the radiance's size each direction texel lies under its own radiance texel, and at half
+	// size (3, 4) and (7, 0) fall in (1, 2) and (3, 0).
+	expect(lightMapStats(eight, set(8, 8, [4 * 8 + 3, 7])).direction?.zeroUnderLit).toBe(0);
+	expect(lightMapStats(eight, set(4, 4, [2 * 4 + 1, 3])).direction?.zeroUnderLit).toBe(0);
+	expect(lightMapStats(eight, set(4, 4, [0])).direction?.zeroUnderLit).toBe(2);
 });
 
 test('a payload whose bytes do not match its size throws a plain Error', () => {
@@ -384,6 +515,37 @@ test('a direction sample blends the signed bytes and gives shares of a unit vect
 	expect(sampleDirection(out, directions(1, 1, [[0, DIRECTION_UNIT, 0]]), 0, 0)).toEqual([0, 1, 0]);
 });
 
+test('a direction sample with the map’s encoding reads what the engine’s texture holds', () => {
+	const linear = (byte: number) => {
+		const c = byte / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	};
+	// Each entry is the sRGB byte whose decoded value comes closest to its place from 0 to 1.
+	const table = directionSrgbBytes();
+	expect(table).toHaveLength(255);
+	table.forEach((byte, entry) => {
+		const error = Math.abs(linear(byte) - entry / 254);
+		for (let other = 0; other < 256; other++)
+			expect(Math.abs(linear(other) - entry / 254)).toBeGreaterThanOrEqual(error);
+	});
+	const out = [0, 0, 0];
+	for (let byte = -128; byte < 128; byte++) {
+		const texel = directions(1, 1, [[byte, 0, 0]]);
+		expect(sampleDirection(out, texel, 0.5, 0.5, 'rgb8')[0]).toBe(
+			linear(table[Math.max(0, byte + 127)] as number) * 2 - 1,
+		);
+		expect(sampleDirection(out, texel, 0.5, 0.5, 'rgba16float')[0]).toBe(
+			halfToFloat(toHalfFloat(byte / 127 / 2 + 0.5)) * 2 - 1,
+		);
+		expect(sampleDirection(out, texel, 0.5, 0.5)[0]).toBe(byte / 127);
+	}
+	// A zero axis of an rgb8 map reads a little above zero, from the sRGB byte nearest the middle.
+	const zero = directions(1, 1, [[0, 0, 0]]);
+	expect(sampleDirection(out, zero, 0.5, 0.5, 'rgb8')[0]).toBeCloseTo(0.0058, 4);
+	expect(sampleDirection(out, zero, 0.5, 0.5, 'rgba16float')).toEqual([0, 0, 0]);
+	expect(() => sampleDirection(out, zero, 0.5, 0.5, 'rgb16' as 'rgb8')).toThrow();
+});
+
 /** Expects three numbers to come within twelve decimals of `wanted`. */
 function expectNear(values: ArrayLike<number>, wanted: readonly number[]): void {
 	wanted.forEach((value, at) => {
@@ -419,6 +581,12 @@ test('the direction weight keeps a unit direction’s value and guards short and
 	// A short vector against the normal mirrors first, so the lean never cancels it to zero.
 	expect(directionWeight(out, [0, -0.125, 0], up, tilted)).toBeCloseTo((1 + Math.SQRT1_2) / 2, 12);
 	expectNear(out, up);
+	// A zero texel, as either encoding's texture holds it, leans to the normal and gives no NaN.
+	for (const encoding of ['rgb8', 'rgba16float'] as const) {
+		const stored = sampleDirection([0, 0, 0], directions(1, 1, [[0, 0, 0]]), 0.5, 0.5, encoding);
+		expect(Number.isFinite(directionWeight(out, stored, up, tilted))).toBe(true);
+		expect(out[1] as number).toBeGreaterThan(0.99);
+	}
 	// The weight lies between 0 and 2 for a shading normal that a normal map turns.
 	const sideways = [1, 0, 0];
 	const against = [-1, 0, 0];

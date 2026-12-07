@@ -3193,7 +3193,7 @@ export interface VignetteSettings {
 	size?: number;
 }
 
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445';
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
 
 export interface WasmFile {
 	name: string;
@@ -3502,6 +3502,17 @@ export interface LightMapMemory {
 	readonly radianceLevelBytes: number;
 }
 
+export interface LightMapPayloads {
+	readonly direction?: DirectionPayload;
+	readonly radiance: RadiancePayload;
+}
+
+export interface LightMapReport {
+	readonly file: LightMapStats;
+	readonly loaded: LightMapStats;
+	readonly memory: LightMapMemory;
+}
+
 export interface LightMapShape {
 	readonly direction: boolean;
 	readonly directionHeight?: number;
@@ -3551,14 +3562,17 @@ export type Vec3Out = {
 
 export declare function directionDiff(before: DirectionPayload, after: DirectionPayload, thresholdDegrees: number): DirectionDiff;
 export declare function directionLevelSize(width: number, height: number): [number, number];
+export declare function directionSrgbBytes(): Uint8Array;
 export declare function directionStats(direction: DirectionPayload, litRadiance?: RadiancePayload): DirectionStats;
 export declare function directionWeight(out: Vec3Out, stored: ArrayLike<number>, normal: ArrayLike<number>, shading: ArrayLike<number>): number;
 export declare function lightMapMemory(map: LightMapShape): LightMapMemory;
+export declare function lightMapReport(shape: LightMapShape, file: LightMapPayloads, loaded?: LightMapPayloads): LightMapReport;
 export declare function lightMapStats(radiance: RadiancePayload, direction?: DirectionPayload, litRadiance?: RadiancePayload): LightMapStats;
+export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
 export declare function radianceDiff(before: RadiancePayload, after: RadiancePayload, threshold: number): RadianceDiff;
 export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
-export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number): T;
+export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
 export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
 
 // Entry point @null3d/engine/math

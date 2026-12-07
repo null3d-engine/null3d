@@ -97,6 +97,21 @@ export interface LightMapShape {
 	readonly padding?: number;
 }
 
+/** A light map's payloads: its radiance, and its direction when it has one. */
+export interface LightMapPayloads {
+	readonly radiance: RadiancePayload;
+	readonly direction?: DirectionPayload;
+}
+
+/** A light map load's report, as the engine's loader gives it with `report: true`. */
+export interface LightMapReport {
+	/** The payloads as the bake wrote them. */
+	readonly file: LightMapStats;
+	/** The payloads after the load's padding and the direction's resample. */
+	readonly loaded: LightMapStats;
+	readonly memory: LightMapMemory;
+}
+
 /** The memory that a light map takes as the engine's loader builds it, in bytes. */
 export interface LightMapMemory {
 	/** The GPU bytes of the radiance level. */
@@ -107,7 +122,10 @@ export interface LightMapMemory {
 	readonly gpuBytes: number;
 	/** The bytes of the engine's memory that hold the levels until their upload ends. */
 	readonly engineBytes: number;
-	/** The bytes of every copy that the load makes on the page's JavaScript heap. */
+	/**
+	 * The bytes of the copies of the payloads and levels that the load makes on the page's
+	 * JavaScript heap. The padding's and the measure's working arrays come on top.
+	 */
 	readonly hostBytes: number;
 	/** `engineBytes` and `hostBytes` together. */
 	readonly peakBytes: number;
@@ -177,6 +195,24 @@ export declare function lightMapStats(
 	litRadiance?: RadiancePayload,
 ): LightMapStats;
 
+/**
+ * A load's report: the figures of the files, those of what the load made of them (the files' own
+ * when `loaded` is left out), and the load's memory. The loaded direction lies under lit radiance
+ * where the file's radiance is lit.
+ */
+export declare function lightMapReport(
+	shape: LightMapShape,
+	file: LightMapPayloads,
+	loaded?: LightMapPayloads,
+): LightMapReport;
+
+/**
+ * Marks each zero texel of a radiance payload with 1 in `zeros`, one byte for each texel, and gives
+ * their count. The engine's padding fills exactly these texels. Throws an `Error` when the payload
+ * or the mask does not match the payload's size.
+ */
+export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
+
 /** The memory that a light map takes as the engine's loader builds it. */
 export declare function lightMapMemory(map: LightMapShape): LightMapMemory;
 
@@ -194,13 +230,22 @@ export declare function sampleRadiance<T extends Vec3Out>(
 /**
  * Samples a direction payload at a texture coordinate with a bilinear filter that clamps at the
  * edges, and writes the blended direction, as a share of a unit vector on each axis, into `out`.
+ * With the map's `encoding`, each axis is the value that the engine's texture holds for it, as a
+ * shader reads it; without it, the file's byte over 127.
  */
 export declare function sampleDirection<T extends Vec3Out>(
 	out: T,
 	direction: DirectionPayload,
 	u: number,
 	v: number,
+	encoding?: LightMapEncoding,
 ): T;
+
+/**
+ * The sRGB byte that an `rgb8` map's texture holds for each value of a direction axis, indexed by
+ * the file's signed byte plus 127, with the byte below -127 at the first entry.
+ */
+export declare function directionSrgbBytes(): Uint8Array;
 
 /**
  * The weight that the lit shader gives a directional light map, from a stored direction, the mesh's

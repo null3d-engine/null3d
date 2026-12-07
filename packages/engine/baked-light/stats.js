@@ -57,10 +57,10 @@ export function directionLevelSize(width, height) {
 }
 
 /**
- * The zero texels of a radiance payload. A radiance texel is zero when its three color channels
- * are zero; a negative zero half float counts as zero. A zero texel is enclosed when its zero
- * region, joined through the texels beside it across and down, touches no edge of the page: lit
- * texels surround it, so it is a hole in a chart rather than gutter.
+ * The zero texels of a radiance payload, as `markZeroRadiance` finds them. A zero texel is enclosed
+ * when its zero region, joined through the texels beside it across and down, touches no edge of the
+ * page: lit texels surround it, so it is a hole in a chart rather than gutter. A diagonal step does
+ * not join two zero texels, as a chart's rim drawn with diagonal steps seals the space inside it.
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @returns {import('./stats').RadianceStats}
@@ -70,9 +70,10 @@ export function radianceStats(radiance) {
 }
 
 /**
- * The figures of a direction payload. A direction texel lies under lit radiance when a texel of
- * `litRadiance` that is not zero has its center inside it, so the two payloads may have any sizes;
- * without `litRadiance`, no texel does. The length and axis figures leave the zero-length texels
+ * The figures of a direction payload. A direction texel lies under lit radiance when, on each side,
+ * it holds the center of a texel of `litRadiance` that is not zero, or its own center falls on that
+ * texel where the direction is the finer. So the two payloads may have any sizes. Without
+ * `litRadiance`, no texel lies under light. The length and axis figures leave the zero-length texels
  * out: an unlit texel of a bake is zero, and its own count gives it.
  *
  * @param {import('./stats').DirectionPayload} direction
@@ -80,16 +81,14 @@ export function radianceStats(radiance) {
  * @returns {import('./stats').DirectionStats}
  */
 export function directionStats(direction, litRadiance) {
-	requireSize(direction.bytes, direction.width, direction.height, DIRECTION_BYTES, 'direction');
-	const lit = new Uint8Array(direction.width * direction.height);
-	if (litRadiance) scanRadiance(litRadiance, undefined, lit, direction);
-	return directionFigures(direction, lit);
+	if (!litRadiance) return directionUnder(direction);
+	return directionUnder(direction, zeroMask(litRadiance), litRadiance);
 }
 
 /**
  * The figures of a radiance payload, as `radianceStats` gives them, and of a direction payload,
  * as `directionStats` gives them, with lit texels from `litRadiance` when given and from
- * `radiance` otherwise. One pass over the radiance serves both without `litRadiance`.
+ * `radiance` otherwise.
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @param {import('./stats').DirectionPayload} [direction]
@@ -97,13 +96,54 @@ export function directionStats(direction, litRadiance) {
  * @returns {import('./stats').LightMapStats}
  */
 export function lightMapStats(radiance, direction, litRadiance) {
+	const zeros = new Uint8Array(radiance.width * radiance.height);
+	const zero = markZeroRadiance(radiance, zeros);
+	if (!litRadiance) return measure(radiance, zeros, zero, direction, zeros, radiance);
+	return measure(radiance, zeros, zero, direction, zeroMask(litRadiance), litRadiance);
+}
+
+/**
+ * The report of a light map's load: the figures of its files, those of what the load made of them,
+ * and the memory that the load takes. Without `loaded`, the load kept the files' own bytes. The
+ * loaded direction lies under lit radiance where the file's radiance is lit, since the padding's
+ * ring is not the bake's light, so the file's mask of zero texels serves both figures.
+ *
+ * @param {import('./stats').LightMapShape} shape
+ * @param {import('./stats').LightMapPayloads} file
+ * @param {import('./stats').LightMapPayloads} [loaded]
+ * @returns {import('./stats').LightMapReport}
+ */
+export function lightMapReport(shape, file, loaded) {
+	const { radiance } = file;
+	const zeros = new Uint8Array(radiance.width * radiance.height);
+	const zero = markZeroRadiance(radiance, zeros);
+	const files = measure(radiance, zeros, zero, file.direction, zeros, radiance);
+	let made = files;
+	if (loaded) {
+		const loadedZeros = new Uint8Array(loaded.radiance.width * loaded.radiance.height);
+		const loadedZero = markZeroRadiance(loaded.radiance, loadedZeros);
+		made = measure(loaded.radiance, loadedZeros, loadedZero, loaded.direction, zeros, radiance);
+	}
+	return { file: files, loaded: made, memory: lightMapMemory(shape) };
+}
+
+/**
+ * The figures of a radiance payload whose zero texels `zeros` marks, `zero` of them, and of a
+ * direction payload judged by the lit texels of `litRadiance`, which `litZeros` marks. The fill of
+ * enclosed holes marks the zero texels that it reaches in `zeros` and leaves the lit ones as they
+ * are, so a mask still serves as `litZeros` after its own fill.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @param {Uint8Array} zeros
+ * @param {number} zero
+ * @param {import('./stats').DirectionPayload | undefined} direction
+ * @param {Uint8Array} litZeros
+ * @param {{ width: number, height: number }} litRadiance
+ * @returns {import('./stats').LightMapStats}
+ */
+function measure(radiance, zeros, zero, direction, litZeros, litRadiance) {
 	const { width, height } = radiance;
-	if (direction)
-		requireSize(direction.bytes, direction.width, direction.height, DIRECTION_BYTES, 'direction');
-	const lit = direction ? new Uint8Array(direction.width * direction.height) : undefined;
-	const zeros = new Uint8Array(width * height);
-	const zero = scanRadiance(radiance, zeros, litRadiance ? undefined : lit, direction);
-	if (litRadiance && lit) scanRadiance(litRadiance, undefined, lit, direction);
+	const figures = direction && directionUnder(direction, litZeros, litRadiance);
 	return {
 		radiance: {
 			width,
@@ -113,46 +153,121 @@ export function lightMapStats(radiance, direction, litRadiance) {
 			zeroShare: zero / (width * height),
 			enclosed: zero === 0 ? 0 : zero - edgeZero(zeros, width, height),
 		},
-		direction: direction && lit ? directionFigures(direction, lit) : undefined,
+		direction: figures,
 	};
 }
 
 /**
- * Counts the zero texels of a radiance payload, and marks each one in `zeros` when given. Given
- * `lit`, it also marks each texel of the direction grid that holds the center of a lit radiance
- * texel. A half float is zero when its bits without the sign are: each channel's low byte comes
- * first, and the sign is the top bit of its high byte.
+ * The figures of a direction payload whose texels under lit radiance come from `litZeros`, the
+ * zero texels of `litRadiance`; without them, no texel lies under light.
+ *
+ * @param {import('./stats').DirectionPayload} direction
+ * @param {Uint8Array} [litZeros]
+ * @param {{ width: number, height: number }} [litRadiance]
+ * @returns {import('./stats').DirectionStats}
+ */
+function directionUnder(direction, litZeros, litRadiance) {
+	requireSize(direction.bytes, direction.width, direction.height, DIRECTION_BYTES, 'direction');
+	const lit = new Uint8Array(direction.width * direction.height);
+	if (litZeros && litRadiance) markLit(litZeros, litRadiance, direction, lit);
+	return directionFigures(direction, lit);
+}
+
+/**
+ * Marks each zero texel of a radiance payload with 1 in `zeros`, a byte for each texel, and gives
+ * their count; it leaves the other bytes as they are. A texel is zero when its three color
+ * channels are. A half float is zero when its bits without the sign are, so a negative zero
+ * counts, and alpha does not. The engine's padding fills exactly these texels, and every figure
+ * here counts them, so the two agree on which texels are lit.
  *
  * @param {import('./stats').RadiancePayload} radiance
- * @param {Uint8Array | undefined} zeros
- * @param {Uint8Array | undefined} lit
- * @param {import('./stats').DirectionPayload | undefined} direction
+ * @param {Uint8Array} zeros
  * @returns {number}
  */
-function scanRadiance(radiance, zeros, lit, direction) {
+export function markZeroRadiance(radiance, zeros) {
 	const { width, height, encoding, bytes } = radiance;
 	const size = radianceTexelBytes(encoding);
 	requireSize(bytes, width, height, size, 'radiance');
-	const across = lit && direction ? direction.width : 0;
-	const down = lit && direction ? direction.height : 0;
-	const columns = new Uint32Array(lit ? width : 0);
-	for (let x = 0; x < columns.length; x++) columns[x] = Math.floor(((x + 0.5) * across) / width);
-	const eight = size === 3;
+	const texels = width * height;
+	if (zeros.length !== texels)
+		throw new Error(
+			`the mask holds ${zeros.length} bytes, and ${width} x ${height} texels need ${texels}`,
+		);
 	let zero = 0;
-	for (let y = 0, texel = 0, at = 0; y < height; y++) {
-		const row = Math.floor(((y + 0.5) * down) / height) * across;
-		for (let x = 0; x < width; x++, texel++, at += size) {
-			const black = eight
-				? (u8(bytes, at) | u8(bytes, at + 1) | u8(bytes, at + 2)) === 0
-				: (u8(bytes, at) | u8(bytes, at + 2) | u8(bytes, at + 4)) === 0 &&
-					((u8(bytes, at + 1) | u8(bytes, at + 3) | u8(bytes, at + 5)) & 0x7f) === 0;
-			if (black) {
+	if (size === 3) {
+		for (let texel = 0, at = 0; texel < texels; texel++, at += 3)
+			if ((u8(bytes, at) | u8(bytes, at + 1) | u8(bytes, at + 2)) === 0) {
+				zeros[texel] = 1;
 				zero++;
-				if (zeros) zeros[texel] = 1;
-			} else if (lit) lit[row + u32(columns, x)] = 1;
-		}
+			}
+		return zero;
 	}
+	// Each channel's low byte comes first, and the sign is the top bit of its high byte.
+	for (let texel = 0, at = 0; texel < texels; texel++, at += 8)
+		if (
+			(u8(bytes, at) | u8(bytes, at + 2) | u8(bytes, at + 4)) === 0 &&
+			((u8(bytes, at + 1) | u8(bytes, at + 3) | u8(bytes, at + 5)) & 0x7f) === 0
+		) {
+			zeros[texel] = 1;
+			zero++;
+		}
 	return zero;
+}
+
+/**
+ * A mask of a radiance payload's zero texels.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @returns {Uint8Array}
+ */
+function zeroMask(radiance) {
+	const zeros = new Uint8Array(radiance.width * radiance.height);
+	markZeroRadiance(radiance, zeros);
+	return zeros;
+}
+
+/**
+ * Marks in `lit` each texel of a direction grid that lies under a lit radiance texel, one that
+ * `zeros` does not mark, as `axisPairs` matches the two grids on each side.
+ *
+ * @param {Uint8Array} zeros
+ * @param {{ width: number, height: number }} radiance
+ * @param {import('./stats').DirectionPayload} direction
+ * @param {Uint8Array} lit
+ */
+function markLit(zeros, radiance, direction, lit) {
+	const xs = axisPairs(radiance.width, direction.width);
+	const ys = axisPairs(radiance.height, direction.height);
+	for (let y = 0; y < ys.length; y += 2) {
+		const from = u32(ys, y) * radiance.width;
+		const to = u32(ys, y + 1) * direction.width;
+		for (let x = 0; x < xs.length; x += 2)
+			if (zeros[from + u32(xs, x)] === 0) lit[to + u32(xs, x + 1)] = 1;
+	}
+}
+
+/**
+ * The texels of two grids along one side that lie over each other, as pairs of a radiance index and
+ * a direction index in one flat list. Where the direction is as fine as the radiance or coarser,
+ * each radiance texel pairs with the direction texel that holds its center. Where it is finer, each
+ * direction texel pairs with the radiance texel that holds its own center, so no direction texel
+ * misses the radiance under it.
+ *
+ * @param {number} radiance
+ * @param {number} direction
+ * @returns {Uint32Array}
+ */
+function axisPairs(radiance, direction) {
+	const finer = direction > radiance;
+	const count = finer ? direction : radiance;
+	const other = finer ? radiance : direction;
+	const pairs = new Uint32Array(count * 2);
+	for (let k = 0; k < count; k++) {
+		const over = Math.floor(((k + 0.5) * other) / count);
+		pairs[k * 2] = finer ? over : k;
+		pairs[k * 2 + 1] = finer ? k : over;
+	}
+	return pairs;
 }
 
 /**
@@ -336,8 +451,9 @@ function directionFigures(direction, lit) {
  * bytes per texel for `rgb8`, eight for `rgba16float`. The engine's memory holds a copy of those
  * levels until their upload ends. The page's JavaScript heap holds the downloaded payloads, a padded
  * copy of each while padding is on, the direction resampled to its level when the file holds
- * another size, and the buffer of both levels. `hostBytes` adds every copy, so a map with no unlit
- * texel, which the padding leaves as it is, takes less.
+ * another size, and the buffer of both levels. `hostBytes` adds those copies. The padding's and the
+ * measure's working arrays come on top, and a map with no unlit texel or no lit one, which the
+ * padding leaves as it is, takes less.
  *
  * @param {import('./stats').LightMapShape} map
  * @returns {import('./stats').LightMapMemory}
@@ -496,48 +612,136 @@ export function sampleRadiance(out, radiance, u, v) {
 }
 
 /**
+ * The sRGB byte that an `rgb8` map's texture holds for each value of a direction axis: the byte
+ * whose decoded value comes closest to the axis's place in the range from -1 to 1. Index it with
+ * the file's signed byte plus 127; the one signed byte below -127 takes the first entry. The
+ * engine writes a direction level with it.
+ *
+ * @returns {Uint8Array}
+ */
+export function directionSrgbBytes() {
+	if (srgbBytes) return srgbBytes;
+	const linear = srgbTable();
+	srgbBytes = new Uint8Array(255);
+	for (let entry = 0; entry < 255; entry++) {
+		const target = entry / 254;
+		let best = 0;
+		let error = Math.abs(number(linear, 0) - target);
+		for (let byte = 1; byte < 256; byte++) {
+			const next = Math.abs(number(linear, byte) - target);
+			if (next < error) {
+				error = next;
+				best = byte;
+			}
+		}
+		srgbBytes[entry] = best;
+	}
+	return srgbBytes;
+}
+
+/**
+ * The closest sRGB byte for each direction value, made at its first use.
+ *
+ * @type {Uint8Array | undefined}
+ */
+let srgbBytes;
+
+/**
+ * The value that a shader reads for each signed byte of a direction axis, as a share of a unit
+ * vector, indexed by the byte plus 128. An `rgb8` map's texture holds the sRGB byte of
+ * `directionSrgbBytes`, and an `rgba16float` map's the nearest half float, each at the axis's
+ * place from 0 to 1, which the shader maps back to -1 to 1. Without an encoding, the value is the
+ * file's byte over 127.
+ *
+ * @type {Map<string, Float64Array>}
+ */
+const axisTables = new Map();
+
+/**
+ * @param {import('./stats').LightMapEncoding | undefined} encoding
+ * @returns {Float64Array}
+ */
+function axisTable(encoding) {
+	const key = encoding ?? 'file';
+	const made = axisTables.get(key);
+	if (made) return made;
+	if (encoding !== undefined) radianceTexelBytes(encoding);
+	const table = new Float64Array(256);
+	for (let byte = -128; byte < 128; byte++) {
+		const place = byte / DIRECTION_UNIT / 2 + 0.5;
+		table[byte + 128] =
+			encoding === 'rgb8'
+				? number(srgbTable(), u8(directionSrgbBytes(), clamp(byte + 127, 0, 254))) * 2 - 1
+				: encoding === 'rgba16float'
+					? halfPrecision(place) * 2 - 1
+					: byte / DIRECTION_UNIT;
+	}
+	axisTables.set(key, table);
+	return table;
+}
+
+/**
+ * The half float nearest to `value`, as a float. A value this module rounds is never halfway
+ * between two half floats, so rounding to the nearest is enough.
+ *
+ * @param {number} value
+ * @returns {number}
+ */
+function halfPrecision(value) {
+	const size = Math.abs(value);
+	if (size === 0) return value;
+	const step = 2 ** (Math.max(Math.floor(Math.log2(size)), -14) - 10);
+	return Math.sign(value) * Math.round(size / step) * step;
+}
+
+/**
  * Samples a direction payload at a texture coordinate with a bilinear filter that clamps at the
  * edges. Writes the blended direction, as a share of a unit vector on each axis, into `out` and
- * returns it. The blend of two directions is shorter than either, and the blend of opposing ones
- * can reach zero, as the GPU's filter gives it; `directionWeight` reads such a vector as the shader
- * does.
+ * returns it. With the map's `encoding`, each texel's axes are the values that the engine's
+ * texture holds for them, as `directionWeight` needs them to match the GPU; without it, they are
+ * the file's bytes over 127. The blend of two directions is shorter than either, and the blend of
+ * opposing ones can reach zero, as the GPU's filter gives it.
  *
  * @template {import('./stats').Vec3Out} T
  * @param {T} out
  * @param {import('./stats').DirectionPayload} direction
  * @param {number} u
  * @param {number} v
+ * @param {import('./stats').LightMapEncoding} [encoding]
  * @returns {T}
  */
-export function sampleDirection(out, direction, u, v) {
+export function sampleDirection(out, direction, u, v, encoding) {
 	const { width, height, bytes } = direction;
 	requireSize(bytes, width, height, DIRECTION_BYTES, 'direction');
+	const table = axisTable(encoding);
 	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = texelsAround(
 		width,
 		height,
 		u,
 		v,
 	);
+	/** @param {number} at */
+	const value = (at) => number(table, i8(bytes, at) + 128);
 	for (let c = 0; c < 3; c++) {
-		const upper = i8(bytes, topLeft * 3 + c) * (1 - across) + i8(bytes, topRight * 3 + c) * across;
-		const lower =
-			i8(bytes, bottomLeft * 3 + c) * (1 - across) + i8(bytes, bottomRight * 3 + c) * across;
-		out[c] = (upper * (1 - down) + lower * down) / DIRECTION_UNIT;
+		const upper = value(topLeft * 3 + c) * (1 - across) + value(topRight * 3 + c) * across;
+		const lower = value(bottomLeft * 3 + c) * (1 - across) + value(bottomRight * 3 + c) * across;
+		out[c] = upper * (1 - down) + lower * down;
 	}
 	return out;
 }
 
 /**
  * The weight that the lit shader gives a directional light map at one pixel, and the direction it
- * weights by, written into `out`. `stored` is the sampled direction as a share of a unit vector on
- * each axis, `normal` the mesh's interpolated normal, and `shading` the normal after a normal map,
- * or the same normal without one. Both normals are unit vectors.
+ * weights by, written into `out`. `stored` is the sampled direction as the shader reads it, which
+ * `sampleDirection` gives with the map's encoding. `normal` is the mesh's interpolated normal, and
+ * `shading` the normal after a normal map, or the same normal without one. Both normals are unit
+ * vectors.
  *
  * A direction below the surface is mirrored into its hemisphere. A stored vector shorter than
  * `SHORT_DIRECTION` then leans toward the mesh's normal by the length it lacks, so a zero texel
  * becomes the normal and no vector reaches zero length. The weight is the ratio of the shading
  * normal's half-Lambert term to the mesh normal's: 1 without a normal map, between 0 and 2 with
- * one, and the value of a unit direction in the surface's hemisphere as it always was.
+ * one. For a unit direction in the surface's hemisphere, it is the ratio without the guard.
  *
  * @param {import('./stats').Vec3Out} out
  * @param {ArrayLike<number>} stored

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import null3d from '@null3d/vite-plugin';
 import { build, type Rollup } from 'vite';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import type { ModelMakers } from '../scene/assets';
 import { ResidencyGroups } from '../scene/residency';
 import type { Textures } from '../scene/textures';
 
@@ -119,20 +120,16 @@ describe('release builds', () => {
 				}) as typeof fetch;
 				const printed: string[] = [];
 				console.warn = (message: unknown) => printed.push(String(message));
-				const room = {
-					engineBytes: 1000,
-					engineMaximumBytes: 1010,
-					textureBytes: 0,
-					textureBudgetBytes: 0,
-				};
 				const made = { width: 3, height: 3 };
 				const textures = {
 					residency: new ResidencyGroups(),
-					memoryRoom: () => room,
+					memory: { budgetBytes: 0 },
 					fromDataLevels: () => made,
 					fromData: () => made,
 				} as unknown as Textures;
-				const shipped = await new Assets(textures, 'https://game.example/').loadLightMap(
+				// The engine memory has room for 10 bytes, and the map's two levels take 40.
+				const makers = { core: { glue: { heapRoom: () => 10 } } } as unknown as ModelMakers;
+				const shipped = await new Assets(textures, 'https://game.example/', makers).loadLightMap(
 					'/map.json',
 				);
 				// A release build drops the payload checks, but not the proof and the memory ones.
@@ -141,7 +138,7 @@ describe('release builds', () => {
 					'null3D W1444: proof-only light map; do not judge the venue: https://game.example/map.json',
 				);
 				expect(printed[1]).toStartWith('null3D W1445: light map https://game.example/map.json');
-				const reported = await new Assets(textures, 'https://game.example/').loadLightMap(
+				const reported = await new Assets(textures, 'https://game.example/', makers).loadLightMap(
 					'/map.json',
 					{ report: true, padding: 0 },
 				);
@@ -152,9 +149,12 @@ describe('release builds', () => {
 					'W1441',
 				]);
 				expect(reported.report?.file.radiance.zero).toBe(1);
-				const refused = new Assets(textures, 'https://game.example/').loadLightMap('/map.json', {
-					directionCheck: 'error',
-				});
+				const refused = new Assets(textures, 'https://game.example/', makers).loadLightMap(
+					'/map.json',
+					{
+						directionCheck: 'error',
+					},
+				);
 				await expect(refused).rejects.toThrow("directionCheck 'error' refused it for W1441");
 			} finally {
 				globalThis.fetch = realFetch;

@@ -656,6 +656,17 @@ fn take_back_reserve() {
     let _ = heap::take_reserve();
 }
 
+/// The bytes that a large request can still take under the memory's declared maximum: the maximum
+/// less the static part, the heap's reserve for small requests and what the allocations hold now.
+/// A load projects its own peak against it before it allocates. -1 for a memory without a maximum.
+#[wasm_bindgen(js_name = heapRoom)]
+pub fn heap_room() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return heap::room().map_or(-1.0, |bytes| bytes as f64);
+    #[cfg(not(target_arch = "wasm32"))]
+    -1.0
+}
+
 /// Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. A build whose memory
 /// has none is left with 0.
 #[wasm_bindgen(js_name = setMemoryMaximum)]

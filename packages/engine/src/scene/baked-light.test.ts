@@ -15,6 +15,7 @@ import {
 	writeBakedProbeGrid,
 } from './baked-light';
 import { Environment } from './environment';
+import { toHalfFloat } from './half-float';
 import { bakeProbes, LightProbeGridData } from './light-probes';
 import type { RaycastBatchHits } from './queries';
 import type { Scene } from './scene';
@@ -358,6 +359,22 @@ test('the metadata keeps every member that the reader does not know, frozen all 
 		expect(Object.isFrozen(part)).toBe(true);
 });
 
+test('a metadata member named __proto__ stays a member and changes no prototype', () => {
+	const text = `{"format":"null3d.baked-light","version":2,"kind":"light-map","width":1,"height":1,"encoding":"rgb8","radianceFile":"r.bin","__proto__":{"proofOnly":true,"polluted":1}}`;
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const { metadata } = file;
+	expect(Object.getPrototypeOf(metadata)).toBe(Object.prototype);
+	expect(Object.hasOwn(metadata, '__proto__')).toBe(true);
+	expect(metadata.proofOnly).toBeUndefined();
+	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+	expect(Object.isFrozen(Object.getOwnPropertyDescriptor(metadata, '__proto__')?.value)).toBe(true);
+	// The member's proofOnly is not the metadata's own, so it raises no W1444.
+	const memory = lightMapFileMemory(file, 0);
+	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
+	expect(metadataWarnings(file, ADDRESS, memory, room, 0)).toEqual([]);
+});
+
 test('metadata nested deeper than the call stack still freezes', () => {
 	const depth = 20_000;
 	const text = `{"format":"null3d.baked-light","version":2,"kind":"light-map","width":1,"height":1,"encoding":"rgb8","radianceFile":"r.bin","deep":${'['.repeat(depth)}${']'.repeat(depth)}}`;
@@ -431,6 +448,54 @@ test('W1441 counts the zero directions that the resample makes from opposing one
 	expect(report?.loaded.direction).toMatchObject({ width: 1, height: 1, zero: 1, zeroUnderLit: 1 });
 });
 
+test('W1441 leaves out the zero directions that the padding fills, and counts those past its ring', () => {
+	// A 16 x 2 radiance, lit all through, over a direction file at its 8 x 1 level: one set texel,
+	// then seven zero ones. The direction's ring is half the radiance's, rounded up.
+	const file = mapFile(16, 2, 'rgb8', true, 8, 1);
+	const radiance = new Uint8Array(16 * 2 * 3).fill(90);
+	const direction = new Int8Array(8 * 3);
+	direction.set([0, 127, 0]);
+	const zeroUnderLit = (padding: number) => {
+		const { codes, report, warnings } = payloadCodes(file, radiance, direction, {
+			padding,
+			report: true,
+		});
+		return [codes, report?.loaded.direction?.zeroUnderLit, warnings[0]?.message ?? ''] as const;
+	};
+	const [codes, unpadded, message] = zeroUnderLit(0);
+	expect(codes).toEqual(['W1441']);
+	expect(unpadded).toBe(7);
+	expect(message).toContain('7 of 8 texels of its 8 x 1 direction level');
+	// A ring of 1 fills the next texel, and a ring of 4 the next four.
+	expect(zeroUnderLit(2)[1]).toBe(6);
+	expect(zeroUnderLit(8)[1]).toBe(3);
+	// A ring that reaches every zero texel leaves none to count.
+	expect(zeroUnderLit(14)[0]).toEqual([]);
+});
+
+test('the padding fills exactly the radiance texels that the figures count as zero', () => {
+	// A 5 x 1 half-float radiance: lit, a negative zero, NaN, a zero with alpha 1, lit. A NaN texel
+	// holds bits, so both count it as lit; a negative zero and a zero color count as zero.
+	const file = mapFile(5, 1, 'rgba16float');
+	const halves = new Uint16Array(5 * 4);
+	halves.set([toHalfFloat(1), toHalfFloat(1), toHalfFloat(1), toHalfFloat(1)], 0);
+	halves.set([0x8000, 0x8000, 0x8000, 0], 4);
+	halves.set([0x7e00, 0x7e00, 0x7e00, toHalfFloat(1)], 8);
+	halves.set([0, 0, 0, toHalfFloat(1)], 12);
+	halves.set([toHalfFloat(1), toHalfFloat(1), toHalfFloat(1), toHalfFloat(1)], 16);
+	const radiance = new Uint8Array(halves.buffer);
+	const { report } = payloadCodes(file, radiance, undefined, { padding: 1, report: true });
+	expect(report?.file.radiance.zero).toBe(2);
+	expect(report?.loaded.radiance.zero).toBe(0);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, [2, 1], 1);
+	const padded = new Uint16Array(map.radiance.buffer, map.radiance.byteOffset, 20);
+	const changed = [0, 1, 2, 3, 4].filter(
+		(texel) =>
+			padded[texel * 4] !== halves[texel * 4] || padded[texel * 4 + 3] !== halves[texel * 4 + 3],
+	);
+	expect(changed).toEqual([1, 3]);
+});
+
 test('direction texels that are not unit vectors raise W1442 from the file’s own texels', () => {
 	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
 	const direction = uniformDirection(4, 0, 127, 0);
@@ -495,7 +560,7 @@ test('the report gives the files’ figures, the loaded figures and the memory',
 });
 
 test('a proof-only map raises W1444, and a map past a memory limit raises W1445', () => {
-	const room = { engineBytes: 0, engineMaximumBytes: 0, textureBytes: 0, textureBudgetBytes: 0 };
+	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
 	/** The warnings of a map's metadata, with `inFlight` bytes of other loads. */
 	const warn = (file: BakedLightMapFile, given: Partial<typeof room>, inFlight = 0) =>
 		metadataWarnings(file, ADDRESS, lightMapFileMemory(file, 8), { ...room, ...given }, inFlight);
@@ -505,24 +570,35 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	expect(warning?.code).toBe('W1444');
 	expect(warning?.message).toStartWith(`proof-only light map; do not judge the venue: ${ADDRESS}`);
 	// Only the value true marks a proof.
-	expect(warn({ ...file, metadata: { ...file.metadata, proofOnly: 'yes' } }, {})).toEqual([]);
+	for (const proofOnly of ['yes', 1, 'true', null, {}])
+		expect(warn({ ...file, metadata: { ...file.metadata, proofOnly } }, {})).toEqual([]);
 	// A 4096 x 4096 half-float map takes 128 MiB at level 0 and 32 MiB at level 1.
 	const big = mapFile(4096, 4096, 'rgba16float', true, 2048, 2048);
 	const MiB = 1024 * 1024;
-	const engine = warn(big, { engineBytes: 100 * MiB, engineMaximumBytes: 256 * MiB });
+	const engine = warn(big, { engineRoomBytes: 150 * MiB });
 	expect(engine.map((each) => each.code)).toEqual(['W1445']);
 	expect(engine[0]?.message).toContain(
-		`light map ${ADDRESS}: its two levels take 160.0 MiB of engine memory, which with the 100.0 MiB that the memory holds now projects 260.0 MiB, past the memory maximum of 256.0 MiB`,
+		`light map ${ADDRESS}: its two levels need 160.0 MiB of engine memory, past the 150.0 MiB that the memory has left under its maximum`,
 	);
-	const budget = warn(big, { textureBytes: 10 * MiB, textureBudgetBytes: 128 * MiB });
+	// The budget weighs the map's own levels, since the budget drops other textures' levels.
+	const budget = warn(big, { textureBudgetBytes: 128 * MiB });
 	expect(budget[0]?.message).toContain(
-		'projects 170.0 MiB, past the texture memory budget of 128.0 MiB',
+		'its levels take 160.0 MiB of GPU memory, past the texture memory budget of 128.0 MiB on their own',
 	);
+	expect(warn(big, { textureBudgetBytes: 160 * MiB })).toEqual([]);
 	// Room enough raises nothing, until other loads in flight fill it.
-	expect(warn(big, { engineMaximumBytes: 200 * MiB })).toEqual([]);
-	const crowded = warn(big, { engineMaximumBytes: 200 * MiB }, 50 * MiB);
+	expect(warn(big, { engineRoomBytes: 200 * MiB })).toEqual([]);
+	const crowded = warn(big, { engineRoomBytes: 200 * MiB }, 50 * MiB);
 	expect(crowded[0]?.message).toContain(
-		'with the 0 bytes that the memory holds now, the 50.0 MiB of light-map loads in flight projects 210.0 MiB',
+		'its two levels need 160.0 MiB of engine memory, and other light-map loads hold 50.0 MiB more until their uploads end, 210.0 MiB in all, past the 200.0 MiB',
+	);
+	// A memory without a maximum, as a single-threaded page has, has no room to pass.
+	expect(warn(big, { engineRoomBytes: -1 }, 4096 * MiB)).toEqual([]);
+	// Both limits passed name both in one warning.
+	const both = warn(big, { engineRoomBytes: MiB, textureBudgetBytes: MiB });
+	expect(both).toHaveLength(1);
+	expect(both[0]?.message).toContain(
+		'under its maximum, so the load can fail for lack of memory; its levels take',
 	);
 });
 

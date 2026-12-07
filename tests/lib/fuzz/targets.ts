@@ -501,14 +501,8 @@ export const TARGETS: readonly Target[] = [
 			const directionBytes =
 				file.directionFile === undefined ? undefined : new ArrayBuffer(direction);
 			const memory = lightMapFileMemory(file, 8);
-			// A small memory maximum and budget, so every map passes them and the warning's text is
-			// made.
-			const room = {
-				engineBytes: 1,
-				engineMaximumBytes: 1,
-				textureBytes: 1,
-				textureBudgetBytes: 1,
-			};
+			// Little room and a small budget, so every map passes them and the warning's text is made.
+			const room = { engineRoomBytes: 0, textureBudgetBytes: 1 };
 			metadataWarnings(file, 'fuzz/light-map.json', memory, room, 1);
 			const map = readLightMapPayloads(
 				file,
