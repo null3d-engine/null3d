@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
@@ -271,26 +271,11 @@ export async function auditTextures(doc, model, padding, measure) {
 	};
 }
 
-/** The short names of the image types in the report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/ktx2', 'KTX2'],
-	['image/webp', 'WebP'],
-]);
-
 /** The islands at risk that the printed report names for each texture. */
 const SHOWN_AT_RISK = 10;
 
 /** The pairs of closest islands that the printed report gives for each texture. */
 const SHOWN_CLOSEST = 3;
-
-/**
- * A share as a percentage with three decimals.
- *
- * @param {number} share
- */
-const percent = (share) => `${(100 * share).toFixed(3)}%`;
 
 /** @param {number} n */
 const whole = (n) => n.toLocaleString('en-US');
@@ -346,7 +331,7 @@ function riskLine(island, audit, meshes) {
  * @returns {string[]}
  */
 function textureLines(audit, meshes, padding) {
-	const type = TYPE_NAMES.get(audit.mimeType) ?? (audit.mimeType || 'no type');
+	const type = imageTypeName(audit.mimeType);
 	const size =
 		audit.width > 0
 			? `, ${audit.width} x ${audit.height}, ${counted(audit.levels, 'mip level')}`

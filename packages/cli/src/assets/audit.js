@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { imageHeader } from './audit-image.js';
 import {
 	classOf,
@@ -678,21 +678,6 @@ async function measureAll(measures) {
 	}
 }
 
-/** A share as a percentage with two decimals. */
-const percent = (/** @type {number} */ share) => `${(100 * share).toFixed(2)}%`;
-
-/** The short names of the image types in the printed report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/webp', 'WebP'],
-	['image/avif', 'AVIF'],
-	['image/ktx2', 'KTX2'],
-]);
-
-/** An image type as the printed report names it. */
-const typeName = (/** @type {string} */ type) => TYPE_NAMES.get(type) ?? (type || 'no type');
-
 /** A class as a message names it. */
 const className = (/** @type {string | null} */ name) =>
 	name === null ? 'the budget file' : `class ${name}`;
@@ -755,7 +740,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 			check('imageTypes', rules.imageTypes.includes(image.mimeType), {
 				value: image.mimeType,
 				limit: rules.imageTypes,
-				message: `the type of ${image.name} is ${typeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(typeName).join(', ')} only`,
+				message: `the type of ${image.name} is ${imageTypeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(imageTypeName).join(', ')} only`,
 			});
 		if (kind === 'model' && rules.unreferencedImages === false)
 			check('unreferencedImages', image.uses.length > 0, {
@@ -785,7 +770,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 				limit: maxBlack,
 				message:
 					image.black !== null
-						? `${image.name} is ${percent(image.black)} pure black, more than the ${percent(maxBlack)} that ${owner} allows; fill the space between its UV islands with assets pad`
+						? `${image.name} is ${percent(image.black, 2)} pure black, more than the ${percent(maxBlack, 2)} that ${owner} allows; fill the space between its UV islands with assets pad`
 						: `the black share of ${image.name} cannot be measured, since ${image.unmeasured}`,
 			});
 	}
@@ -990,7 +975,7 @@ export async function auditModels(input, budget, root) {
 function imageLine(image) {
 	const roles = [...new Set(image.uses.map((use) => use.role))];
 	const format = [
-		image.format ?? typeName(image.mimeType),
+		image.format ?? imageTypeName(image.mimeType),
 		image.codec?.toUpperCase(),
 		image.width > 0 ? `${image.width} x ${image.height}` : 'size unknown',
 		image.levels > 1 ? `${image.levels} levels` : undefined,
@@ -1002,7 +987,7 @@ function imageLine(image) {
 	const facts = [];
 	if (image.gutter !== null)
 		facts.push(`${(100 * image.gutter).toFixed(1)}% of its texels between UV islands`);
-	if (image.black !== null) facts.push(`${percent(image.black)} pure black`);
+	if (image.black !== null) facts.push(`${percent(image.black, 2)} pure black`);
 	if (image.unmeasured) facts.push(`not measured: ${image.unmeasured}`);
 	return `  ${image.name} (${readers}; ${format}; ${shownBytes(image.bytes)} ${where})${facts.length > 0 ? `: ${facts.join(', ')}` : ''}`;
 }

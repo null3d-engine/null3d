@@ -53,7 +53,7 @@ const TILED_SPAN = 4;
  * @param {ArrayLike<number>} array
  * @param {number} i
  */
-const at = (array, i) => /** @type {number} */ (array[i]);
+export const at = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The value at an index that the caller knows lies inside a byte array. Each kind of array has

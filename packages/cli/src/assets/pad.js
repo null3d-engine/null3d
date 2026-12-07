@@ -5,7 +5,7 @@
 import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { imageOf, MESHOPT, patchGltf, readGltfFile } from './glb-patch.js';
 import { findModels, MODEL_FILE } from './optimize.js';
@@ -269,21 +269,6 @@ async function planImages(io, path, root, works) {
 }
 
 /**
- * A share as a percentage with three decimals.
- *
- * @param {number} share
- */
-const percent = (share) => `${(100 * share).toFixed(3)}%`;
-
-/** The short names of the image types in the report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/ktx2', 'KTX2'],
-	['image/webp', 'WebP'],
-]);
-
-/**
  * The record of one image in the report.
  *
  * @typedef {object} PadImageRecord
@@ -339,7 +324,7 @@ function imageRecord(entry, result) {
  * @param {PadImageRecord} record
  */
 function imageLine(record) {
-	const type = TYPE_NAMES.get(record.mimeType) ?? (record.mimeType || 'no type');
+	const type = imageTypeName(record.mimeType);
 	const size = record.width > 0 ? `, ${record.width} x ${record.height}` : '';
 	const facts = [];
 	if (record.gutter !== null)

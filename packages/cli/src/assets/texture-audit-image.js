@@ -10,6 +10,7 @@
 import { imageHeader } from './audit-image.js';
 import { fillSource, fullLevels } from './pad-image.js';
 import {
+	at,
 	centerMask,
 	darkestValue,
 	darkTexel,
@@ -95,14 +96,6 @@ import {
 
 /** The distance of a texel that a walk does not reach. */
 const FAR = 0xffff;
-
-/**
- * The value at an index that the caller knows lies inside the array.
- *
- * @param {ArrayLike<number>} array
- * @param {number} i
- */
-const at = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The axes on which a texture's samplers read across its border: those whose wrap mode repeats it.
