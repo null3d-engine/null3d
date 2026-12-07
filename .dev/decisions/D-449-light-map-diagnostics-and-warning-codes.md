@@ -85,12 +85,13 @@ No picture changes. The warnings print to the console and the report is data.
   - the report of a load, with the memory that it takes;
   - bilinear samples of either payload;
   - a JS copy of the shader's guarded direction weight.
-- A test checks each declaration file against its module both ways: the values that each
-  exports, and the types of each value.
+- A test checks each declaration file that the engine ships against its module both ways: the
+  values that each exports, and the types of each value. A second test plants faults in a copy of
+  the files, which the check must find.
 - The memory's `hostBytes` counts every array that the load makes on the JavaScript heap, each at
   the most it can take. It counts the payloads, the padding's mask, copy and list of unlit texels
   for each payload, the resampled direction and the level buffer. A load that measures adds its
-  masks of zero and lit texels, its pairs of texels and its count of holes. A test wraps the
+  masks of zero and lit texels and its count of holes. A test wraps the
   constructors of the arrays and finds the bytes that a load makes equal to the figure, for a map
   with one lit texel. W1445's message states the figure.
 - The map's sizes alone set the most that each array of a load takes. The padding keeps one list
@@ -110,11 +111,13 @@ No picture changes. The warnings print to the console and the report is data.
 - W1441 counts zero-length direction texels at the direction level, after the padding and the
   resample, where the file's own radiance is lit. An all-zero direction file raises it too. The
   message says what such a texel draws under the shader's guard: light as if it fell straight onto
-  the surface, without the normal map's relief. A
-  direction texel lies under lit radiance when, on each side, it holds a lit radiance texel's
-  center. Where the direction is finer than the radiance, its own center falls on that texel
-  instead, so a finer direction file has no texel that misses the light under it. A direction of
-  any size then maps onto the radiance with no rounding rule of its own.
+  the surface, without the normal map's relief.
+- A direction texel lies under lit radiance when any part of a lit radiance texel overlaps it.
+  Both payloads span the same page, so a direction of any size maps onto the radiance with no
+  rounding rule of its own, coarser or finer. A surface on any part of a lit texel reads the
+  direction texel over that part, so a zero one there loses the relief. A test holds a 5 x 1 map
+  lit in its middle texel alone, under a 2 x 1 direction whose zero texel lies over half of the
+  lit one.
 - W1442 counts direction file texels whose length lies more than 2 steps from 127.
 - A development build raises those three, and so does any build for a load with `report: true`.
 - The checks, the figures and their messages load as a file of their own, on the first load that
@@ -175,6 +178,10 @@ Rejected:
   would fire on every healthy bake.
 - Judging lit texels by the padded radiance. The padding's ring is not the bake's light, so a zero
   direction there is not a fault.
+- Matching the grids by texel centers: a coarser direction texel under light when it holds a lit
+  radiance texel's center, a finer one when its own center falls on a lit texel. Each texel then
+  meets one texel of the other grid on each side, so a zero direction texel over part of a lit
+  texel can go uncounted, though a surface there reads it.
 - A public figures API inside the engine's main entry. The module without imports serves a Node
   tool and a page alike, and a page that loads no baked light file downloads none of it.
 - The checks in the reader's own file. A production page that loads a light map would download

@@ -191,8 +191,8 @@ export interface LightMapDirectionStats {
 	/** The texels whose three axes are zero. */
 	readonly zero: number;
 	/**
-	 * The zero texels that lie under lit radiance. For the loaded direction, the file's own
-	 * radiance decides which texels are lit, so the padding's ring does not count.
+	 * The zero texels that any part of a lit radiance texel overlaps. For the loaded direction, the
+	 * file's own radiance decides which texels are lit, so the padding's ring does not count.
 	 */
 	readonly zeroUnderLit: number;
 	/** The texels whose y axis is below zero. */

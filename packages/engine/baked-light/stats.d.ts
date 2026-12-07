@@ -61,7 +61,7 @@ export interface DirectionStats {
 	readonly texels: number;
 	/** The texels whose three axes are zero. */
 	readonly zero: number;
-	/** The zero texels that lie under radiance that is not zero. */
+	/** The zero texels that any part of a radiance texel that is not zero overlaps. */
 	readonly zeroUnderLit: number;
 	/** The texels whose y axis is below zero. */
 	readonly down: number;
@@ -136,8 +136,8 @@ export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
 
 /**
  * The figures of a direction payload. `litRadiance`, of any size, decides which texels lie under
- * lit radiance; without it, none does. Throws an `Error` when a payload's bytes do not match its
- * size.
+ * lit radiance: those that any part of a lit texel of it overlaps. Without it, none does. Throws an
+ * `Error` when a payload's bytes do not match its size.
  */
 export declare function directionStats(
 	direction: DirectionPayload,

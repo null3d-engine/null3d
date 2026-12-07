@@ -131,9 +131,9 @@ function paddingBytes(texels, texelBytes) {
  * each can take: the downloaded payloads; while padding is on, the padding's mask, padded copy and
  * list of unlit texels for each payload; the direction resampled to its level when the file holds
  * another size; the buffer of the levels; and, for a load that `measures` its payloads, the masks
- * of zero texels and of texels under light, the pairs of texels that match the direction to the
- * radiance, and the count of enclosed holes, for the files and for what the load made of them. A
- * map with fewer unlit texels, or one that the padding leaves as it is, takes less.
+ * of zero texels and of texels under light and the count of enclosed holes, for the files and for
+ * what the load made of them. A map with fewer unlit texels, or one that the padding leaves as it
+ * is, takes less.
  *
  * @param {import('./payload').LightMapShape} map
  * @returns {import('./payload').LightMapMemory}
@@ -161,14 +161,8 @@ export function lightMapMemory(map) {
 		if (padding > 0) hostBytes += paddingBytes(fileTexels, DIRECTION_BYTES);
 		if (fileWidth !== levelWidth || fileHeight !== levelHeight)
 			hostBytes += levelTexels * DIRECTION_BYTES;
-		// A lit mask for each direction, and the pairs of a 4-byte radiance index and a 4-byte
-		// direction index along each side of the larger grid.
-		if (map.measures)
-			hostBytes +=
-				fileTexels +
-				levelTexels +
-				8 * (Math.max(width, fileWidth) + Math.max(height, fileHeight)) +
-				8 * (width + height);
+		// A mask of the texels under light for each direction.
+		if (map.measures) hostBytes += fileTexels + levelTexels;
 	}
 	if (map.direction && texels > 1) {
 		// Both levels go into one buffer for the upload.

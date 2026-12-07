@@ -64,11 +64,10 @@ export function radianceStats(radiance) {
 }
 
 /**
- * The figures of a direction payload. A direction texel lies under lit radiance when, on each side,
- * it holds the center of a texel of `litRadiance` that is not zero, or its own center falls on that
- * texel where the direction is the finer. So the two payloads may have any sizes. Without
- * `litRadiance`, no texel lies under light. The length and axis figures leave the zero-length texels
- * out: an unlit texel of a bake is zero, and its own count gives it.
+ * The figures of a direction payload. A direction texel lies under lit radiance when any part of a
+ * texel of `litRadiance` that is not zero overlaps it, so the two payloads may have any sizes.
+ * Without `litRadiance`, no texel lies under light. The length and axis figures leave the
+ * zero-length texels out: an unlit texel of a bake is zero, and its own count gives it.
  *
  * @param {import('./stats').DirectionPayload} direction
  * @param {import('./stats').RadiancePayload} [litRadiance]
@@ -181,8 +180,9 @@ function zeroMask(radiance) {
 }
 
 /**
- * Marks in `lit` each texel of a direction grid that lies under a lit radiance texel, one that
- * `zeros` does not mark, as `axisPairs` matches the two grids on each side.
+ * Marks in `lit` each texel of a direction grid that any part of a lit radiance texel overlaps:
+ * one that `zeros` does not mark. Both grids span the same page, so on each side a direction
+ * texel covers every radiance texel that reaches inside its span.
  *
  * @param {Uint8Array} zeros
  * @param {{ width: number, height: number }} radiance
@@ -190,38 +190,39 @@ function zeroMask(radiance) {
  * @param {Uint8Array} lit
  */
 function markLit(zeros, radiance, direction, lit) {
-	const xs = axisPairs(radiance.width, direction.width);
-	const ys = axisPairs(radiance.height, direction.height);
-	for (let y = 0; y < ys.length; y += 2) {
-		const from = u32(ys, y) * radiance.width;
-		const to = u32(ys, y + 1) * direction.width;
-		for (let x = 0; x < xs.length; x += 2)
-			if (zeros[from + u32(xs, x)] === 0) lit[to + u32(xs, x + 1)] = 1;
+	const { width, height } = radiance;
+	const columns = direction.width;
+	const rows = direction.height;
+	// An edge between two direction texels ends the radiance texels of the one before it at the
+	// first radiance texel past the edge, and starts those of the next at the texel that holds it.
+	for (let y = 0, top = 0; y < rows; y++) {
+		const down = ((y + 1) * height) / rows;
+		const bottom = Math.ceil(down);
+		for (let x = 0, left = 0; x < columns; x++) {
+			const across = ((x + 1) * width) / columns;
+			lit[y * columns + x] = anyLit(zeros, width, left, Math.ceil(across), top, bottom);
+			left = Math.floor(across);
+		}
+		top = Math.floor(down);
 	}
 }
 
 /**
- * The texels of two grids along one side that lie over each other, as pairs of a radiance index and
- * a direction index in one flat list. Where the direction is as fine as the radiance or coarser,
- * each radiance texel pairs with the direction texel that holds its center. Where it is finer, each
- * direction texel pairs with the radiance texel that holds its own center, so no direction texel
- * misses the radiance under it.
+ * 1 when a texel in the columns from `left` to before `right` and the rows from `top` to before
+ * `bottom` of a mask `width` texels wide is lit, one that the mask does not mark; else 0.
  *
- * @param {number} radiance
- * @param {number} direction
- * @returns {Uint32Array}
+ * @param {Uint8Array} zeros
+ * @param {number} width
+ * @param {number} left
+ * @param {number} right
+ * @param {number} top
+ * @param {number} bottom
+ * @returns {0 | 1}
  */
-function axisPairs(radiance, direction) {
-	const finer = direction > radiance;
-	const count = finer ? direction : radiance;
-	const other = finer ? radiance : direction;
-	const pairs = new Uint32Array(count * 2);
-	for (let k = 0; k < count; k++) {
-		const over = Math.floor(((k + 0.5) * other) / count);
-		pairs[k * 2] = finer ? over : k;
-		pairs[k * 2 + 1] = finer ? k : over;
-	}
-	return pairs;
+function anyLit(zeros, width, left, right, top, bottom) {
+	for (let y = top; y < bottom; y++)
+		for (let x = left; x < right; x++) if (zeros[y * width + x] === 0) return 1;
+	return 0;
 }
 
 /**

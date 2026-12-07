@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-import ts from 'typescript';
 import type * as stats from '../../baked-light/stats.js';
 import {
 	DIRECTION_UNIT,
@@ -71,10 +69,6 @@ test('the figures import only the core, which imports nothing, so Node runs both
 	};
 	expect(await imports('payload.js')).toEqual([]);
 	expect(await imports('stats.js')).toEqual(['./payload.js', './payload.js']);
-});
-
-test('each declaration file declares what its module exports, with the same types both ways', () => {
-	expect(declarationFaults(['payload', 'stats'])).toEqual([]);
 });
 
 test('the shared module’s figures fit the public report types both ways', () => {
@@ -326,7 +320,7 @@ test('a direction of zero texels alone gives zero lengths and axes', () => {
 	});
 });
 
-test('a direction texel lies under lit radiance when a lit radiance texel’s center is inside it', () => {
+test('a direction texel lies under lit radiance when any part of a lit radiance texel overlaps it', () => {
 	// A 4 x 2 radiance over a 2 x 1 direction: radiance columns 0 and 1 fall in direction texel 0.
 	const radiance = rgb8(4, 2, [
 		[0, 0, 0],
@@ -343,8 +337,7 @@ test('a direction texel lies under lit radiance when a lit radiance texel’s ce
 		[0, 0, 0],
 	]);
 	expect(lightMapStats(radiance, direction).direction?.zeroUnderLit).toBe(1);
-	// A direction larger than the radiance lies under light wherever its own center falls on a lit
-	// texel.
+	// A direction larger than the radiance lies under light wherever a lit texel lies under it.
 	const small = rgb8(1, 1, [[5, 5, 5]]);
 	const zeroDirections = (width: number, height: number) =>
 		directions(
@@ -362,7 +355,7 @@ test('a direction texel lies under lit radiance when a lit radiance texel’s ce
 	expect(lightMapStats(lit(4, 4), zeroDirections(8, 8)).direction?.zeroUnderLit).toBe(64);
 	expect(lightMapStats(lit(3, 3), zeroDirections(7, 7)).direction?.zeroUnderLit).toBe(49);
 	// Finer across and coarser down: the one lit texel of a 2 x 4 radiance, in its last row, lies
-	// under the two texels of a 4 x 1 direction whose centers fall across it.
+	// under the two texels of a 4 x 1 direction that lie over it.
 	const lastRow = rgb8(2, 4, [
 		[0, 0, 0],
 		[0, 0, 0],
@@ -374,9 +367,25 @@ test('a direction texel lies under lit radiance when a lit radiance texel’s ce
 		[0, 0, 0],
 	]);
 	expect(lightMapStats(lastRow, zeroDirections(4, 1)).direction?.zeroUnderLit).toBe(2);
-	// A 3 x 3 direction over an 8 x 8 radiance: radiance columns 0-2, 3-4 and 5-7 fall in direction
-	// columns 0, 1 and 2, and the rows likewise. Lit texels at (3, 4) and (7, 0) lie in direction
-	// texels (1, 1) and (2, 0).
+	// A 5 x 1 radiance lit in its middle texel alone, under a 2 x 1 direction: each direction texel
+	// covers half of that texel, so the zero one lies under light though the lit texel's center
+	// falls in the other.
+	const middle = rgb8(5, 1, [
+		[0, 0, 0],
+		[0, 0, 0],
+		[5, 5, 5],
+		[0, 0, 0],
+		[0, 0, 0],
+	]);
+	const half = directions(2, 1, [
+		[0, 0, 0],
+		[0, 127, 0],
+	]);
+	expect(lightMapStats(middle, half).direction?.zeroUnderLit).toBe(1);
+	expect(lightMapStats(middle, zeroDirections(2, 1)).direction?.zeroUnderLit).toBe(2);
+	// A 3 x 3 direction over an 8 x 8 radiance: direction columns 0, 1 and 2 lie over radiance
+	// columns 0-2, 2-5 and 5-7, and the rows likewise. Lit texels at (3, 4) and (7, 0) lie under
+	// direction texels (1, 1) and (2, 0) alone.
 	const cells = Array.from({ length: 64 }, () => [0, 0, 0]);
 	cells[4 * 8 + 3] = [5, 5, 5];
 	cells[7] = [5, 5, 5];
@@ -456,10 +465,10 @@ test('the memory estimate counts both levels, every array of the load and the pe
 		peakBytes: (texels + level) * 4 + host,
 	});
 	// A load that measures adds a mask of zero texels for the file and for the load, the count of
-	// enclosed holes for each, a lit mask for each direction, and the pairs that match the grids.
+	// enclosed holes for each, and a lit mask for each direction.
 	const holes = Math.ceil(4096 / 2) * 67;
 	expect(lightMapMemory({ ...shape, measures: true }).hostBytes).toBe(
-		host + 2 * (texels + holes) + level * 2 + 8 * 8192 + 8 * 8192,
+		host + 2 * (texels + holes) + level * 2,
 	);
 	// A direction file at the radiance's size takes a resampled copy at the level's size, and no
 	// padding takes no padded copies.
@@ -681,76 +690,3 @@ test('the direction diff measures angles and counts texels that became or stoppe
 		maxAngle: 0,
 	});
 });
-
-/**
- * The faults between each shared module of `names` and its declaration file: a value that one
- * exports and the other does not, or a type of the module that the declaration's does not match in
- * both directions. The check reads the module under another name beside its declaration file, so
- * the module's own annotations still name the declaration files' types, and TypeScript gives the
- * module's types rather than the declaration's.
- */
-function declarationFaults(names: readonly string[]): string[] {
-	const folder = new URL('../../baked-light/', import.meta.url).pathname;
-	const options: ts.CompilerOptions = {
-		allowJs: true,
-		strict: true,
-		noEmit: true,
-		skipLibCheck: true,
-		target: ts.ScriptTarget.ES2023,
-		module: ts.ModuleKind.ESNext,
-		moduleResolution: ts.ModuleResolutionKind.Bundler,
-		lib: ['lib.es2024.d.ts'],
-		types: [],
-	};
-	const written = (name: string) => join(folder, `${name}.written.js`);
-	const check = (name: string) => join(folder, `${name}.check.ts`);
-	const files = new Map<string, string>();
-	for (const name of names) {
-		// A module's imports of its neighbors read the neighbors' modules too.
-		const code = ts.sys.readFile(join(folder, `${name}.js`)) ?? '';
-		files.set(written(name), code.replaceAll(/from '\.\/([\w-]+)\.js'/g, "from './$1.written.js'"));
-		files.set(
-			check(name),
-			`import * as written from './${name}.written.js';\nimport type * as declared from './${name}';\nexport const forward: typeof declared = written;\nexport const back: typeof written = {} as typeof declared;\n`,
-		);
-	}
-	const host = ts.createCompilerHost(options);
-	const { fileExists, getSourceFile, readFile } = host;
-	host.fileExists = (name) => files.has(name) || fileExists.call(host, name);
-	host.readFile = (name) => files.get(name) ?? readFile.call(host, name);
-	host.getSourceFile = (name, version, onError, fresh) => {
-		const text = files.get(name);
-		if (text === undefined) return getSourceFile.call(host, name, version, onError, fresh);
-		return ts.createSourceFile(name, text, version, true);
-	};
-	const program = ts.createProgram({ rootNames: names.map(check), options, host });
-	const checker = program.getTypeChecker();
-	const faults = names.flatMap((name) =>
-		program
-			.getSemanticDiagnostics(program.getSourceFile(check(name)))
-			.map((found) => `${name}: ${ts.flattenDiagnosticMessageText(found.messageText, ' ')}`),
-	);
-	/** The values that a module exports, by name. */
-	const values = (path: string) => {
-		const file = program.getSourceFile(path);
-		const symbol = file && checker.getSymbolAtLocation(file);
-		if (!symbol) return [];
-		return checker
-			.getExportsOfModule(symbol)
-			.filter((found) => {
-				const target = found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
-				return (target.flags & ts.SymbolFlags.Value) !== 0;
-			})
-			.map((found) => found.name)
-			.sort();
-	};
-	for (const name of names) {
-		const module = values(written(name));
-		const declared = values(join(folder, `${name}.d.ts`));
-		for (const value of declared)
-			if (!module.includes(value)) faults.push(`${name}: the module does not export ${value}`);
-		for (const value of module)
-			if (!declared.includes(value)) faults.push(`${name}: the declarations leave out ${value}`);
-	}
-	return faults;
-}

@@ -431,6 +431,18 @@ test('a zero direction under lit radiance raises W1441, and one under unlit radi
 	expect(payloadCodes(file, litRadiance([0, 1, 4, 5]), direction).codes).toEqual([]);
 });
 
+test('W1441 counts a zero direction that half of a lit radiance texel lies under', () => {
+	// The reviewer's case: a 5 x 1 map lit in its middle texel alone, whose direction level of
+	// 2 x 1 texels holds a zero texel over the left half of the lit texel.
+	const file = mapFile(5, 1, 'rgb8', true, 2, 1);
+	const radiance = new Uint8Array(5 * 3);
+	radiance.fill(90, 2 * 3, 3 * 3);
+	const direction = new Int8Array([0, 0, 0, 0, 127, 0]);
+	const result = payloadCodes(file, radiance, direction, { padding: 0, report: true });
+	expect(result.codes).toEqual(['W1441']);
+	expect(result.report?.loaded.direction?.zeroUnderLit).toBe(1);
+});
+
 test('a direction file of zero-length texels alone raises W1441 though no texel is lit', () => {
 	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
 	const { codes, warnings } = payloadCodes(file, new Uint8Array(48), uniformDirection(4, 0, 0, 0), {

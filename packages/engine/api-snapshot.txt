@@ -3393,10 +3393,10 @@ export interface Card {
 	vertices: number[];
 }
 
-export const LOD_FLOOR_TRIANGLES: number;
-export const LOD_MAX_LEVELS: number;
-export const LOD_MIN_TRIANGLES: number;
-export const LOD_STEP: number;
+export const LOD_FLOOR_TRIANGLES: 32;
+export const LOD_MAX_LEVELS: 15;
+export const LOD_MIN_TRIANGLES: 64;
+export const LOD_STEP: 0.5;
 
 export interface ListStreams {
 	color: Stream | null;
@@ -3683,14 +3683,14 @@ export type Clusterize = (indices: Uint32Array, positions: Float32Array) => {
 	indices: Uint32Array;
 };
 
-export const FACING_DRAWN_MIN_TRIANGLES: number;
-export const FACING_GROUPS: number;
-export const FACING_LIST_MIN_TRIANGLES: number;
-export const FACING_MIN_SHARE: number;
-export const GROUP_CONE_WEIGHT: number;
-export const GROUP_LIST_MIN_TRIANGLES: number;
-export const GROUP_TRIANGLES: number;
-export const GROUP_VERTICES: number;
+export const FACING_DRAWN_MIN_TRIANGLES: 65536;
+export const FACING_GROUPS: 6;
+export const FACING_LIST_MIN_TRIANGLES: 1024;
+export const FACING_MIN_SHARE: 0.25;
+export const GROUP_CONE_WEIGHT: 0.25;
+export const GROUP_LIST_MIN_TRIANGLES: 4096;
+export const GROUP_TRIANGLES: 128;
+export const GROUP_VERTICES: 256;
 
 export interface GroupPlan {
 	readonly bounds: Float32Array<ArrayBuffer>;
@@ -3698,13 +3698,13 @@ export interface GroupPlan {
 	readonly indices: Uint32Array<ArrayBuffer>;
 }
 
-export const ONE_WAY_FACING: number;
-export const PIECE_BOUNDS: number;
-export const PIECE_FACINGS: number;
-export const PIECE_LIST_MIN_TRIANGLES: number;
-export const PIECE_MAX: number;
-export const PIECE_MIN: number;
-export const PIECE_TRIANGLES: number;
+export const ONE_WAY_FACING: 0.7;
+export const PIECE_BOUNDS: 8;
+export const PIECE_FACINGS: 14;
+export const PIECE_LIST_MIN_TRIANGLES: 32768;
+export const PIECE_MAX: 16;
+export const PIECE_MIN: 8;
+export const PIECE_TRIANGLES: 4096;
 
 export interface PiecePlan {
 	readonly bounds: Float32Array;
