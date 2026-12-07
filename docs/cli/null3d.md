@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -966,6 +966,12 @@ A fully transparent texel never counts as black here. A cut-out map, such as a l
 
 In a folder, the command also lists the loose files that no model names. Those are each PNG, JPEG, WebP, AVIF or KTX2 image, and each light map in the engine's [baked-light format](../guides/baked-light-data.md). A light map's images are its light page and its direction page, at the sizes that its metadata gives. Each page must hold the bytes of its size, as the engine's reader checks.
 
+The command finds a page as the engine does. It reads the page's name as an address from the metadata file's address, and the root folder stands for the site's root. An escape or a query in a name finds the file that the engine downloads. A name that starts at the site's root finds it too.
+
+A name with an address of its own is another site's, whatever host it names. A page that another site serves is listed as not checked, with its address, and it does not fail the audit. An inline page, a `data:` address, is read from the metadata file, which counts its bytes once.
+
+A metadata file up to one mebibyte is read whole. A larger one is read whole only when its first bytes look like a light map's metadata. An inline page can make the file as large as its page. A file that looks like one is listed as too large to read above 256 MiB, never skipped in silence.
+
 After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats and the images inside the models. They count the stored images by the map role that reads them, such as `baseColor` or `clearcoat`.
 
 The totals also give the images that nothing in their model reads. An image that only an extension's slot reads, such as a clearcoat map, counts as read. The totals name those images apart, since a tool that reads glTF's five own slots alone calls them unread. They count the images of loose files apart too.
@@ -1163,6 +1169,114 @@ The command reads PNG and JPEG images, and KTX2 files of Basis Universal data th
 
 The command exits with 1 when an island is at risk, when a base color map passes the `--fail-dark-share` limit, or when it cannot read the pixels of a texture that triangles read. It also exits with 1 when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
+### assets lightmap-report
+
+`assets lightmap-report` reads a light map as `assets.loadLightMap` reads it, and prints the load's figures. With models, it samples the map where each node of each model reads it, as the GPU does. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets lightmap-report --map public/light/hall.json
+bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh public/models/hall.glb --report lightmap.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--map <map.json>` | The light map's metadata file | Required |
+| `--map-index <n>` | The index of `--map` among the light maps that the models' Needle data names | 0 |
+| `--mesh <model>` | A `.glb` or `.gltf` model that the map lights. Give it once for each model | The map's figures alone |
+| `--uv <0\|1>` | The set of texture coordinates that the load's `uvSet` names | 1 |
+| `--threshold <share>` | The largest share of a node's samples, from 0 to 1, that may be exactly zero, near-black or below -0.5 | 0.001 |
+| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
+| `--padding <texels>` | The load's `padding` | 8 |
+| `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
+| `--root <folder>` | The folder that stands for the site's root. It must hold the map | A page named from the site's root fails. Any other name is read from the map's folder |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For the map, the report gives these figures:
+
+- The radiance texels that are exactly zero, and those that are near-black, in the files and after the load's padding. A texel is near-black when its largest channel, in linear light after the file's `scale`, is below the line. On the line is not near-black.
+- The radiance texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float payload holds one, and the command fails the map for it.
+- The holes of W1440: zero texels that lit texels enclose after the padding.
+- The direction's faults, W1441 and W1442.
+- The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
+
+The report lists at most 20 holes, worst first, in print and in the JSON file alike. The holes that a node's samples touch come first, then the largest. It counts the holes that it leaves out, and the JSON file's `cut` says whether it left any out.
+
+The command finds each page as the loader does, from the metadata's address. A page named from the site's root, such as `/light/page.bin`, lands where the root is, so without `--root` it fails, and the message names `--root`. Any other name, one that climbs above the map's folder too, is read from the map's folder on disk. A page's address stops at the site's root, so with `--root` a climb above it stops there too.
+
+Without `--root`, a name that climbs above the site's root cannot be detected. A name with an address of its own is another site's, whatever host it names, such as `https://cdn.example/page.bin`, `//cdn.example/page.bin` or `https:page.bin`. Those cannot be read, so the map fails. An inline page, a `data:` address, is read from its name as a download reads it.
+
+For each model and each of its nodes, the report gives these figures:
+
+- The share of samples that are exactly zero, and the share that are near-black.
+- The least direction length over the near-black samples, as a share of a unit vector. The shader leans a direction shorter than a quarter toward the normal.
+- The share of samples whose stored direction, made unit length, has a negative cosine with the mesh's normal, and the share below -0.5. It also counts the samples that the shader's guard turns.
+- The samples outside 0 to 1, which read the map's edge.
+- The meshes without the set that `--uv` names, as W1443 names them.
+- The holes that the node's samples touch. A texel touches a sample when the filter gives it a weight above zero.
+
+The samples are the centers of the map's texels inside each triangle, and each triangle's centroid. A center on an edge that two triangles share counts once. The radiance is filtered at level 0 after the padding, and the direction is read at the level that the load makes. So the shares count texels of the map, not area on the screen.
+
+The command reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
+
+The direction is in world space. The cosines therefore assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it. The option `--map-index` names the index of the map that it measures.
+
+The report leaves out a node that names another light map index. It lists such nodes by index, with a count. A node whose index draws no map is left out too, as -1, 1.5 or "0" is. The options `--scale` and `--offset` place only the nodes whose Needle data names no index.
+
+The command exits with 1 in these cases:
+
+- The engine refuses the map, a page cannot be read, or the radiance holds a texel with a channel that is not finite.
+- The direction has a W1441 or W1442 fault, which `directionCheck: 'error'` refuses.
+- A model cannot be read.
+- No node of the models reads `--map`, while some name a light map index. The message names the indexes that they name.
+- A node's mesh lacks the set that `--uv` names (W1443). The node draws the wrong light, and the scene's strict lighting check refuses it. Pass `--uv 0` for a map on the first set.
+- A node's share of exact-zero, near-black or below -0.5 samples is more than `--threshold`. A share equal to it passes.
+
+W1440 and W1444 are warnings, which leave the exit code at 0. The command raises no W1445: it prints the map's memory, and `assets budget` judges it against the page's. It raises no W1446 either, since that needs the scene's lights. The page's lighting check raises it.
+
+### assets lightmap-diff
+
+`assets lightmap-diff` compares two light maps, each read as `assets.loadLightMap` reads it, so a re-bake can be reviewed without a renderer. It names a page that got darker or lighter before the page reaches a frame. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets lightmap-diff public/light/hall-old.json public/light/hall.json
+bunx @null3d/cli assets lightmap-diff old/hall.json public/light/hall.json --threshold 4 --angle 10 --report diff.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--threshold <steps>` | The steps of the sRGB curve that a radiance channel must pass to count as changed: a finite number of 0 or more | 0.5 steps |
+| `--angle <degrees>` | The turn that a direction must pass to count as changed | 5 degrees |
+| `--min-radiance <linear>` | The near-black line of each map's share, in linear light after the file's `scale` | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
+| `--padding <texels>` | The load's `padding` | 8 |
+| `--root <folder>` | The folder that stands for the site's root. It must hold both maps | A page named from the site's root fails. Any other name is read from its map's folder |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For each map, the report gives the sizes, the encoding, the scale and the bytes of each payload. It also gives the shares of radiance texels that are exactly zero and near-black, and the texels with a channel that is not finite. The direction's length range is a share of a unit vector, without the zero-length texels.
+
+The radiance compares as the engine draws it, on the old map's grid. Each map's light is its level after the load's padding, in linear light times its file's `scale`. So two encodings and two scales compare. The texels that a lit texel of either file overlaps compare, and a texel that both files leave black is gutter.
+
+When the new map has another size, the command reads it at the old map's texel centers through the bilinear filter. The report says so. The read takes the level after the padding, so the gutter's black does not darken a lit edge.
+
+A small hole that the padding fills reads as its fill, as it draws. The report's line says so, and each map's zero share and W1440 count still show the hole.
+
+A radiance texel changed when one of its channels moved by more than `--threshold` steps of the sRGB curve. Each channel is first decoded to linear light and multiplied by its file's `scale`.
+
+The steps are steps of the curve at the larger of the two maps' scales. One byte of the coarser map is one step at every scale. The curve goes on above 1 for a half-float or a scaled map. A texel with a channel that is not finite does not compare, and the report gives each map's count.
+
+Steps read alike near black and in the light, where linear light does not. A texel that goes from byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default of half a step counts any change of a byte of the coarser map. It leaves out the rounding of a re-encode between `rgb8` and `rgba16float`, which moves a channel by less than half a step.
+
+For the radiance, the report gives these figures:
+
+- The compared texels, those that changed, and their share.
+- How many changed texels got darker, and how many got lighter.
+- The mean signed change in linear light, over the changed texels and over every compared texel. The second is the page's change. Below 0 the page got darker.
+
+The directions compare as their files hold them, on the old direction file's grid. They compare over the texels that a lit radiance texel of either map overlaps. The load's padding fills a zero-length texel with a neighbor's direction, so the files keep the texels that became or stopped being zero. A direction of another size is read through the bilinear filter, and a zero texel in the blend leaves its direction as it is.
+
+A direction texel changed when it turned by more than `--angle` degrees, or became or stopped being zero. The report counts each of these, and gives the largest turn. The rounding of a direction's bytes turns it by less than half a degree. So two roundings of one direction differ by less than a degree, and the default of 5 degrees leaves them out.
+
+The command exits with 1 when a map cannot be read: the engine refuses it, or a page cannot be read. It prints each map's faults and warnings, and they leave the exit code at 0.
+
 ### assets budget
 
 `assets budget` reports what a scene costs to load, for each class of its models and for the whole scene. It gives each figure twice: for the models of the first view, and for every model. It writes nothing but its report.
@@ -1204,7 +1318,7 @@ The tool cannot see what the page does, so the scene file says it. It is JSON:
 | `shadowLights` | A light of the scene casts shadows. Without it, the value of `sunShadows` |
 | `post` | The effects that the page turns on with `post.set` and that read the depth prepass: `"ao"` for ambient occlusion and `"ssr"` for screen-space reflections. Without it, none, as both are off by default |
 | `models` | Each model file that the page places |
-| `lightMaps` | Each light map in the engine's [baked-light format](../guides/baked-light-data.md) |
+| `lightMaps` | Each light map in the engine's [baked-light format](../guides/baked-light-data.md). The command reads each one as the engine's loader does, and an error gives the loader's reason. A page that another site serves is a warning, and its download is not counted |
 | `generated` | Each texture that the page makes as it runs, with its GPU bytes. Its class is `generated` unless it names one |
 
 A model entry takes these keys:
@@ -1277,6 +1391,10 @@ A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks 
 Under the maximum, the report prints the margin, before what it does not count. A margin smaller than 218 MiB, the uncounted allowance below, shows as `warn`, "within the uncounted allowance". It is never a pass, and it does not fail the run.
 
 The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher, and a margin is not free room. The report prints what it leaves out, with the measured figure below, after its engine memory lines.
+
+A light map's load also makes arrays on the page's JavaScript heap. They are the downloaded pages, the padding's copies, the levels' buffer, and the masks of a load that measures the payloads. The report gives the light maps' totals and the most that one map makes.
+
+These figures assume a production load without a report, at the default padding of 8 texels. A development build or a load with a report keeps more arrays, as W1445 states. The report cannot know the core's own floor, its reserve or its other use at build time.
 
 A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`, so the peaks were 218 and 204 MiB above them. Other loads of the scene measured 139 to 192 MiB above. The largest gap, 218 MiB, is the command's uncounted allowance.
 

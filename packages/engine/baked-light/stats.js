@@ -12,14 +12,18 @@
 // direction from the surface toward the light, times 127. Row 0 is the row that a mesh samples where
 // its v = 0, in both payloads.
 //
-// The module imports payload.js alone and runs no code at its load, so Node runs it as it stands in
-// the asset tool, and a bundle that does not call it drops it. A size that does not match its
+// The module imports only the modules of its own folder and runs no code at its load, so Node runs it
+// as it stands in the asset tool, and a bundle that does not call it drops it. A size that does not match its
 // payload throws a plain `Error` that names it, so a reader of a user's file refuses it rather than
 // failing.
 
+import { halfToFloat } from './half-float.js';
 import {
+	clamp,
 	DIRECTION_BYTES,
 	directionSrgbTable,
+	halfWord,
+	signedByte as i8,
 	lightMapMemory,
 	markZeroRadiance,
 	number,
@@ -31,11 +35,18 @@ import {
 } from './payload.js';
 
 export {
+	BAKED_LIGHT_FORMAT,
+	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	directionSrgbBytes,
 	lightMapMemory,
+	lightMapShape,
 	markZeroRadiance,
+	payloadAddress,
 	radianceTexelBytes,
+	readLightMap,
+	readLightMapPayloads,
+	requirePayloadSize,
 } from './payload.js';
 
 /** The length of a unit direction in a direction payload's steps. */
@@ -51,16 +62,133 @@ export const DIRECTION_TOLERANCE = 2;
 export const SHORT_DIRECTION = 0.25;
 
 /**
+ * The default near-black line, in linear light at scale 1: the midpoint between the module's own
+ * sRGB decodes of bytes 7 and 8. An `rgb8` texel at byte 7 lies below it and one at byte 8 above it,
+ * and so does the half float nearest to either decode, so the same line serves both encodings. The
+ * filter's blend of the two decodes at half weight gives this value from either side.
+ */
+export const NEAR_BLACK_RADIANCE =
+	(number(srgbLinearTable(), 7) + number(srgbLinearTable(), 8)) / 2;
+
+/**
+ * True when a decoded radiance is near-black: its largest channel, in linear light after the map's
+ * scale, is below `minRadiance`. The compare is strict, so a value on the line is not black, and at
+ * a line of 0 nothing is. Every near-black count of the module and of its callers asks this.
+ *
+ * @param {number} red
+ * @param {number} green
+ * @param {number} blue
+ * @param {number} [minRadiance]
+ * @returns {boolean}
+ */
+export function nearBlack(red, green, blue, minRadiance = NEAR_BLACK_RADIANCE) {
+	return Math.max(red, green, blue) < minRadiance;
+}
+
+/** The bits of a half float's word that are set in every value that is not finite. */
+const HALF_EXPONENT = 0x7c00;
+
+/**
+ * The near-black texels of a radiance payload, as `nearBlack` judges each texel's decoded light
+ * times the payload's scale, and its texels with a channel that is not finite. Only a half-float
+ * payload can hold such a value, and the figure counts the texels that do.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @param {number} minRadiance
+ * @returns {{ nearBlack: number, nonFinite: number }}
+ */
+function radianceCounts(radiance, minRadiance) {
+	if (!(minRadiance >= 0 && minRadiance < Number.POSITIVE_INFINITY))
+		throw new Error(`the near-black line must be a finite number of 0 or more, not ${minRadiance}`);
+	const { bytes, encoding } = radiance;
+	const texels = radiance.width * radiance.height;
+	const scale = radiance.scale ?? 1;
+	// A texel is black when each of its three channels is below the line, so a table of each byte's
+	// or half word's verdict counts it.
+	const black = blackTable(encoding, scale, minRadiance);
+	let nearBlack = 0;
+	let nonFinite = 0;
+	if (encoding === 'rgb8') {
+		for (let texel = 0; texel < texels; texel++) {
+			const at = texel * 3;
+			nearBlack +=
+				u8(black, u8(bytes, at)) & u8(black, u8(bytes, at + 1)) & u8(black, u8(bytes, at + 2));
+		}
+		return { nearBlack, nonFinite };
+	}
+	for (let texel = 0; texel < texels; texel++) {
+		const at = texel * 8;
+		const red = halfWord(bytes, at);
+		const green = halfWord(bytes, at + 2);
+		const blue = halfWord(bytes, at + 4);
+		nearBlack += u8(black, red) & u8(black, green) & u8(black, blue);
+		if (
+			(red & HALF_EXPONENT) === HALF_EXPONENT ||
+			(green & HALF_EXPONENT) === HALF_EXPONENT ||
+			(blue & HALF_EXPONENT) === HALF_EXPONENT
+		)
+			nonFinite++;
+	}
+	return { nearBlack, nonFinite };
+}
+
+/**
+ * The last table of channel verdicts that `blackTable` made for each encoding, with the scale and
+ * the line that it judged, so the counts of one map's file and level, and the loads that follow at
+ * the same scale and line, share it.
+ *
+ * @type {Map<string, { scale: number, minRadiance: number, black: Uint8Array }>}
+ */
+const blackTables = new Map();
+
+/**
+ * For each code of a channel of `encoding`, an sRGB byte or a half word, 1 when `nearBlack` judges
+ * its decoded light times `scale` below `minRadiance`, and 0 otherwise.
+ *
+ * @param {import('./stats').LightMapEncoding} encoding
+ * @param {number} scale
+ * @param {number} minRadiance
+ * @returns {Uint8Array}
+ */
+function blackTable(encoding, scale, minRadiance) {
+	const made = blackTables.get(encoding);
+	if (made && made.scale === scale && made.minRadiance === minRadiance) return made.black;
+	const bytes = encoding === 'rgb8';
+	const black = new Uint8Array(bytes ? 256 : 65536);
+	for (let code = 0; code < black.length; code++) {
+		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
+		black[code] = nearBlack(value, value, value, minRadiance) ? 1 : 0;
+	}
+	blackTables.set(encoding, { scale, minRadiance, black });
+	return black;
+}
+
+/**
  * The zero texels of a radiance payload, as `markZeroRadiance` finds them. A zero texel is enclosed
  * when its zero region, joined through the texels beside it across and down, touches no edge of the
  * page: lit texels surround it, so it is a hole in a chart rather than gutter. A diagonal step does
  * not join two zero texels, as a chart's rim drawn with diagonal steps seals the space inside it.
+ * These are the figures that W1440 reads, without the near-black count.
  *
  * @param {import('./stats').RadiancePayload} radiance
+ * @returns {import('./stats').RadianceZeros}
+ */
+export function radianceZeros(radiance) {
+	const { width, height } = radiance;
+	const zeros = new Uint8Array(width * height);
+	return zeroFigures(width, height, zeros, markZeroRadiance(radiance, zeros));
+}
+
+/**
+ * The zero texels of a radiance payload, as `radianceZeros` gives them, and its near-black texels:
+ * those that `nearBlack` judges below `minRadiance`.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @param {number} [minRadiance]
  * @returns {import('./stats').RadianceStats}
  */
-export function radianceStats(radiance) {
-	return lightMapStats(radiance).radiance;
+export function radianceStats(radiance, minRadiance = NEAR_BLACK_RADIANCE) {
+	return lightMapStats(radiance, undefined, undefined, minRadiance).radiance;
 }
 
 /**
@@ -86,13 +214,14 @@ export function directionStats(direction, litRadiance) {
  * @param {import('./stats').RadiancePayload} radiance
  * @param {import('./stats').DirectionPayload} [direction]
  * @param {import('./stats').RadiancePayload} [litRadiance]
+ * @param {number} [minRadiance] The near-black line.
  * @returns {import('./stats').LightMapStats}
  */
-export function lightMapStats(radiance, direction, litRadiance) {
+export function lightMapStats(radiance, direction, litRadiance, minRadiance = NEAR_BLACK_RADIANCE) {
 	const zeros = new Uint8Array(radiance.width * radiance.height);
 	const zero = markZeroRadiance(radiance, zeros);
-	if (!litRadiance) return measure(radiance, zeros, zero, direction, zeros, radiance);
-	return measure(radiance, zeros, zero, direction, zeroMask(litRadiance), litRadiance);
+	if (!litRadiance) return measure(radiance, zeros, zero, direction, zeros, radiance, minRadiance);
+	return measure(radiance, zeros, zero, direction, zeroMask(litRadiance), litRadiance, minRadiance);
 }
 
 /**
@@ -105,20 +234,66 @@ export function lightMapStats(radiance, direction, litRadiance) {
  * @param {import('./stats').LightMapShape} shape
  * @param {import('./stats').LightMapPayloads} file
  * @param {import('./stats').LightMapPayloads} [loaded]
+ * @param {number} [minRadiance] The near-black line.
  * @returns {import('./stats').LightMapReport}
  */
-export function lightMapReport(shape, file, loaded) {
+export function lightMapReport(shape, file, loaded, minRadiance = NEAR_BLACK_RADIANCE) {
 	const { radiance } = file;
 	const zeros = new Uint8Array(radiance.width * radiance.height);
 	const zero = markZeroRadiance(radiance, zeros);
-	const files = measure(radiance, zeros, zero, file.direction, zeros, radiance);
+	const files = measure(radiance, zeros, zero, file.direction, zeros, radiance, minRadiance);
 	let made = files;
 	if (loaded) {
 		const loadedZeros = new Uint8Array(loaded.radiance.width * loaded.radiance.height);
 		const loadedZero = markZeroRadiance(loaded.radiance, loadedZeros);
-		made = measure(loaded.radiance, loadedZeros, loadedZero, loaded.direction, zeros, radiance);
+		made = measure(
+			loaded.radiance,
+			loadedZeros,
+			loadedZero,
+			loaded.direction,
+			zeros,
+			radiance,
+			minRadiance,
+		);
 	}
 	return { file: files, loaded: made, memory: lightMapMemory({ ...shape, measures: true }) };
+}
+
+/**
+ * The warnings that a light map's figures raise, by the rules of the engine's loader: W1440 when
+ * lit texels enclose zero radiance texels in the loaded radiance; W1441 when the direction file
+ * holds only zero-length texels, or else when the loaded direction level has a zero-length texel
+ * where the file's radiance is lit; and W1442 when a texel of the direction file is not a unit
+ * vector. A warning whose figures are not given is not judged. Each finding gives its texels and
+ * the texels of the payload that it counts them in.
+ *
+ * @param {import('./stats').LightMapFindingFigures} figures
+ * @returns {import('./stats').LightMapFinding[]}
+ */
+export function lightMapFindings({ loadedRadiance, fileDirection, loadedDirection }) {
+	/** @type {import('./stats').LightMapFinding[]} */
+	const found = [];
+	if (loadedRadiance && loadedRadiance.enclosed > 0)
+		found.push({ code: 'W1440', texels: loadedRadiance.enclosed, of: loadedRadiance.texels });
+	if (fileDirection && loadedDirection) {
+		if (fileDirection.zero === fileDirection.texels)
+			found.push({
+				code: 'W1441',
+				texels: fileDirection.zero,
+				of: fileDirection.texels,
+				all: true,
+			});
+		else if (loadedDirection.zeroUnderLit > 0)
+			found.push({
+				code: 'W1441',
+				texels: loadedDirection.zeroUnderLit,
+				of: loadedDirection.texels,
+				all: false,
+			});
+	}
+	if (fileDirection && fileDirection.offUnit > 0)
+		found.push({ code: 'W1442', texels: fileDirection.offUnit, of: fileDirection.texels });
+	return found;
 }
 
 /**
@@ -132,21 +307,43 @@ export function lightMapReport(shape, file, loaded) {
  * @param {import('./stats').DirectionPayload | undefined} direction
  * @param {Uint8Array} litZeros
  * @param {{ width: number, height: number }} litRadiance
+ * @param {number} minRadiance The near-black line.
  * @returns {import('./stats').LightMapStats}
  */
-function measure(radiance, zeros, zero, direction, litZeros, litRadiance) {
+function measure(radiance, zeros, zero, direction, litZeros, litRadiance, minRadiance) {
 	const { width, height } = radiance;
 	const figures = direction && directionUnder(direction, litZeros, litRadiance);
+	const { nearBlack, nonFinite } = radianceCounts(radiance, minRadiance);
 	return {
 		radiance: {
-			width,
-			height,
-			texels: width * height,
-			zero,
-			zeroShare: zero / (width * height),
-			enclosed: zero === 0 ? 0 : enclosedZero(zeros, width, height),
+			...zeroFigures(width, height, zeros, zero),
+			minRadiance,
+			nearBlack,
+			nearBlackShare: nearBlack / (width * height),
+			nonFinite,
 		},
 		direction: figures,
+	};
+}
+
+/**
+ * The zero figures of a radiance payload of `width` x `height` texels whose zero texels `zeros`
+ * marks, `zero` of them.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {Uint8Array} zeros
+ * @param {number} zero
+ * @returns {import('./stats').RadianceZeros}
+ */
+function zeroFigures(width, height, zeros, zero) {
+	return {
+		width,
+		height,
+		texels: width * height,
+		zero,
+		zeroShare: zero / (width * height),
+		enclosed: zero === 0 ? 0 : enclosedZero(zeros, width, height),
 	};
 }
 
@@ -180,20 +377,21 @@ function zeroMask(radiance) {
 }
 
 /**
- * Marks in `lit` each texel of a direction grid that any part of a lit radiance texel overlaps:
- * one that `zeros` does not mark. Both grids span the same page, so on each side a direction
- * texel covers every radiance texel that reaches inside its span.
+ * Marks in `lit` each texel of a grid, such as a direction level's, that any part of a lit radiance
+ * texel overlaps: one that `zeros` does not mark. Both grids span the same page, so on each side a
+ * texel of the grid covers every radiance texel that reaches inside its span. At the radiance's
+ * own size, each texel covers itself alone.
  *
  * @param {Uint8Array} zeros
  * @param {{ width: number, height: number }} radiance
- * @param {import('./stats').DirectionPayload} direction
+ * @param {{ width: number, height: number }} grid
  * @param {Uint8Array} lit
  */
-function markLit(zeros, radiance, direction, lit) {
+function markLit(zeros, radiance, grid, lit) {
 	const { width, height } = radiance;
-	const columns = direction.width;
-	const rows = direction.height;
-	// An edge between two direction texels ends the radiance texels of the one before it at the
+	const columns = grid.width;
+	const rows = grid.height;
+	// An edge between two texels of the grid ends the radiance texels of the one before it at the
 	// first radiance texel past the edge, and starts those of the next at the texel that holds it.
 	for (let y = 0, top = 0; y < rows; y++) {
 		const down = ((y + 1) * height) / rows;
@@ -226,20 +424,172 @@ function anyLit(zeros, width, left, right, top, bottom) {
 }
 
 /**
+ * The enclosed zero regions of a radiance payload: the holes that W1440 counts, as
+ * `RadianceStats.enclosed` gives their texels. Each region lists its texels and the columns and
+ * rows that it spans, and `labels` gives each texel's region, or -1 for a texel in none. The
+ * regions come in the order in which the walk down the rows closes them.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @returns {import('./stats').ZeroRegions}
+ */
+export function zeroRegions(radiance) {
+	const { width, height } = radiance;
+	const zeros = new Uint8Array(width * height);
+	markZeroRadiance(radiance, zeros);
+	const list = regionList(width, height);
+	const enclosed = enclosedZero(zeros, width, height, list);
+	return { enclosed, regions: list.regions, labels: list.finish() };
+}
+
+/**
+ * What the walk of the enclosed zero texels tells a listener as it goes, so that the listener can
+ * list the regions without a second walk. Nodes are the walk's: the open regions of the row
+ * before, then the runs of the row at hand.
+ *
+ * @typedef {object} RegionListener
+ * @property {(y: number, regions: number, count: number, start: Uint32Array, end: Uint32Array) => void} row
+ *   Row `y` begins: nodes below `regions` are the open regions, in the order that `carry` gave
+ *   them, and node `regions + k` is the run from column `start[k]` to `end[k]`.
+ * @property {(into: number, from: number) => void} join Node `from` joins node `into`.
+ * @property {(top: number, next: number) => void} carry The region whose root is `top` stays open
+ *   as region `next` of the next row.
+ * @property {(top: number, from: number, to: number) => void} run The texels from index `from` to
+ *   before `to` belong to the region whose root is `top`.
+ * @property {(top: number, texels: number, bottom: number) => void} close The region whose root is
+ *   `top` closes enclosed, with `texels` texels and its last texels in row `bottom`.
+ */
+
+/**
+ * A listener of the walk that lists each enclosed region and labels its texels. Each region carries
+ * a number of its own across the rows, and two regions that a run joins keep the smaller. The
+ * texels take the number of their row's region, and `finish`, once the walk ends, gives each the
+ * place of the region that its number joined into. Its memory grows with the page's regions and
+ * texels.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @returns {RegionListener & { regions: import('./stats').ZeroRegion[], finish: () => Int32Array }}
+ */
+function regionList(width, height) {
+	const most = runsInRow(width);
+	// The region number, the first and last column and the first row of each node, and of each
+	// region that the next row continues.
+	const ids = new Int32Array(most * 2);
+	const lefts = new Uint32Array(most * 2);
+	const rights = new Uint32Array(most * 2);
+	const tops = new Uint32Array(most * 2);
+	const nextIds = new Int32Array(most);
+	const nextLefts = new Uint32Array(most);
+	const nextRights = new Uint32Array(most);
+	const nextTops = new Uint32Array(most);
+	/**
+	 * For each region number, the number that it joined into, or itself.
+	 *
+	 * @type {number[]}
+	 */
+	const joined = [];
+	/**
+	 * For each region number that closed enclosed, its place in the list.
+	 *
+	 * @type {number[]}
+	 */
+	const place = [];
+	/** @type {import('./stats').ZeroRegion[]} */
+	const regions = [];
+	const labels = new Int32Array(width * height).fill(-1);
+	/** @param {number} at */
+	const find = (at) => {
+		let n = at;
+		while (joined[n] !== n) {
+			const up = /** @type {number} */ (joined[/** @type {number} */ (joined[n])]);
+			joined[n] = up;
+			n = up;
+		}
+		return n;
+	};
+	return {
+		regions,
+		finish() {
+			for (let texel = 0; texel < labels.length; texel++) {
+				const at = number(labels, texel);
+				if (at >= 0) labels[texel] = place[find(at)] ?? -1;
+			}
+			return labels;
+		},
+		row(y, open, count, start, end) {
+			for (let node = 0; node < open; node++) {
+				ids[node] = number(nextIds, node);
+				lefts[node] = u32(nextLefts, node);
+				rights[node] = u32(nextRights, node);
+				tops[node] = u32(nextTops, node);
+			}
+			for (let k = 0; k < count; k++) {
+				const node = open + k;
+				ids[node] = -1;
+				lefts[node] = u32(start, k);
+				rights[node] = u32(end, k);
+				tops[node] = y;
+			}
+		},
+		join(into, from) {
+			lefts[into] = Math.min(u32(lefts, into), u32(lefts, from));
+			rights[into] = Math.max(u32(rights, into), u32(rights, from));
+			tops[into] = Math.min(u32(tops, into), u32(tops, from));
+			const a = number(ids, into);
+			const b = number(ids, from);
+			if (b < 0) return;
+			if (a < 0) {
+				ids[into] = b;
+				return;
+			}
+			const ra = find(a);
+			const rb = find(b);
+			const kept = Math.min(ra, rb);
+			joined[Math.max(ra, rb)] = kept;
+			ids[into] = kept;
+		},
+		carry(top, next) {
+			if (number(ids, top) < 0) {
+				ids[top] = joined.length;
+				joined.push(joined.length);
+			}
+			nextIds[next] = number(ids, top);
+			nextLefts[next] = u32(lefts, top);
+			nextRights[next] = u32(rights, top);
+			nextTops[next] = u32(tops, top);
+		},
+		run(top, from, to) {
+			labels.fill(number(ids, top), from, to);
+		},
+		close(top, texels, bottom) {
+			place[find(number(ids, top))] = regions.length;
+			regions.push({
+				texels,
+				left: u32(lefts, top),
+				top: u32(tops, top),
+				right: u32(rights, top),
+				bottom,
+			});
+		},
+	};
+}
+
+/**
  * The zero texels whose zero region touches no edge of the page, joined through the texels beside
  * each other across and down: holes that lit texels enclose. `zeros` marks each zero texel with 1.
  * The walk reads the rows in order and keeps the runs of zero texels of two rows, with the region
  * that each run belongs to, so its memory grows with the page's width alone. A run joins each run
  * of the row before that shares a column with it. A region that no run of the next row joins is
  * closed, and counts when none of its runs touched an edge; every region left at the last row
- * touches the bottom edge.
+ * touches the bottom edge. A `listener` hears each step, to list the regions that the count sums.
  *
  * @param {Uint8Array} zeros
  * @param {number} width
  * @param {number} height
+ * @param {RegionListener} [listener]
  * @returns {number}
  */
-function enclosedZero(zeros, width, height) {
+function enclosedZero(zeros, width, height, listener) {
 	const most = runsInRow(width);
 	let lastStart = new Uint32Array(most);
 	let lastEnd = new Uint32Array(most);
@@ -287,6 +637,7 @@ function enclosedZero(zeros, width, height) {
 			size[node] = last - first + 1;
 			edge[node] = y === 0 || y === height - 1 || first === 0 || last === width - 1 ? 1 : 0;
 		}
+		listener?.row(y, regions, count, start, end);
 		for (let a = 0, b = 0; a < lastCount && b < count; ) {
 			if (u32(lastEnd, a) < u32(start, b)) a++;
 			else if (u32(end, b) < u32(lastStart, a)) b++;
@@ -297,6 +648,7 @@ function enclosedZero(zeros, width, height) {
 					parent[from] = into;
 					size[into] = number(size, into) + number(size, from);
 					edge[into] = u8(edge, into) | u8(edge, from);
+					listener?.join(into, from);
 				}
 				if (u32(lastEnd, a) < u32(end, b)) a++;
 				else b++;
@@ -309,15 +661,19 @@ function enclosedZero(zeros, width, height) {
 			if (number(label, top) < 0) {
 				nextSize[next] = number(size, top);
 				nextEdge[next] = u8(edge, top);
+				listener?.carry(top, next);
 				label[top] = next++;
 			}
 			region[k] = number(label, top);
+			listener?.run(top, row + u32(start, k), row + u32(end, k) + 1);
 		}
 		for (let node = 0; node < regions; node++) {
 			const top = root(node);
 			if (number(label, top) !== -1) continue;
 			label[top] = -2;
-			if (u8(edge, top) === 0) enclosed += number(size, top);
+			if (u8(edge, top) !== 0) continue;
+			enclosed += number(size, top);
+			listener?.close(top, number(size, top), y - 1);
 		}
 		for (let k = 0; k < next; k++) {
 			size[k] = number(nextSize, k);
@@ -336,17 +692,6 @@ function enclosedZero(zeros, width, height) {
 		lastCount = count;
 	}
 	return enclosed;
-}
-
-/**
- * The value at `at` of an array of signed bytes whose length the caller has checked.
- *
- * @param {Int8Array} values
- * @param {number} at
- * @returns {number}
- */
-function i8(values, at) {
-	return /** @type {number} */ (values[at]);
 }
 
 /**
@@ -431,21 +776,6 @@ function directionFigures(direction, lit) {
 }
 
 /**
- * The float that a half float's bits give.
- *
- * @param {number} bits
- * @returns {number}
- */
-function halfValue(bits) {
-	const sign = (bits & 0x8000) === 0 ? 1 : -1;
-	const exponent = (bits >> 10) & 0x1f;
-	const mantissa = bits & 0x3ff;
-	if (exponent === 0) return sign * mantissa * 2 ** -24;
-	if (exponent === 31) return mantissa === 0 ? sign * Number.POSITIVE_INFINITY : Number.NaN;
-	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
-}
-
-/**
  * The linear light of one channel of a radiance texel, times the payload's scale.
  *
  * @param {import('./stats').RadiancePayload} radiance
@@ -458,23 +788,54 @@ function radianceValue(radiance, texel, channel) {
 	const scale = radiance.scale ?? 1;
 	if (encoding === 'rgb8') return number(srgbLinearTable(), u8(bytes, texel * 3 + channel)) * scale;
 	const at = texel * 8 + channel * 2;
-	return halfValue(u8(bytes, at) | (u8(bytes, at + 1) << 8)) * scale;
+	return halfToFloat(halfWord(bytes, at)) * scale;
 }
 
 /**
+ * The blend of `a` and `b` that gives `b` the weight `t`, from 0 to below 1. Two equal values blend
+ * to the same value exactly, as the GPU's filter keeps a flat area's value, so a sample of a flat
+ * area at a line's value stays on the line.
+ *
+ * @param {number} a
+ * @param {number} b
+ * @param {number} t
+ */
+const mix = (a, b, t) => a + (b - a) * t;
+
+/**
  * The four texels around a texture coordinate and their weights, as a bilinear filter that clamps
- * at the edges reads them, for a grid of `width` x `height` texels.
+ * at the edges reads them, for a grid of `width` x `height` texels: `bilinearTexelsAt` at the
+ * coordinate's place in texels.
  *
  * @param {number} width
  * @param {number} height
  * @param {number} u
  * @param {number} v
- * @returns {[number, number, number, number, number, number]} the texels at the top left, top
- *   right, bottom left and bottom right, and the weights across and down
+ * @returns {[number, number, number, number, number, number]}
  */
-function texelsAround(width, height, u, v) {
-	const across = clamp(u * width - 0.5, 0, width - 1);
-	const down = clamp(v * height - 0.5, 0, height - 1);
+export function bilinearTexels(width, height, u, v) {
+	return bilinearTexelsAt(width, height, u * width, v * height);
+}
+
+/**
+ * The four texels around a place in texel units, and their weights, as a bilinear filter that
+ * clamps at the edges reads them, for a grid of `width` x `height` texels: `sampleRadianceAt` and
+ * `sampleDirectionAt` blend these. Texel `i` spans `i` to `i + 1`, so its centre lies at `i + 0.5`,
+ * and a texture coordinate's place is the coordinate times the side. A texel's weight is the product
+ * of its weights across and down; a place on a texel's centre gives that texel all the weight,
+ * exactly. At an edge the right or bottom texel is the left or top one again.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {number} x
+ * @param {number} y
+ * @returns {[number, number, number, number, number, number]} the texels at the top left, top
+ *   right, bottom left and bottom right, as indices row by row, and the weights across and down
+ *   of the right and bottom texels
+ */
+export function bilinearTexelsAt(width, height, x, y) {
+	const across = clamp(x - 0.5, 0, width - 1);
+	const down = clamp(y - 0.5, 0, height - 1);
 	const left = Math.floor(across);
 	const top = Math.floor(down);
 	const right = Math.min(left + 1, width - 1);
@@ -490,10 +851,8 @@ function texelsAround(width, height, u, v) {
 }
 
 /**
- * Samples a radiance payload at a texture coordinate as the GPU's bilinear filter does with the
- * engine's light-map sampler, which clamps at the edges: an `rgb8` texel turns into linear light
- * before the filter blends it. Writes the red, green and blue linear light, times the payload's
- * scale, into `out` and returns it. A coordinate outside 0 to 1 reads the edge texel.
+ * Samples a radiance payload at a texture coordinate, as `sampleRadianceAt` does at the
+ * coordinate's place in texels.
  *
  * @template {import('./stats').Vec3Out} T
  * @param {T} out
@@ -503,22 +862,44 @@ function texelsAround(width, height, u, v) {
  * @returns {T}
  */
 export function sampleRadiance(out, radiance, u, v) {
+	return sampleRadianceAt(out, radiance, u * radiance.width, v * radiance.height);
+}
+
+/**
+ * Samples a radiance payload at a place in texel units, which `bilinearTexelsAt` describes, as the
+ * GPU's bilinear filter does with the engine's light-map sampler, which clamps at the edges: an
+ * `rgb8` texel turns into linear light before the filter blends it. Writes the red, green and blue
+ * linear light, times the payload's scale, into `out` and returns it. A place outside the page
+ * reads the edge texel.
+ *
+ * @template {import('./stats').Vec3Out} T
+ * @param {T} out
+ * @param {import('./stats').RadiancePayload} radiance
+ * @param {number} x
+ * @param {number} y
+ * @returns {T}
+ */
+export function sampleRadianceAt(out, radiance, x, y) {
 	const { width, height } = radiance;
 	requireSize(radiance.bytes, width, height, radianceTexelBytes(radiance.encoding), 'radiance');
-	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = texelsAround(
+	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexelsAt(
 		width,
 		height,
-		u,
-		v,
+		x,
+		y,
 	);
 	for (let c = 0; c < 3; c++) {
-		const upper =
-			radianceValue(radiance, topLeft, c) * (1 - across) +
-			radianceValue(radiance, topRight, c) * across;
-		const lower =
-			radianceValue(radiance, bottomLeft, c) * (1 - across) +
-			radianceValue(radiance, bottomRight, c) * across;
-		out[c] = upper * (1 - down) + lower * down;
+		const upper = mix(
+			radianceValue(radiance, topLeft, c),
+			radianceValue(radiance, topRight, c),
+			across,
+		);
+		const lower = mix(
+			radianceValue(radiance, bottomLeft, c),
+			radianceValue(radiance, bottomRight, c),
+			across,
+		);
+		out[c] = mix(upper, lower, down);
 	}
 	return out;
 }
@@ -572,12 +953,8 @@ function halfPrecision(value) {
 }
 
 /**
- * Samples a direction payload at a texture coordinate with a bilinear filter that clamps at the
- * edges. Writes the blended direction, as a share of a unit vector on each axis, into `out` and
- * returns it. With the map's `encoding`, each texel's axes are the values that the engine's
- * texture holds for them, as `directionWeight` needs them to match the GPU; without it, they are
- * the file's bytes over 127. The blend of two directions is shorter than either, and the blend of
- * opposing ones can reach zero, as the GPU's filter gives it.
+ * Samples a direction payload at a texture coordinate, as `sampleDirectionAt` does at the
+ * coordinate's place in texels.
  *
  * @template {import('./stats').Vec3Out} T
  * @param {T} out
@@ -588,21 +965,41 @@ function halfPrecision(value) {
  * @returns {T}
  */
 export function sampleDirection(out, direction, u, v, encoding) {
+	return sampleDirectionAt(out, direction, u * direction.width, v * direction.height, encoding);
+}
+
+/**
+ * Samples a direction payload at a place in texel units, which `bilinearTexelsAt` describes, with a
+ * bilinear filter that clamps at the edges. Writes the blended direction, as a share of a unit
+ * vector on each axis, into `out` and returns it. With the map's `encoding`, each texel's axes are
+ * the values that the engine's texture holds for them, as `directionWeight` needs them to match the
+ * GPU; without it, they are the file's bytes over 127. The blend of two directions is shorter than
+ * either, and the blend of opposing ones can reach zero, as the GPU's filter gives it.
+ *
+ * @template {import('./stats').Vec3Out} T
+ * @param {T} out
+ * @param {import('./stats').DirectionPayload} direction
+ * @param {number} x
+ * @param {number} y
+ * @param {import('./stats').LightMapEncoding} [encoding]
+ * @returns {T}
+ */
+export function sampleDirectionAt(out, direction, x, y, encoding) {
 	const { width, height, bytes } = direction;
 	requireSize(bytes, width, height, DIRECTION_BYTES, 'direction');
 	const table = axisTable(encoding);
-	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = texelsAround(
+	const [topLeft, topRight, bottomLeft, bottomRight, across, down] = bilinearTexelsAt(
 		width,
 		height,
-		u,
-		v,
+		x,
+		y,
 	);
 	/** @param {number} at */
 	const value = (at) => number(table, i8(bytes, at) + 128);
 	for (let c = 0; c < 3; c++) {
-		const upper = value(topLeft * 3 + c) * (1 - across) + value(topRight * 3 + c) * across;
-		const lower = value(bottomLeft * 3 + c) * (1 - across) + value(bottomRight * 3 + c) * across;
-		out[c] = upper * (1 - down) + lower * down;
+		const upper = mix(value(topLeft * 3 + c), value(topRight * 3 + c), across);
+		const lower = mix(value(bottomLeft * 3 + c), value(bottomRight * 3 + c), across);
+		out[c] = mix(upper, lower, down);
 	}
 	return out;
 }
@@ -648,128 +1045,233 @@ export function directionWeight(out, stored, normal, shading) {
 }
 
 /**
- * How the radiance of two maps of the same size differs, texel by texel, in linear light times each
- * map's scale. A texel changes when one of its channels moves by more than `threshold`. Its signed
- * change is the mean of its three channels' changes from `before` to `after`, so a negative
- * `meanChange` names a darker map.
+ * A linear light value's place on the sRGB curve, in steps of one sRGB byte at scale 1. Above 1 the
+ * curve goes on by its own formula, so a half-float map and a scaled map have steps too.
  *
- * @param {import('./stats').RadiancePayload} before
- * @param {import('./stats').RadiancePayload} after
+ * @param {number} value
+ */
+function srgbSteps(value) {
+	return (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055) * 255;
+}
+
+/**
+ * Throws when a diff's threshold is not a finite number of 0 or more.
+ *
  * @param {number} threshold
- * @returns {import('./stats').RadianceDiff}
- */
-export function radianceDiff(before, after, threshold) {
-	requireSameSize(before, after, 'radiance');
-	requireSize(
-		before.bytes,
-		before.width,
-		before.height,
-		radianceTexelBytes(before.encoding),
-		'radiance',
-	);
-	requireSize(
-		after.bytes,
-		after.width,
-		after.height,
-		radianceTexelBytes(after.encoding),
-		'radiance',
-	);
-	const texels = before.width * before.height;
-	let changed = 0;
-	let total = 0;
-	for (let texel = 0; texel < texels; texel++) {
-		let largest = 0;
-		let sum = 0;
-		for (let c = 0; c < 3; c++) {
-			const change = radianceValue(after, texel, c) - radianceValue(before, texel, c);
-			sum += change;
-			if (Math.abs(change) > largest) largest = Math.abs(change);
-		}
-		if (largest > threshold) {
-			changed++;
-			total += sum / 3;
-		}
-	}
-	return {
-		texels,
-		changed,
-		changedShare: changed / texels,
-		meanChange: changed === 0 ? 0 : total / changed,
-	};
-}
-
-/**
- * How the direction of two maps of the same size differs, texel by texel. A texel changes when the
- * angle between its two directions passes `thresholdDegrees`, or when it has zero length in one map
- * and not in the other; `zeroChanged` counts the second kind, which `maxAngle` leaves out.
- *
- * @param {import('./stats').DirectionPayload} before
- * @param {import('./stats').DirectionPayload} after
- * @param {number} thresholdDegrees
- * @returns {import('./stats').DirectionDiff}
- */
-export function directionDiff(before, after, thresholdDegrees) {
-	requireSameSize(before, after, 'direction');
-	requireSize(before.bytes, before.width, before.height, DIRECTION_BYTES, 'direction');
-	requireSize(after.bytes, after.width, after.height, DIRECTION_BYTES, 'direction');
-	const texels = before.width * before.height;
-	const a = before.bytes;
-	const b = after.bytes;
-	let changed = 0;
-	let zeroChanged = 0;
-	let maxAngle = 0;
-	for (let at = 0; at < texels * DIRECTION_BYTES; at += DIRECTION_BYTES) {
-		const ax = i8(a, at);
-		const ay = i8(a, at + 1);
-		const az = i8(a, at + 2);
-		const bx = i8(b, at);
-		const by = i8(b, at + 1);
-		const bz = i8(b, at + 2);
-		const lengthA = Math.hypot(ax, ay, az);
-		const lengthB = Math.hypot(bx, by, bz);
-		if (lengthA === 0 || lengthB === 0) {
-			if (lengthA !== lengthB) {
-				changed++;
-				zeroChanged++;
-			}
-			continue;
-		}
-		const cosine = (ax * bx + ay * by + az * bz) / (lengthA * lengthB);
-		const angle = (Math.acos(clamp(cosine, -1, 1)) * 180) / Math.PI;
-		if (angle > maxAngle) maxAngle = angle;
-		if (angle > thresholdDegrees) changed++;
-	}
-	return {
-		texels,
-		changed,
-		changedShare: changed / texels,
-		zeroChanged,
-		maxAngle,
-	};
-}
-
-/**
- * Throws when two payloads differ in size.
- *
- * @param {{ width: number, height: number }} a
- * @param {{ width: number, height: number }} b
  * @param {string} name
  */
-function requireSameSize(a, b, name) {
-	if (a.width !== b.width || a.height !== b.height)
+function requireThreshold(threshold, name) {
+	if (!(threshold >= 0 && threshold < Infinity))
 		throw new Error(
-			`the two ${name} payloads are ${a.width} x ${a.height} and ${b.width} x ${b.height} texels, and a comparison needs one size`,
+			`the ${name} threshold is ${threshold}, and it takes a finite number of 0 or more`,
 		);
 }
 
 /**
- * `value` kept between `least` and `most`.
+ * Marks in a mask of a grid of `width` x `height` texels each texel that a lit texel of either
+ * radiance payload overlaps, by the rule of `markLit`. Both payloads span the same page.
  *
- * @param {number} value
- * @param {number} least
- * @param {number} most
- * @returns {number}
+ * @param {number} width
+ * @param {number} height
+ * @param {import('./stats').RadiancePayload} a
+ * @param {import('./stats').RadiancePayload} b
+ * @returns {Uint8Array}
  */
-function clamp(value, least, most) {
-	return value < least ? least : value > most ? most : value;
+function litInEither(width, height, a, b) {
+	const grid = { width, height };
+	const lit = new Uint8Array(width * height);
+	const other = new Uint8Array(width * height);
+	markLit(zeroMask(a), a, grid, lit);
+	markLit(zeroMask(b), b, grid, other);
+	for (let texel = 0; texel < lit.length; texel++) if (other[texel] === 1) lit[texel] = 1;
+	return lit;
+}
+
+/**
+ * How the radiance of two light maps differs as the engine draws them, on the grid of `before`.
+ * Each map's file decides the texels that it lights, and its loaded level gives the light that the
+ * engine draws. The texels that a lit texel of either file overlaps compare; a texel that both
+ * files leave black is gutter. At another size, `after` is read through the bilinear filter at the
+ * texel centres of `before`. A texel changes when one of its channels moves by more than
+ * `thresholdSteps` steps of the sRGB curve, in linear light times each map's scale. The curve's
+ * scale is the larger of the two maps', so one byte of the coarser map is one step, and a re-encode
+ * between rgb8 and rgba16float moves a channel by at most half a step at every scale. A texel with
+ * a channel that is not finite does not compare, and the figures count it for each map. A texel's
+ * signed change is the mean of its three channels' changes from `before` to `after`.
+ *
+ * @param {import('./stats').RadianceDiffMap} before
+ * @param {import('./stats').RadianceDiffMap} after
+ * @param {number} thresholdSteps
+ * @returns {import('./stats').RadianceDiff}
+ */
+export function radianceDiff(before, after, thresholdSteps) {
+	requireThreshold(thresholdSteps, 'radiance');
+	const old = drawnRadiance(before);
+	const next = drawnRadiance(after);
+	const { width, height } = old;
+	const resampled = next.width !== width || next.height !== height;
+	const lit = litInEither(width, height, before.file, after.file);
+	const scale = Math.max(old.scale ?? 1, next.scale ?? 1);
+	const unit = scale > 0 ? 1 / scale : 0;
+	const sample = [0, 0, 0];
+	let compared = 0;
+	let changed = 0;
+	let darker = 0;
+	let lighter = 0;
+	let total = 0;
+	let changedTotal = 0;
+	let beforeNonFinite = 0;
+	let afterNonFinite = 0;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const texel = y * width + x;
+			if (lit[texel] === 0) continue;
+			if (resampled)
+				sampleRadianceAt(
+					sample,
+					next,
+					((x + 0.5) * next.width) / width,
+					((y + 0.5) * next.height) / height,
+				);
+			else for (let c = 0; c < 3; c++) sample[c] = radianceValue(next, texel, c);
+			let moved = 0;
+			let sum = 0;
+			let oldFinite = true;
+			let newFinite = true;
+			for (let c = 0; c < 3; c++) {
+				const was = radianceValue(old, texel, c);
+				const now = /** @type {number} */ (sample[c]);
+				if (!Number.isFinite(was)) oldFinite = false;
+				if (!Number.isFinite(now)) newFinite = false;
+				sum += now - was;
+				moved = Math.max(moved, Math.abs(srgbSteps(now * unit) - srgbSteps(was * unit)));
+			}
+			if (!oldFinite) beforeNonFinite++;
+			if (!newFinite) afterNonFinite++;
+			if (!oldFinite || !newFinite) continue;
+			compared++;
+			const change = sum / 3;
+			total += change;
+			if (moved <= thresholdSteps) continue;
+			changed++;
+			changedTotal += change;
+			if (change < 0) darker++;
+			else if (change > 0) lighter++;
+		}
+	return {
+		texels: width * height,
+		resampled,
+		compared,
+		nonFinite: { before: beforeNonFinite, after: afterNonFinite },
+		changed,
+		changedShare: compared === 0 ? 0 : changed / compared,
+		darker,
+		lighter,
+		meanChange: changed === 0 ? 0 : changedTotal / changed,
+		comparedMeanChange: compared === 0 ? 0 : total / compared,
+	};
+}
+
+/**
+ * The radiance that a diff reads for a map: its loaded level, or its file without one. Throws when
+ * a payload's bytes do not match its size, or the level's size is not the file's.
+ *
+ * @param {import('./stats').RadianceDiffMap} map
+ * @returns {import('./stats').RadiancePayload}
+ */
+function drawnRadiance({ file, loaded }) {
+	requireSize(file.bytes, file.width, file.height, radianceTexelBytes(file.encoding), 'radiance');
+	if (!loaded) return file;
+	requireSize(
+		loaded.bytes,
+		loaded.width,
+		loaded.height,
+		radianceTexelBytes(loaded.encoding),
+		'radiance',
+	);
+	if (loaded.width !== file.width || loaded.height !== file.height)
+		throw new Error(
+			`the loaded radiance is ${loaded.width} x ${loaded.height} texels, and its file ${file.width} x ${file.height}`,
+		);
+	return loaded;
+}
+
+/**
+ * How the direction of two light maps differs, on the grid of the direction file of `before`. The
+ * texels that a lit texel of either radiance file overlaps compare. At another size, the direction
+ * of `after` is read through the bilinear filter at the texel centres of `before`; a zero texel in
+ * the blend shortens it and leaves its direction as it is. A texel changes when the angle between
+ * its two directions passes `thresholdDegrees`, or when it has zero length in one map and not in the
+ * other, which `maxAngle` leaves out.
+ *
+ * @param {import('./stats').DirectionDiffMap} before
+ * @param {import('./stats').DirectionDiffMap} after
+ * @param {number} thresholdDegrees
+ * @returns {import('./stats').DirectionDiff}
+ */
+export function directionDiff(before, after, thresholdDegrees) {
+	requireThreshold(thresholdDegrees, 'direction');
+	const old = before.direction;
+	const next = after.direction;
+	requireSize(old.bytes, old.width, old.height, DIRECTION_BYTES, 'direction');
+	requireSize(next.bytes, next.width, next.height, DIRECTION_BYTES, 'direction');
+	for (const { radiance } of [before, after])
+		requireSize(
+			radiance.bytes,
+			radiance.width,
+			radiance.height,
+			radianceTexelBytes(radiance.encoding),
+			'radiance',
+		);
+	const { width, height } = old;
+	const resampled = next.width !== width || next.height !== height;
+	const lit = litInEither(width, height, before.radiance, after.radiance);
+	const sample = [0, 0, 0];
+	let compared = 0;
+	let changed = 0;
+	let becameZero = 0;
+	let stoppedZero = 0;
+	let maxAngle = 0;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const texel = y * width + x;
+			if (lit[texel] === 0) continue;
+			compared++;
+			const at = texel * DIRECTION_BYTES;
+			const ax = i8(old.bytes, at);
+			const ay = i8(old.bytes, at + 1);
+			const az = i8(old.bytes, at + 2);
+			if (resampled)
+				sampleDirectionAt(
+					sample,
+					next,
+					((x + 0.5) * next.width) / width,
+					((y + 0.5) * next.height) / height,
+				);
+			else for (let c = 0; c < 3; c++) sample[c] = i8(next.bytes, at + c);
+			const [bx, by, bz] = /** @type {[number, number, number]} */ (sample);
+			const lengthA = Math.hypot(ax, ay, az);
+			const lengthB = Math.hypot(bx, by, bz);
+			if (lengthA === 0 || lengthB === 0) {
+				if (lengthA !== 0) becameZero++;
+				else if (lengthB !== 0) stoppedZero++;
+				else continue;
+				changed++;
+				continue;
+			}
+			const cosine = (ax * bx + ay * by + az * bz) / (lengthA * lengthB);
+			const angle = (Math.acos(clamp(cosine, -1, 1)) * 180) / Math.PI;
+			if (angle > maxAngle) maxAngle = angle;
+			if (angle > thresholdDegrees) changed++;
+		}
+	return {
+		texels: width * height,
+		resampled,
+		compared,
+		changed,
+		changedShare: compared === 0 ? 0 : changed / compared,
+		becameZero,
+		stoppedZero,
+		maxAngle,
+	};
 }

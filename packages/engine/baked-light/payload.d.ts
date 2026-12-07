@@ -1,6 +1,7 @@
 // The types of the parts of the light-map module that the engine's light-map reader needs on every
 // load (payload.js), which is plain JavaScript, so that Node runs it as it stands in the asset tool.
-// The figures module (stats.js) gives the public ones; the rest serve the figures module alone.
+// The figures module (stats.js) gives the public ones; the rest serve the engine's reader and the
+// figures module alone.
 
 /** How a light map's file encodes its radiance. */
 export type LightMapEncoding = 'rgb8' | 'rgba16float';
@@ -16,6 +17,54 @@ export interface RadiancePayload {
 	readonly encoding: LightMapEncoding;
 	/** The factor of the radiance's linear values. The default is 1. */
 	readonly scale?: number;
+}
+
+/** A light map's metadata, as `readLightMap` reads it. */
+export interface LightMapFile {
+	readonly kind: 'light-map';
+	/** The file's JSON as it holds it, with the members that the engine does not read, frozen. */
+	readonly metadata: { readonly [member: string]: unknown };
+	readonly width: number;
+	readonly height: number;
+	readonly encoding: LightMapEncoding;
+	/**
+	 * The factor of the radiance's linear values. An `rgb8` map keeps its bytes and applies the
+	 * factor where materials sample it. An `rgba16float` map stores its values times the factor.
+	 */
+	readonly scale: number;
+	/** The texels across and down of the direction payload. */
+	readonly directionWidth: number;
+	readonly directionHeight: number;
+	/** The name of the radiance file, relative to the metadata file's address. */
+	readonly radianceFile: string;
+	/** The name of the direction file, or undefined for a light map without a direction. */
+	readonly directionFile: string | undefined;
+}
+
+/** A light map's payloads as the engine's loader uploads them, from `readLightMapPayloads`. */
+export interface LightMapLevels {
+	readonly width: number;
+	readonly height: number;
+	readonly encoding: LightMapEncoding;
+	readonly scale: number;
+	/**
+	 * The radiance bytes, as the file holds them, with each lit island extended into the unlit
+	 * space by the load's padding ring: three bytes per texel for `rgb8`, in sRGB, and eight bytes
+	 * per texel for `rgba16float`, as little-endian half floats. A map without an unlit texel, or
+	 * without a lit one, keeps the file's bytes. Row 0 is the row a mesh samples where its v = 0.
+	 * glTF models count v from the top of a texture image, so for them row 0 is the map's top row.
+	 */
+	readonly radiance: Uint8Array;
+	/**
+	 * Three signed bytes per texel at the direction level's size: half the radiance's sides, or 1
+	 * where a side is 1, when the call asks for that size. Each lit direction is repeated into the
+	 * unlit space by the load's padding ring for the direction. It is undefined for a light map
+	 * without a direction.
+	 */
+	readonly direction: Int8Array | undefined;
+	/** The texels across and down of `direction`, or 0 without one. */
+	readonly directionWidth: number;
+	readonly directionHeight: number;
 }
 
 /** What a light map's metadata and load give its memory: its sizes, encoding and padding. */
@@ -59,8 +108,104 @@ export interface LightMapMemory {
 	readonly peakBytes: number;
 }
 
+/**
+ * The shape of a light map's load, from its metadata and the load's padding, and whether the load
+ * measures its payloads: what `lightMapMemory` and `lightMapReport` take.
+ */
+export declare function lightMapShape(
+	file: LightMapFile,
+	padding: number,
+	measures: boolean,
+): LightMapShape;
+
 /** The bytes of one direction texel: three signed bytes. */
 export declare const DIRECTION_BYTES: 3;
+
+/** The ring of texels that the engine's loader pads each lit island by when a load names none. */
+export declare const DEFAULT_LIGHT_MAP_PADDING: 8;
+
+/** The marker that every baked light file carries. */
+export declare const BAKED_LIGHT_FORMAT: 'null3d.baked-light';
+
+/** The version of a light-map file, whose payloads are binary files beside the metadata. */
+export declare const LIGHT_MAP_VERSION: 2;
+
+/** The longest side of a light map's payloads: the engine's largest texture. */
+export declare const LIGHT_MAP_LONGEST_SIDE: 4096;
+
+/**
+ * The JSON object of a baked light file's text. Throws an `Error` that names the fault: text that
+ * is not JSON or that a download cut short, a value that is not an object, or a wrong marker.
+ */
+export declare function bakedLightObject(text: string): Record<string, unknown>;
+
+/**
+ * The kind of a baked light file's object. Throws an `Error` for a kind that no reader takes, or
+ * one other than `wanted`.
+ */
+export declare function bakedLightKind(
+	file: Record<string, unknown>,
+	wanted?: 'probe-grid' | 'light-map',
+): 'probe-grid' | 'light-map';
+
+/** Throws when a file's version is not `version`, which `kind` names. */
+export declare function requireVersion(
+	file: Record<string, unknown>,
+	version: number,
+	kind: string,
+): void;
+
+/**
+ * Reads a light map's metadata from its file's text, as the engine's `assets.loadLightMap` reads
+ * it. Throws an `Error` whose message names the first fault.
+ */
+export declare function readLightMap(text: string): LightMapFile;
+
+/**
+ * Reads the members of a light map's metadata object, whose marker and kind the caller checked.
+ * Throws an `Error` whose message names the first fault.
+ */
+export declare function readLightMapObject(file: Record<string, unknown>): LightMapFile;
+
+/**
+ * Reads a light map's payloads as the engine's loader uploads them: the radiance with each lit
+ * island extended by `padding` texels, and the direction padded and then sampled at
+ * `directionSize`, which defaults to the radiance's size. Throws an `Error` that names the first
+ * fault, such as a payload whose bytes do not match the metadata's size.
+ */
+export declare function readLightMapPayloads(
+	file: LightMapFile,
+	radiance: ArrayBuffer,
+	direction?: ArrayBuffer,
+	directionSize?: readonly [number, number],
+	padding?: number,
+): LightMapLevels;
+
+/**
+ * The address of a payload that a light map's metadata names: the name read from the metadata's
+ * address, as a page reads a link, so a name may hold folders, a query, escapes or a whole address.
+ * Throws an `Error` that names the fault for a name that is not an address.
+ */
+export declare function payloadAddress(name: string, metadata: string | URL): URL;
+
+/**
+ * Throws an `Error` that names the payload when a light map's radiance or direction file holds
+ * `bytes` bytes, and the texels that its metadata gives need another count.
+ */
+export declare function requirePayloadSize(
+	file: LightMapFile,
+	payload: 'radiance' | 'direction',
+	bytes: number,
+): void;
+
+/** A half float's full 16 bits, sign included, at a byte index of little-endian data. */
+export declare function halfWord(bytes: Uint8Array, at: number): number;
+
+/** `value` kept between `least` and `most`. */
+export declare function clamp(value: number, least: number, most: number): number;
+
+/** The value at `at` of an array of signed bytes whose length the caller has checked. */
+export declare function signedByte(values: Int8Array, at: number): number;
 
 /** The bytes of one radiance texel of a payload in `encoding`. Throws for another encoding. */
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;

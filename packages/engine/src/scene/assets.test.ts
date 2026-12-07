@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
-import { directionLevelSize, lightMapMemory } from '../../baked-light/stats.js';
+import {
+	directionLevelSize,
+	lightMapMemory,
+	NEAR_BLACK_RADIANCE,
+} from '../../baked-light/stats.js';
 import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
@@ -21,6 +25,7 @@ import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
 import { Environment } from './environment';
+import { toHalfFloat } from './half-float';
 import { LightProbeGridData } from './light-probes';
 import { CoreMemory } from './memory';
 import { ResidencyGroups } from './residency';
@@ -1134,6 +1139,10 @@ describe('baked light files', () => {
 				zero: 0,
 				zeroShare: 0,
 				enclosed: 0,
+				minRadiance: NEAR_BLACK_RADIANCE,
+				nearBlack: 0,
+				nearBlackShare: 0,
+				nonFinite: 0,
 			});
 			expect(map.report?.loaded.direction).toMatchObject({
 				width: 1,
@@ -1148,6 +1157,91 @@ describe('baked light files', () => {
 				gpuBytes: 20,
 			});
 			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("counts the near-black texels in the report, at the module's line, with no warning", async () => {
+		const answers: Answers = served();
+		// Bytes 7 and 8 on every channel, byte 7 on blue alone, and a lit texel. The asset tool's
+		// lightmap-report test reads the same four texels.
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			7, 7, 7, 8, 8, 8, 0, 0, 7, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({
+					zero: 0,
+					minRadiance: NEAR_BLACK_RADIANCE,
+					nearBlack: 2,
+					nearBlackShare: 0.5,
+				});
+			expect(map.warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("counts the near-black texels after the map's scale", async () => {
+		const answers: Answers = served();
+		// At a scale of 4, byte 1 stays below the line, and bytes 4 and 2 rise above it. At scale 1
+		// all three lie below it.
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"scale": 1,',
+			'"scale": 4,',
+		);
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			4, 4, 4, 1, 1, 1, 0, 0, 2, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 1, nearBlackShare: 0.25 });
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('counts a texel that is not finite in the report, without a warning', async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"encoding": "rgb8",',
+			'"encoding": "rgba16float",',
+		);
+		const bytes = new Uint8Array(4 * 8);
+		const words = new DataView(bytes.buffer);
+		for (let texel = 0; texel < 4; texel++) {
+			for (let channel = 0; channel < 3; channel++)
+				words.setUint16(texel * 8 + channel * 2, toHalfFloat(0.5), true);
+			words.setUint16(texel * 8 + 6, toHalfFloat(1), true);
+		}
+		// A NaN in the first texel, and an infinity in the second.
+		words.setUint16(0, 0x7e00, true);
+		words.setUint16(8, 0x7c00, true);
+		answers['https://game.example/light/radiance.bin'] = bytes;
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			// A texel that is not finite is neither zero nor near-black, and the load warns of neither.
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 0, nonFinite: 2 });
+			expect(map.warnings).toEqual([]);
 		} finally {
 			warn.mockRestore();
 		}
@@ -1210,6 +1304,28 @@ describe('baked light files', () => {
 			await codeOf(assets.loadLightMap('/light/light-map.json', { directionCheck: 'error' })),
 		).toStartWith(
 			"E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: directionCheck 'error' refused it for W1442: 1 of 1 texels of its direction file are not unit vectors",
+		);
+	});
+
+	test("reads each payload name as an address from the metadata's, by the rule that the asset tool shares", async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map')
+			.replace('"radiance.bin"', '"radiance.bin?v=2"')
+			.replace('"direction.bin"', '"/light/sub/../direction.bin"');
+		answers['https://game.example/light/radiance.bin?v=2'] = bytesOf('radiance.bin');
+		serve(answers);
+		await new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json');
+		expect(fetched).toContain('https://game.example/light/radiance.bin?v=2');
+		expect(fetched).toContain('https://game.example/light/direction.bin');
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"radiance.bin"',
+			'"http://["',
+		);
+		serve(answers);
+		expect(
+			await codeOf(new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json')),
+		).toBe(
+			'E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: its file name "http://[" is not an address.',
 		);
 	});
 

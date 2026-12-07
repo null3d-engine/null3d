@@ -20,6 +20,9 @@ import { run } from './lib/result';
 /** The result that the test reads. */
 interface InspectorResult {
 	radiance: { width: number; height: number; encoding: LightMapEncoding; bytes: number };
+	/** The radiance texels below the shared module's near-black line, and that line. */
+	nearBlack: number;
+	minRadiance: number;
 	direction?: {
 		width: number;
 		height: number;
@@ -168,6 +171,8 @@ run('lightmap-inspector', async () => {
 		downShare: 0,
 		offUnit: 0,
 		badCells: 0,
+		nearBlack: 0,
+		minRadiance: 0,
 	};
 	try {
 		const text = await (await fetch(source)).text();
@@ -211,6 +216,7 @@ run('lightmap-inspector', async () => {
 				width: file.width,
 				height: file.height,
 				encoding: file.encoding,
+				scale: file.scale,
 			},
 			raw && { bytes: raw, width: file.directionWidth, height: file.directionHeight },
 		);
@@ -222,11 +228,14 @@ run('lightmap-inspector', async () => {
 				bytes: radianceBytes,
 			},
 			...empty,
+			nearBlack: figures.radiance.nearBlack,
+			minRadiance: figures.radiance.minRadiance,
 			warnings,
 		};
+		const radianceLine = `radiance ${file.width} x ${file.height} ${file.encoding}, ${radianceBytes} bytes, ${figures.radiance.zero} zero, ${figures.radiance.nearBlack} near-black (below ${figures.radiance.minRadiance.toPrecision(3)} linear)`;
 		const counts = figures.direction;
 		if (raw === undefined || counts === undefined) {
-			stats.textContent = 'the map has no direction payload';
+			stats.textContent = `${radianceLine}\nthe map has no direction payload`;
 		} else {
 			result.direction = {
 				width: file.directionWidth,
@@ -250,7 +259,7 @@ run('lightmap-inspector', async () => {
 			const share = (part: number) =>
 				`${part} of ${counts.texels} (${((part / counts.texels) * 100).toFixed(1)}%)`;
 			stats.textContent = [
-				`radiance ${file.width} x ${file.height} ${file.encoding}, ${radianceBytes} bytes, ${figures.radiance.zero} zero`,
+				radianceLine,
 				`direction ${file.directionWidth} x ${file.directionHeight}, ${raw.byteLength} bytes (declared ${result.direction.declaredBytes})`,
 				`zero length ${share(counts.zero)}, under lit radiance ${counts.zeroUnderLit}`,
 				`points down ${share(counts.down)}`,

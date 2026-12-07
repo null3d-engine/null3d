@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LIGHT_MAP_LONGEST_SIDE } from '../../baked-light/payload.js';
+import * as stats from '../../baked-light/stats.js';
 import { directionSrgbBytes } from '../../baked-light/stats.js';
 import {
 	BAKED_LIGHT_FORMAT,
@@ -18,6 +20,7 @@ import {
 	writeBakedProbeGrid,
 } from './baked-light';
 import { Environment } from './environment';
+import { FILE_LIMITS } from './file-limits';
 import { toHalfFloat } from './half-float';
 import { checkLightMapPayloads } from './light-map-checks';
 import { bakeProbes, LightProbeGridData } from './light-probes';
@@ -559,6 +562,10 @@ test('the report gives the files’ figures, the loaded figures and the memory',
 		zero: 0,
 		zeroShare: 0,
 		enclosed: 0,
+		minRadiance: stats.NEAR_BLACK_RADIANCE,
+		nearBlack: 0,
+		nearBlackShare: 0,
+		nonFinite: 0,
 	});
 	expect(unpadded?.file.direction).toMatchObject({
 		texels: 4,
@@ -925,6 +932,48 @@ test('a placement or a size that a grid cannot take is named', () => {
 	expect(refusal(changed('light-map', 'radianceFile', '""'))).toBe(
 		'its radianceFile is "", and it takes a file name',
 	);
+});
+
+test("the asset tool's light-map reader refuses each file that the engine's loader refuses, with its message", () => {
+	const refused = [
+		changed('light-map', 'version', '3'),
+		fixture('light-map').replace('"version": 2,', ''),
+		changed('light-map', 'format', '"other"'),
+		fixture('light-map').replace(/\t"format": "[^"]*",\n/, ''),
+		changed('light-map', 'kind', '"mesh"'),
+		fixture('probe-grid'),
+		'[]',
+		'not json at all',
+		fixture('light-map').slice(0, 80),
+		changed('light-map', 'width', '0'),
+		changed('light-map', 'width', '2.5'),
+		changed('light-map', 'height', '8192'),
+		changed('light-map', 'encoding', '"rgb16"'),
+		changed('light-map', 'scale', '-1'),
+		changed('light-map', 'scale', '"1"'),
+		changed('light-map', 'directionWidth', '0'),
+		changed('light-map', 'directionHeight', '4097'),
+		changed('light-map', 'radianceFile', '""'),
+		changed('light-map', 'directionFile', '5'),
+	];
+	/** The message of the refusal that `read` gives for `text`. */
+	const message = (read: (text: string) => unknown, text: string) => {
+		try {
+			read(text);
+		} catch (error) {
+			return (error as Error).message;
+		}
+		throw new Error(`the text was read: ${text.slice(0, 60)}`);
+	};
+	const messages = refused.map((text) => message((t) => readBakedLight(t, 'light-map'), text));
+	expect(new Set(messages).size).toBe(refused.length);
+	expect(refused.map((text) => message(stats.readLightMap, text))).toEqual(messages);
+	// The two read a file that they take alike, with every member kept.
+	const text = fixture('light-map');
+	expect(stats.readLightMap(text)).toEqual(readBakedLight(text, 'light-map') as BakedLightMapFile);
+	// The payloads go through one function, so a size fault is one refusal.
+	expect(stats.readLightMapPayloads).toBe(readLightMapPayloads);
+	expect<number>(LIGHT_MAP_LONGEST_SIDE).toBe(FILE_LIMITS.textureSide);
 });
 
 test('an rgba16float light map holds half floats', () => {

@@ -12,9 +12,10 @@
 // Buffer views compressed with meshopt, and primitives compressed with Draco, decode through the
 // decoders that the caller passes in. The worker loads each decoder only for a file that needs it.
 //
-// The module imports only its sibling modules of the glTF worker, so the worker's bundle holds no
-// engine code.
+// The module imports only its sibling modules of the glTF worker and the plain-JS light-map
+// placement that the asset tool shares, so the worker's bundle holds no engine code.
 
+import { needleLightMap } from '../../baked-light/placement.js';
 import { FILE_LIMITS, FileBudget, type FileLimits, imageSize, imageTooLarge } from './file-limits';
 import {
 	type AnimationData,
@@ -2526,33 +2527,6 @@ export function parseNeedleLightMaps(
 		if (made) maps[index] = made.use;
 	}
 	return Array.from({ length: maps.length }, (_, k) => maps[k] ?? -1);
-}
-
-/**
- * The light map that a node's Needle `MeshRenderer` names, from its `NEEDLE_components`: its index
- * among the file's light maps, and the scale and offset of its coordinates. A renderer without a
- * light map, whose index is negative, gives none.
- *
- * @internal
- */
-export function needleLightMap(extension: Entry | undefined): NodeData['lightMap'] {
-	const components = extension?.builtin_components;
-	if (!Array.isArray(components)) return undefined;
-	for (const value of components) {
-		const component = value as Entry;
-		if (component?.name !== 'MeshRenderer') continue;
-		const index = component.lightmapIndex;
-		if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return undefined;
-		const held = (component.lightmapScaleOffset ?? {}) as Entry;
-		const number = (value: unknown, fallback: number) =>
-			typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-		return {
-			index,
-			scale: [number(held.x, 1), number(held.y, 1)],
-			offset: [number(held.z, 0), number(held.w, 0)],
-		};
-	}
-	return undefined;
 }
 
 /**

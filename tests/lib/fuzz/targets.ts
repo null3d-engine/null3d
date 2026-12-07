@@ -564,7 +564,7 @@ export const TARGETS: readonly Target[] = [
 			const loadedRadiance = { ...fileRadiance, bytes: map.radiance };
 			markZeroRadiance(fileRadiance, new Uint8Array(width * height));
 			radianceStats(loadedRadiance);
-			radianceDiff(fileRadiance, loadedRadiance, 0.001);
+			radianceDiff({ file: fileRadiance, loaded: loadedRadiance }, { file: fileRadiance }, 0.5);
 			const out = [0, 0, 0];
 			sampleRadiance(out, loadedRadiance, 0.3, 0.7);
 			if (directionBytes && map.direction) {
@@ -580,7 +580,11 @@ export const TARGETS: readonly Target[] = [
 				};
 				lightMapStats(fileRadiance, fileDirection);
 				directionStats(loadedDirection, fileRadiance);
-				directionDiff(fileDirection, fileDirection, 1);
+				directionDiff(
+					{ direction: loadedDirection, radiance: fileRadiance },
+					{ direction: fileDirection, radiance: fileRadiance },
+					1,
+				);
 				for (const read of ['rgb8', 'rgba16float', undefined] as const) {
 					const stored = sampleDirection(out, loadedDirection, 0.6, 0.2, read);
 					directionWeight([0, 0, 0], stored, [0, 0, 1], [0.6, 0, 0.8]);

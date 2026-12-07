@@ -934,9 +934,11 @@ export class Assets {
 		};
 		for (const warning of files.metadataWarnings(file, address.href, memory, room, others))
 			raiseWarning(warning.code, warning.message, warnings);
-		const radianceUrl = partAddress(file.radianceFile, address, call);
+		const radianceUrl = partAddress(files, file.radianceFile, address, call);
 		const directionUrl =
-			file.directionFile === undefined ? undefined : partAddress(file.directionFile, address, call);
+			file.directionFile === undefined
+				? undefined
+				: partAddress(files, file.directionFile, address, call);
 		// The direction shares the light map's texture at its second mip level, at half the sides.
 		const [directionWidth, directionHeight] = files.directionLevelSize(file.width, file.height);
 		// A 1 x 1 light map has no second mip level, so its direction takes a texture of its own.
@@ -1294,15 +1296,20 @@ function lightMapLedger(textures: Textures): LightMapLedger {
 	return ledger;
 }
 
-/** The address of a payload that a light map's metadata names, or E1434 for a name that is not one. */
-function partAddress(name: string, metadata: URL, call: string): URL {
+/**
+ * The address of a payload that a light map's metadata names, by the rule that the asset tool
+ * shares, or E1434 for a name that is not one.
+ */
+function partAddress(
+	files: typeof import('./baked-light'),
+	name: string,
+	metadata: URL,
+	call: string,
+): URL {
 	try {
-		return new URL(name, metadata);
-	} catch {
-		throw new EngineError(
-			'E1434',
-			`${call}() could not read ${metadata}: its file name ${JSON.stringify(name)} is not an address.`,
-		);
+		return files.payloadAddress(name, metadata);
+	} catch (error) {
+		throw new EngineError('E1434', `${call}() could not read ${metadata}: ${reasonOf(error)}.`);
 	}
 }
 

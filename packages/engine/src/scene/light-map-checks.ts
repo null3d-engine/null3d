@@ -9,8 +9,10 @@ import {
 	DIRECTION_UNIT,
 	type DirectionStats,
 	directionStats,
+	type LightMapFinding,
+	lightMapFindings,
 	lightMapReport,
-	radianceStats,
+	radianceZeros,
 } from '../../baked-light/stats.js';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import {
@@ -74,61 +76,52 @@ export function checkLightMapPayloads(
 				unchanged ? undefined : { radiance: loadedRadiance, direction: loadedDirection },
 			)
 		: undefined;
-	// Without a report, each check measures only what its warning needs.
+	// Without a report, each check measures only what its warning needs: W1440 counts no near-black
+	// texels.
 	const loaded = report
 		? report.loaded.radiance
 		: raise
-			? radianceStats(loadedRadiance)
+			? radianceZeros(loadedRadiance)
 			: undefined;
-	if (loaded && loaded.enclosed > 0)
-		warnings.push(
-			mapWarning(
-				'W1440',
-				address,
-				`${count(loaded.enclosed, loaded.texels)} radiance texels are exactly zero in holes that lit texels enclose after the load's padding, so a surface whose light map coordinates land on them draws no baked light. A hole that no mesh samples, such as gutter that charts close off, does no harm: run \`bunx @null3d/cli assets lightmap-report\` with a \`--mesh\` for each of the scene's models to find the holes that a mesh samples, and re-bake the charts that hold them. Zero texels joined to the page's edge are gutter, which raises nothing`,
-			),
-		);
-	if (directionChecks && fileDirection && loadedDirection) {
-		const faults = directionFaults(
-			report?.file.direction ?? directionStats(fileDirection),
-			report?.loaded.direction ?? directionStats(loadedDirection, fileRadiance),
-			address,
-		);
-		const first = faults[0];
-		if (checks.directionCheck === 'error' && first)
-			throw new Error(`directionCheck 'error' refused it for ${first.code}: ${first.detail}`);
-		if (raise) for (const fault of faults) warnings.push(fault.warning);
+	const directions =
+		directionChecks && fileDirection && loadedDirection
+			? {
+					fileDirection: report?.file.direction ?? directionStats(fileDirection),
+					loadedDirection:
+						report?.loaded.direction ?? directionStats(loadedDirection, fileRadiance),
+				}
+			: undefined;
+	const findings = lightMapFindings({ ...(loaded && { loadedRadiance: loaded }), ...directions });
+	const faults: { code: WarningCode; detail: string }[] = [];
+	for (const finding of findings) {
+		const detail = findingDetail(finding, directions);
+		if (finding.code === 'W1440') warnings.push(mapWarning(finding.code, address, detail));
+		else faults.push({ code: finding.code, detail });
 	}
+	const first = faults[0];
+	if (checks.directionCheck === 'error' && first)
+		throw new Error(`directionCheck 'error' refused it for ${first.code}: ${first.detail}`);
+	if (raise)
+		for (const fault of faults) warnings.push(mapWarning(fault.code, address, fault.detail));
 	return { report, warnings };
 }
 
-/** The W1441 and W1442 faults of a light map's direction, each as a warning and as its detail. */
-function directionFaults(
-	inFile: DirectionStats,
-	loaded: DirectionStats,
-	address: string,
-): { code: WarningCode; detail: string; warning: EngineWarning }[] {
-	const faults: { code: WarningCode; detail: string }[] = [];
-	if (inFile.zero === inFile.texels)
-		faults.push({
-			code: 'W1441',
-			detail:
-				"its direction file holds only zero-length texels, so every surface lights as if the light fell straight onto it, and loses the normal map's relief. Re-bake the direction, or leave directionFile out of the metadata for a map without one",
-		});
-	else if (loaded.zeroUnderLit > 0)
-		faults.push({
-			code: 'W1441',
-			detail: `${count(loaded.zeroUnderLit, loaded.texels)} texels of its ${loaded.width} x ${loaded.height} direction level have zero length after the load's padding and resample, where the file's radiance is lit. A surface on those texels lights as if the light fell straight onto it, and loses the normal map's relief. Check that the bake wrote the direction for every lit texel, and write the direction file at half the radiance's sides so the load does not resample it`,
-		});
-	if (inFile.offUnit > 0)
-		faults.push({
-			code: 'W1442',
-			detail: `${count(inFile.offUnit, inFile.texels)} texels of its direction file are not unit vectors: their lengths run from ${steps(inFile.lengthMin)} to ${steps(inFile.lengthMax)} steps, and a unit vector is ${DIRECTION_UNIT} within ${DIRECTION_TOLERANCE}. Write each direction as its unit vector times ${DIRECTION_UNIT}`,
-		});
-	return faults.map((fault) => ({
-		...fault,
-		warning: mapWarning(fault.code, address, fault.detail),
-	}));
+/** The message's detail of a light map's finding, from the direction's figures for W1441 and W1442. */
+function findingDetail(
+	finding: LightMapFinding,
+	directions: { fileDirection: DirectionStats; loadedDirection: DirectionStats } | undefined,
+): string {
+	const counted = count(finding.texels, finding.of);
+	if (finding.code === 'W1440')
+		return `${counted} radiance texels are exactly zero in holes that lit texels enclose after the load's padding, so a surface whose light map coordinates land on them draws no baked light. A hole that no mesh samples, such as gutter that charts close off, does no harm: run \`bunx @null3d/cli assets lightmap-report\` with a \`--mesh\` for each of the scene's models to find the holes that a mesh samples, and re-bake the charts that hold them. Zero texels joined to the page's edge are gutter, which raises nothing`;
+	if (finding.code === 'W1441') {
+		if (finding.all)
+			return "its direction file holds only zero-length texels, so every surface lights as if the light fell straight onto it, and loses the normal map's relief. Re-bake the direction, or leave directionFile out of the metadata for a map without one";
+		const level = directions?.loadedDirection;
+		return `${counted} texels of its ${level?.width} x ${level?.height} direction level have zero length after the load's padding and resample, where the file's radiance is lit. A surface on those texels lights as if the light fell straight onto it, and loses the normal map's relief. Check that the bake wrote the direction for every lit texel, and write the direction file at half the radiance's sides so the load does not resample it`;
+	}
+	const inFile = directions?.fileDirection;
+	return `${counted} texels of its direction file are not unit vectors: their lengths run from ${steps(inFile?.lengthMin ?? 0)} to ${steps(inFile?.lengthMax ?? 0)} steps, and a unit vector is ${DIRECTION_UNIT} within ${DIRECTION_TOLERANCE}. Write each direction as its unit vector times ${DIRECTION_UNIT}`;
 }
 
 /** `part` of `whole`, as a message gives it. */
