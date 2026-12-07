@@ -223,6 +223,23 @@ export function readLightMapPayloads(
 }
 
 /**
+ * The address of a payload that a light map's metadata names: the name read from the metadata's
+ * address, as a page reads a link, so a name may hold folders, a query, escapes or a whole address.
+ * Throws an `Error` that names the fault for a name that is not an address.
+ *
+ * @param {string} name
+ * @param {string | URL} metadata The metadata file's address.
+ * @returns {URL}
+ */
+export function payloadAddress(name, metadata) {
+	try {
+		return new URL(name, metadata);
+	} catch {
+		throw new Error(`its file name ${JSON.stringify(name)} is not an address.`);
+	}
+}
+
+/**
  * Throws an `Error` that names the payload when a light map's radiance or direction file holds
  * `bytes` bytes, and the texels that its metadata gives need another count.
  *

@@ -46,6 +46,7 @@ export {
 	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	LIGHT_MAP_VERSION,
+	payloadAddress,
 	readLightMapPayloads,
 } from '../../baked-light/payload.js';
 

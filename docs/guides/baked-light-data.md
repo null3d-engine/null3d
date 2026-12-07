@@ -200,6 +200,8 @@ The module's `zeroRegions` lists the holes whose texels W1440 counts, each with 
 
 The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
 
+The module's `payloadAddress` finds a page as the loader does. It reads the page's name as an address from the metadata file's address. So a name may hold folders, a query or escapes, or be a whole address on another site.
+
 ```ts
 const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1, report: true });
 if (map.metadata.proofOnly === true) page.post('banner', 'Proof bake: do not judge the light');

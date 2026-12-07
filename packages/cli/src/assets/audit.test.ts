@@ -697,6 +697,84 @@ describe('the loose files of a folder', () => {
 		]);
 	});
 
+	it("finds each page by the engine's address rule, and notes a page that another site serves", async () => {
+		// Each map lies in maps/ under the root and names one radiance page of 2 x 2 texels. The
+		// engine reads the name as an address from the metadata's, with the root as the site's.
+		const names = join(scratch, 'page-names');
+		const page = (path: string, bytes = 12) => {
+			mkdirSync(join(names, path, '..'), { recursive: true });
+			writeFileSync(join(names, path), new Uint8Array(bytes));
+		};
+		page('maps/r.bin');
+		page('maps/sub/r.bin');
+		page('maps/r a.bin');
+		page('abs/r.bin');
+		// Files that a path read as it is would find, which the engine never fetches: each holds a
+		// byte too few, so reading one fails the size check.
+		page('maps/r%20a.bin', 11);
+		page('maps/abs/r.bin', 11);
+		const table: [string, string | null][] = [
+			['r.bin', 'maps/r.bin'],
+			['sub/r.bin', 'maps/sub/r.bin'],
+			['r a.bin', 'maps/r a.bin'],
+			['../abs/r.bin', 'abs/r.bin'],
+			['r.bin?v=2', 'maps/r.bin'],
+			['r.bin#x', 'maps/r.bin'],
+			['r%20a.bin', 'maps/r a.bin'],
+			['/abs/r.bin', 'abs/r.bin'],
+			['sub\\r.bin', 'maps/sub/r.bin'],
+			// A climb past the site's root stops there.
+			['../../../../abs/r.bin', 'abs/r.bin'],
+			['https://cdn.example/r.bin', null],
+			['//cdn.example/r.bin?v=2', null],
+		];
+		for (const [k, [name]] of table.entries())
+			writeFileSync(
+				join(names, `maps/m${String(k).padStart(2, '0')}.json`),
+				JSON.stringify({
+					format: 'null3d.baked-light',
+					version: 2,
+					kind: 'light-map',
+					width: 2,
+					height: 2,
+					encoding: 'rgb8',
+					radianceFile: name,
+				}),
+			);
+		const report = await auditModels(names);
+		const maps = report.loose.filter((record) => record.kind === 'light map');
+		expect(
+			maps.map((record) => [record.errors, record.images.map((image) => image.file)[0] ?? null]),
+		).toEqual(table.map(([, file]) => [[], file]));
+		expect(maps.map((record) => record.images[0]?.name ?? null)).toEqual(
+			table.map(([, file]) => (file === null ? null : file.replace(/^.*\//, ''))),
+		);
+		expect(maps.at(-2)?.notes).toEqual([
+			'its radianceFile is not checked: another site serves it, at https://cdn.example/r.bin',
+		]);
+		expect(maps.at(-1)?.notes).toEqual([
+			'its radianceFile is not checked: another site serves it, at https://cdn.example/r.bin?v=2',
+		]);
+		// A note does not fail the audit.
+		expect(report.pass).toBe(true);
+		expect(auditLines(report)).toContain(
+			'  note: its radianceFile is not checked: another site serves it, at https://cdn.example/r.bin',
+		);
+		// A name that is not an address fails with the engine's reason.
+		writeFileSync(
+			join(names, 'maps/m99.json'),
+			JSON.stringify({
+				...JSON.parse(readFileSync(join(names, 'maps/m00.json'), 'utf8')),
+				radianceFile: 'http://[',
+			}),
+		);
+		const broken = await auditModels(names);
+		expect(broken.pass).toBe(false);
+		expect(broken.loose.find((record) => record.path === 'maps/m99.json')?.errors).toEqual([
+			'its file name "http://[" is not an address.',
+		]);
+	});
+
 	it('leaves out the loose files of a model given alone', async () => {
 		const alone = await auditModels(join(site, 'props/lamp.gltf'));
 		expect(alone.loose).toEqual([]);

@@ -935,6 +935,8 @@ A fully transparent texel never counts as black here. A cut-out map, such as a l
 
 In a folder, the command also lists the loose files that no model names. Those are each PNG, JPEG, WebP, AVIF or KTX2 image, and each light map in the engine's [baked-light format](../guides/baked-light-data.md). A light map's images are its light page and its direction page, at the sizes that its metadata gives. Each page must hold the bytes of its size, as the engine's reader checks.
 
+The command finds a page as the engine does. It reads the page's name as an address from the metadata file's address, and the root folder stands for the site's root. So a name with a query or an escape, or a name from the site's root, finds the file that the engine downloads. A page that another site serves is listed as not checked, with its address, and it does not fail the audit.
+
 After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats and the images inside the models. They count the stored images by the map role that reads them, such as `baseColor` or `clearcoat`.
 
 The totals also give the images that nothing in their model reads. An image that only an extension's slot reads, such as a clearcoat map, counts as read. The totals name those images apart, since a tool that reads glTF's five own slots alone calls them unread. They count the images of loose files apart too.
@@ -1067,7 +1069,7 @@ The tool cannot see what the page does, so the scene file says it. It is JSON:
 | `shadowLights` | A light of the scene casts shadows. Without it, the value of `sunShadows` |
 | `post` | The effects that the page turns on with `post.set` and that read the depth prepass: `"ao"` for ambient occlusion and `"ssr"` for screen-space reflections. Without it, none, as both are off by default |
 | `models` | Each model file that the page places |
-| `lightMaps` | Each light map in the engine's [baked-light format](../guides/baked-light-data.md) |
+| `lightMaps` | Each light map in the engine's [baked-light format](../guides/baked-light-data.md). The command reads each one as the engine's loader does, and an error gives the loader's reason. A page that another site serves is a warning, and its download is not counted |
 | `generated` | Each texture that the page makes as it runs, with its GPU bytes. Its class is `generated` unless it names one |
 
 A model entry takes these keys:

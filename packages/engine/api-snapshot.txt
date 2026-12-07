@@ -3612,6 +3612,7 @@ export declare function lightMapMemory(map: LightMapShape): LightMapMemory;
 export declare function lightMapReport(shape: LightMapShape, file: LightMapPayloads, loaded?: LightMapPayloads): LightMapReport;
 export declare function lightMapStats(radiance: RadiancePayload, direction?: DirectionPayload, litRadiance?: RadiancePayload): LightMapStats;
 export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
+export declare function payloadAddress(name: string, metadata: URL | string): URL;
 export declare function radianceDiff(before: RadiancePayload, after: RadiancePayload, threshold: number): RadianceDiff;
 export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;

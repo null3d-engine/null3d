@@ -19,6 +19,7 @@ export {
 	directionSrgbBytes,
 	lightMapMemory,
 	markZeroRadiance,
+	payloadAddress,
 	radianceTexelBytes,
 	readLightMap,
 	readLightMapPayloads,

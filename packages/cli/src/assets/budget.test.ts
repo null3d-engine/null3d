@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { readLightMap } from '@null3d/engine/light-map-stats';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
@@ -1041,6 +1042,69 @@ describe('a scene', () => {
 		expect(budgetLines(checked)).not.toContain(
 			'  Without a budget file nothing fails, and a load over the maximum shows as over.',
 		);
+	});
+
+	it("reads a light map that the scene names as the engine does, and gives the engine's reasons", async () => {
+		const light = join(folder, 'named-light');
+		mkdirSync(light, { recursive: true });
+		const metadata = {
+			format: 'null3d.baked-light',
+			version: 2,
+			kind: 'light-map',
+			encoding: 'rgb8',
+			width: 4,
+			height: 4,
+			radianceFile: 'page.bin',
+		};
+		writeFileSync(join(light, 'page.bin'), new Uint8Array(4 * 4 * 3));
+		const texts: Record<string, string> = {
+			cut: JSON.stringify(metadata).slice(0, 40),
+			grid: JSON.stringify({ ...metadata, kind: 'probe-grid' }),
+			// The engine reads metadata of any size: the scan's size limit is for folders alone.
+			padded: `${JSON.stringify(metadata)}${' '.repeat(2 ** 20)}`,
+			remote: JSON.stringify({ ...metadata, radianceFile: 'https://cdn.example/page.bin' }),
+		};
+		for (const [name, text] of Object.entries(texts))
+			writeFileSync(join(light, `${name}.json`), text);
+		const result = await sceneBudget(
+			join(folder, 'scene.json'),
+			sceneOf(
+				{
+					lightMaps: Object.keys(texts).map((name) => ({
+						file: `named-light/${name}.json`,
+						firstView: true,
+					})),
+				},
+				'scene.json',
+			),
+			undefined,
+		);
+		// The engine's loader reads a light map's metadata through the shared reader.
+		const engineReason = (text: string) => {
+			try {
+				readLightMap(text);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			throw new Error('the engine reads it');
+		};
+		expect(result.errors).toEqual([
+			`named-light/cut.json: ${engineReason(texts.cut ?? '')}`,
+			`named-light/grid.json: ${engineReason(texts.grid ?? '')}`,
+		]);
+		expect(result.warnings).toContain(
+			'named-light/remote.json: its radianceFile is not checked: another site serves it, at https://cdn.example/page.bin, so its download is not counted',
+		);
+		// The texture's size comes from the metadata, so the map on another site counts on the GPU.
+		expect(
+			result.textures
+				.filter((entry) => entry.name.startsWith('named-light/'))
+				.map((entry) => [entry.name, entry.width, entry.height]),
+		).toEqual([
+			['named-light/padded.json', 4, 4],
+			['named-light/remote.json', 4, 4],
+		]);
+		expect(result.files.map((entry) => entry.path)).toContain('named-light/page.bin');
 	});
 
 	it('counts the placed triangles and draws, and every level apart', async () => {

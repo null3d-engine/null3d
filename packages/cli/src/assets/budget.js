@@ -15,7 +15,7 @@ import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '@null3d/engine/q
 import { fullChain, ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
-import { lightMapOf } from './audit.js';
+import { namedLightMap } from './audit.js';
 import { headerSize } from './audit-image.js';
 import {
 	classOf,
@@ -1050,6 +1050,9 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 	const root = rootFolder ?? dirname(scenePath);
 	/** @type {string[]} */
 	const errors = [];
+	/** What the figures leave out, such as a light map's page that another site serves. */
+	/** @type {string[]} */
+	const notes = [];
 	/** @type {Map<string, FileRecord>} */
 	const files = new Map();
 	/** @type {Map<string, TextureRecord>} */
@@ -1222,18 +1225,20 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		const path = shown(at);
 		const className = classFor(path, entry.class);
 		download(at, className, entry.firstView);
-		const map = lightMapOf(at, root);
-		if (!map) {
-			errors.push(`${path} is not a light map in the engine's baked-light format`);
-			continue;
-		}
+		const { record: map, file } = namedLightMap(at, root);
 		for (const message of map.errors) errors.push(`${path}: ${message}`);
+		for (const note of map.notes) notes.push(`${path}: ${note}, so its download is not counted`);
 		for (const page of map.images)
 			if (page.file) download(resolve(root, page.file), className, entry.firstView);
-		const radiance = map.images.find((page) => page.uses[0]?.role === 'lightMap');
-		const direction = map.images.some((page) => page.uses[0]?.role === 'lightMapDirection');
-		if (radiance)
-			texture(path, path, className, entry.firstView, () => lightMapTexture(radiance, direction));
+		// The texture's size comes from the metadata, so a page that the tool cannot read still
+		// counts on the GPU.
+		if (file)
+			texture(path, path, className, entry.firstView, () =>
+				lightMapTexture(
+					{ format: file.encoding, width: file.width, height: file.height },
+					file.directionFile !== undefined,
+				),
+			);
 	}
 	scene.generated.forEach((entry, k) => {
 		texture(`generated ${k}`, entry.name, entry.class, entry.firstView, () => ({
@@ -1385,10 +1390,13 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		check('scene', budget.load, total);
 	}
 	const gpu = total.scene.residentBytes;
-	const warnings = budgetWarnings({ etc2: gpu.astc, bc7: gpu.bc7, rgba8: gpu.rgba8 }).map(
-		({ preset, limitMiB, bytes, figure }) =>
-			`the scene's textures take ${shownMiB(bytes)} of GPU memory on ${figure === 'etc2' ? 'a phone' : 'a desktop GPU'}, past the ${limitMiB} MiB that the ${preset} preset gives textures, so the engine drops their top mip levels there`,
-	);
+	const warnings = [
+		...notes,
+		...budgetWarnings({ etc2: gpu.astc, bc7: gpu.bc7, rgba8: gpu.rgba8 }).map(
+			({ preset, limitMiB, bytes, figure }) =>
+				`the scene's textures take ${shownMiB(bytes)} of GPU memory on ${figure === 'etc2' ? 'a phone' : 'a desktop GPU'}, past the ${limitMiB} MiB that the ${preset} preset gives textures, so the engine drops their top mip levels there`,
+		),
+	];
 	const memoryFrom = budget?.load.memoryMaximumMiB === undefined ? 'preset' : 'budget';
 	const memoryMaximumMiB =
 		budget?.load.memoryMaximumMiB ??

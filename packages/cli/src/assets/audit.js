@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from '
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
 	BAKED_LIGHT_FORMAT,
+	payloadAddress,
 	readLightMap,
 	requirePayloadSize,
 } from '@null3d/engine/light-map-stats';
@@ -28,6 +29,7 @@ import { glTFIO } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { NodeIO } from '@gltf-transform/core' */
+/** @import { LightMapFile } from '@null3d/engine/light-map-stats' */
 /** @import { Codec } from './encoder.js' */
 /** @import { MeasureJob, Measures } from './audit-image.js' */
 /** @import { Budget, BudgetClass, ImageRule, Rules } from './budget-file.js' */
@@ -160,6 +162,8 @@ export function parseAuditArgs(args) {
  * @property {number} bytes The file's size, with a light map's pages.
  * @property {ImageRecord[]} images
  * @property {string[]} errors Why the file, or a page of it, could not be read.
+ * @property {string[]} notes What the audit does not check, such as a light map's page that
+ *   another site serves. A note does not fail the audit.
  */
 
 /**
@@ -461,6 +465,7 @@ function looseImage(path, root) {
 		bytes: 0,
 		images: [],
 		errors: [],
+		notes: [],
 	};
 	let bytes;
 	try {
@@ -490,31 +495,66 @@ function looseImage(path, root) {
 	return record;
 }
 
+/** The address that stands for the root folder when a light map's page name is read as an address. */
+const ROOT_ADDRESS = 'https://root.invalid/';
+
+/** A part of an address's path with its escapes decoded, or as it is when they do not decode. */
+const decodedPart = (/** @type {string} */ part) => {
+	try {
+		return decodeURIComponent(part);
+	} catch {
+		return part;
+	}
+};
+
+/**
+ * Where a light map's page lies, by the engine's rule: its name read as an address from the
+ * metadata's address, with the root folder standing for the site's root, or the metadata's folder
+ * when the metadata lies outside the root. A page of the site is a file there, from the address's
+ * path with its escapes decoded. A page that another site serves is its address. Throws the
+ * engine's reason for a name that is not an address.
+ *
+ * @param {string} name
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @returns {{ file: string } | { address: string }}
+ */
+export function pagePlace(name, path, root) {
+	const fromRoot = relative(root, path);
+	const outside = fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+	const site = outside ? dirname(path) : root;
+	const metadata = new URL(
+		relative(site, path).split(sep).map(encodeURIComponent).join('/'),
+		ROOT_ADDRESS,
+	);
+	const address = payloadAddress(name, metadata);
+	if (address.origin !== metadata.origin) return { address: address.href };
+	const parts = address.pathname.split('/').filter(Boolean).map(decodedPart);
+	const file = join(site, ...parts);
+	const climb = relative(site, file);
+	if (climb === '..' || climb.startsWith(`..${sep}`) || isAbsolute(climb))
+		throw new Error(
+			`its file name ${JSON.stringify(name)} decodes to a path outside the site's root`,
+		);
+	return { file };
+}
+
 /**
  * A light map in the engine's baked-light format, with its light page and its direction page as
  * its images, at the sizes that its metadata gives. The metadata and the size of each page go
  * through the engine's own light-map reader, so each fault that the engine refuses is an error with
- * the engine's message; a page whose file cannot be read is one too. Undefined for a JSON file of
- * another kind.
+ * the engine's message; a page whose file cannot be read is one too. Each page is found by the
+ * engine's rule (`pagePlace`), and a page that another site serves is a note, as the audit cannot
+ * read it.
  *
  * @param {string} path The metadata file.
  * @param {string} root
- * @returns {LooseRecord | undefined}
+ * @param {string} text The metadata's text.
+ * @param {number} bytes The metadata's size.
+ * @returns {{ record: LooseRecord, file?: LightMapFile }} The record, and the metadata when the
+ *   engine reads it.
  */
-export function lightMapOf(path, root) {
-	/** @type {any} */
-	let json;
-	let bytes;
-	let text;
-	try {
-		bytes = statSync(path).size;
-		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
-		text = readFileSync(path, 'utf8');
-		json = JSON.parse(text);
-	} catch {
-		return undefined;
-	}
-	if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
+function lightMapRecord(path, root, text, bytes) {
 	/** @type {LooseRecord} */
 	const record = {
 		path: posix(relative(root, path)),
@@ -523,13 +563,14 @@ export function lightMapOf(path, root) {
 		bytes,
 		images: [],
 		errors: [],
+		notes: [],
 	};
 	let file;
 	try {
 		file = readLightMap(text);
 	} catch (error) {
 		record.errors.push(reasonOf(error));
-		return record;
+		return { record };
 	}
 	/** @type {{ name: string, key: string, payload: 'radiance' | 'direction', role: string, format: string, width: number, height: number }[]} */
 	const pages = [
@@ -554,8 +595,20 @@ export function lightMapOf(path, root) {
 			height: file.directionHeight,
 		});
 	pages.forEach((page, index) => {
-		// The engine reads each page from the metadata's address, so a name is a path from its folder.
-		const at = join(dirname(path), page.name);
+		let place;
+		try {
+			place = pagePlace(page.name, path, root);
+		} catch (error) {
+			record.errors.push(reasonOf(error));
+			return;
+		}
+		if ('address' in place) {
+			record.notes.push(
+				`its ${page.key} is not checked: another site serves it, at ${place.address}`,
+			);
+			return;
+		}
+		const at = place.file;
 		let size;
 		try {
 			size = statSync(at).size;
@@ -571,7 +624,7 @@ export function lightMapOf(path, root) {
 		record.bytes += size;
 		record.images.push({
 			index,
-			name: basename(page.name),
+			name: basename(at),
 			mimeType: 'application/octet-stream',
 			format: page.format,
 			place: 'file',
@@ -585,7 +638,60 @@ export function lightMapOf(path, root) {
 			black: null,
 		});
 	});
-	return record;
+	return { record, file };
+}
+
+/**
+ * The record of a JSON file that a folder holds, when it is a light map in the engine's
+ * baked-light format, or undefined for a file of another kind and for one too large to be a
+ * light map's metadata.
+ *
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @returns {LooseRecord | undefined}
+ */
+export function lightMapOf(path, root) {
+	let bytes;
+	let text;
+	try {
+		bytes = statSync(path).size;
+		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
+		text = readFileSync(path, 'utf8');
+		const json = JSON.parse(text);
+		if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
+	} catch {
+		return undefined;
+	}
+	return lightMapRecord(path, root, text, bytes).record;
+}
+
+/**
+ * The record of a file that a scene names as a light map, and its metadata when the engine reads
+ * it. The file is read as the engine reads it, whatever its size and content, so a file that the
+ * engine refuses gives the engine's reason.
+ *
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @returns {{ record: LooseRecord, file?: LightMapFile }}
+ */
+export function namedLightMap(path, root) {
+	let raw;
+	try {
+		raw = readFileSync(path);
+	} catch (error) {
+		return {
+			record: {
+				path: posix(relative(root, path)),
+				kind: 'light map',
+				class: null,
+				bytes: 0,
+				images: [],
+				errors: [`it cannot be read: ${reasonOf(error)}`],
+				notes: [],
+			},
+		};
+	}
+	return lightMapRecord(path, root, raw.toString('utf8'), raw.byteLength);
 }
 
 /**
@@ -1029,6 +1135,7 @@ export function auditLines(report) {
 			`${record.path}${inClass}: ${count}, ${shownBytes(record.images.reduce((sum, image) => sum + image.bytes, 0))}`,
 		);
 		for (const error of record.errors) lines.push(`  error: ${error}`);
+		if ('notes' in record) for (const note of record.notes) lines.push(`  note: ${note}`);
 		for (const image of record.images) {
 			lines.push(imageLine(image));
 			for (const failure of byImage.get(`${record.path}\n${image.index}`) ?? [])

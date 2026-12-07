@@ -1203,6 +1203,28 @@ describe('baked light files', () => {
 		);
 	});
 
+	test("reads each payload name as an address from the metadata's, by the rule that the asset tool shares", async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map')
+			.replace('"radiance.bin"', '"radiance.bin?v=2"')
+			.replace('"direction.bin"', '"/light/sub/../direction.bin"');
+		answers['https://game.example/light/radiance.bin?v=2'] = bytesOf('radiance.bin');
+		serve(answers);
+		await new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json');
+		expect(fetched).toContain('https://game.example/light/radiance.bin?v=2');
+		expect(fetched).toContain('https://game.example/light/direction.bin');
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"radiance.bin"',
+			'"http://["',
+		);
+		serve(answers);
+		expect(
+			await codeOf(new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json')),
+		).toBe(
+			'E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: its file name "http://[" is not an address.',
+		);
+	});
+
 	test('reports each part of a split light map to onProgress', async () => {
 		const answers = served();
 		serve(answers);
