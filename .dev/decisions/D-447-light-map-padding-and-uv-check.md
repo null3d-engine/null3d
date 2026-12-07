@@ -98,10 +98,12 @@ Rejected:
   so the engine cannot know it there without a pass over the scene on the thread that draws.
 - Overlapping-chart detection in the same pass. Its cost grows with the triangles' places in the
   atlas, not only with their count.
-- A light map debug view that draws the coordinates as colors. It needs a shader and a material
-  branch of its own, so it is not cheap, and the uniform white map already tells a black patch
-  from the scene's light. A probe that reads the light map can show the sampled texels without an
-  engine change.
+- A light map debug view that draws the coordinates as colors, as part of this check. Its shader
+  and material branch were not cheap, and the uniform white map already tells a black patch from
+  the scene's light. The development views of [D-451](D-451-light-map-debug-views-and-switches.md)
+  later took that cost, and show the sampled light, its direction and its zero texels. A view of
+  the raw coordinates is still not built, since the collapsed-triangle count finds the fault that
+  it would show.
 
 ## Consequences
 

@@ -19,6 +19,7 @@
 // handlers hear of it, wait for their pipelines on the thread that draws.
 
 import { DebugChannel } from '../debug/channel';
+import type { DebugStartOptions } from '../debug/debug';
 import { DebugDraw } from '../debug/draw';
 import { type DebugHost, SketchDebug } from '../debug/sketch-debug';
 import type { StatsRequest } from '../debug/stats-options';
@@ -991,7 +992,7 @@ export class SketchRunner {
 		private readonly holdScript?: HoldScript,
 		replay?: ReplayProgram,
 		record = false,
-		debugView?: string,
+		debugStart?: DebugStartOptions,
 	) {
 		this.replayProgram = replay;
 		this.records = record;
@@ -1250,10 +1251,10 @@ export class SketchRunner {
 			sketch.sendLabelSlot,
 		);
 		this.debugDraw = DEV ? new DebugDraw(this.core, host, scene) : undefined;
-		// The page's ?view switch applies before the sketch's setup, so a sketch that never calls
-		// debug.view still draws the view. A feature that registers an add-on view during the setup
+		// The page's debug switches apply before the sketch's setup, so a sketch that never calls
+		// the debug API still draws them. A feature that registers an add-on view during the setup
 		// starts it when it registers.
-		if (debugView !== undefined) this.debugDraw?.requestView(debugView);
+		if (debugStart !== undefined) this.debugDraw?.start(debugStart);
 		const debug = this.debugDraw ?? new SketchDebug(host);
 		if (DEV) {
 			// The channel reads the scene, the render passes and the quality settings that the

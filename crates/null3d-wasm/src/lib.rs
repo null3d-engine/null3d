@@ -52,7 +52,7 @@ use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
-use null3d_render::debug_view::DebugView;
+use null3d_render::debug_view::{DebugView, RowSwitches};
 use null3d_render::dof::{self, Dof};
 use null3d_render::effects::{
     EFFECT_FLOATS, Effect, EffectMaps, MAX_TEXTURES as MAX_EFFECT_TEXTURES,
@@ -6033,6 +6033,19 @@ pub fn set_debug_view(view: u32) -> u32 {
         {
             e.structure_changed = true;
         }
+        0
+    })
+}
+
+/// Sets what the debug switches force in the material rows that the GPU reads
+/// (`debug_view::row_switch` bits), from the next frame on, for every material, those made later
+/// too. 0 uploads the rows as the sketch set them again.
+#[wasm_bindgen(js_name = setDebugRows)]
+pub fn set_debug_rows(code: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_row_switches(RowSwitches::from_code(code));
         0
     })
 }

@@ -1349,6 +1349,13 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setDebugView(view: number): number;
 	/**
+	 * Forces the values of every material row that the GPU reads, from the next frame on, by the
+	 * bits of `DEBUG_ROWS_*` in `switches`: light-map intensity 0, no light-map direction, and every
+	 * metal's environment strength 0 or at least 1. 0 gives the GPU the materials' own values. The
+	 * core's rows keep the sketch's values.
+	 */
+	setDebugRows(switches: number): number;
+	/**
 	 * Draws every mesh of the main pass with the material whose id is `material` in place of its
 	 * own, or with its own materials with 0, from the next frame on.
 	 */
@@ -1743,6 +1750,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',
+	'setDebugRows',
 	'setOverrideMaterial',
 	'setDecalLayers',
 	'initAnimations',

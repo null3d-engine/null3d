@@ -12,7 +12,13 @@ import type { Camera, DirectionalLight, Object3D } from '../scene/scene';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_VALUES } from '../shared/memory-area';
 import { sampleFrames } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
-import type { Debug, DebugGridOptions, DebugLightOptions, DebugViewName } from './debug';
+import type {
+	Debug,
+	DebugGridOptions,
+	DebugLightOptions,
+	DebugMetalEnvironment,
+	DebugViewName,
+} from './debug';
 import type { FrameStats, FrameStatsWindow, StatsSources } from './stats';
 import type { StatsRequest } from './stats-options';
 
@@ -77,6 +83,9 @@ export class SketchDebug implements Debug {
 	light(_light: DirectionalLight, _options?: DebugLightOptions): void {}
 	skeleton(_object: Object3D, _color?: ColorInput): void {}
 	view(_view: DebugViewName): void {}
+	lightMaps(_on?: boolean): void {}
+	lightMapDirections(_on?: boolean): void {}
+	metalEnvironment(_mode: DebugMetalEnvironment): void {}
 	cullingSpheres(_show?: boolean): void {}
 	cullingSpheresDrawn(): number {
 		return 0;

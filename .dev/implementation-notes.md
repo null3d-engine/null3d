@@ -1454,6 +1454,11 @@ glass's paragraphs and one file at 2.1%.
   constant's line differs.
 - No library module gains a module constant that every build would carry. A constant of an imported
   module lands in every build, whether it reads it or not, while unused functions do not.
+- A library function that a template's code calls takes and returns no struct. A build writes an
+  imported module's functions first, and a WebGL2 build passes a struct as numbered values named
+  `param_` and `local_`. Such a function then renumbers every later function in the builds that hold
+  it. With struct arguments, the parallax march of `lib/material_maps.wgsl` grew the WebGL2
+  displacement tables by 38% after Brotli.
 
 Check a shader change's cost with `bun tools/build-wasm.ts --check-size --base <commit before it>`.
 To see why a file grew, load one build's text from the old module and from the new one, from each
@@ -1487,7 +1492,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,532 GLSL builds and 25,796 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 66,676 GLSL builds and 25,814 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1495,6 +1500,10 @@ template adds 50 GLSL and 17 WGSL builds (M2-EX25). The reflections' two full-sc
 pyramid's reduce and the trace, add two more on each target. The reflection probes' template
 (D-149) adds one on each target. It holds one variant for each target and no free bits, because its
 three pipelines differ by entry point rather than by def.
+
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add 144
+GLSL and 18 WGSL builds. The parallax variants of the template that binds a material's maps make 64
+and 8 of them.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.
@@ -1541,6 +1550,18 @@ transmission, and its three mask shapes multiply the transmission words. The lev
 the `DEBUG_VIEW_LEVELS` and `LOD_FADE` bits to the debug view template: 192 GLSL builds and 48 WGSL
 builds. That template stays in `shaders.ts`, where only development builds import it, so a release
 page downloads none of those builds.
+
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add two
+templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL builds and 2 WGSL
+builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds.
+
+Half of the maps template's builds are its parallax variants. They hold the `DISPLACEMENT` and
+`PARALLAX` bits and bind the maps group of the parallax layout, as the standard material's parallax
+caster builds do.
+
+The parallax variants also run the standard material's parallax march, so they share no source
+with the plain builds. They grow the development module `shaders.ts` by about 670 KB, or 38 KB
+after gzip.
 
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.

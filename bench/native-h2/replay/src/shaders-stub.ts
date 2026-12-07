@@ -4,8 +4,8 @@
 // shader table to the backend and never compiles shader text, so only the shapes that the replay
 // code touches are needed here:
 //
-// - the debug and motion-view shader variants, which define templates that the benchmark never
-//   creates;
+// - the debug, light-map and motion-view shader variants, which define templates that the
+//   benchmark never creates;
 // - the feature-key helpers, which the pipeline set uses only when it loads shaders on first use.
 //
 // The module keeps no build step and never runs on a GPU.
@@ -32,6 +32,8 @@ function variants() {
 
 export const DEBUG_LINES_SHADER = variants();
 export const DEBUG_VIEW_SHADER = variants();
+export const LIGHT_MAP_VIEW_SHADER = variants();
+export const LIGHT_MAP_VIEW_MAPS_SHADER = variants();
 export const MOTION_VIEW_SHADER = variants();
 export const TIMER_MARK_SHADER = variant(0);
 
