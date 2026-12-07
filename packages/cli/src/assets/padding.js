@@ -68,6 +68,53 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
 
 /** @typedef {(typeof WRAP)[keyof typeof WRAP]} WrapCode */
 
+/** The kinds in the order that wins when slots of several kinds read one image. */
+export const KIND_ORDER = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
+
+/**
+ * How a material's alpha mode decides whether a texel of its map shows: `OPAQUE` keeps every
+ * texel, `MASK` keeps those at or above the cutoff, and `BLEND` keeps those above 0.
+ *
+ * @typedef {{ mode: 'OPAQUE' | 'MASK' | 'BLEND', cutoff: number }} AlphaRule
+ */
+
+/** The brightest channel of a stored sRGB texel that counts as shading painted into a map. */
+export const PAINTED_DARK = 90;
+
+/**
+ * The share of an image's island texels whose brightest stored channel is below
+ * {@link PAINTED_DARK}: shading that a bake painted into a color map, which bakes again under the
+ * light map. A texel that every rule hides, below a mask's cutoff or at alpha 0 in a blend, does
+ * not count, since no frame shows it.
+ *
+ * @param {Uint8Array} data RGBA texels.
+ * @param {Uint8Array} islands 1 for each island texel.
+ * @param {readonly AlphaRule[]} rules The base color readers of the image.
+ */
+export function paintedDarkShare(data, islands, rules) {
+	let counted = 0;
+	let dark = 0;
+	for (let t = 0; t < islands.length; t++) {
+		if (islands[t] !== 1) continue;
+		const alpha = u8(data, t * 4 + 3);
+		const shown = rules.some(
+			(rule) =>
+				rule.mode === 'OPAQUE' ||
+				(rule.mode === 'MASK' && alpha >= rule.cutoff * 255) ||
+				(rule.mode === 'BLEND' && alpha > 0),
+		);
+		if (!shown) continue;
+		counted++;
+		if (
+			u8(data, t * 4) < PAINTED_DARK &&
+			u8(data, t * 4 + 1) < PAINTED_DARK &&
+			u8(data, t * 4 + 2) < PAINTED_DARK
+		)
+			dark++;
+	}
+	return counted === 0 ? 0 : dark / counted;
+}
+
 /**
  * The triangles of the meshes that read a texture through one sampler: three pairs of texture
  * coordinates for each triangle, with the texture transform of the slot applied.
@@ -1047,12 +1094,6 @@ export function pureBlackShare({ data }, mask, most = 0, seen = false) {
 }
 
 /**
- * The change of a channel, out of 255, past which a gutter texel counts as changed by the fill: the
- * noise of a lossy encode.
- */
-const CHANGE_STEP = 32;
-
-/**
  * True when the texel at index `t` of RGBA pixels has red, green and blue all at most `darkest`.
  *
  * @param {Uint8Array} data
@@ -1061,56 +1102,3 @@ const CHANGE_STEP = 32;
  */
 const darkTexel = (data, t, darkest) =>
 	u8(data, t * 4) <= darkest && u8(data, t * 4 + 1) <= darkest && u8(data, t * 4 + 2) <= darkest;
-
-/**
- * True when a channel of the texel at index `t` differs between two images of one size by more
- * than encode noise.
- *
- * @param {Uint8Array} before
- * @param {Uint8Array} after
- * @param {number} t
- */
-function texelMoved(before, after, t) {
-	for (let c = 0, i = t * 4; c < 4; c++, i++)
-		if (Math.abs(u8(before, i) - u8(after, i)) > CHANGE_STEP) return true;
-	return false;
-}
-
-/** The share of the gutter that the fill must change for a KTX2 input to be encoded again. */
-const CHANGED_SHARE = 0.01;
-
-/**
- * True when the fill changed more than a small share of the gutter, or of the gutter texels next
- * to an island, by more than a few steps: the gutter held colors far from its islands', such as
- * black. The texels next to an island count on their own because the first mip levels mix them
- * in, so a dark outline one texel wide counts even when the rest of the gutter was filled. A
- * gutter that a fill made before, and that compression moved a little, does not count.
- *
- * @param {Uint8Array} before The image's texels before the fill.
- * @param {Uint8Array} after The same texels after it.
- * @param {Uint8Array} mask
- * @param {number} width
- */
-export function gutterChanged(before, after, mask, width) {
-	let gutter = 0;
-	let changed = 0;
-	let edge = 0;
-	let edgeChanged = 0;
-	for (let i = 0; i < mask.length; i++) {
-		if (mask[i] === 1) continue;
-		const x = i % width;
-		const nextToIsland =
-			(x > 0 && mask[i - 1] === 1) ||
-			(x < width - 1 && mask[i + 1] === 1) ||
-			mask[i - width] === 1 ||
-			mask[i + width] === 1;
-		const moved = texelMoved(before, after, i);
-		gutter++;
-		if (moved) changed++;
-		if (nextToIsland) {
-			edge++;
-			if (moved) edgeChanged++;
-		}
-	}
-	return changed > CHANGED_SHARE * gutter || edgeChanged > CHANGED_SHARE * edge;
-}

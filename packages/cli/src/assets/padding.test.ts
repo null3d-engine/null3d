@@ -20,7 +20,6 @@ import {
 	coverageMask,
 	DARK_LIMIT,
 	ENCODE_NOISE,
-	gutterChanged,
 	type ImageFormat,
 	islandMasks,
 	padImage,
@@ -379,41 +378,6 @@ describe('the gutter fill', () => {
 		const image = islandImage(empty, 4, [0, 0, 0, 255]);
 		expect(padImage(image, empty, 8, 'data')).toBeNull();
 		expect(image.data.every((v, i) => (i % 4 === 3 ? v === 255 : v === 0))).toBe(true);
-	});
-});
-
-describe('the test for a gutter that the fill changes', () => {
-	const mask = new Uint8Array(100);
-	mask.fill(1, 0, 50);
-	const image = (gutter: number[]) => {
-		const data = new Uint8Array(400);
-		for (let i = 0; i < 100; i++) data.set(i < 50 ? [180, 120, 60, 255] : gutter, i * 4);
-		return data;
-	};
-
-	it("counts a black gutter that takes the islands' colors", () => {
-		const before = image([0, 0, 0, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(true);
-	});
-
-	it('counts a dark outline one texel wide around the islands, though the rest was filled', () => {
-		const width = 200;
-		const outlined = new Uint8Array(width * 10);
-		outlined.fill(1);
-		const before = new Uint8Array(width * 10 * 4);
-		const after = new Uint8Array(width * 10 * 4);
-		for (let i = 0; i < width * 10; i++) {
-			const x = i % width;
-			if (x >= 5) outlined[i] = 0;
-			before.set(x === 5 ? [0, 0, 0, 255] : [180, 120, 60, 255], i * 4);
-			after.set([180, 120, 60, 255], i * 4);
-		}
-		expect(gutterChanged(before, after, outlined, width)).toBe(true);
-	});
-
-	it('does not count a gutter that a fill made before, moved a little by compression', () => {
-		const before = image([170, 128, 52, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(false);
 	});
 });
 

@@ -11,7 +11,7 @@ import { WRAP } from './padding.js';
 
 /** @import { Accessor, Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { Codec, EncodedTexture, TextureKind } from './encoder.js' */
-/** @import { CoverageGroup, WrapCode } from './padding.js' */
+/** @import { CoverageGroup, AlphaRule, WrapCode } from './padding.js' */
 
 /** The folder of the texture files, beside the models, unless a command names another. */
 export const TEXTURE_FOLDER = 'textures';
@@ -657,6 +657,28 @@ export function textureReaders(doc) {
 		if (found.length > 0) readers.set(texture, found);
 	}
 	return readers;
+}
+
+/**
+ * The alpha rules of the materials that read each texture as their base color, or no entry for a
+ * texture that no base color slot reads.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, AlphaRule[]>}
+ */
+export function baseColorAlpha(doc) {
+	/** @type {Map<Texture, AlphaRule[]>} */
+	const rules = new Map();
+	for (const [texture, readers] of textureReaders(doc)) {
+		const found = readers
+			.filter((reader) => reader.slot === 'baseColorTexture')
+			.map(({ material }) => ({
+				mode: material.getAlphaMode(),
+				cutoff: material.getAlphaCutoff(),
+			}));
+		if (found.length > 0) rules.set(texture, found);
+	}
+	return rules;
 }
 
 /**

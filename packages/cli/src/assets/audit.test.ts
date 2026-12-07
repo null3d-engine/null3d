@@ -35,7 +35,7 @@ import { encodePng } from '../png.js';
 import { type AuditReport, auditLines, auditModels, BLACK_RULE } from './audit.js';
 import { headerSize, imageHeader, measureImage } from './audit-image.js';
 import { budgetOf } from './budget-file.js';
-import { encodePixels } from './encoder.js';
+import { encodePixels, PADDING_KEY, withKeyValue } from './encoder.js';
 import { type CoverageGroup, coverageMask, WRAP } from './padding.js';
 import { shownBytes } from './report.js';
 
@@ -265,6 +265,53 @@ describe('the images of a model', () => {
 		const kept = imageIn(report, 'room/room.gltf', 'base');
 		expect(kept.gutter).toBe(GUTTER);
 		expect(Math.abs((kept.black ?? 0) - GUTTER)).toBeLessThan(0.005);
+	});
+
+	it('gives the dark black between islands that a fill would show, and gates it', async () => {
+		const plain = await auditModels(folder);
+		// Black beside the chair's bright islands lies within the padding's reach: the fill would move
+		// it. The model is unmarked and no gate is set, so the run passes.
+		const chair = imageIn(plain, 'props/chair.glb', 'base');
+		expect(chair.seam).toBeCloseTo(GUTTER, 2);
+		expect(plain.pass).toBe(true);
+		const gated = await auditModels(folder, undefined, folder, { failBlackShare: 0.01 });
+		expect(gated.pass).toBe(false);
+		expect(failures(gated).sort()).toEqual([
+			'maxGutterSeam props/chair.glb base',
+			'maxGutterSeam room/room.gltf base',
+		]);
+		// A marked image promises filled space, so it fails by default, and the gate counts the black
+		// that a fill would remove, not the islands' own.
+		const marked = join(scratch, 'marked');
+		await writeModel(join(marked, 'room.gltf'), {
+			base: { bytes: withKeyValue(ktx2, PADDING_KEY, '8'), mimeType: 'image/ktx2' },
+		});
+		const report = await auditModels(marked);
+		expect(report.pass).toBe(false);
+		expect(failures(report)).toEqual(['maxGutterSeam room.gltf base']);
+		// A marked image whose gutter holds no black passes: a filled KTX2 of an island image.
+		const filled = await encodePixels(islandPixels(BASE, BASE), 'color', 'uastc');
+		const clean = join(scratch, 'filled');
+		await writeModel(join(clean, 'room.gltf'), {
+			base: { bytes: withKeyValue(filled, PADDING_KEY, '8'), mimeType: 'image/ktx2' },
+		});
+		expect((await auditModels(clean)).pass).toBe(true);
+	});
+
+	it('reports shading painted into a base color map, and gates its share', async () => {
+		const shaded = join(scratch, 'shaded');
+		const pixels = islandPixels(BASE);
+		// Three of the band's first rows take a dark paint, the rest of the island its color.
+		for (let y = 0; y < 3; y++)
+			for (let x = 0; x < SIDE; x++) pixels.data.set([50, 40, 30, 255], (y * SIDE + x) * 4);
+		await writeModel(join(shaded, 'paint.glb'), { base: png(pixels) });
+		const plain = await auditModels(shaded);
+		const paint = imageIn(plain, 'paint.glb', 'base');
+		expect(paint.dark).toBeGreaterThan(0);
+		expect(plain.pass).toBe(true);
+		const gated = await auditModels(shaded, undefined, shaded, { failDarkShare: 0.001 });
+		expect(gated.pass).toBe(false);
+		expect(failures(gated)).toEqual(['maxDarkShare paint.glb base']);
 	});
 
 	it('totals each class and every model, with each stored image once', async () => {
@@ -708,7 +755,7 @@ describe('the command', () => {
 		const { code, out } = await auditCommand(folder, '--budget', budget, '--report', report);
 		expect(code).toBe(1);
 		expect(out).toMatch(
-			/\n {2}base \(baseColor; PNG 512 x 512; [0-9.]+ KB inside the model\): 6\.6% of its texels between UV islands, 6\.55% pure black\n/,
+			/\n {2}base \(baseColor; PNG 512 x 512; [0-9.]+ KB inside the model\): 6\.6% of its texels between UV islands, 6\.55% pure black, [0-9.]+% of the space between islands dark where a fill would show it, 0\.0% of its island texels dark\n/,
 		);
 		expect(out).toMatch(
 			/\n {2}base \(baseColor; KTX2 UASTC 512 x 512 10 levels; [0-9.]+ KB in venue\/room\/base\.ktx2\): 6\.6% of its texels between UV islands/,

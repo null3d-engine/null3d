@@ -1174,7 +1174,9 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		try {
 			doc = await readModelToInspect(io, at);
 		} catch (error) {
-			errors.push(`${path} cannot be read: ${reasonOf(error)}`);
+			// The read names the file by its own name, and the report names it by its path once.
+			const reason = error instanceof Error && error.cause !== undefined ? error.cause : error;
+			errors.push(`${path} cannot be read: ${reasonOf(reason)}`);
 			continue;
 		}
 		/** @type {FileRecord} */ (files.get(path)).meshBytes = meshBytesOf(doc);

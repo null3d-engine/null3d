@@ -256,9 +256,9 @@ Base color, normal, metal-rough and every other map take the same fill. Color ma
 
 A source image larger than its texture shrinks first, and each texel of the texture mixes only the island texels under it. The fill then works at the texture's size, so a large scanned image costs little more memory than without padding.
 
-A KTX2 image of Basis Universal data whose space holds colors far from its islands', such as black, is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
+A KTX2 image of Basis Universal data is encoded again from its top level when its space still holds black that a mip level would show beside an island. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
 
-The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. So a second run keeps the command's own output byte for byte, and its report still gives that ring.
+The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. A later run decides by the pixels: it fills an image whose space still holds such black, and keeps an image that holds none. The mark records the ring and never blocks a repair.
 
 The command also keeps an image that its islands cover whole. It also keeps KTX2 data that the transcoder cannot read, such as uncompressed texels. And it keeps an image whose color space differs from its slot's.
 

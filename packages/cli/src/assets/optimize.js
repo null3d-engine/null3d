@@ -1,15 +1,26 @@
 // null3d assets optimize: optimizes glTF models for the engine. Each model becomes one binary glTF
 // file with quantized, reordered meshes, compressed with meshopt by default, and its textures
 // become KTX2 files in a folder beside it. It prints a budget report for each model.
-import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { optionalValue, readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { counted, percent, shownPath } from '../text.js';
 import { defaultJobs, encodeOnce, encoderPool } from './encoder-pool.js';
-import { DEFAULT_TEXTURE_SIDE, MAX_TEXTURE_SIDE } from './images.js';
-import { DEFAULT_OPTIONS, optimizeModel, readRunImages } from './pipeline.js';
+import { imageOf, readGltfFile } from './glb-patch.js';
+import { DEFAULT_TEXTURE_SIDE, MAX_TEXTURE_SIDE, pixelsKey } from './images.js';
+import { fillSource } from './pad-image.js';
+import { DEFAULT_TEXTURE_PADDING, islandMasks, padIslands } from './padding.js';
+import {
+	DEFAULT_OPTIONS,
+	glTFIO,
+	optimizeModel,
+	readModelToInspect,
+	readRunImages,
+} from './pipeline.js';
 import { reportLines, sharedTextureLine, sharedTextures, shownBytes } from './report.js';
-import { TEXTURE_FOLDER } from './textures.js';
+import { seamMeasure, wrapOf } from './seams.js';
+import { TEXTURE_FOLDER, textureCoverage, textureKinds } from './textures.js';
 
 /** @import { OptimizeOptions } from './pipeline.js' */
 /** @import { ModelReport } from './report.js' */
@@ -59,8 +70,9 @@ power of two. Normal maps take UASTC; color and data maps take ETC1S, or UASTC w
 map's detail in its roughness levels, so distant bumpy surfaces do not flicker, and takes UASTC.
 Before a texture's mip levels are made, the space between its UV islands takes the islands'
 colors, so distant surfaces show no dark seams: a ring next to each island copies its edge, and
-the rest takes the averages of the islands nearby. A KTX2 texture of the input whose space the
-fill changes encodes again from its top level, in its own format; any other stays as it is.
+the rest takes the averages of the islands nearby. A KTX2 texture of the input whose space still
+holds black that a mip level would show beside an island encodes again from its top level, in its
+own format; any other stays as it is.
 Models of one run that read one picture pad it around the islands of them all, so they share
 one file, even when their triangles differ, as levels of detail do; a PNG counts as one picture
 when its pixels match. The report names each file that several models share. Every texture
@@ -274,6 +286,116 @@ export function findModels(input, output) {
 	return models;
 }
 
+/** The most dark black that a model optimize did not write may keep between its islands. */
+const SHARED_BLACK_GATE = 0.01;
+
+/**
+ * A key of an image's content: its pixels for a PNG, whose encode is lossless, and its bytes for
+ * another type, which a second encode changes. Two files of equal pixels or bytes share a key.
+ *
+ * @param {Uint8Array} bytes
+ * @param {string} mimeType
+ */
+function imageContentKey(bytes, mimeType) {
+	if (mimeType === 'image/png') {
+		try {
+			return `pixels:${pixelsKey(bytes)}`;
+		} catch {
+			// A PNG that does not decode keys by its bytes, as the run's images do.
+		}
+	}
+	return `bytes:${createHash('sha256').update(bytes).digest('hex')}`;
+}
+
+/**
+ * The models under the output folder that this run did not write and that read an image a model it
+ * wrote also read, with dark black between their islands on that image: the tool filled the
+ * picture around the islands of the models it wrote, not theirs. Each warning names the model, the
+ * image and the models that share it, and the command that fills the picture around the model's own
+ * islands.
+ *
+ * @param {string} output
+ * @param {Set<string>} written The files this run wrote, by absolute path.
+ * @param {Map<string, string[]>} sources The models that read each source image, by its key.
+ * @returns {Promise<string[]>}
+ */
+async function sharedImageWarnings(output, written, sources) {
+	if (sources.size === 0 || !existsSync(output)) return [];
+	const io = await glTFIO();
+	const warnings = [];
+	for (const name of readdirSync(output, { recursive: true, encoding: 'utf8' })) {
+		if (!MODEL_FILE.test(name)) continue;
+		const path = join(output, name);
+		if (written.has(path)) continue;
+		/** @type {import('./glb-patch.js').GltfFile} */
+		let file;
+		try {
+			file = readGltfFile(path);
+		} catch {
+			continue;
+		}
+		const images = /** @type {any[]} */ (file.json.images ?? []);
+		/** @type {{ index: number, key: string }[]} */
+		const shared = [];
+		for (let index = 0; index < images.length; index++) {
+			let bytes;
+			let mimeType;
+			try {
+				({ bytes, mimeType } = imageOf(file, index));
+			} catch {
+				continue;
+			}
+			const key = imageContentKey(bytes, mimeType);
+			if (sources.has(key)) shared.push({ index, key });
+		}
+		if (shared.length === 0) continue;
+		let coverage;
+		let kinds;
+		try {
+			const doc = await readModelToInspect(io, path);
+			const textures = doc.getRoot().listTextures();
+			const found = textureCoverage(doc);
+			const held = textureKinds(doc);
+			coverage = textures.map((texture) => found.get(texture));
+			kinds = textures.map((texture) => held.get(texture) ?? 'data');
+		} catch {
+			continue;
+		}
+		for (const { index, key } of shared) {
+			const groups = coverage[index];
+			if (!groups) continue;
+			let read;
+			const declared = images[index]?.name;
+			let label = typeof declared === 'string' && declared !== '' ? declared : '';
+			try {
+				const image = imageOf(file, index);
+				if (label === '') label = image.place.in === 'file' ? image.place.uri : `image ${index}`;
+				read = await fillSource(image.bytes, image.mimeType, kinds[index] ?? 'data');
+			} catch {
+				continue;
+			}
+			if (typeof read === 'string') continue;
+			const masks = islandMasks(groups, read.pixels, read.format);
+			const filled = { ...read.pixels, data: read.pixels.data.slice() };
+			padIslands(filled, masks, DEFAULT_TEXTURE_PADDING, kinds[index] ?? 'data');
+			const seam = seamMeasure(
+				read.pixels,
+				filled,
+				masks.islands,
+				DEFAULT_TEXTURE_PADDING,
+				read.format,
+				read.levels,
+				wrapOf(groups),
+			);
+			if (seam.share <= SHARED_BLACK_GATE) continue;
+			warnings.push(
+				`${shownPath(path)}: ${percent(seam.share, 2)} of the space between the islands of ${label} is dark black that a fill would show, and assets optimize wrote that image for ${(sources.get(key) ?? []).join(', ')}; run bunx @null3d/cli assets pad ${shownPath(path)} <output folder> to fill the space around its own islands`,
+			);
+		}
+	}
+	return warnings;
+}
+
 /**
  * Runs the command, and returns its exit code. Several models optimize at once, as many as the
  * encoder has threads, so a model with few textures leaves no thread idle.
@@ -306,6 +428,8 @@ export async function run(args) {
 	const reports = [];
 	/** @type {Map<string, number>} */
 	const written = new Map();
+	/** @type {Map<string, string[]>} */
+	const sources = new Map();
 	let next = 0;
 	const start = performance.now();
 	const worker = async () => {
@@ -332,6 +456,17 @@ export async function run(args) {
 					writeFileSync(join(dirname(out), name), bytes);
 					written.set(join(dirname(out), name), bytes.byteLength);
 				}
+				const inputFile = readGltfFile(path);
+				const count = /** @type {any[]} */ (inputFile.json.images ?? []).length;
+				for (let index = 0; index < count; index++) {
+					try {
+						const { bytes, mimeType } = imageOf(inputFile, index);
+						const key = imageContentKey(bytes, mimeType);
+						sources.set(key, [...(sources.get(key) ?? []), outputPlace(place)]);
+					} catch {
+						// An image that cannot be read adds no key; the model's own report names it.
+					}
+				}
 				reports[k] = model.report;
 				console.log(reportLines(model.report).join('\n'));
 			} catch (error) {
@@ -346,6 +481,8 @@ export async function run(args) {
 	} finally {
 		await pool.close();
 	}
+	for (const warning of await sharedImageWarnings(output, new Set(written.keys()), sources))
+		console.error(warning);
 	const done = /** @type {ModelReport[]} */ (reports.filter((r) => r !== undefined));
 	const shared = sharedTextures(
 		models.flatMap(({ place }, k) => {

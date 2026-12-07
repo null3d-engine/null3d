@@ -1,13 +1,22 @@
 // What the audit reads of one image: its size and, for a KTX2 file, its level count and Basis
 // Universal format, all from the file's header; and, for a base color map, the share of its texels
 // between UV islands and the share of pure black texels, from its decoded pixels.
-import { decodeKtx2, ktx2Size } from './encoder.js';
+import { decodeKtx2, ktx2Size, paddingMark } from './encoder.js';
 import { decodeImage, JPEG_FRAMES } from './images.js';
-import { centerMask, gutterShare, pureBlackShare } from './padding.js';
+import {
+	centerMask,
+	DEFAULT_TEXTURE_PADDING,
+	gutterShare,
+	islandMasks,
+	padIslands,
+	paintedDarkShare,
+	pureBlackShare,
+} from './padding.js';
+import { seamMeasure, wrapOf } from './seams.js';
 import { basisCodec } from './textures.js';
 
-/** @import { Codec } from './encoder.js' */
-/** @import { CoverageGroup } from './padding.js' */
+/** @import { Codec, TextureKind } from './encoder.js' */
+/** @import { AlphaRule, CoverageGroup } from './padding.js' */
 
 /**
  * What an image's header gives.
@@ -188,20 +197,25 @@ export function imageHeader(bytes, mimeType) {
 }
 
 /**
- * A base color map to measure: its file, and the triangles that read it in each model that reads
- * it.
+ * An image to measure: its file, the triangles that read it in each model that reads it, and the
+ * alpha rules of the base color readers.
  *
  * @typedef {object} MeasureJob
  * @property {Uint8Array} bytes
  * @property {string} mimeType
  * @property {number} width
  * @property {number} height
+ * @property {number} [levels] The mip levels that the file stores.
+ * @property {TextureKind} [kind] How the fill averages.
+ * @property {number} [padding] The ring of texels that the fill copies an island's edge into.
  * @property {(CoverageGroup[] | null)[]} coverages One entry for each model that reads the image,
  *   null when the triangles could not be read.
+ * @property {(AlphaRule[] | null)[]} [alpha] One entry for each model: the alpha rules of its
+ *   base color readers, or null when the image is not a base color map of that model.
  */
 
 /**
- * The shares of a base color map.
+ * The shares of an image.
  *
  * @typedef {object} Measures
  * @property {number | null} black The share of the image's texels that are pure black and not
@@ -209,43 +223,92 @@ export function imageHeader(bytes, mimeType) {
  * @property {string} [unmeasured] Why the black share is null.
  * @property {(number | null)[]} gutters For each entry of the job's coverages, the share of the
  *   image's texels whose centers no triangle covers, or null when no triangle reads it.
+ * @property {(number | null)[]} seams For each entry of the job's coverages, the share of the
+ *   gutter that the fill would show beside an island and that is dark.
+ * @property {(number | null)[]} dark For each entry whose image is a base color map, the share of
+ *   its island texels whose brightest channel is dark.
+ * @property {boolean} marked True when a KTX2 file carries the tool's padding mark.
  */
 
 /**
- * The shares of a base color map. A PNG and a JPEG decode with the tool's readers, and a KTX2
- * file's top level with the engine's Basis Universal transcoder. A WebP or AVIF image is not
- * decoded, so its black share is null. A fully transparent texel does not count as black, as in
- * the game's rule: a cut-out map holds such texels inside its UV islands by design. The pad
- * command's figures count them, since mip levels blend their color into the visible edge.
+ * The shares of an image. A PNG and a JPEG decode with the tool's readers, and a KTX2 file's top
+ * level with the engine's Basis Universal transcoder. A WebP or AVIF image is not decoded, so its
+ * black share is null. A fully transparent texel does not count as black, as in the game's rule: a
+ * cut-out map holds such texels inside its UV islands by design. The pad command's figures count
+ * them, since mip levels blend their color into the visible edge.
  *
  * @param {MeasureJob} job
  * @returns {Promise<Measures>}
  */
 export async function measureImage(job) {
 	const { width, height } = job;
+	const padding = job.padding ?? DEFAULT_TEXTURE_PADDING;
+	const levels = job.levels ?? 1;
+	const kind = job.kind ?? 'data';
+	const rules = job.alpha ?? job.coverages.map(() => null);
 	const gutters = job.coverages.map((coverage) =>
 		coverage && width > 0 && height > 0 ? gutterShare(centerMask(coverage, width, height)) : null,
 	);
+	/** @type {(number | null)[]} */
+	const seams = job.coverages.map(() => null);
+	/** @type {(number | null)[]} */
+	const dark = rules.map(() => null);
+	const marked = job.mimeType === 'image/ktx2' && paddingMark(job.bytes) > 0;
 	let pixels;
+	/** @type {import('./padding.js').ImageFormat} */
+	let format;
 	try {
 		if (job.mimeType === 'image/ktx2') {
-			if (!basisCodec(job.bytes))
-				return { black: null, unmeasured: 'it holds no Basis Universal data', gutters };
+			const codec = basisCodec(job.bytes);
+			if (!codec)
+				return {
+					black: null,
+					unmeasured: 'it holds no Basis Universal data',
+					gutters,
+					seams,
+					dark,
+					marked,
+				};
+			format = codec;
 			pixels = await decodeKtx2(job.bytes);
-		} else if (job.mimeType === 'image/png' || job.mimeType === 'image/jpeg')
+		} else if (job.mimeType === 'image/png' || job.mimeType === 'image/jpeg') {
+			format = job.mimeType === 'image/png' ? 'png' : 'jpeg';
 			pixels = decodeImage(job.bytes, job.mimeType);
-		else
+		} else
 			return {
 				black: null,
 				unmeasured: `the tool decodes PNG, JPEG and KTX2 images, not ${job.mimeType || 'an image of no type'}`,
 				gutters,
+				seams,
+				dark,
+				marked,
 			};
 	} catch (error) {
 		return {
 			black: null,
 			unmeasured: `it cannot be decoded: ${error instanceof Error ? error.message : String(error)}`,
 			gutters,
+			seams,
+			dark,
+			marked,
 		};
 	}
-	return { black: pureBlackShare(pixels, undefined, 0, true), gutters };
+	job.coverages.forEach((coverage, k) => {
+		if (!coverage || width === 0 || height === 0) return;
+		const masks = islandMasks(coverage, pixels, format);
+		const filled = { ...pixels, data: pixels.data.slice() };
+		padIslands(filled, masks, padding, kind);
+		seams[k] = seamMeasure(
+			pixels,
+			filled,
+			masks.islands,
+			padding,
+			format,
+			levels,
+			wrapOf(coverage),
+		).share;
+		const held = rules[k];
+		if (held) dark[k] = paintedDarkShare(pixels.data, masks.islands, held);
+	});
+	return { black: pureBlackShare(pixels, undefined, 0, true), gutters, seams, dark, marked };
 }

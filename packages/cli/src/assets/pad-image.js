@@ -4,7 +4,7 @@
 // its own format with its own level count. The island texels of a PNG keep their values exactly,
 // so a PNG is written again when the fill changes any texel of its gutter. A JPEG or KTX2 file
 // loses a little detail on its islands in a second encode, so it is written again only when the
-// fill changes its gutter by more than encode noise, or leaves fewer pure black texels there.
+// fill leaves a texel between islands that a mip level would show as another color.
 //
 // An island is the texels whose centers the triangles cover, and they keep their values. The fill
 // copies outward every texel that a triangle touches, except a pure black one that the triangles
@@ -20,23 +20,17 @@ import {
 	encodePixels,
 	keyValue,
 	PADDING_KEY,
-	paddingMark,
 	withKeyValue,
 } from './encoder.js';
 import { decodeImage, MAX_TEXTURE_SIDE, pngPixels, textureSize } from './images.js';
-import {
-	DARK_LIMIT,
-	gutterChanged,
-	gutterShare,
-	islandMasks,
-	padIslands,
-	pureBlackShare,
-} from './padding.js';
+import { DARK_LIMIT, gutterShare, islandMasks, padIslands, pureBlackShare } from './padding.js';
+import { seamMeasure, wrapOf } from './seams.js';
 import { basisCodec } from './textures.js';
 
 /** @import { Codec, TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
 /** @import { CoverageGroup, ImageFormat, IslandMasks } from './padding.js' */
+/** @import { SeamMeasure } from './seams.js' */
 
 /**
  * An image to pad.
@@ -74,6 +68,9 @@ import { basisCodec } from './textures.js';
  *   green and blue all lie at or below the format's dark limit.
  * @property {{ mean: number, max: number } | null} islandChange For a JPEG that encodes again, the
  *   mean and the largest change of a red, green or blue value of the island texels, out of 255.
+ * @property {number | null} gutterSeam The share of the gutter that the fill would show beside an
+ *   island and that is dark: the black a correct padding removes, or null when the pixels were not
+ *   read.
  */
 
 /** The quality of a JPEG that encodes again, from 1 to 100. */
@@ -148,9 +145,10 @@ export async function fillSource(bytes, mimeType, kind) {
  * @param {string} kept
  * @param {ImageFormat | null} format The image's format, which sets what counts as near black;
  *   null with no pixels.
+ * @param {number | null} gutterSeam The share of the gutter that a fill would show as dark black.
  * @returns {PaddedImage}
  */
-function keptImage(pixels, mask, kept, format) {
+function keptImage(pixels, mask, kept, format, gutterSeam = null) {
 	const shares = pixels && format && sameShares(pixels, mask, DARK_LIMIT[format]);
 	return {
 		bytes: null,
@@ -162,6 +160,7 @@ function keptImage(pixels, mask, kept, format) {
 		gutterBlack: shares?.gutterBlack ?? null,
 		gutterNearBlack: shares?.gutterNearBlack ?? null,
 		islandChange: null,
+		gutterSeam,
 	};
 }
 
@@ -206,29 +205,44 @@ function gutterDiffers(before, after, mask) {
 /**
  * Fills the gutter of an image in place, from the texels of the fill's mask, and puts back every
  * island texel that the fill took as gutter. Then says whether the image should be written again.
- * A lossless image is written for any change of its gutter. A lossy one is written when its
- * gutter changes by more than encode noise, or holds fewer pure black texels, as a dark island
- * over a black gutter does.
+ * A lossless image is written for any change of its gutter. A lossy one is written only when the
+ * fill leaves a stray texel that its next mip levels would show beside an island: a second encode
+ * of its islands loses detail, so a page with no such texel keeps its bytes.
  *
  * @param {Pixels} pixels The image, which the fill changes.
  * @param {Pixels} source A copy of the image before the fill.
  * @param {IslandMasks} masks
- * @param {number} padding
- * @param {TextureKind} kind
+ * @param {PadJob} job
+ * @param {ImageFormat} format
+ * @param {number} levels The mip levels that the engine samples.
  * @param {boolean} lossy True when a second encode loses detail.
- * @returns {string | undefined} Why the image keeps its bytes, or undefined when it changed.
+ * @returns {{ kept: string | undefined, seam: SeamMeasure }}
  */
-function fill(pixels, source, masks, padding, kind, lossy) {
+function fill(pixels, source, masks, job, format, levels, lossy) {
 	const { mask } = masks;
-	const gutter = padIslands(pixels, masks, padding, kind);
-	if (gutter === null) return 'no island texel lies in it';
-	if (gutter === 0) return 'its UV islands cover every texel';
+	const gutter = padIslands(pixels, masks, job.padding, job.kind);
+	const seam = seamMeasure(
+		source,
+		pixels,
+		masks.islands,
+		job.padding,
+		format,
+		levels,
+		wrapOf(job.coverage),
+	);
+	if (gutter === null) return { kept: 'no island texel lies in it', seam };
+	if (gutter === 0) return { kept: 'its UV islands cover every texel', seam };
 	if (!lossy)
-		return gutterDiffers(source.data, pixels.data, mask) ? undefined : 'padding changes none of it';
-	const changed =
-		gutterChanged(source.data, pixels.data, mask, pixels.width) ||
-		pureBlackShare(pixels, mask) < pureBlackShare(source, mask);
-	return changed ? undefined : 'padding changes too little of it to pay for a second encode';
+		return {
+			kept: gutterDiffers(source.data, pixels.data, mask)
+				? undefined
+				: 'padding changes none of it',
+			seam,
+		};
+	return {
+		kept: seam.stray > 0 ? undefined : 'no texel between its islands needs a second encode',
+		seam,
+	};
 }
 
 /**
@@ -350,8 +364,8 @@ function padPng(job, read) {
 	const source = { ...pixels, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source, 'png');
 	const { islands, mask } = masks;
-	const kept = fill(pixels, source, masks, job.padding, job.kind, false);
-	if (kept) return keptImage(source, islands, kept, 'png');
+	const { kept, seam } = fill(pixels, source, masks, job, 'png', read.levels, false);
+	if (kept) return keptImage(source, islands, kept, 'png', seam.share);
 	const sameLayout = !png.palette && png.depth >= 8;
 	const gray = !png.palette && png.channels < 3;
 	const channels = sameLayout ? png.channels : (gray ? 1 : 3) + (seeThrough(pixels.data) ? 1 : 0);
@@ -386,6 +400,8 @@ function padPng(job, read) {
 		gutter: gutterShare(islands),
 		...shares(source, pixels, islands, 'png'),
 		islandChange: null,
+		// The fill took every texel beside an island, and a second fill of it changes nothing.
+		gutterSeam: 0,
 	};
 }
 
@@ -397,12 +413,13 @@ function padPng(job, read) {
  * @param {FillSource} read The image as the fill reads it.
  * @returns {PaddedImage}
  */
-function padJpeg(job, { pixels }) {
+function padJpeg(job, read) {
+	const { pixels } = read;
 	const source = { ...pixels, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source, 'jpeg');
 	const { islands } = masks;
-	const kept = fill(pixels, source, masks, job.padding, job.kind, true);
-	if (kept) return keptImage(source, islands, kept, 'jpeg');
+	const { kept, seam } = fill(pixels, source, masks, job, 'jpeg', read.levels, true);
+	if (kept) return keptImage(source, islands, kept, 'jpeg', seam.share);
 	const encoded = jpeg.encode(
 		{ width: pixels.width, height: pixels.height, data: pixels.data },
 		JPEG_QUALITY,
@@ -433,6 +450,8 @@ function padJpeg(job, { pixels }) {
 		gutter: gutterShare(islands),
 		...shares(source, written, islands, 'jpeg'),
 		islandChange: { mean: values === 0 ? 0 : sum / values, max },
+		// The fill took every texel beside an island, and a second fill of it changes nothing.
+		gutterSeam: 0,
 	};
 }
 
@@ -451,34 +470,47 @@ async function padKtx2(job, { pixels, kind, levels, format }) {
 	const source = { width, height, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source, format);
 	const { islands } = masks;
-	const marked = paddingMark(job.bytes);
-	if (marked > 0 && marked >= job.padding)
-		return keptImage(source, islands, 'the tool padded it before', format);
-	if (keyValue(job.bytes, BAKE_KEY) === '1')
+	// The file's padding mark records what an earlier run did, but the pixels decide: a marked
+	// page whose space still holds black that a fill would show is encoded again.
+	const seamIfFilled = () => {
+		const filled = { width, height, data: source.data.slice() };
+		padIslands(filled, masks, job.padding, job.kind);
+		return seamMeasure(source, filled, islands, job.padding, format, levels, wrapOf(job.coverage));
+	};
+	if (keyValue(job.bytes, BAKE_KEY) === '1') {
+		const seam = seamIfFilled();
 		return keptImage(
 			source,
 			islands,
 			'its mip levels carry the roughness bake, which an encode from its top level would lose',
 			format,
+			seam.share,
 		);
+	}
 	const [w, h] = textureSize(width, height, MAX_TEXTURE_SIDE);
-	if (w !== width || h !== height)
+	if (w !== width || h !== height) {
+		const seam = seamIfFilled();
 		return keptImage(
 			source,
 			islands,
 			`the encoder would change its size of ${width} x ${height} texels to ${w} x ${h}`,
 			format,
+			seam.share,
 		);
+	}
 	const full = fullLevels(width, height);
-	if (levels !== 1 && levels !== full)
+	if (levels !== 1 && levels !== full) {
+		const seam = seamIfFilled();
 		return keptImage(
 			source,
 			islands,
 			`it holds ${levels} of its ${full} mip levels, and the encoder makes one level or all of them`,
 			format,
+			seam.share,
 		);
-	const kept = fill(pixels, source, masks, job.padding, kind, true);
-	if (kept) return keptImage(source, islands, kept, format);
+	}
+	const { kept, seam } = fill(pixels, source, masks, job, format, levels, true);
+	if (kept) return keptImage(source, islands, kept, format, seam.share);
 	const bytes = withKeyValue(
 		await encodePixels(pixels, kind, /** @type {Codec} */ (format), levels !== 1),
 		PADDING_KEY,
@@ -492,6 +524,8 @@ async function padKtx2(job, { pixels, kind, levels, format }) {
 		gutter: gutterShare(islands),
 		...shares(source, written, islands, format),
 		islandChange: null,
+		// The fill took every texel beside an island, and a second fill of it changes nothing.
+		gutterSeam: 0,
 	};
 }
 

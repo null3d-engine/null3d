@@ -6,11 +6,11 @@
 // Nothing is written but the report.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
-import { readArguments, UsageError } from '../args.js';
+import { readArguments, readShare, UsageError } from '../args.js';
 import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
-import { DARK_LIMIT, DEFAULT_TEXTURE_PADDING, ENCODE_NOISE } from './padding.js';
+import { DARK_LIMIT, DEFAULT_TEXTURE_PADDING, ENCODE_NOISE, PAINTED_DARK } from './padding.js';
 import { glTFIO, readModelToInspect } from './pipeline.js';
 import { auditReach } from './texture-audit-image.js';
 import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './textures.js';
@@ -18,10 +18,12 @@ import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './t
 /** @import { Document, Mesh } from '@gltf-transform/core' */
 /** @import { TextureKind } from './encoder.js' */
 /** @import { IslandRecord, TextureAuditJob, TextureMeasure, TextureOwner } from './texture-audit-image.js' */
+/** @import { AlphaRule } from './padding.js' */
 /** @import { TextureReader } from './textures.js' */
 
 const OPTIONS = /** @type {const} */ ({
 	'texture-padding': { type: 'string', default: String(DEFAULT_TEXTURE_PADDING) },
+	'fail-dark-share': { type: 'string' },
 	report: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
@@ -64,9 +66,17 @@ It reads PNG, JPEG and Basis Universal KTX2 images, as an optimized model holds 
 image type, such as WebP, it gives the islands and their distances alone, and names the texture as
 not read.
 
+For a texture that a material reads as its base color, it gives the share of the island texels
+whose brightest stored channel is below ${PAINTED_DARK} of 255: shading that a bake painted into the
+map, which darkens the surface twice under a light map. A texel that its material hides, below a
+mask's cutoff or at alpha 0 in a blend, does not count. Above a share of 0.2 the line says that
+shading may be painted into the map.
+
 Options:
   --texture-padding <texels>   The ring of texels around each island that the fill would copy the
                                island's edge into, as in assets optimize and assets pad (${DEFAULT_TEXTURE_PADDING})
+  --fail-dark-share <share>    Exit with 1 when a base color map paints more than this share of
+                               its island texels dark, as 0.2
   --report <file.json>         Also write the report as a JSON file
 
 It exits with 1 when an island is at risk, when it cannot read the pixels of a texture that
@@ -76,6 +86,7 @@ triangles read, or when the model cannot be read.`;
  * @typedef {object} TextureAuditArgs
  * @property {string} input
  * @property {number} padding
+ * @property {number} [failDarkShare]
  * @property {string} [report]
  * @property {boolean} help
  */
@@ -107,6 +118,9 @@ export function parseTextureAuditArgs(args) {
 	return {
 		input,
 		padding,
+		...(values['fail-dark-share'] !== undefined && {
+			failDarkShare: readShare('--fail-dark-share', values['fail-dark-share'], '0.2'),
+		}),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 		help: false,
 	};
@@ -230,6 +244,16 @@ export async function auditTextures(doc, model, padding, measure) {
 			const kind = kinds.get(texture) ?? 'data';
 			const image = texture.getImage();
 			const groups = coverage.get(texture);
+			/** @type {AlphaRule[] | null} */
+			const alpha = (() => {
+				const base = found.filter((reader) => reader.slot === 'baseColorTexture');
+				return base.length === 0
+					? null
+					: base.map(({ material }) => ({
+							mode: material.getAlphaMode(),
+							cutoff: material.getAlphaCutoff(),
+						}));
+			})();
 			/** @type {TextureMeasure} */
 			const measured =
 				image && groups
@@ -240,6 +264,7 @@ export async function auditTextures(doc, model, padding, measure) {
 							padding,
 							coverage: groups,
 							owners: ownersOf(found, names),
+							alpha,
 						})
 					: {
 							width: 0,
@@ -249,6 +274,7 @@ export async function auditTextures(doc, model, padding, measure) {
 							gutter: null,
 							gutterBlack: null,
 							gutterNearBlack: null,
+							dark: null,
 							covered: null,
 							reach: { level: 0, texels: 0 },
 							islands: [],
@@ -382,6 +408,10 @@ function textureLines(audit, meshes, padding) {
 		facts.push(
 			`${percent(audit.covered.now)} covered by the islands' colors, ${percent(audit.covered.padded)} after --texture-padding ${padding}`,
 		);
+	if (audit.dark !== null)
+		facts.push(
+			`${percent(audit.dark)} of its island texels dark${audit.dark > 0.2 ? '; shading may be painted into the color map, so under baked light the surface darkens twice' : ''}`,
+		);
 	if (audit.unmeasured) facts.push(`pixels not read, since ${audit.unmeasured}`);
 	else
 		facts.push(
@@ -436,7 +466,7 @@ export function textureAuditLines(report) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, padding, report, help } = parseTextureAuditArgs(args);
+	const { input, padding, failDarkShare, report, help } = parseTextureAuditArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -460,5 +490,14 @@ export async function run(args) {
 		writeFileSync(report, `${JSON.stringify(result, null, '\t')}\n`);
 		console.log(`report written to ${shownPath(report)}`);
 	}
-	return result.pass ? 0 : 1;
+	const over =
+		failDarkShare === undefined
+			? []
+			: result.textures.filter((audit) => audit.dark !== null && audit.dark > failDarkShare);
+	for (const audit of over)
+		console.error(
+			`${shownPath(input)}: ${audit.name} paints ${percent(audit.dark ?? 0)} of its island texels darker than ${PAINTED_DARK} of 255, more than the ${percent(failDarkShare ?? 0)} allowed; the surface darkens twice under baked light`,
+		);
+	if (over.length > 0) console.error(`${counted(over.length, 'image')} over the dark share limit`);
+	return result.pass && over.length === 0 ? 0 : 1;
 }

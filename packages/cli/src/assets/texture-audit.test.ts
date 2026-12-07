@@ -12,6 +12,7 @@ import jpeg from 'jpeg-js';
 import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { webpHeader } from '../../../../tests/pages/lib/image-headers.ts';
+import { samplePath } from '../../../../tools/lib/samples.ts';
 import { run as assets } from '../assets.js';
 import { decodePngRgba, encodePng } from '../png.js';
 import { encodePixels } from './encoder.js';
@@ -409,7 +410,7 @@ describe('assets texture-audit', () => {
 			'chair.glb: 1 texture, 3 islands at risk of seams, with --texture-padding 8',
 		);
 		expect(lines[1]).toBe(
-			`  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 72.510% covered by the islands' colors, 91.113% after --texture-padding 8; 3 islands at risk through mip level 3`,
+			`  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 72.510% covered by the islands' colors, 91.113% after --texture-padding 8; 0.000% of its island texels dark; 3 islands at risk through mip level 3`,
 		);
 		expect(lines.slice(2, 5)).toEqual([
 			'    island 1 of seat (chair-seat): 900 texels; u 0 to 0.4688, v 0 to 0.4688; other color 1 texel away, from mip level 0; island 2 2 texels apart',
@@ -701,6 +702,23 @@ describe('assets texture-audit', () => {
 			expect(texture?.mimeType).toBe('image/ktx2');
 			expect((await padAgrees(model)).padded).toBe(repad);
 		}
+	});
+
+	it('reads no rise of the covered share in a real model that assets optimize padded', async () => {
+		// The Knight of the sample content holds one color map of 1,024 texels. The optimizer pads
+		// it with its ring of 8 and marks it, so the pad keeps it, and the audit agrees.
+		const out = join(scratch, 'knight');
+		const knight = samplePath('sources/characters/kaykit-knight/Knight.glb');
+		expect((await run('optimize', knight, out)).code).toBe(0);
+		log.mockClear();
+		error.mockClear();
+		const model = join(out, 'Knight.glb');
+		const { code, json } = await audit(model);
+		expect([code, json?.atRisk]).toEqual([0, 0]);
+		const texture = json?.textures[0];
+		expect(texture?.mimeType).toBe('image/ktx2');
+		expect(texture?.covered?.padded).toBe(texture?.covered?.now ?? -1);
+		expect((await padAgrees(model)).padded).toBe(false);
 	});
 
 	it('finds nothing at risk in the PNG and JPEG files that assets pad writes', async () => {
@@ -1228,6 +1246,47 @@ describe('assets texture-audit', () => {
 		const { code, err } = await run('texture-audit', ...args);
 		expect(code).toBe(1);
 		expect(err).toContain(message);
+	});
+
+	it('reports shading painted into a base color map, and gates its share', async () => {
+		// The space takes the islands' own color, so no texel between them would show as a seam.
+		const lit = await audit(
+			await writeModel(
+				'lit',
+				squares(SQUARES, () => [200, 120, 60, 255], { space: [200, 120, 60, 255] }),
+			),
+		);
+		expect(lit.json?.textures[0]?.dark).toBe(0);
+		expect(lit.json?.pass).toBe(true);
+		const painted = async (name: string, jpegQuality?: number) => {
+			const doc = squares(SQUARES, () => [50, 40, 30, 255], {
+				space: [50, 40, 30, 255],
+				jpegQuality,
+			});
+			return audit(await writeModel(name, doc));
+		};
+		const dark = await painted('painted');
+		expect(dark.json?.textures[0]?.dark).toBeGreaterThan(0.9);
+		expect(dark.out).toContain('shading may be painted into the color map');
+		const gated = await run(
+			'texture-audit',
+			await writeModel(
+				'painted-gate',
+				squares(SQUARES, () => [50, 40, 30, 255], { space: [50, 40, 30, 255] }),
+			),
+			'--fail-dark-share',
+			'0.5',
+		);
+		expect(gated.code).toBe(1);
+		expect(gated.err).toContain('over the dark share limit');
+		const loose = await painted('painted-jpeg', 90);
+		expect(loose.json?.textures[0]?.dark).toBeGreaterThan(0.2);
+		// A mask cuts the island's texels out, so their dark paint is not shown and does not count.
+		const doc = squares(SQUARES, () => [50, 40, 30, 0], { space: [50, 40, 30, 255] });
+		for (const material of doc.getRoot().listMaterials())
+			material.setAlphaMode('MASK').setAlphaCutoff(0.5);
+		const cut = await audit(await writeModel('cut-out', doc));
+		expect(cut.json?.textures[0]?.dark).toBe(0);
 	});
 
 	it('prints its help', async () => {

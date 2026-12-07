@@ -70,6 +70,25 @@ a source model and an optimized one, and say how much the padding would cover.
 - Every command that reads a model without rewriting it reads every model that `assets pad`
   reads. A file that requires `KHR_meshopt_compression` gives the same result as its copy under
   `EXT_meshopt_compression`.
+- The pad and the optimizer write a lossy page again only when a fill would change a texel that
+  a mip level shows beside an island. That is the texture audit's stray rule. A page with no such
+  texel keeps its bytes, since a second encode loses detail. A KTX2 file's padding mark records
+  the ring that a tool wrote. The mark never decides.
+- The black gate counts the gutter texels that are dark, within the padding's reach, and not the
+  islands' own dark. It is a share of the gutter. `assets pad --fail-black-share` fails an image
+  that the pad keeps above the limit. `assets audit --fail-black-share` fails any image above it.
+  A KTX2 image that carries the padding mark fails by default above 1 per cent of the gutter.
+  The mark promises a fill.
+- The painted-in shading share is the share of a base color map's island texels whose brightest
+  stored channel is below 90 of 255. Every texel that the material hides is left out. Above
+  0.2 the output notes it, and `--fail-dark-share` gates it.
+- The optimizer names each extension that it drops, in the console and in the report. It keeps
+  the extras of every object that survives: the scene, asset, nodes, meshes, materials, textures
+  and images. A texture entry whose extras have no output entry is named too.
+- The optimizer warns about a model under its output folder that the run did not write. It warns
+  when that model reads an image of the same pixels as one the run wrote, and holds black within
+  reach of its islands on it. The warning names the model, the image, the models that share it
+  and `assets pad`.
 
 ## Data
 
@@ -406,6 +425,15 @@ edge atlas and the test chair complete them.
 Each figure is the smallest step at which no correctly padded texture has an island at risk, plus
 one step of 8. That is the most over all of them, with no percentile cut.
 
+The gate's figure is checked against the reviewer's standard. `assets pad` wrote 12 marked models
+of 29 pages, and the audit passes every one of them, with the islands' own black left out.
+
+A raw export fails it. The reviewer's edge atlas holds 91.2 per cent of its gutter black in a PNG,
+and 84.6 in a JPEG. SheenChair's occlusion map holds 24.8, and TextureTransformMultiTest's test
+map 22.3. A second encode may leave figures such as the dragon's 0.0005 per cent of ETC1S block
+error. They lie below the 1 per cent that a marked image allows. A dark material's painted-in
+shading passes the 0.2 note. It fails only the option's own limit.
+
 A PNG keeps its texels, but one image of TextureTransformMultiTest serves color and data slots.
 The pad fills it once, in linear light, and the audit fills the copy that the data slots read as
 data. A block across the repeat border then moves by 23.
@@ -523,7 +551,9 @@ Only a plain read of glTF-Transform fails on the Khronos name, with "Missing req
 commands has a test that reads a model under each name and gets the same result.
 
 A command that rewrites a model, such as `assets optimize`, still refuses a file that requires
-the Khronos name, with a message that names it. The library would write the older name back.
+the Khronos name. Its message names the file and the reason: the library would write the older
+name back. A test of `assets budget` reads a Draco model through the step, and fails without its
+decoder.
 
 ## Consequences
 
@@ -540,10 +570,18 @@ the Khronos name, with a message that names it. The library would write the olde
 - `tests/lib/meshopt-names.ts` writes a test model under both names of meshopt's extension.
 - `docs/cli/null3d.md` gains "What assets optimize preserves" and `assets uv-audit`; the asset
   pipeline guide names the floats rule; the develop skill's quick reference names both checks.
-- The command `assets texture-audit <model> [--texture-padding <texels>] [--report]` is new. It
-  exits with 1 when an island is at risk.
+- The command `assets texture-audit <model> [--texture-padding <texels>] [--fail-dark-share
+  <share>] [--report]` is new. It exits with 1 when an island is at risk or a dark share passes
+  the option's limit.
 - Its code is in `texture-audit.js`, and each texture is measured on a worker thread in
-  `texture-audit-image.js`. It shares the decode step of `pad-image.js`, the dark rule and change
-  test of `padding.js`, and the slot list of `textures.js`.
+  `texture-audit-image.js`. It shares the decode step of `pad-image.js`, the dark rule of
+  `padding.js`, the stray rule of `seams.js`, and the slot list of `textures.js`.
+- `assets pad` gains `--fail-black-share <share>`, and its report's images gain `gutterSeam`.
+  `assets audit` gains `--fail-black-share`, `--fail-dark-share` and `--texture-padding`, and its
+  images gain `seam`, `dark` and `marked`. A marked KTX2 image fails the audit above 1 per cent.
+- `seams.js` holds the mip-block stray rule, the reach, the distance walk and the dark share of
+  the stray texels, so the audit, the pad and the optimizer's decision read one computation.
+- `assets optimize` names the extensions and texture extras it cannot keep, and warns about a
+  model under its output folder that shares a source image and holds black beside its islands.
 - `docs/cli/null3d.md` gains `assets texture-audit`; the asset pipeline guide names it beside
   `assets pad`; the develop skill and its quick reference name it.
