@@ -622,7 +622,8 @@ export class SceneLighting {
 				visible &&
 				place !== 0 &&
 				'flags' in owner &&
-				(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0
+				(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0 &&
+				(bits & COLORED) !== 0
 			) {
 				const surface = who(owner, part, material);
 				const { glue } = scene.core;
@@ -810,9 +811,21 @@ export class SceneLighting {
 	 */
 	private readonly judge: Visitor = (owner, part, place, material, geometry, layers, seen) => {
 		if (!seen) return false;
+		let bits = material.lightingBits;
+		// A light map whose texture went since the last read draws no more.
+		if (bits < 0 || ((bits & LIGHT_MAP) !== 0 && drawnLightMap(material) === undefined)) {
+			bits = materialLight(material);
+			material.lightingBits = bits;
+		}
 		// A light that stands within a large surface's own scale can show the surface's self-shadow,
-		// whether or not the material's paths would warn for anything else.
-		if (place !== 0 && 'flags' in owner && (owner.flags & FLAG_RECEIVE_SHADOWS) !== 0) {
+		// whether or not the material's paths would warn for anything else. A material with no color
+		// of its own, such as an unlit one, cannot show it.
+		if (
+			place !== 0 &&
+			'flags' in owner &&
+			(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0 &&
+			(bits & COLORED) !== 0
+		) {
 			const { glue } = this.scene.core;
 			let radius = -1;
 			let surface = '';
@@ -832,12 +845,6 @@ export class SceneLighting {
 				}
 				this.host.warn('W1447', text);
 			}
-		}
-		let bits = material.lightingBits;
-		// A light map whose texture went since the last read draws no more.
-		if (bits < 0 || ((bits & LIGHT_MAP) !== 0 && drawnLightMap(material) === undefined)) {
-			bits = materialLight(material);
-			material.lightingBits = bits;
 		}
 		// Without a grid, the core's answer matters only to a mesh that would warn, so most meshes
 		// cost no call into the core.

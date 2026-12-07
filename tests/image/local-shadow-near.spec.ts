@@ -38,6 +38,8 @@ interface LocalShadowResult {
 
 /** The most of the lit surface's pixels that the view may show in half shadow or darker. */
 const MOST_DEEP = 0.005;
+/** The most of the lit surface's pixels that the lit frame may show much darker than its neighbours. */
+const MOST_LIT_DARK = 0.02;
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -53,19 +55,37 @@ interface Case {
 	switches?: Record<string, string>;
 	/** The least share of the surface that must show in half shadow, for a known caster. */
 	leastDeep?: number;
+	/** False when the lit frame cannot judge acne: it is dark by design, shows a caster's shadow, or has a steep falloff across the test's window. */
+	lit?: false;
 }
 
 /**
  * The cases that must show full light, and the cases that show the fault if the test's own scene
- * is wrong: a single-sided sphere cannot cast onto its lit side, and a light far enough away is
- * not close. Each case names the query it needs.
+ * is wrong: a single-sided sphere cannot cast onto its lit side, a light far enough away is not
+ * close, and a spot light whose cone points away lights nothing. Each case names the query it
+ * needs.
  */
 const CLEAN: Case[] = [
 	{ name: 'front 0.5', kind: 'point', distance: '0.5' },
 	{ name: 'z 0.5', kind: 'point', distance: '0.5', switches: { placement: 'z' } },
 	{ name: 'front 0.5 spot', kind: 'spot', distance: '0.5' },
+	{
+		name: 'outside cone',
+		kind: 'spot',
+		distance: '0.5',
+		switches: { placement: 'away' },
+		lit: false,
+	},
 	{ name: 'front 0.5 filter 5', kind: 'point', distance: '0.5', switches: { filter: '5' } },
-	{ name: 'edge 0.1', kind: 'point', distance: '0.1', switches: { placement: 'edge' } },
+	// The light stands beside the sphere: its falloff across the lit-face test's window can pass
+	// the dark ratio without acne, so the view alone judges the steep-angle cases.
+	{
+		name: 'edge 0.1',
+		kind: 'point',
+		distance: '0.1',
+		switches: { placement: 'edge' },
+		lit: false,
+	},
 	{ name: 'edge 3', kind: 'point', distance: '3', switches: { placement: 'edge' } },
 	// A known caster between the light and the sphere: the view must draw its shadow, so a view
 	// that always shows full light fails here.
@@ -75,6 +95,7 @@ const CLEAN: Case[] = [
 		distance: '0.5',
 		switches: { caster: 'on' },
 		leastDeep: 0.005,
+		lit: false,
 	},
 ];
 /** The controls: each must be clean, and one is clean because its material casts one face only. */
@@ -84,6 +105,7 @@ const CONTROLS: Case[] = [
 		kind: 'point',
 		distance: '0.1',
 		switches: { placement: 'edge', side: 'single' },
+		lit: false,
 	},
 ];
 
@@ -116,10 +138,17 @@ for (const { gpu, tier } of PATHS) {
 					MOST_DEEP,
 				);
 			else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
+			// The lit frame shows the same surface: it must not show the acne that the view would.
+			if (c.lit !== false)
+				expect(
+					result.acne.darkShare,
+					`${c.name}: the lit frame's dark patches`,
+				).toBeLessThanOrEqual(MOST_LIT_DARK);
 			const share = (value: number) => `${(value * 100).toFixed(2)}%`;
 			console.log(
 				`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
-					`${share(deep)} half or darker of ${result.localShadow.pixels} px`,
+					`${share(deep)} half or darker of ${result.localShadow.pixels} px, ` +
+					`${share(result.acne.darkShare)} dark in the lit frame`,
 			);
 		}
 	});

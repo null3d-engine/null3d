@@ -67,7 +67,12 @@ export default defineSketch(({ scene, materials, geometry, quality, page, debug 
 		shadow: { bias, normalBias },
 	};
 	if (kind === 'spot') {
-		scene.createSpotLight({ ...light, target: [0, 0, 0], angle: 1.1, penumbra: 0 });
+		// `away` points the cone outward from the light, so the sphere is behind it and outside it.
+		const target =
+			placement === 'away'
+				? (position.map((value) => value * 2) as [number, number, number])
+				: ([0, 0, 0] as [number, number, number]);
+		scene.createSpotLight({ ...light, target, angle: 1.1, penumbra: 0 });
 	} else {
 		scene.createPointLight(light);
 	}

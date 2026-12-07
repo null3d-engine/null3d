@@ -218,7 +218,7 @@ A bias in meters keeps its size in every cascade. So where a shadow meets its ca
 
 The biases of spot and point lights work the same way, in meters. Their tiles' texels do not cap them.
 
-A finer tile does not need a smaller bias. The tile compares depths without the sun's receiver plane, and a cap left acne near a close light. Each bias applies in full, scaled by the angle.
+A finer tile does not need a smaller bias. The tile compares depths without the sun's receiver plane, so each bias applies in full, scaled by the angle.
 
 A receiver of a spot or point light also moves half a texel toward the light whatever its angle. Those lights compare depths without a receiver plane. A surface that faces one straight on would otherwise compare its rounding against its own depth.
 

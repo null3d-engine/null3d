@@ -1601,6 +1601,8 @@ export class Object3D implements Described {
 		}
 		this.scene.writeBounds(this.row, x, y, z, radius);
 		if (DEV) this.scene.unmarkedWrites?.boundsWritten(this);
+		// A new bounds can move a light's reach and the large-surface rule.
+		this.scene.lightingEdits++;
 		this.setFlag('setBounds', C.FLAG_CUSTOM_BOUNDS, true);
 	}
 }

@@ -786,6 +786,31 @@ describe('the lighting check', () => {
 		expect(warned).toEqual([]);
 	});
 
+	test('gives no W1447 for a material that cannot show a shadow', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		// An unlit material draws no lighting, so it cannot show a shadow of its own.
+		scene.createMesh({
+			name: 'Panel',
+			mesh: mesh(2),
+			material: materials.unlit({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		gaps.set(lamp.id, 0.4);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
 	test('gives no W1447 when the mesh is smaller than the gap', async () => {
 		const { scene, materials, mesh, gaps, radii } = lightingScene();
 		await checking(scene, 'warn');
@@ -883,6 +908,7 @@ describe('the lighting check', () => {
 		const paint = materials.standard();
 		const box = scene.createMesh({ name: 'Box', mesh: mesh(1), material: paint });
 		const sun = scene.createDirectionalLight({ name: 'Sun' });
+		const bulb = scene.createPointLight({ name: 'Bulb', range: 5 });
 		const batch = scene.createInstances(mesh(1), 4, { material: paint });
 		const walks = spyOn(scene, 'lightingCameras');
 		scene.checkLighting();
@@ -919,7 +945,12 @@ describe('the lighting check', () => {
 			() => box.setMaterial(materials.standard({ lightMap: map })),
 			() => box.setMesh(mesh(2)),
 			() => scene.setEnvironment(environment()),
-			() => scene.createPointLight({ name: 'Bulb', range: 5 }),
+			() => scene.createPointLight({ name: 'Lamp', range: 5 }),
+			() => bulb.setCastShadows(true),
+			() => bulb.setCastShadows(false),
+			() => box.setCastShadows(true),
+			() => box.setReceiveShadows(true),
+			() => box.setBounds([0, 0, 0], 2),
 			() => sun.setIntensity(0),
 			() => sun.setIntensity(1),
 			() => sun.setColor('#000000'),

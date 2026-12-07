@@ -42,12 +42,12 @@ sphere's pixels whose factor is below half, so a pixel that no other geometry sh
 | Point light 0.5 m, facing it | not measured | 0.00% | WebGL2 |
 
 The after rows also held 0.10% at the middle of a point light's cube face and 0.04% with the 5 x 5
-filter on WebGPU. The before figures are WebGPU's, and the before state is not a commit. To reproduce them, build
-`2ab681357`'s shadow arithmetic with the view from `c68a98671`: copy
-`crates/null3d-shaders/wgsl/lib/shadows.wgsl` from `2ab681357`, keep the rest of `c68a98671`, and
-run the page's cases at preset High on an 800 x 600 canvas with the default biases and the 3 x 3
-filter. The before figures could not be run on the other two paths: the machine's queue held that
-run past its slot. The three paths share the shader code, and the after figures cover all three.
+filter on WebGPU. The before figures ran on WebGPU only, from a local build that combines two
+commits: the shadow arithmetic of `2ab681357`, this branch's base, and the rest of the view and
+engine from `c68a98671`. That build ran the page's cases at preset High on an 800 x 600 canvas, with
+the default biases and the 3 x 3 filter. The before could not run on the other two paths: the
+machine's queue held that run past its slot. The three paths share the shader code, and the after
+figures cover all three.
 
 Two causes made the headline case dark, and the record names both.
 
@@ -55,18 +55,30 @@ Two causes made the headline case dark, and the record names both.
    zero `normalBias`, whatever the cap and the setting. Raising either to 1 m changed nothing
    there. The half-texel floor is what clears that case; the cap played no part in it.
 2. Away from that angle, the one-texel cap clamped the configured biases. This is the cause the
-   tile-size experiment shows. With the cap at the filter's reach instead of one texel, the same
-   page read 0.00% at 256 texels a side, 3.25% at 1,024 and 16.58% at 2,048: a finer tile left less
-   bias. That experiment ran on WebGPU, at preset High, on the commit before this one, with the view
-   built and the reach cap in place.
+   tile-size experiment shows. With a local, uncommitted patch that put the cap at the filter's
+   reach instead of one texel, the same page read 0.00% at 256 texels a side, 3.25% at 1,024 and
+   16.58% at 2,048: a finer tile left less bias. That experiment ran on WebGPU, at preset High, on
+   a checkout with the view built and the patch applied.
 
 The fix removes the cap for spot and point lights and adds the floor. The facing case reads 0.04%
 below half after it, and the beside cases read 0.00%.
 
+The check's near-shadow walk costs little beside its main walk. The cost page's two new cases light
+1,000 and 10,000 boxes with 16 point lights that cast shadows, each box receiving them. The lamps
+stand 3 m up, so every gap exceeds the threshold and the walk's calls run without a warning. On
+WebGPU, in the queue's quiet window, at a 1-minute load of 7.8 before and after, the check after a
+change took 0.70 ms over 1,000 boxes and 6.93 ms over 10,000, against 0.21 ms and 1.82 ms under 16
+lamps that cast nothing. A report took 1.45 ms and 11.11 ms, against 0.75 ms and 5.89 ms. The walk
+adds 0.49 ms and 5.1 ms, or about 31 ns for each of the 16,000 and 160,000 mesh-and-light pairs that
+it tests. A check with no change returns before the walk and stays at 3.3 ns. The four cases without
+casting lamps read within noise of the figures that D-453 recorded.
+
 How the data was produced: `tests/pages/local-shadow-near.ts` and its sketch, run through
-`bun run test:browser -- local-shadow-near.spec.ts` on this Mac's Chrome, on each path, at head
-with the change. The before figures are the same page at the head before the shader change, with
-the view already built. The sphere's mask comes from the normals view.
+`bun run test:browser -- local-shadow-near.spec.ts` on this Mac's Chrome, on each path. The after
+figures ran at head with the change; the before figures ran from the local two-commit build
+described above. The sphere's mask comes from the normals view. The cost figures come from
+`NULL3D_LIGHTING_COST=1 bun run test:browser -- lighting-cost.spec.ts --workers=1`, in the queue's
+quiet window.
 
 ## Look
 

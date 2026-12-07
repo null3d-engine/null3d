@@ -264,7 +264,7 @@ Moving a mesh or a light does not run the check. The check judges places when it
 | Value | What the check does |
 | --- | --- |
 | `'warn'`, the default | A development build warns once for each mesh or light, and for each cause. A release build checks nothing, and downloads none of the rules. |
-| `'error'` | Every build throws E1439, which names the mesh, its material and the cause. A fault when the setup ends fails the start, and a later fault reaches `onSketchError`. |
+| `'error'` | Every build throws E1439, which names the mesh or the light, the material of a mesh, and the cause. A fault when the setup ends fails the start, and a later fault reaches `onSketchError`. |
 | `'off'` | The check does nothing. The report still works. |
 
 Where the check runs, the engine downloads its rules while the setup runs. When the download fails, `'warn'` prints the cause once and skips the check, and `'error'` fails the start with [E1406](../errors/E1406.md). With `'error'`, light the scene in the setup, or wait there for the loads that light it. A light map or an environment that arrives after the setup ends leaves the first check a black mesh.
