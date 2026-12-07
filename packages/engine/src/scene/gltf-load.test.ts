@@ -1121,16 +1121,22 @@ test('a light map UV check warns once, refuses with error, or stays off', () => 
 	} as unknown as GltfData;
 	const address = new URL('https://example.com/room.glb');
 	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+	// The spy sees every warning the process makes, and a concurrent test's warning can land in
+	// it, so the count reads only this check's message.
+	const checkWarnings = () =>
+		warnings.mock.calls.filter((call) =>
+			String(call[0]).includes('no area in the light map coordinates'),
+		);
 	try {
 		reportLightMapUvs(context, data, address, 'assets.loadGltf', 'warn');
-		expect(warnings).toHaveBeenCalledTimes(1);
-		expect(warnings.mock.calls[0]?.[0]).toContain('"Floor" (2)');
-		expect(warnings.mock.calls[0]?.[0]).toContain('Re-bake or re-pack');
+		expect(checkWarnings()).toHaveLength(1);
+		expect(checkWarnings()[0]?.[0]).toContain('"Floor" (2)');
+		expect(checkWarnings()[0]?.[0]).toContain('Re-bake or re-pack');
 		expect(() => reportLightMapUvs(context, data, address, 'assets.loadGltf', 'error')).toThrow(
 			'E1416: assets.loadGltf() found 2 triangles with no area',
 		);
 		reportLightMapUvs(context, data, address, 'assets.loadGltf', 'off');
-		expect(warnings).toHaveBeenCalledTimes(1);
+		expect(checkWarnings()).toHaveLength(1);
 		reportLightMapUvs(
 			context,
 			{ lightMapUv: undefined } as unknown as GltfData,
@@ -1138,7 +1144,7 @@ test('a light map UV check warns once, refuses with error, or stays off', () => 
 			'assets.loadGltf',
 			'warn',
 		);
-		expect(warnings).toHaveBeenCalledTimes(1);
+		expect(checkWarnings()).toHaveLength(1);
 	} finally {
 		warnings.mockRestore();
 	}
