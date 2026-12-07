@@ -44,7 +44,7 @@ const LIT = 160;
 const ZERO_RADIANCE = [100, 20, 24] as const;
 /** A block of near-black radiance in the fourth band, below the zero block, and its sRGB byte. */
 const NEAR_BLACK = [96, 44, 12] as const;
-const NEAR_BLACK_BYTE = 8;
+const NEAR_BLACK_BYTE = 2;
 /** The least radiance that the floored materials draw, in the file's decoded light. */
 const FLOOR = 0.05;
 /** The blocks of zero-length directions, at the direction level: in the second band and the third. */
