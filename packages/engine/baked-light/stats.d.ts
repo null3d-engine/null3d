@@ -51,6 +51,27 @@ export interface RadianceStats {
 	readonly enclosed: number;
 }
 
+/** One enclosed zero region of a radiance payload: a hole that lit texels enclose. */
+export interface ZeroRegion {
+	/** Its zero texels. */
+	readonly texels: number;
+	/** The first and the last column, and the first and the last row, that hold its texels. */
+	readonly left: number;
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+}
+
+/** The enclosed zero regions of a radiance payload, with the region of each texel. */
+export interface ZeroRegions {
+	/** Their zero texels: `RadianceStats.enclosed` of the same payload. */
+	readonly enclosed: number;
+	/** The regions, in the order in which a walk down the rows closes them. */
+	readonly regions: readonly ZeroRegion[];
+	/** For each texel, row by row, its region's place in `regions`, or -1 for a texel in none. */
+	readonly labels: Int32Array;
+}
+
 /** The least, the largest and the mean value of one axis, in the payload's steps. */
 export interface AxisStats {
 	readonly min: number;
@@ -140,6 +161,12 @@ export declare const SHORT_DIRECTION: 0.25;
  * `Error` when the payload's bytes do not match its size.
  */
 export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
+
+/**
+ * The enclosed zero regions of a radiance payload, which the walk of `radianceStats` counts, with
+ * the region of each texel. Throws an `Error` when the payload's bytes do not match its size.
+ */
+export declare function zeroRegions(radiance: RadiancePayload): ZeroRegions;
 
 /**
  * The figures of a direction payload. `litRadiance`, of any size, decides which texels lie under

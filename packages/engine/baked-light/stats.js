@@ -235,20 +235,172 @@ function anyLit(zeros, width, left, right, top, bottom) {
 }
 
 /**
+ * The enclosed zero regions of a radiance payload: the holes that W1440 counts, as
+ * `RadianceStats.enclosed` gives their texels. Each region lists its texels and the columns and
+ * rows that it spans, and `labels` gives each texel's region, or -1 for a texel in none. The
+ * regions come in the order in which the walk down the rows closes them.
+ *
+ * @param {import('./stats').RadiancePayload} radiance
+ * @returns {import('./stats').ZeroRegions}
+ */
+export function zeroRegions(radiance) {
+	const { width, height } = radiance;
+	const zeros = new Uint8Array(width * height);
+	markZeroRadiance(radiance, zeros);
+	const list = regionList(width, height);
+	const enclosed = enclosedZero(zeros, width, height, list);
+	return { enclosed, regions: list.regions, labels: list.finish() };
+}
+
+/**
+ * What the walk of the enclosed zero texels tells a listener as it goes, so that the listener can
+ * list the regions without a second walk. Nodes are the walk's: the open regions of the row
+ * before, then the runs of the row at hand.
+ *
+ * @typedef {object} RegionListener
+ * @property {(y: number, regions: number, count: number, start: Uint32Array, end: Uint32Array) => void} row
+ *   Row `y` begins: nodes below `regions` are the open regions, in the order that `carry` gave
+ *   them, and node `regions + k` is the run from column `start[k]` to `end[k]`.
+ * @property {(into: number, from: number) => void} join Node `from` joins node `into`.
+ * @property {(top: number, next: number) => void} carry The region whose root is `top` stays open
+ *   as region `next` of the next row.
+ * @property {(top: number, from: number, to: number) => void} run The texels from index `from` to
+ *   before `to` belong to the region whose root is `top`.
+ * @property {(top: number, texels: number, bottom: number) => void} close The region whose root is
+ *   `top` closes enclosed, with `texels` texels and its last texels in row `bottom`.
+ */
+
+/**
+ * A listener of the walk that lists each enclosed region and labels its texels. Each region carries
+ * a number of its own across the rows, and two regions that a run joins keep the smaller. The
+ * texels take the number of their row's region, and `finish`, once the walk ends, gives each the
+ * place of the region that its number joined into. Its memory grows with the page's regions and
+ * texels.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @returns {RegionListener & { regions: import('./stats').ZeroRegion[], finish: () => Int32Array }}
+ */
+function regionList(width, height) {
+	const most = runsInRow(width);
+	// The region number, the first and last column and the first row of each node, and of each
+	// region that the next row continues.
+	const ids = new Int32Array(most * 2);
+	const lefts = new Uint32Array(most * 2);
+	const rights = new Uint32Array(most * 2);
+	const tops = new Uint32Array(most * 2);
+	const nextIds = new Int32Array(most);
+	const nextLefts = new Uint32Array(most);
+	const nextRights = new Uint32Array(most);
+	const nextTops = new Uint32Array(most);
+	/**
+	 * For each region number, the number that it joined into, or itself.
+	 *
+	 * @type {number[]}
+	 */
+	const joined = [];
+	/**
+	 * For each region number that closed enclosed, its place in the list.
+	 *
+	 * @type {number[]}
+	 */
+	const place = [];
+	/** @type {import('./stats').ZeroRegion[]} */
+	const regions = [];
+	const labels = new Int32Array(width * height).fill(-1);
+	/** @param {number} at */
+	const find = (at) => {
+		let n = at;
+		while (joined[n] !== n) {
+			const up = /** @type {number} */ (joined[/** @type {number} */ (joined[n])]);
+			joined[n] = up;
+			n = up;
+		}
+		return n;
+	};
+	return {
+		regions,
+		finish() {
+			for (let texel = 0; texel < labels.length; texel++) {
+				const at = number(labels, texel);
+				if (at >= 0) labels[texel] = place[find(at)] ?? -1;
+			}
+			return labels;
+		},
+		row(y, open, count, start, end) {
+			for (let node = 0; node < open; node++) {
+				ids[node] = number(nextIds, node);
+				lefts[node] = u32(nextLefts, node);
+				rights[node] = u32(nextRights, node);
+				tops[node] = u32(nextTops, node);
+			}
+			for (let k = 0; k < count; k++) {
+				const node = open + k;
+				ids[node] = -1;
+				lefts[node] = u32(start, k);
+				rights[node] = u32(end, k);
+				tops[node] = y;
+			}
+		},
+		join(into, from) {
+			lefts[into] = Math.min(u32(lefts, into), u32(lefts, from));
+			rights[into] = Math.max(u32(rights, into), u32(rights, from));
+			tops[into] = Math.min(u32(tops, into), u32(tops, from));
+			const a = number(ids, into);
+			const b = number(ids, from);
+			if (b < 0) return;
+			if (a < 0) {
+				ids[into] = b;
+				return;
+			}
+			const ra = find(a);
+			const rb = find(b);
+			const kept = Math.min(ra, rb);
+			joined[Math.max(ra, rb)] = kept;
+			ids[into] = kept;
+		},
+		carry(top, next) {
+			if (number(ids, top) < 0) {
+				ids[top] = joined.length;
+				joined.push(joined.length);
+			}
+			nextIds[next] = number(ids, top);
+			nextLefts[next] = u32(lefts, top);
+			nextRights[next] = u32(rights, top);
+			nextTops[next] = u32(tops, top);
+		},
+		run(top, from, to) {
+			labels.fill(number(ids, top), from, to);
+		},
+		close(top, texels, bottom) {
+			place[find(number(ids, top))] = regions.length;
+			regions.push({
+				texels,
+				left: u32(lefts, top),
+				top: u32(tops, top),
+				right: u32(rights, top),
+				bottom,
+			});
+		},
+	};
+}
+
+/**
  * The zero texels whose zero region touches no edge of the page, joined through the texels beside
  * each other across and down: holes that lit texels enclose. `zeros` marks each zero texel with 1.
  * The walk reads the rows in order and keeps the runs of zero texels of two rows, with the region
  * that each run belongs to, so its memory grows with the page's width alone. A run joins each run
  * of the row before that shares a column with it. A region that no run of the next row joins is
  * closed, and counts when none of its runs touched an edge; every region left at the last row
- * touches the bottom edge.
+ * touches the bottom edge. A `listener` hears each step, to list the regions that the count sums.
  *
  * @param {Uint8Array} zeros
  * @param {number} width
  * @param {number} height
+ * @param {RegionListener} [listener]
  * @returns {number}
  */
-function enclosedZero(zeros, width, height) {
+function enclosedZero(zeros, width, height, listener) {
 	const most = runsInRow(width);
 	let lastStart = new Uint32Array(most);
 	let lastEnd = new Uint32Array(most);
@@ -296,6 +448,7 @@ function enclosedZero(zeros, width, height) {
 			size[node] = last - first + 1;
 			edge[node] = y === 0 || y === height - 1 || first === 0 || last === width - 1 ? 1 : 0;
 		}
+		listener?.row(y, regions, count, start, end);
 		for (let a = 0, b = 0; a < lastCount && b < count; ) {
 			if (u32(lastEnd, a) < u32(start, b)) a++;
 			else if (u32(end, b) < u32(lastStart, a)) b++;
@@ -306,6 +459,7 @@ function enclosedZero(zeros, width, height) {
 					parent[from] = into;
 					size[into] = number(size, into) + number(size, from);
 					edge[into] = u8(edge, into) | u8(edge, from);
+					listener?.join(into, from);
 				}
 				if (u32(lastEnd, a) < u32(end, b)) a++;
 				else b++;
@@ -318,15 +472,19 @@ function enclosedZero(zeros, width, height) {
 			if (number(label, top) < 0) {
 				nextSize[next] = number(size, top);
 				nextEdge[next] = u8(edge, top);
+				listener?.carry(top, next);
 				label[top] = next++;
 			}
 			region[k] = number(label, top);
+			listener?.run(top, row + u32(start, k), row + u32(end, k) + 1);
 		}
 		for (let node = 0; node < regions; node++) {
 			const top = root(node);
 			if (number(label, top) !== -1) continue;
 			label[top] = -2;
-			if (u8(edge, top) === 0) enclosed += number(size, top);
+			if (u8(edge, top) !== 0) continue;
+			enclosed += number(size, top);
+			listener?.close(top, number(size, top), y - 1);
 		}
 		for (let k = 0; k < next; k++) {
 			size[k] = number(nextSize, k);

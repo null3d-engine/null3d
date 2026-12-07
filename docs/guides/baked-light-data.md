@@ -194,7 +194,9 @@ Each gives the radiance's zero texels and, for a directional map, the direction'
 
 `report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
 
-The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
+The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
+
+The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
 
 The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
 

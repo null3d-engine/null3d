@@ -3589,6 +3589,20 @@ export type Vec3Out = {
 	readonly length: number;
 };
 
+export interface ZeroRegion {
+	readonly bottom: number;
+	readonly left: number;
+	readonly right: number;
+	readonly texels: number;
+	readonly top: number;
+}
+
+export interface ZeroRegions {
+	readonly enclosed: number;
+	readonly labels: Int32Array;
+	readonly regions: readonly ZeroRegion[];
+}
+
 export declare function directionDiff(before: DirectionPayload, after: DirectionPayload, thresholdDegrees: number): DirectionDiff;
 export declare function directionLevelSize(width: number, height: number): [number, number];
 export declare function directionSrgbBytes(): Uint8Array;
@@ -3606,6 +3620,7 @@ export declare function readLightMapPayloads(file: LightMapFile, radiance: Array
 export declare function requirePayloadSize(file: LightMapFile, payload: 'direction' | 'radiance', bytes: number): void;
 export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
 export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
+export declare function zeroRegions(radiance: RadiancePayload): ZeroRegions;
 
 // Entry point @null3d/engine/math
 

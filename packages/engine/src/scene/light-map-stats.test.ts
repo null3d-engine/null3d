@@ -19,6 +19,7 @@ import {
 	radianceTexelBytes,
 	sampleDirection,
 	sampleRadiance,
+	zeroRegions,
 } from '../../baked-light/stats.js';
 import type {
 	LightMapAxisStats,
@@ -213,6 +214,134 @@ test('a zero texel is enclosed when its zero region touches no edge of the page'
 	).toBe(0);
 });
 
+/** A radiance from rows of text, where '#' is a lit texel and any other character a zero one. */
+function textPage(...rows: string[]): RadiancePayload {
+	return rgb8(
+		(rows[0] as string).length,
+		rows.length,
+		rows
+			.join('')
+			.split('')
+			.map((cell) => (cell === '#' ? [7, 7, 7] : [0, 0, 0])),
+	);
+}
+
+/**
+ * The enclosed zero regions of a page by a flood fill from each zero texel, as sorted sets of
+ * texel indices: the plain reading of the rule that the walk follows.
+ */
+function floodRegions(radiance: RadiancePayload): number[][] {
+	const { width, height } = radiance;
+	const zeros = new Uint8Array(width * height);
+	markZeroRadiance(radiance, zeros);
+	const seen = new Uint8Array(width * height);
+	const regions: number[][] = [];
+	for (let first = 0; first < zeros.length; first++) {
+		if (zeros[first] !== 1 || seen[first]) continue;
+		const texels: number[] = [];
+		let edge = false;
+		const stack = [first];
+		seen[first] = 1;
+		while (stack.length > 0) {
+			const at = stack.pop() as number;
+			texels.push(at);
+			const x = at % width;
+			const y = (at - x) / width;
+			if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge = true;
+			for (const [dx, dy] of [
+				[1, 0],
+				[-1, 0],
+				[0, 1],
+				[0, -1],
+			] as const) {
+				const nx = x + dx;
+				const ny = y + dy;
+				const next = ny * width + nx;
+				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+				if (zeros[next] !== 1 || seen[next]) continue;
+				seen[next] = 1;
+				stack.push(next);
+			}
+		}
+		if (!edge) regions.push(texels.sort((a, b) => a - b));
+	}
+	return regions;
+}
+
+test('the enclosed zero regions name each hole with its texels and span, and label its texels', () => {
+	// Two holes in one chart, one of them an L, and a third in another chart; gutter around both.
+	const found = zeroRegions(
+		textPage(
+			'..........',
+			'.#####.##.',
+			'.#..##.#.#',
+			'.##.##.##.',
+			'.#####....',
+			'.#.###.##.',
+			'.#####.#..',
+		),
+	);
+	expect(found.enclosed).toBe(5);
+	// The single texel closes at the row below it, before the L closes a row lower.
+	expect(found.regions).toEqual([
+		{ texels: 1, left: 8, top: 2, right: 8, bottom: 2 },
+		{ texels: 3, left: 2, top: 2, right: 3, bottom: 3 },
+		{ texels: 1, left: 2, top: 5, right: 2, bottom: 5 },
+	]);
+	const labelled = (place: number) =>
+		[...found.labels.keys()].filter((texel) => found.labels[texel] === place);
+	expect(labelled(0)).toEqual([28]);
+	expect(labelled(1)).toEqual([22, 23, 33]);
+	expect(labelled(2)).toEqual([52]);
+	expect(found.labels.filter((place) => place >= 0)).toHaveLength(5);
+	// Three arms that a later row joins make one region.
+	const fork = zeroRegions(textPage('#######', '#.#.#.#', '#.#.#.#', '#.....#', '#######'));
+	expect(fork.regions).toEqual([{ texels: 11, left: 1, top: 1, right: 5, bottom: 3 }]);
+	expect(fork.labels.filter((place) => place === 0)).toHaveLength(11);
+	// A page without a hole lists none and labels no texel.
+	const none = zeroRegions(textPage('....', '.##.', '....'));
+	expect(none.regions).toEqual([]);
+	expect(none.labels.every((place) => place === -1)).toBe(true);
+});
+
+test('the enclosed zero regions match a flood fill on random pages, and their texels are the count of W1440', () => {
+	let seed = 7;
+	const random = () => {
+		seed = (seed * 1103515245 + 12345) >>> 0;
+		return seed / 4294967296;
+	};
+	for (let round = 0; round < 300; round++) {
+		const width = 1 + Math.floor(random() * 40);
+		const height = 1 + Math.floor(random() * 40);
+		const lit = 0.3 + random() * 0.5;
+		const texels = Array.from({ length: width * height }, () =>
+			random() < lit ? [9, 9, 9] : [0, 0, 0],
+		);
+		const radiance = rgb8(width, height, texels);
+		const found = zeroRegions(radiance);
+		const expected = floodRegions(radiance);
+		const listed = found.regions.map((_, place) =>
+			[...found.labels.keys()].filter((texel) => found.labels[texel] === place),
+		);
+		const key = (regions: number[][]) => regions.map((region) => region.join(',')).sort();
+		expect(key(listed)).toEqual(key(expected));
+		for (const [place, region] of found.regions.entries()) {
+			const members = listed[place] as number[];
+			expect(region.texels).toBe(members.length);
+			const xs = members.map((texel) => texel % width);
+			const ys = members.map((texel) => Math.floor(texel / width));
+			expect([region.left, region.top, region.right, region.bottom]).toEqual([
+				Math.min(...xs),
+				Math.min(...ys),
+				Math.max(...xs),
+				Math.max(...ys),
+			]);
+		}
+		expect(found.enclosed).toBe(radianceStats(radiance).enclosed);
+		expect(found.enclosed).toBe(expected.reduce((sum, region) => sum + region.length, 0));
+	}
+});
+
 test('a 4096 x 4096 page of charts counts the hole in each chart, and none of its gutter', () => {
 	// Charts of 200 texels a side every 256 texels, each with one zero texel at its middle.
 	const side = 4096;
@@ -228,6 +357,9 @@ test('a 4096 x 4096 page of charts counts the hole in each chart, and none of it
 	const figures = radianceStats({ bytes, width: side, height: side, encoding: 'rgb8' });
 	expect(figures.enclosed).toBe(16 * 16);
 	expect(figures.zero).toBe(16 * 16 * (256 * 256 - 200 * 200 + 1));
+	const found = zeroRegions({ bytes, width: side, height: side, encoding: 'rgb8' });
+	expect(found.regions).toHaveLength(16 * 16);
+	expect(found.regions[0]).toEqual({ texels: 1, left: 100, top: 100, right: 100, bottom: 100 });
 });
 
 test('the zero mask marks the zero texels, and a mask of another size throws', () => {
