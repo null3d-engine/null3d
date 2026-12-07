@@ -59,6 +59,7 @@ import {
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
+	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -1731,6 +1732,23 @@ describe('values that set takes after creation', () => {
 			[1, MATERIAL_FLAG_NO_PROBES, 1],
 			[1, MATERIAL_FLAG_NO_PROBES, 0],
 			[1, MATERIAL_FLAG_NO_PROBES, 1],
+		]);
+	});
+
+	test('drops the diffuse light around the surface, and takes it again', () => {
+		const { flags, materials } = fakeCore();
+		materials.standard();
+		expect(flags).toEqual([]);
+		const wall = materials.standard({ environmentDiffuse: false });
+		expect(flags).toEqual([[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1]]);
+		wall.set({ environmentDiffuse: true });
+		wall.set({ roughness: 0.5 });
+		wall.set({ environmentDiffuse: false, probeReflections: true });
+		expect(flags).toEqual([
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 0],
+			[2, MATERIAL_FLAG_NO_PROBES, 0],
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
 		]);
 	});
 

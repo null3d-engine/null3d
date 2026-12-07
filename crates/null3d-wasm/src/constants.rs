@@ -1144,6 +1144,7 @@ pub fn typescript() -> String {
             "MATERIAL_FLAG",
             &[
                 ("NO_PROBES", flag::NO_PROBES),
+                ("NO_ENVIRONMENT_DIFFUSE", flag::NO_ENVIRONMENT_DIFFUSE),
                 ("LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
             ],
         ),

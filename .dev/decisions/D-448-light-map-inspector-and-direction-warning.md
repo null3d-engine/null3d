@@ -11,11 +11,13 @@ A direction file whose bytes do not match its metadata fails with E1434 in every
 
 ## Question
 
-A venue repacked its light map UVs and re-baked the radiance but not the direction. The stale
-direction pointed down over the new floor charts, and the engine's directional weight zeroed the
-baked light there, so the floor drew hard black rectangles. How does a developer see the direction
-payload and its faults, and how does the loader report a missing direction without changing what a
-production page does?
+A bake can repack a light map's UVs and re-bake the radiance but not the direction. The stale
+direction then points down over the new floor charts. A weight with no guard zeroes the baked light
+there, so the floor draws hard black rectangles. D-450's guard keeps that light, and the relief then
+takes it from the wrong side.
+
+How does a developer see the direction payload and its faults? How does the loader report a missing
+direction without changing what a production page does?
 
 ## Rule
 
@@ -24,8 +26,9 @@ production page does?
 - A direction file whose bytes do not match its declared dimensions keeps its present contract: it
   fails with E1434 in every build.
 - The inspector is a development page. No production engine bundle or game start carries it.
-- The shading model does not change. The direction's weight is right; a direction that points away
-  from the surface zeroes its baked light.
+- The direction's weight is D-450's. A stored direction below the surface is mirrored into its
+  hemisphere, and a short one leans to the mesh's normal. No stored value then deletes the baked
+  light. A stale payload is still the fault, and the inspector and the loader's checks name it.
 - Page state reaches the sketch as start data. The setup runs in the sketch worker, where `window`
   and `document` do not exist.
 
@@ -63,7 +66,7 @@ texel with a red ring, and colors each arrow by its axes. The legend names the c
   the byte size, the zero-length count and share, the down count and share, and the warnings. Its fixtures
   under `tests/pages/assets/light/` hold a healthy map, a bad direction and a short direction file.
 - The docs state the worker boundary and the start-data route in `concepts/architecture`,
-  `api/page`, `api/sketch` and `guides/testing`; the direction's weight and blackout in
+  `api/page`, `api/sketch` and `guides/testing`; the direction's weight in
   `guides/baked-light-data` and `api/assets`; and the inspector in the baked light guide.
 
 Rejected:
@@ -75,14 +78,12 @@ Rejected:
 - A public stats API in this record. [D-449](D-449-light-map-diagnostics-and-warning-codes.md)
   adds one: the module `@null3d/engine/light-map-stats` and the load's `report` option, because a
   test of a production build and a Node tool need the figures that the inspector reads.
-- Softening the direction's weight, or treating a downward direction as up. The shading is correct;
-  a stale or missing payload is the fault.
 
 ## Consequences
 
 - `docs/concepts/architecture.md`, `docs/api/page.md`, `docs/api/sketch.md`,
   `docs/guides/testing.md`, `docs/guides/baked-light-data.md` and `docs/api/assets.md` state the
-  worker boundary, the start-data route, the direction's blackout and the inspector.
+  worker boundary, the start-data route, the direction's weight and the inspector.
 - The develop skill's quick reference, end-to-end testing guide and troubleshooting table name the
   same facts.
 - `packages/engine/src/scene/baked-light.test.ts` covers the stats and the warning.

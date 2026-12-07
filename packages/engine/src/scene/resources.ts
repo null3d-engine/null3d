@@ -75,6 +75,7 @@ import {
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
+	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -1979,17 +1980,27 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	specularColor?: ColorInput;
 	/**
-	 * The factor of the scene environment's light on the surface, 0 or more. It multiplies the
-	 * intensity that `scene.setEnvironment` gives. The default is 1.
+	 * The factor of the light around the surface, 0 or more: the scene environment's light and the
+	 * reflection probes' light, their reflections and their diffuse light alike. It multiplies the
+	 * intensity that `scene.setEnvironment` gives. It does not scale the light probe grid. The
+	 * default is 1.
 	 */
 	envIntensity?: number;
 	/**
 	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
 	 * their boxes: their reflections and their diffuse light. False leaves the surface the
 	 * environment's light alone, for a surface that should not show a room's reflection, such as a
-	 * matte painted panel or a surface whose light map holds the room's light.
+	 * matte painted panel.
 	 */
 	probeReflections?: boolean;
+	/**
+	 * True, the default, takes the diffuse light of the environment, the reflection probes and the
+	 * light probe grid, as three.js does. False drops that diffuse light and keeps their reflection,
+	 * for a surface whose light map already holds the light of the room: the map then gives its
+	 * diffuse light alone, and a room's probe still gives it a gloss. It keeps the screen-space
+	 * bounce light, which `quality.set({ bounceRays: 0 })` turns off.
+	 */
+	environmentDiffuse?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */
 	uvTransform?: UvTransform;
 	/**
@@ -2415,6 +2426,7 @@ export interface DecalValues
 		| 'lightMapRepeat'
 		| 'lightMapDecode'
 		| 'probeReflections'
+		| 'environmentDiffuse'
 		| 'transmission'
 		| 'thickness'
 		| 'dispersion'
@@ -3312,21 +3324,12 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_ENV_INTENSITY, call);
 		}
 	}
-	if ('probeReflections' in values) {
-		const value = values.probeReflections;
-		if (value !== undefined) {
-			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, value ? 0 : 1);
-			core.check(status, call, undefined, true);
-		}
-	}
-	if ('lightMapDecode' in values) {
-		const value = values.lightMapDecode;
-		if (value !== undefined) {
-			const rgbm = value === 'rgbm' ? 1 : 0;
-			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_LIGHT_MAP_RGBM, rgbm);
-			core.check(status, call, undefined, true);
-		}
-	}
+	if (values.probeReflections !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_NO_PROBES, !values.probeReflections, call);
+	if (values.environmentDiffuse !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, !values.environmentDiffuse, call);
+	if (values.lightMapDecode !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_LIGHT_MAP_RGBM, values.lightMapDecode === 'rgbm', call);
 	if ('transmission' in values) {
 		const value = values.transmission;
 		if (value !== undefined) {
@@ -3546,6 +3549,11 @@ function writeUvTransform(
 /** Sets material `id`'s value `param` to the core's call values. */
 function sendValue(core: CoreMemory, id: number, param: number, call: string): void {
 	core.check(core.glue.setMaterialValue(id, param), call, undefined, true);
+}
+
+/** Sets or clears the bit `flag` of material `id`'s row flags. */
+function sendFlag(core: CoreMemory, id: number, flag: number, on: boolean, call: string): void {
+	core.check(core.glue.setMaterialFlag(id, flag, on ? 1 : 0), call, undefined, true);
 }
 
 /**
