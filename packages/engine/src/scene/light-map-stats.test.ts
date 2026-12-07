@@ -131,6 +131,7 @@ test('a radiance texel is zero when its three channels are, in either encoding',
 		minRadiance: NEAR_BLACK_RADIANCE,
 		nearBlack: 3,
 		nearBlackShare: 0.75,
+		nonFinite: 0,
 	});
 	// A negative zero counts as zero; the smallest positive half float does not, and alpha does not
 	// count.
@@ -258,6 +259,7 @@ test('the zero figures alone match those of the stats, without the near-black co
 		minRadiance: NEAR_BLACK_RADIANCE,
 		nearBlack: 3,
 		nearBlackShare: 3 / 9,
+		nonFinite: 0,
 	});
 });
 
@@ -1014,6 +1016,7 @@ test('the radiance diff compares the texels that either file lights, by steps of
 		texels: 3,
 		resampled: false,
 		compared: 2,
+		nonFinite: { before: 0, after: 0 },
 		changed: 0,
 		changedShare: 0,
 		darker: 0,
@@ -1068,6 +1071,119 @@ test("the radiance diff reads each map's encoding and scale, so a scale alone da
 	const gone = radianceDiff({ file: full }, { file: black }, 5.5);
 	expect(gone).toMatchObject({ compared: 2, changed: 1, darker: 1 });
 	expect(-gone.meanChange).toBeLessThan(0.002);
+	// Byte 6 to zero is exactly six steps of the curve.
+	expect(radianceDiff({ file: full }, { file: black }, 5.9).changed).toBe(1);
+	expect(radianceDiff({ file: full }, { file: black }, 6.1).changed).toBe(0);
+});
+
+test("the radiance diff takes its steps on the curve at the larger of the two maps' scales", () => {
+	// One byte of a map at scale 0.25 is one step, so a byte change counts as it does at scale 1.
+	const dim = {
+		...rgb8(2, 1, [
+			[6, 6, 6],
+			[200, 150, 100],
+		]),
+		scale: 0.25,
+	};
+	const dimmer = {
+		...rgb8(2, 1, [
+			[5, 6, 6],
+			[200, 150, 100],
+		]),
+		scale: 0.25,
+	};
+	expect(radianceDiff({ file: dim }, { file: dimmer }, 0.5)).toMatchObject({
+		compared: 2,
+		changed: 1,
+		darker: 1,
+	});
+	// A re-encode from rgb8 to half floats at scale 2 counts no channel: each moves by under half a
+	// step of the curve at that scale.
+	const bytes = [6, 20, 100, 250];
+	const scale = 2;
+	const encoded = {
+		...rgb8(
+			4,
+			1,
+			bytes.map((byte) => [byte, byte, byte]),
+		),
+		scale,
+	};
+	const light = bytes.map((byte) => [decode(byte), decode(byte), decode(byte)]);
+	const float = { ...halves(4, 1, light), scale };
+	expect(radianceDiff({ file: encoded }, { file: float }, 0.5).changed).toBe(0);
+	expect(radianceDiff({ file: float }, { file: encoded }, 0.5).changed).toBe(0);
+	// Two maps at scale 0 hold no light at all, so nothing changed, and no division by zero gives
+	// a NaN figure.
+	const black = { ...rgb8(1, 1, [[40, 40, 40]]), scale: 0 };
+	expect(radianceDiff({ file: black }, { file: black }, 0.5)).toMatchObject({
+		compared: 1,
+		changed: 0,
+		nonFinite: { before: 0, after: 0 },
+		meanChange: 0,
+		comparedMeanChange: 0,
+	});
+	// A scale-0 map against one at scale 1 is darker everywhere.
+	expect(radianceDiff({ file: rgb8(1, 1, [[40, 40, 40]]) }, { file: black }, 0.5)).toMatchObject({
+		changed: 1,
+		darker: 1,
+	});
+});
+
+test('the radiance diff counts a texel that is not finite for each map, and leaves it out of the means', () => {
+	const lit = [1, 1, 1];
+	const finite = halves(2, 1, [lit, lit]);
+	// The first texel is not finite in the new map; the second one changed.
+	const broken = halves(2, 1, [
+		[Number.NaN, 1, 1],
+		[2, 1, 1],
+	]);
+	const diff = radianceDiff(
+		{
+			file: halves(2, 1, [
+				[1, 1, 1],
+				[1, 1, 1],
+			]),
+		},
+		{ file: broken },
+		0.5,
+	);
+	expect(diff).toMatchObject({
+		compared: 1,
+		nonFinite: { before: 0, after: 1 },
+		changed: 1,
+	});
+	expect(Number.isFinite(diff.meanChange)).toBe(true);
+	expect(Number.isFinite(diff.comparedMeanChange)).toBe(true);
+	// An infinity counts alike, and a texel that both maps break does not compare.
+	for (const word of [0x7c00, 0xfc00]) {
+		const after = { ...finite, bytes: finite.bytes.slice() };
+		new DataView(after.bytes.buffer).setUint16(0, word, true);
+		expect(radianceDiff({ file: finite }, { file: after }, 0.5).nonFinite).toEqual({
+			before: 0,
+			after: 1,
+		});
+	}
+	const both = radianceDiff({ file: broken }, { file: broken }, 0.5);
+	expect(both).toMatchObject({ compared: 1, changed: 0, nonFinite: { before: 1, after: 1 } });
+	expect(both.comparedMeanChange).toBe(0);
+	// A value in the curve's linear band moves its hand-computed steps: the half nearest 0.01 lies
+	// 25.45 steps above zero, so a threshold either side decides it.
+	const band = halves(1, 1, [[0.01, 0.01, 0.01]]);
+	const zero = halves(1, 1, [[0, 0, 0]]);
+	expect(radianceDiff({ file: band }, { file: zero }, 25.4).changed).toBe(1);
+	expect(radianceDiff({ file: band }, { file: zero }, 25.5).changed).toBe(0);
+});
+
+test('the radiance diff calls a change of mean zero neither darker nor lighter', () => {
+	const before = halves(1, 1, [[0.5, 0.5, 0.5]]);
+	const after = halves(1, 1, [[0.75, 0.25, 0.5]]);
+	expect(radianceDiff({ file: before }, { file: after }, 0.5)).toMatchObject({
+		changed: 1,
+		darker: 0,
+		lighter: 0,
+		meanChange: 0,
+	});
 });
 
 test("the radiance diff reads a map of another size at the first map's texel centres, through its loaded level", () => {
@@ -1125,6 +1241,16 @@ test('the direction diff measures angles and counts texels that became or stoppe
 	});
 	expect(diff.changedShare).toBe(1);
 	expect(diff.maxAngle).toBeCloseTo(90, 9);
+	// The largest turn is over every compared texel, not only those past the threshold.
+	const slight = directions(4, 1, [
+		[127, 6, 0],
+		[0, 127, 3],
+		[0, 0, 0],
+		[127, 0, 0],
+	]);
+	const small = directionDiff({ direction: before, radiance }, { direction: slight, radiance }, 10);
+	expect(small.changed).toBe(0);
+	expect(small.maxAngle).toBeCloseTo((Math.atan2(6, 127) * 180) / Math.PI, 6);
 	expect(
 		directionDiff({ direction: before, radiance }, { direction: after, radiance }, 90),
 	).toMatchObject({ changed: 2, becameZero: 1, stoppedZero: 1 });

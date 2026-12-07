@@ -25,6 +25,7 @@ import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
 import { Environment } from './environment';
+import { toHalfFloat } from './half-float';
 import { LightProbeGridData } from './light-probes';
 import { CoreMemory } from './memory';
 import { ResidencyGroups } from './residency';
@@ -1131,6 +1132,7 @@ describe('baked light files', () => {
 				minRadiance: NEAR_BLACK_RADIANCE,
 				nearBlack: 0,
 				nearBlackShare: 0,
+				nonFinite: 0,
 			});
 			expect(map.report?.loaded.direction).toMatchObject({
 				width: 1,
@@ -1197,6 +1199,39 @@ describe('baked light files', () => {
 			);
 			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
 				expect(stats).toMatchObject({ zero: 0, nearBlack: 1, nearBlackShare: 0.25 });
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('counts a texel that is not finite in the report, without a warning', async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"encoding": "rgb8",',
+			'"encoding": "rgba16float",',
+		);
+		const bytes = new Uint8Array(4 * 8);
+		const words = new DataView(bytes.buffer);
+		for (let texel = 0; texel < 4; texel++) {
+			for (let channel = 0; channel < 3; channel++)
+				words.setUint16(texel * 8 + channel * 2, toHalfFloat(0.5), true);
+			words.setUint16(texel * 8 + 6, toHalfFloat(1), true);
+		}
+		// A NaN in the first texel, and an infinity in the second.
+		words.setUint16(0, 0x7e00, true);
+		words.setUint16(8, 0x7c00, true);
+		answers['https://game.example/light/radiance.bin'] = bytes;
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			// A texel that is not finite is neither zero nor near-black, and the load warns of neither.
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 0, nonFinite: 2 });
+			expect(map.warnings).toEqual([]);
 		} finally {
 			warn.mockRestore();
 		}

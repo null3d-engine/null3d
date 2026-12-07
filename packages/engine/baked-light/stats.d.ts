@@ -67,6 +67,11 @@ export interface RadianceStats extends RadianceZeros {
 	readonly nearBlack: number;
 	/** `nearBlack` as a share of `texels`, from 0 to 1. */
 	readonly nearBlackShare: number;
+	/**
+	 * The texels with a channel that is not finite, such as a half float's NaN or infinity. Only a
+	 * half-float payload holds one.
+	 */
+	readonly nonFinite: number;
 }
 
 /** The figures that `lightMapFindings` judges; it judges a warning only with its figures. */
@@ -189,8 +194,14 @@ export interface RadianceDiff {
 	readonly texels: number;
 	/** True when the second map has another size, and is read at the first map's texel centres. */
 	readonly resampled: boolean;
-	/** The texels that compare: those that a lit texel of either file overlaps. */
+	/** The texels that compare: those that a lit texel of either file overlaps, and that hold only
+	 * finite values in both maps. */
 	readonly compared: number;
+	/**
+	 * The texels with a channel that is not finite, among those that a lit texel of either file
+	 * overlaps: each map's own count. Such a texel does not compare.
+	 */
+	readonly nonFinite: { readonly before: number; readonly after: number };
 	/** The compared texels with a channel that moved by more than the threshold. */
 	readonly changed: number;
 	/** `changed` as a share of `compared`, or 0 when no texel compares. */
@@ -406,10 +417,11 @@ export declare function directionWeight(
  * How the radiance of two light maps differs as the engine draws them, on the grid of `before`.
  * The texels that a lit texel of either file overlaps compare, and `after` is read through the
  * bilinear filter at the texel centres of `before` when its size differs. A texel changes when a
- * channel moves by more than `thresholdSteps` steps of the sRGB curve, where one step is one sRGB
- * byte at scale 1, in linear light times each map's scale. Throws an `Error` when a payload's bytes
- * do not match its size, a loaded level's size is not its file's, or the threshold is not a finite
- * number of 0 or more.
+ * channel moves by more than `thresholdSteps` steps of the sRGB curve, in linear light times each
+ * map's scale; the curve's scale is the larger of the two maps', so one byte of the coarser map is
+ * one step. A texel with a channel that is not finite does not compare, and each map's count of
+ * such texels is given. Throws an `Error` when a payload's bytes do not match its size, a loaded
+ * level's size is not its file's, or the threshold is not a finite number of 0 or more.
  */
 export declare function radianceDiff(
 	before: RadianceDiffMap,

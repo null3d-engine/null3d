@@ -523,6 +523,11 @@ export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root =
 		minRadiance,
 	);
 	report.figures = figures;
+	if (figures.file.radiance.nonFinite > 0)
+		report.faults.push({
+			code: null,
+			message: `its radiance page holds ${whole(figures.file.radiance.nonFinite)} of ${whole(figures.file.radiance.texels)} texels with a channel that is not finite, such as a NaN or an infinity`,
+		});
 	const found = zeroRegions(read.radiance);
 	read.labels = found.labels;
 	read.regions = found.regions;
@@ -1141,7 +1146,7 @@ export function lightmapReportLines(report) {
 				: '';
 		/** @param {LightMapStats} stats */
 		const radianceText = (stats) =>
-			`${percent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${percent(stats.radiance.nearBlackShare)} near-black`;
+			`${percent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${percent(stats.radiance.nearBlackShare)} near-black${stats.radiance.nonFinite > 0 ? `, ${whole(stats.radiance.nonFinite)} not finite` : ''}`;
 		lines.push(
 			`  file: ${radianceText(inFile)}, ${whole(inFile.radiance.enclosed)} zero texels enclosed${directionText(inFile)}`,
 			`  loaded: ${radianceText(loaded)}, ${whole(loaded.radiance.enclosed)} zero texels enclosed in ${counted(map.holes.count, 'hole')}${directionText(loaded)}`,

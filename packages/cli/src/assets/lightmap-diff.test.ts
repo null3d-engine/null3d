@@ -1,8 +1,9 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
+import { toHalfFloat } from '../../../engine/baked-light/half-float.js';
 import { srgbLinearTable } from '../../../engine/baked-light/payload.js';
 import { run as assets } from '../assets.js';
 import type { LightmapDiffReport } from './lightmap-diff.js';
@@ -38,6 +39,29 @@ async function diff(...args: string[]) {
 }
 
 const LIT = [200, 150, 100];
+
+/**
+ * A half-float page of linear light, with a raw half word at the texels that `word` names, so a
+ * test can write a value that is not finite.
+ */
+function halfPage(
+	width: number,
+	height: number,
+	word: (x: number, y: number) => number | null,
+	light = 0.5,
+): Uint8Array {
+	const bytes = new Uint8Array(width * height * 8);
+	const words = new DataView(bytes.buffer);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const at = (y * width + x) * 8;
+			const raw = word(x, y);
+			for (let channel = 0; channel < 3; channel++)
+				words.setUint16(at + channel * 2, raw ?? toHalfFloat(light), true);
+			words.setUint16(at + 6, toHalfFloat(1), true);
+		}
+	return bytes;
+}
 
 /** A 4 x 4 page whose last column is gutter, and whose other texels give `light`. */
 const page = (light: (x: number, y: number) => number[]) => (x: number, y: number) =>
@@ -129,6 +153,121 @@ describe('assets lightmap-diff', () => {
 		expect(encoded.report.radiance).toMatchObject({ compared: 12, changed: 0 });
 		expect(encoded.report.new.radianceBytes).toBe(128);
 		expect(encoded.out).toContain('rgba16float 4 x 4 of 128 bytes');
+	});
+
+	it("takes the steps at the larger of the two maps' scales", async () => {
+		// A byte change at scale 0.25 is one step of the coarser map, so it counts.
+		const dim = writeMap('dim-scale', {
+			width: 4,
+			height: 4,
+			lit: page(() => [6, 6, 6]),
+			metadata: { scale: 0.25 },
+		});
+		const dimmer = writeMap('dimmer-scale', {
+			width: 4,
+			height: 4,
+			lit: page(() => [5, 6, 6]),
+			metadata: { scale: 0.25 },
+		});
+		expect((await diff(dim, dimmer)).report.radiance).toMatchObject({ changed: 12, darker: 12 });
+		// A re-encode from rgb8 to half floats at scale 2 counts no channel, in either direction.
+		const table = srgbLinearTable();
+		const coarse = writeMap('coarse-bytes', {
+			width: 4,
+			height: 4,
+			lit: page(() => [6, 20, 100]),
+			metadata: { scale: 2 },
+		});
+		const coarseHalves = writeMap('coarse-halves', {
+			width: 4,
+			height: 4,
+			encoding: 'rgba16float',
+			lit: page(() => [table[6] as number, table[20] as number, table[100] as number]),
+			metadata: { scale: 2 },
+		});
+		expect((await diff(coarse, coarseHalves)).report.radiance).toMatchObject({ changed: 0 });
+		expect((await diff(coarseHalves, coarse)).report.radiance).toMatchObject({ changed: 0 });
+		// Two maps at scale 0 hold no light, so nothing changed and no figure is a NaN.
+		const dark = writeMap('zero-scale', {
+			width: 4,
+			height: 4,
+			lit: page(() => [40, 40, 40]),
+			metadata: { scale: 0 },
+		});
+		const darkAgain = writeMap('zero-scale-again', {
+			width: 4,
+			height: 4,
+			lit: page(() => [40, 40, 40]),
+			metadata: { scale: 0 },
+		});
+		const both = await diff(dark, darkAgain);
+		expect(both.report.radiance).toMatchObject({
+			compared: 12,
+			changed: 0,
+			meanChange: 0,
+			comparedMeanChange: 0,
+		});
+		// A scale-0 map against a scale-1 map is lighter everywhere.
+		const lit = writeMap('lit-scale', { width: 4, height: 4, lit: page(() => [40, 40, 40]) });
+		expect((await diff(dark, lit)).report.radiance).toMatchObject({ changed: 12, lighter: 12 });
+	});
+
+	it('pins the step unit: byte 6 to zero is six steps', async () => {
+		const six = writeMap('six', { width: 4, height: 4, lit: () => [6, 6, 6] });
+		const none = writeMap('none', { width: 4, height: 4, lit: () => null });
+		expect(
+			(await diff(six, none, '--padding', '0', '--threshold', '5.9')).report.radiance,
+		).toMatchObject({ compared: 16, changed: 16, darker: 16 });
+		expect(
+			(await diff(six, none, '--padding', '0', '--threshold', '6.1')).report.radiance,
+		).toMatchObject({ changed: 0 });
+	});
+
+	it('counts a texel that is not finite for each map, and leaves it out of the means', async () => {
+		const finite = writeMap('finite-halves', {
+			width: 4,
+			height: 4,
+			encoding: 'rgba16float',
+			lit: () => null,
+			radianceBytes: halfPage(4, 4, () => null),
+		});
+		const broken = writeMap('broken-halves', {
+			width: 4,
+			height: 4,
+			encoding: 'rgba16float',
+			lit: () => null,
+			radianceBytes: halfPage(4, 4, (x, y) =>
+				x === 0 && y === 0 ? 0x7e00 : x === 1 && y === 1 ? 0xfc00 : null,
+			),
+		});
+		const { code, out, report } = await diff(finite, broken);
+		// A fault leaves the exit code at 0, as the diff's rule says.
+		expect(code).toBe(0);
+		expect(report.new.nonFinite).toBe(2);
+		expect(report.radiance).toMatchObject({
+			compared: 14,
+			changed: 0,
+			nonFinite: { before: 0, after: 2 },
+			meanChange: 0,
+			comparedMeanChange: 0,
+		});
+		expect(out).toContain('2 of its radiance texels are not finite');
+		expect(out).toContain('not finite, so not compared: 0 texels of the old map and 2 of the new');
+		expect(out).toContain(
+			'fault: its radiance page holds 2 of 16 texels with a channel that is not finite, such as a NaN or an infinity',
+		);
+	});
+
+	it("prints the new map's near-black share apart from its zero share", async () => {
+		const plain = writeMap('plain-share', { width: 4, height: 4, lit: () => LIT });
+		const dark = writeMap('dark-share', {
+			width: 4,
+			height: 4,
+			lit: (x, y) => (x === 0 && y === 0 ? [7, 7, 7] : LIT),
+		});
+		const { report } = await diff(plain, dark, '--padding', '0');
+		expect(report.new.zeroShare).toBe(0);
+		expect(report.new.nearBlackShare).toBeCloseTo(1 / 16, 12);
 	});
 
 	it("reads a map of another size at the old map's texel centers, after its padding, and says so", async () => {
@@ -255,5 +394,14 @@ describe('assets lightmap-diff', () => {
 			expect(error.mock.calls.map((call) => String(call[0])).join('\n')).toContain(message);
 			error.mockClear();
 		}
+		// A root that holds the old map alone does not hold both.
+		const root = join(scratch, 'root-one');
+		mkdirSync(root, { recursive: true });
+		const inside = writeLightMap(root, 'inside', { width: 4, height: 4, lit: page(() => LIT) });
+		const outside = writeMap('outside-root', { width: 4, height: 4, lit: page(() => LIT) });
+		expect(await assets(['lightmap-diff', inside, outside, '--root', root])).toBe(1);
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain(
+			'--root must name a folder that holds both maps',
+		);
 	});
 });

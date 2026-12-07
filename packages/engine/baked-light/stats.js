@@ -85,15 +85,19 @@ export function nearBlack(red, green, blue, minRadiance = NEAR_BLACK_RADIANCE) {
 	return Math.max(red, green, blue) < minRadiance;
 }
 
+/** The bits of a half float's word that are set in every value that is not finite. */
+const HALF_EXPONENT = 0x7c00;
+
 /**
  * The near-black texels of a radiance payload, as `nearBlack` judges each texel's decoded light
- * times the payload's scale.
+ * times the payload's scale, and its texels with a channel that is not finite. Only a half-float
+ * payload can hold such a value, and the figure counts the texels that do.
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @param {number} minRadiance
- * @returns {number}
+ * @returns {{ nearBlack: number, nonFinite: number }}
  */
-function nearBlackTexels(radiance, minRadiance) {
+function radianceCounts(radiance, minRadiance) {
 	if (!(minRadiance >= 0 && minRadiance < Number.POSITIVE_INFINITY))
 		throw new Error(`the near-black line must be a finite number of 0 or more, not ${minRadiance}`);
 	const { bytes, encoding } = radiance;
@@ -102,23 +106,30 @@ function nearBlackTexels(radiance, minRadiance) {
 	// A texel is black when each of its three channels is below the line, so a table of each byte's
 	// or half word's verdict counts it.
 	const black = blackTable(encoding, scale, minRadiance);
-	let count = 0;
+	let nearBlack = 0;
+	let nonFinite = 0;
 	if (encoding === 'rgb8') {
 		for (let texel = 0; texel < texels; texel++) {
 			const at = texel * 3;
-			count +=
+			nearBlack +=
 				u8(black, u8(bytes, at)) & u8(black, u8(bytes, at + 1)) & u8(black, u8(bytes, at + 2));
 		}
-		return count;
+		return { nearBlack, nonFinite };
 	}
 	for (let texel = 0; texel < texels; texel++) {
 		const at = texel * 8;
-		count +=
-			u8(black, halfWord(bytes, at)) &
-			u8(black, halfWord(bytes, at + 2)) &
-			u8(black, halfWord(bytes, at + 4));
+		const red = halfWord(bytes, at);
+		const green = halfWord(bytes, at + 2);
+		const blue = halfWord(bytes, at + 4);
+		nearBlack += u8(black, red) & u8(black, green) & u8(black, blue);
+		if (
+			(red & HALF_EXPONENT) === HALF_EXPONENT ||
+			(green & HALF_EXPONENT) === HALF_EXPONENT ||
+			(blue & HALF_EXPONENT) === HALF_EXPONENT
+		)
+			nonFinite++;
 	}
-	return count;
+	return { nearBlack, nonFinite };
 }
 
 /**
@@ -302,13 +313,14 @@ export function lightMapFindings({ loadedRadiance, fileDirection, loadedDirectio
 function measure(radiance, zeros, zero, direction, litZeros, litRadiance, minRadiance) {
 	const { width, height } = radiance;
 	const figures = direction && directionUnder(direction, litZeros, litRadiance);
-	const black = nearBlackTexels(radiance, minRadiance);
+	const { nearBlack, nonFinite } = radianceCounts(radiance, minRadiance);
 	return {
 		radiance: {
 			...zeroFigures(width, height, zeros, zero),
 			minRadiance,
-			nearBlack: black,
-			nearBlackShare: black / (width * height),
+			nearBlack,
+			nearBlackShare: nearBlack / (width * height),
+			nonFinite,
 		},
 		direction: figures,
 	};
@@ -1081,8 +1093,11 @@ function litInEither(width, height, a, b) {
  * engine draws. The texels that a lit texel of either file overlaps compare; a texel that both
  * files leave black is gutter. At another size, `after` is read through the bilinear filter at the
  * texel centres of `before`. A texel changes when one of its channels moves by more than
- * `thresholdSteps` steps of the sRGB curve, in linear light times each map's scale. Its signed
- * change is the mean of its three channels' changes from `before` to `after`.
+ * `thresholdSteps` steps of the sRGB curve, in linear light times each map's scale. The curve's
+ * scale is the larger of the two maps', so one byte of the coarser map is one step, and a re-encode
+ * between rgb8 and rgba16float moves a channel by at most half a step at every scale. A texel with
+ * a channel that is not finite does not compare, and the figures count it for each map. A texel's
+ * signed change is the mean of its three channels' changes from `before` to `after`.
  *
  * @param {import('./stats').RadianceDiffMap} before
  * @param {import('./stats').RadianceDiffMap} after
@@ -1096,6 +1111,8 @@ export function radianceDiff(before, after, thresholdSteps) {
 	const { width, height } = old;
 	const resampled = next.width !== width || next.height !== height;
 	const lit = litInEither(width, height, before.file, after.file);
+	const scale = Math.max(old.scale ?? 1, next.scale ?? 1);
+	const unit = scale > 0 ? 1 / scale : 0;
 	const sample = [0, 0, 0];
 	let compared = 0;
 	let changed = 0;
@@ -1103,11 +1120,12 @@ export function radianceDiff(before, after, thresholdSteps) {
 	let lighter = 0;
 	let total = 0;
 	let changedTotal = 0;
+	let beforeNonFinite = 0;
+	let afterNonFinite = 0;
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
 			const texel = y * width + x;
 			if (lit[texel] === 0) continue;
-			compared++;
 			if (resampled)
 				sampleRadianceAt(
 					sample,
@@ -1118,12 +1136,20 @@ export function radianceDiff(before, after, thresholdSteps) {
 			else for (let c = 0; c < 3; c++) sample[c] = radianceValue(next, texel, c);
 			let moved = 0;
 			let sum = 0;
+			let oldFinite = true;
+			let newFinite = true;
 			for (let c = 0; c < 3; c++) {
 				const was = radianceValue(old, texel, c);
 				const now = /** @type {number} */ (sample[c]);
+				if (!Number.isFinite(was)) oldFinite = false;
+				if (!Number.isFinite(now)) newFinite = false;
 				sum += now - was;
-				moved = Math.max(moved, Math.abs(srgbSteps(now) - srgbSteps(was)));
+				moved = Math.max(moved, Math.abs(srgbSteps(now * unit) - srgbSteps(was * unit)));
 			}
+			if (!oldFinite) beforeNonFinite++;
+			if (!newFinite) afterNonFinite++;
+			if (!oldFinite || !newFinite) continue;
+			compared++;
 			const change = sum / 3;
 			total += change;
 			if (moved <= thresholdSteps) continue;
@@ -1136,6 +1162,7 @@ export function radianceDiff(before, after, thresholdSteps) {
 		texels: width * height,
 		resampled,
 		compared,
+		nonFinite: { before: beforeNonFinite, after: afterNonFinite },
 		changed,
 		changedShare: compared === 0 ? 0 : changed / compared,
 		darker,

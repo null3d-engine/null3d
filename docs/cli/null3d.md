@@ -1052,6 +1052,7 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 For the map, the report gives these figures:
 
 - The radiance texels that are exactly zero, and those that are near-black, in the files and after the load's padding. A texel is near-black when its largest channel, in linear light after the file's `scale`, is below the line. On the line is not near-black.
+- The radiance texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float payload holds one, and the command fails the map for it.
 - The holes of W1440: zero texels that lit texels enclose after the padding.
 - The direction's faults, W1441 and W1442.
 - The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
@@ -1103,7 +1104,7 @@ bunx @null3d/cli assets lightmap-diff old/hall.json public/light/hall.json --thr
 | `--root <folder>` | The folder that stands for the site's root. It must hold both maps | A page named from the site's root fails. Any other name is read from its map's folder |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 
-For each map, the report gives the sizes, the encoding, the scale and the bytes of each payload. It also gives the shares of radiance texels that are exactly zero and near-black. The direction's length range is a share of a unit vector, without the zero-length texels.
+For each map, the report gives the sizes, the encoding, the scale and the bytes of each payload. It also gives the shares of radiance texels that are exactly zero and near-black, and the texels with a channel that is not finite. The direction's length range is a share of a unit vector, without the zero-length texels.
 
 The radiance compares as the engine draws it, on the old map's grid. Each map's light is its level after the load's padding, in linear light times its file's `scale`. So two encodings and two scales compare. The texels that a lit texel of either file overlaps compare, and a texel that both files leave black is gutter.
 
@@ -1111,9 +1112,11 @@ When the new map has another size, the command reads it at the old map's texel c
 
 A small hole that the padding fills reads as its fill, as it draws. The report's line says so, and each map's zero share and W1440 count still show the hole.
 
-A radiance texel changed when one of its channels moved by more than `--threshold` steps of the sRGB curve. Each channel is first decoded to linear light and multiplied by its file's `scale`. One step is one sRGB byte at scale 1, and the curve goes on above 1 for a half-float or a scaled map.
+A radiance texel changed when one of its channels moved by more than `--threshold` steps of the sRGB curve. Each channel is first decoded to linear light and multiplied by its file's `scale`.
 
-Steps read alike near black and in the light, where linear light does not. A texel that goes from byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default of half a step counts any change of a byte. It leaves out the rounding of a re-encode between `rgb8` and `rgba16float`, which moves a channel by less than half a step.
+The steps are steps of the curve at the larger of the two maps' scales. One byte of the coarser map is one step at every scale. The curve goes on above 1 for a half-float or a scaled map. A texel with a channel that is not finite does not compare, and the report gives each map's count.
+
+Steps read alike near black and in the light, where linear light does not. A texel that goes from byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default of half a step counts any change of a byte of the coarser map. It leaves out the rounding of a re-encode between `rgb8` and `rgba16float`, which moves a channel by less than half a step.
 
 For the radiance, the report gives these figures:
 

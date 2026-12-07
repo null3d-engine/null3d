@@ -50,14 +50,17 @@ small hole that the padding fills reads as its fill, as it draws: each map's zer
 W1440 still count it.
 
 A radiance texel changed when one of its channels moved by more than --threshold steps of the
-sRGB curve, after each channel is decoded to linear light and multiplied by its file's scale. One
-step is one sRGB byte at scale 1, and the curve goes on above 1 for a half-float or a scaled map.
-Steps read alike near black and in the light, where linear light would not: a texel that goes from
-byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default, half a step,
-counts any change of a byte, and leaves out the rounding of a re-encode between rgb8 and
-rgba16float, which moves a channel by less than half a step. For the radiance it prints the compared texels, those that changed, how many got
-darker and how many lighter, and the mean signed change in linear light, over the changed texels
-and over every compared texel. Below 0 the page got darker.
+sRGB curve, after each channel is decoded to linear light and multiplied by its file's scale.
+The steps are steps of the curve at the larger of the two maps' scales, so one byte of the coarser
+map is one step at every scale, and the curve goes on above 1 for a half-float or a scaled map.
+Steps read alike near black and in the light, where linear light would not: a texel that goes
+from byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default, half a
+step, counts any change of a byte of the coarser map, and leaves out the rounding of a re-encode
+between rgb8 and rgba16float, which moves a channel by less than half a step. A texel with a
+channel that is not finite does not compare, and the report gives each map's count. For the
+radiance it prints the compared texels, those that changed, how many got darker and how many
+lighter, and the mean signed change in linear light, over the changed texels and over every
+compared texel. Below 0 the page got darker.
 
 The directions compare as their files hold them, on the old direction file's grid, over the
 texels that a lit radiance texel of either file overlaps. The load's padding fills a zero-length
@@ -164,6 +167,8 @@ function finite(text, option, unit) {
  * @property {number | null} zeroShare The share of the radiance file's texels that are exactly
  *   zero, or null when it was not read.
  * @property {number | null} nearBlackShare The share that are near-black.
+ * @property {number | null} nonFinite The texels with a channel that is not finite, or null when it
+ *   was not read.
  * @property {{ min: number, max: number } | null} directionLength The direction file's shortest
  *   and longest length, as a share of a unit vector, without the zero-length texels; null without
  *   a direction, or when every texel is zero.
@@ -204,6 +209,7 @@ function diffMap(read) {
 		directionLevel: report.directionLevel,
 		zeroShare: figures ? figures.radiance.zeroShare : null,
 		nearBlackShare: figures ? figures.radiance.nearBlackShare : null,
+		nonFinite: figures ? figures.radiance.nonFinite : null,
 		directionLength:
 			direction && direction.zero < direction.texels
 				? {
@@ -284,6 +290,7 @@ function mapLines(name, map) {
 		`${name} ${shownPath(map.path)}: ${file.encoding} ${file.width} x ${file.height} of ${whole(map.radianceBytes)} bytes, scale ${file.scale}${direction}`,
 		`  ${percent(map.zeroShare ?? 0)} of ${whole(file.width * file.height)} radiance texels exactly zero, ${percent(map.nearBlackShare ?? 0)} near-black${map.directionLength ? `; direction lengths ${figure(map.directionLength.min)} to ${figure(map.directionLength.max)} of a unit vector` : ''}`,
 	];
+	if (map.nonFinite) lines.push(`  ${whole(map.nonFinite)} of its radiance texels are not finite`);
 	for (const note of map.faults)
 		lines.push(`  fault${note.code ? ` ${note.code}` : ''}: ${note.message}`);
 	for (const note of map.warnings) lines.push(`  warning ${note.code}: ${note.message}`);
@@ -317,6 +324,10 @@ export function lightmapDiffLines(report) {
 		`radiance, a change past ${figure(report.thresholdSteps)} steps of the sRGB curve: ${percent(radiance.changedShare)} of ${whole(radiance.compared)} compared texels changed (${whole(radiance.changed)}), ${whole(radiance.darker)} darker and ${whole(radiance.lighter)} lighter`,
 		`  mean change in linear light: ${signed(radiance.meanChange)} over the changed texels, ${signed(radiance.comparedMeanChange)} over every compared texel`,
 	);
+	if (radiance.nonFinite.before > 0 || radiance.nonFinite.after > 0)
+		lines.push(
+			`  not finite, so not compared: ${whole(radiance.nonFinite.before)} texels of the old map and ${whole(radiance.nonFinite.after)} of the new`,
+		);
 	const oldHas = report.old.directionBytes !== null;
 	const newHas = report.new.directionBytes !== null;
 	if (!direction) {

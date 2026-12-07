@@ -194,7 +194,9 @@ Each gives the radiance's zero texels and, for a directional map, the direction'
 
 Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the line. The line lies midway between the decodes of sRGB bytes 7 and 8, about 0.0023, for both encodings. So byte 7 is near-black and byte 8 is not, in an `rgb8` page and as the nearest half float alike.
 
-Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the count.
+Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count.
+
+Each also counts the radiance's texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float page can hold one. Such a texel is neither zero nor near-black, and no warning reads it; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) fails the map for it.
 
 `report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
 
@@ -208,7 +210,9 @@ These take a texture coordinate. Each has an `At` form, such as `sampleRadianceA
 
 Its `nearBlack` decides whether one decoded value is near-black, at the line `NEAR_BLACK_RADIANCE` or at one that the caller gives.
 
-The module's `radianceDiff` compares two maps' radiance as the engine draws it, on the first map's grid, in steps of the sRGB curve. It reads each map's padded level, and only the texels that either file lights compare. Its `directionDiff` compares two direction files over the texels under lit radiance. It counts the turns past a threshold and the texels that became or stopped being zero.
+The module's `radianceDiff` compares two maps' radiance as the engine draws it. It works on the first map's grid, in steps of the sRGB curve at the larger of the two maps' scales. It reads each map's padded level, and only the texels that either file lights compare.
+
+A texel with a channel that is not finite does not compare, and the figures count it for each map. Its `directionDiff` compares two direction files over the texels under lit radiance. It counts the turns past a threshold and the texels that became or stopped being zero.
 
 The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
 

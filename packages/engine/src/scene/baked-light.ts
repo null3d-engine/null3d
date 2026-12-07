@@ -141,6 +141,11 @@ export interface LightMapRadianceStats {
 	readonly nearBlack: number;
 	/** `nearBlack` as a share of `texels`, from 0 to 1. */
 	readonly nearBlackShare: number;
+	/**
+	 * The texels with a channel that is not finite, such as a half float's NaN or infinity. Only a
+	 * half-float payload holds one, and no warning reads the count.
+	 */
+	readonly nonFinite: number;
 }
 
 /**

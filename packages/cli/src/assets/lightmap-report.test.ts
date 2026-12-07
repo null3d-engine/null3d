@@ -301,6 +301,38 @@ describe('the map report', () => {
 		expect(cut.out).toContain('fault: its "short-radiance.bin" holds 11 bytes');
 	});
 
+	it('counts a texel that is not finite apart from the zero and near-black texels, and fails it', async () => {
+		const bytes = new Uint8Array(4 * 8);
+		const words = new DataView(bytes.buffer);
+		for (let texel = 0; texel < 4; texel++) {
+			for (let channel = 0; channel < 3; channel++)
+				words.setUint16(texel * 8 + channel * 2, toHalfFloat(0.5), true);
+			words.setUint16(texel * 8 + 6, toHalfFloat(1), true);
+		}
+		words.setUint16(0, 0x7e00, true);
+		const broken = writeMap('not-finite', {
+			width: 2,
+			height: 2,
+			encoding: 'rgba16float',
+			lit: () => null,
+			radianceBytes: bytes,
+		});
+		const { code, out, report: result } = await report('--map', broken);
+		expect(code).toBe(1);
+		// A texel that is not finite is neither zero nor near-black.
+		for (const stats of [result.map.figures?.file.radiance, result.map.figures?.loaded.radiance])
+			expect(stats).toMatchObject({ zero: 0, nearBlack: 0, nonFinite: 1 });
+		expect(result.map.faults).toEqual([
+			{
+				code: null,
+				message:
+					'its radiance page holds 1 of 4 texels with a channel that is not finite, such as a NaN or an infinity',
+			},
+		]);
+		expect(out).toContain('1 not finite');
+		expect(out).toContain('fault: its radiance page holds 1 of 4 texels');
+	});
+
 	it('prints an all-zero direction and a direction off unit length as faults, W1441 and W1442', async () => {
 		const flat = writeMap('flat', {
 			width: 4,
