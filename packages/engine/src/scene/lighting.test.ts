@@ -288,12 +288,17 @@ describe('the lighting report', () => {
 		expect(report.meshes[0]?.slot).toBeNull();
 		expect(report.meshes[0]?.paths).toEqual(['lightMap']);
 		expect(report.meshes[0]?.name).toContain('instance batch');
+		scene.createMesh({ name: 'Sign', mesh: mesh(true), material: paint });
 		const flat = materials.unlit();
 		flat.name = 'Flat';
 		scene.overrideMaterial = flat;
 		report = scene.lightingReport();
-		expect(report.meshes[0]?.material).toBe('Flat');
-		expect(report.meshes[0]?.paths).toEqual(['unlit']);
+		expect(
+			report.meshes.map((entry) => [entry.slot === null, entry.material, entry.paths]),
+		).toEqual([
+			[false, 'Flat', ['unlit']],
+			[true, 'Flat', ['unlit']],
+		]);
 	});
 
 	test('reads the light map intensity, its bake scale and the transparency', () => {
@@ -452,12 +457,15 @@ describe('the lighting check', () => {
 		const { scene, materials, mesh } = lightingScene();
 		scene.setLightingCheck('warn');
 		const paint = materials.standard();
-		const box = scene.createMesh({ name: 'Box', mesh: mesh(false), material: paint });
-		box.setMaterial(materials.unlit());
+		scene.createMesh({ name: 'Box', mesh: mesh(false), material: paint });
+		const crate = scene.createMesh({ name: 'Crate', mesh: mesh(false), material: paint });
+		crate.setMaterial(materials.unlit());
 		paint.destroy();
 		scene.checkLighting();
 		expect(warned).toEqual([]);
-		expect(scene.lightingReport().materials).toHaveLength(1);
+		const report = scene.lightingReport();
+		expect(report.meshes.map((entry) => entry.name)).toEqual(['Crate']);
+		expect(report.materials).toHaveLength(1);
 	});
 });
 
