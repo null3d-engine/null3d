@@ -4,12 +4,18 @@
 // zero texels and a patch that points along x. A normal map of ridges makes the direction weight
 // the lit picture. The light map alone lights the quad, so a light-map switch moves the whole lit
 // frame. The metal takes the built-in room as the scene's environment, which no other material
-// draws with. The page names the material, the view and the switches by message, and the sketch
-// answers each with 'settled' once the scene's pipelines are built. The light map loads
-// without padding, so the zero texels stay zero. The page builds nothing else, so the test keeps no
-// reference image.
-import { defineSketch, type Material } from '@null3d/engine';
-import { lightMapUrl } from '../lib/light-map-files';
+// draws with. The light map loads without padding, so the zero texels stay zero.
+//
+// Three maps of sizes of their own come before the light map in WebGL2's order of shared units,
+// so the light map samples a unit past the first few. The same light map also loads as half
+// floats, and as two textures of the sketch's own, a radiance and a direction that share an
+// array. A material with parallax binds its maps in a group of another shape, a second quad has
+// the second texture coordinates, and a texture of RGBM bytes holds the radiance with a scale in
+// its alpha. The page names the material, the view and the switches by
+// message, and the sketch answers each with 'settled' once the scene's pipelines are built. The
+// page builds nothing else, so the test keeps no reference image.
+import { defineSketch, type Material, type Textures } from '@null3d/engine';
+import { halfRadiance, lightMapUrl } from '../lib/light-map-files';
 import { LIGHT_MAP } from '../lib/lightmap-debug-layout';
 
 const { width, height, zero, ring, patch, zeroDirection, xDirection } = LIGHT_MAP;
@@ -41,28 +47,79 @@ function radianceBytes(): Uint8Array {
 }
 
 /**
- * The direction per direction texel, as three signed bytes of 127: zero in its block, along x in
- * its patch, and elsewhere a direction that turns across the map, so a ridge's slopes face toward
- * it and away from it.
+ * The direction at direction texel `x`, `y`, at half the radiance's sides: zero in its block, along
+ * x in its patch, and elsewhere a direction that turns across the map, so a ridge's slopes face
+ * toward it and away from it.
  */
+function directionAt(x: number, y: number): readonly number[] {
+	if (inside(zeroDirection, x, y)) return [0, 0, 0];
+	if (inside(xDirection, x, y)) return [1, 0, 0];
+	const across = (x / (width / 2 - 1)) * 2 - 1;
+	const down = (y / (height / 2 - 1)) * 2 - 1;
+	return unit(across * 0.9, down * 0.35, 0.55);
+}
+
+/** The direction payload: three signed bytes of 127 per direction texel. */
 function directionBytes(): Uint8Array {
 	const sideX = width / 2;
 	const sideY = height / 2;
 	const bytes = new Uint8Array(sideX * sideY * 3);
 	for (let y = 0; y < sideY; y++)
 		for (let x = 0; x < sideX; x++) {
-			let d: readonly number[];
-			if (inside(zeroDirection, x, y)) d = [0, 0, 0];
-			else if (inside(xDirection, x, y)) d = [1, 0, 0];
-			else {
-				const across = (x / (sideX - 1)) * 2 - 1;
-				const down = (y / (sideY - 1)) * 2 - 1;
-				d = unit(across * 0.9, down * 0.35, 0.55);
-			}
+			const d = directionAt(x, y);
 			const at = (y * sideX + x) * 3;
 			for (let c = 0; c < 3; c++) bytes[at + c] = Math.round((d[c] as number) * 127) & 0xff;
 		}
 	return bytes;
+}
+
+/**
+ * The direction as a texture of its own at the radiance's sides, as four bytes per texel that hold
+ * 0.5 + 0.5 d, the form that a direction map stores.
+ */
+function directionMapBytes(): Uint8Array {
+	const bytes = new Uint8Array(width * height * 4);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const d = directionAt(x >> 1, y >> 1);
+			const at = (y * width + x) * 4;
+			for (let c = 0; c < 3; c++) bytes[at + c] = Math.round((0.5 + 0.5 * (d[c] as number)) * 255);
+			bytes[at + 3] = 255;
+		}
+	return bytes;
+}
+
+/** The radiance's bytes with a fourth byte of `alpha` per texel, for a texture of the sketch's own. */
+function radianceRgba(alpha = 255): Uint8Array {
+	const rgb = radianceBytes();
+	const bytes = new Uint8Array(width * height * 4).fill(alpha);
+	for (let texel = 0; texel < width * height; texel++)
+		for (let c = 0; c < 3; c++) bytes[texel * 4 + c] = rgb[texel * 3 + c] as number;
+	return bytes;
+}
+
+/**
+ * The radiance as RGBM bytes: each texel's color under the alpha of the layout, which scales it.
+ * The zero block holds a bright color under an alpha of 0, so it is zero only once decoded.
+ */
+function rgbmBytes(): Uint8Array {
+	const bytes = radianceRgba(LIGHT_MAP.rgbmAlpha);
+	for (let y = zero.y; y < zero.y + zero.h; y++)
+		for (let x = zero.x; x < zero.x + zero.w; x++)
+			bytes.set([200, 200, 200, 0], (y * width + x) * 4);
+	return bytes;
+}
+
+/** A texture of `side` x `side` texels in `colorSpace`, each the four bytes of `texel`. */
+function solid(
+	textures: Textures,
+	side: number,
+	texel: readonly number[],
+	colorSpace: 'srgb' | 'linear',
+) {
+	const data = new Uint8Array(side * side * 4);
+	for (let at = 0; at < data.length; at++) data[at] = texel[at % 4] as number;
+	return textures.fromData({ width: side, height: side, colorSpace, data });
 }
 
 /** `x`, `y` and `z` scaled to unit length. */
@@ -114,15 +171,20 @@ export default defineSketch(
 		);
 		const room = await assets.builtinEnvironment('room');
 
-		const file = lightMapUrl({
+		const radiance = radianceBytes();
+		const direction = directionBytes();
+		const file = lightMapUrl({ width, height, radiance, direction });
+		const halfFile = lightMapUrl({
 			width,
 			height,
-			radiance: radianceBytes(),
-			direction: directionBytes(),
+			encoding: 'rgba16float',
+			radiance: halfRadiance(radiance),
+			direction,
 		});
-		const [map, secondSet] = await Promise.all([
+		const [map, secondSet, half] = await Promise.all([
 			assets.loadLightMap(file, { padding: 0 }),
 			assets.loadLightMap(file, { padding: 0, uvSet: 1 }),
+			assets.loadLightMap(halfFile, { padding: 0 }),
 		]);
 		const normalMap = textures.fromData({
 			width,
@@ -136,9 +198,24 @@ export default defineSketch(
 			metalness: 0,
 			lightMapIntensity: LIGHT_MAP.intensity,
 			normalMap,
+			// White maps that change no value, at sizes of their own, so each takes a unit of its own.
+			map: solid(textures, 4, [255, 255, 255, 255], 'srgb'),
+			metalnessRoughnessMap: solid(textures, 8, [0, 255, 255, 255], 'linear'),
+			aoMap: solid(textures, 16, [255, 255, 255, 255], 'linear'),
 		};
 		const look = { ...base, lightMap: map.texture, lightMapDirection: map.directionTexture };
 		const mapped = () => materials.standard(look);
+		const ownTextures = {
+			lightMap: textures.fromData({ width, height, colorSpace: 'linear', data: radianceRgba() }),
+			lightMapDirection: textures.fromData({
+				width,
+				height,
+				colorSpace: 'linear',
+				data: directionMapBytes(),
+			}),
+		};
+		const flat = solid(textures, 2, [0, 0, 0, 255], 'linear');
+		const rgbm = textures.fromData({ width, height, colorSpace: 'linear', data: rgbmBytes() });
 		const byName: Record<string, () => Material> = {
 			// The light-mapped quad, made again on each message, so a switch must reach a new material.
 			mapped,
@@ -148,8 +225,29 @@ export default defineSketch(
 			fellBack: () => materials.standard({ ...base, lightMap: secondSet.texture }),
 			// A metal that takes a share of the environment's light below 1.
 			metal: () => materials.standard({ ...look, metalness: 1, roughness: 0.4, envIntensity: 0.3 }),
+			// The same light map as half floats, with its direction in the texture's second level.
+			half: () =>
+				materials.standard({
+					...base,
+					lightMap: half.texture,
+					lightMapDirection: half.directionTexture,
+				}),
+			// A radiance and a direction in textures of the sketch's own, which share an array.
+			own: () => materials.standard({ ...base, ...ownTextures }),
+			// Parallax over a flat height map, so the maps' group takes the parallax shape.
+			parallax: () => materials.standard({ ...look, displacementMap: flat, parallax: true }),
+			// The light map on the second set, over the quad that has one.
+			secondSet: () => materials.standard({ ...base, lightMap: secondSet.texture }),
+			// The radiance as RGBM bytes, which the material decodes.
+			rgbm: () => materials.standard({ ...base, lightMap: rgbm, lightMapDecode: 'rgbm' }),
 		};
-		const mesh = scene.createMesh({ mesh: geometry.fromArrays(quad()), material: mapped() });
+		const shape = quad();
+		const mesh = scene.createMesh({ mesh: geometry.fromArrays(shape), material: mapped() });
+		const withSecondSet = scene.createMesh({
+			mesh: geometry.fromArrays({ ...shape, uvs1: shape.uvs }),
+			material: mapped(),
+		});
+		withSecondSet.setVisible(false);
 
 		// Each message names a material as 'material:<name>', a view as 'view:<name>', or a switch as
 		// 'lightMaps:on|off', 'lightMapDirections:on|off' or 'metalEnvironment:<mode>'.
@@ -159,7 +257,10 @@ export default defineSketch(
 			if (what === 'material') {
 				const make = byName[value];
 				if (!make) throw new Error(`the sketch has no material '${value}'`);
-				mesh.setMaterial(make());
+				const second = value === 'secondSet';
+				(second ? withSecondSet : mesh).setMaterial(make());
+				mesh.setVisible(!second);
+				withSecondSet.setVisible(second);
 				scene.setEnvironment(value === 'metal' ? room : null);
 			} else if (what === 'view') debug.view(value);
 			else if (what === 'lightMaps') debug.lightMaps(value === 'on');

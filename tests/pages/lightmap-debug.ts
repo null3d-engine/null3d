@@ -4,11 +4,13 @@
 // texels, and the colors of a material without a light map and of a mesh that fell back from the
 // second set. It gives the colors that the plain view and the direction view show over the light
 // map's patches, and how far each switch moves the lit frame, and how far the frame moves back.
+// It gives the same views of the sketch's other light-mapped materials: half floats, textures of
+// the sketch's own, parallax, the second set over a quad that has one, and RGBM bytes.
 // With ?start, the page instead starts with `createEngine`'s `debug` option, under the address's
 // own switches, and gives the frames that the start draws and that the same switches draw later.
 import { createEngine } from '@null3d/engine';
 import { changedShare, type Frame } from './lib/frame-difference';
-import { LIGHT_MAP, type TexelBox } from './lib/lightmap-debug-layout';
+import { LIGHT_MAP, OTHER_MATERIALS, type TexelBox } from './lib/lightmap-debug-layout';
 import { run } from './lib/result';
 
 /** The canvas's pixels per radiance texel along each side. */
@@ -47,8 +49,8 @@ function channelRange(frame: Frame, box: ReturnType<typeof pixelsOf>) {
 	return { least, most };
 }
 
-/** True for a magenta pixel within the output's step of dither. */
-const isMagenta = ([r, g, b]: [number, number, number]) => r >= 253 && g <= 2 && b >= 253;
+/** True for a magenta pixel within the output's one step of dither. */
+const isMagenta = ([r, g, b]: [number, number, number]) => r >= 254 && g <= 1 && b >= 254;
 
 /**
  * The magenta pixels of the zero view inside and outside the zero block, and the most that any
@@ -157,6 +159,13 @@ run('lightmap-debug', async () => {
 	const zeroView = await after('view:lightmap-zero');
 	const noMap = await after('material:plain');
 	const fellBack = await after('material:fellBack');
+	const views = async (material: string) => ({
+		zero: await after(`material:${material}`, 'view:lightmap-zero'),
+		plain: await after('view:lightmap'),
+		direction: await after('view:lightmap-direction'),
+	});
+	const others: Record<string, Awaited<ReturnType<typeof views>>> = {};
+	for (const material of OTHER_MATERIALS) others[material] = await views(material);
 	const litAgain = await after('material:mapped', 'view:lit');
 
 	const noMaps = await after('lightMaps:off');
@@ -177,20 +186,30 @@ run('lightmap-debug', async () => {
 	};
 	const [cx, cy] = [Math.floor(zeroView.width / 2), Math.floor(zeroView.height / 2)];
 	const direction = TEXEL_PIXELS * 2;
+	/** The plain view over the patch, and the direction view over its two blocks, off their edges. */
+	const patches = (plain: Frame, directions: Frame) => ({
+		plainPatch: channelRange(plain, pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS, TEXEL_PIXELS)),
+		directionZero: channelRange(
+			directions,
+			pixelsOf(LIGHT_MAP.zeroDirection, direction, direction),
+		),
+		directionX: channelRange(directions, pixelsOf(LIGHT_MAP.xDirection, direction, direction)),
+	});
 	return {
 		tier: engine.capabilities.tier,
 		width: zeroView.width,
 		height: zeroView.height,
 		zero: zeroMarks(zeroView),
-		/** The plain view over the patch and over the zero block, away from their edges. */
-		plainPatch: channelRange(plainView, pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS, TEXEL_PIXELS)),
+		...patches(plainView, directionView),
+		/** The plain view over the zero block, away from its edges. */
 		plainZero: pixel(plainView, ...center(LIGHT_MAP.zero, TEXEL_PIXELS)),
-		/** The direction view over its zero block and its patch along x, away from their edges. */
-		directionZero: channelRange(
-			directionView,
-			pixelsOf(LIGHT_MAP.zeroDirection, direction, direction),
+		/** The same marks and patches for each of the sketch's other light-mapped materials. */
+		others: Object.fromEntries(
+			Object.entries(others).map(([name, frames]) => [
+				name,
+				{ zero: zeroMarks(frames.zero), ...patches(frames.plain, frames.direction) },
+			]),
 		),
-		directionX: channelRange(directionView, pixelsOf(LIGHT_MAP.xDirection, direction, direction)),
 		/** The zero view's color of a material without a light map, and of a mesh that fell back. */
 		noMap: pixel(noMap, cx, cy),
 		fellBack: pixel(fellBack, cx, cy),

@@ -26,4 +26,13 @@ export const LIGHT_MAP = {
 	xDirection: { x: 2, y: 9, w: 4, h: 4 },
 	/** The material's light-map intensity. */
 	intensity: 0.5,
+	/**
+	 * The alpha byte of each texel of the RGBM light map outside its zero block, which scales the
+	 * texel's color by this over 255, times 8. The zero block holds a color under an alpha of 0.
+	 */
+	rgbmAlpha: 32,
 } as const;
+
+/** The sketch's other light-mapped materials, which the page draws in each light-map view. */
+export const OTHER_MATERIALS = ['half', 'own', 'parallax', 'secondSet', 'rgbm'] as const;
+export type OtherMaterial = (typeof OTHER_MATERIALS)[number];

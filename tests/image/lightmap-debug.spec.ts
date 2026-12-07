@@ -5,12 +5,16 @@
 // around it. The plain view must show the radiance times the intensity, and the direction view a
 // zero direction as mid-gray and a direction along x as (1, 0.5, 0.5). A material without a light
 // map shows dark blue, and a mesh that fell back from the second set orange. Each switch must move
-// the lit frame, and giving it back must restore the frame. A second run starts with
-// `createEngine`'s `debug` option under an address switch, which wins over the option's value. The
-// page builds its light map in code, so the test keeps no reference image.
+// the lit frame, and giving it back must restore the frame. The same marks must hold for a light
+// map of half floats, for a radiance and a direction in textures of the sketch's own, for a
+// material with parallax, for the second set over a quad that has one, and for RGBM bytes, whose
+// zero block is zero only once decoded. The main run draws with
+// the depth prepass. A second run starts with `createEngine`'s `debug` option under an address
+// switch, which wins over the option's value, with the sketch on a worker and on the page's
+// thread. The page builds its light map in code, so the test keeps no reference image.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
-import { LIGHT_MAP } from '../pages/lib/lightmap-debug-layout.ts';
+import { LIGHT_MAP, type OtherMaterial } from '../pages/lib/lightmap-debug-layout.ts';
 
 type Color = [number, number, number];
 interface Range {
@@ -46,8 +50,17 @@ interface LightmapDebugResult {
 	metalOnShare: number;
 	metalOnOffShare: number;
 	metalBackShare: number;
+	others: Record<OtherMaterial, OtherMarks>;
 	failures: string[];
 	error?: string;
+}
+
+/** The zero view's marks and the patches of the plain and direction views of one material. */
+interface OtherMarks {
+	zero: ZeroMarks;
+	plainPatch: Range;
+	directionZero: Range;
+	directionX: Range;
 }
 
 /** What the page publishes when it starts with the debug option. */
@@ -72,6 +85,11 @@ const LEAST_SWITCH_SHARE = 0.02;
 /** The most share that a frame may move when it comes back: rounding alone. */
 const MOST_RETURN_SHARE = 0.005;
 
+/** The direction view's zero direction, its direction along x, and the views' mark of nothing. */
+const MID_GRAY = [128, 128, 128];
+const ALONG_X = [255, 128, 128];
+const NOTHING_SHOWN = [13, 26, 102];
+
 /** The linear value of an sRGB channel from 0 to 1, and back. */
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const srgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -85,6 +103,23 @@ function expectNear(color: readonly number[], want: readonly number[], what: str
 		).toBeLessThanOrEqual(STEPS);
 }
 
+/** Expects the zero view's magenta on the zero block alone, and gray elsewhere. */
+function expectZeroMarks(zero: ZeroMarks, what: string) {
+	expect(zero.inside, `${what}: magenta inside the zero block`).toBe(zero.block);
+	expect(zero.outside, `${what}: magenta outside the zero block`).toBe(0);
+	expect(zero.grayOff, `${what}: the other texels' gray`).toBeLessThanOrEqual(STEPS);
+}
+
+/** Expects every pixel of `range` within `STEPS` of `want`. */
+function expectRange(range: Range, want: readonly number[], what: string) {
+	expectNear(range.least, want, `${what}, darkest`);
+	expectNear(range.most, want, `${what}, brightest`);
+}
+
+/** The view's sRGB bytes of `bytes` read as linear values times the light map's intensity. */
+const scaled = (bytes: readonly number[], decode: (c: number) => number) =>
+	bytes.map((byte) => Math.round(srgb(decode(byte / 255) * LIGHT_MAP.intensity) * 255));
+
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
 	{ gpu: 'compat', tier: 'webgpu-compat' },
@@ -97,30 +132,58 @@ for (const { gpu, tier } of PATHS) {
 	}) => {
 		test.setTimeout(150_000);
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=off`);
+		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on`);
 		const result = await pageResult<LightmapDebugResult>(page, 130_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
 		expect([result.width, result.height]).toEqual([800, 600]);
 		// Magenta covers the zero block exactly, and every other texel shows as a gray.
-		expect(result.zero.inside).toBe(result.zero.block);
-		expect(result.zero.outside).toBe(0);
-		expect(result.zero.grayOff).toBeLessThanOrEqual(STEPS);
+		expectZeroMarks(result.zero, 'the light map');
 		// The plain view shows the radiance times the intensity, and black where the radiance is 0.
-		const patch = LIGHT_MAP.patch.texel.map((byte) =>
-			Math.round(srgb(linear(byte / 255) * LIGHT_MAP.intensity) * 255),
-		);
-		expectNear(result.plainPatch.least, patch, 'the darkest pixel of the patch');
-		expectNear(result.plainPatch.most, patch, 'the brightest pixel of the patch');
+		const patch = scaled(LIGHT_MAP.patch.texel, linear);
+		expectRange(result.plainPatch, patch, 'the patch in the plain view');
 		expectNear(result.plainZero, [0, 0, 0], 'the zero block in the plain view');
 		// The direction view shows 0.5 + 0.5 d: mid-gray for a zero direction.
-		expectNear(result.directionZero.least, [128, 128, 128], 'the zero direction, darkest');
-		expectNear(result.directionZero.most, [128, 128, 128], 'the zero direction, brightest');
-		expectNear(result.directionX.least, [255, 128, 128], 'the direction along x, darkest');
-		expectNear(result.directionX.most, [255, 128, 128], 'the direction along x, brightest');
-		expectNear(result.noMap, [13, 26, 102], 'a material without a light map');
+		expectRange(result.directionZero, MID_GRAY, 'the zero direction');
+		expectRange(result.directionX, ALONG_X, 'the direction along x');
+		expectNear(result.noMap, NOTHING_SHOWN, 'a material without a light map');
 		expectNear(result.fellBack, [255, 128, 0], 'a mesh that fell back from the second set');
+		// The other light maps show the same marks. A texture of the sketch's own holds the
+		// radiance's bytes as linear values, RGBM scales them by its alpha before it decodes them as
+		// sRGB, and neither the second set's light map nor the RGBM one has a direction.
+		const { half, own, parallax, secondSet, rgbm } = result.others;
+		for (const [name, marks] of Object.entries(result.others)) expectZeroMarks(marks.zero, name);
+		for (const [name, marks] of [
+			['half', half],
+			['parallax', parallax],
+			['secondSet', secondSet],
+		] as const)
+			expectRange(marks.plainPatch, patch, `${name}: the patch in the plain view`);
+		expectRange(
+			own.plainPatch,
+			scaled(LIGHT_MAP.patch.texel, (c) => c),
+			'own: the patch',
+		);
+		const rgbmScale = (LIGHT_MAP.rgbmAlpha / 255) * 8;
+		expectRange(
+			rgbm.plainPatch,
+			scaled(LIGHT_MAP.patch.texel, (c) => linear(c * rgbmScale)),
+			'rgbm: the patch',
+		);
+		for (const [name, marks] of [
+			['half', half],
+			['own', own],
+			['parallax', parallax],
+		] as const) {
+			expectRange(marks.directionZero, MID_GRAY, `${name}: the zero direction`);
+			expectRange(marks.directionX, ALONG_X, `${name}: the direction along x`);
+		}
+		for (const [name, marks] of [
+			['secondSet', secondSet],
+			['rgbm', rgbm],
+		] as const)
+			expectRange(marks.directionZero, NOTHING_SHOWN, `${name}: no direction`);
 		// Each switch moves the lit frame, also for a material made while it is on, and giving it
 		// back restores the frame.
 		expect(result.litAgainShare).toBeLessThan(MOST_RETURN_SHARE);
@@ -137,27 +200,32 @@ for (const { gpu, tier } of PATHS) {
 		console.log(
 			`LIGHTMAPDEBUG ${result.tier}: magenta ${result.zero.inside} of ${result.zero.block} in the block, ${result.zero.outside} outside, gray off by ${result.zero.grayOff}; patch ${result.plainPatch.least}-${result.plainPatch.most} for ${patch}; zero direction ${result.directionZero.least}-${result.directionZero.most}; x ${result.directionX.least}-${result.directionX.most}; no map ${result.noMap}; fell back ${result.fellBack}; light maps off ${share(result.noMapsShare)}, directions off ${share(result.noDirectionsShare)}, metal off ${share(result.metalOffShare)}, on ${share(result.metalOnShare)}`,
 		);
+		for (const [name, marks] of Object.entries(result.others))
+			console.log(
+				`LIGHTMAPDEBUG ${result.tier} ${name}: magenta ${marks.zero.inside} of ${marks.zero.block}, ${marks.zero.outside} outside, gray off by ${marks.zero.grayOff}; patch ${marks.plainPatch.least}-${marks.plainPatch.most}; zero direction ${marks.directionZero.least}-${marks.directionZero.most}; x ${marks.directionX.least}-${marks.directionX.most}`,
+			);
 	});
 
-	test(`the debug start option draws from the first frame under the address's switch on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(120_000);
-		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(
-			`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=off&start&lightmap-direction=off`,
-		);
-		const result = await pageResult<LightmapDebugStartResult>(page, 100_000);
-		expect(result.error).toBeUndefined();
-		expect(result.failures).toEqual([]);
-		expect(result.tier).toBe(tier);
-		expect([result.width, result.height]).toEqual([800, 600]);
-		// The option's view draws the first frames.
-		expect(result.started.inside).toBe(result.started.block);
-		expect(result.started.outside).toBe(0);
-		// The address's switch turns the directions off over the option's value: turning them on
-		// moves the frame, and turning them off again draws the start's frame.
-		expect(result.restoredShare).toBeGreaterThan(LEAST_SWITCH_SHARE);
-		expect(result.switchedShare).toBeLessThan(MOST_RETURN_SHARE);
-	});
+	for (const thread of ['worker', 'main'] as const)
+		test(`the debug start option draws from the first frame under the address's switch on ${tier} with the sketch on the ${thread} thread`, async ({
+			page,
+		}) => {
+			test.setTimeout(120_000);
+			await page.setViewportSize({ width: 800, height: 600 });
+			await page.goto(
+				`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
+			);
+			const result = await pageResult<LightmapDebugStartResult>(page, 100_000);
+			expect(result.error).toBeUndefined();
+			expect(result.failures).toEqual([]);
+			expect(result.tier).toBe(tier);
+			expect([result.width, result.height]).toEqual([800, 600]);
+			// The option's view draws the first frames.
+			expect(result.started.inside).toBe(result.started.block);
+			expect(result.started.outside).toBe(0);
+			// The address's switch turns the directions off over the option's value: turning them on
+			// moves the frame, and turning them off again draws the start's frame.
+			expect(result.restoredShare).toBeGreaterThan(LEAST_SWITCH_SHARE);
+			expect(result.switchedShare).toBeLessThan(MOST_RETURN_SHARE);
+		});
 }
