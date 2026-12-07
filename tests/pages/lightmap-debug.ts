@@ -104,12 +104,13 @@ run('lightmap-debug', async () => {
 	await waitFor(() => ready, 60_000, 'the sketch’s ready message');
 
 	// A frame that three frames in a row repeat within rounding, so a view whose pipelines are
-	// still building cannot pass for its own frame.
+	// still building cannot pass for its own frame. A frame that never settles fails the run.
 	const steady = async (): Promise<Frame> => {
+		const limitMs = 20_000;
+		const until = performance.now() + limitMs;
 		let before = await engine.captureFrame();
-		let repeats = 0;
-		const until = performance.now() + 20_000;
-		while (performance.now() < until && repeats < 3) {
+		for (let repeats = 0; repeats < 3; ) {
+			if (performance.now() > until) throw new Error(`the frame did not settle in ${limitMs} ms`);
 			const next = await engine.captureFrame();
 			const same =
 				next.width === before.width &&

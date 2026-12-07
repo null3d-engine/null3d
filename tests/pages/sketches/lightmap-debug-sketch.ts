@@ -2,8 +2,10 @@
 // texels, 20 x 20 pixels each at 800 x 600, whose radiance holds a block of exact zero texels in a
 // ring of texels one step above zero, and a uniform patch; and whose direction holds a block of
 // zero texels and a patch that points along x. A normal map of ridges makes the direction weight
-// the lit picture. The page names the material, the view and the switches by message, and the
-// sketch answers each with 'settled' once the scene's pipelines are built. The light map loads
+// the lit picture. The light map alone lights the quad, so a light-map switch moves the whole lit
+// frame. The metal takes the built-in room as the scene's environment, which no other material
+// draws with. The page names the material, the view and the switches by message, and the sketch
+// answers each with 'settled' once the scene's pipelines are built. The light map loads
 // without padding, so the zero texels stay zero. The page builds nothing else, so the test keeps no
 // reference image.
 import { defineSketch, type Material } from '@null3d/engine';
@@ -110,7 +112,7 @@ export default defineSketch(
 				target: [0, 0, 0],
 			}),
 		);
-		scene.setEnvironment(await assets.builtinEnvironment('room'));
+		const room = await assets.builtinEnvironment('room');
 
 		const file = lightMapUrl({
 			width,
@@ -158,6 +160,7 @@ export default defineSketch(
 				const make = byName[value];
 				if (!make) throw new Error(`the sketch has no material '${value}'`);
 				mesh.setMaterial(make());
+				scene.setEnvironment(value === 'metal' ? room : null);
 			} else if (what === 'view') debug.view(value);
 			else if (what === 'lightMaps') debug.lightMaps(value === 'on');
 			else if (what === 'lightMapDirections') debug.lightMapDirections(value === 'on');
