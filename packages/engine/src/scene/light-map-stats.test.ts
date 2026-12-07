@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { realpathSync } from 'node:fs';
+import { srgbLinearTable } from '../../baked-light/payload.js';
 import type * as stats from '../../baked-light/stats.js';
 import {
 	DIRECTION_UNIT,
@@ -851,60 +852,215 @@ test('the direction weight keeps a unit direction’s value and guards short and
 	expect(directionWeight(out, [1, 0, 0], up, against)).toBeCloseTo(0, 12);
 });
 
-test('the radiance diff counts the texels past a threshold and their mean change', () => {
-	const before = halves(2, 1, [
+test('the radiance diff compares the texels that either file lights, by steps of the sRGB curve', () => {
+	// The third texel is gutter in both maps, so it does not compare.
+	const before = halves(3, 1, [
 		[1, 1, 1],
 		[1, 1, 1],
+		[0, 0, 0],
 	]);
-	const after = halves(2, 1, [
+	const after = halves(3, 1, [
 		[1, 1, 1.25],
 		[0.5, 0.5, 0.5],
+		[0, 0, 0],
 	]);
-	expect(radianceDiff(before, after, 0.1)).toEqual({
-		texels: 2,
+	const diff = radianceDiff({ file: before }, { file: after }, 0.5);
+	expect(diff).toMatchObject({
+		texels: 3,
+		resampled: false,
+		compared: 2,
 		changed: 2,
 		changedShare: 1,
-		meanChange: (0.25 / 3 - 0.5) / 2,
+		darker: 1,
+		lighter: 1,
 	});
-	expect(radianceDiff(before, after, 0.3)).toMatchObject({ changed: 1, meanChange: -0.5 });
-	expect(radianceDiff(before, before, 0)).toEqual({
-		texels: 2,
+	expect(diff.meanChange).toBeCloseTo((0.25 / 3 - 0.5) / 2, 12);
+	expect(diff.comparedMeanChange).toBeCloseTo((0.25 / 3 - 0.5) / 2, 12);
+	// 1.25 is about 26 steps above 1 on the curve, and 0.5 about 68 steps below it.
+	expect(radianceDiff({ file: before }, { file: after }, 30)).toMatchObject({
+		changed: 1,
+		darker: 1,
+		lighter: 0,
+		meanChange: -0.5,
+	});
+	expect(radianceDiff({ file: before }, { file: after }, 30).comparedMeanChange).toBeCloseTo(
+		(0.25 / 3 - 0.5) / 2,
+		12,
+	);
+	expect(radianceDiff({ file: before }, { file: before }, 0)).toEqual({
+		texels: 3,
+		resampled: false,
+		compared: 2,
 		changed: 0,
 		changedShare: 0,
+		darker: 0,
+		lighter: 0,
 		meanChange: 0,
+		comparedMeanChange: 0,
 	});
-	// Each map's own encoding and scale apply.
-	const bytes = rgb8(2, 1, [
-		[255, 255, 255],
-		[255, 255, 255],
-	]);
-	expect(radianceDiff(bytes, before, 0).changed).toBe(0);
-	expect(() => radianceDiff(before, halves(1, 1, [[1, 1, 1]]), 0)).toThrow(
-		'the two radiance payloads are 2 x 1 and 1 x 1 texels, and a comparison needs one size',
-	);
+	// No lit texel in either map: nothing compares.
+	const dark = halves(1, 1, [[0, 0, 0]]);
+	expect(radianceDiff({ file: dark }, { file: dark }, 0.5)).toMatchObject({
+		compared: 0,
+		changedShare: 0,
+		comparedMeanChange: 0,
+	});
 });
 
-test('the direction diff measures angles and counts texels that became or stopped being zero', () => {
-	const before = directions(3, 1, [
+test("the radiance diff reads each map's encoding and scale, so a scale alone darkens every lit texel", () => {
+	const bytes = [
+		[200, 150, 100],
+		[6, 6, 6],
+	];
+	const full = rgb8(2, 1, bytes);
+	const table = srgbLinearTable();
+	const decoded = halves(
+		2,
+		1,
+		bytes.map((texel) => texel.map((byte) => table[byte] as number)),
+	);
+	// The same light in the other encoding moves no channel by half a step.
+	expect(radianceDiff({ file: full }, { file: decoded }, 0.5).changed).toBe(0);
+	// The bytes at half the scale: each lit texel is darker, and the mean is below 0.
+	const halved = radianceDiff({ file: full }, { file: { ...full, scale: 0.5 } }, 0.5);
+	expect(halved).toMatchObject({ compared: 2, changed: 2, darker: 2, lighter: 0 });
+	expect(halved.meanChange).toBeLessThan(0);
+	expect(halved.comparedMeanChange).toBe(halved.meanChange);
+	// One byte is one step: a texel one byte darker passes half a step, and not a step and a half.
+	const lower = rgb8(2, 1, [
+		[199, 150, 100],
+		[6, 6, 6],
+	]);
+	expect(radianceDiff({ file: full }, { file: lower }, 0.5)).toMatchObject({
+		changed: 1,
+		darker: 1,
+	});
+	expect(radianceDiff({ file: full }, { file: lower }, 1.5).changed).toBe(0);
+	// Near black a texel that goes from byte 6 to zero moves six steps, though its linear light
+	// moves by less than 0.002.
+	const black = rgb8(2, 1, [
+		[200, 150, 100],
+		[0, 0, 0],
+	]);
+	const gone = radianceDiff({ file: full }, { file: black }, 5.5);
+	expect(gone).toMatchObject({ compared: 2, changed: 1, darker: 1 });
+	expect(-gone.meanChange).toBeLessThan(0.002);
+});
+
+test("the radiance diff reads a map of another size at the first map's texel centres, through its loaded level", () => {
+	const lit = [0.5, 0.5, 0.5];
+	const before = halves(2, 1, [lit, lit]);
+	// The second map is twice as wide, and its last texel is gutter that the padding fills.
+	const file = halves(4, 1, [lit, lit, lit, [0, 0, 0]]);
+	const loaded = halves(4, 1, [lit, lit, lit, lit]);
+	// The second texel's centre falls between the last two texels: the file's gutter darkens it.
+	const raw = radianceDiff({ file: before }, { file }, 0.5);
+	expect(raw).toMatchObject({ resampled: true, compared: 2, changed: 1, darker: 1 });
+	expect(radianceDiff({ file: before }, { file, loaded }, 0.5)).toMatchObject({
+		resampled: true,
+		compared: 2,
+		changed: 0,
+	});
+	// The loaded level must have its file's size, and the threshold must be a number of 0 or more.
+	expect(() => radianceDiff({ file: before }, { file, loaded: before }, 0.5)).toThrow(
+		'the loaded radiance is 2 x 1 texels, and its file 4 x 1',
+	);
+	for (const threshold of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+		expect(() => radianceDiff({ file: before }, { file: before }, threshold)).toThrow(
+			`the radiance threshold is ${threshold}, and it takes a finite number of 0 or more`,
+		);
+});
+
+test('the direction diff measures angles and counts texels that became or stopped being zero, under lit radiance', () => {
+	// The fourth texel lies under no lit radiance in either map, so it does not compare.
+	const radiance = rgb8(4, 1, [
+		[9, 9, 9],
+		[9, 9, 9],
+		[9, 9, 9],
+		[0, 0, 0],
+	]);
+	const before = directions(4, 1, [
 		[127, 0, 0],
 		[0, 127, 0],
 		[0, 0, 0],
+		[127, 0, 0],
 	]);
-	const after = directions(3, 1, [
+	const after = directions(4, 1, [
 		[0, 127, 0],
-		[0, 127, 0],
+		[0, 0, 0],
 		[0, 0, 127],
+		[-127, 0, 0],
 	]);
-	const diff = directionDiff(before, after, 10);
-	expect(diff).toMatchObject({ texels: 3, changed: 2, zeroChanged: 1 });
-	expect(diff.changedShare).toBeCloseTo(2 / 3, 12);
+	const diff = directionDiff({ direction: before, radiance }, { direction: after, radiance }, 10);
+	expect(diff).toMatchObject({
+		texels: 4,
+		resampled: false,
+		compared: 3,
+		changed: 3,
+		becameZero: 1,
+		stoppedZero: 1,
+	});
+	expect(diff.changedShare).toBe(1);
 	expect(diff.maxAngle).toBeCloseTo(90, 9);
-	expect(directionDiff(before, after, 90)).toMatchObject({ changed: 1, zeroChanged: 1 });
-	expect(directionDiff(before, before, 0)).toEqual({
-		texels: 3,
+	expect(
+		directionDiff({ direction: before, radiance }, { direction: after, radiance }, 90),
+	).toMatchObject({ changed: 2, becameZero: 1, stoppedZero: 1 });
+	expect(
+		directionDiff({ direction: before, radiance }, { direction: before, radiance }, 0),
+	).toEqual({
+		texels: 4,
+		resampled: false,
+		compared: 3,
 		changed: 0,
 		changedShare: 0,
-		zeroChanged: 0,
+		becameZero: 0,
+		stoppedZero: 0,
 		maxAngle: 0,
 	});
+	// A texel that the second map's radiance lights compares too.
+	const lighter = rgb8(4, 1, [
+		[9, 9, 9],
+		[9, 9, 9],
+		[9, 9, 9],
+		[9, 9, 9],
+	]);
+	expect(
+		directionDiff({ direction: before, radiance }, { direction: after, radiance: lighter }, 179),
+	).toMatchObject({ compared: 4, changed: 3, becameZero: 1, stoppedZero: 1, maxAngle: 180 });
+});
+
+test("the direction diff reads a direction of another size at the first one's texel centres", () => {
+	const radiance = rgb8(2, 1, [
+		[9, 9, 9],
+		[9, 9, 9],
+	]);
+	const before = directions(2, 1, [
+		[127, 0, 0],
+		[127, 0, 0],
+	]);
+	// At the second texel's centre the wider direction blends a direction turned by 90 degrees with one
+	// along x, which turns the blend by 45 degrees.
+	const after = directions(4, 1, [
+		[127, 0, 0],
+		[127, 0, 0],
+		[127, 0, 0],
+		[0, 127, 0],
+	]);
+	const diff = directionDiff(
+		{ direction: before, radiance },
+		{
+			direction: after,
+			radiance: rgb8(
+				4,
+				1,
+				Array.from({ length: 4 }, () => [9, 9, 9]),
+			),
+		},
+		30,
+	);
+	expect(diff).toMatchObject({ resampled: true, compared: 2, changed: 1 });
+	expect(diff.maxAngle).toBeCloseTo(45, 9);
+	expect(() =>
+		directionDiff({ direction: before, radiance }, { direction: before, radiance }, -1),
+	).toThrow('the direction threshold is -1, and it takes a finite number of 0 or more');
 });

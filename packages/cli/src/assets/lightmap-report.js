@@ -74,8 +74,8 @@ near-black too, and at --min-radiance 0 nothing is. The exact zeros keep their o
 
 With models, it samples the map where each node of each model reads it, as the GPU does: the
 radiance with the bilinear filter at level 0 after the padding, and the direction at the level
-that the load makes, decoded as the engine decodes its encoding. The samples are the centres of
-the map's texels that lie inside each triangle, with a centre on an edge that two triangles share
+that the load makes, decoded as the engine decodes its encoding. The samples are the centers of
+the map's texels that lie inside each triangle, with a center on an edge that two triangles share
 counted once, and each triangle's centroid. The shares count texels of the map, not area on the
 screen. For each model and node it gives:
   - the share of samples whose radiance is exactly (0, 0, 0), and the share that are near-black;
@@ -91,7 +91,7 @@ screen. For each model and node it gives:
     gives it a weight above zero.
 The direction is in world space, so the cosines assume that the sketch places each model as the
 bake did. Without a normal map the shader gives the direction no weight, so a direction below the
-surface changes nothing there. Points and lines are left out, and so are texel centres more than
+surface changes nothing there. Points and lines are left out, and so are texel centers more than
 one map's width or height beyond its edge.
 
 The holes are listed worst first, in print and in the JSON report alike: those that samples touch,
@@ -196,6 +196,28 @@ export function parseLightmapReportArgs(args) {
 	const threshold = Number(values.threshold);
 	if (values.threshold.trim() === '' || !(threshold >= 0 && threshold <= 1))
 		throw new UsageError(`--threshold takes a share from 0 to 1, not "${values.threshold}"`);
+	const map = resolve(values.map);
+	return {
+		...parsed,
+		map,
+		meshes: meshes.map((mesh) => resolve(mesh)),
+		uv: values.uv === '0' ? 0 : 1,
+		threshold,
+		scale: pair(values.scale, '--scale'),
+		offset: pair(values.offset, '--offset'),
+		...mapOptions(values, [map]),
+	};
+}
+
+/**
+ * The options that the light-map commands share: the near-black line, the load's padding, the
+ * folder that stands for the site's root, which must hold each map, and the JSON report's file.
+ *
+ * @param {{ 'min-radiance'?: string, padding: string, root?: string, report?: string }} values
+ * @param {readonly string[]} maps The metadata files, as absolute paths.
+ * @returns {{ minRadiance: number, padding: number, root?: string, report?: string }}
+ */
+export function mapOptions(values, maps) {
 	const given = values['min-radiance'];
 	const minRadiance = given === undefined ? NEAR_BLACK_RADIANCE : Number(given);
 	if (given !== undefined && (given.trim() === '' || !(minRadiance >= 0 && minRadiance < Infinity)))
@@ -207,21 +229,17 @@ export function parseLightmapReportArgs(args) {
 		throw new UsageError(`--padding takes a whole number of 0 or more, not "${values.padding}"`);
 	if (values.report !== undefined && !/\.json$/i.test(values.report))
 		throw new UsageError(`--report must name a .json file, not "${values.report}"`);
-	const map = resolve(values.map);
 	const root = values.root === undefined ? undefined : resolve(values.root);
-	const fromRoot = root === undefined ? '' : relative(root, map);
-	if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot))
-		throw new UsageError(`--root must name a folder that holds the map, not "${values.root}"`);
+	for (const map of root === undefined ? [] : maps) {
+		const fromRoot = relative(/** @type {string} */ (root), map);
+		if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot))
+			throw new UsageError(
+				`--root must name a folder that holds ${maps.length === 1 ? 'the map' : 'both maps'}, not "${values.root}"`,
+			);
+	}
 	return {
-		...parsed,
-		map,
-		meshes: meshes.map((mesh) => resolve(mesh)),
-		uv: values.uv === '0' ? 0 : 1,
-		threshold,
 		minRadiance,
 		padding,
-		scale: pair(values.scale, '--scale'),
-		offset: pair(values.offset, '--offset'),
 		...(root !== undefined && { root }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 	};
@@ -341,10 +359,14 @@ export function parseLightmapReportArgs(args) {
  *
  * @typedef {object} ReadMap
  * @property {MapReport} report
+ * @property {RadiancePayload} [fileRadiance] The radiance file.
+ * @property {DirectionPayload} [fileDirection] The direction file.
  * @property {RadiancePayload} [radiance] The loaded radiance level.
  * @property {DirectionPayload} [direction] The loaded direction level.
  * @property {Int32Array} [labels] The hole of each loaded radiance texel, or -1.
  * @property {readonly ZeroRegion[]} regions
+ * @property {{ radiance: number, direction: number | null }} [payloadBytes] The bytes of the
+ *   radiance file and of the direction file, or null without one.
  */
 
 /** @param {unknown} error */
@@ -478,6 +500,12 @@ export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root =
 		bytes: new Int8Array(directionBytes),
 		width: file.directionWidth,
 		height: file.directionHeight,
+	};
+	read.fileRadiance = fileRadiance;
+	if (fileDirection) read.fileDirection = fileDirection;
+	read.payloadBytes = {
+		radiance: radianceBytes.byteLength,
+		direction: directionBytes ? directionBytes.byteLength : null,
 	};
 	read.radiance = { bytes: levels.radiance, width, height, encoding, scale };
 	if (levels.direction) {
@@ -1020,14 +1048,14 @@ export async function lightmapReport(args) {
 }
 
 /** @param {number} n */
-const whole = (n) => n.toLocaleString('en-US');
+export const whole = (n) => n.toLocaleString('en-US');
 
 /**
  * A share as a percentage, with three significant digits.
  *
  * @param {number} value
  */
-const percent = (value) => `${value === 0 ? '0' : Number((value * 100).toPrecision(3))}%`;
+export const percent = (value) => `${value === 0 ? '0' : Number((value * 100).toPrecision(3))}%`;
 
 /**
  * A share as a percentage with every digit that it holds, for a threshold that the user gave.
@@ -1040,7 +1068,7 @@ const exactPercent = (value) => `${Number((value * 100).toPrecision(12))}%`;
 const steps = (length) => length.toFixed(1);
 
 /** @param {number} value A radiance or a length, shown with three significant digits. */
-const figure = (value) => `${Number(value.toPrecision(3))}`;
+export const figure = (value) => `${Number(value.toPrecision(3))}`;
 
 /** @param {[number, number]} values */
 const shownPair = (values) =>

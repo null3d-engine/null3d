@@ -160,25 +160,63 @@ export interface LightMapReport {
 	readonly memory: LightMapMemory;
 }
 
-/** How the radiance of two maps of one size differs. */
-export interface RadianceDiff {
-	readonly texels: number;
-	/** The texels with a channel that moved by more than the threshold. */
-	readonly changed: number;
-	readonly changedShare: number;
-	/** The mean signed change of the changed texels, in linear light. Below 0 is darker. */
-	readonly meanChange: number;
+/**
+ * One light map's radiance, as a diff reads it: its file, which decides the texels that it lights,
+ * and its loaded level, after the load's padding, which gives the light that the engine draws.
+ */
+export interface RadianceDiffMap {
+	readonly file: RadiancePayload;
+	/** The level that the load makes, at the file's size. Without it, the file gives the light. */
+	readonly loaded?: RadiancePayload;
 }
 
-/** How the direction of two maps of one size differs. */
-export interface DirectionDiff {
+/**
+ * One light map's direction, as a diff reads it: its direction file, and its radiance file, which
+ * decides the texels under lit radiance.
+ */
+export interface DirectionDiffMap {
+	readonly direction: DirectionPayload;
+	readonly radiance: RadiancePayload;
+}
+
+/** How the radiance of two light maps differs, on the grid of the first. */
+export interface RadianceDiff {
+	/** The texels of the first map's grid. */
 	readonly texels: number;
-	/** The texels whose angle passed the threshold, or whose length became or stopped being zero. */
+	/** True when the second map has another size, and is read at the first map's texel centres. */
+	readonly resampled: boolean;
+	/** The texels that compare: those that a lit texel of either file overlaps. */
+	readonly compared: number;
+	/** The compared texels with a channel that moved by more than the threshold. */
 	readonly changed: number;
+	/** `changed` as a share of `compared`, or 0 when no texel compares. */
 	readonly changedShare: number;
-	/** The texels of zero length in one map and not in the other. */
-	readonly zeroChanged: number;
-	/** The largest angle between two texels that are not zero, in degrees. */
+	/** The changed texels whose signed change is below 0, and those whose change is above it. */
+	readonly darker: number;
+	readonly lighter: number;
+	/** The mean signed change of the changed texels, in linear light, or 0 without one. */
+	readonly meanChange: number;
+	/** The mean signed change of every compared texel, in linear light: the page's change. */
+	readonly comparedMeanChange: number;
+}
+
+/** How the direction of two light maps differs, on the grid of the first map's direction file. */
+export interface DirectionDiff {
+	/** The texels of the first map's direction file. */
+	readonly texels: number;
+	/** True when the second direction has another size, and is read at the first one's texel centres. */
+	readonly resampled: boolean;
+	/** The texels that compare: those that a lit texel of either radiance file overlaps. */
+	readonly compared: number;
+	/** The compared texels whose angle passed the threshold, or whose length became or stopped being zero. */
+	readonly changed: number;
+	/** `changed` as a share of `compared`, or 0 when no texel compares. */
+	readonly changedShare: number;
+	/** The compared texels of zero length in the second map and not in the first. */
+	readonly becameZero: number;
+	/** The compared texels of zero length in the first map and not in the second. */
+	readonly stoppedZero: number;
+	/** The largest angle between two compared texels that are not zero, in degrees. */
 	readonly maxAngle: number;
 }
 
@@ -321,18 +359,28 @@ export declare function directionWeight(
 ): number;
 
 /**
- * How the radiance of two maps of one size differs, in linear light. Throws an `Error` for maps of
- * two sizes.
+ * How the radiance of two light maps differs as the engine draws them, on the grid of `before`.
+ * The texels that a lit texel of either file overlaps compare, and `after` is read through the
+ * bilinear filter at the texel centres of `before` when its size differs. A texel changes when a
+ * channel moves by more than `thresholdSteps` steps of the sRGB curve, where one step is one sRGB
+ * byte at scale 1, in linear light times each map's scale. Throws an `Error` when a payload's bytes
+ * do not match its size, a loaded level's size is not its file's, or the threshold is not a finite
+ * number of 0 or more.
  */
 export declare function radianceDiff(
-	before: RadiancePayload,
-	after: RadiancePayload,
-	threshold: number,
+	before: RadianceDiffMap,
+	after: RadianceDiffMap,
+	thresholdSteps: number,
 ): RadianceDiff;
 
-/** How the direction of two maps of one size differs. Throws an `Error` for maps of two sizes. */
+/**
+ * How the direction of two light maps differs, on the grid of the direction file of `before`. The
+ * texels that a lit texel of either radiance file overlaps compare, and the direction of `after` is
+ * read through the bilinear filter at the texel centres of `before` when its size differs. Throws an `Error` when a payload's bytes do not match its size, or the threshold is
+ * not a finite number of 0 or more.
+ */
 export declare function directionDiff(
-	before: DirectionPayload,
-	after: DirectionPayload,
+	before: DirectionDiffMap,
+	after: DirectionDiffMap,
 	thresholdDegrees: number,
 ): DirectionDiff;

@@ -173,6 +173,14 @@ null3d assets impostor <arguments>
 	--out: string
 	--texels: string
 	--views: string
+null3d assets lightmap-diff <arguments>
+	--angle: string = "5"
+	--help, -h: boolean = false
+	--min-radiance: string
+	--padding: string
+	--report: string
+	--root: string
+	--threshold: string = "0.5"
 null3d assets lightmap-report
 	--help, -h: boolean = false
 	--map: string

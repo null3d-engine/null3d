@@ -3489,11 +3489,19 @@ export declare const DIRECTION_TOLERANCE: 2;
 export declare const DIRECTION_UNIT: 127;
 
 export interface DirectionDiff {
+	readonly becameZero: number;
 	readonly changed: number;
 	readonly changedShare: number;
+	readonly compared: number;
 	readonly maxAngle: number;
+	readonly resampled: boolean;
+	readonly stoppedZero: number;
 	readonly texels: number;
-	readonly zeroChanged: number;
+}
+
+export interface DirectionDiffMap {
+	readonly direction: DirectionPayload;
+	readonly radiance: RadiancePayload;
 }
 
 export interface DirectionPayload {
@@ -3601,8 +3609,18 @@ export declare const NEAR_BLACK_RADIANCE: number;
 export interface RadianceDiff {
 	readonly changed: number;
 	readonly changedShare: number;
+	readonly compared: number;
+	readonly comparedMeanChange: number;
+	readonly darker: number;
+	readonly lighter: number;
 	readonly meanChange: number;
+	readonly resampled: boolean;
 	readonly texels: number;
+}
+
+export interface RadianceDiffMap {
+	readonly file: RadiancePayload;
+	readonly loaded?: RadiancePayload;
 }
 
 export interface RadiancePayload {
@@ -3647,7 +3665,7 @@ export interface ZeroRegions {
 }
 
 export declare function bilinearTexels(width: number, height: number, u: number, v: number): [number, number, number, number, number, number];
-export declare function directionDiff(before: DirectionPayload, after: DirectionPayload, thresholdDegrees: number): DirectionDiff;
+export declare function directionDiff(before: DirectionDiffMap, after: DirectionDiffMap, thresholdDegrees: number): DirectionDiff;
 export declare function directionLevelSize(width: number, height: number): [number, number];
 export declare function directionSrgbBytes(): Uint8Array;
 export declare function directionStats(direction: DirectionPayload, litRadiance?: RadiancePayload): DirectionStats;
@@ -3660,7 +3678,7 @@ export declare function lightMapStats(radiance: RadiancePayload, direction?: Dir
 export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
 export declare function nearBlack(red: number, green: number, blue: number, minRadiance?: number): boolean;
 export declare function payloadAddress(name: string, metadata: URL | string): URL;
-export declare function radianceDiff(before: RadiancePayload, after: RadiancePayload, threshold: number): RadianceDiff;
+export declare function radianceDiff(before: RadianceDiffMap, after: RadianceDiffMap, thresholdSteps: number): RadianceDiff;
 export declare function radianceStats(radiance: RadiancePayload, minRadiance?: number): RadianceStats;
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
 export declare function readLightMap(text: string): LightMapFile;

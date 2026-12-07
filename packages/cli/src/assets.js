@@ -38,6 +38,11 @@ const COMMANDS = {
 			'Reads a light map as the engine loads it, and samples it at each node of the models that it lights: zero light, directions below the surface, holes',
 		load: () => import('./assets/lightmap-report.js'),
 	},
+	'lightmap-diff': {
+		summary:
+			'Compares two light maps as the engine draws them: payload sizes, zero shares, the radiance texels that got darker or lighter, the directions that turned',
+		load: () => import('./assets/lightmap-diff.js'),
+	},
 	budget: {
 		summary:
 			"Reports a scene's load by class and for its first view: downloads, texture memory, pipelines, triangles and draws",

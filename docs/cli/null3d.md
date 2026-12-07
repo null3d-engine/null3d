@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -1084,6 +1084,48 @@ The command exits with 1 in these cases:
 - A node's share of exact-zero, near-black or below -0.5 samples is more than `--threshold`. A share equal to it passes.
 
 W1440 and W1444 are warnings, which leave the exit code at 0. The command raises no W1445: it prints the map's memory, and `assets budget` judges it against the page's. It raises no W1446 either, since that needs the scene's lights. The page's lighting check raises it.
+
+### assets lightmap-diff
+
+`assets lightmap-diff` compares two light maps, each read as `assets.loadLightMap` reads it, so a re-bake can be reviewed without a renderer. It names a page that got darker or lighter before the page reaches a frame. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets lightmap-diff public/light/hall-old.json public/light/hall.json
+bunx @null3d/cli assets lightmap-diff old/hall.json public/light/hall.json --threshold 4 --angle 10 --report diff.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--threshold <steps>` | The steps of the sRGB curve that a radiance channel must pass to count as changed: a finite number of 0 or more | 0.5 steps |
+| `--angle <degrees>` | The turn that a direction must pass to count as changed | 5 degrees |
+| `--min-radiance <linear>` | The near-black line of each map's share, in linear light after the file's `scale` | The decode of sRGB byte 8, about 0.0024 |
+| `--padding <texels>` | The load's `padding` | 8 |
+| `--root <folder>` | The folder that stands for the site's root. It must hold both maps | A page named from the site's root fails. Any other name is read from its map's folder |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For each map, the report gives the sizes, the encoding, the scale and the bytes of each payload. It also gives the shares of radiance texels that are exactly zero and near-black. The direction's length range is a share of a unit vector, without the zero-length texels.
+
+The radiance compares as the engine draws it, on the old map's grid. Each map's light is its level after the load's padding, in linear light times its file's `scale`. So two encodings and two scales compare. The texels that a lit texel of either file overlaps compare, and a texel that both files leave black is gutter.
+
+When the new map has another size, the command reads it at the old map's texel centers through the bilinear filter. The report says so. The read takes the level after the padding, so the gutter's black does not darken a lit edge.
+
+A small hole that the padding fills reads as its fill, as it draws. The report's line says so, and each map's zero share and W1440 count still show the hole.
+
+A radiance texel changed when one of its channels moved by more than `--threshold` steps of the sRGB curve. Each channel is first decoded to linear light and multiplied by its file's `scale`. One step is one sRGB byte at scale 1, and the curve goes on above 1 for a half-float or a scaled map.
+
+Steps read alike near black and in the light, where linear light does not. A texel that goes from byte 6 to 0 moves by about 0.002 in linear light, and by six steps. The default of half a step counts any change of a byte. It leaves out the rounding of a re-encode between `rgb8` and `rgba16float`, which moves a channel by less than half a step.
+
+For the radiance, the report gives these figures:
+
+- The compared texels, those that changed, and their share.
+- How many changed texels got darker, and how many got lighter.
+- The mean signed change in linear light, over the changed texels and over every compared texel. The second is the page's change. Below 0 the page got darker.
+
+The directions compare as their files hold them, on the old direction file's grid. They compare over the texels that a lit radiance texel of either map overlaps. The load's padding fills a zero-length texel with a neighbor's direction, so the files keep the texels that became or stopped being zero. A direction of another size is read through the bilinear filter, and a zero texel in the blend leaves its direction as it is.
+
+A direction texel changed when it turned by more than `--angle` degrees, or became or stopped being zero. The report counts each of these, and gives the largest turn. The rounding of a direction's bytes turns it by less than half a degree. So two roundings of one direction differ by less than a degree, and the default of 5 degrees leaves them out.
+
+The command exits with 1 when a map cannot be read: the engine refuses it, or a page cannot be read. It prints each map's faults and warnings, and they leave the exit code at 0.
 
 ### assets budget
 

@@ -311,20 +311,21 @@ function zeroMask(radiance) {
 }
 
 /**
- * Marks in `lit` each texel of a direction grid that any part of a lit radiance texel overlaps:
- * one that `zeros` does not mark. Both grids span the same page, so on each side a direction
- * texel covers every radiance texel that reaches inside its span.
+ * Marks in `lit` each texel of a grid, such as a direction level's, that any part of a lit radiance
+ * texel overlaps: one that `zeros` does not mark. Both grids span the same page, so on each side a
+ * texel of the grid covers every radiance texel that reaches inside its span. At the radiance's
+ * own size, each texel covers itself alone.
  *
  * @param {Uint8Array} zeros
  * @param {{ width: number, height: number }} radiance
- * @param {import('./stats').DirectionPayload} direction
+ * @param {{ width: number, height: number }} grid
  * @param {Uint8Array} lit
  */
-function markLit(zeros, radiance, direction, lit) {
+function markLit(zeros, radiance, grid, lit) {
 	const { width, height } = radiance;
-	const columns = direction.width;
-	const rows = direction.height;
-	// An edge between two direction texels ends the radiance texels of the one before it at the
+	const columns = grid.width;
+	const rows = grid.height;
+	// An edge between two texels of the grid ends the radiance texels of the one before it at the
 	// first radiance texel past the edge, and starts those of the next at the texel that holds it.
 	for (let y = 0, top = 0; y < rows; y++) {
 		const down = ((y + 1) * height) / rows;
@@ -930,116 +931,206 @@ export function directionWeight(out, stored, normal, shading) {
 }
 
 /**
- * How the radiance of two maps of the same size differs, texel by texel, in linear light times each
- * map's scale. A texel changes when one of its channels moves by more than `threshold`. Its signed
- * change is the mean of its three channels' changes from `before` to `after`, so a negative
- * `meanChange` names a darker map.
+ * A linear light value's place on the sRGB curve, in steps of one sRGB byte at scale 1. Above 1 the
+ * curve goes on by its own formula, so a half-float map and a scaled map have steps too.
  *
- * @param {import('./stats').RadiancePayload} before
- * @param {import('./stats').RadiancePayload} after
+ * @param {number} value
+ */
+function srgbSteps(value) {
+	return (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055) * 255;
+}
+
+/**
+ * Throws when a diff's threshold is not a finite number of 0 or more.
+ *
  * @param {number} threshold
+ * @param {string} name
+ */
+function requireThreshold(threshold, name) {
+	if (!(threshold >= 0 && threshold < Infinity))
+		throw new Error(
+			`the ${name} threshold is ${threshold}, and it takes a finite number of 0 or more`,
+		);
+}
+
+/**
+ * Marks in a mask of a grid of `width` x `height` texels each texel that a lit texel of either
+ * radiance payload overlaps, by the rule of `markLit`. Both payloads span the same page.
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {import('./stats').RadiancePayload} a
+ * @param {import('./stats').RadiancePayload} b
+ * @returns {Uint8Array}
+ */
+function litInEither(width, height, a, b) {
+	const grid = { width, height };
+	const lit = new Uint8Array(width * height);
+	const other = new Uint8Array(width * height);
+	markLit(zeroMask(a), a, grid, lit);
+	markLit(zeroMask(b), b, grid, other);
+	for (let texel = 0; texel < lit.length; texel++) if (other[texel] === 1) lit[texel] = 1;
+	return lit;
+}
+
+/**
+ * How the radiance of two light maps differs as the engine draws them, on the grid of `before`.
+ * Each map's file decides the texels that it lights, and its loaded level gives the light that the
+ * engine draws. The texels that a lit texel of either file overlaps compare; a texel that both
+ * files leave black is gutter. At another size, `after` is read through the bilinear filter at the
+ * texel centres of `before`. A texel changes when one of its channels moves by more than
+ * `thresholdSteps` steps of the sRGB curve, in linear light times each map's scale. Its signed
+ * change is the mean of its three channels' changes from `before` to `after`.
+ *
+ * @param {import('./stats').RadianceDiffMap} before
+ * @param {import('./stats').RadianceDiffMap} after
+ * @param {number} thresholdSteps
  * @returns {import('./stats').RadianceDiff}
  */
-export function radianceDiff(before, after, threshold) {
-	requireSameSize(before, after, 'radiance');
-	requireSize(
-		before.bytes,
-		before.width,
-		before.height,
-		radianceTexelBytes(before.encoding),
-		'radiance',
-	);
-	requireSize(
-		after.bytes,
-		after.width,
-		after.height,
-		radianceTexelBytes(after.encoding),
-		'radiance',
-	);
-	const texels = before.width * before.height;
+export function radianceDiff(before, after, thresholdSteps) {
+	requireThreshold(thresholdSteps, 'radiance');
+	const old = drawnRadiance(before);
+	const next = drawnRadiance(after);
+	const { width, height } = old;
+	const resampled = next.width !== width || next.height !== height;
+	const lit = litInEither(width, height, before.file, after.file);
+	const sample = [0, 0, 0];
+	let compared = 0;
 	let changed = 0;
+	let darker = 0;
+	let lighter = 0;
 	let total = 0;
-	for (let texel = 0; texel < texels; texel++) {
-		let largest = 0;
-		let sum = 0;
-		for (let c = 0; c < 3; c++) {
-			const change = radianceValue(after, texel, c) - radianceValue(before, texel, c);
-			sum += change;
-			if (Math.abs(change) > largest) largest = Math.abs(change);
-		}
-		if (largest > threshold) {
+	let changedTotal = 0;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const texel = y * width + x;
+			if (lit[texel] === 0) continue;
+			compared++;
+			if (resampled) sampleRadiance(sample, next, (x + 0.5) / width, (y + 0.5) / height);
+			else for (let c = 0; c < 3; c++) sample[c] = radianceValue(next, texel, c);
+			let moved = 0;
+			let sum = 0;
+			for (let c = 0; c < 3; c++) {
+				const was = radianceValue(old, texel, c);
+				const now = /** @type {number} */ (sample[c]);
+				sum += now - was;
+				moved = Math.max(moved, Math.abs(srgbSteps(now) - srgbSteps(was)));
+			}
+			const change = sum / 3;
+			total += change;
+			if (moved <= thresholdSteps) continue;
 			changed++;
-			total += sum / 3;
+			changedTotal += change;
+			if (change < 0) darker++;
+			else if (change > 0) lighter++;
 		}
-	}
 	return {
-		texels,
+		texels: width * height,
+		resampled,
+		compared,
 		changed,
-		changedShare: changed / texels,
-		meanChange: changed === 0 ? 0 : total / changed,
+		changedShare: compared === 0 ? 0 : changed / compared,
+		darker,
+		lighter,
+		meanChange: changed === 0 ? 0 : changedTotal / changed,
+		comparedMeanChange: compared === 0 ? 0 : total / compared,
 	};
 }
 
 /**
- * How the direction of two maps of the same size differs, texel by texel. A texel changes when the
- * angle between its two directions passes `thresholdDegrees`, or when it has zero length in one map
- * and not in the other; `zeroChanged` counts the second kind, which `maxAngle` leaves out.
+ * The radiance that a diff reads for a map: its loaded level, or its file without one. Throws when
+ * a payload's bytes do not match its size, or the level's size is not the file's.
  *
- * @param {import('./stats').DirectionPayload} before
- * @param {import('./stats').DirectionPayload} after
+ * @param {import('./stats').RadianceDiffMap} map
+ * @returns {import('./stats').RadiancePayload}
+ */
+function drawnRadiance({ file, loaded }) {
+	requireSize(file.bytes, file.width, file.height, radianceTexelBytes(file.encoding), 'radiance');
+	if (!loaded) return file;
+	requireSize(
+		loaded.bytes,
+		loaded.width,
+		loaded.height,
+		radianceTexelBytes(loaded.encoding),
+		'radiance',
+	);
+	if (loaded.width !== file.width || loaded.height !== file.height)
+		throw new Error(
+			`the loaded radiance is ${loaded.width} x ${loaded.height} texels, and its file ${file.width} x ${file.height}`,
+		);
+	return loaded;
+}
+
+/**
+ * How the direction of two light maps differs, on the grid of the direction file of `before`. The
+ * texels that a lit texel of either radiance file overlaps compare. At another size, the direction
+ * of `after` is read through the bilinear filter at the texel centres of `before`; a zero texel in
+ * the blend shortens it and leaves its direction as it is. A texel changes when the angle between
+ * its two directions passes `thresholdDegrees`, or when it has zero length in one map and not in the
+ * other, which `maxAngle` leaves out.
+ *
+ * @param {import('./stats').DirectionDiffMap} before
+ * @param {import('./stats').DirectionDiffMap} after
  * @param {number} thresholdDegrees
  * @returns {import('./stats').DirectionDiff}
  */
 export function directionDiff(before, after, thresholdDegrees) {
-	requireSameSize(before, after, 'direction');
-	requireSize(before.bytes, before.width, before.height, DIRECTION_BYTES, 'direction');
-	requireSize(after.bytes, after.width, after.height, DIRECTION_BYTES, 'direction');
-	const texels = before.width * before.height;
-	const a = before.bytes;
-	const b = after.bytes;
+	requireThreshold(thresholdDegrees, 'direction');
+	const old = before.direction;
+	const next = after.direction;
+	requireSize(old.bytes, old.width, old.height, DIRECTION_BYTES, 'direction');
+	requireSize(next.bytes, next.width, next.height, DIRECTION_BYTES, 'direction');
+	for (const { radiance } of [before, after])
+		requireSize(
+			radiance.bytes,
+			radiance.width,
+			radiance.height,
+			radianceTexelBytes(radiance.encoding),
+			'radiance',
+		);
+	const { width, height } = old;
+	const resampled = next.width !== width || next.height !== height;
+	const lit = litInEither(width, height, before.radiance, after.radiance);
+	const sample = [0, 0, 0];
+	let compared = 0;
 	let changed = 0;
-	let zeroChanged = 0;
+	let becameZero = 0;
+	let stoppedZero = 0;
 	let maxAngle = 0;
-	for (let at = 0; at < texels * DIRECTION_BYTES; at += DIRECTION_BYTES) {
-		const ax = i8(a, at);
-		const ay = i8(a, at + 1);
-		const az = i8(a, at + 2);
-		const bx = i8(b, at);
-		const by = i8(b, at + 1);
-		const bz = i8(b, at + 2);
-		const lengthA = Math.hypot(ax, ay, az);
-		const lengthB = Math.hypot(bx, by, bz);
-		if (lengthA === 0 || lengthB === 0) {
-			if (lengthA !== lengthB) {
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const texel = y * width + x;
+			if (lit[texel] === 0) continue;
+			compared++;
+			const at = texel * DIRECTION_BYTES;
+			const ax = i8(old.bytes, at);
+			const ay = i8(old.bytes, at + 1);
+			const az = i8(old.bytes, at + 2);
+			if (resampled) sampleDirection(sample, next, (x + 0.5) / width, (y + 0.5) / height);
+			else for (let c = 0; c < 3; c++) sample[c] = i8(next.bytes, at + c);
+			const [bx, by, bz] = /** @type {[number, number, number]} */ (sample);
+			const lengthA = Math.hypot(ax, ay, az);
+			const lengthB = Math.hypot(bx, by, bz);
+			if (lengthA === 0 || lengthB === 0) {
+				if (lengthA !== 0) becameZero++;
+				else if (lengthB !== 0) stoppedZero++;
+				else continue;
 				changed++;
-				zeroChanged++;
+				continue;
 			}
-			continue;
+			const cosine = (ax * bx + ay * by + az * bz) / (lengthA * lengthB);
+			const angle = (Math.acos(clamp(cosine, -1, 1)) * 180) / Math.PI;
+			if (angle > maxAngle) maxAngle = angle;
+			if (angle > thresholdDegrees) changed++;
 		}
-		const cosine = (ax * bx + ay * by + az * bz) / (lengthA * lengthB);
-		const angle = (Math.acos(clamp(cosine, -1, 1)) * 180) / Math.PI;
-		if (angle > maxAngle) maxAngle = angle;
-		if (angle > thresholdDegrees) changed++;
-	}
 	return {
-		texels,
+		texels: width * height,
+		resampled,
+		compared,
 		changed,
-		changedShare: changed / texels,
-		zeroChanged,
+		changedShare: compared === 0 ? 0 : changed / compared,
+		becameZero,
+		stoppedZero,
 		maxAngle,
 	};
-}
-
-/**
- * Throws when two payloads differ in size.
- *
- * @param {{ width: number, height: number }} a
- * @param {{ width: number, height: number }} b
- * @param {string} name
- */
-function requireSameSize(a, b, name) {
-	if (a.width !== b.width || a.height !== b.height)
-		throw new Error(
-			`the two ${name} payloads are ${a.width} x ${a.height} and ${b.width} x ${b.height} texels, and a comparison needs one size`,
-		);
 }
