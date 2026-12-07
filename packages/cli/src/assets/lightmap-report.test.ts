@@ -1077,20 +1077,41 @@ describe('the pages', () => {
 		expect(rooted.code).toBe(0);
 		expect(rooted.report.map.faults).toEqual([]);
 		expect(rooted.report.map.figures?.file.radiance.zero).toBe(0);
-		// Without --root, a name that leaves the map's folder fails and names --root. A name that
-		// climbs out and back into a folder of the map's folder's name counts as leaving it.
-		for (const name of ['/pages.bin?v=2', '../pages.bin', '../maps/pages.bin']) {
+		// Without --root, a name from the site's root fails and names --root, rather than read the
+		// file of that name in the map's folder. A backslash starts at the root too, as in a page.
+		for (const name of ['/pages.bin?v=2', '\\pages.bin']) {
 			writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: name }));
 			const unrooted = await report('--map', path);
 			expect(unrooted.code).toBe(1);
 			expect(unrooted.report.map.faults).toEqual([
 				{
 					code: null,
-					message: `its radianceFile ${name} is named from the site's root or from above the map's folder; give --root, the folder that stands for the site's root`,
+					message: `its radianceFile ${name} is named from the site's root; give --root, the folder that stands for the site's root`,
 				},
 			]);
-			expect((await report('--map', path, '--root', site)).code).toBe(0);
+			const found = await report('--map', path, '--root', site);
+			expect(found.code).toBe(0);
+			expect(found.report.map.figures?.file.radiance.zero).toBe(0);
 		}
+		// A name that climbs out of the map's folder is read from the map's folder on disk, as a
+		// page reads it from the map's address, with no root.
+		mkdirSync(join(site, 'textures'));
+		writeFileSync(
+			join(site, 'textures', 'x.bin'),
+			readFileSync(join(scratch, 'rooted-radiance.bin')),
+		);
+		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: '../textures/x.bin' }));
+		const climbed = await report('--map', path);
+		expect(climbed.code).toBe(0);
+		expect(climbed.report.map.faults).toEqual([]);
+		expect(climbed.report.map.figures?.file.radiance.zero).toBe(0);
+		// With --root, a climb above the root stops at it, as a page's address does: from a root at
+		// the map's folder, ../pages.bin is the folder's own all-zero page.
+		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: '../pages.bin' }));
+		expect((await report('--map', path)).report.map.figures?.file.radiance.zero).toBe(0);
+		const clamped = await report('--map', path, '--root', join(site, 'maps'));
+		expect(clamped.report.map.faults).toEqual([]);
+		expect(clamped.report.map.figures?.file.radiance.zero).toBe(4);
 		// A name from the map's folder needs no root.
 		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: 'pages.bin?v=2' }));
 		const local = await report('--map', path);

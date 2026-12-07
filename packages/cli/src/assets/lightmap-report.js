@@ -6,7 +6,7 @@
 // points below the surface, the samples outside 0 to 1, the meshes without the set, and the holes
 // that each node samples. Nothing is written but the report.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
 import { needleLightMap, needlePlacement } from '@null3d/engine/light-map-placement';
 import {
 	bilinearTexels,
@@ -123,8 +123,10 @@ Options:
   --padding <texels>      The load's padding, as assets.loadLightMap takes it (${DEFAULT_LIGHT_MAP_PADDING})
   --scale <u,v>           The coordinates' scale for nodes without a Needle placement (1,1)
   --offset <u,v>          The coordinates' offset for nodes without a Needle placement (0,0)
-  --root <folder>         The folder that stands for the site's root; it must hold the map (without
-                          it, a page named from the root or from above the map's folder fails)
+  --root <folder>         The folder that stands for the site's root; it must hold the map. Without
+                          it, a page named from the root, such as /light/page.bin, fails, and any
+                          other name is read from the map's folder on disk, where a name that
+                          climbs above the site's root cannot be detected
   --report <file.json>    Also write the report as a JSON file`;
 
 /**
@@ -348,20 +350,26 @@ export function parseLightmapReportArgs(args) {
 /** @param {unknown} error */
 const reasonOf = (error) => (error instanceof Error ? error.message : String(error));
 
+/** The site whose addresses `fromSiteRoot` reads a page's name against. */
+const PLACEHOLDER_SITE = 'https://root.invalid';
+
 /**
- * True when a page's name reaches outside the metadata's folder on its own site: a name from the
- * site's root, or one that climbs above the folder. Where such a name lands depends on the site's
- * root. The name is read from two folders of different names, so a name that climbs out and back
- * into a folder of the same name counts too.
+ * True when a page's name starts at its site's root, such as `/light/page.bin`: where it lands
+ * depends on the root, which the map's own folder does not give. The name is read from two folders
+ * of different names, each deeper than the name can climb, so a name from the root lands at one
+ * place from both, and any other name of the site lands inside each folder.
  *
  * @param {string} name
  */
-function leavesFolder(name) {
-	return ['one', 'two'].some((folder) => {
-		const metadata = new URL(`https://root.invalid/${folder}/map.json`);
-		const address = payloadAddress(name, metadata);
-		return address.origin === metadata.origin && !address.pathname.startsWith(`/${folder}/`);
-	});
+function fromSiteRoot(name) {
+	const [first, second] = ['a', 'b'].map((folder) =>
+		payloadAddress(name, `${PLACEHOLDER_SITE}/${`${folder}/`.repeat(name.length + 1)}map.json`),
+	);
+	return (
+		first?.origin === PLACEHOLDER_SITE &&
+		second?.origin === PLACEHOLDER_SITE &&
+		first.pathname === second.pathname
+	);
 }
 
 /**
@@ -369,16 +377,17 @@ function leavesFolder(name) {
  *
  * @param {string} name
  * @param {string} path The metadata file.
- * @param {string | undefined} root The folder that stands for the site's root, when known.
+ * @param {string | undefined} root The folder that stands for the site's root, when known. Without
+ *   it, a name from the root is a fault, and any other name is read from the map's own folder.
  * @param {string} key The metadata member that names it.
  * @returns {ArrayBuffer}
  */
 function pageBytes(name, path, root, key) {
-	if (root === undefined && leavesFolder(name))
+	if (root === undefined && fromSiteRoot(name))
 		throw new Error(
-			`its ${key} ${name} is named from the site's root or from above the map's folder; give --root, the folder that stands for the site's root`,
+			`its ${key} ${name} is named from the site's root; give --root, the folder that stands for the site's root`,
 		);
-	const place = pagePlace(name, path, root ?? dirname(path));
+	const place = pagePlace(name, path, root ?? parse(path).root);
 	if ('address' in place)
 		throw new Error(
 			`its ${key} is served from another site, at ${place.address}, so the command cannot read it`,
@@ -402,7 +411,7 @@ function pageBytes(name, path, root, key) {
  * @param {number} padding
  * @param {number} [minRadiance]
  * @param {string} [root] The folder that stands for the site's root. Without it, a page named from
- *   the root or from above the map's folder is a fault.
+ *   the root is a fault, and any other name is read from the map's own folder.
  * @returns {ReadMap}
  */
 export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root = undefined) {

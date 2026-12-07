@@ -1046,7 +1046,7 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 | `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | The decode of sRGB byte 8, about 0.0024 |
 | `--padding <texels>` | The load's `padding` | 8 |
 | `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
-| `--root <folder>` | The folder that stands for the site's root. It must hold the map | A page named from the site's root, or from above the map's folder, fails |
+| `--root <folder>` | The folder that stands for the site's root. It must hold the map | A page named from the site's root fails. Any other name is read from the map's folder |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 
 For the map, the report gives these figures:
@@ -1058,7 +1058,9 @@ For the map, the report gives these figures:
 
 The report lists at most 20 holes, worst first, in print and in the JSON file alike. The holes that a node's samples touch come first, then the largest. It counts the holes that it leaves out, and the JSON file's `cut` says whether it left any out.
 
-The command finds each page as the loader does, from the metadata's address, and a page named from the map's folder needs no root. Where a page named from the site's root, or from above the map's folder, lands depends on the root. So without `--root`, such a page fails and the message names `--root`. A page that another site serves cannot be read, so the map fails too.
+The command finds each page as the loader does, from the metadata's address. A page named from the site's root, such as `/light/page.bin`, lands where the root is, so without `--root` it fails, and the message names `--root`. Any other name, one that climbs above the map's folder too, is read from the map's folder on disk. A page's address stops at the site's root, so with `--root` a climb above it stops there too.
+
+Without `--root`, a name that climbs above the site's root cannot be detected. A page that another site serves cannot be read, so the map fails.
 
 For each model and each of its nodes, the report gives these figures:
 
