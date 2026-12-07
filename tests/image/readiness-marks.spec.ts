@@ -25,7 +25,6 @@ const MARKS = [
 	'upload-done',
 	'textures-resident',
 	'first-frame',
-	'settled',
 ] as const;
 
 type Mark = (typeof MARKS)[number];
@@ -44,7 +43,6 @@ const ORDER: readonly (readonly [Mark, Mark])[] = [
 	['setup-end', 'upload-done'],
 	['pipelines-ready', 'first-frame'],
 	['textures-resident', 'first-frame'],
-	['first-frame', 'settled'],
 ];
 
 /** The figures of the engine's own measurement that the marks repeat. */
@@ -91,9 +89,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 				`engine.html?gpu=${gpu}&preset=medium&sketch=textured&seconds=0.5&${mode.query}`,
 			);
 			const canvas = page.locator('canvas');
-			// The last marks come once the GPU has finished the first frame and holds every texture,
-			// and once the scene has settled after it; the others are in place by then.
-			for (const last of ['first-frame', 'textures-resident', 'settled'])
+			// The last two marks come once the GPU has finished the first frame and holds every
+			// texture; the others are in place by then.
+			for (const last of ['first-frame', 'textures-resident'])
 				await expect(canvas).toHaveAttribute(`data-null3d-${last}`, TIME, {
 					timeout: 30_000,
 				});
@@ -117,10 +115,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(Number(attributes['data-null3d-pipelines-count'])).toBeGreaterThan(0);
 
 			// The page's performance timeline holds a mark of the same name at each time.
+			// The settled scene's mark comes after the start, whenever the scene's later work ends, and
+			// may come between the reads of the canvas and of the timeline, so the start's marks leave
+			// it out.
 			const entries = await page.evaluate(() =>
 				performance
 					.getEntriesByType('mark')
-					.filter((entry) => entry.name.startsWith('null3d-'))
+					.filter((entry) => entry.name.startsWith('null3d-') && entry.name !== 'null3d-settled')
 					.map((entry) => [entry.name, entry.startTime] as const),
 			);
 			expect(entries.map(([name]) => name).sort()).toEqual(
