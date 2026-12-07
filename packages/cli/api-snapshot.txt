@@ -367,6 +367,7 @@ type ClusterSummary = {
 type Codec = "etc1s" | "uastc";
 
 type CoverageGroup = {
+	unrounded?: Float32Array<ArrayBufferLike> | undefined;
 	uvs: Float32Array;
 	wrapS: WrapCode;
 	wrapT: WrapCode;
