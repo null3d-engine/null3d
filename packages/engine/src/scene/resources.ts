@@ -148,6 +148,7 @@ import {
 	PERMUTATION_TRANSLUCENCY,
 	PERMUTATION_TRANSMISSION,
 	SIZE_MAP_ROWS,
+	VERTEX_UV1,
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
@@ -561,9 +562,25 @@ export class MeshGeometry {
 			this.automaticOff = true;
 			this.dropBuilt(call);
 		}
+		const layout = this.vertexLayout();
+		const vertices = count ?? layout.count - start;
+		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+	}
+
+	/**
+	 * @internal True when the mesh has a second set of texture coordinates. A mesh without one reads
+	 * its first set wherever a material samples the second.
+	 */
+	get hasSecondUv(): boolean {
+		return (this.vertexLayout().format & VERTEX_UV1) !== 0;
+	}
+
+	/** The vertex count and format, which the engine core gives once and which never change. */
+	private vertexLayout(): VertexLayout {
 		let layout = this.layout;
 		if (layout === undefined) {
 			const { glue } = this.core;
+			const id = this.id;
 			layout = {
 				count: glue.meshVertexCount(id),
 				format: glue.meshFormat(id),
@@ -571,8 +588,7 @@ export class MeshGeometry {
 			};
 			this.layout = layout;
 		}
-		const vertices = count ?? layout.count - start;
-		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+		return layout;
 	}
 
 	/** @internal Marks the mesh destroyed, once the engine core freed it. */
@@ -4483,6 +4499,21 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
+	/**
+	 * @internal The name that the scene's lighting report and its warnings give the material: the
+	 * model file's name for it, or empty.
+	 */
+	name = '';
+
+	/**
+	 * @internal What the material takes light from, as the lighting check last read it from the
+	 * engine core's row, or -1 before its first read.
+	 */
+	lightingBits = -1;
+
+	/** @internal True while the lighting check holds the material in its list of changed materials. */
+	lightingStale = false;
+
 	/** The displacement map's scale and bias, which `set` changes one at a time, where it has one. */
 	private displacement: [number, number] | undefined;
 
@@ -4537,6 +4568,33 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal True until `destroy` runs. */
 	get live(): boolean {
 		return this.liveId !== 0;
+	}
+
+	/**
+	 * @internal The light map that the material draws, or undefined. Only standard materials and
+	 * decals take one, and a material's layers take its slot.
+	 */
+	get drawnLightMap(): Texture | undefined {
+		const state = this.mapState;
+		return state !== undefined && !state.layered ? state.options.lightMap : undefined;
+	}
+
+	/** @internal True when the material draws its light map with a direction. */
+	get drawnLightMapDirection(): boolean {
+		const state = this.mapState;
+		return state !== undefined && drawnDirection(state.options, state.layered) !== undefined;
+	}
+
+	/**
+	 * @internal Puts the material on the lighting check's list of changed materials, once, while a
+	 * check watches them. The check reads its row again before the next frame. It allocates nothing
+	 * once the list has grown, so a value that changes in every frame costs a flag's test.
+	 */
+	noteLighting(): void {
+		const maker = this.maker;
+		if (maker === undefined || !maker.lightingWatched || this.lightingStale) return;
+		this.lightingStale = true;
+		maker.lightingStale.push(this);
 	}
 
 	/** @internal The editable values that the inspector shows for this material. */
@@ -4656,6 +4714,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		writeMapUvTransforms(core, id, values.mapUvTransforms, this.owners, call);
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
+		this.noteLighting();
 	}
 
 	/**
@@ -4759,6 +4818,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 		}
 		state.options = next;
+		this.noteLighting();
 	}
 
 	/**
@@ -4844,6 +4904,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	sendNumber(name: string): void {
 		const { core } = this;
+		this.noteLighting();
 		if (COLOR_VALUES.has(name))
 			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number, this);
 		else sendOneNumber(core, this.id, this.oneCall, name, this);
@@ -4852,6 +4913,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this);
+		this.noteLighting();
 	}
 
 	/**
@@ -4861,6 +4923,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
+		this.noteLighting();
 		if (typeof value === 'number') {
 			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
 			core.callValues()[0] = Math.max(0, Math.min(value, most));
@@ -4969,6 +5032,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (DEV) strengthWarned.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
+		this.noteLighting();
 	}
 
 	/**
@@ -5055,6 +5119,13 @@ class ShaderMaterial extends Material<ShaderValues> {
 export class Materials {
 	/** The materials that this made and that a destroy has not freed. */
 	private readonly made = new Set<Material>();
+	/**
+	 * @internal True while the scene's lighting check runs, which reads the rows of the materials
+	 * that changed since its last run.
+	 */
+	lightingWatched = false;
+	/** @internal The materials whose values or maps changed since the lighting check last ran. */
+	readonly lightingStale: Material[] = [];
 
 	/** @internal */
 	constructor(

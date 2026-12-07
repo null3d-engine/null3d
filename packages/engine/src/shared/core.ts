@@ -632,6 +632,14 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	materialsWaiting(): number;
 	/**
+	 * The address of a live material's row, `SIZE_MATERIAL_BYTES` bytes that the `MATERIAL_PARAM_*`
+	 * codes place, as the sketch last set them, or 0 for a material that is not live. Read it before
+	 * the next call into the engine, which may move the row.
+	 */
+	materialRow(material: number): number;
+	/** A live material's `MATERIAL_FEATURE_*` bits, or 0 for a material that is not live. */
+	materialFeatures(material: number): number;
+	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
 	 * `mipmaps` has the GPU make the mip levels; without it, `levels` is the mip levels that its data
 	 * brings. The rest set its sampler with `ADDRESS_*` and `FILTER_*` codes. Returns its handle.
@@ -1590,6 +1598,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'moveMaterialUser',
 	'materialsTaken',
 	'materialsWaiting',
+	'materialRow',
+	'materialFeatures',
 	'createTexture',
 	'createVolumeTexture',
 	'createCubeTexture',

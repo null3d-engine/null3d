@@ -3214,6 +3214,37 @@ pub fn materials_waiting() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))
 }
 
+/// The address of a live material's row: `MATERIAL_FLOATS` floats, which
+/// `constants::material_param` places, as the sketch last set them. Read it before the next call
+/// into the engine, which may move the row. 0 for a material that is not live.
+#[wasm_bindgen(js_name = materialRow)]
+pub fn material_row(material: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings().materials();
+        let id = material.wrapping_sub(1);
+        Ok(if table.is_live(id) {
+            address(table.rows(id..id + 1))
+        } else {
+            0
+        })
+    })
+}
+
+/// A live material's features (`MATERIAL_FEATURE` bits), fixed at its creation, or 0 for a
+/// material that is not live.
+#[wasm_bindgen(js_name = materialFeatures)]
+pub fn material_features(material: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings().materials();
+        let id = material.wrapping_sub(1);
+        Ok(if table.is_live(id) {
+            table.features(id)
+        } else {
+            0
+        })
+    })
+}
+
 /// Changes one value of a material, by the float where the value starts in the material's row
 /// (`constants::material_param`), and keeps the others. The value takes as many of the first three
 /// call values as it has floats. Colors are linear.

@@ -224,6 +224,13 @@ export type { LightImagePixels } from './scene/light-images';
 export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
 export type {
+	LightingCheck,
+	LightingReport,
+	LightingReportMaterial,
+	LightingReportMesh,
+	LightPath,
+} from './scene/lighting';
+export type {
 	LineBatch,
 	LineMaterial,
 	LineMode,

@@ -2000,8 +2000,24 @@ export class FileMaterials {
 		lightMap?: NodeLightMap,
 	): Material {
 		const { materials } = this.context;
-		const { unlit, values, maps } = this.valuesOf(k);
-		if (unlit) return materials.unlit({ ...values, vertexColors, map: maps.map });
+		const { name, unlit, values, maps } = this.valuesOf(k);
+		const material = unlit
+			? materials.unlit({ ...values, vertexColors, map: maps.map })
+			: this.standard(values, maps, vertexColors, flatShading, tangents, lightMap);
+		material.name = name;
+		return material;
+	}
+
+	/** The file's standard material, with the options that `create` takes. */
+	private standard(
+		values: FileMaterialValues['values'],
+		maps: FileMaterialValues['maps'],
+		vertexColors: boolean,
+		flatShading: boolean,
+		tangents: boolean,
+		lightMap: NodeLightMap | undefined,
+	): Material {
+		const { materials } = this.context;
 		const options: StandardOptions = {
 			...values,
 			...maps,

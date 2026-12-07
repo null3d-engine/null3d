@@ -1147,6 +1147,9 @@ pub fn typescript() -> String {
                 ("LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
             ],
         ),
+        // The float of a material's row that holds its row flags as a whole number, which the
+        // scene's lighting report reads.
+        ("MATERIAL_ROW", &[("FLAGS", param::FLAGS as u32)]),
         // The features that `createMaterial` takes, fixed from then on.
         (
             "MATERIAL_FEATURE",

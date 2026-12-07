@@ -1403,6 +1403,7 @@ export class SketchRunner {
 					this.listed = listed.downloads;
 				}
 			}
+			this.context.scene.setLightingCheck(options.lightingCheck ?? 'warn');
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
 			this.record.markSetupStart();
 			const growing = performance.now();
@@ -1411,6 +1412,7 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
+			this.checkSetupLighting();
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
@@ -1444,6 +1446,15 @@ export class SketchRunner {
 			this.endLoads();
 			this.residency.endSetup();
 		}
+	}
+
+	/**
+	 * Runs the scene's lighting check on the scene that the setup built, before a frame draws it.
+	 * With `'error'`, a fault fails the setup.
+	 */
+	private checkSetupLighting(): void {
+		const error = this.context.scene.checkLighting();
+		if (error) throw error;
 	}
 
 	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
@@ -1625,11 +1636,13 @@ export class SketchRunner {
 				startListedFiles(listed, sketch, pageUrl);
 				this.listed = listed.downloads;
 			}
+			this.context.scene.setLightingCheck(options.lightingCheck ?? 'warn');
 			this.record.markSetupStart();
 			const growing = performance.now();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
+			this.checkSetupLighting();
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
@@ -3254,6 +3267,12 @@ export class SketchRunner {
 		if (DEV) {
 			const unmarked = this.context.scene.unmarkedRows?.check();
 			if (unmarked) this.report(unmarked);
+		}
+		// The lighting check reads the scene as the frame's update left it, once the setup has built
+		// it. A frame with no change compares a count and the length of a list.
+		if (this.setUp) {
+			const lighting = this.context.scene.checkLighting();
+			if (lighting) this.report(lighting);
 		}
 		glue.updateBatches(frame);
 		if (!this.cellsWarned && glue.cellsRefused() !== 0) {

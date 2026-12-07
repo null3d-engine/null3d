@@ -46,7 +46,8 @@ export type InspectCall =
 	| 'graph'
 	| 'setQuality'
 	| 'highlight'
-	| 'info';
+	| 'info'
+	| 'lighting';
 
 /** A request from the page or the inspector to the channel. */
 export interface InspectRequest {
@@ -204,10 +205,12 @@ export class DebugChannel {
 				return this.highlight(args);
 			case 'info':
 				return this.host.info();
+			case 'lighting':
+				return this.host.scene.lightingReport();
 			default:
 				throw new EngineError(
 					'E1213',
-					`The inspector has no "${call}" call. Its calls: objects, object, setObject, setMaterial, stats, errors, graph, setQuality, highlight and info.`,
+					`The inspector has no "${call}" call. Its calls: objects, object, setObject, setMaterial, stats, errors, graph, setQuality, highlight, info and lighting.`,
 				);
 		}
 	}

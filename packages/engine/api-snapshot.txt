@@ -1368,6 +1368,8 @@ export interface LightOptions extends NodeOptions {
 	intensity?: number;
 }
 
+export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'unlit';
+
 export declare class LightProbeGridData {
 	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array);
 	readonly coefficients: Float32Array;
@@ -1392,6 +1394,56 @@ export interface LightShadowOptions {
 	bias?: number;
 	intensity?: number;
 	normalBias?: number;
+}
+
+export type LightingCheck = 'error' | 'off' | 'warn';
+
+export interface LightingReport {
+	readonly environment: {
+		readonly intensity: number;
+		readonly on: boolean;
+	};
+	readonly materials: readonly LightingReportMaterial[];
+	readonly meshes: readonly LightingReportMesh[];
+	readonly probeGrid: {
+		readonly intensity: number;
+		readonly on: boolean;
+	};
+	readonly reflectionProbes: number;
+	readonly warnings: readonly EngineWarning[];
+}
+
+export interface LightingReportMaterial {
+	readonly emissiveStrength: number;
+	readonly envIntensity: number;
+	readonly kind: 'custom' | 'shadowCatcher' | 'standard' | 'unlit';
+	readonly lightMap: null | {
+		readonly address: null | string;
+		readonly directional: boolean;
+		readonly intensity: number;
+		readonly scale: number;
+		readonly uvSet: 0 | 1;
+	};
+	readonly meshes: readonly string[];
+	readonly metalness: number;
+	readonly name: string;
+	readonly probeReflections: boolean;
+	readonly roughness: number;
+	readonly transparency: {
+		readonly alphaTest: boolean;
+		readonly blend: boolean;
+		readonly transmission: number;
+	};
+}
+
+export interface LightingReportMesh {
+	readonly lightMap: null | string;
+	readonly lights: readonly string[];
+	readonly material: string;
+	readonly name: string;
+	readonly paths: readonly LightPath[];
+	readonly slot: null | number;
+	readonly visible: boolean;
 }
 
 declare class LineBatch implements ViewHolder {
@@ -2458,6 +2510,7 @@ declare class Scene implements ViewHolder {
 	dropViews(): void;
 	find(name: string): Object3D | undefined;
 	instantiate(prefab: Prefab, options?: InstantiateOptions): PrefabInstance;
+	lightingReport(): LightingReport;
 	listObjects(): Object3D[];
 	overlapBox(min: Vec3Like, max: Vec3Like, options: QueryOptions | undefined, out: OverlapHit[]): number;
 	overlapSphere(center: Vec3Like, radius: number, options: QueryOptions | undefined, out: OverlapHit[]): number;
@@ -2602,6 +2655,7 @@ export interface SketchOptions {
 	cache?: CacheStore | false;
 	downloads?: readonly (URL | string)[];
 	fixedRate?: number;
+	lightingCheck?: LightingCheck;
 	lowestTier?: boolean;
 	maxFixedSteps?: number;
 	serialLoadWarning?: boolean;
@@ -4063,6 +4117,7 @@ declare const ERROR_FIXES: {
 	E1436: string;
 	E1437: string;
 	E1438: string;
+	E1439: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;

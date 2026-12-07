@@ -391,6 +391,7 @@ export class Assets {
 					);
 			load.decodedTexture(texture, address.href);
 			this.reloadsFrom(texture, { url: address }, options, call);
+			texture.source = address.href;
 			return texture;
 		} catch (error) {
 			load.failedTexture(address.href);
@@ -997,6 +998,7 @@ export class Assets {
 			);
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
+			texture.source = address.href;
 			decoded++;
 			load.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {

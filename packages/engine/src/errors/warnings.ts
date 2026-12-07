@@ -69,7 +69,7 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 			'A mesh draws with a material whose light map reads the second set of texture coordinates, and the mesh has only one set. The mesh reads its first set in place of the second, so the light map lands in the wrong place.',
 		fix: 'Give the mesh a second set of texture coordinates for the light map, or load the light map with `uvSet: 0` when the first set is the one that the bake used.',
 		raisedBy:
-			"The scene's lighting check, for each visible mesh whose light map reads a set of texture coordinates that the mesh lacks.",
+			"The scene's lighting check, once for each visible mesh whose light map reads a second set of texture coordinates that the mesh lacks. It runs when the setup ends and before the next frame after a change. A development build warns by default, a release build checks only with `lightingCheck: 'error'` in the options of `defineSketch()`, which throws E1439 instead, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning in every build.",
 	},
 	W1444: {
 		title: 'Proof-only light map',
@@ -89,7 +89,8 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 		title: 'Mesh with no light',
 		cause:
 			'A visible mesh has no light path, so it draws black. Its material is not unlit and has no emissive color, no light map that it can use, no environment light, no probe and no scene light that reaches it. A metal takes nothing from a light map, so a metal under a light map alone has no path.',
-		fix: 'Give the mesh a light path: an environment, a probe grid or reflection probe, a scene light whose layers reach it, a light map on a material with a diffuse color, or an emissive or unlit material.',
-		raisedBy: "The scene's lighting check, for each visible mesh with no light path.",
+		fix: 'Give the mesh a light path: an environment and a material `envIntensity` above 0, a probe grid or reflection probe, a scene light whose layers share a camera with the mesh, a light map on a material with a diffuse color, or an emissive or unlit material. `scene.lightingReport()` lists the paths of every mesh.',
+		raisedBy:
+			"The scene's lighting check, once for each visible mesh with no light path. It runs when the setup ends and before the next frame after a change. A development build warns by default, a release build checks only with `lightingCheck: 'error'` in the options of `defineSketch()`, which throws E1439 instead, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning and each mesh's paths in every build. A shadow catcher draws no color of its own and never raises it.",
 	},
 };

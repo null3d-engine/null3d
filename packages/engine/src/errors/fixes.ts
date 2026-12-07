@@ -45,7 +45,7 @@ export const ERROR_FIXES = {
 	E1213:
 		"Pass only the settings that the call has, each with a value that it takes. The call's docs page lists them.",
 	E1214:
-		"Give fixedRate the fixed steps per second, a number above 0 such as 60 or 120. Give maxFixedSteps a whole number of 1 or more, such as 8. Give downloads an array of the files that the setup loads, each a URL or an address string such as 'models/ship.glb'.",
+		"Give fixedRate the fixed steps per second, a number above 0 such as 60 or 120. Give maxFixedSteps a whole number of 1 or more, such as 8. Give downloads an array of the files that the setup loads, each a URL or an address string such as 'models/ship.glb'. Give lightingCheck 'warn', 'error' or 'off'.",
 	E1215:
 		'Add the null3D Vite plugin to `vite.config.ts`. Write the WGSL in a template literal right after a `/* wgsl */` comment, or import it from a `.wgsl` file. Give each call the WGSL that its kind declares: the table on this page lists each declaration.',
 	E1216:
@@ -158,6 +158,8 @@ export const ERROR_FIXES = {
 		"Run the command again: a download that broke off, or that something changed on the way, fails the check. If the check fails again, a proxy or a mirror between this computer and Google's storage changes the file, so download without it. A refused archive is a warning, and stops the command only when `NULL3D_CHROME=testing` asks for Chrome for Testing alone. A platform with no Chrome for Testing build draws with the installed Google Chrome, or with Playwright's Chromium when `CI=1` is set.",
 	E1438:
 		'Install every @null3d package at one version, with bunx @null3d/cli upgrade and bun install. Delete node_modules/.vite and node_modules/.cache/null3d-shaders, and restart the dev server. A production deploy needs a new build, and any host or service-worker cache of the old files needs a purge too.',
+	E1439:
+		"Give the mesh a light path: an environment from scene.setEnvironment() and an envIntensity above 0, a probe grid or a reflection probe, a scene light whose layers share a camera with the mesh, a light map on a material with a diffuse color, or an emissive or unlit material. A metal takes nothing from a light map. For W1443, give the mesh a second set of texture coordinates, or load the light map with uvSet: 0 when its bake used the first set. scene.lightingReport() lists the paths of every mesh. Use lightingCheck: 'warn' to warn and keep drawing.",
 	E1501:
 		'Share meshes, materials and textures between objects instead of creating them per object. Draw many copies of one mesh with an instance batch, and size each batch for the rows it uses. For a large crowd of skinned characters on WebGPU, use models with fewer vertices or fewer copies. The crowd draws again once it fits.',
 	E1502:

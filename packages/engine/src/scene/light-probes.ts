@@ -316,6 +316,16 @@ export class SceneLightProbeGrid implements ViewHolder {
 		this.core.check(status, CALL, 'a light probe grid', true);
 	}
 
+	/** True while the scene has a probe grid: one with no grid holds no probe counts. */
+	get on(): boolean {
+		return (this.block()[LIGHT_PROBE_VALUE_COUNTS] as number) > 0;
+	}
+
+	/** The grid's intensity, or 0 without a grid. */
+	get intensity(): number {
+		return this.block()[LIGHT_PROBE_VALUE_INTENSITY] as number;
+	}
+
 	/** The core's block of values, through a view made again after the memory grew. */
 	private block(): Float32Array {
 		const { core } = this;
