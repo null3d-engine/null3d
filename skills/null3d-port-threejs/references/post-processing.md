@@ -122,6 +122,8 @@ pmndrs `BloomEffect` with `mipmapBlur` and 8 levels, for the same canvas. Set `b
 
 For the `bloom()` node, take `UnrealBloomPass`'s row and divide the intensity by 3: the node returns the glow alone, and the port adds it.
 
+null3D's bloom takes no more light from a pixel than a ceiling above the threshold (`api/post`); three.js takes all of it. A source far past white, such as a sun's disc or an emissive of thousands, glows less widely after the port. List it in the port's report.
+
 ## 6. Custom effects
 
 A custom effect is WGSL that declares `fn effect(input: EffectInput) -> vec4f`. The engine runs it once for each pixel, in a full-screen pass that it shares with the per-pixel effects after it. Engine docs `porting/threejs-postprocessing` hold a worked `RGBShiftShader` port and a depth fog. Port a `ShaderPass` in these steps:
