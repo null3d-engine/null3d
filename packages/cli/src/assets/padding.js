@@ -63,6 +63,30 @@ for (const [format, limit] of Object.entries(DARK_LIMIT))
 			`the dark limit of ${format}, ${limit}, passes its encode noise, so the fill would keep black that the texture audit names`,
 		);
 
+/**
+ * The least change, in steps of 255, that an encode of a normal map moves a block's mean by, for
+ * each format. A normal map's three channels are one direction. The audit compares a decoded page
+ * with a fresh fill of it, and the fill renormalizes a normal map's gutter: on a correctly padded
+ * page its recomputed 4 x 4 block means lie up to 52 steps from the encoded ones. The UASTC
+ * encoder's own block error is at most 6 steps. The sweep's least figure at which Khronos's ToyCar
+ * normal map, padded and encoded at the tool's settings, has no island at risk is 56; the table's
+ * one-step margin makes 64. A color map keeps `ENCODE_NOISE`.
+ *
+ * @type {Record<ImageFormat, number>}
+ */
+export const NORMAL_NOISE = /** @type {Record<ImageFormat, number>} */ ({
+	...ENCODE_NOISE,
+	uastc: 64,
+});
+
+/**
+ * The noise that the audit compares a block's mean against, for a map's format and kind.
+ *
+ * @param {ImageFormat} format
+ * @param {TextureKind} [kind]
+ */
+export const noiseOf = (format, kind) => (kind === 'normal' ? NORMAL_NOISE : ENCODE_NOISE)[format];
+
 /** How a sampler reads texture coordinates past 0 to 1, as glTF's wrap modes give it. */
 export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
 

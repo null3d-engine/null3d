@@ -10,7 +10,13 @@ import { readArguments, readShare, UsageError } from '../args.js';
 import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
-import { DARK_LIMIT, DEFAULT_TEXTURE_PADDING, ENCODE_NOISE, PAINTED_DARK } from './padding.js';
+import {
+	DARK_LIMIT,
+	DEFAULT_TEXTURE_PADDING,
+	ENCODE_NOISE,
+	NORMAL_NOISE,
+	PAINTED_DARK,
+} from './padding.js';
 import { glTFIO, readModelToInspect } from './pipeline.js';
 import { auditReach } from './texture-audit-image.js';
 import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './textures.js';
@@ -50,7 +56,8 @@ and the mean lies outside the colors of the island texels that the level could b
 widened by that noise, in a channel or in the sum of the three. So the fill's own output passes,
 and so does a gutter that another tool padded by copying the islands' edges, but black or white
 between islands of pure red, green and blue does not. The noise is ${ENCODE_NOISE.png} steps of 255 for PNG,
-${ENCODE_NOISE.jpeg} for JPEG, ${ENCODE_NOISE.etc1s} for ETC1S and ${ENCODE_NOISE.uastc} for UASTC. An island is at risk when its nearest stray
+${ENCODE_NOISE.jpeg} for JPEG, ${ENCODE_NOISE.etc1s} for ETC1S and ${ENCODE_NOISE.uastc} for UASTC. A normal map takes
+${NORMAL_NOISE.uastc} in UASTC, since the fill renormalizes its gutter. An island is at risk when its nearest stray
 texel lies within the reach of its samples, and that texel's block differs from the island's
 color by more than the noise.
 

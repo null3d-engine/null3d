@@ -1126,8 +1126,11 @@ A blend of the islands' colors is never darker than the darkest of them, or brig
 | JPEG | 24 |
 | KTX2, ETC1S | 40 |
 | KTX2, UASTC | 24 |
+| KTX2, UASTC, a normal map | 64 |
 
 Each figure is one step of 8 above the least noise at which no correctly padded sample texture has an island at risk. A PNG keeps its texels, but a fill can average differently. The pad fills an image that color and data slots share once, in linear light. The audit fills the copy that the data slots read as data.
+
+A normal map's UASTC figure is 64. The audit compares a decoded page with a fresh fill, and the fill renormalizes a normal map's gutter, which moves the recomputed block means further than a color map's. The encoder itself moves ToyCar's normal-map block means by at most 6 steps; the rest is the fill. The other formats keep their figure for every kind.
 
 A texel counts whatever its alpha, so fully transparent black counts too. Colors in glTF are not premultiplied, so filtering blends its color into the island beside it.
 

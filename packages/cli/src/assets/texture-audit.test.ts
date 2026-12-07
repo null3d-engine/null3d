@@ -721,6 +721,27 @@ describe('assets texture-audit', () => {
 		expect((await padAgrees(model)).padded).toBe(false);
 	});
 
+	it(
+		'fills a real model with the dark limit of the codec that the optimizer writes',
+		async () => {
+			// SheenChair's occlusion page encodes as ETC1S, whose dark limit is 40. A fill with the PNG
+			// limit leaves islands at risk on it. ToyCar's maps include a UASTC normal map.
+			for (const [folder, name] of [
+				['sources/khronos/SheenChair/glTF-Binary', 'SheenChair.glb'],
+				['sources/khronos/ToyCar/glTF-Binary', 'ToyCar.glb'],
+			] as const) {
+				const out = join(scratch, name.replace('.glb', '').toLowerCase());
+				expect((await run('optimize', samplePath(`${folder}/${name}`), out)).code).toBe(0);
+				log.mockClear();
+				error.mockClear();
+				const { code, json } = await audit(join(out, name));
+				expect([name, json?.atRisk]).toEqual([name, 0]);
+				expect(code).toBe(0);
+			}
+		},
+		scaledBudget(180_000),
+	);
+
 	it('finds nothing at risk in the PNG and JPEG files that assets pad writes', async () => {
 		const pngPath = await writeModel('chair-png', chair(chairPng()));
 		const jpegPath = await writeModel(

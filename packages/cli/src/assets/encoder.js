@@ -274,11 +274,7 @@ function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const { islands, mask, first } = islandMasks(
-		job.coverage,
-		image,
-		job.mimeType === 'image/jpeg' ? 'jpeg' : 'png',
-	);
+	const { islands, mask, first } = islandMasks(job.coverage, image, job.codec);
 	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	// Island texels that the fill does not copy keep their colors: at the source's size from the
@@ -364,6 +360,7 @@ async function ktx2Texture(job) {
 		/** @type {import('./padding.js').ImageFormat} */ (job.unbakedCodec ?? job.codec),
 		storedLevels(job.bytes),
 		wrapOf(/** @type {CoverageGroup[]} */ (job.coverage)),
+		job.kind,
 	);
 	return seam.stray > 0 ? texture : 'no texel between its islands needs a second encode';
 }

@@ -63,6 +63,10 @@ a source model and an optimized one, and say how much the padding would cover.
 - Dark has one limit for each format, which the fill, the texture audit and the reports'
   near-black shares read from one table. Each limit is at most the format's encode noise, and the
   code refuses to load otherwise.
+- The audit's noise is one figure for each format and map kind. A normal map's UASTC figure is 64,
+  where a color or data map's is 24: the audit compares a decoded page with a fresh fill, and the
+  fill renormalizes a normal map's gutter, which moves its recomputed block means further. The
+  other formats keep their figure for every kind.
 - A fill of its own output changes no texel. Each choice of the fill reads only texels whose
   values the fill keeps. So the bright inside texel that keeps a dark edge texel out of the fill
   has its center covered too. On the reviewer's 10 real models, a second `assets pad` keeps the
@@ -200,7 +204,7 @@ of its format.
 | `assets texture-audit` on | Islands | Audit time | Peak memory | `assets pad` time |
 | --- | --- | --- | --- | --- |
 | A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 1.29 to 1.52 s | 0.39 GB | 0.85 to 1.03 s |
-| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 3.94 to 4.76 s | 1.07 GB | 2.33 to 3.88 s |
+| A 4,096 PNG atlas of squares 60 texels wide, 4 apart, clamped | 4,096 | 3.90 to 7.42 s | 1.53 to 1.95 GB | 2.71 to 7.69 s |
 
 A scratch script filled 141 images of real models, fixtures and optimizer outputs, in PNG, JPEG,
 ETC1S and UASTC. On each, the first step that stops early gives the bytes of the whole first
@@ -212,10 +216,18 @@ sources.
 Within the ring of SheenChair's occlusion map, beside bright islands, the fill of the commit
 before left 54 pure-black and 1,141 near-black texels. It now leaves 56 and 160.
 
-A trace follows the fill's averages back to the texels they read. Each of the 216 reads a dark
-texel of the island's own, and 174 read only the island's own texels. The other 42 take up to a
-third of their weight from partly covered texels above the dark limit. Those lie at 17 to 209 of
-255, so they can only lift them.
+A trace follows the fill's averages back to the texels they read. The ring average takes its
+weight from the filled neighbours: the center-covered island texels, and the partly covered
+island-edge texels that the fill gave the island's colors. Of the 216, 174 take all their weight
+from center-covered island texels. The other 42 take up to a third of it from partly covered
+texels at 17 to 209 of 255, which can only lift them. None takes any weight from a texel of the
+space between islands.
+
+A second trace takes each dark ring texel's nearest island texel by the distance transform. 128
+are nearest a texel of the island around them, and 88 another island's texel. Both definitions
+agree on the color's source: it is an island's own, never the gap's black. The ring average can
+reach a neighbour island when two lie within two texels, which is why the second trace counts
+another island's texel for 88.
 
 A probe counts the texels whose centers only one of the float and the rounded outlines covers.
 Of those, it counts the ones that end dark beside a bright island, at the fill's own dark limit.
@@ -229,9 +241,13 @@ How the texture audit's data was produced: the chair is the fixture of `texture-
 which counts the PNG's figures by hand. A scratch script ran each command on it and read the JSON
 reports. Another wrote the two atlases, each island a square of its own color with black between.
 
-The times are whole runs of each command on Node 24.22, three each, on the machine above. They ran
-in the CPU lane of its job queue, at a load of 17 to 21. The audit's median time is 1.4 to 1.6
-times the pad's.
+The 2,048 row is whole runs of each command on Node 24.22, three each, on the machine above. They
+ran in the CPU lane of its job queue, at a load of 17 to 21. The 4,096 row is Bun 1.4.4, the
+runtime behind the documented `bunx @null3d/cli`, two runs each on the clamped atlas in the same
+lane at a load of 27 to 34. Bun's peak is about a third more than Node's on the same atlas. A
+repeating copy of the 4,096 atlas takes 4.97 to 5.70 s at 1.58 to 1.68 GB, and a sparse atlas that
+repeats on both axes 9.79 to 14.85 s at 2.29 to 2.30 GB. The audit's median time is 1.4 to 1.6
+times the pad's at 2,048 on Node.
 
 The commit before the near-black fill ran in turns with them, and wrote the same reports and
 padded files. On the two atlases, its audit took 1.29 to 1.69 s and 3.98 to 4.49 s. Its pad took
@@ -424,6 +440,13 @@ edge atlas and the test chair complete them.
 
 Each figure is the smallest step at which no correctly padded texture has an island at risk, plus
 one step of 8. That is the most over all of them, with no percentile cut.
+
+The sweep judges color and data maps. Khronos's ToyCar normal map, padded and encoded to UASTC,
+has 13 islands at risk at 24, 6 at 32 to 40, 3 at 44 to 48, and none at 56. The UASTC encoder
+moves the padded source's 4 x 4 block means by at most 5.31 per channel and 6.00 in the sum. So
+the 13 come from the audit's fresh fill of the decoded page, which renormalizes the gutter: the
+recomputed block means move by 24 to 56 steps, not by the encode's 6. A normal map takes 56 plus
+the table's one step of 8, which is 64. The color and data maps keep 24.
 
 The gate's figure is checked against the reviewer's standard. `assets pad` wrote 12 marked models
 of 29 pages, and the audit passes every one of them, with the islands' own black left out.

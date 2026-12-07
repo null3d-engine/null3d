@@ -12,11 +12,11 @@ import { fillSource, fullLevels } from './pad-image.js';
 import {
 	centerMask,
 	DARK_LIMIT,
-	ENCODE_NOISE,
 	f32,
 	gutterShare,
 	i32,
 	islandMasks,
+	noiseOf,
 	padIslands,
 	paintedDarkShare,
 	pureBlackShare,
@@ -286,7 +286,7 @@ export async function measureTexture(job) {
 		const before = source.pixels.data;
 		const padded = { ...source.pixels, data: before.slice() };
 		padIslands(padded, masks, job.padding, source.kind);
-		const noise = ENCODE_NOISE[source.format];
+		const noise = noiseOf(source.format, job.kind);
 		const stray = strayTexels(
 			source.pixels,
 			padded,

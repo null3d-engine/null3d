@@ -6,9 +6,10 @@
 //
 // A texel is within reach when the first mip level whose samples of an island read it is no deeper
 // than the level at which the padding's ring is still a texel wide.
-import { DARK_LIMIT, ENCODE_NOISE, f32, f64, i32, u8, u16, WRAP } from './padding.js';
+import { DARK_LIMIT, f32, f64, i32, noiseOf, u8, u16, WRAP } from './padding.js';
 
 /** @import { CoverageGroup, ImageFormat } from './padding.js' */
+/** @import { TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
 
 /** The distance of a texel that a walk does not reach. */
@@ -429,9 +430,10 @@ export function strayTexels(source, padded, islands, distance, reach, wrap, nois
  * @param {ImageFormat} format
  * @param {number} levels The mip levels that the engine samples.
  * @param {Wrap} wrap
+ * @param {TextureKind} [kind] How the slots that read the map use it, which sets the noise.
  * @returns {SeamMeasure}
  */
-export function seamMeasure(source, padded, islands, padding, format, levels, wrap) {
+export function seamMeasure(source, padded, islands, padding, format, levels, wrap, kind) {
 	const { width, height, data } = source;
 	const reach = auditReach(padding, levels);
 	const distance = chebyshevWalk(islands, width, height, wrap);
@@ -442,7 +444,7 @@ export function seamMeasure(source, padded, islands, padding, format, levels, wr
 		distance,
 		reach,
 		wrap,
-		ENCODE_NOISE[format],
+		noiseOf(format, kind),
 		format !== 'png',
 	);
 	const darkest = DARK_LIMIT[format];

@@ -306,6 +306,7 @@ export async function measureImage(job) {
 			format,
 			levels,
 			wrapOf(coverage),
+			kind,
 		).share;
 		const held = rules[k];
 		if (held) dark[k] = paintedDarkShare(pixels.data, masks.islands, held);

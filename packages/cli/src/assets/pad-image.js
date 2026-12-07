@@ -229,6 +229,7 @@ function fill(pixels, source, masks, job, format, levels, lossy) {
 		format,
 		levels,
 		wrapOf(job.coverage),
+		job.kind,
 	);
 	if (gutter === null) return { kept: 'no island texel lies in it', seam };
 	if (gutter === 0) return { kept: 'its UV islands cover every texel', seam };
@@ -475,7 +476,16 @@ async function padKtx2(job, { pixels, kind, levels, format }) {
 	const seamIfFilled = () => {
 		const filled = { width, height, data: source.data.slice() };
 		padIslands(filled, masks, job.padding, job.kind);
-		return seamMeasure(source, filled, islands, job.padding, format, levels, wrapOf(job.coverage));
+		return seamMeasure(
+			source,
+			filled,
+			islands,
+			job.padding,
+			format,
+			levels,
+			wrapOf(job.coverage),
+			job.kind,
+		);
 	};
 	if (keyValue(job.bytes, BAKE_KEY) === '1') {
 		const seam = seamIfFilled();
