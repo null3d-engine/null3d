@@ -454,6 +454,13 @@ the table's one step of 8, which is 64. The color and data maps keep 24.
 The gate's figure is checked against the reviewer's standard. `assets pad` wrote 12 marked models
 of 29 pages, and the audit passes every one of them, with the islands' own black left out.
 
+On the 12 showcase models, all 12 outputs pass the audit. 19 of the 21 pages that the acceptance
+list expects to keep their bytes do.
+
+`garden-mats` and `bark-maple-color` each hold 12 dark stray texels, so the dark rule writes them
+again. Their near-black shares fall from 1.603% to 0.634% and from 0.470% to 0.066%. The list's
+"no black" meant pure black; near black is dark, and it governs.
+
 A raw export fails it. The reviewer's edge atlas holds 91.2 per cent of its gutter black in a PNG,
 and 84.6 in a JPEG. SheenChair's occlusion map holds 24.8. TextureTransformMultiTest's test map
 passes: its gate figure is 0.006 per cent (0.00 printed), so `--fail-black-share 0.01` exits 0. Its
