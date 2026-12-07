@@ -130,7 +130,9 @@ normal draws that half. There the 150-degree half differs by 11 to 12.
 
 The probes of the fixture's grid all hold the same light, so the grid adds the same light
 everywhere. Between squares of 16 pixels over the relief quads and the map quad, its light differs
-by 0.16 to 0.26% on the three paths.
+by 0.16 to 0.26% on the three paths. The grid's diffuse light takes the place of the room probe's
+brighter light, so every quad darkens under it. The map quad darkens by 0.76 to 0.77 of its light
+under the grid, and each relief quad by 0.22.
 
 The test reads every path with 16-bit floats of scene color. WebGPU's default scene color,
 `rg11b10ufloat`, is written by rounding toward zero on this Mac's GPU. A smooth light then bands by
