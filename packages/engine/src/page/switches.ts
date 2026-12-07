@@ -37,6 +37,7 @@ import {
 import { EngineError } from '../errors/engine-error';
 import { PRESET_CHECK_TIMINGS, type PresetCheckTiming, type TargetFps } from '../quality/check';
 import { QUALITY_PRESETS, QUALITY_SETTINGS, type QualityPreset } from '../quality/presets';
+import { DEV } from '../shared/dev';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
 /**
@@ -662,9 +663,10 @@ function readSwitches(params: SwitchValues): Switches {
 		shaderTools: params.has('shader-tools'),
 		inspect: params.has('inspect'),
 		view: params.get('view') || undefined,
-		lightMaps: onOff(params.get('lightmaps')),
-		lightMapDirections: onOff(params.get('lightmap-direction')),
-		metalEnvironment: oneOf(params.get('metal-env'), METAL_ENVIRONMENT_MODES),
+		// The light-map switches act in development builds alone, so a release build reads none.
+		lightMaps: DEV ? onOff(params.get('lightmaps')) : undefined,
+		lightMapDirections: DEV ? onOff(params.get('lightmap-direction')) : undefined,
+		metalEnvironment: DEV ? oneOf(params.get('metal-env'), METAL_ENVIRONMENT_MODES) : undefined,
 		stats: statsSwitch(params.get('stats')),
 		permutations: params.get('permutations') === 'record' ? 'record' : undefined,
 		gpuSamples: params.get('gpu-samples') === 'every' ? 'every' : undefined,
