@@ -846,7 +846,7 @@ describe('a release build', () => {
 });
 
 describe('the rules that load on first use', () => {
-	test('give E1406 for a report and a check whose rules do not download, and load for nothing else', () => {
+	test("give E1406 for a report and an 'error' check whose rules do not download, warn once and skip a 'warn' check, and load for nothing else", () => {
 		// A plugin of the bundler fails every load of the rules' module.
 		const prelude = `Bun.plugin({
 	name: 'offline',
@@ -858,16 +858,22 @@ describe('the rules that load on first use', () => {
 });`;
 		const code = `const { scene } = scenario.lightingScene();
 const failure = (error) => error.message;
+const warned = [];
+console.warn = (line) => warned.push(line);
 const report = await scene.lightingReport().then(() => 'loaded', failure);
 scene.setLightingCheck('error');
 const check = await scene.prepareLighting().then(() => 'loaded', failure);
 scene.setLightingCheck('warn');
-const warn = await scene.prepareLighting().then(() => 'nothing to load', failure);
+const warn = await scene.prepareLighting().then(() => 'started', failure);
+const after = scene.lightingMode;
 scene.setLightingCheck('off');
-const off = await scene.prepareLighting().then(() => 'nothing to load', failure);
-console.log(JSON.stringify({ report, check, warn, off }));`;
-		const found = JSON.parse(runIn(true, code, prelude)) as Record<string, string>;
-		const release = JSON.parse(runIn(false, code, prelude)) as Record<string, string>;
+const off = await scene.prepareLighting().then(() => 'started', failure);
+console.log(JSON.stringify({ report, check, warn, after, off, warned }));`;
+		type Outcome = Record<'report' | 'check' | 'warn' | 'after' | 'off', string> & {
+			warned: string[];
+		};
+		const found = JSON.parse(runIn(true, code, prelude)) as Outcome;
+		const release = JSON.parse(runIn(false, code, prelude)) as Outcome;
 		expect(found.report).toStartWith(
 			'E1406: the lighting rules did not download for scene.lightingReport(): ',
 		);
@@ -875,11 +881,16 @@ console.log(JSON.stringify({ report, check, warn, off }));`;
 		expect(found.check).toStartWith(
 			'E1406: the lighting rules did not download for the lighting check: ',
 		);
-		expect(found.off).toBe('nothing to load');
-		// A development build checks with 'warn', and a release build does not, so it loads nothing.
-		expect(found.warn).toStartWith(
-			'E1406: the lighting rules did not download for the lighting check: ',
+		expect(found.off).toBe('started');
+		// A development build checks with 'warn': the start goes on, with one warning that gives the
+		// cause, and the check is off. A release build does not check with 'warn', so it loads nothing.
+		expect(found.warn).toBe('started');
+		expect(found.after).toBe('off');
+		expect(found.warned).toHaveLength(1);
+		expect(found.warned[0]).toStartWith(
+			"null3D: the scene's lighting check is skipped. E1406: the lighting rules did not download for the lighting check: ",
 		);
-		expect(release).toEqual({ ...found, warn: 'nothing to load' });
+		expect(found.warned[0]).toContain('the network is down');
+		expect(release).toEqual({ ...found, after: 'warn', warned: [] });
 	});
 });

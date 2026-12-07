@@ -265,7 +265,7 @@ Moving a mesh or a light does not run the check. The check judges places when it
 | `'error'` | Every build throws E1439, which names the mesh, its material and the cause. A fault when the setup ends fails the start, and a later fault reaches `onSketchError`. |
 | `'off'` | The check does nothing. The report still works. |
 
-Where the check runs, the engine downloads its rules while the setup runs. A failed download fails the start with [E1406](../errors/E1406.md). With `'error'`, light the scene in the setup, or wait there for the loads that light it. A light map or an environment that arrives after the setup ends leaves the first check a black mesh.
+Where the check runs, the engine downloads its rules while the setup runs. When the download fails, `'warn'` prints the cause once and skips the check, and `'error'` fails the start with [E1406](../errors/E1406.md). With `'error'`, light the scene in the setup, or wait there for the loads that light it. A light map or an environment that arrives after the setup ends leaves the first check a black mesh.
 
 The `lightMapUvCheck` option of `assets.loadGltf` is a different check. It finds the triangles that collapse in a model's second set of texture coordinates, when the model loads. The lighting check finds a mesh that has no second set, as the scene draws it.
 

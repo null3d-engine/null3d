@@ -6341,10 +6341,18 @@ export class Scene implements ViewHolder {
 	/**
 	 * @internal Downloads the lighting rules when the check runs in this build: with `'error'`, or
 	 * with `'warn'` in a development build. The sketch runner awaits it before the check that ends
-	 * the setup. Throws E1406 when the code does not download.
+	 * the setup. When the code does not download, `'error'` throws E1406, and `'warn'` prints the
+	 * cause once and turns the check off.
 	 */
 	async prepareLighting(): Promise<void> {
-		if (checkRuns(this.lightingMode)) await this.lightingRules('the lighting check');
+		if (!checkRuns(this.lightingMode)) return;
+		try {
+			await this.lightingRules('the lighting check');
+		} catch (error) {
+			if (this.lightingMode === 'error') throw error;
+			console.warn(`null3D: the scene's lighting check is skipped. ${reasonOf(error)}`);
+			this.setLightingCheck('off');
+		}
 	}
 
 	/**
