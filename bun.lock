@@ -63,7 +63,7 @@
     },
     "packages/cli": {
       "name": "@null3d/cli",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "bin": {
         "null3d": "bin/null3d.js",
       },
@@ -87,7 +87,7 @@
     },
     "packages/controls": {
       "name": "@null3d/controls",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@types/three": "0.187.0",
@@ -100,7 +100,7 @@
     },
     "packages/engine": {
       "name": "@null3d/engine",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@types/three": "0.187.0",
         "@webgpu/types": "0.1.74",
@@ -110,7 +110,7 @@
     },
     "packages/geometry": {
       "name": "@null3d/geometry",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@types/three": "0.187.0",
@@ -123,7 +123,7 @@
     },
     "packages/grass": {
       "name": "@null3d/grass",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -137,7 +137,7 @@
     },
     "packages/impostors": {
       "name": "@null3d/impostors",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -149,7 +149,7 @@
     },
     "packages/particles": {
       "name": "@null3d/particles",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@webgpu/types": "0.1.74",
@@ -160,7 +160,7 @@
     },
     "packages/sound": {
       "name": "@null3d/sound",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -172,7 +172,7 @@
     },
     "packages/splats": {
       "name": "@null3d/splats",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -184,7 +184,7 @@
     },
     "packages/terrain": {
       "name": "@null3d/terrain",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -196,7 +196,7 @@
     },
     "packages/three-compat": {
       "name": "@null3d/three-compat",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -208,7 +208,7 @@
     },
     "packages/vite-plugin": {
       "name": "@null3d/vite-plugin",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "dependencies": {
         "magic-string": "^1.4.2",
       },
@@ -226,7 +226,7 @@
     },
     "packages/water": {
       "name": "@null3d/water",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/controls": "workspace:*",
         "@null3d/engine": "workspace:*",
@@ -241,7 +241,7 @@
     },
     "packages/wind": {
       "name": "@null3d/wind",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
