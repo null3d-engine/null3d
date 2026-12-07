@@ -67,7 +67,7 @@ const LOW_RING: readonly [number, number] = [5, 20];
  * The largest change of the darkest channel between neighboring pixels of the Low glow, out of
  * 255. A Mac's GPU draws 35 with the B-spline read, and 103 to 104 with a linear read, at the edge
  * of the block. At half the render scale it draws 50 to 51 with the B-spline read, and 82 with a
- * linear read.
+ * linear read. SwiftShader draws 35, and 49 at half the render scale.
  */
 const LOW_STEP_MOST = 60;
 

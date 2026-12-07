@@ -2,7 +2,7 @@
 
 Status: decided and built. Bloom draws a mip chain, the only bloom in the core ([D-53](D-53-technique-defaults.md) ruling 1, after prototype P2). Low's base of 64 is the owner's decision, with the Pixel 11 as a known exception to the rule on bloom's GPU time. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion darkens the ambient light in the opaque pass. Its prepass takes 1.6% of the owner's iPad's GPU time, under the rule's 10%. Tasks: M2-F1, M2-F2, M2-F7.
 
-Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the larger of white and the threshold's upper edge, and the final pass reads Low's coarse base with a B-spline, so a sun's or a moon's disc glows round instead of as a white block. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
+Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the larger of white and the threshold's upper edge, so a sun's or a moon's disc glows round instead of as a white block. The final pass reads Low's coarse base with a B-spline, where the glow is rounded. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
 
 ## Question
 
@@ -195,7 +195,7 @@ The disc's light gathers in a block of one to four base texels. The final pass's
 
 Lower ceilings do not fix it. With ceilings of 32 and 8, the square barely changes, since the Karis average already limits a texel that the disc covers in part. Only near 2 does it soften, and that would dim Low's lanterns and neon.
 
-So the final pass reads a coarse base with a cubic B-spline in four linear taps, as Unity's URP reads bloom in its high-quality filtering. It does so when the base has at most 128 texels on its short side and each of its rows spans more than 4 rows of the canvas. Only Low's base meets both, on a canvas of more than 256 rows in landscape.
+So the final pass reads a coarse base with a cubic B-spline in four linear taps, as Unity's URP reads bloom in its high-quality filtering. It does so when the base has at most 128 texels on its short side and each of its rows spans more than 4 rows of the canvas. Low's base of 64 meets both on a canvas whose short side passes 256 pixels, in portrait or landscape. Any base of 128 texels or fewer would meet them too.
 
 The canvas decides, not the render size. The square shows after the upscale, at the canvas's size, so Low keeps the read when dynamic resolution lowers the render scale. Every other base keeps the single linear read, so Medium, High and Ultra draw the same pixels.
 
