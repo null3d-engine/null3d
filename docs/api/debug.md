@@ -1,7 +1,7 @@
 ---
 id: api/debug
 title: Debug drawing and views
-summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; debug.view, debug.cullingSpheres, the ?view switch and add-on views; debug.shadowCamera; the in-page inspector and engine.inspect."
+summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; debug.view, the light-map views, debug.cullingSpheres, the ?view switch and add-on views; the light-map switches and the debug start option; debug.shadowCamera; the in-page inspector and engine.inspect."
 ---
 
 # Debug drawing and views
@@ -131,13 +131,18 @@ export default defineSketch(({ debug, input }) => {
 | `'shadows'` | How much of the main directional light's shadow falls on each surface, as a gray: black in full shadow, white in full light. The gray is the factor that lit shading multiplies the sun's light by. A surface that faces away from the sun is black, as no sunlight reaches it. A surface that receives no shadows, or whose material takes no light, is white |
 | `'motion'` | How far each pixel's surface moved on the screen since the last frame, the camera's move included, as a color. The hue gives the direction: red to the right, yellow-green downward, cyan to the left and violet upward. The brightness gives the length, full at 16 pixels. A still pixel is black. Moving objects, instance batch rows, skinned and morphed meshes and the vertex offsets of custom materials all show their motion. See-through surfaces show the motion of what lies behind them |
 | `'levels'` | One color for each [level of detail](../concepts/lod.md) that a draw picks: blue for the base mesh, then green, yellow, orange, red, purple and cyan for the first six lower levels, and gray for every level past them. Where two levels hand over in a fading band, a dither mixes the two colors. A source that the size rule or a draw range hid draws at its base level in a striped magenta marker, so the view shows what the culling dropped instead of a hole |
+| `'lightmap'` | The light that each material's [light map](materials.md#texture-maps) gives, times its `lightMapIntensity` and the bake's scale, before the light's direction weights it |
+| `'lightmap-direction'` | The direction that a directional light map stores, as 0.5 + 0.5 × the direction: x as red, y as green and z as blue. A zero direction is mid-gray. A light map without a direction shows dark blue |
+| `'lightmap-zero'` | The light map's light as a gray, and each texel whose stored light is exactly 0 in magenta, one texel at a time with no blending. A material without a light map shows dark blue. A mesh that lacks the second set of texture coordinates, on a material whose light map reads that set, shows orange |
 
 - A debug view clears to black and hides the background texture. It uses no tone mapping and no exposure, so its colors reach the canvas as the table gives them. The motion view colors every pixel, the background too, and a background that the camera's turn moves shows that motion.
 - The motion view shows the engine's motion vectors, which [the render graph](../concepts/render-graph.md#motion-vectors) explains. While it shows, the engine keeps the last frame's transforms and skinning results on the GPU. In other frames it keeps nothing and draws no motion pass. In [hold mode](../guides/testing.md#hold-mode) the engine draws the frame before the held one too, so the held frame shows one step of motion.
-- The shading views ignore what a material changes: maps, vertex colors, alpha, blending, depth options and custom shaders, vertex offsets included. A mesh keeps its place and the faces it culls.
+- The shading views ignore what a material changes: maps, vertex colors, alpha, blending, depth options and custom shaders, vertex offsets included. The light-map views read the light map alone. A mesh keeps its place and the faces it culls.
 - The first frame of a view builds its GPU pipelines, so objects can be missing from a few frames after a change.
 - The wireframe view keeps an edge list for each mesh once it has shown, which takes twice the GPU memory of the mesh's triangle indices.
 - The levels view reads the level of each draw from the culling that picks it. Each level is a bucket of its own, so the view needs no shader for each material. Its first frame builds the pipelines that carry the level code, so the levels can be missing for a few frames after a change.
+- The light-map views show the texels that the material reads. A light map from `assets.loadLightMap` holds its padding: each lit island extends into the unlit space by 8 texels, unless the load sets another `padding`. Load the map with `padding: 0` to see the bake's own zero texels in the zero view. The 8-bit path adds a step of dither to each channel, so magenta can read 254 or 1 in a channel.
+- A material without a light map, or a mesh without texture coordinates, shows dark blue in every light-map view. The other two views draw a mesh that fell back from the second set with its first set, as the lit shading does.
 - Debug views work in development builds only. In a release build, `debug.view` does nothing, and the build holds none of the views' shaders or drawing code. A few small parts stay, because the engine shares them: the scene's traversal of objects whose meshes have levels, and the culling's level code. Together they add about 2.4 KB after Brotli to a single-threaded build, and less to a pipelined one. In a development build, a name that the engine does not know, and that no add-on feature registers, fails with [E1213](../errors/E1213.md).
 
 ![Copies of one mesh at growing distances, each in its level's color: blue, green, yellow and orange.](../images/api/debug/levels-view.webp)
@@ -153,6 +158,45 @@ The levels view.
 `?view=<name>` picks any debug view on any page, as `?stats` does: in development builds, and in a production build only when the Vite plugin's `urlSwitches` option is on. The views themselves draw in development builds only, as the section above says. A person, or `bunx @null3d/cli shot --page '/your-page?view=levels'`, can then see any demo's levels with no code change. A name that no view has draws the materials.
 
 The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) shows its levels with `?view=levels`.
+
+### Light-map switches
+
+Three switches change the values that every material gives the GPU. A lit frame then shows what a light map, its direction or the environment adds. They act in every view:
+
+| Call | Address switch | What it draws |
+| --- | --- | --- |
+| `debug.lightMaps(false)` | `?lightmaps=off` | Every material without its light map |
+| `debug.lightMapDirections(false)` | `?lightmap-direction=off` | Every light map without its direction, so the light map lights each surface evenly |
+| `debug.metalEnvironment('off')` | `?metal-env=off` | Every metal without the environment's light |
+| `debug.metalEnvironment('on')` | `?metal-env=on` | Every metal with at least the environment's full light: its `envIntensity` raised to 1 |
+
+`debug.lightMaps(true)`, `debug.lightMapDirections(true)` and `debug.metalEnvironment('material')` draw the materials' own values again. A metal is a material whose `metalness` is above 0. A light map lights the diffuse color, which a metal does not have. So a black metal under a light map that `'on'` lights lacks the environment's light.
+
+The switches never change a material's own values. A value that the sketch sets later, a light map that finishes loading and a new material all draw with the switch too. The switches work in development builds only, as the views do. A value that is not `true` or `false`, or a mode other than `'material'`, `'off'` or `'on'`, fails with [E1213](../errors/E1213.md).
+
+```ts
+export default defineSketch(({ debug, page }) => {
+  page.onMessage((message) => {
+    // Compare the lit frame with and without the baked light.
+    if (message === 'no-bake') debug.lightMaps(false);
+    if (message === 'bake') debug.lightMaps(true);
+  });
+});
+```
+
+### The debug start option
+
+`createEngine`'s `debug` option starts a development build with a view and the light-map switches before the sketch's setup runs: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. Use it to map a page's own address names to them, such as `?no-bake`. An address switch wins over the option's value that it sets: `?view=`, `?lightmaps=off` or `on`, `?lightmap-direction=off` or `on`, and `?metal-env=off`, `on` or `material`.
+
+A release build ignores the option. A value of the wrong kind fails with E1213.
+
+```ts
+const engine = await createEngine({
+  canvas,
+  sketch: new URL('./sketch.ts', import.meta.url),
+  debug: new URLSearchParams(location.search).has('no-bake') ? { lightMaps: false } : undefined,
+});
+```
 
 ### Views from add-ons
 

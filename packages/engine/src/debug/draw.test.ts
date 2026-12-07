@@ -14,9 +14,10 @@ import {
 	type Scene,
 } from '../scene/scene';
 import type { CoreGlue } from '../shared/core';
-import type { DebugView } from './debug';
+import type { DebugMetalEnvironment, DebugView } from './debug';
 import { DebugDraw, MAX_POINTS, packedColor } from './draw';
 import { type DebugHost, SketchDebug } from './sketch-debug';
+import { ENGINE_DEBUG_VIEWS } from './view-names';
 
 /** The host of a debug object whose stats nobody reads. */
 const HOST: DebugHost = {
@@ -66,9 +67,14 @@ function fakeCore(
 	const reserves: number[] = [];
 	const matrices = new Map<number, number[]>();
 	const views: number[] = [];
+	const rows: number[] = [];
 	const glue = {
 		setDebugView(view: number): number {
 			views.push(view);
+			return 0;
+		},
+		setDebugRows(bits: number): number {
+			rows.push(bits);
 			return 0;
 		},
 		reserveDebugLines(points: number): number {
@@ -123,7 +129,7 @@ function fakeCore(
 		},
 	} as unknown as Scene;
 	const draw = new DebugDraw(core, HOST, scene);
-	return { core, draw, frames, reserves, matrices, memory, views, shadowCameras };
+	return { core, draw, frames, reserves, matrices, memory, views, rows, shadowCameras };
 }
 
 /** The frames' points, with positions rounded to millimeters for comparison. */
@@ -528,6 +534,9 @@ describe('debug.view', () => {
 			'wireframe',
 			'shadows',
 			'levels',
+			'lightmap',
+			'lightmap-direction',
+			'lightmap-zero',
 			'lit',
 		] as const)
 			draw.view(view);
@@ -538,14 +547,24 @@ describe('debug.view', () => {
 			C.DEBUG_VIEW_WIREFRAME,
 			C.DEBUG_VIEW_SHADOWS,
 			C.DEBUG_VIEW_LEVELS,
+			C.DEBUG_VIEW_LIGHT_MAP,
+			C.DEBUG_VIEW_LIGHT_MAP_DIRECTION,
+			C.DEBUG_VIEW_LIGHT_MAP_ZERO,
 			C.DEBUG_VIEW_LIT,
 		]);
 	});
 
-	test('refuses a view that it does not know with E1213', () => {
+	test('takes every name of the engine views, each with a code of its own', () => {
+		const { draw, views } = fakeCore();
+		for (const view of ENGINE_DEBUG_VIEWS) draw.view(view);
+		expect(views.length).toBe(ENGINE_DEBUG_VIEWS.length);
+		expect(new Set(views).size).toBe(ENGINE_DEBUG_VIEWS.length);
+	});
+
+	test('refuses a view that it does not know with E1213, naming every engine view', () => {
 		const { draw, views } = fakeCore();
 		expect(() => draw.view('flat' as DebugView)).toThrow(
-			`E1213: debug.view() got "flat", which is not 'lit', 'normals', 'depth', 'wireframe', 'overdraw', 'shadows', 'motion' or 'levels', and no add-on feature registers a view with that name.`,
+			`E1213: debug.view() got "flat", which is not one of the engine's views ('lit', 'normals', 'depth', 'wireframe', 'overdraw', 'shadows', 'motion', 'levels', 'lightmap', 'lightmap-direction', 'lightmap-zero'), and no add-on feature registers a view with that name.`,
 		);
 		expect(views).toEqual([]);
 	});
@@ -645,6 +664,51 @@ describe('debug.shadowCamera', () => {
 	});
 });
 
+describe('the debug switches of the material rows', () => {
+	test('hand the core each switch with the others kept, and clear it again', () => {
+		const { draw, rows } = fakeCore();
+		draw.lightMaps(false);
+		draw.lightMapDirections(false);
+		draw.metalEnvironment('off');
+		draw.metalEnvironment('on');
+		draw.lightMaps(true);
+		draw.lightMapDirections();
+		draw.metalEnvironment('material');
+		const noMaps = C.DEBUG_ROWS_NO_LIGHT_MAPS;
+		const flat = C.DEBUG_ROWS_NO_LIGHT_MAP_DIRECTIONS;
+		expect(rows).toEqual([
+			noMaps,
+			noMaps | flat,
+			noMaps | flat | C.DEBUG_ROWS_METAL_ENVIRONMENT_OFF,
+			noMaps | flat | C.DEBUG_ROWS_METAL_ENVIRONMENT_ON,
+			flat | C.DEBUG_ROWS_METAL_ENVIRONMENT_ON,
+			C.DEBUG_ROWS_METAL_ENVIRONMENT_ON,
+			0,
+		]);
+	});
+
+	test('refuse a value that is not a switch with E1213, and keep the switches', () => {
+		const { draw, rows } = fakeCore();
+		expect(thrown(() => draw.metalEnvironment('bright' as DebugMetalEnvironment)).code).toBe(
+			'E1213',
+		);
+		expect(thrown(() => draw.lightMaps('off' as unknown as boolean)).message).toContain(
+			'debug.lightMaps() got "off"',
+		);
+		expect(rows).toEqual([]);
+	});
+
+	test("start with the page's switches before the sketch's setup", () => {
+		const { draw, views, rows } = fakeCore();
+		draw.start({ view: 'lightmap-zero', lightMaps: false, metalEnvironment: 'on' });
+		expect(views).toEqual([C.DEBUG_VIEW_LIGHT_MAP_ZERO]);
+		expect(rows).toEqual([
+			C.DEBUG_ROWS_NO_LIGHT_MAPS,
+			C.DEBUG_ROWS_NO_LIGHT_MAPS | C.DEBUG_ROWS_METAL_ENVIRONMENT_ON,
+		]);
+	});
+});
+
 describe('release builds', () => {
 	test('give the sketch drawing calls that do nothing', () => {
 		const shapes = [
@@ -654,7 +718,10 @@ describe('release builds', () => {
 			'frustum',
 			'grid',
 			'light',
+			'lightMapDirections',
+			'lightMaps',
 			'line',
+			'metalEnvironment',
 			'shadowCamera',
 			'sphere',
 			'view',
@@ -676,5 +743,6 @@ describe('release builds', () => {
 		).toEqual(shapes);
 		expect(() => release.line([0, 0, 0], [1, 1, 1], 'not a color')).not.toThrow();
 		expect(() => release.view('flat' as DebugView)).not.toThrow();
+		expect(() => release.metalEnvironment('bright' as DebugMetalEnvironment)).not.toThrow();
 	});
 });

@@ -395,7 +395,10 @@ export interface Debug {
 	frustum(camera: Camera, color?: ColorInput): void;
 	grid(size?: number, divisions?: number, options?: DebugGridOptions): void;
 	light(light: DirectionalLight, options?: DebugLightOptions): void;
+	lightMapDirections(on?: boolean): void;
+	lightMaps(on?: boolean): void;
 	line(from: Vec3Like, to: Vec3Like, color?: ColorInput): void;
+	metalEnvironment(mode: DebugMetalEnvironment): void;
 	shadowCamera(camera?: Camera): void;
 	skeleton(object: Object3D, color?: ColorInput): void;
 	sphere(center: Vec3Like, radius: number, color?: ColorInput): void;
@@ -413,6 +416,15 @@ export interface DebugLightOptions {
 	color?: ColorInput;
 	position?: Vec3Like;
 	size?: number;
+}
+
+export type DebugMetalEnvironment = 'material' | 'off' | 'on';
+
+export interface DebugStartOptions {
+	lightMapDirections?: boolean;
+	lightMaps?: boolean;
+	metalEnvironment?: DebugMetalEnvironment;
+	view?: DebugViewName;
 }
 
 export type DebugView = EngineDebugView;
@@ -595,6 +607,7 @@ export interface EngineOptions {
 	antialias?: 'fxaa' | 'msaa' | 'none';
 	canvas: HTMLCanvasElement;
 	cloudSteps?: number;
+	debug?: DebugStartOptions;
 	depthPrepass?: boolean;
 	expectedObjects?: number;
 	gpu?: 'auto' | 'webgl2' | 'webgpu';
@@ -3783,7 +3796,10 @@ declare const ENGINE_DEBUG_VIEWS: readonly [
 	"overdraw",
 	"shadows",
 	"motion",
-	"levels"
+	"levels",
+	"lightmap",
+	"lightmap-direction",
+	"lightmap-zero"
 ];
 
 declare const ERROR_FIXES: {

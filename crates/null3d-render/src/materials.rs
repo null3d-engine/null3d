@@ -1881,6 +1881,11 @@ impl MaterialTable {
         self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS] as u32
     }
 
+    /// True when the map of slot `slot` of material `id` reads the second texture coordinates.
+    pub fn reads_second_uv(&self, id: u32, slot: MapSlot) -> bool {
+        self.flags(id) & (flag::SECOND_UV << slot as u32) != 0
+    }
+
     /// True when a material with `id` exists.
     pub fn exists(&self, id: u32) -> bool {
         self.rows

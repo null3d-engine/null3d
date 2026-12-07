@@ -1,7 +1,8 @@
 //! Debug views on both frame builders, checked through the mock backend and by decoding the lists
 //! they record: each view draws every mesh with the debug view template, in the variant and the
 //! pipeline state of the view, the wireframe view draws each part's edge list, and the lit view
-//! draws with the materials again.
+//! draws with the materials again. The light-map views draw with their own templates, and a change
+//! of the debug switches of the material rows uploads every row.
 
 mod common;
 
@@ -9,7 +10,7 @@ use common::World;
 use null3d_gpu::drawlist::{Op, permutation, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::debug_view::DebugView;
+use null3d_render::debug_view::{DebugView, RowSwitches, row_switch};
 use null3d_render::frame::FrameBuilder;
 
 type Commands = [(Op, Vec<u32>)];
@@ -107,6 +108,87 @@ fn each_view_draws_every_mesh_with_its_own_pipelines() {
             &format!("WebGL2, multi-draw {multi_draw}"),
         );
     }
+}
+
+/// The template and the permutation, without the bits that the device fixes, of each light-map
+/// view pipeline that a frame's list creates.
+fn light_map_pipelines(commands: &Commands) -> Vec<(u32, u32)> {
+    commands
+        .iter()
+        .filter(|(op, o)| {
+            *op == Op::CreateRenderPipeline
+                && [template::LIGHT_MAP_VIEW, template::LIGHT_MAP_VIEW_MAPS].contains(&o[1])
+        })
+        .map(|(_, o)| (o[1], o[2] & !permutation::DEVICE))
+        .collect()
+}
+
+/// The world's lit and unlit objects draw no light map, so they take the marker's template in
+/// every light-map view. A light-mapped grid takes the view's own build of the template that binds
+/// its maps, and a grid whose light map reads the second set, which its mesh lacks, takes the
+/// fallback's build in the zero view.
+fn check_light_maps<B: FrameBuilder>(mut world: World<B>, name: &str) {
+    let mut mock = MockBackend::default();
+    world.add_light_mapped(4, false);
+    world.add_light_mapped(4, true);
+    world.step(&mut mock, true);
+    let mut made = Vec::new();
+    for view in [
+        DebugView::LightMap,
+        DebugView::LightMapDirection,
+        DebugView::LightMapZero,
+    ] {
+        assert!(world.renderer.settings_mut().set_debug_view(view), "{name}");
+        let draws = mock.draws;
+        let commands = world.step(&mut mock, true);
+        assert!(debug_pipelines(&commands).is_empty(), "{name}: {view:?}");
+        made.extend(light_map_pipelines(&commands));
+        assert!(mock.draws > draws, "{name}: {view:?} draws");
+    }
+    made.sort_unstable();
+    let maps = template::LIGHT_MAP_VIEW_MAPS;
+    assert_eq!(
+        made,
+        [
+            (template::LIGHT_MAP_VIEW, 0),
+            (maps, 0),
+            (maps, LOW),
+            (maps, HIGH),
+            (maps, LOW | HIGH),
+        ],
+        "{name}"
+    );
+}
+
+#[test]
+fn the_light_map_views_bind_the_maps_of_light_mapped_pairs_and_mark_the_rest() {
+    check_light_maps(World::new(), "WebGPU");
+    check_light_maps(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
+    );
+}
+
+/// A change of the debug switches of the material rows uploads every row again, and so does
+/// their end, which restores the sketch's values on the GPU.
+#[test]
+fn a_change_of_the_row_switches_uploads_every_material_row() {
+    let mut world = World::new();
+    world.step(&mut MockBackend::default(), true);
+    let settings = world.renderer.settings_mut();
+    let every = Some(0..settings.materials().len());
+    assert_eq!(settings.materials_mut().take_changed(), None);
+    let on = RowSwitches::from_code(row_switch::NO_LIGHT_MAP_DIRECTIONS);
+    settings.set_row_switches(on);
+    assert_eq!(settings.materials_mut().take_changed(), every);
+    settings.set_row_switches(on);
+    assert_eq!(
+        settings.materials_mut().take_changed(),
+        None,
+        "no change, no upload"
+    );
+    settings.set_row_switches(RowSwitches::default());
+    assert_eq!(settings.materials_mut().take_changed(), every);
 }
 
 #[test]

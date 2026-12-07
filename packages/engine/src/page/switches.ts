@@ -23,9 +23,18 @@
 // ?bench publishes the running engine
 // for benchmark tools, ?gl-timing times each WebGL call for benchmark pages, ?stats shows the
 // stats overlay, and ?view picks a debug view, one of the engine's own or one that an add-on's
-// feature registers.
+// feature registers. ?lightmaps=off, ?lightmap-direction=off and ?metal-env=off or on start the
+// development build's debug switches of the material rows, as the sketch's `debug` calls do, and
+// win over `createEngine`'s `debug` option, as does ?view.
 
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
+import {
+	type DebugMetalEnvironment,
+	type DebugStartOptions,
+	METAL_ENVIRONMENT_LIST,
+	METAL_ENVIRONMENT_MODES,
+} from '../debug/view-names';
+import { EngineError } from '../errors/engine-error';
 import { PRESET_CHECK_TIMINGS, type PresetCheckTiming, type TargetFps } from '../quality/check';
 import { QUALITY_PRESETS, QUALITY_SETTINGS, type QualityPreset } from '../quality/presets';
 
@@ -360,6 +369,23 @@ export interface Switches {
 	 */
 	view: string | undefined;
 	/**
+	 * False when ?lightmaps=off makes a development build draw every material without its light
+	 * map, as `debug.lightMaps(false)` does, true for ?lightmaps=on, and undefined without the
+	 * switch.
+	 */
+	lightMaps: boolean | undefined;
+	/**
+	 * False when ?lightmap-direction=off makes a development build draw every light map without its
+	 * direction, as `debug.lightMapDirections(false)` does, true for ?lightmap-direction=on, and
+	 * undefined without the switch.
+	 */
+	lightMapDirections: boolean | undefined;
+	/**
+	 * What ?metal-env=off, on or material gives every metal's share of the environment's light in a
+	 * development build, as `debug.metalEnvironment` does, or undefined without the switch.
+	 */
+	metalEnvironment: DebugMetalEnvironment | undefined;
+	/**
 	 * True when a bare ?stats or ?stats=on shows the stats overlay, false when ?stats=off hides it,
 	 * and undefined without the switch. Options when the switch names a start state, `collapsed` or
 	 * `open`, a corner, `top-right` or `bottom-right`, or one of each with a comma between, such as
@@ -478,6 +504,51 @@ interface SwitchValues {
 	has(name: string): boolean;
 }
 
+/**
+ * What a development build's `debug` starts with: each debug switch of the page's address in
+ * `switches`, or else the value of `createEngine`'s `debug` option, `option`. Undefined when
+ * neither sets any. Throws E1213 for an option that is not an object of those values.
+ */
+export function debugStartOf(switches: Switches, option?: unknown): DebugStartOptions | undefined {
+	const given = debugOption(option);
+	const start: DebugStartOptions = {
+		view: switches.view ?? given.view,
+		lightMaps: switches.lightMaps ?? given.lightMaps,
+		lightMapDirections: switches.lightMapDirections ?? given.lightMapDirections,
+		metalEnvironment: switches.metalEnvironment ?? given.metalEnvironment,
+	};
+	return Object.values(start).every((value) => value === undefined) ? undefined : start;
+}
+
+/** `createEngine`'s `debug` option, checked. Throws E1213 for a value that it cannot start. */
+function debugOption(option: unknown): DebugStartOptions {
+	if (option === undefined) return {};
+	const refuse = (what: string): never => {
+		throw new EngineError('E1213', `createEngine() got ${what} for debug, ${REFUSED_DEBUG}`);
+	};
+	if (typeof option !== 'object' || option === null)
+		refuse(JSON.stringify(option) ?? `a ${typeof option}`);
+	const { view, lightMaps, lightMapDirections, metalEnvironment } = option as Record<
+		string,
+		unknown
+	>;
+	if (view !== undefined && typeof view !== 'string') refuse(`${JSON.stringify(view)} as view`);
+	for (const [name, on] of [
+		['lightMaps', lightMaps],
+		['lightMapDirections', lightMapDirections],
+	] as const)
+		if (on !== undefined && typeof on !== 'boolean') refuse(`${JSON.stringify(on)} as ${name}`);
+	if (
+		metalEnvironment !== undefined &&
+		!METAL_ENVIRONMENT_MODES.includes(metalEnvironment as DebugMetalEnvironment)
+	)
+		refuse(`${JSON.stringify(metalEnvironment)} as metalEnvironment`);
+	return option as DebugStartOptions;
+}
+
+/** What the E1213 of `createEngine`'s `debug` option says the option must be. */
+const REFUSED_DEBUG = `which takes an object with a view's name as view, true or false as lightMaps and lightMapDirections, and ${METAL_ENVIRONMENT_LIST} as metalEnvironment.`;
+
 /** The engine's switches in `search`, the query of a page's address. */
 export function parseSwitches(search: string): Switches {
 	return readSwitches(new URLSearchParams(search));
@@ -591,6 +662,9 @@ function readSwitches(params: SwitchValues): Switches {
 		shaderTools: params.has('shader-tools'),
 		inspect: params.has('inspect'),
 		view: params.get('view') || undefined,
+		lightMaps: onOff(params.get('lightmaps')),
+		lightMapDirections: onOff(params.get('lightmap-direction')),
+		metalEnvironment: oneOf(params.get('metal-env'), METAL_ENVIRONMENT_MODES),
 		stats: statsSwitch(params.get('stats')),
 		permutations: params.get('permutations') === 'record' ? 'record' : undefined,
 		gpuSamples: params.get('gpu-samples') === 'every' ? 'every' : undefined,

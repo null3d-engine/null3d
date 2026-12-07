@@ -518,6 +518,36 @@ impl<B: FrameBuilder> World<B> {
         (texture, mesh, material + 1)
     }
 
+    /// Adds a texture of `size` texels on each side with an image on its way, a lit material that
+    /// takes it as its light map, on the second texture coordinates when `second_uv` holds, and a
+    /// grid object, whose mesh has only the first set, that draws with the material, in the current
+    /// frame. Returns the engine id of the material.
+    pub fn add_light_mapped(&mut self, size: u32, second_uv: bool) -> u32 {
+        let settings = self.renderer.settings_mut();
+        let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
+        let texture = settings.textures_mut().create(map_desc(size)).unwrap();
+        settings
+            .textures_mut()
+            .set_image(texture, size, size, 0)
+            .unwrap();
+        let material = settings
+            .materials_mut()
+            .create(Shading::Lit, 0, [1.0; 4])
+            .unwrap();
+        settings
+            .materials_mut()
+            .set_map(material, MapSlot::Light, texture, second_uv)
+            .unwrap();
+        let object = self.scene.reserve().unwrap();
+        self.scene.set_local_radius(object, 1.0).unwrap();
+        let commands = [
+            Command::create(object, Handle::NONE, mesh, flags::VISIBLE),
+            Command::set_material(object, material + 1),
+        ];
+        self.scene.apply_commands(&commands, self.frame).unwrap();
+        material + 1
+    }
+
     /// The thread that draws holds images 1 to `count`, of `size` texels on each side, and took
     /// the frames before the current one.
     pub fn arrive(&mut self, mock: &mut MockBackend, count: u32, size: u32) {

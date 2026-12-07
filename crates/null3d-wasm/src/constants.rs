@@ -1193,6 +1193,28 @@ pub fn typescript() -> String {
                 ("SHADOWS", debug_view::code::SHADOWS),
                 ("MOTION", debug_view::code::MOTION),
                 ("LEVELS", debug_view::code::LEVELS),
+                ("LIGHT_MAP", debug_view::code::LIGHT_MAP),
+                ("LIGHT_MAP_DIRECTION", debug_view::code::LIGHT_MAP_DIRECTION),
+                ("LIGHT_MAP_ZERO", debug_view::code::LIGHT_MAP_ZERO),
+            ],
+        ),
+        // The bits of the debug switches that `setDebugRows` takes.
+        (
+            "DEBUG_ROWS",
+            &[
+                ("NO_LIGHT_MAPS", debug_view::row_switch::NO_LIGHT_MAPS),
+                (
+                    "NO_LIGHT_MAP_DIRECTIONS",
+                    debug_view::row_switch::NO_LIGHT_MAP_DIRECTIONS,
+                ),
+                (
+                    "METAL_ENVIRONMENT_OFF",
+                    debug_view::row_switch::METAL_ENVIRONMENT_OFF,
+                ),
+                (
+                    "METAL_ENVIRONMENT_ON",
+                    debug_view::row_switch::METAL_ENVIRONMENT_ON,
+                ),
             ],
         ),
         // The fog curves that `setFog` takes, and its code for no fog.

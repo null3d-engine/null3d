@@ -3,6 +3,7 @@
 // page loads the renderer only when it draws itself, and the sketch runner and the scene API only
 // when it runs the sketch itself: in the single-threaded build, and with sketchThread: 'main'.
 
+import type { DebugStartOptions } from '../debug/debug';
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
@@ -166,6 +167,7 @@ import {
 } from './stop-jobs';
 import {
 	type DepthMode,
+	debugStartOf,
 	type GpuSwitch,
 	jobWorkerCount,
 	type LatencyMode,
@@ -465,6 +467,14 @@ export interface EngineOptions {
 	 * has started. Without a handler, the error also reaches the console.
 	 */
 	onSketchError?: (error: Error) => void;
+	/**
+	 * The debug view and switches that a development build starts with, before the sketch's setup,
+	 * so a page can map its own address names to them. Each address switch wins over the value
+	 * that it sets: `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`. A release
+	 * build ignores it. A switch that is not true or false, a view that is not a name, or a metal
+	 * mode other than `'material'`, `'off'` or `'on'` fails with E1213.
+	 */
+	debug?: DebugStartOptions;
 	/**
 	 * Called when a worker's script did not load before the worker's first message, and the engine
 	 * started a second copy of it. The fault comes and goes, so the engine recovers on its own: the
@@ -2464,6 +2474,7 @@ async function startEngine(
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const optionCheck = presetCheckOption(options.presetCheck);
 	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
 		antialias: options.antialias,
@@ -3705,7 +3716,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				switches.view,
+				debugStart,
 			);
 			// In hold mode, a replay and a recording the sketch module loads only now, after the runner
 			// seeded the random numbers. The renderer starts before the setup, so a warm-up in the
@@ -3757,7 +3768,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				debugView: switches.view,
+				debug: debugStart,
 				quality,
 				maxTargetFps: maxTarget,
 				threads: engineThreads,

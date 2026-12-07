@@ -261,6 +261,14 @@ export const DEBUG_VIEW_WIREFRAME = 4;
 export const DEBUG_VIEW_SHADOWS = 5;
 export const DEBUG_VIEW_MOTION = 6;
 export const DEBUG_VIEW_LEVELS = 7;
+export const DEBUG_VIEW_LIGHT_MAP = 8;
+export const DEBUG_VIEW_LIGHT_MAP_DIRECTION = 9;
+export const DEBUG_VIEW_LIGHT_MAP_ZERO = 10;
+
+export const DEBUG_ROWS_NO_LIGHT_MAPS = 1;
+export const DEBUG_ROWS_NO_LIGHT_MAP_DIRECTIONS = 2;
+export const DEBUG_ROWS_METAL_ENVIRONMENT_OFF = 4;
+export const DEBUG_ROWS_METAL_ENVIRONMENT_ON = 8;
 
 export const FOG_CURVE_NONE = 0;
 export const FOG_CURVE_LINEAR = 1;

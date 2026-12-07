@@ -203,7 +203,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 				message.holdScript,
 				message.replay,
 				message.record,
-				message.debugView,
+				message.debug,
 			);
 			// A runner that hears no add-ons leaves the early hearing to end here.
 			if (DEV) endEarlyAddons();

@@ -39,7 +39,7 @@ use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
 use crate::debug_lines::DebugLines;
-use crate::debug_view::{self, DebugView};
+use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
 use crate::dof::{self, Dof, DofFrame};
 use crate::effects::{EFFECT_FLOATS, Effect, EffectJoins, EffectMaps, MAX_EFFECTS, MAX_TEXTURES};
 use crate::environment::{Environment, EnvironmentUniform};
@@ -604,6 +604,25 @@ fn write_table_rows(
         }
     }
     Ok(())
+}
+
+/// Records the upload of whole material rows `rows`, from row `first` on, with the values that the
+/// debug switches force, which the switches' copy of the rows takes while they force any.
+fn write_material_rows(
+    list: &mut DrawList,
+    arena: &mut UploadArena,
+    table: MaterialStorage,
+    first: u32,
+    rows: &[f32],
+    (switches, copy): (RowSwitches, &mut Vec<f32>),
+) -> Result<(), RecordError> {
+    if switches.forces_nothing() {
+        return write_table_rows(list, arena, table, first, rows);
+    }
+    copy.clear();
+    copy.extend_from_slice(rows);
+    switches.apply(copy);
+    write_table_rows(list, arena, table, first, copy)
 }
 
 pub(crate) fn floats_as_bytes(floats: &[f32]) -> &[u8] {
@@ -1327,6 +1346,10 @@ pub struct SceneSettings {
     tiles: TileSettings,
     /// The materials' shading, or a debug view in its place.
     debug_view: DebugView,
+    /// What the debug switches force in the material rows that the GPU reads.
+    row_switches: RowSwitches,
+    /// The copy of the changed material rows with the switches' values, while a switch forces one.
+    switched_rows: Vec<f32>,
     /// The material that every mesh of the main pass draws with in place of its own, or
     /// [`NO_MATERIAL`] for none.
     override_material: u32,
@@ -1515,6 +1538,8 @@ impl SceneSettings {
             pixel_ratio: 1.0,
             tiles: TileSettings::default(),
             debug_view: DebugView::Lit,
+            row_switches: RowSwitches::default(),
+            switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
             parallax: true,
             moment_transparency: false,
@@ -1674,6 +1699,19 @@ impl SceneSettings {
     /// The materials' shading, or the debug view that draws in its place.
     pub fn debug_view(&self) -> DebugView {
         self.debug_view
+    }
+
+    /// Sets what the debug switches force in the material rows that the GPU reads, from the next
+    /// recorded frame on, for every material, those made later too. A change uploads every row
+    /// again; the core's own rows keep their values, so switches that force nothing restore them.
+    pub fn set_row_switches(&mut self, switches: RowSwitches) {
+        if switches != self.row_switches {
+            self.row_switches = switches;
+            self.materials.mark_changed();
+            if switches.forces_nothing() {
+                self.switched_rows = Vec::new();
+            }
+        }
     }
 
     /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
@@ -3245,7 +3283,8 @@ impl SceneSettings {
         }
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
-            write_table_rows(list, arena, table, ids.start, rows)?;
+            let switches = (self.row_switches, &mut self.switched_rows);
+            write_material_rows(list, arena, table, ids.start, rows, switches)?;
         }
         if let Some(ids) = self.materials.take_values_changed() {
             let values = self.materials.values(ids.clone());
@@ -4377,7 +4416,33 @@ impl SceneSettings {
                 | blend_state(features),
             bias: self.materials.depth_bias(id),
         });
-        key.map(|key| self.debug_view.draw_key(key))
+        let light_map = if self.debug_view.shows_light_maps() {
+            self.light_map_use(id, shading, format, layers)
+        } else {
+            LightMapUse::None
+        };
+        key.map(|key| self.debug_view.draw_key(key, light_map))
+    }
+
+    /// How material `id` draws its light map on a mesh of vertex format `format` with `shading`,
+    /// which the light-map debug views show. Only the standard material's maps template draws one,
+    /// from the light slot's live texture, unless the slot holds a layer's map (`layers`). A light
+    /// map on the second texture coordinates falls back to the first on a mesh without a second
+    /// set.
+    fn light_map_use(&self, id: u32, shading: Shading, format: u32, layers: bool) -> LightMapUse {
+        if shading != Shading::StandardMaps
+            || layers
+            || !self
+                .textures
+                .is_live(self.materials.map(id, MapSlot::Light))
+        {
+            return LightMapUse::None;
+        }
+        if self.materials.reads_second_uv(id, MapSlot::Light) && format & vertex::UV1 == 0 {
+            LightMapUse::FellBack
+        } else {
+            LightMapUse::Mapped
+        }
     }
 
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
@@ -4848,6 +4913,7 @@ pub(crate) const fn reads_material_maps(template: u32) -> bool {
     template == template::INSTANCED_STANDARD_MAPS
         || template == template::PROBE_GRID_MAPS
         || template == template::DECAL_MAPS
+        || template == template::LIGHT_MAP_VIEW_MAPS
         || template >= template::CUSTOM_FIRST
 }
 
@@ -4978,6 +5044,39 @@ mod tests {
             !SceneSettings::a_view_draws_template(&views, template + 1),
             "a template that no pass draws is released"
         );
+    }
+
+    /// The debug switches force their values in the rows that the GPU reads, and leave the
+    /// core's rows as the sketch set them.
+    #[test]
+    fn the_row_switches_force_their_values_in_the_uploaded_rows_alone() {
+        use crate::debug_view::row_switch;
+        let mut rows = vec![0.0; MATERIAL_FLOATS * 2];
+        rows[param::LIGHT_MAP_INTENSITY] = 0.75;
+        rows[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY] = 2.0;
+        let uploaded = |switches: RowSwitches, rows: &[f32]| {
+            let mut list = DrawList::with_capacity(256);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let table = MaterialStorage::Buffer {
+                table: 7,
+                values: 8,
+            };
+            let mut copy = Vec::new();
+            write_material_rows(&mut list, &mut arena, table, 3, rows, (switches, &mut copy))
+                .unwrap();
+            arena.bytes()[..rows.len() * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| f32::from_le_bytes(*bytes))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(uploaded(RowSwitches::default(), &rows), rows);
+        let switched = uploaded(RowSwitches::from_code(row_switch::NO_LIGHT_MAPS), &rows);
+        assert_eq!(switched[param::LIGHT_MAP_INTENSITY], 0.0);
+        assert_eq!(switched[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY], 0.0);
+        assert_eq!(rows[MATERIAL_FLOATS + param::LIGHT_MAP_INTENSITY], 2.0);
     }
 
     /// A failed frame's copies never replay, so its large blocks do not wait out their frames.

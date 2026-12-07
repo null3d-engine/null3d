@@ -1,6 +1,7 @@
 // Messages between the page and the engine's workers.
 
 import type { InspectReply } from '../debug/channel';
+import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
@@ -124,8 +125,8 @@ export type SketchWorkerInit = CoreHandoff & {
 	replay?: ReplayProgram;
 	/** True when the page records the session's frames and input, for a bug report. */
 	record?: boolean;
-	/** The debug view that the page's `?view` switch asks for, from the start. */
-	debugView?: string;
+	/** The debug view and switches that the page's address and options ask for from the start. */
+	debug?: DebugStartOptions;
 	/** The quality preset and settings that the page chose. */
 	quality: QualityStart;
 	/** The highest target frame rate, as the sketch runner's options give it. */
