@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Document } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRTextureTransform } from '@gltf-transform/extensions';
 import {
@@ -148,6 +150,15 @@ describe('collapsedTriangle', () => {
 		const height = (COLLAPSED_RATIO * longest) / longest;
 		expect(collapsedTriangle(0, 0, 1, 0, 0.5, height * 1.01)).toBe(false);
 		expect(collapsedTriangle(0, 0, 1, 0, 0.5, height * 0.99)).toBe(true);
+	});
+
+	it("takes its share from the engine's check, which keeps its own copy", () => {
+		const source = readFileSync(
+			join(import.meta.dir, '../../../engine/src/scene/gltf-parse.ts'),
+			'utf8',
+		);
+		const share = /if \(cross <= ([\d.e-]+) \* longest\) collapsed\+\+;/.exec(source)?.[1];
+		expect(Number(share)).toBe(COLLAPSED_RATIO);
 	});
 
 	it('gives a triangle the same answer at any size, so a small chart is not flat for its size', () => {

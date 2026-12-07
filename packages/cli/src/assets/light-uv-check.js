@@ -312,7 +312,13 @@ function failureOf(mesh) {
  */
 export function lightUvLines(report) {
 	const name = `TEXCOORD_${report.set}`;
-	const triangles = report.meshes.reduce((sum, m) => sum + m.outputTriangles, 0);
+	const inputs = report.meshes.reduce((sum, m) => sum + m.triangles, 0);
+	const outputs = report.meshes.reduce((sum, m) => sum + m.outputTriangles, 0);
+	// A step that simplifies the base meshes changes their triangles.
+	const triangles =
+		inputs === outputs
+			? `${outputs.toLocaleString('en-US')} triangles`
+			: `${inputs.toLocaleString('en-US')} triangles in the input, ${outputs.toLocaleString('en-US')} in the output`;
 	/** @type {Map<string, number>} */
 	const storage = new Map();
 	for (const mesh of report.meshes) storage.set(mesh.storage, (storage.get(mesh.storage) ?? 0) + 1);
@@ -322,7 +328,7 @@ export function lightUvLines(report) {
 	const lines = [
 		report.meshes.length === 0
 			? `  light UVs (${name}): no base mesh has the set`
-			: `  light UVs (${name}) of ${counted(report.meshes.length, 'base mesh', 'base meshes')}, ${triangles.toLocaleString('en-US')} triangles: ${RESULT_WORDS[report.result]}, stored as ${stored}; collapsed triangles ${before.toLocaleString('en-US')} in the input, ${after.toLocaleString('en-US')} in the output`,
+			: `  light UVs (${name}) of ${counted(report.meshes.length, 'base mesh', 'base meshes')}, ${triangles}: ${RESULT_WORDS[report.result]}, stored as ${stored}; collapsed triangles ${before.toLocaleString('en-US')} in the input, ${after.toLocaleString('en-US')} in the output`,
 	];
 	const word = report.mode === 'error' ? 'fails' : 'warning';
 	for (const mesh of report.meshes) if (!mesh.pass) lines.push(`    ${word}: ${failureOf(mesh)}`);

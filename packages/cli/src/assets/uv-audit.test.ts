@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
+import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
 import { run as assets } from '../assets.js';
 import { MODE } from './mesh-reader.js';
 import type { UvAuditReport } from './uv-audit.js';
@@ -48,6 +50,8 @@ interface MeshSpec {
 	/** The set that holds them, 1 unless named. */
 	set?: number;
 	mode?: (typeof MODE)[keyof typeof MODE];
+	/** The primitive's indices into its corners, or none. */
+	indices?: number[];
 }
 
 /** Writes a model with a mesh of one primitive for each entry, and returns its path. */
@@ -57,11 +61,19 @@ async function model(name: string, meshes: Record<string, MeshSpec[]>) {
 	const scene = doc.createScene();
 	for (const [meshName, prims] of Object.entries(meshes)) {
 		const mesh = doc.createMesh(meshName);
-		for (const { corners, set = 1, mode = MODE.triangles } of prims) {
+		for (const { corners, set = 1, mode = MODE.triangles, indices } of prims) {
 			const positions = corners.flatMap(([u, v]) => [u!, v!, 0]);
+			const prim = doc.createPrimitive();
+			if (indices)
+				prim.setIndices(
+					doc
+						.createAccessor()
+						.setType('SCALAR')
+						.setArray(new Uint32Array(indices))
+						.setBuffer(buffer),
+				);
 			mesh.addPrimitive(
-				doc
-					.createPrimitive()
+				prim
 					.setMode(mode)
 					.setAttribute(
 						'POSITION',
@@ -86,6 +98,15 @@ async function model(name: string, meshes: Record<string, MeshSpec[]>) {
 	const path = join(scratch, `${name}.glb`);
 	await new NodeIO().write(path, doc);
 	return path;
+}
+
+/** A seeded number from 0 to 1, the same in each run. */
+function seeded(seed: number) {
+	let state = seed;
+	return () => {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		return state / 2 ** 32;
+	};
 }
 
 /** Runs `assets uv-audit` with the arguments, and returns its exit code and what it printed. */
@@ -198,6 +219,149 @@ describe('assets uv-audit', () => {
 		const path1 = await model('tiled-light', { floor: [{ corners: quad(0, 0, 4, 4), set: 1 }] });
 		expect((await audit(path1, '--strict')).code).toBe(1);
 	});
+
+	it("counts the triangles without area as the engine's light map check does", async () => {
+		// Two quads that one strip draws, stitched by joins that name a vertex twice; a fan; and
+		// points and lines whose corners lie on one line.
+		const path = await model('engine', {
+			flat: [
+				{ corners: [...quad(0.1, 0.1, 0.3, 0.3).slice(0, 3), [0.5, 0.1], [0.6, 0.1], [0.7, 0.1]] },
+			],
+			stitched: [
+				{
+					corners: [
+						[0.1, 0.5],
+						[0.2, 0.5],
+						[0.1, 0.6],
+						[0.2, 0.6],
+						[0.4, 0.5],
+						[0.5, 0.5],
+						[0.4, 0.6],
+						[0.5, 0.6],
+					],
+					indices: [0, 1, 2, 3, 3, 4, 4, 5, 6, 7],
+					mode: MODE.strip,
+				},
+			],
+			fan: [
+				{
+					corners: [
+						[0.8, 0.8],
+						[0.9, 0.8],
+						[0.9, 0.9],
+						[0.8, 0.9],
+						[0.7, 0.9],
+					],
+					mode: MODE.fan,
+				},
+			],
+			lines: [
+				{
+					corners: [
+						[0.1, 0.9],
+						[0.2, 0.9],
+						[0.3, 0.9],
+						[0.4, 0.9],
+					],
+					mode: MODE.lines,
+				},
+				{ corners: [[0.6, 0.9]], mode: MODE.points },
+			],
+		});
+		const report = join(scratch, 'engine.json');
+		expect((await audit(path, '--report', report)).code).toBe(0);
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		expect(json.totals).toMatchObject({ triangles: 9, collapsed: 1 });
+		expect(json.meshes.find((m) => m.name === 'stitched')).toMatchObject({
+			triangles: 4,
+			collapsed: 0,
+			overlapping: 0,
+		});
+		const url = 'https://example.com/engine.glb';
+		const data = parseGltf(
+			readContainer(readFileSync(path), url),
+			new Map(),
+			url,
+			{},
+			[],
+			undefined,
+			true,
+		);
+		expect(data.lightMapUv?.total).toBe(json.totals.collapsed);
+	});
+
+	it('finds no overlap in a grid whose triangles share corners, read through shuffled indices', async () => {
+		const side = 8;
+		const corners: number[][] = [];
+		for (let y = 0; y <= side; y++)
+			for (let x = 0; x <= side; x++)
+				corners.push([0.05 + (0.9 * x) / side, 0.05 + (0.9 * y) / side]);
+		const triangles: number[][] = [];
+		for (let y = 0; y < side; y++)
+			for (let x = 0; x < side; x++) {
+				const a = y * (side + 1) + x;
+				const b = a + side + 1;
+				triangles.push([a, a + 1, b + 1], [a, b + 1, b]);
+			}
+		// The triangles in a shuffled order, each starting at a shuffled corner.
+		const random = seeded(3);
+		for (let k = triangles.length - 1; k > 0; k--) {
+			const j = Math.floor(random() * (k + 1));
+			[triangles[k], triangles[j]] = [triangles[j]!, triangles[k]!];
+		}
+		const indices = triangles.flatMap(
+			([a, b, c]) =>
+				[
+					[a!, b!, c!],
+					[b!, c!, a!],
+					[c!, a!, b!],
+				][Math.floor(random() * 3)]!,
+		);
+		const path = await model('grid', { grid: [{ corners, indices }] });
+		const { code, out } = await audit(path, '--strict');
+		expect(code).toBe(0);
+		expect(out).toContain(
+			'  grid (grid-node): 128 triangles, u 0.05 to 0.95, v 0.05 to 0.95; 0 without area (0.0%); 0 overlapping, 0.0% of corners inside another triangle; 0 outside 0 to 1; area 0.81 of the unit square',
+		);
+	});
+
+	it(
+		'audits a pile of triangles that share one corner without testing each corner against each triangle',
+		async () => {
+			// Each triangle has one corner at the middle of the square and two on a circle around it,
+			// as a packer that leaves charts on one place makes them. Every corner lies on the edges
+			// of the triangles around it, so a search that lists each triangle by the cells it
+			// reaches tests each of them.
+			const random = seeded(7);
+			const corners: number[][] = [];
+			const count = 100_000;
+			for (let t = 0; t < count; t++) {
+				const a = random() * 2 * Math.PI;
+				const b = a + 0.2 + random();
+				corners.push(
+					[0.5, 0.5],
+					[0.5 + 0.4 * Math.cos(a), 0.5 + 0.4 * Math.sin(a)],
+					[0.5 + 0.4 * Math.cos(b), 0.5 + 0.4 * Math.sin(b)],
+				);
+			}
+			const path = await model('pile', { pile: [{ corners }] });
+			const report = join(scratch, 'pile.json');
+			const start = performance.now();
+			expect((await audit(path, '--report', report)).code).toBe(0);
+			// About a second on an idle machine; a test of each corner against each triangle around
+			// it takes tens of seconds.
+			expect(performance.now() - start).toBeLessThan(scaledBudget(5_000));
+			const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+			// Each middle lies inside a triangle around it, and no corner lies inside one.
+			expect(json.meshes[0]).toMatchObject({
+				triangles: count,
+				collapsed: 0,
+				overlapping: count,
+				cornersInside: 0,
+			});
+		},
+		scaledBudget(60_000),
+	);
 
 	it('refuses wrong arguments, and a file that requires KHR_meshopt_compression', async () => {
 		const path = await faults();

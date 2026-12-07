@@ -733,7 +733,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--no-blockers` | Gives no mesh a blocker for software occlusion culling | Blockers for meshes that enclose space |
 | `--bvh <triangles>` | Stores the tree that raycasts walk for each mesh part of at least this many triangles, or for none with 0 | 20000 |
 | `--jobs <count>` | The worker threads that encode textures | One per CPU core |
-| `--check-light-uvs <warn\|error>` | Measures the light map coordinates of each base mesh in the input and in the output. It reports triangles that collapse and corners that move. `error` also fails the model | No check |
+| `--check-light-uvs[=warn\|error]` | Measures the light map coordinates of each base mesh in the input and in the output. It reports triangles that collapse and corners that move. `=error` also fails the model, and the bare option warns | No check |
 | `--light-uv-set <0\|1>` | The set of texture coordinates that `--check-light-uvs` measures | 1 |
 | `--report <file.json>` | Also writes the budget report as a JSON file | No file |
 
@@ -839,7 +839,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - The corners that moved more than one 16-bit step, 1/65,535, and the largest move.
 - Whether the set is bit-identical to the input, within one step of it, or moved past it, and how the output stores it.
 
-With `warn`, the command prints a warning for each mesh that gains collapsed triangles or moves a corner past one step. With `error`, the model also fails. The check leaves out levels of detail, and its report says so.
+With `=warn` or the bare option, the command prints a warning for each mesh that gains collapsed triangles or moves a corner past one step. With `=error`, the model also fails. The value follows an equals sign, so a bare `--check-light-uvs` before the input file leaves the file name alone. The check leaves out levels of detail, and its report says so.
 
 The output file is the same with the check or without it. The JSON report holds each mesh's figures under `lightUvs`.
 
@@ -1016,7 +1016,9 @@ For each mesh with the set, the report gives these facts:
 
 The meshes with the largest share of faulty triangles come first. The report names the meshes without the set. It reads triangle lists, strips and fans, and leaves out points and lines. It also leaves out a triangle that names one vertex twice, since such a triangle draws nothing.
 
-The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts.
+The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts. The test misses two triangles that cross with no corner and no middle inside the other, such as long slivers that cross near their ends.
+
+The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffers, and 16-bit normalized integers as fractions from 0 to 1. Integers that are not normalized read as whole numbers, so their triangles lie outside 0 to 1. A light map reads them the same way, since it takes no texture transform.
 
 The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
 

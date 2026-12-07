@@ -16,6 +16,7 @@ import {
 import { MSFTLod } from './lod-extension.js';
 import { collapsedTriangle, decodedValues, drawnCorners } from './mesh-reader.js';
 import { glTFIO } from './pipeline.js';
+import type { UvAuditReport } from './uv-audit.js';
 
 // Each optimize run starts worker threads, which takes seconds on a busy machine or a CI runner.
 setDefaultTimeout(scaledBudget(60_000));
@@ -152,9 +153,17 @@ describe('quantizeMeshes and light map charts', () => {
 		scene.addChild(doc.createNode('wall').setMesh(wall).setTranslation([5, 0, 0]));
 		const prim = cable.listPrimitives()[0]!;
 		const before = (prim.getAttribute('TEXCOORD_1')!.getArray() as Float32Array).slice();
-		// Rounded to 16 bits, a third of the cable's triangles would lose their area.
+		const wallBefore = (
+			wall.listPrimitives()[0]!.getAttribute('TEXCOORD_1')!.getArray() as Float32Array
+		).slice();
+		// The chart lies inside 0 to 1, so no value asks for floats, and its columns are narrower
+		// than a 16-bit step. No triangle is collapsed in the input; rounded to 16 bits, a third of
+		// them lose their area.
+		expect(before.every((v) => v >= 0 && v <= 1)).toBe(true);
+		expect(before[2]! - before[0]!).toBeLessThan(1 / 65535);
 		expect(collapsed(cable)).toBe(0);
 		expect(collapsed(cable, sixteenBits)).toBe(960);
+		expect(collapsed(wall, sixteenBits)).toBe(0);
 		quantizeMeshes(doc);
 
 		const light = prim.getAttribute('TEXCOORD_1')!;
@@ -165,6 +174,40 @@ describe('quantizeMeshes and light map charts', () => {
 		const wide = wall.listPrimitives()[0]!.getAttribute('TEXCOORD_1')!;
 		expect(wide.getArray()).toBeInstanceOf(Uint16Array);
 		expect(wide.getNormalized()).toBe(true);
+		// The step rounds as the control above does.
+		expect(Array.from(decodedValues(wide))).toEqual(
+			Array.from(wallBefore, (v) => Math.fround(sixteenBits(v))),
+		);
+	});
+
+	it('keeps one form of a set across a mesh and its levels of detail', () => {
+		const doc = new Document();
+		doc.createBuffer();
+		const scene = doc.createScene();
+		const lod = doc.createExtension(MSFTLod);
+		/** A node of a tube, with a level of six sides that 16 bits alone would not collapse. */
+		const withLevel = (name: string, chart: Parameters<typeof tube>[2]) => {
+			const level = doc
+				.createNode(`${name}_lod1`)
+				.setMesh(tube(doc, `${name}_lod1`, { ...chart, sides: 6, rings: 6 }));
+			const base = doc
+				.createNode(name)
+				.setMesh(tube(doc, name, chart))
+				.setExtension('MSFT_lod', lod.createLod().addLevel(level));
+			scene.addChild(base).addChild(level);
+			return [base.getMesh()!, level.getMesh()!] as const;
+		};
+		const [cable, cableLevel] = withLevel('cable', {});
+		const [wall, wallLevel] = withLevel('wall', { width: 0.05, u0: 0.2, radius: 2 });
+		expect(collapsed(cable, sixteenBits)).toBeGreaterThan(0);
+		expect(collapsed(cableLevel, sixteenBits)).toBe(0);
+		quantizeMeshes(doc);
+
+		const light = (mesh: Mesh) => mesh.listPrimitives()[0]!.getAttribute('TEXCOORD_1')!.getArray();
+		expect(light(cable)).toBeInstanceOf(Float32Array);
+		expect(light(cableLevel)).toBeInstanceOf(Float32Array);
+		expect(light(wall)).toBeInstanceOf(Uint16Array);
+		expect(light(wallLevel)).toBeInstanceOf(Uint16Array);
 	});
 
 	it('quantizes a set whose only flat triangles name one vertex twice, which draw nothing', () => {
@@ -248,6 +291,43 @@ describe('the light UV check', () => {
 		expect(doc.getRoot().listAccessors().length).toBe(accessors);
 	});
 
+	it('follows each vertex when a step renumbers them, and counts what a later step collapses', () => {
+		const { cable, marks } = marked();
+		const prim = cable.listPrimitives()[0]!;
+		// Reverse the order of the vertices, as a reorder may, in every stream the primitive reads.
+		const count = prim.getAttribute('POSITION')!.getCount();
+		for (const accessor of prim.listAttributes()) {
+			const size = accessor.getElementSize();
+			const array = accessor.getArray()!;
+			const out = array.slice();
+			for (let v = 0; v < count; v++)
+				for (let k = 0; k < size; k++) out[(count - 1 - v) * size + k] = array[v * size + k]!;
+			accessor.setArray(out);
+		}
+		const indices = prim.getIndices()!;
+		const reversed = Array.from(indices.getArray()!, (v) => count - 1 - v).reverse();
+		indices.setArray(new Uint32Array(reversed));
+		const moved = measureLightUvs(marks, 'error', 0);
+		expect(moved.meshes.find((m) => m.name === 'cable')).toMatchObject({
+			result: 'identical',
+			moved: 0,
+			outputCollapsed: 0,
+			pass: true,
+		});
+
+		// A step that joins three corners of one ring of the chart draws a triangle without area.
+		const again = marked();
+		const ring = again.cable.listPrimitives()[0]!.getIndices()!;
+		ring.setArray(new Uint32Array([0, 1, 2, ...Array.from(ring.getArray()!).slice(3)]));
+		const report = measureLightUvs(again.marks, 'error', 0);
+		expect(report.meshes[0]).toMatchObject({
+			name: 'cable',
+			outputCollapsed: 1,
+			moved: 0,
+			pass: false,
+		});
+	});
+
 	it('names the meshes without the set, and leaves out the levels that a file holds', () => {
 		const doc = new Document();
 		doc.createBuffer();
@@ -285,7 +365,7 @@ describe('assets optimize --check-light-uvs', () => {
 
 	it("keeps the cable's light UVs bit for bit, reports it, and writes what it writes without the check", async () => {
 		const input = await venue('venue');
-		const checked = await optimize(input, join(scratch, 'checked'), '--check-light-uvs', 'error');
+		const checked = await optimize(input, join(scratch, 'checked'), '--check-light-uvs=error');
 		expect(checked.code).toBe(0);
 		expect(checked.out).toContain(
 			'  light UVs (TEXCOORD_1) of 2 base meshes, 2,944 triangles: within one 16-bit step (1/65,535) of the input, stored as float in 1, 16-bit in 1; collapsed triangles 0 in the input, 0 in the output',
@@ -313,8 +393,59 @@ describe('assets optimize --check-light-uvs', () => {
 		expect(pairs(light.getArray()!)).toEqual(
 			pairs(sourceCable.getAttribute('TEXCOORD_1')!.getArray()!),
 		);
+		const wall = doc
+			.getRoot()
+			.listMeshes()
+			.find((m) => m.getName() === 'wall')!;
+		const wide = wall.listPrimitives()[0]!.getAttribute('TEXCOORD_1')!;
+		expect(wide.getArray()).toBeInstanceOf(Uint16Array);
+		expect(wide.getNormalized()).toBe(true);
+		const json = JSON.parse(
+			new TextDecoder().decode(
+				bytes('checked').subarray(20, 20 + bytes('checked').readUInt32LE(12)),
+			),
+		);
+		expect(json.extensionsUsed).toEqual(
+			expect.arrayContaining(['EXT_meshopt_compression', 'KHR_mesh_quantization']),
+		);
+
+		// The audit reads the compressed file and its 16-bit values as fractions: each mesh keeps
+		// the input's bounds, within one 16-bit step, and its counts.
+		const audits = async (path: string) => {
+			const report = join(scratch, `${path.split('/').at(-2)}-audit.json`);
+			log.mockClear();
+			expect(await assets(['uv-audit', path, '--strict', '--report', report])).toBe(0);
+			return JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		};
+		const output = await audits(join(scratch, 'checked', 'venue.glb'));
+		const audited = await audits(input);
+		expect(output.totals).toEqual(audited.totals);
+		for (const mesh of audited.meshes) {
+			const out = output.meshes.find((m) => m.name === mesh.name)!;
+			for (const [k, value] of [...mesh.bounds.min, ...mesh.bounds.max].entries())
+				expect(Math.abs([...out.bounds.min, ...out.bounds.max][k]! - value)).toBeLessThanOrEqual(
+					LIGHT_UV_TOLERANCE,
+				);
+		}
+	});
+
+	it('takes the bare option before the input file as warn, and measures after simplification', async () => {
+		const input = await venue('venue-bare');
+		const bare = await optimize('--check-light-uvs', input, join(scratch, 'bare'));
+		expect(bare.code).toBe(0);
+		expect(bare.out).toContain('  light UVs (TEXCOORD_1) of 2 base meshes, 2,944 triangles');
 		log.mockClear();
-		expect(await assets(['uv-audit', join(scratch, 'checked', 'venue.glb'), '--strict'])).toBe(0);
+		const simplified = await optimize(
+			input,
+			join(scratch, 'simplified'),
+			'--simplify',
+			'0.5',
+			'--check-light-uvs=error',
+		);
+		expect(simplified.code).toBe(0);
+		expect(simplified.out).toMatch(
+			/ {2}light UVs \(TEXCOORD_1\) of 2 base meshes, 2,944 triangles in the input, [\d,]+ in the output: within one 16-bit step \(1\/65,535\) of the input, stored as float in 1, 16-bit in 1; collapsed triangles 0 in the input, 0 in the output/,
+		);
 	});
 
 	it('says which levels it leaves out', async () => {
@@ -323,8 +454,7 @@ describe('assets optimize --check-light-uvs', () => {
 			input,
 			join(scratch, 'lod'),
 			'--lod',
-			'--check-light-uvs',
-			'warn',
+			'--check-light-uvs=warn',
 			'--light-uv-set',
 			'0',
 		);
@@ -336,13 +466,17 @@ describe('assets optimize --check-light-uvs', () => {
 	it('refuses a wrong mode or set, and a set without the check', async () => {
 		const input = await venue('venue-args');
 		const out = join(scratch, 'args');
-		expect((await optimize(input, out, '--check-light-uvs', 'strict')).err).toContain(
-			'--check-light-uvs takes warn or error, not "strict"',
+		expect((await optimize(input, out, '--check-light-uvs=strict')).err).toContain(
+			'--check-light-uvs takes warn or error after an equals sign, not "strict"',
 		);
 		error.mockClear();
-		expect(
-			(await optimize(input, out, '--check-light-uvs', 'warn', '--light-uv-set', '2')).err,
-		).toContain('--light-uv-set takes 0 or 1, not "2"');
+		expect((await optimize(input, out, '--check-light-uvs', 'error')).err).toContain(
+			'write --check-light-uvs=error, with an equals sign: a bare --check-light-uvs means --check-light-uvs=warn, and the argument after it is not its value',
+		);
+		error.mockClear();
+		expect((await optimize(input, out, '--check-light-uvs', '--light-uv-set', '2')).err).toContain(
+			'--light-uv-set takes 0 or 1, not "2"',
+		);
 		error.mockClear();
 		expect((await optimize(input, out, '--light-uv-set', '0')).err).toContain(
 			'--light-uv-set names the set that --check-light-uvs measures, so it needs --check-light-uvs',

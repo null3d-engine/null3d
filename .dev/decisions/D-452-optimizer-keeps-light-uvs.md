@@ -1,9 +1,9 @@
 # D-452: The optimizer keeps light UVs; UV and gutter audits
 
-Status: decided. The command `assets optimize` keeps a set of texture coordinates as floats where
-16-bit steps would collapse one of its triangles. Its option `--check-light-uvs` measures one set
-across the steps. The command `assets uv-audit` measures a model's set, mesh by mesh. The audit of
-a light map's texture gutters is pending, and extends this record. Task: none.
+Status: decided. The optimizer keeps a set of texture coordinates as floats where 16-bit steps
+would collapse a triangle, and its option `--check-light-uvs` measures one set. The command
+`assets uv-audit` measures a model's set mesh by mesh; a pending audit of texture gutters extends
+this record. Task: none.
 
 Summary: The quantize step collapsed 5,816 of 23,328 light map triangles of a venue-like model at
 16 texels a meter, and 11,692 at 8. Keeping the floats of such a set leaves none collapsed, for
@@ -66,23 +66,39 @@ ToyCar 6 (0 to 6 of 108,936).
 The base collapses no set 1 triangle in any model. On the branch, no model gains a collapsed
 triangle, and the other 68 keep the forms they had.
 
-| `assets uv-audit` on | Triangles | Audit time |
-| --- | --- | --- |
-| A grid of one chart | 1,002,528 | 1,476 ms |
-| 100,000 quads, each mapped to the whole square | 200,000 | 91 ms |
-| A fan of slivers around one vertex | 50,000 | 692 ms |
-| The venue, 16 texels a meter | 23,328 | 30 ms |
+| `assets uv-audit` on | Triangles | Audit time | A grid alone |
+| --- | --- | --- | --- |
+| A grid of one chart | 1,002,528 | 607 to 686 ms | 399 to 702 ms |
+| 100,000 quads, each mapped to the whole square | 200,000 | 24 ms | 38 ms |
+| A fan of slivers around one vertex | 50,000 | 230 to 254 ms | 221 to 230 ms |
+| The venue, 16 texels a meter | 23,328 | 10 ms | 42 ms |
+| A pile of triangles with one corner at one point | 100,000 | 689 ms | 20.6 to 29.3 s |
 
-With `--check-light-uvs error`, the optimizer takes 1.2 to 1.4 s on the million-triangle grid.
+The last column is a first build of the audit, whose search was a grid alone. Each cell listed
+the triangles that reach it, and each corner was tested against every triangle in its cell. The
+pile puts 100,000 corners in one cell of a grid that its large triangles keep coarse.
+
+With `--check-light-uvs=error`, the optimizer takes 1.2 to 1.4 s on the million-triangle grid.
 Without it, the run takes 1.4 to 1.5 s, in two runs each. The two files match byte for byte.
 
 How the data was produced: an Apple M3 Max with 14 cores and 36 GB, and Bun 1.4.4. The runs took
 the CPU lane of the machine's job queue, beside other builds and tests (load 26 to 37).
 
-Scripts that call the tool's own steps give the step counts, at the branch's commit and at its
-base, e98468131. The file sizes come from `assets optimize` of each commit with `--jobs 4`. The
-survey reads the `.glb` files of the sample set pinned at 83a7462, less Kenney's city kit: 70
-files. The audit times are one run each of `auditUvs` after the model is read.
+Scripts that call the tool's own steps give the step counts. They ran at the branch's commit and
+at the base commit e98468131. The file sizes come from `assets optimize` of each commit, with
+four encoding jobs.
+
+The survey reads the sample set pinned at 83a7462: its `.glb` files less Kenney's city kit, 70 in
+all. Each audit time is the least of three runs after the model is read. A range gives two such
+figures, run in turns with the other build.
+
+The mesh reader moved code out of the impostor bake and the texture padding. Six fixtures cover
+lists, strips, fans, points and lines, a mirroring node, a texture transform that names another
+set, and instanced copies. For all six, the padding command writes the same bytes at the base and
+on the branch.
+
+The bake writes the same bytes for triangle lists under a mirroring node. It differs for strips
+and fans, the texture transform and instanced copies, which it now draws.
 
 ## Look
 
@@ -92,8 +108,8 @@ for this record: the figures above are the triangles' areas, which decide the lo
 
 ## Decision
 
-The quantize step keeps a set of texture coordinates as floats when 16-bit rounding would take the
-area of a triangle that has area as floats. The choice holds for every mesh of a volume group. It
+The quantize step keeps a set of texture coordinates as floats when 16-bit rounding would collapse
+a triangle that has area as floats. The choice holds for every mesh of a volume group. It
 tests every set, since a light map may read either.
 
 The test skips a triangle that names one vertex twice, as the engine's test does. It compares the
@@ -124,17 +140,22 @@ also counts the triangles with a corner or a middle inside another triangle of t
 than one 16-bit step. An exact test of every pair of triangles was rejected for its cost, as D-447
 rejected an overlap test at load.
 
-A grid over the set's bounds lists each triangle in the cells that its area reaches, row by row,
-so a long sliver takes few cells. Triangles with the same corners overlap each other, and enter
-the grid once. Corners that share a place are tested once. A mesh whose every face maps to the
-whole square then costs one pass.
+The search starts from a grid over the points, whose cells list the triangles whose bounds reach
+them. It then halves each cell until few points or few triangles are left in a box. A triangle
+whose inner circle is no wider than one step holds no point, so the search leaves it out. A
+triangle that holds a whole box settles its points, and one that misses the box leaves its list.
+
+A pile of corners at one place sits on the edges of the triangles around it, inside none of
+them. The halving leaves those triangles behind within a few steps. Triangles with the same
+corners overlap each other, and enter the search once. Corners that share a place are tested once.
 
 ## Consequences
 
 - `packages/cli/src/assets/geometry.js` keeps such a set as floats; `light-uv-check.js` holds the
   check, `uv-audit.js` the audit, and both read meshes through `mesh-reader.js`.
-- `assets optimize` takes `--check-light-uvs <warn|error>` and `--light-uv-set <0|1>`, and its
-  report and JSON gain `lightUvs`. `assets uv-audit <model> [--set 0|1] [--strict] [--report]` is
+- `assets optimize` takes `--check-light-uvs[=warn|error]` and `--light-uv-set <0|1>`, and its
+  report and JSON gain `lightUvs`. The bare option warns, and never takes the next argument as
+  its value. `assets uv-audit <model> [--set 0|1] [--strict] [--report]` is
   new. A file that requires `KHR_meshopt_compression` is refused with a message that names it.
 - `docs/cli/null3d.md` gains "What assets optimize preserves" and `assets uv-audit`; the asset
   pipeline guide names the floats rule; the develop skill's quick reference names both checks.

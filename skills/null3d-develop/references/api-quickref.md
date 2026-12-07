@@ -536,7 +536,7 @@ const ship = await assets.loadGltf('/models/ship.glb');        // Prefab
 const upload = await assets.loadGltf(userFile, { rewriteUrl: (a) => (a.origin === location.origin ? a : null) }); // check the addresses a user's model names
 const coarseOnly = await assets.loadGltf('/forest.glb', { maxLevels: 1 }); // a --stages model: 1 draws only the level or band in the file; the loader holds back a level the camera never draws, and fetches it once the camera comes close
 const checked = await assets.loadGltf('/room.glb', { lightMapUvCheck: 'error' }); // refuse a model whose second texture coordinates collapse triangles, for an asset test; 'warn', the default, logs one warning with the node names and counts in a development build, and 'off' skips the check
-// before shipping: bunx @null3d/cli assets uv-audit room.glb --strict finds those triangles, overlaps and corners outside 0 to 1; assets optimize --check-light-uvs error fails a model whose light UVs the optimizer collapsed or moved
+// before shipping: bunx @null3d/cli assets uv-audit room.glb --strict finds those triangles, overlaps and corners outside 0 to 1; assets optimize --check-light-uvs=error fails a model whose light UVs the optimizer collapsed or moved
 const stop = assets.registerGltfExtension({                     // an add-on draws a glTF extension's primitives; the parts join the model
   extensions: ['KHR_gaussian_splatting'],                       // load(data, makers) returns { mesh, material } or a list, from makers.geometry and makers.materials
   load: (data, makers) => ({ mesh: makers.geometry.box(), material: makers.materials.unlit({ color: [1, 1, 1] }) }),
