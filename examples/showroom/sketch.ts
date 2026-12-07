@@ -5,10 +5,10 @@
 // the scene: it opens on the configurator with the car beside it, turns around the car while it
 // waits, follows it out through the opening, watches it turn at the far end, and comes back in front
 // of it to settle on the view it opened with. `c` switches between the route (Auto) and the user's
-// own camera (Manual). A tap on the tablet changes the paint, the wheels, the
-// trim or the lights, and the car takes the change at once. The scene shows no controls panel: the
-// route plays by itself.
+// own camera (Manual). A tap on the tablet changes the paint, the wheels, the trim or the lights,
+// and the car takes the change at once. The scene shows no controls panel: the route plays alone.
 import { defineSketch } from '@null3d/engine';
+import { routeStart } from '../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../lib/layers';
 import type { ShadowReach } from '../lib/shadow-range';
 import { createMoods, isMood } from '../lib/stage';
@@ -116,10 +116,10 @@ export default defineSketch(async (ctx) => {
 	/** The z where the car stood a frame ago, which its forward travel and its wheels take from. */
 	let lastZ = opening.z;
 
-	// The scene's route and the lens that follows the car; the showroom sets its own effects above,
-	// and shows no controls panel.
+	// The route and the lens that follows the car; the showroom sets its own effects above.
 	const hud = createHud(ctx, {
 		camera,
+		start: routeStart(params),
 		sun,
 		shadowReach: SHADOW_REACH,
 		target,

@@ -1,7 +1,8 @@
 // The engine's readiness marks as a timing tool reads them: at each step of a start, the engine
 // writes the step's time on its canvas as a `data-null3d-<step>` attribute, in milliseconds from
 // the page's navigation, and the first frame's pipeline count as `data-null3d-pipelines-count`. The
-// names are fixed, and a unit test keeps them equal to the engine's own list.
+// names are fixed, and a unit test keeps them equal to the engine's own list. The engine's settled
+// mark comes after a start's last marks, when its later loads end, so a start leaves it out.
 
 /** The steps of a start, in the order of a start whose first frame waits for its textures. */
 export const START_MARKS = /** @type {const} */ ([

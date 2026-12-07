@@ -24,6 +24,7 @@ import {
 } from '@null3d/impostors';
 import { createWind, type Wind } from '@null3d/wind';
 import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/blender-models';
+import { markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
 import { inCore } from './ground';
@@ -398,6 +399,7 @@ function standFloor(
 	});
 	batch.markDirty();
 	batch.setDrawRange(0, reach);
+	markPlant(batch);
 }
 
 /**
@@ -546,7 +548,7 @@ function placeCypresses(
 			receiveShadows: true,
 		});
 		fill(batch, spires);
-		batches.push(batch);
+		batches.push(markPlant(batch));
 	}
 	if (farSpires.length > 0) {
 		const plain = ctx.geometry.fromArrays(finish(cypress(5, 4)));
@@ -558,7 +560,7 @@ function placeCypresses(
 		});
 		fill(far, farSpires);
 		far.setDrawRange(FAR_SPIRES[preset], FILL_REACH);
-		batches.push(far);
+		batches.push(markPlant(far));
 	}
 	return {
 		destroy() {
@@ -610,6 +612,7 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 		cards.batch.scales[row * 3 + 2] = 1;
 	});
 	cards.markDirty();
+	markPlant(cards.batch);
 	return cards;
 }
 
@@ -687,8 +690,8 @@ export async function createTrees(
 		const cards = standCards(ctx, card, stands);
 		const groups = handOverGroups(stands, handOver);
 		for (const { stands: own, switchDistance } of groups) {
-			handOverMeshes(standPart(ctx, wood, own, woodMaterial), switchDistance);
-			handOverMeshes(standPart(ctx, leaves, own, leavesMaterial), switchDistance);
+			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
+			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
 		}
 		const earliest = groups[0]?.switchDistance;
 		if (earliest !== undefined) handOverCards(cards.batch, earliest);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	FIRST_FRAME_SHARE,
 	LaterTextures,
 	LoadMeter,
 	LoadPhases,
@@ -7,6 +8,7 @@ import {
 	reportLoading,
 	StartMeter,
 } from './progress';
+import { settleFailure } from './run';
 
 describe('reportLoading', () => {
 	/** The messages that a scene posts, driven by the assets progress that it registers. */
@@ -132,52 +134,73 @@ describe('LoadMeter', () => {
 });
 
 describe('StartMeter', () => {
-	it('fills a fixed share for each counted stretch of the start', () => {
+	/** A share of the start's part of the bar, as the whole bar shows it. */
+	const ofStart = (share: number) => FIRST_FRAME_SHARE * share;
+
+	it('fills a fixed share of the start for each counted stretch of it', () => {
 		const meter = new StartMeter();
 		expect(meter.value(0)).toBe(0);
 		meter.engine(0.5);
-		expect(meter.value(0)).toBeCloseTo(0.1, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.1), 5);
 		meter.engine(1);
-		expect(meter.value(0)).toBeCloseTo(0.2, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.2), 5);
 		meter.files(0.5);
-		expect(meter.value(0)).toBeCloseTo(0.575, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.575), 5);
 		meter.build(1);
-		expect(meter.value(0)).toBeCloseTo(0.98, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.98), 5);
 	});
 
 	it('never falls when a growing total makes the counted share smaller', () => {
 		const meter = new StartMeter();
 		meter.files(0.8);
-		expect(meter.value(0)).toBeCloseTo(0.71, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.71), 5);
 		meter.files(0.2);
-		expect(meter.value(0)).toBeCloseTo(0.71, 5);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.71), 5);
 	});
 
-	it('eases through work without a count, and holds below a whole bar', () => {
+	it('eases through work without a count, and holds below the first frame', () => {
 		const meter = new StartMeter();
 		meter.begin(0);
 		expect(meter.value(0)).toBeCloseTo(0, 5);
 		meter.core(0);
 		expect(meter.value(0)).toBeCloseTo(0, 5);
-		expect(meter.value(2600)).toBeGreaterThan(0.2);
-		expect(meter.value(2600)).toBeLessThan(0.45);
+		expect(meter.value(2600)).toBeGreaterThan(ofStart(0.2));
+		expect(meter.value(2600)).toBeLessThan(ofStart(0.45));
 		expect(meter.moving(2600)).toBe(true);
-		expect(meter.value(100_000)).toBeCloseTo(0.45, 3);
+		expect(meter.value(100_000)).toBeCloseTo(ofStart(0.45), 3);
 		expect(meter.moving(100_000)).toBe(false);
 	});
 
 	it('keeps easing after a counted stretch ends, until the next count or the frame', () => {
 		const meter = new StartMeter();
 		meter.files(1, 0);
-		expect(meter.value(0)).toBeCloseTo(0.8, 5);
-		expect(meter.value(100_000)).toBeCloseTo(0.9, 3);
+		expect(meter.value(0)).toBeCloseTo(ofStart(0.8), 5);
+		expect(meter.value(100_000)).toBeCloseTo(ofStart(0.9), 3);
 		meter.build(1, 0);
-		expect(meter.value(100_000)).toBeCloseTo(0.99, 3);
+		expect(meter.value(100_000)).toBeCloseTo(ofStart(0.99), 3);
 	});
 
-	it('counts the first frame as a whole bar', () => {
+	it('fills the start part at the first frame, and counts the work after it', () => {
 		const meter = new StartMeter();
 		meter.begin(0);
+		meter.frameDrawn(0);
+		expect(meter.value(0)).toBeCloseTo(FIRST_FRAME_SHARE, 5);
+		expect(meter.moving(0)).toBe(true);
+		// Counted work fills most of the stretch after the frame, and the settle's last work the rest.
+		meter.settling(0.5, 0);
+		expect(meter.value(0)).toBeCloseTo(FIRST_FRAME_SHARE + (1 - FIRST_FRAME_SHARE) * 0.425, 5);
+		meter.settling(1, 0);
+		expect(meter.value(0)).toBeCloseTo(FIRST_FRAME_SHARE + (1 - FIRST_FRAME_SHARE) * 0.85, 5);
+		expect(meter.moving(0)).toBe(true);
+		// Work after the frame never shows 100 per cent, in the whole percent that the card shows,
+		// until the scene settles.
+		expect(Math.round(meter.value(100_000) * 100)).toBe(99);
+	});
+
+	it('counts a settled scene as a whole bar', () => {
+		const meter = new StartMeter();
+		meter.begin(0);
+		meter.frameDrawn(0);
 		meter.finish();
 		expect(meter.value(0)).toBe(1);
 		expect(meter.moving(0)).toBe(false);
@@ -252,5 +275,23 @@ describe('LaterTextures', () => {
 		expect(percentOf(417, 418)).toBe(99);
 		expect(percentOf(418, 418)).toBe(100);
 		expect(percentOf(3, 0)).toBe(0);
+	});
+});
+
+describe('the overlay when the scene cannot settle', () => {
+	it('a texture stall shows the drawn scene, whenever it stalls', () => {
+		expect(settleFailure('E1109', true)).toBe('show');
+		expect(settleFailure('E1109', false)).toBe('show');
+	});
+
+	it("a stop that no failure caused is the page's own, so the overlay ignores it", () => {
+		expect(settleFailure('E1420', true)).toBe('ignore');
+		expect(settleFailure('E1420', false)).toBe('ignore');
+	});
+
+	it('a failure says why once a scene was drawn, and leaves an earlier one to the first frame', () => {
+		expect(settleFailure('E1404', true)).toBe('fail');
+		expect(settleFailure(undefined, true)).toBe('fail');
+		expect(settleFailure('E1404', false)).toBe('ignore');
 	});
 });

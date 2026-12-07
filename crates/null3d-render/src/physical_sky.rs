@@ -29,7 +29,9 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
-use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
+use crate::frame::{
+    FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
+};
 use crate::physical_sky_light::AirModel;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
@@ -292,12 +294,14 @@ impl AerialUniform {
 
 /// Records a frame's physical sky tables for a frame builder: the tables of `settings`' physical
 /// sky, seen from the camera at height `y` in the world, with the pipelines of `pipelines` that the
-/// thread that draws built by frame `pipelines_built`. The frame's texture work draws the panorama
-/// later, once it knows which sky maps are ready ([`crate::frame::SceneSettings::record_materials`]).
+/// thread that draws built by the frame that `input` names. A frame that does not draw leaves the
+/// tables to the next frame that does, as the thread that draws would drop their draws. The
+/// frame's texture work draws the panorama later, once it knows which sky maps are ready
+/// ([`crate::frame::SceneSettings::record_materials`]).
 pub(crate) fn record_frame(
     pass: &mut PhysicalSkyPass,
     settings: &mut SceneSettings,
-    (pipelines, pipelines_built): (&PipelineCache, u32),
+    (pipelines, input): (&PipelineCache, &FrameInput<'_>),
     y: f32,
     list: &mut DrawList,
     arena: &mut UploadArena,
@@ -313,7 +317,7 @@ pub(crate) fn record_frame(
         y,
         sky.map_or(1.0, |(_, intensity)| intensity),
         cloud_steps,
-        |id| pipelines.built(id, pipelines_built),
+        |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
     if let Some(height) = pass.height() {
         settings.sky_maps_mut().set_height(height);
@@ -466,7 +470,8 @@ impl PhysicalSkyPass {
     #[allow(clippy::too_many_arguments)]
     /// Records the frame's tables for `atmosphere` seen from a camera at height `y` in the scene,
     /// with the background's `intensity`, or nothing without a physical sky. `built` says whether
-    /// the tables' pipeline draws in this frame.
+    /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
+    /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,

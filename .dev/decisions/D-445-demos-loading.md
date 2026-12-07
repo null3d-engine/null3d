@@ -1,6 +1,6 @@
 # D-445: The demos load their detail behind the first view
 
-Status: decided and built. Task K of the Velvet Pool first-frame work.
+Status: decided and built. Task K of the Velvet Pool first-frame work. The card's close moved from the first frame to the settled scene in [D-449](D-449-loading-card-waits-for-settled-scene.md).
 
 Summary: The demos that load files use the loading features of 0.2.0 where they help. The glTF demo's model takes a progressive first map. The environment demo's studio map and the island's streamed models load in later groups. The held pictures stay within their references' tolerance, and every demo's first frame stays under ten seconds.
 

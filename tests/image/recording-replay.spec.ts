@@ -23,10 +23,11 @@ interface DeviceResult {
 	recording: string;
 }
 
-/** What the page keeps while it replays: the frame lines and the start's end. */
+/** What the page keeps while it replays: the frame lines, the start's end and the scene's settle. */
 interface RecordingPage {
 	recordingLog?: string[];
 	recordingReady?: boolean;
+	recordingSettled?: boolean;
 	recordingError?: string;
 }
 
@@ -79,4 +80,12 @@ test('a recording from a device replays here to the same frames', async ({ page 
 	// The same count, and every line the same, from the session's first frame to its last.
 	expect(replayed.length).toBe(result.frames);
 	expect(replayed).toEqual(result.log);
+	// A replay draws no frame after its last, so the scene settles with that frame.
+	await page.waitForFunction(
+		() => (globalThis as RecordingPage).recordingSettled === true,
+		undefined,
+		{
+			timeout: 5_000,
+		},
+	);
 });

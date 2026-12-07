@@ -264,9 +264,11 @@ async function openHud(page: Page, size?: { width: number; height: number }): Pr
 	// frame. On a software GPU that frame arrives much later, and a picture read before it is an
 	// empty canvas: two empty frames differ by nothing, so a switch's settle would take one for a
 	// still look and every frame the engine drew afterwards would be measured against nothing. The
-	// page takes its loading overlay away on the first frame, so that is the signal to wait for
+	// canvas marks the first frame, so that is the signal to wait for
 	// ([D-185](../../.dev/decisions/D-185-software-gpu-loses-the-sky.md)).
-	await expect(page.locator('.loader')).toHaveCount(0, { timeout: FIRST_FRAME_MS });
+	await page
+		.locator('canvas[data-null3d-first-frame]')
+		.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
 	progress('the first frame');
 	watchReloads = true;
 	// Open the panel, as a visitor does, with its chevron at the bottom of the scene. The scene's

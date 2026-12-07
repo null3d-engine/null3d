@@ -186,6 +186,15 @@ export function routeTimeline(shots: readonly Shot[]): Route {
 }
 
 /**
+ * The time in a demo's camera route at which its Auto camera starts, in seconds, from the page
+ * address's `?at=<seconds>`. A missing, negative or unreadable value starts at 0.
+ */
+export function routeStart(params: URLSearchParams): number {
+	const at = Number(params.get('at'));
+	return Number.isFinite(at) && at > 0 ? at : 0;
+}
+
+/**
  * Writes the route's pose at a phase into `out`: the camera's position, then the point it looks at.
  * The phase wraps around the loop, and a shot that holds keeps its own pose for its whole length.
  * This is the one interpolation of a route, so a test that samples the route checks what the player
@@ -250,6 +259,11 @@ export function routePosition(route: Route, phase: number, out: Float32Array): v
 export interface CinematicOptions {
 	/** The shots of the route, in the order that the loop plays them. */
 	shots: readonly Shot[];
+	/**
+	 * The time in the route, in seconds, at which Auto starts; the route plays on from there and
+	 * loops as usual. A time past the loop's end wraps. The default is 0, the route's first shot.
+	 */
+	start?: number;
 	/** The mutable point that the camera looks at, which the depth-of-field lens focuses on. */
 	target: [number, number, number];
 	/**
@@ -593,6 +607,16 @@ const GUARD_FRAMES = 16;
 const GUARD_SLACK = 2;
 /** How long a double-click's focus takes to ease the camera there, in seconds. */
 const FOCUS_SECONDS = 0.7;
+/** How often, in seconds, the page's route slider follows the camera along the route in Auto. */
+const ROUTE_SLIDER_EVERY = 0.15;
+/** The route slider's step, in seconds of the route. */
+const ROUTE_SLIDER_STEP = 0.1;
+
+/** A time in the route as minutes and seconds, such as `2:06`. */
+export function routeClock(seconds: number): string {
+	const whole = Math.max(0, Math.floor(seconds));
+	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
 /** The largest object a focus takes: the sky, the dome and the far cloud are no subject. */
 const FOCUS_RADIUS_MAX = 60;
 /** The most time between the presses of a double press, in seconds, and the most they may move. */
@@ -641,8 +665,8 @@ export function createCinematic(
 	/** The time at which a glide started, so the glide can follow the route as it runs. */
 	let glideStart = 0;
 	let mode: 'auto' | 'manual' = 'auto';
-	/** The shift that keeps the route's phase, after a glide has landed on it. */
-	let phaseShift = 0;
+	/** The shift that keeps the route's phase, from its start and after a glide has landed on it. */
+	let phaseShift = options.start ?? 0;
 	/** How far the glide has gone, from 0 to 1; 1 means the route drives the camera. */
 	let glide = 1;
 	/** The phase that a glide resumes from. */
@@ -650,6 +674,32 @@ export function createCinematic(
 	/** How long the glide lasts, in seconds. */
 	let glideSeconds = GLIDE;
 	let announced = false;
+	/** When the controls model last went to the page, so the route slider follows at its own pace. */
+	let postedAt = Number.NEGATIVE_INFINITY;
+	/** The route's length rounded to the slider's step, and its start and end labels. */
+	const sliderEnd = Math.round(total / ROUTE_SLIDER_STEP) * ROUTE_SLIDER_STEP;
+	const sliderMarks = [
+		{ at: 0, label: routeClock(0) },
+		{ at: sliderEnd, label: routeClock(sliderEnd) },
+	];
+	/** Where the camera is in the route now, in seconds from its start, within one loop. */
+	const routeNow = (): number => {
+		const at = glide < 1 ? glideFrom + (time.now - glideStart) : time.now + phaseShift;
+		return ((at % total) + total) % total || 0;
+	};
+	/**
+	 * Moves the camera to `seconds` into the route at once, and the route plays on from there. A
+	 * glide back onto the route ends, and the guard against passing through objects starts afresh
+	 * from the new place.
+	 */
+	const seek = (seconds: number): void => {
+		phaseShift = Math.min(Math.max(seconds, 0), total) - time.now;
+		glide = 1;
+		primed = false;
+		certifiedUntil = Number.NEGATIVE_INFINITY;
+		routePose(time.now + phaseShift, pose);
+		apply(pose);
+	};
 
 	// The manual camera: the engine's orbit controls. A left drag or one finger turns the camera
 	// around its target, the wheel or a pinch zooms, and a right drag or two fingers pan. The keys
@@ -810,10 +860,28 @@ export function createCinematic(
 	/** Sends the whole controls model to the page, with the camera group first. */
 	const postControls = (): void => {
 		if (options.hud === false) return;
-		const groups: HudGroup[] = [
-			radioGroup('camera', 'Camera', CAMERA_OPTIONS, mode === 'manual' ? 'Manual' : 'Auto'),
-			...(options.groups?.() ?? []),
-		];
+		const cameraGroup = radioGroup(
+			'camera',
+			'Camera',
+			CAMERA_OPTIONS,
+			mode === 'manual' ? 'Manual' : 'Auto',
+		);
+		// In Auto a slider shows where the camera is in its route, and a drag moves it there.
+		if (mode === 'auto' && total > 0) {
+			const now = routeNow();
+			cameraGroup.slider = {
+				min: 0,
+				max: sliderEnd,
+				step: ROUTE_SLIDER_STEP,
+				value: Math.round(now / ROUTE_SLIDER_STEP) * ROUTE_SLIDER_STEP,
+				live: true,
+				marks: sliderMarks,
+				tip: 'Drag to move the camera to any point of its route. It flies on from there.',
+				readout: routeClock(now),
+			};
+		}
+		const groups: HudGroup[] = [cameraGroup, ...(options.groups?.() ?? [])];
+		postedAt = time.now;
 		page.post('hud', { groups, visible: true });
 		options.onControls?.(groups);
 	};
@@ -989,6 +1057,12 @@ export function createCinematic(
 			toggleMode();
 		},
 		select(id) {
+			// The route slider posts a time in the route, which moves the camera there in Auto.
+			const seconds = id.trim() === '' ? Number.NaN : Number(id);
+			if (Number.isFinite(seconds)) {
+				if (mode === 'auto') seek(seconds);
+				return;
+			}
 			// Reset brings the camera back to the route's opening shot from wherever it is.
 			if (id === 'Reset') {
 				glidesToRoute(0);
@@ -1003,7 +1077,7 @@ export function createCinematic(
 			if (!announced) {
 				announced = true;
 				postControls();
-			}
+			} else if (mode === 'auto' && time.now - postedAt >= ROUTE_SLIDER_EVERY) postControls();
 			if (input.wasPressed(KEY.mode)) toggleMode();
 			for (const key of keys) if (input.wasPressed(key.code)) key.press();
 			// A double press on the canvas focuses the camera on what it hit.

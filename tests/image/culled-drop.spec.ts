@@ -36,7 +36,9 @@ async function droppedWarnings(page: Page, forced: boolean) {
 		if (message.text().includes('the culling shader dropped')) warnings.push(message.text());
 	});
 	await page.goto('/examples/index.html?demo=instances&gpu=webgpu&direct=off');
-	await page.locator('.loader').waitFor({ state: 'detached', timeout: START_MS });
+	await page
+		.locator('canvas[data-null3d-first-frame]')
+		.waitFor({ state: 'attached', timeout: START_MS });
 	await page.waitForTimeout(RUN_TIME);
 	return warnings;
 }

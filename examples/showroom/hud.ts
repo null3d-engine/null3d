@@ -20,6 +20,8 @@ const BOUNDS: Omit<CameraBounds, 'ground'> = {
 export interface ShowroomHudOptions {
 	/** The camera, whose lens the route changes. */
 	camera: PerspectiveCamera;
+	/** The time in the route, in seconds, at which Auto starts. The default is 0. */
+	start?: number;
 	/** The sun, whose shadow range follows the camera. */
 	sun: DirectionalLight;
 	/** The studio's shadow range, which the route refits as the camera moves. */
@@ -42,11 +44,12 @@ export interface ShowroomHud {
 
 /** Builds the showroom's route and lens, and fits its shadows to the opening pose. */
 export function createHud(ctx: SketchContext, options: ShowroomHudOptions): ShowroomHud {
-	const { camera, sun, shadowReach, target, focalLength, dslr = false } = options;
+	const { camera, sun, shadowReach, target, focalLength, dslr = false, start } = options;
 	const { post } = ctx;
 	const shadows = createShadowRange(sun, camera, shadowReach);
 	const film: Cinematic = createCinematic(ctx, camera, {
 		shots: SHOTS,
+		start,
 		target,
 		bounds: { ...BOUNDS, ground: () => 0 },
 		hud: false,

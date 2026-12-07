@@ -1,5 +1,6 @@
 // The clearance guard of the Auto route, and the manual camera's freedom. The guard stops the route
-// entering a solid and never stops a move away from one; the manual camera may pass through
+// entering a solid and never stops a move away from one, though it passes through plants; the
+// manual camera may pass through
 // anything, and with no bounds it may always dolly out
 // ([D-170](../../.dev/decisions/D-170-showcase-camera.md)). A scene's bounds stop it at their edge,
 // which `bounds.test.ts` checks.
@@ -11,7 +12,7 @@ import { KEY_CODES } from '../../packages/engine/src/shared/key-codes';
 import { InputReader } from '../../packages/engine/src/sketch/input';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { createClearance } from './clearance';
-import { EFFECT_LAYER, INTERIOR_LAYER } from './layers';
+import { EFFECT_LAYER, INTERIOR_LAYER, PLANT_LAYER } from './layers';
 
 /** A scene whose only solid is a wall at x = `wallX`, facing -x. */
 function stubScene(wallX: number): SketchContext['scene'] {
@@ -60,10 +61,33 @@ test('the guard never stops a move away from a surface, or a move already clear'
 	expect(out[0]).toBe(5);
 });
 
-test('the air and the interiors are not solid to the guard', () => {
-	// The guard tests the layers below both: what fills the air, and what may be entered, are out.
-	expect(EFFECT_LAYER).toBeGreaterThan(0);
-	expect(INTERIOR_LAYER).toBeGreaterThan(EFFECT_LAYER);
+/** A scene whose only surface is a wall at x = `wallX` on the layers `wallLayers`. */
+function layeredScene(wallX: number, wallLayers: number): SketchContext {
+	const wall = stubScene(wallX);
+	const scene = {
+		raycast(
+			origin: number[],
+			direction: number[],
+			options: { layers?: number } | undefined,
+			hit: RaycastHit,
+		): boolean {
+			if (((options?.layers ?? 1) & wallLayers) === 0) return false;
+			return wall.raycast(origin, direction, options as never, hit);
+		},
+	};
+	return { scene } as unknown as SketchContext;
+}
+
+test('plants, the air and the interiors are not solid to the guard, and the default layer is', () => {
+	const out = vec3.create();
+	for (const layers of [PLANT_LAYER, EFFECT_LAYER, INTERIOR_LAYER]) {
+		const guard = createClearance(layeredScene(10, layers));
+		expect(guard.move(point(0, 0, 0), point(12, 0, 0), out)).toBe(false);
+		expect(out[0]).toBe(12);
+	}
+	const solid = createClearance(layeredScene(10, 1));
+	expect(solid.move(point(0, 0, 0), point(12, 0, 0), out)).toBe(true);
+	expect(out[0]).toBeCloseTo(9.5, 5);
 });
 
 test('a judged move is clear exactly when the guard would not move it', () => {

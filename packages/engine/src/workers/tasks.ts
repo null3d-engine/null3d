@@ -6,7 +6,7 @@
 // task comes by the address of its module.
 
 import { TaskLoadError } from '../shared/task-load-error';
-import { moduleKey } from '../shared/task-modules';
+import { moduleKey, TASK_WAKE } from '../shared/task-modules';
 
 /**
  * A request of the loader: the task's number, its name, its input, the address of its module for a
@@ -33,11 +33,13 @@ export type TaskRequest = [
 export type TaskStage = 'load' | 'run';
 
 /**
- * An answer, an array as a request is: the task's number and its output, or the task's number, no
- * output, and where and why it failed.
+ * An answer, an array as a request is: the task's number, its output and the ms that its run took
+ * in the worker, or the task's number, no output, and where and why it failed. The loader reads
+ * the run time to judge which kinds of task are short.
  */
 export type TaskAnswer =
 	| [id: number, output: unknown]
+	| [id: number, output: unknown, ms: number]
 	| [id: number, output: undefined, stage: TaskStage, message: string];
 
 /**
@@ -73,9 +75,12 @@ const ENGINE_TASKS: Record<string, () => Promise<TaskModule>> = {
 	levels: () => import('../scene/levels-task'),
 };
 
+/** What the loader sends a worker: a request, or the wake message. */
+export type TaskMessage = TaskRequest | typeof TASK_WAKE;
+
 /** The receiving end of the loader's requests. */
 export interface TaskSource {
-	onmessage: ((event: MessageEvent<TaskRequest>) => unknown) | null;
+	onmessage: ((event: MessageEvent<TaskMessage>) => unknown) | null;
 	postMessage(message: TaskAnswer, transfer: Transferable[]): void;
 }
 
@@ -86,8 +91,8 @@ export interface TaskServer {
 
 /**
  * Serves the loader's tasks from `source`, and calls `finished` after each one. `whenIdle` resolves
- * once `idle` holds, checked after each task: a job worker waits there until it has run every task
- * that it was called for.
+ * once `idle` holds, checked after each task and at each wake message: a job worker waits there
+ * until it has run every task that it was called for.
  */
 export function serveTasks(source: TaskSource, finished: () => void = () => {}): TaskServer {
 	const modules = new Map<string, WebAssembly.Module>();
@@ -135,20 +140,28 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 		try {
 			const task = await load(request[1], script);
 			stage = 'run';
+			const started = performance.now();
 			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
-			source.postMessage([id, output], transfer);
+			source.postMessage([id, output, performance.now() - started], transfer);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';
 			source.postMessage([id, undefined, stage, message], []);
 		} finally {
 			finished();
-			const woken = waiters;
-			waiters = [];
-			for (const wake of woken) wake();
+			wakeWaiters();
 		}
 	};
-	source.onmessage = (event) => void run(event.data);
+	const wakeWaiters = () => {
+		const woken = waiters;
+		waiters = [];
+		for (const wake of woken) wake();
+	};
+	source.onmessage = (event) => {
+		const request = event.data;
+		if (request === TASK_WAKE) wakeWaiters();
+		else void run(request);
+	};
 	return {
 		async whenIdle(idle) {
 			while (!idle()) await new Promise<void>((resolve) => waiters.push(resolve));

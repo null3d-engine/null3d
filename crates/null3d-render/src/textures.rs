@@ -362,6 +362,10 @@ struct TextureSlot {
     /// True while a hidden texture whose full chain is uploading will swap in: the texture draws
     /// its reduced chain until then, so its group's full count includes it.
     full_pending: bool,
+    /// True while the GPU holds the texture's texels at its place: from the end of an upload there
+    /// until the texture takes another place or the GPU device is lost. New texels that wait to
+    /// replace them leave the texture's group resident.
+    on_gpu: bool,
 }
 
 impl TextureSlot {
@@ -391,6 +395,7 @@ impl TextureSlot {
             residency: 0,
             priority: 0,
             full_pending: false,
+            on_gpu: false,
         }
     }
 
@@ -1121,6 +1126,7 @@ impl TextureStore {
         self.arrays[array as usize].mark(layer, true);
         slot.array = array;
         slot.layer = layer;
+        slot.on_gpu = false;
         slot.group = if !matches!(key.kind, Kind::Layers | Kind::Pass) {
             NO_GROUP
         } else {
@@ -1597,7 +1603,11 @@ impl TextureStore {
     /// Counts the waiting textures of each residency group again, after the queue or a texture's
     /// state changed. A group's first-map count holds the textures whose texels wait. Its full
     /// count also holds those that still draw a reduced chain while their hidden full chain
-    /// uploads. It leaves hidden textures out, since their owner's count stands for them.
+    /// uploads. It leaves hidden textures out, since their owner's count stands for them. It also
+    /// leaves out a texture whose queued texels replace texels that the GPU holds at its place, as
+    /// a page that updates a texture in every frame does, and a texture whose queued texels are a
+    /// rectangle that updates it: a rectangle goes only to a texture that already holds every
+    /// texel. Either texture stays resident while it waits.
     fn count_waiting(&mut self) {
         self.waiting_in = [0; RESIDENCY_GROUPS as usize];
         self.waiting_full_in = [0; RESIDENCY_GROUPS as usize];
@@ -1607,7 +1617,9 @@ impl TextureStore {
                 continue;
             }
             let group = usize::from(texture.residency);
-            if matches!(texture.state, State::Queued { .. }) {
+            if !texture.on_gpu
+                && matches!(texture.state, State::Queued { source, .. } if !matches!(source, Source::Region { .. }))
+            {
                 self.waiting_in[group] += 1;
                 self.waiting_full_in[group] += 1;
             } else if texture.full_pending || texture.incoming != Handle::NONE {
@@ -2653,6 +2665,7 @@ impl TextureStore {
                 self.textures[index as usize].shown =
                     Some(self.arrays[slot.array as usize].generation);
                 self.textures[index as usize].uploaded_in = frame;
+                self.textures[index as usize].on_gpu = true;
                 State::Uploaded {
                     source,
                     released_in: 0,
@@ -2831,6 +2844,7 @@ impl TextureStore {
         let taken = self.frames_taken;
         for slot in self.handles.live().iter_ones() {
             let texture = &mut self.textures[slot as usize];
+            texture.on_gpu = false;
             let held = |source: Source, released_in: u32| match source {
                 // The list that releases the image never ran, so the image is still there.
                 Source::Image { .. } => released_in == 0 || frame_after(released_in, taken),
@@ -3479,6 +3493,9 @@ mod tests {
         assert_eq!(h.store.set_region(texture, 0, 0, 4, 4).unwrap(), None);
         h.frame();
         assert!(h.store.set_region(texture, 0, 0, 4, 4).unwrap().is_some());
+        // The texture keeps every texel while its rectangle waits, so its group stays resident.
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+        assert_eq!(h.store.waiting_groups() | h.store.waiting_full_groups(), 0);
         // A rectangle waits for the one before it, and a frame uploads that one.
         assert!(h.store.set_region(texture, 4, 4, 2, 2).unwrap().is_none());
         h.frame();
@@ -3498,6 +3515,59 @@ mod tests {
         let (commands, _) = h.frame();
         assert_eq!(ops(&commands, Op::WriteTexture).len(), 1);
         assert_eq!(h.store.ready_layer(texture), Some(0));
+    }
+
+    #[test]
+    fn new_texels_for_a_texture_on_the_gpu_leave_its_group_resident() {
+        let mut h = Harness::new();
+        let texture = h.texture(4, 4);
+        h.store.set_data(texture, 4, 4).unwrap().0.fill(0);
+        // The first texels hold the group until a frame uploads them.
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (1, 1));
+        h.frame();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+        // A page that gives the texture new texels in every frame, before the frame uploads them,
+        // never sees its group wait again.
+        for _ in 0..3 {
+            h.store.set_data(texture, 4, 4).unwrap().0.fill(0);
+            assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+            assert_eq!(h.store.waiting_groups() | h.store.waiting_full_groups(), 0);
+            h.frame();
+        }
+        // Texels of another size go to another place, which holds none yet, so the group waits.
+        h.store.set_data(texture, 8, 8).unwrap().0.fill(0);
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (1, 1));
+        h.frame();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+        // A new GPU device holds none of the old device's texels, so the group waits again.
+        h.store.set_data(texture, 8, 8).unwrap().0.fill(0);
+        h.store.reset_gpu();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (1, 1));
+    }
+
+    #[test]
+    fn a_video_frame_for_a_texture_on_the_gpu_leaves_its_group_resident() {
+        let mut h = Harness::new();
+        let texture = h.texture(8, 8);
+        h.image(texture, 8, 8);
+        // The first picture holds the group until it arrives and a frame uploads it.
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (1, 1));
+        h.arrive(1);
+        h.frame();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+        // Each later picture of the same size replaces a whole picture that the GPU holds, so the
+        // group stays resident while the picture travels to the thread that draws and uploads.
+        for count in 2..5 {
+            h.image(texture, 8, 8);
+            assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (0, 0));
+            h.frame();
+            assert_eq!(h.store.waiting_groups() | h.store.waiting_full_groups(), 0);
+            h.arrive(count);
+            h.frame();
+        }
+        // A picture of another size goes to another place, which holds none yet.
+        h.image(texture, 16, 16);
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_full_in(0)), (1, 1));
     }
 
     #[test]

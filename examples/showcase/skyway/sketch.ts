@@ -15,7 +15,13 @@
 import { defineSketch, type GradingSettings, vec3 } from '@null3d/engine';
 import { createLensKit } from '../../addons/lens-kit/index';
 import { createRain, createSplashes, createSteam } from '../../addons/weather/index';
-import { type CameraBounds, type Cinematic, createCinematic, type Shot } from '../../lib/cinematic';
+import {
+	type CameraBounds,
+	type Cinematic,
+	createCinematic,
+	routeStart,
+	type Shot,
+} from '../../lib/cinematic';
 import { type HudGroup, radioGroup } from '../../lib/controls';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
@@ -140,7 +146,7 @@ const VIEW_OPTIONS = [
 ] as const;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, quality, page, time, debug } = ctx;
+	const { scene, assets, post, quality, page, time } = ctx;
 	page.post('loading', 'Opening the skyway');
 	// The sky, the sun, the fog and the exposure follow the shared stage, which eases between hours
 	// and lights the scene from the sky. The scene gives the stage its lit fog, so the lamps and the
@@ -220,8 +226,6 @@ export default defineSketch(async (ctx) => {
 		// The speed blur follows the camera's own travel, below, so a held frame has none.
 		speedBlur: 0,
 	});
-	// Collapsed, like every other demo's overlay, so the panel does not cover the city on load.
-	debug.stats({ collapsed: true });
 
 	page.post('loading', 'Raising the towers');
 	const facades = createFacades(ctx, WITHOUT);
@@ -380,6 +384,7 @@ export default defineSketch(async (ctx) => {
 
 	film = createCinematic(ctx, camera, {
 		shots: SHOTS,
+		start: routeStart(params),
 		target: TARGET,
 		groups: controls.groups,
 		bounds: { ...BOUNDS, ground: () => 0 },

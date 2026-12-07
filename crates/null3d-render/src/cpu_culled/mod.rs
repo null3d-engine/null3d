@@ -1974,6 +1974,7 @@ impl CpuCulledRenderer {
             input.parity(),
             input.canvas,
             input.render_scale,
+            input.draws,
         ));
         self.graph.set_effects(
             self.settings.effects(),
@@ -2068,6 +2069,7 @@ impl CpuCulledRenderer {
         // target. A frame whose pick pipelines still build keeps the passes off.
         let pick_drawing = self.pick_ready(input, requested);
         self.graph.set_picking_draws(pick_drawing);
+        self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
@@ -2239,7 +2241,7 @@ impl CpuCulledRenderer {
         physical_sky::record_frame(
             &mut self.physical_sky,
             &mut self.settings,
-            (&self.pipelines, input.pipelines_built),
+            (&self.pipelines, input),
             camera_y,
             list,
             arena,
@@ -2937,10 +2939,12 @@ impl CpuCulledRenderer {
             )?;
             self.settings.take_pick();
         }
-        // A read of a compute pass's region copies it once the pass's runs have finished. The
+        // A read of a compute pass's region copies it once the pass's runs have finished, in a
+        // frame that draws: a frame that loads only runs no pass, so the read waits. The
         // target stores its texels in the order that the compute form numbers them, the fragment
         // form included, so a copy of a region starts at the region's own row.
-        if let Some(mut read) = self.settings.take_pass_read()
+        if input.draws
+            && let Some(mut read) = self.settings.take_pass_read()
             && let Some((texture, size)) = self.graph.read_target(read.view as usize)
         {
             read.layer = self.graph.read_layer(read.view as usize, read.layer);
@@ -2954,8 +2958,12 @@ impl CpuCulledRenderer {
                 size,
             )?;
         }
-        self.tiles
-            .finish(input.frame, created_pipelines, input.pipelines_built);
+        self.tiles.finish(
+            input.frame,
+            created_pipelines,
+            input.pipelines_built,
+            input.draws,
+        );
         Ok(rebuilt)
     }
 }
@@ -3108,7 +3116,8 @@ impl FrameBuilder for CpuCulledRenderer {
         self.settings.prepare_probe_capture(input.frame);
         // A view's turn moves on before the frame culls it: the objects it draws are the ones its
         // cadence gives this frame, not the turn that the frame before saw.
-        self.settings.pace_views(input.canvas, input.render_scale);
+        self.settings
+            .pace_views(input.canvas, input.render_scale, input.draws);
         let (scene, parity, canvas, scale) = (
             input.scene,
             input.parity(),

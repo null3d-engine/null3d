@@ -167,6 +167,15 @@ await engine.resident('props');
 for (const prefab of wave) scene.instantiate(prefab);
 ```
 
+`engine.settleAfter(work)` holds the page's [`engine.settled`](engine.md#wait-for-the-whole-scene) until `work` ends, whether it fulfils or rejects. Name the work that the engine cannot see on its own: plants that the sketch grows over many frames, a later group that it loads after the first frame, a `scene.warmUp()` of objects that show later, or an add-on's streamed content. Call it in the setup, or before the work's first wait, so the scene never settles in the gap before it. Work named after the scene has settled does not reopen it. A swap ends the holds of the scene that it replaces, so the new scene names its own work. A promise that never ends holds the signal for good, so name work that ends, or end it with a time limit of your own.
+
+```ts
+// sketch.ts, in the setup: the loading screen stays until the later group is in
+engine.settleAfter(
+  engine.firstFrame.then(() => assets.loadGltf('/models/props.glb', { group: 'props' })),
+);
+```
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).

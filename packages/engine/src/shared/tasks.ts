@@ -8,12 +8,15 @@
 // engine's job workers: a job worker leaves the job loop between frame jobs to run its tasks, and
 // while the first worker is reserved for frames the first of two or more takes no new task, so one
 // always serves frames. A setup that lifts the reservation lets every worker take a task while no
-// frame draws. The page says which job workers run, each as soon as it is ready, and the first task
-// runs on the first that is. A worker whose script or its core did not load is left out of the
-// tasks, because it would never answer, and where no job worker is left to take them the loader
-// starts one task worker with its first task. The glTF worker takes compiled modules from the
-// loader too (scene/gltf.ts). When the engine on this thread stops, the loader stops its task worker
-// and fails the tasks that wait, and the next engine's tasks start afresh.
+// frame draws. A job worker holds one task at a time, or two while both are of a kind whose runs
+// are short: the later tasks wait on this thread, and each goes to the first worker with room, so a
+// burst of long tasks spreads over the workers that start as it asks for them. The page says which
+// job workers run, each as soon as it is ready, and the first task runs on the first that is. A
+// worker whose script or its core did not load is left out of the tasks, because it would never
+// answer, and where no job worker is left to take them the loader starts one task worker with its
+// first task. The glTF worker takes compiled modules from the loader too (scene/gltf.ts). When the
+// engine on this thread stops, the loader stops its task worker and fails the tasks that wait, and
+// the next engine's tasks start afresh.
 //
 // A thread can hold two copies of this module: in a production build, the sketch worker runs the
 // engine's worker code, and the sketch's bundle, the add-ons' tasks among it, imports the engine
@@ -27,7 +30,7 @@ import type { TaskAnswer, TaskRequest } from '../workers/tasks';
 import { onEngineStop } from './helper-workers';
 import { TaskFailure } from './task-failure';
 import { type JobTaskHost, jobTasks, taskTakers } from './task-host';
-import { moduleKey } from './task-modules';
+import { moduleKey, TASK_WAKE } from './task-modules';
 import { taskEnded, taskStarted } from './task-pending';
 import { compileWasm, type WasmError } from './wasm';
 import { bootstrapFailure, spawnWorker, watchWorkerError } from './worker-start';
@@ -153,19 +156,70 @@ interface Runner {
 	readonly modules: Set<string>;
 	/** Its tasks that have not answered. */
 	running: number;
+	/** Those of its tasks whose kind is not known to be short. */
+	long: number;
+	/** The most tasks it holds at once. Later tasks wait on this thread until a worker has room. */
+	readonly most: number;
 	/** The request that the runner sends, which each call refills rather than making another. */
 	request?: TaskRequest;
 }
 
-/** A task that waits for its answer. */
+/**
+ * The most tasks a job worker holds at once. A task sent to a job worker stays there and waits for
+ * the tasks before it, so a burst of long tasks sent all at once would pile onto the workers that
+ * ran when it came, while the workers that it asked for start and stay idle. The later tasks wait
+ * on this thread instead, and each goes to the first worker with room, a worker that has started
+ * meanwhile included. A worker takes a second task only while every task it holds is of a short
+ * kind, so the second waits little, and the worker starts it without a round trip to this thread.
+ * A task of a long kind, or of a kind that has not answered yet, has its worker to itself.
+ */
+const JOB_WORKER_TASKS = 2;
+
+/**
+ * A kind of task is short while its runs in the worker take less than this, in ms, on average: a
+ * task may wait that long behind it in the same worker.
+ */
+const SHORT_TASK_MS = 4;
+
+/** The weight of a kind's newest run time in its average. */
+const RUN_TIME_WEIGHT = 0.5;
+
+/**
+ * The tasks that a runner holds, as they count toward its room: a task of a long kind fills a job
+ * worker.
+ */
+function load(runner: Runner): number {
+	return runner.long > 0 ? Math.max(runner.running, JOB_WORKER_TASKS) : runner.running;
+}
+
+/** A task from its call until its answer, and its request while it waits for a worker with room. */
 interface Waiting {
+	id: number;
 	resolve(output: unknown): void;
 	reject(error: Error): void;
-	runner: Runner;
+	/** The worker that the task went to, or undefined while it waits on this thread. */
+	runner: Runner | undefined;
+	/** True when the task went to its worker as one of a kind not known to be short. */
+	long: boolean;
+	/** The task's name, its module's address, its input and its transfer list. */
+	name: string;
+	script: string | undefined;
+	input: unknown;
+	transfer: Transferable[];
+	/** The worker's key and the compiled module of a task's one WebAssembly file. */
+	key: string | undefined;
+	alone: WebAssembly.Module | undefined;
+	/** The keys and compiled modules of a task's several WebAssembly files, in the task's order. */
+	keys: readonly string[];
+	modules: readonly WebAssembly.Module[];
 }
 
 /** The task's compiled modules, which a task without WebAssembly matches. */
 const NO_MODULES: readonly WebAssembly.Module[] = [];
+/** The keys of a task without several WebAssembly files. */
+const NO_KEYS: readonly string[] = [];
+/** No objects that move with a task. */
+const NO_TRANSFER: Transferable[] = [];
 /** A waiting record's settle function before a task fills it. */
 const NO_SETTLE = (): void => {};
 
@@ -184,6 +238,10 @@ thread[RUNNERS] = shared;
 /** The workers that run this thread's tasks, and the tasks that wait for them. */
 class Runners {
 	private readonly waiting = new Map<number, Waiting>();
+	/** The tasks that wait on this thread for a worker with room, oldest first. */
+	private readonly queued: Waiting[] = [];
+	/** The average run time in the workers, in ms, of each kind of task that has answered. */
+	private readonly runTimes = new Map<string, number>();
 	/** The records of answered tasks, which a later task fills again instead of making one. */
 	private readonly free: Waiting[] = [];
 	private next = 0;
@@ -210,10 +268,12 @@ class Runners {
 	 * a production build renames the variable that an inline handler would be named after.
 	 */
 	private readonly answers = this.answer.bind(this);
+	/** Sends the waiting tasks to the job workers that the page's newest word adds. */
+	private readonly drained = this.drain.bind(this);
 
 	constructor(private readonly stopped: () => void) {}
 
-	/** Runs `task` on `input` in the least busy worker, and resolves with its output. */
+	/** Runs `task` on `input` in the least busy worker with room, and resolves with its output. */
 	async run(
 		task: Task,
 		input: unknown,
@@ -245,63 +305,146 @@ class Runners {
 			if (this.ended) throw new TaskFailure('stopped', 'the engine stopped');
 			if (starting) await starting;
 			if (this.ended) throw new TaskFailure('stopped', 'the engine stopped');
-			const runner = this.leastBusy(error);
-			const id = ++this.next;
-			let request = runner.request;
-			if (!request) {
-				request = [0, '', undefined, undefined, undefined];
-				runner.request = request;
-			}
-			request[0] = id;
-			request[1] = task.name;
-			request[2] = input;
+			this.runners ??= this.start(error);
+			// Everything about the request that can throw, such as a module address that is not a URL,
+			// throws here, before the task waits for a worker.
 			const script = task.script === undefined ? undefined : hrefOf(task.script);
-			request[3] = script;
-			let newModules: [string, WebAssembly.Module][] | undefined;
-			if (alone !== undefined) {
-				const key = keyOf(task, script, alone.name);
-				if (!runner.modules.has(key)) {
-					newModules = [[key, aloneModule as WebAssembly.Module]];
-					runner.modules.add(key);
-				}
-			} else if (files && files.length > 0) {
-				const added = files.flatMap((file, k) =>
-					runner.modules.has(keyOf(task, script, file.name))
-						? []
-						: [[keyOf(task, script, file.name), modules[k]] as [string, WebAssembly.Module]],
-				);
-				if (added.length > 0) {
-					newModules = added;
-					for (const [key] of added) runner.modules.add(key);
-				}
-			}
-			request[4] = newModules;
-			runner.running++;
+			const key = alone === undefined ? undefined : keyOf(task, script, alone.name);
+			const keys =
+				alone === undefined && files && files.length > 0
+					? files.map((file) => keyOf(task, script, file.name))
+					: NO_KEYS;
+			const waiting = this.free.pop() ?? {
+				id: 0,
+				resolve: NO_SETTLE,
+				reject: NO_SETTLE,
+				runner: undefined,
+				long: false,
+				name: '',
+				script: undefined,
+				input: undefined,
+				transfer: NO_TRANSFER,
+				key: undefined,
+				alone: undefined,
+				keys: NO_KEYS,
+				modules: NO_MODULES,
+			};
+			waiting.id = ++this.next;
+			waiting.name = task.name;
+			waiting.script = script;
+			waiting.input = input;
+			waiting.transfer = transfer;
+			waiting.key = key;
+			waiting.alone = aloneModule;
+			waiting.keys = keys;
+			waiting.modules = modules;
 			shared.calls++;
-			const waiting = this.free.pop() ?? { resolve: NO_SETTLE, reject: NO_SETTLE, runner };
 			return new Promise((resolve, reject) => {
 				waiting.resolve = resolve;
 				waiting.reject = reject;
-				waiting.runner = runner;
-				this.waiting.set(id, waiting);
-				try {
-					runner.send(request, transfer);
-				} catch (thrown) {
-					// The request never left, so no answer comes: settle its record and its count here.
-					this.waiting.delete(id);
-					waiting.resolve = NO_SETTLE;
-					waiting.reject = NO_SETTLE;
-					this.free.push(waiting);
-					runner.running--;
-					taskEnded();
-					reject(thrown instanceof Error ? thrown : new Error(String(thrown)));
-				}
+				this.waiting.set(waiting.id, waiting);
+				this.queued.push(waiting);
+				this.drain();
 			});
 		} catch (failure) {
 			// Nothing reached a worker, so no answer can clear the count that this call raised.
 			taskEnded();
 			throw failure;
 		}
+	}
+
+	/**
+	 * Sends the tasks that wait on this thread, oldest first, each to the least busy worker, while
+	 * one has room. It runs when a task is called, when a worker answers, and when the page says
+	 * that more job workers run. It never throws: a task that cannot be sent, because the choice of
+	 * its worker or its send threw, fails alone, and the next task tries again.
+	 */
+	private drain(): void {
+		const queued = this.queued;
+		if (queued.length === 0 || this.ended || !this.runners) return;
+		while (queued.length > 0) {
+			let runner: Runner;
+			try {
+				runner = this.leastBusy();
+			} catch (thrown) {
+				this.refuse(queued.shift() as Waiting, thrown);
+				continue;
+			}
+			if (load(runner) >= runner.most) return;
+			this.post(queued.shift() as Waiting, runner);
+		}
+	}
+
+	/** Sends the waiting task of `waiting` to `runner`, or fails it when the send throws. */
+	private post(waiting: Waiting, runner: Runner): void {
+		let request = runner.request;
+		if (!request) {
+			request = [0, '', undefined, undefined, undefined];
+			runner.request = request;
+		}
+		request[0] = waiting.id;
+		request[1] = waiting.name;
+		request[2] = waiting.input;
+		request[3] = waiting.script;
+		let newModules: [string, WebAssembly.Module][] | undefined;
+		const { key, keys, modules } = waiting;
+		if (key !== undefined) {
+			if (!runner.modules.has(key)) newModules = [[key, waiting.alone as WebAssembly.Module]];
+		} else {
+			for (let k = 0; k < keys.length; k++) {
+				const each = keys[k] as string;
+				if (runner.modules.has(each)) continue;
+				newModules ??= [];
+				newModules.push([each, modules[k] as WebAssembly.Module]);
+			}
+		}
+		request[4] = newModules;
+		const transfer = waiting.transfer;
+		// The worker holds the task from here, so the record lets go of it.
+		waiting.input = undefined;
+		waiting.transfer = NO_TRANSFER;
+		waiting.alone = undefined;
+		waiting.keys = NO_KEYS;
+		waiting.modules = NO_MODULES;
+		waiting.runner = runner;
+		const average = this.runTimes.get(waiting.name);
+		waiting.long = average === undefined || average >= SHORT_TASK_MS;
+		runner.running++;
+		if (waiting.long) runner.long++;
+		try {
+			runner.send(request, transfer);
+		} catch (thrown) {
+			// The request never left, so no answer comes.
+			this.refuse(waiting, thrown);
+			return;
+		}
+		if (newModules) for (const [each] of newModules) runner.modules.add(each);
+	}
+
+	/** Fails the task of `waiting`, which never reached a worker, with `thrown`. */
+	private refuse(waiting: Waiting, thrown: unknown): void {
+		const reject = waiting.reject;
+		this.release(waiting);
+		reject(thrown instanceof Error ? thrown : new Error(String(thrown)));
+	}
+
+	/**
+	 * Ends the task of `waiting` once it has answered or cannot: lowers its worker's count and the
+	 * thread's count of tasks, and keeps the record for a later task.
+	 */
+	private release(waiting: Waiting): void {
+		this.waiting.delete(waiting.id);
+		taskEnded();
+		const runner = waiting.runner;
+		if (runner) {
+			runner.running--;
+			if (waiting.long) runner.long--;
+		}
+		waiting.runner = undefined;
+		waiting.long = false;
+		waiting.resolve = NO_SETTLE;
+		waiting.reject = NO_SETTLE;
+		this.free.push(waiting);
 	}
 
 	/**
@@ -315,7 +458,9 @@ class Runners {
 		// A later engine on this thread brings job workers of its own.
 		const host = jobTasks();
 		if (host !== this.host) {
+			if (this.host?.heard === this.drained) this.host.heard = undefined;
 			this.host = host;
+			if (host) host.heard = this.drained;
 			this.runners = undefined;
 			this.heard = undefined;
 			this.reserved = undefined;
@@ -334,7 +479,8 @@ class Runners {
 			await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_POLL_MS));
 	}
 
-	private leastBusy(error: WasmError): Runner {
+	/** The least busy worker that takes tasks, once the runners have started. */
+	private leastBusy(): Runner {
 		const host = this.host;
 		// The page's word is a new list each time, so a task in every frame compares, and allocates
 		// nothing, until the job workers that run change or the host stops reserving the first one.
@@ -344,13 +490,12 @@ class Runners {
 			(host.running !== this.heard || host.reserveFrameWorker !== this.reserved)
 		)
 			this.retake(host);
-		this.runners ??= this.start(error);
-		const runners = this.runners;
+		const runners = this.runners as Runner[];
 		let best = runners[0] as Runner;
 		// An index walk, because a `for...of` makes an iterator result for each of these runners.
 		for (let i = 1; i < runners.length; i++) {
 			const runner = runners[i] as Runner;
-			if (runner.running < best.running) best = runner;
+			if (load(runner) < load(best)) best = runner;
 		}
 		// While every job worker has a task, the tasks ask for twice the job workers.
 		if (best.running > 0 && this.host) best = this.addJobRunners(this.host) ?? best;
@@ -405,10 +550,20 @@ class Runners {
 				runner = {
 					modules: new Set(),
 					running: 0,
+					long: 0,
+					most: JOB_WORKER_TASKS,
 					send(request, transfer) {
 						// The call comes first, so the count covers the request by the time it arrives.
 						host.call(index);
-						port.postMessage(request, transfer);
+						try {
+							port.postMessage(request, transfer);
+						} catch (thrown) {
+							// The request never left, such as an input that cannot be copied: the call is taken
+							// back, and the worker wakes, as it may already wait for the request.
+							host.callDone?.(index);
+							port.postMessage(TASK_WAKE);
+							throw thrown;
+						}
 					},
 				};
 				this.jobs[index] = runner;
@@ -450,6 +605,9 @@ class Runners {
 			{
 				modules: new Set(),
 				running: 0,
+				long: 0,
+				// The task worker is the only runner, so its tasks have nowhere else to wait for room.
+				most: Number.POSITIVE_INFINITY,
 				send: (request, transfer) => worker.postMessage(request, transfer),
 			},
 		];
@@ -461,15 +619,21 @@ class Runners {
 		const id = answer[0];
 		const waiting = this.waiting.get(id);
 		if (!waiting) return;
-		this.waiting.delete(id);
-		taskEnded();
-		waiting.runner.running--;
-		if (answer.length === 4) waiting.reject(new TaskFailure(answer[2], answer[3]));
-		else waiting.resolve(answer[1]);
+		const { resolve, reject } = waiting;
+		if (answer.length === 3) {
+			const last = this.runTimes.get(waiting.name);
+			const ms = answer[2];
+			this.runTimes.set(
+				waiting.name,
+				last === undefined ? ms : last + (ms - last) * RUN_TIME_WEIGHT,
+			);
+		}
 		// The record goes back for a later task, so a call makes no record of its own.
-		waiting.resolve = NO_SETTLE;
-		waiting.reject = NO_SETTLE;
-		this.free.push(waiting);
+		this.release(waiting);
+		if (answer.length === 4) reject(new TaskFailure(answer[2], answer[3]));
+		else resolve(answer[1]);
+		// The worker has room again for a task that waits.
+		this.drain();
 	}
 
 	/**
@@ -496,6 +660,7 @@ class Runners {
 			port.onmessage = null;
 			port.close();
 		}
+		if (this.host?.heard === this.drained) this.host.heard = undefined;
 		this.host = undefined;
 		this.runners = undefined;
 		this.heard = undefined;
@@ -512,6 +677,7 @@ class Runners {
 			reject(reason);
 		}
 		this.waiting.clear();
+		this.queued.length = 0;
 	}
 }
 
