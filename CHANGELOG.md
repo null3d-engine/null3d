@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 - 2026-12-07
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Keep the iPad demos inside Safari's GPU process budget ([#777](https://github.com/null3d-engine/null3d/pull/777), [18924bfdc](https://github.com/null3d-engine/null3d/commit/18924bfdccf7c49c2b86a5a7f4bc28cb10965a43))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.4...0.2.5
+
 ## 0.2.4 - 2026-12-07
 
 ### Features
