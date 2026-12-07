@@ -5,7 +5,8 @@
 //!
 //! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-seven `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
-//! into a `Material`. Only the builds that let light through read the next two, the transmission's
+//! into a `Material`, with the light map's least radiance beside them. Only the builds that let
+//! light through read the next two, the transmission's
 //! values; only the builds of layered materials read the next two, the clear coat's and the
 //! sheen's; only the builds that let light through a thin surface read the one after, the diffuse
 //! transmission's values; and only the skin pass's builds read the one after that, the scatter
