@@ -32,8 +32,9 @@
 // The BLOOM build reads the base level of bloom's mip chain once, with a linear filter, and blends
 // it into the scene color before the output transform: it mixes it in by the intensity, which keeps
 // the image's light, or adds or screens it. Bloom is smooth, so a pixel reads it once at its own
-// place, also where it blends four texels of the corner. Bloom adds coverage as its brightest
-// channel, so it glows over a transparent canvas.
+// place, also where it blends four texels of the corner. A coarse base, whose texels span many
+// pixels, is read with a cubic B-spline in four taps instead, so its texels show no square. Bloom
+// adds coverage as its brightest channel, so it glows over a transparent canvas.
 //
 // While objects are outlined, the pass draws a crisp line around them from the outline mask, after
 // the output transform: outside the objects, the highest coverage of the mask at 8 places on a
@@ -228,8 +229,8 @@ struct Bloom {
 @group(0) @binding(8) var bloom_sampler: sampler;
 
 /// The glow at `uv` on the drawn corner, times the intensity, with its coverage. The base level
-/// covers the whole image in its own drawn corner.
-fn glow(uv: vec2f) -> vec4f {
+/// covers the whole image in its own drawn corner. `pixels` is the size of the image in pixels.
+fn glow(uv: vec2f, pixels: vec2f) -> vec4f {
     let extent = vec2f(textureDimensions(bloom_base));
     let corner = bloom.glow.xy;
 #ifdef WEBGL2
@@ -238,9 +239,52 @@ fn glow(uv: vec2f) -> vec4f {
 #else
     let origin = vec2f(0.0);
 #endif
-    let at = (origin + clamp(uv * corner, vec2f(0.5), corner - 0.5)) / extent;
-    let light = bloom.glow.z * eye_factor * textureSampleLevel(bloom_base, bloom_sampler, at, 0.0).rgb;
+    var base: vec3f;
+    if min(corner.x, corner.y) <= COARSE_BASE && pixels.y > WIDE_TEXEL * corner.y {
+        base = smooth_base(origin, uv * corner, corner, extent);
+    } else {
+        base = base_at(origin + clamp(uv * corner, vec2f(0.5), corner - 0.5), extent);
+    }
+    let light = bloom.glow.z * eye_factor * base;
     return vec4f(light, max(light.r, max(light.g, light.b)));
+}
+
+/// The most texels on the short side of a base that the glow reads with a cubic B-spline: Low's
+/// base, whose texel is wider than the disc of a sun or a moon. Larger bases keep the linear read.
+const COARSE_BASE = 128.0;
+/// How many pixels wide a texel of such a base must be before its square shows, and the glow reads
+/// it with the B-spline.
+const WIDE_TEXEL = 4.0;
+
+/// The base level at `place`, in texels from the drawn corner's edge, read with a cubic B-spline
+/// in four linear taps, as Unity's URP reads bloom in its high-quality filtering. A texel of a
+/// coarse base spans many pixels, and a linear read shows its square footprint around a small,
+/// bright light such as a moon, which the tone curve flattens into a block. The B-spline spreads
+/// each texel over a smooth, rounder bump. Each tap stays within the corner's texel centers.
+fn smooth_base(origin: vec2f, place: vec2f, corner: vec2f, extent: vec2f) -> vec3f {
+    let p = place - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let low = clamp(i - 1.0 + w1 / g0 + 0.5, vec2f(0.5), corner - 0.5);
+    let high = clamp(i + 1.0 + w3 / g1 + 0.5, vec2f(0.5), corner - 0.5);
+    let a = base_at(origin + low, extent);
+    let b = base_at(origin + vec2f(high.x, low.y), extent);
+    let c = base_at(origin + vec2f(low.x, high.y), extent);
+    let d = base_at(origin + high, extent);
+    return (a * g0.x + b * g1.x) * g0.y + (c * g0.x + d * g1.x) * g1.y;
+}
+
+/// The base level's filtered light at `texel`, in texels of the whole texture.
+fn base_at(texel: vec2f, extent: vec2f) -> vec3f {
+    return textureSampleLevel(bloom_base, bloom_sampler, texel / extent, 0.0).rgb;
 }
 
 /// Scene color `texel` with the glow `light` blended in: mixed, which moves the color toward the
@@ -256,7 +300,7 @@ fn with_glow(texel: vec4f, light: vec4f) -> vec4f {
     return vec4f(texel.rgb * (1.0 - bloom.glow.z) + light.rgb, max(texel.a, light.a));
 }
 #else
-fn glow(uv: vec2f) -> vec4f {
+fn glow(uv: vec2f, pixels: vec2f) -> vec4f {
     return vec4f(0.0);
 }
 
@@ -735,7 +779,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The pixel's place on the drawn corner, from 0 to 1 in the rows' own order, which every
     // target of the frame shares.
     let uv = local / size;
-    let light = glow(uv);
+    let light = glow(uv, size);
     let shade = vignette(local, size);
     // The pixel's place in the corner, in texels from the center of its top-left texel. It stays
     // within the corner's texel centers, so no tap reads past the corner.

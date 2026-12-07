@@ -2,7 +2,7 @@
 
 Status: decided and built. Bloom draws a mip chain, the only bloom in the core ([D-53](D-53-technique-defaults.md) ruling 1, after prototype P2). Low's base of 64 is the owner's decision, with the Pixel 11 as a known exception to the rule on bloom's GPU time. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion darkens the ambient light in the opaque pass. Its prepass takes 1.6% of the owner's iPad's GPU time, under the rule's 10%. Tasks: M2-F1, M2-F2, M2-F7.
 
-Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the threshold's upper edge, so a sun's or a moon's disc glows round instead of as a white block. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
+Summary: Bloom draws a mip chain with bases of 64 on Low and 512 elsewhere, and misses its cost rule only on the Pixel 11. Its first step takes no more light from a pixel than 128 times the threshold's upper edge, and the final pass reads Low's coarse base with a B-spline, so a sun's or a moon's disc glows round instead of as a white block. On the 8-bit path, turning bloom on moves the engine to HDR color with FXAA. Ambient occlusion runs `GTAOPass`'s steps at half size on the ambient light alone, within 0.04% of its pixels at 46% of its GPU time.
 
 ## Question
 
@@ -177,12 +177,6 @@ The scene is the website's night: `timeOfDay(22.5, { model: 'physical' })`, `moo
 
 The ceiling keeps the disc's own pixels: only bloom reads the limited light.
 
-On Low the moon still sits in a soft-edged white square, as it did without the ceiling. Low's base of 64 makes one texel about 17 pixels wide at 1080 rows, wider than the disc. The disc's light gathers in one or two base texels, and the final pass's bilinear read spreads each over a square.
-
-The square softens only when those texels stay below about the inverse of the intensity. A ceiling of 2 instead of 128 softens it, but it also dims windows, lanterns and neon on Low by up to ten times. A finer base on Low would undo the owner's ruling on its cost.
-
-So Low keeps the square as a known limit of its base. The white-pixel count cannot show it, as Low draws at a lower render scale and its upscaled disc alone fills 330 pixels.
-
 The same scene drew ceilings of 32, 64, 128 and 256. Its threshold's upper edge is 1.98 in exposed color, so they limit a pixel to 63, 127, 253 and 507. At 32 and 64 the moon's glow shrinks to a few pixels around the disc. At 256 a slightly square core shows again.
 
 Glowing objects in the demos reach about 40 in exposed color. Windows give off 6, lanterns 12, neon 20 and the subsurface demo 40. They stay below the ceiling, so their glow does not change.
@@ -192,6 +186,24 @@ On a Mac with an Apple GPU, `bun run test:images` drew the 139 tests whose scene
 `hdr-limit-bloom` and `hdr-limit-nan-bloom` moved on all three paths, since their sphere gives off 100,000. Six pictures of the Creek demo differ from their references by 0.11% to 0.43% of their pixels. They differ by the same amounts with and without the ceiling, so the ceiling does not move them.
 
 `tests/image/hdr-limit.spec.ts` guards the ceiling. Within 20 pixels of the sphere, at most 300 pixels may draw white. The ceiling draws 53 to 68 there. The chain without it draws 472 to 511 with the same settings.
+
+### Low's smooth read
+
+On Low the ceiling leaves a light-gray square around the moon, the same as without it. Low's base of 64 makes one texel about 17 pixels wide at 1080 rows, wider than the disc.
+
+The disc's light gathers in a block of one to four base texels. The final pass's linear read spreads that block over a square with straight ramps for sides. The tone curve flattens its top.
+
+Lower ceilings do not fix it. With ceilings of 32 and 8, the square barely changes, since the Karis average already limits a texel that the disc covers in part. Only near 2 does it soften, and that would dim Low's lanterns and neon.
+
+So the final pass reads a coarse base with a cubic B-spline in four linear taps, as Unity's URP reads bloom in its high-quality filtering. It does so when the base has at most 128 texels on its short side and each texel spans more than 4 pixels. That holds only on Low, at a render size of 256 rows or more. Every other base keeps the single linear read, so Medium, High and Ultra draw the same pixels.
+
+The B-spline turns the block into a soft, rounded glow, and the disc stays sharp. In the scene above on Low, the glow 30 pixels from the disc reads 44 of 255 on the axes against 74 on the diagonals. With the B-spline it reads 78 against 90.
+
+A round glow reads the same on both, and Ultra reads 73 against 75.
+
+`hdr-limit-bloom-low` guards the read. It draws the HDR limit's sphere on Low at 640 x 360, where a base texel spans 5.6 pixels, more than the sphere. Within 20 pixels of the sphere, the darkest channel may change by at most 60 of 255 between neighboring pixels. The B-spline read draws 35 there on a Mac's GPU, and the linear read 103 to 104, at the block's edge.
+
+Ordinary bloom on Low keeps its light and size. The halo of a lit window loses its blocky corners and becomes rounded too. Below the scene's horizon, pixels change by 0.6 of 255 levels on average. 3.8% of them change by more than 8 levels.
 
 ### Mapping three.js's settings
 
@@ -321,11 +333,11 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
 
 For the first step's ceiling, the options differ in look, and the ceiling of 128 looks best. Without a ceiling, a sun's or a moon's disc sits in a flat square of white.
 
-At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and the disc reads as a bare point. At 256 a square core shows again. At 128 the glow is soft and round, and the disc stays sharp.
+At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and the disc reads as a bare point. At 256 a square core shows again. At 128 the glow is soft and round, and the disc stays sharp. On Low the B-spline read turns the remaining square into a rounded glow.
 
 ## Decision
 
-1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It takes a 13-tap filter with a normalized Karis average. Later steps take the 13-tap filter alone. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, and mixes, adds or screens it in.
+1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It takes a 13-tap filter with a normalized Karis average. Later steps take the 13-tap filter alone. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, with a cubic B-spline in four taps on Low's coarse base, and mixes, adds or screens it in.
    - The first step scales the light it keeps, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge, in exposed color.
    - Public settings: `intensity` (0.15), `threshold` (0), `knee` (0.1), `blend` (`'mix'`, energy-conserving), and `weights`, each of 10 reference levels' share of the glow. The default weights are the shares of Bevy's natural preset over 8 levels. The mixes of the steps up come from the weights, so no extra uniform layout or binding is needed.
    - The levels have the canvas's shape and a fixed number of texels on its shorter side, at most half of it. The quality setting `bloomSize` sets the base: 64 on Low, 512 on Medium, High and Ultra. Low's 64 is the owner's decision, with the Pixel 11 as a known exception to the cost rule. The governor's step halves a larger base once, by corners, with no GPU object. On Low it has no bloom step.
@@ -360,7 +372,9 @@ At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and th
 - A ceiling on luminance. Luminance weighs blue at 0.07, so a saturated blue light would keep 14 times the ceiling in its blue channel and draw a block.
 - A ceiling in fixed units, with no regard for the threshold. A threshold above the ceiling would then cut off every light, and the brightest first.
 - A smooth roll-off below the ceiling. It would tame lights below the ceiling too, and move pictures of ordinary bloom, for no change in the disc's look.
-- A ceiling that falls with the square of the base, 128 at 512 and 2 at 64, to soften the moon's square on Low. With the default threshold it limits Low's lights at 2 times white. Lanterns and neon would lose most of their glow on phones.
+- A ceiling that falls with the base on Low. Ceilings of 32 and 8 leave Low's square as it is, as the Karis average limits the moon's texels already. Only a ceiling near 2 softens it, and with the default threshold that limits Low's lights at 2 times white, so lanterns and neon would lose most of their glow on phones.
+- A finer base on Low, which would round the glow by itself. It would undo the owner's ruling on Low's cost on the phones.
+- The B-spline read on every base. A base of 512 has texels of 2 to 4 pixels, which show no square, so the extra taps would buy nothing on Medium and up.
 - Ceilings of 32, 64 and 256 times the threshold's upper edge. 32 and 64 shrink the moon's glow to a few pixels; 256 shows a square core again.
 - A composite pass at half size that sums the levels, as three.js draws. It writes and reads a half-size target once more per frame, to save four texture reads per pixel in the final pass.
 

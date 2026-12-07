@@ -13,7 +13,8 @@
 //!    blending into the same target. So the base level ends with every level's light in it, each
 //!    level holding its share of the glow.
 //! 3. The final pass reads the base level once and mixes, adds or screens it into the scene color
-//!    before the output transform.
+//!    before the output transform. It reads a coarse base, whose texels span many pixels, with a
+//!    cubic B-spline in four taps, so a small, bright light glows round rather than square.
 //!
 //! The levels have the canvas's shape and a fixed number of texels on its short side, so the glow
 //! keeps its size as a share of the screen at any pixel ratio, render scale or orientation. The

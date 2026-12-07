@@ -9,7 +9,9 @@
 // must draw black on every path, the lower half must draw, and with bloom the sphere beside it must
 // still glow, because a NaN that survives the blur covers the picture. With bloom, the glow must
 // also stay soft: bloom's first step limits the light it takes from a pixel, and without that limit
-// a light this bright clips the whole of the glow's radius to a flat, square block of white.
+// a light this bright clips the whole of the glow's radius to a flat, square block of white. On
+// Low, whose bloom base is coarse, the final pass reads the base with a B-spline, and a linear read
+// draws the sphere in a hard-edged block: the Low picture checks the glow's edges.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -52,6 +54,17 @@ const GLOW_FLOOR = 40;
  */
 const CLIPPED_MOST = 300;
 
+/** Where the sphere's center draws in the Low picture, which is twice as large. */
+const SPHERE_LOW: Point = [205, 94];
+/** How far from the sphere's center the Low picture's glow is checked, in pixels. */
+const LOW_RADIUS = 20;
+/**
+ * The largest change of the darkest channel between neighboring pixels of the Low glow, out of
+ * 255. A Mac's GPU draws 35 with the B-spline read, and 103 to 104 with a linear read, at the edge
+ * of the block.
+ */
+const LOW_STEP_MOST = 60;
+
 type Point = readonly [number, number];
 
 interface Frame {
@@ -72,21 +85,33 @@ async function imageOf(page: Page, path: string): Promise<Image> {
 	return { width: frame.width, pixels: new Uint8Array(Buffer.from(frame.pixels, 'base64')) };
 }
 
+/** Calls `visit` with each pixel within `radius` of `center`. */
+function eachPixel(center: Point, radius: number, visit: (x: number, y: number) => void): void {
+	for (let y = center[1] - radius; y <= center[1] + radius; y++)
+		for (let x = center[0] - radius; x <= center[0] + radius; x++)
+			if ((x - center[0]) ** 2 + (y - center[1]) ** 2 <= radius * radius) visit(x, y);
+}
+
+/** The darkest channel of the pixel at `x`, `y`. */
+function low(image: Image, x: number, y: number): number {
+	const i = 4 * (y * image.width + x);
+	return Math.min(image.pixels[i] ?? 0, image.pixels[i + 1] ?? 0, image.pixels[i + 2] ?? 0);
+}
+
+/** The lightest channel of the pixel at `x`, `y`. */
+function high(image: Image, x: number, y: number): number {
+	const i = 4 * (y * image.width + x);
+	return Math.max(image.pixels[i] ?? 0, image.pixels[i + 1] ?? 0, image.pixels[i + 2] ?? 0);
+}
+
 /** The darkest channel of each pixel within `radius` of `center`, as `x,y: value` for the darkest. */
 function darkest(image: Image, center: Point, radius: number): { value: number; at: string } {
 	let value = 255;
 	let at = '';
-	for (let y = center[1] - radius; y <= center[1] + radius; y++)
-		for (let x = center[0] - radius; x <= center[0] + radius; x++) {
-			if ((x - center[0]) ** 2 + (y - center[1]) ** 2 > radius * radius) continue;
-			const i = 4 * (y * image.width + x);
-			const low = Math.min(
-				image.pixels[i] ?? 0,
-				image.pixels[i + 1] ?? 0,
-				image.pixels[i + 2] ?? 0,
-			);
-			if (low < value) [value, at] = [low, `${x},${y}`];
-		}
+	eachPixel(center, radius, (x, y) => {
+		const here = low(image, x, y);
+		if (here < value) [value, at] = [here, `${x},${y}`];
+	});
 	return { value, at };
 }
 
@@ -94,35 +119,38 @@ function darkest(image: Image, center: Point, radius: number): { value: number; 
 function lightest(image: Image, center: Point, radius: number): { value: number; at: string } {
 	let value = 0;
 	let at = '';
-	for (let y = center[1] - radius; y <= center[1] + radius; y++)
-		for (let x = center[0] - radius; x <= center[0] + radius; x++) {
-			if ((x - center[0]) ** 2 + (y - center[1]) ** 2 > radius * radius) continue;
-			const i = 4 * (y * image.width + x);
-			const high = Math.max(
-				image.pixels[i] ?? 0,
-				image.pixels[i + 1] ?? 0,
-				image.pixels[i + 2] ?? 0,
-			);
-			if (high > value) [value, at] = [high, `${x},${y}`];
-		}
+	eachPixel(center, radius, (x, y) => {
+		const here = high(image, x, y);
+		if (here > value) [value, at] = [here, `${x},${y}`];
+	});
 	return { value, at };
 }
 
 /** The pixels within `radius` of `center` whose every channel counts as white. */
 function whiteCount(image: Image, center: Point, radius: number): number {
 	let count = 0;
-	for (let y = center[1] - radius; y <= center[1] + radius; y++)
-		for (let x = center[0] - radius; x <= center[0] + radius; x++) {
-			if ((x - center[0]) ** 2 + (y - center[1]) ** 2 > radius * radius) continue;
-			const i = 4 * (y * image.width + x);
-			const low = Math.min(
-				image.pixels[i] ?? 0,
-				image.pixels[i + 1] ?? 0,
-				image.pixels[i + 2] ?? 0,
-			);
-			if (low >= WHITE) count++;
-		}
+	eachPixel(center, radius, (x, y) => {
+		if (low(image, x, y) >= WHITE) count++;
+	});
 	return count;
+}
+
+/**
+ * The largest change of the darkest channel between a pixel within `radius` of `center` and its
+ * right or lower neighbor, as `x,y: value` for the pixel.
+ */
+function largestStep(image: Image, center: Point, radius: number): { value: number; at: string } {
+	let value = 0;
+	let at = '';
+	eachPixel(center, radius, (x, y) => {
+		const here = low(image, x, y);
+		const step = Math.max(
+			Math.abs(low(image, x + 1, y) - here),
+			Math.abs(low(image, x, y + 1) - here),
+		);
+		if (step > value) [value, at] = [step, `${x},${y}`];
+	});
+	return { value, at };
 }
 
 /**
@@ -161,6 +189,23 @@ for (const name of ['hdr-limit', 'hdr-limit-bloom'])
 				.toBeGreaterThanOrEqual(WHITE);
 		}
 	});
+
+test('hdr-limit-bloom-low: the glow on a coarse base has no hard edge', async ({ page }) => {
+	test.setTimeout(180_000);
+	const runs = IMAGE_RUNS.filter((run) => run.test === 'hdr-limit-bloom-low');
+	expect(runs.length).toBe(3);
+	for (const run of runs) {
+		const image = await imageOf(page, run.path);
+		const sphere = darkest(image, SPHERE_LOW, 1);
+		expect
+			.soft(sphere.value, `${run.id}: the sphere at ${sphere.at}`)
+			.toBeGreaterThanOrEqual(WHITE);
+		const step = largestStep(image, SPHERE_LOW, LOW_RADIUS);
+		expect
+			.soft(step.value, `${run.id}: the glow's largest step, at ${step.at}`)
+			.toBeLessThanOrEqual(LOW_STEP_MOST);
+	}
+});
 
 for (const name of ['hdr-limit-nan', 'hdr-limit-nan-bloom', 'hdr-limit-nan-8-bit'])
 	test(`${name}: a NaN draws black and does not spread through bloom`, async ({ page }) => {

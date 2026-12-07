@@ -119,7 +119,7 @@ Bloom works before the tone mapping, so it never clips at white on its own. On a
 2. The first step also scales down a very bright color, in its own hue, until no channel passes a ceiling. The ceiling is 128 times the larger of white and the threshold's upper edge. A sun's or a moon's disc can be thousands of times brighter than white. Without the ceiling, its coarse levels would show as a flat, square block.
 3. Each later step reads the level above into the next level. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
 4. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
-5. The final pass reads the base once for each pixel, and blends it into the scene color before the tone mapping.
+5. The final pass reads the base once for each pixel, and blends it into the scene color before the tone mapping. On Low the base is coarse, and one of its texels spans many pixels. There the pass reads it with a smooth cubic filter in four taps, so a small, bright light such as the moon glows round, not square.
 
 </details>
 
