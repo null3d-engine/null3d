@@ -62,7 +62,7 @@ interface Case {
 /**
  * The cases that must show full light, and the cases that show the fault if the test's own scene
  * is wrong: a single-sided sphere cannot cast onto its lit side, a light far enough away is not
- * close, and a spot light whose cone points away lights nothing. Each case names the query it
+ * close, and a surface outside a spot's cone is lit by nothing there. Each case names the query it
  * needs.
  */
 const CLEAN: Case[] = [
@@ -73,7 +73,7 @@ const CLEAN: Case[] = [
 		name: 'outside cone',
 		kind: 'spot',
 		distance: '0.5',
-		switches: { placement: 'away' },
+		switches: { placement: 'corner' },
 		lit: false,
 	},
 	{ name: 'front 0.5 filter 5', kind: 'point', distance: '0.5', switches: { filter: '5' } },

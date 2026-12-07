@@ -61,7 +61,11 @@ Two causes made the headline case dark, and the record names both.
    a checkout with the view built and the patch applied.
 
 The fix removes the cap for spot and point lights and adds the floor. The facing case reads 0.04%
-below half after it, and the beside cases read 0.00%.
+below half after it, and the beside cases read 0.00%. One path difference is worth recording: at
+`edge 3`, compatibility mode and WebGL2 show 11.57% and 10.62% of the sphere's pixels below full
+light, against 0.03% on WebGPU. The share in half shadow is 0.00% on all three paths and the lit
+frame reads 0.70% dark, so the difference is a soft darkening where the tile's comparison grazes at
+a shallow angle, below the half-shadow threshold that this piece judges.
 
 The check's near-shadow walk costs little beside its main walk. The cost page's two new cases light
 1,000 and 10,000 boxes with 16 point lights that cast shadows, each box receiving them. The lamps
@@ -112,11 +116,17 @@ Rejected:
   passes one texel and no floor, a spot or point light passes no cap and half a texel.
   `docs/concepts/shadows.md` and the `bias` and `normalBias` docs of a spot or point light say so.
 - `debug.view('shadows-local')` and `?view=shadows-local` show the local lights' shadow coverage in
-  development builds, on all three paths. `docs/api/debug.md` and the develop skill list it.
+  development builds, on all three paths. A spot light outside its cone is skipped, since its tile
+  covers the square around the cone; a browser case puts a surface in that square's corner, with a
+  caster on its ray, and fails when the skip is planted out. `docs/api/debug.md` and the develop
+  skill list it.
 - W1447 names a shadow-casting spot or point light within 1 m of a large receiving mesh, where the
   risk is highest, raised by the scene's lighting check and listed by `scene.lightingReport()`. Two
-  core calls measure it: `shadowGap(light, handle)` gives the distance and `worldRadius(handle)`
-  the bounds that make the surface large. The check asks a camera that draws the mesh to share a
-  layer with the light, and covers mesh objects, not instance batches.
+  core calls measure it: `shadowGap(light, handle)` gives the distance to the mesh's world bounding
+  sphere and `worldRadius(handle)` the bounds that make the surface large. A light that lies inside
+  those bounds has no measured gap and is not named, so a lamp over a large floor is clean. The
+  message shows only a measured distance, as "less than 0.01 m" below the shown precision. The
+  check asks a camera that draws the mesh to share a layer with the light, and covers mesh objects,
+  not instance batches.
 - The 144 picture tests that draw local shadows, the sun's shadows view and the debug views pass
   against their references on this Mac's GPU, so no reference moved.

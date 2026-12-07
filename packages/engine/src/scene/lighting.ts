@@ -299,7 +299,9 @@ const CAMERA_FILL = 2;
  * The distance in meters from a shadow-casting spot or point light to a large surface within which
  * the light's tile can show the surface's own shadow: a surface that the light does not reach from
  * the far side, such as a double-sided or concave one, compares its lit side with its own depth.
- * The reproduction measured the fault at this distance and nearer with the default biases.
+ * The reproduction measured the fault at this distance and nearer with the default biases. The gap
+ * is measured to the mesh's world bounding sphere; a light that lies inside those bounds has no
+ * measured gap and is not named.
  */
 const NEAR_SHADOW = 1.0;
 
@@ -632,7 +634,7 @@ export class SceneLighting {
 					const lamp = this.casting[c] as Light;
 					if (near.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
 					const gap = glue.shadowGap(lamp.id, place);
-					if (gap < 0 || gap > NEAR_SHADOW) continue;
+					if (gap <= 0 || gap > NEAR_SHADOW) continue;
 					if (radius < 0) radius = glue.worldRadius(place);
 					if (radius < gap) continue;
 					near.add(lamp);
@@ -819,7 +821,8 @@ export class SceneLighting {
 		}
 		// A light that stands within a large surface's own scale can show the surface's self-shadow,
 		// whether or not the material's paths would warn for anything else. A material with no color
-		// of its own, such as an unlit one, cannot show it.
+		// of its own, such as an unlit one, cannot show it. A gap of 0 says the light lies inside the
+		// bounds, where the rule has no distance to measure, so it names no light there.
 		if (
 			place !== 0 &&
 			'flags' in owner &&
@@ -833,7 +836,7 @@ export class SceneLighting {
 				const lamp = this.casting[c] as Light;
 				if (this.nearWarned.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
 				const gap = glue.shadowGap(lamp.id, place);
-				if (gap < 0 || gap > NEAR_SHADOW) continue;
+				if (gap <= 0 || gap > NEAR_SHADOW) continue;
 				if (radius < 0) radius = glue.worldRadius(place);
 				if (radius < gap) continue;
 				surface = surface || who(owner, part, material);
@@ -965,7 +968,9 @@ export class SceneLighting {
 
 	/** The text of W1447 for the light `lamp`, the surface `surface` that it stands near and `gap`. */
 	private nearText(lamp: Light, surface: string, gap: number): string {
-		return `the shadow-casting light "${objectName(lamp)}" stands ${gap.toFixed(2)} m from ${surface}, within ${NEAR_SHADOW} m of a large surface that receives shadows, where its shadow tile can show that surface's own shadow as stripes or speckles. Raise the light's bias and normalBias, or move the light further from the surface. ?view=shadows-local shows the surface's shadow.`;
+		// Show only a measured distance: a gap below the shown precision says so rather than reading 0.
+		const shown = gap < 0.01 ? 'less than 0.01 m' : `${gap.toFixed(2)} m`;
+		return `the shadow-casting light "${objectName(lamp)}" stands ${shown} from ${surface}, within ${NEAR_SHADOW} m of a large surface that receives shadows, where its shadow tile can show that surface's own shadow as stripes or speckles. Raise the light's bias and normalBias, or move the light further from the surface. ?view=shadows-local shows the surface's shadow.`;
 	}
 
 	/** The text of a warning, which an error of the check repeats. */

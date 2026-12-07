@@ -3,7 +3,9 @@
 // Where the shadow test lacks the depth margin that the surface's own curve needs, rings and
 // speckles of self-shadow show across the lit surface. The switches name the light's kind, the
 // distance from the sphere's surface to the light, the light's biases and its intensity, so a page
-// measures each case.
+// measures each case. A `corner` placement draws another scene: a surface inside the square that a
+// spot's tile covers around its cone, and a caster on that surface's ray, to guard the view's cone
+// rule.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -50,6 +52,57 @@ const position = direction.map((value) => (value / length) * (RADIUS + distance)
 export default defineSketch(({ scene, materials, geometry, quality, page, debug }) => {
 	quality.set({ shadowFilter: filter });
 	scene.setBackground('#000000');
+	/** Answers the page's view request, and warms the scene so its first frame draws. */
+	const settle = () => {
+		page.onMessage((message) => {
+			if (typeof message !== 'string' || !message.startsWith('view:')) return;
+			debug.view(message.slice(5));
+			void scene.warmUp().then(() => page.post('settled'));
+		});
+		void scene.warmUp().then(() => page.post('ready'));
+	};
+	if (placement === 'corner') {
+		// A spot whose cone leaves the surface, and a surface inside the square that the tile covers
+		// around the cone. Every point of the surface lies within a fraction of a degree of one
+		// direction, so the whole surface stays outside the cone. The caster stands on that direction,
+		// outside the cone: the view must not sample the tile for a surface the cone does not light.
+		const at = 17.63;
+		scene.setActiveCamera(
+			scene.createPerspectiveCamera({
+				fov: 40,
+				position: [at, at, 99.4],
+				target: [at, at, 100],
+				near: 0.01,
+				far: 200,
+			}),
+		);
+		const paint = materials.standard({ color: '#c8c8c8' });
+		scene.createSpotLight({
+			position: [0, 0, 0],
+			target: [0, 0, 1],
+			angle: 0.2,
+			range: 200,
+			intensity: 50,
+			castShadows: true,
+			shadow: { bias, normalBias },
+		});
+		scene.createMesh({
+			mesh: geometry.box({ width: 6, height: 6, depth: 6 }),
+			material: paint,
+			position: [at / 2, at / 2, 50],
+			castShadows: true,
+		});
+		// A small sphere close to the camera fills the frame, while every point of it lies near the
+		// one direction from the light, so it stays outside the cone and inside the tile's square.
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 0.3, widthSegments: 64, heightSegments: 48 }),
+			material: paint,
+			position: [at, at, 100],
+			receiveShadows: true,
+		});
+		settle();
+		return;
+	}
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
 		position: [0, 0.2, 4.2],
@@ -67,12 +120,7 @@ export default defineSketch(({ scene, materials, geometry, quality, page, debug 
 		shadow: { bias, normalBias },
 	};
 	if (kind === 'spot') {
-		// `away` points the cone outward from the light, so the sphere is behind it and outside it.
-		const target =
-			placement === 'away'
-				? (position.map((value) => value * 2) as [number, number, number])
-				: ([0, 0, 0] as [number, number, number]);
-		scene.createSpotLight({ ...light, target, angle: 1.1, penumbra: 0 });
+		scene.createSpotLight({ ...light, target: [0, 0, 0], angle: 1.1, penumbra: 0 });
 	} else {
 		scene.createPointLight(light);
 	}
@@ -107,10 +155,5 @@ export default defineSketch(({ scene, materials, geometry, quality, page, debug 
 		});
 	}
 	// The page names a debug view, and the sketch answers once the view's pipelines are built.
-	page.onMessage((message) => {
-		if (typeof message !== 'string' || !message.startsWith('view:')) return;
-		debug.view(message.slice(5));
-		void scene.warmUp().then(() => page.post('settled'));
-	});
-	void scene.warmUp().then(() => page.post('ready'));
+	settle();
 });

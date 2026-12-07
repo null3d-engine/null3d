@@ -732,6 +732,33 @@ describe('the lighting check', () => {
 		expect(warned.filter((text) => text.includes('W1447'))).toHaveLength(1);
 	});
 
+	test('shows the measured gap below a centimetre as less than 0.01 m', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// A measured gap below the shown precision says so; the message never shows a zero that the
+		// rule read as "inside the bounds".
+		gaps.set(lamp.id, 0.004);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toHaveLength(1);
+		expect(warned[0]).toContain('stands less than 0.01 m from the mesh "Wall"');
+	});
+
 	test('gives no W1447 beyond the stated distance, for a light that casts no shadows, or for a mesh that receives none', async () => {
 		const { scene, materials, mesh, gaps } = lightingScene();
 		await checking(scene, 'warn');
@@ -809,6 +836,59 @@ describe('the lighting check', () => {
 		gaps.set(lamp.id, 0.4);
 		expect(scene.checkLighting()).toBeUndefined();
 		expect(warned).toEqual([]);
+	});
+
+	test('gives no W1447 for a black standard material that cannot show a shadow', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		// A black standard material has no part that carries a color, so a shadow cannot show on it.
+		scene.createMesh({
+			name: 'Plinth',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#000000' }),
+			receiveShadows: true,
+		});
+		gaps.set(lamp.id, 0.4);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
+	test("gives no W1447 for a lamp inside a large floor's bounds", async () => {
+		const { scene, materials, mesh, gaps, radii } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 7, 0],
+			target: [0, 0, 0],
+			range: 20,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		const floor = scene.createMesh({
+			name: 'Floor',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// The floor's world bounds, about 28 m in radius, hold the lamp that stands 7 m above its
+		// surface: the core reports no gap, and the rule has no measured distance to name.
+		gaps.set(lamp.id, 0);
+		radii.set(floor.handle, 28);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+		expect(codes(await scene.lightingReport())).not.toContain('W1447');
 	});
 
 	test('gives no W1447 when the mesh is smaller than the gap', async () => {

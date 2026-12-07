@@ -224,7 +224,7 @@ A receiver of a spot or point light also moves half a texel toward the light wha
 
 A light close to a large surface is the riskiest for acne. Its tile's texels are fine, and the surface's depth changes quickly across them.
 
-The lighting check names such a light with W1447. It applies when the light stands within 1 m of a mesh that receives shadows. The mesh's bounds must also reach at least as far as the light stands from them.
+The lighting check names such a light with W1447. It applies when the light stands within 1 m of a mesh that receives shadows. The gap is measured to the mesh's world bounding sphere, so its bounds must reach at least as far as the light stands from them, and a light that lies inside those bounds is not named.
 
 `?view=shadows-local` shows the shadow coverage of every spot and point light on each surface. Rings and speckles then show where a surface that nothing else shadows darkens itself. Raise the light's `bias` and `normalBias`, or move the light further from the surface.
 
