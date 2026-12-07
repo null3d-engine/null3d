@@ -18,6 +18,7 @@
 import { PropertyType } from '@gltf-transform/core';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { bakeClip } from './formats.js';
+import { decodedValues } from './mesh-reader.js';
 
 /** @import { Accessor, Animation, AnimationChannel, AnimationSampler, Document, TypedArray } from '@gltf-transform/core' */
 /** @import { ClipTrack } from './formats.js' */
@@ -34,30 +35,6 @@ const WEIGHTS_PER_TRACK = 3;
  * @property {number} tracks Their channels.
  * @property {number} constant The channels that keep one key.
  */
-
-/**
- * An accessor's values as floats, with normalized integers mapped to -1 to 1 or 0 to 1 as glTF
- * defines them.
- *
- * @param {Accessor} accessor
- */
-function floats(accessor) {
-	const array = /** @type {TypedArray} */ (accessor.getArray());
-	if (array instanceof Float32Array) return array;
-	const out = new Float32Array(array.length);
-	const scale = !accessor.getNormalized()
-		? 1
-		: array instanceof Int8Array
-			? 127
-			: array instanceof Uint8Array
-				? 255
-				: array instanceof Int16Array
-					? 32767
-					: 65535;
-	for (let i = 0; i < array.length; i++)
-		out[i] = Math.max(/** @type {number} */ (array[i]) / scale, -1);
-	return out;
-}
 
 /**
  * A float accessor of `array`, or a 16-bit normalized one, with `type` elements.
@@ -184,8 +161,8 @@ function bakeAnimation(doc, animation, index, nodeCount, out) {
 			continue;
 		const interpolation = sampler.getInterpolation();
 		const parts = interpolation === 'CUBICSPLINE' ? 3 : 1;
-		const times = floats(input);
-		const values = floats(output);
+		const times = decodedValues(input);
+		const values = decodedValues(output);
 		const width = values.length / (times.length * parts);
 		if (!Number.isInteger(width) || width === 0) continue;
 		const first = tracks.length;

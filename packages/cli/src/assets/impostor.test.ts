@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
+import { EXTMeshGPUInstancing, KHRTextureTransform } from '@gltf-transform/extensions';
 import { checkImpostorFile } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
 import { UsageError } from '../args.js';
@@ -142,6 +143,56 @@ describe('impostorParts', () => {
 		expect(part.color?.width).toBe(2);
 		expect(Array.from(part.coverage?.data ?? [])).toEqual([255, 255, 255, 255, 0, 0, 0, 255]);
 		expect(part.alphaCutoff).toBe(0.5);
+	});
+
+	it('bakes each copy of an instanced node, draws strips, and maps colour through the slot transform', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const floats = (type: 'VEC2' | 'VEC3', values: number[]) =>
+			doc.createAccessor().setType(type).setArray(new Float32Array(values)).setBuffer(buffer);
+		const image = encodePng({
+			width: 2,
+			height: 1,
+			data: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255]),
+		});
+		const material = doc
+			.createMaterial()
+			.setBaseColorTexture(doc.createTexture().setImage(image).setMimeType('image/png'));
+		material
+			.getBaseColorTextureInfo()!
+			.setExtension(
+				'KHR_texture_transform',
+				doc
+					.createExtension(KHRTextureTransform)
+					.createTransform()
+					.setOffset([0.5, 0])
+					.setScale([0.5, 1]),
+			);
+		const strip = doc
+			.createPrimitive()
+			.setMode(5)
+			.setAttribute('POSITION', floats('VEC3', [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]))
+			.setAttribute('TEXCOORD_0', floats('VEC2', [0, 0, 1, 0, 0, 1, 1, 1]))
+			.setMaterial(material);
+		const node = doc
+			.createNode('copies')
+			.setMesh(doc.createMesh().addPrimitive(strip))
+			.setExtension(
+				'EXT_mesh_gpu_instancing',
+				doc
+					.createExtension(EXTMeshGPUInstancing)
+					.createInstancedMesh()
+					.setAttribute('TRANSLATION', floats('VEC3', [0, 0, 0, 3, 0, 0])),
+			);
+		doc.createScene().addChild(node);
+		const { parts, min, max } = impostorParts(doc);
+		expect(parts).toHaveLength(2);
+		expect(Array.from(parts[1]!.positions)).toEqual([3, 0, 0, 4, 0, 0, 3, 1, 0, 4, 1, 0]);
+		expect(min).toEqual([0, 0, 0]);
+		expect(max).toEqual([4, 1, 0]);
+		// The strip's second triangle keeps its winding, as glTF orders it.
+		expect(Array.from(parts[0]!.indices)).toEqual([0, 1, 2, 1, 3, 2]);
+		expect(Array.from(parts[0]!.uvs ?? [])).toEqual([0.5, 0, 1, 0, 0.5, 1, 1, 1]);
 	});
 
 	it('refuses a texture that it cannot decode', async () => {
