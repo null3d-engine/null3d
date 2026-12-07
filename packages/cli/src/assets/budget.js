@@ -11,6 +11,7 @@
 // table (`@null3d/engine/quality-presets`) draws on each graphics API.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { DEFAULT_LIGHT_MAP_PADDING, lightMapMemory } from '@null3d/engine/light-map-stats';
 import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '@null3d/engine/quality-presets';
 import { fullChain, ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { readArguments, UsageError } from '../args.js';
@@ -30,7 +31,7 @@ import {
 import { imageOf, readGltfFile } from './glb-patch.js';
 import { lodOf } from './lod-extension.js';
 import { glTFIO } from './pipeline.js';
-import { budgetWarnings } from './report.js';
+import { budgetWarnings, shownBytes } from './report.js';
 import { drawsOf, pipelineKeysOf } from './shaders.js';
 
 /** @import { Budget, DeviceClass, GpuPath, LoadLimit, LoadLimits, LoadLimitSet } from './budget-file.js' */
@@ -220,6 +221,13 @@ over it on desktops and laptops warns, as a page can load the later models after
 data is on the GPU. The sum leaves out the buffers of loading and the page's own data, which took
 139 to 218 MiB more in a measured game scene. So a margin under the maximum that is smaller than
 that allowance of 218 MiB warns, and is never shown as a pass.
+
+Light maps: a light map's texture counts in the textures' GPU memory and its levels in the
+engine memory, from the same memory figure that the engine's W1445 reads. The report also gives
+the light maps' totals and their JavaScript heap: each load makes up to that much in arrays, which
+the engine memory figures leave out. The figures assume a production load without a report at the
+load's default padding; a development build or a load with a report measures the payloads and
+keeps more arrays.
 
 Pipelines: it counts the pipelines that the models' draws need in the main pass, the shadow pass,
 the depth prepass and occlusion culling's occluders, by the engine's own keys, at the preset on
@@ -728,6 +736,15 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  */
 
 /**
+ * A light map's memory, from the shared figure: its GPU and engine bytes, and the JavaScript heap
+ * that its load makes.
+ *
+ * @typedef {object} LightMapRecord
+ * @property {string} path Its metadata file's path from the root.
+ * @property {import('@null3d/engine/light-map-stats').LightMapMemory} memory
+ */
+
+/**
  * The report of a scene.
  *
  * @typedef {object} BudgetReport
@@ -746,6 +763,8 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  * @property {ModelRecord[]} models
  * @property {FileRecord[]} files
  * @property {TextureRecord[]} textures
+ * @property {LightMapRecord[]} lightMaps Each light map's memory figures, whose GPU and engine bytes
+ *   the scene's totals already count.
  * @property {Check[]} checks
  * @property {EngineCheck[]} engineChecks The scene's engine memory against the page's maximum. With a
  *   budget file, a first view over it fails, and so does a whole scene on phones and tablets,
@@ -981,24 +1000,34 @@ export function textureOf(bytes, mipmaps) {
  * direction page, one texture of two levels, the light at level 0 and the direction at level 1, in
  * 8-bit sRGB color for an `rgb8` map or half floats for an `rgba16float` one. A map of one texel
  * has no second level, so its direction takes a texture of its own, of one texel too. Its texels
- * are data, which wait in engine memory, and which a phone keeps there as the GPU holds them.
+ * are data, which wait in engine memory, and which a phone keeps there as the GPU holds them. The
+ * bytes come from the shared memory figure, so the command and the engine's W1445 agree.
  *
  * @param {{ format?: string, width: number, height: number }} radiance
  * @param {boolean} direction
  * @returns {TextureSize}
  */
 export function lightMapTexture(radiance, direction) {
-	const format = radiance.format === 'rgba16float' ? 'rgba16float' : 'rgba8unorm';
+	const half = radiance.format === 'rgba16float';
+	const format = half ? 'rgba16float' : 'rgba8unorm';
 	const { width, height } = radiance;
 	const mipDirection = direction && (width > 1 || height > 1);
-	return sized(
+	const memory = lightMapMemory({
 		width,
 		height,
-		direction && !mipDirection ? 2 : 1,
-		mipDirection ? 2 : 1,
-		() => format,
-		null,
-	);
+		encoding: half ? 'rgba16float' : 'rgb8',
+		direction,
+		padding: 0,
+	});
+	return {
+		width,
+		height,
+		levels: mipDirection ? 2 : 1,
+		formats: perPath(() => format),
+		gpuBytes: perPath(() => memory.gpuBytes),
+		engineBytes: perPath(() => memory.engineBytes),
+		copyBytes: perPath((path) => (keepsCopies(path) ? memory.engineBytes : 0)),
+	};
 }
 
 /**
@@ -1059,6 +1088,9 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 	const textures = new Map();
 	/** @type {ModelRecord[]} */
 	const models = [];
+	/** The light maps' own memory figures, beyond the texture and engine bytes that they add. */
+	/** @type {Map<string, LightMapRecord>} */
+	const lightMaps = new Map();
 	/** @param {string} path @param {string | undefined} given */
 	const classFor = (path, given) => given ?? (budget && classOf(budget, path)?.name) ?? NO_CLASS;
 	/** @param {string} file */
@@ -1232,13 +1264,27 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			if (page.file) download(resolve(root, page.file), className, entry.firstView);
 		// The texture's size comes from the metadata, so a page that the tool cannot read still
 		// counts on the GPU.
-		if (file)
+		if (file) {
+			lightMaps.set(path, {
+				path,
+				memory: lightMapMemory({
+					width: file.width,
+					height: file.height,
+					encoding: file.encoding,
+					scale: file.scale,
+					direction: file.directionFile !== undefined,
+					directionWidth: file.directionWidth,
+					directionHeight: file.directionHeight,
+					padding: DEFAULT_LIGHT_MAP_PADDING,
+				}),
+			});
 			texture(path, path, className, entry.firstView, () =>
 				lightMapTexture(
 					{ format: file.encoding, width: file.width, height: file.height },
 					file.directionFile !== undefined,
 				),
 			);
+		}
 	}
 	scene.generated.forEach((entry, k) => {
 		texture(`generated ${k}`, entry.name, entry.class, entry.firstView, () => ({
@@ -1463,6 +1509,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		models,
 		files: fileList,
 		textures: textureList,
+		lightMaps: [...lightMaps.values()],
 		checks,
 		engineChecks,
 		warnings,
@@ -1523,6 +1570,26 @@ const shownExcess = (/** @type {number} */ bytes) =>
  * smaller than the largest figure.
  */
 const NOT_COUNTED = `the buffers of loading, the page's own data and the gaps between what the engine holds. A game's scene of 466.9 MiB, loaded at once, peaked 139 to 218 MiB above its sum. A margin smaller than ${shownMiB(UNCOUNTED_ALLOWANCE_BYTES)}, the uncounted allowance, warns.`;
+
+/**
+ * The lines of the light maps' own memory: their GPU and engine bytes, which the scene's totals
+ * already count, and the JavaScript heap that each load makes.
+ *
+ * @param {readonly LightMapRecord[]} lightMaps
+ * @returns {string[]}
+ */
+function lightMapLines(lightMaps) {
+	if (lightMaps.length === 0) return [];
+	/** @param {'gpuBytes' | 'engineBytes' | 'hostBytes'} field */
+	const total = (field) => lightMaps.reduce((sum, map) => sum + map.memory[field], 0);
+	const worst = lightMaps.reduce((one, other) =>
+		other.memory.hostBytes > one.memory.hostBytes ? other : one,
+	);
+	return [
+		`light maps: ${counted(lightMaps.length, 'map')}, ${shownBytes(total('gpuBytes'))} of GPU memory and ${shownBytes(total('engineBytes'))} of engine memory, inside the totals above; each load also makes up to ${shownBytes(total('hostBytes'))} of JavaScript heap, the most for one map ${shownBytes(worst.memory.hostBytes)} (${worst.path})`,
+		`  the figures assume a production load without a report, at the load's default padding of ${DEFAULT_LIGHT_MAP_PADDING} texels; a development build or a load with a report measures the payloads and keeps more arrays, as W1445 states. The core's own floor, its reserve and its other use are not known at build time.`,
+	];
+}
 
 /**
  * The lines of one part's figures.
@@ -1617,6 +1684,8 @@ export function budgetLines(report) {
 		);
 	}
 	lines.push(`  not counted: ${NOT_COUNTED}`);
+	const lights = lightMapLines(report.lightMaps);
+	if (lights.length > 0) lines.push('', ...lights);
 	if (report.checks.length > 0) {
 		lines.push('', 'limits');
 		for (const entry of report.checks) {

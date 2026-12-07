@@ -59,6 +59,11 @@ export interface SharedSettings {
 /** The presets from the lightest to the heaviest. */
 export declare const QUALITY_PRESETS: QualityPresets;
 
+/**
+ * The most GPU memory in MiB that textures take on phones and tablets, whatever preset runs.
+ */
+export declare const MOBILE_TEXTURE_MEMORY_MIB: 1008;
+
 /** The shared rows of the preset table. */
 export declare const SHARED_SETTINGS: SharedSettings;
 

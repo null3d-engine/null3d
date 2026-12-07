@@ -1,5 +1,6 @@
 // The budget report of an optimized model: what it draws, what it downloads and what its textures
 // take in GPU memory on each family of devices.
+import { MOBILE_TEXTURE_MEMORY_MIB } from '@null3d/engine/quality-presets';
 import { fullChain, ktx2Format, textureBytes } from '@null3d/engine/texture-memory';
 import { counted } from '../text.js';
 import { BLOCK } from './images.js';
@@ -380,7 +381,8 @@ function drawn(doc) {
 /**
  * The presets whose texture memory budget the textures pass. Phones and tablets run Low and
  * Medium, where the textures take their ETC2 or ASTC bytes; computers run High and Ultra, where
- * they take their BC7 bytes.
+ * they take their BC7 bytes. A phone's or a tablet's budget stops at `MOBILE_TEXTURE_MEMORY_MIB`,
+ * as the engine's own setting does.
  *
  * @param {{ etc2: number, bc7: number, rgba8: number }} memory
  * @returns {PresetWarning[]}
@@ -390,7 +392,8 @@ export function budgetWarnings(memory) {
 	const warnings = [];
 	PRESET_NAMES.forEach((preset, k) => {
 		const figure = k < 2 ? 'etc2' : 'bc7';
-		const limitMiB = /** @type {number} */ (PRESET_TEXTURE_MEMORY_MIB[k]);
+		const budget = /** @type {number} */ (PRESET_TEXTURE_MEMORY_MIB[k]);
+		const limitMiB = figure === 'etc2' ? Math.min(budget, MOBILE_TEXTURE_MEMORY_MIB) : budget;
 		const bytes = memory[figure];
 		if (bytes > limitMiB * MIB) warnings.push({ preset, limitMiB, bytes, figure });
 	});

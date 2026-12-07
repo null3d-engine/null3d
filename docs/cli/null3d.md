@@ -1253,6 +1253,10 @@ Under the maximum, the report prints the margin, before what it does not count. 
 
 The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher, and a margin is not free room. The report prints what it leaves out, with the measured figure below, after its engine memory lines.
 
+A light map's load also makes arrays on the page's JavaScript heap. They are the downloaded pages, the padding's copies, the levels' buffer, and the masks of a load that measures the payloads. The report gives the light maps' totals and the most that one map makes.
+
+These figures assume a production load without a report, at the default padding of 8 texels. A development build or a load with a report keeps more arrays, as W1445 states. The report cannot know the core's own floor, its reserve or its other use at build time.
+
 A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`, so the peaks were 218 and 204 MiB above them. Other loads of the scene measured 139 to 192 MiB above. The largest gap, 218 MiB, is the command's uncounted allowance.
 
 Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.

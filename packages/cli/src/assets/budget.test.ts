@@ -25,7 +25,11 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
-import { readLightMap } from '@null3d/engine/light-map-stats';
+import {
+	DEFAULT_LIGHT_MAP_PADDING,
+	lightMapMemory,
+	readLightMap,
+} from '@null3d/engine/light-map-stats';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
@@ -382,6 +386,30 @@ describe('the bytes of a texture on each GPU path', () => {
 			lightMapTexture({ format: 'rgba16float', width: 8, height: 4 }, false).gpuBytes.bc7,
 		).toBe(32 * 8);
 		expect(lightMapTexture({ format: 'rgb8', width: 1, height: 1 }, true).gpuBytes.bc7).toBe(8);
+	});
+
+	it("takes the shared memory figure's bytes, for both encodings, with and without a direction, at one texel too", () => {
+		for (const format of ['rgb8', 'rgba16float'] as const)
+			for (const direction of [false, true])
+				for (const [width, height] of [
+					[8, 4],
+					[1, 1],
+					[5, 3],
+				] as const) {
+					const made = lightMapTexture({ format, width, height }, direction);
+					const memory = lightMapMemory({
+						width,
+						height,
+						encoding: format,
+						direction,
+						padding: 0,
+					});
+					expect([made.gpuBytes.bc7, made.engineBytes.bc7]).toEqual([
+						memory.gpuBytes,
+						memory.engineBytes,
+					]);
+					expect([made.copyBytes.astc, made.copyBytes.bc7]).toEqual([memory.engineBytes, 0]);
+				}
 	});
 });
 
@@ -865,6 +893,32 @@ describe('a scene', () => {
 			).map(([devices, path]) => [devices, path, upload[path] + 180 + ENGINE_BASE_BYTES]),
 		);
 		expect(result.engineChecks.every((entry) => entry.pass && entry.supported)).toBe(true);
+	});
+
+	it("gives each light map's memory from the shared figure, and the JavaScript heap that its load makes", async () => {
+		const result = await report();
+		// 8 x 4 texels of 4 bytes, and its direction level of 4 x 2: the levels' buffer, the two
+		// padded copies and its direction's own, and the payloads on the heap.
+		expect(result.lightMaps).toEqual([
+			{
+				path: 'light/room-lm.json',
+				memory: {
+					radianceLevelBytes: 128,
+					directionLevelBytes: 32,
+					gpuBytes: 160,
+					engineBytes: 160,
+					hostBytes: 880,
+					peakBytes: 1040,
+				},
+			},
+		]);
+		const lines = budgetLines(result);
+		expect(lines).toContain(
+			'light maps: 1 map, 160 bytes of GPU memory and 160 bytes of engine memory, inside the totals above; each load also makes up to 880 bytes of JavaScript heap, the most for one map 880 bytes (light/room-lm.json)',
+		);
+		expect(lines.join('\n')).toContain(
+			"the figures assume a production load without a report, at the load's default padding of 8 texels",
+		);
 	});
 
 	it("fails a first view whose engine memory passes the page's maximum, and warns of a whole scene", async () => {

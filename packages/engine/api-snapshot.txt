@@ -3863,6 +3863,7 @@ export interface ListRow<C extends readonly number[]> {
 	readonly webgl2?: OnPresets<C[number]>;
 }
 
+export declare const MOBILE_TEXTURE_MEMORY_MIB: 1008;
 export type OnPresets<V> = readonly [V, V, V, V];
 export declare const QUALITY_PRESETS: QualityPresets;
 export type QualityPreset = 'high' | 'low' | 'medium' | 'ultra';
