@@ -118,6 +118,10 @@ Options rejected:
 - The mock GPU of the core's tests accepts the parallax layouts of the frame group and the maps
   group wherever it accepts their plain layouts. Before, no core test drew a material with
   parallax, and the mock refused the groups that WebGPU binds for one.
+- The WebGPU renderer makes each camera view's frame group of the parallax builds when a first
+  material with parallax appears after the view first drew. Before, it made that group only with
+  the view, so a later material with parallax drew with a group that did not exist, and the frame
+  loop stopped. The light-map page switches to its parallax material late, so it found this.
 - `ctx.debug` gains `lightMaps`, `lightMapDirections` and `metalEnvironment`. The page reads
   `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`, and `createEngine` takes `debug` under
   the address switches. `docs/api/debug.md`, `docs/guides/debugging.md` and the develop skill
