@@ -36,7 +36,7 @@ import {
 	vertexUvs,
 	worldNormals,
 } from './mesh-reader.js';
-import { glTFIO, modelJson, readModel } from './pipeline.js';
+import { glTFIO, modelJson, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { Document, Node } from '@gltf-transform/core' */
@@ -1001,7 +1001,7 @@ async function sampleModels(map, args) {
 		models.push(model);
 		let doc;
 		try {
-			doc = await readModel(io, path);
+			doc = await readModelToInspect(io, path);
 		} catch (error) {
 			model.error = reasonOf(error);
 			continue;

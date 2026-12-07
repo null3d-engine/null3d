@@ -1216,6 +1216,8 @@ For each model and each of its nodes, the report gives these figures:
 
 The samples are the centers of the map's texels inside each triangle, and each triangle's centroid. A center on an edge that two triangles share counts once. The radiance is filtered at level 0 after the padding, and the direction is read at the level that the load makes. So the shares count texels of the map, not area on the screen.
 
+The command reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
+
 The direction is in world space. The cosines therefore assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it. The option `--map-index` names the index of the map that it measures.
 
 The report leaves out a node that names another light map index. It lists such nodes by index, with a count. A node whose index draws no map is left out too, as -1, 1.5 or "0" is. The options `--scale` and `--offset` place only the nodes whose Needle data names no index.

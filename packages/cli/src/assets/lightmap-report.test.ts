@@ -3,8 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRNodeVisibility } from '@gltf-transform/extensions';
+import {
+	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
+	KHRNodeVisibility,
+} from '@gltf-transform/extensions';
 import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
 import { srgbLinearTable } from '../../../engine/baked-light/payload.js';
 import {
@@ -28,6 +33,7 @@ import {
 	triangleSamples,
 	worstHoles,
 } from './lightmap-report.js';
+import { glTFIO } from './pipeline.js';
 
 const log = spyOn(console, 'log').mockImplementation(() => {});
 const error = spyOn(console, 'error').mockImplementation(() => {});
@@ -862,6 +868,26 @@ describe('the samples', () => {
 		);
 		expect(out).toContain(`    hole ${other?.hole}: 1 texel, columns 5 to 5, rows 2 to 2\n`);
 		expect(out).toContain(`    samples 1 hole: hole ${sampled?.hole} (`);
+	});
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const map = writeMap('meshopt-read', { width: 4, height: 4, lit: () => LIT });
+		const model = await writeModel('meshopt-read', [
+			{ name: 'lit', corners: quad(0, 0, 1, 1), needle: { index: 0 } },
+		]);
+		const io = await glTFIO();
+		const doc = await io.read(model);
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(scratch, 'meshopt-read'),
+		);
+		const ext = await report('--map', map, '--mesh', older);
+		const khr = await report('--map', map, '--mesh', newer);
+		expect(ext.code).toBe(0);
+		expect(khr.code).toBe(ext.code);
+		expect(khr.report.models[0]?.error).toBeNull();
+		expect(khr.report.models[0]?.totals).toEqual(ext.report.models[0]?.totals);
 	});
 });
 
