@@ -42,9 +42,9 @@ sphere's pixels whose factor is below half, so a pixel that no other geometry sh
 | Point light 0.5 m, facing it | not measured | 0.00% | WebGL2 |
 
 The after rows also held 0.10% at the middle of a point light's cube face and 0.04% with the 5 x 5
-filter on WebGPU. The before figures for compatibility mode and WebGL2 are owed: the view's first
-run read WebGPU. The code the paths share is the shader build's, so the tile-size result below
-stands for all three.
+filter on WebGPU. The before figures are WebGPU's. The view's first run read WebGPU, and the machine's queue held
+the same run on the other two paths past its slot. The three paths share the shader code, and the
+after figures below cover all three.
 
 The tile size names the cause. With the bias capped at the filter's reach instead of one texel,
 the same case read 0.00% at 256 texels a side, 3.25% at 1,024 and 16.58% at 2,048. A finer tile
