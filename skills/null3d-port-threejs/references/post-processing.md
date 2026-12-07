@@ -25,6 +25,8 @@ The HDR scene buffer, the final pass and `post.set({ toneMapping, exposure })` a
 
 ## 2. three.js EffectComposer passes
 
+On a phone or tablet whose WebGPU device reports no transient attachments, FXAA smooths the scene in place of MSAA at every preset, because the multisampled targets stay in memory there. The rows below that name MSAA give FXAA on such a device.
+
 | Pass and parameters | null3D | Notes |
 | --- | --- | --- |
 | `RenderPass(scene, camera)` | Nothing | The scene pass is built in |

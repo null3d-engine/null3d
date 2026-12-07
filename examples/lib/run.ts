@@ -12,6 +12,7 @@ import {
 import type { Demo } from '../demos';
 import type { HudGroup } from './controls';
 import { createDrivePad } from './drive-pad';
+import { friendlyFailure, lowQualityHref } from './failure-text';
 import { createHud } from './hud';
 import {
 	bytesOf,
@@ -197,6 +198,17 @@ export async function startDemo({
 	canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false, signal });
 	// The loading overlay covers the canvas from before the engine starts until the first frame draws.
 	const loader = createLoader(canvas);
+	/** Shows a start's failure, offering low quality when the GPU ran out of memory. */
+	const showFailure = (error: unknown): void => {
+		const failure = friendlyFailure(error);
+		const atLow = new URLSearchParams(location.search).get('preset') === 'low';
+		loader.fail(
+			failure.text,
+			failure.retry && !atLow
+				? { href: lowQualityHref(location.href), label: 'Reload at low quality' }
+				: undefined,
+		);
+	};
 	// A stopped demo takes its loading overlay away with it; the controls HUD follows below.
 	signal?.addEventListener('abort', () => loader.hide());
 	// A demo with a backdrop draws over a page: the backdrop and the labels' layer go behind the
@@ -322,11 +334,16 @@ export async function startDemo({
 			onSketchMessage: handleMessage,
 		});
 	} catch (error) {
-		loader.fail(error instanceof Error ? error.message : String(error));
+		showFailure(error);
 		// The controls may have shown before the failure; they would act on a scene that never came.
 		if (hud) hud.hidden = true;
 		throw error;
 	}
+	// A driver that cannot build one of the scene's pipelines leaves its objects out; the scene still
+	// draws, so the missing part would otherwise be a mystery.
+	engine.onFailure((error) => {
+		if (error.code === 'E1307') console.warn(`null3D: ${error.message}`);
+	});
 	if (choices) showChoices(engine, demo, choices, started);
 	// One message handler for the page: the engine gives the messages that a sketch sent before the
 	// page listened to the first handler alone, so two handlers would drop the help that a showcase
@@ -348,7 +365,7 @@ export async function startDemo({
 	let failedStart = false;
 	void engine.firstFrame.then(reachedFirstFrame, (error: unknown) => {
 		if (signal?.aborted || failedStart) return;
-		loader.fail(error instanceof Error ? error.message : String(error));
+		showFailure(error);
 		if (hud) hud.hidden = true;
 	});
 	// The overlay leaves once the scene has settled, and the stage takes `data-scene-ready` for the
@@ -375,7 +392,7 @@ export async function startDemo({
 				return;
 			}
 			shown = true;
-			loader.fail(error instanceof Error ? error.message : String(error));
+			showFailure(error);
 			if (hud) hud.hidden = true;
 		},
 	);
@@ -494,8 +511,11 @@ export interface Loader {
 	growth(done: number, total: number): void;
 	/** Fades the overlay out; the scene has settled. */
 	hide(): void;
-	/** Shows the error text in place of the progress; the start failed. */
-	fail(text: string): void;
+	/**
+	 * Shows the error text in place of the progress; the start failed. A retry link offers the scene
+	 * again at a lighter setting, for a device that ran out of GPU memory.
+	 */
+	fail(text: string, retry?: { href: string; label: string }): void;
 }
 
 /** The text that the main bar names while the sketch starts. */
@@ -556,7 +576,10 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 	const say = document.createElement('p');
 	say.className = 'loader__say';
 	say.textContent = START_TEXT;
-	box.append(head, bar, tasks, say);
+	const retry = document.createElement('a');
+	retry.className = 'loader__retry';
+	retry.hidden = true;
+	box.append(head, bar, tasks, say, retry);
 	overlay.append(box);
 	host.append(overlay);
 
@@ -828,7 +851,7 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 			});
 		},
 		hide,
-		fail(text) {
+		fail(text, again) {
 			hidden = true;
 			if (painted) cancelAnimationFrame(painted);
 			painted = 0;
@@ -844,6 +867,11 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 			tasks.hidden = true;
 			bar.hidden = true;
 			say.textContent = text;
+			if (again) {
+				retry.href = again.href;
+				retry.textContent = again.label;
+				retry.hidden = false;
+			} else retry.hidden = true;
 		},
 	};
 }

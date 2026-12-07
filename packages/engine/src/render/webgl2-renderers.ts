@@ -119,6 +119,11 @@ class WebGL2Renderer implements Renderer {
 		simulateContextLoss(this.gl);
 	}
 
+	confirmLoss(): Promise<string | undefined> {
+		// A WebGL2 context loss is heard through its events, not a failed call's error.
+		return Promise.resolve(undefined);
+	}
+
 	finished(): Promise<void> {
 		return contextFinished(this.gl);
 	}
@@ -296,6 +301,11 @@ class WebGL2SceneRenderer implements Renderer {
 
 	simulateLoss(): void {
 		simulateContextLoss(this.gl);
+	}
+
+	confirmLoss(): Promise<string | undefined> {
+		// A WebGL2 context loss is heard through its events, not a failed call's error.
+		return Promise.resolve(undefined);
 	}
 
 	finished(): Promise<void> {

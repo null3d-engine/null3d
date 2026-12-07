@@ -73,7 +73,7 @@ export const ERROR_FIXES = {
 	E1301:
 		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings.',
 	E1302:
-		'Listen with engine.onFailure. Destroy the engine, put a new canvas element in place of the old one, and start the engine again on it. If losses keep coming, lower the quality preset.',
+		'Listen with engine.onFailure. Destroy the engine, put a new canvas element in place of the old one, and start the engine again on it. If losses keep coming, lower the quality preset. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start.',
 	E1303:
 		'Update the browser. Chrome and Edge 91, Firefox 89, Safari 18 and later versions run the engine.',
 	E1304:

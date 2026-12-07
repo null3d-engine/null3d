@@ -85,7 +85,7 @@ WebGL2 and WebGPU's compatibility mode run at most the Medium [quality preset](q
 
 The anti-aliasing mode smooths the jagged edges of objects. The quality preset picks it: FXAA on Low, and MSAA from Medium up. The `antialias` option of `createEngine` replaces the preset's mode. The mode stays fixed while the engine runs, because the scene's targets and pipelines depend on it.
 
-Two cases move it. When the start-up preset check lowers the preset, the engine draws with the lower preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A sketch's own preset change never moves it.
+Three cases move it. When the start-up preset check lowers the preset, the engine draws with the lower preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. A sketch's own preset change never moves it.
 
 | Mode | How the frame draws it |
 | --- | --- |

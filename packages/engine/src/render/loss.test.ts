@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { GpuErrorWatch, GpuReports } from './loss';
+import { DeviceLossState, deviceLossText, GpuErrorWatch, GpuReports } from './loss';
 
 /** Stand-ins for the browser's error classes, which Bun lacks. */
 class FakeGpuError {
@@ -86,5 +86,55 @@ describe('GpuReports', () => {
 			['pipeline', 'mesh lit: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN'],
 		]);
 		expect(gpu.repeated).toBe(1);
+	});
+});
+
+describe('deviceLossText', () => {
+	it('recognises a call on a device that is gone, and no other failure', () => {
+		for (const message of [
+			'GPUTexture.createView: Unable to create view.',
+			'GPUCommandEncoder.beginComputePass: Unable to begin compute pass.',
+			'GPUDevice.createShaderModule: Unable to make shader module.',
+			'Range consisting of offset and length are out of bounds.',
+			'GPUDevice lost',
+			'out of memory',
+		])
+			expect(deviceLossText(new Error(message))).toBe(true);
+		expect(deviceLossText(new Error('the draw list is truncated at word 12'))).toBe(false);
+		expect(deviceLossText('a string failure')).toBe(false);
+	});
+});
+
+describe('DeviceLossState', () => {
+	/** A device whose loss the test settles. */
+	function device() {
+		let settle: (info: { reason: string; message: string }) => void = () => {};
+		const lost = new Promise<{ reason: string; message: string }>((resolve) => {
+			settle = resolve;
+		});
+		return { state: new DeviceLossState({ lost } as GPUDevice), settle };
+	}
+
+	it('reports the reason once the browser gives it', async () => {
+		const { state, settle } = device();
+		const waiting = state.confirm(new Error('GPUTexture.createView: Unable to create view.'));
+		settle({ reason: 'unknown', message: 'the GPU process died' });
+		expect(await waiting).toBe('the GPU process died');
+		expect(state.lost).toBe('the GPU process died');
+	});
+
+	it('counts a device the engine destroyed as no loss', async () => {
+		const { state, settle } = device();
+		settle({ reason: 'destroyed', message: '' });
+		await Promise.resolve();
+		expect(state.lost).toBeUndefined();
+		expect(
+			await state.confirm(new Error('GPUTexture.createView: Unable to create view.')),
+		).toBeUndefined();
+	});
+
+	it('keeps a failure that no loss explains', async () => {
+		const { state } = device();
+		expect(await state.confirm(new Error('the draw list is truncated at word 12'))).toBeUndefined();
 	});
 });

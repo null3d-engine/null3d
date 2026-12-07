@@ -6,7 +6,8 @@ import {
 } from '../generated/core';
 import { FORMAT_RG11B10_UFLOAT, PERMUTATION_HALF } from '../generated/gpu';
 import { releaseContext, webgl2Context } from '../gpu/webgl2/context';
-import type { CoreDevice } from '../page/limits';
+import { A12X_LIMITS } from '../page/a12x-limits';
+import { type CoreDevice, storageBindingBytes } from '../page/limits';
 import { createMetricsBuffer, MetricsReader } from '../shared/metrics';
 import { createRenderer, EarlyStart, type RenderCanvas } from './renderer';
 
@@ -180,11 +181,12 @@ describe('the WebGL2 renderer', () => {
 
 describe('the WebGPU renderer', () => {
 	/** Gives the thread a WebGPU adapter with `features`, and lists what each device asks for. */
-	function fakeGpu(features: string[]) {
+	function fakeGpu(features: string[], reported: Record<string, number | null> = {}) {
 		const requests: string[][] = [];
 		const limits: Record<string, number>[] = [];
 		const adapter = {
 			features: new Set(features),
+			limits: reported,
 			async requestDevice(descriptor: GPUDeviceDescriptor) {
 				requests.push([...(descriptor.requiredFeatures ?? [])]);
 				limits.push((descriptor.requiredLimits ?? {}) as Record<string, number>);
@@ -208,6 +210,31 @@ describe('the WebGPU renderer', () => {
 	 * offers more. A request that stopped at the portable limit would leave a device with a larger
 	 * binding holding buffers it rejects.
 	 */
+	it('asks the A12X iPad for no limit above its adapter', async () => {
+		const { limits, restore } = fakeGpu(['core-features-and-limits'], A12X_LIMITS);
+		try {
+			const options = {
+				tier: 'webgpu' as const,
+				device: {
+					capabilities: 0,
+					storageBindingBytes: storageBindingBytes(A12X_LIMITS),
+				} as CoreDevice,
+			};
+			await expect(createRenderer(fakeCanvas().canvas, options)).rejects.toThrow(
+				'the fake adapter makes no device',
+			);
+			expect(limits[0]?.maxStorageBufferBindingSize).toBeLessThanOrEqual(
+				A12X_LIMITS.maxStorageBufferBindingSize as number,
+			);
+			expect(limits[0]?.maxBufferSize).toBeLessThanOrEqual(A12X_LIMITS.maxBufferSize as number);
+			expect(limits[0]?.maxBufferSize).toBeGreaterThanOrEqual(
+				limits[0]?.maxStorageBufferBindingSize as number,
+			);
+		} finally {
+			restore();
+		}
+	});
+
 	it('asks for a largest buffer of at least the engine sizes', async () => {
 		for (const binding of [LIMIT_PORTABLE_STORAGE_BINDING_BYTES, LIMIT_MAX_USEFUL_BINDING_BYTES]) {
 			const { requests, limits, restore } = fakeGpu(['core-features-and-limits']);

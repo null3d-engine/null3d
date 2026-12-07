@@ -194,6 +194,31 @@ describe('the WebGPU pipeline layouts', () => {
 		scaledBudget(120_000),
 	);
 
+	it('lets a shader module go once its last pipeline is built', () => {
+		let made = 0;
+		const device = {
+			...fakeDevice(),
+			createShaderModule: () => ({ module: ++made }),
+		} as unknown as GPUDevice;
+		const pipelines = new Pipelines(device, deviceShaders());
+		const id = G.TEMPLATE_INSTANCED_STANDARD_MAPS;
+		expect(pipelines.liveModules).toBe(0);
+		const first = renderDescriptor(pipelines, id, 0);
+		const second = renderDescriptor(pipelines, id, 0);
+		expect(made).toBe(1);
+		expect(pipelines.liveModules).toBe(1);
+		pipelines.release(first);
+		expect(pipelines.liveModules).toBe(1);
+		pipelines.release(first);
+		expect(pipelines.liveModules).toBe(1);
+		pipelines.release(second);
+		expect(pipelines.liveModules).toBe(0);
+		// A pipeline built after that makes its module again.
+		renderDescriptor(pipelines, id, 0);
+		expect(made).toBe(2);
+		expect(pipelines.liveModules).toBe(1);
+	});
+
 	it('never reuse one template’s pipeline layout for another template’s build', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		// The final pass makes its layout as the engine starts, before any material's build.

@@ -723,7 +723,17 @@ export class Pipelines {
 	/** The histogram steps' pipeline layout, made at their first pipeline. */
 	private exposureLayout: GPUPipelineLayout | undefined;
 	private readonly mipmap: WgslShader | undefined;
-	private readonly modules = new Map<WgslShader, GPUShaderModule>();
+	/**
+	 * The shader modules that the pipelines being built still need, with the number of descriptors
+	 * that hold each. A module is released once its last pipeline settles: each live module costs
+	 * about a megabyte in Safari's GPU process, whose budget is small. A prepared module that no
+	 * pipeline uses waits with a count of zero until the first drawn frame.
+	 */
+	private readonly modules = new Map<WgslShader, { module: GPUShaderModule; uses: number }>();
+	/** The shaders that each descriptor holds, so building its pipeline releases them. */
+	private readonly descriptorShaders = new WeakMap<object, WgslShader[]>();
+	/** The descriptors whose shaders were released already. */
+	private readonly released = new WeakSet<object>();
 	/** The module of the fragment shader that writes nothing, made at its first use. */
 	private emptyFragment: GPUShaderModule | undefined;
 	/** The pipelines that make mip levels, by the format they draw. */
@@ -2104,16 +2114,67 @@ export class Pipelines {
 
 	/** Creates the shader module of `shader` ahead of the pipelines that will share it. */
 	prepareModule(label: string, shader: WgslShader): void {
-		this.module(label, shader);
+		this.module(label, shader, false);
 	}
 
-	private module(label: string, shader: WgslShader): GPUShaderModule {
-		let module = this.modules.get(shader);
-		if (!module) {
-			module = this.device.createShaderModule({ label, code: shader.source });
-			this.modules.set(shader, module);
+	/** The module for a descriptor: made or shared, and held until the descriptor is released. */
+	private module(label: string, shader: WgslShader, hold = true): GPUShaderModule {
+		let entry = this.modules.get(shader);
+		if (!entry) {
+			entry = {
+				module: this.device.createShaderModule({ label, code: shader.source }),
+				uses: 0,
+			};
+			this.modules.set(shader, entry);
 		}
-		return module;
+		if (hold) entry.uses++;
+		return entry.module;
+	}
+
+	/** A compute pipeline descriptor that holds `shader` until its pipeline settles. */
+	private computed(
+		descriptor: GPUComputePipelineDescriptor,
+		shader: WgslShader,
+	): GPUComputePipelineDescriptor {
+		this.hold(descriptor, shader);
+		return descriptor;
+	}
+
+	/** Records that `descriptor` holds `shader`, which its release lets go. */
+	private hold(descriptor: object, shader: WgslShader): void {
+		const shaders = this.descriptorShaders.get(descriptor);
+		if (shaders) {
+			if (!shaders.includes(shader)) shaders.push(shader);
+		} else this.descriptorShaders.set(descriptor, [shader]);
+	}
+
+	/**
+	 * Lets go of the shader modules that `descriptor` holds, once its pipeline has been built or
+	 * refused. The descriptor itself keeps its reference for a retry, and a second release of the
+	 * same descriptor changes nothing.
+	 */
+	release(descriptor: object): void {
+		if (this.released.has(descriptor)) return;
+		this.released.add(descriptor);
+		for (const shader of this.descriptorShaders.get(descriptor) ?? []) {
+			const entry = this.modules.get(shader);
+			if (!entry) continue;
+			entry.uses = Math.max(0, entry.uses - 1);
+			if (entry.uses === 0) this.modules.delete(shader);
+		}
+	}
+
+	/**
+	 * Lets go of the modules that a prepare made and no pipeline used. Called once the first frame
+	 * has drawn, so a shader prepared for a pipeline that never came does not stay.
+	 */
+	releasePrepared(): void {
+		for (const [shader, entry] of this.modules) if (entry.uses === 0) this.modules.delete(shader);
+	}
+
+	/** The shader modules held now: one per shader whose pipelines are still being built. */
+	get liveModules(): number {
+		return this.modules.size;
 	}
 
 	/**
@@ -2209,7 +2270,7 @@ export class Pipelines {
 			});
 			this.pipelineLayouts.set(key, layout);
 		}
-		return {
+		const descriptor: GPURenderPipelineDescriptor = {
 			label: t.label,
 			layout,
 			vertex: {
@@ -2258,6 +2319,8 @@ export class Pipelines {
 				alphaToCoverageEnabled: (stateFlags & STATE_ALPHA_TO_COVERAGE) !== 0,
 			},
 		};
+		this.hold(descriptor, shader);
+		return descriptor;
 	}
 
 	/** The module of the fragment shader that writes nothing, which a template's own prepass draws with. */
@@ -2277,18 +2340,19 @@ export class Pipelines {
 	prebuildMipmaps(): void {
 		if (!this.mipmap) return;
 		for (const format of MIP_FORMATS) {
-			this.device.createRenderPipelineAsync(this.mipDescriptor(format, 'main')).then(
-				(pipeline) => {
-					if (!this.mipPipelines.has(format)) this.mipPipelines.set(format, pipeline);
-				},
-				() => {},
-			);
-			this.device.createRenderPipelineAsync(this.mipDescriptor(format, 'scale')).then(
-				(pipeline) => {
-					if (!this.scalePipelines.has(format)) this.scalePipelines.set(format, pipeline);
-				},
-				() => {},
-			);
+			for (const [entry, pipelines] of [
+				['main', this.mipPipelines],
+				['scale', this.scalePipelines],
+			] as const) {
+				const descriptor = this.mipDescriptor(format, entry);
+				this.device.createRenderPipelineAsync(descriptor).then(
+					(pipeline) => {
+						if (!pipelines.has(format)) pipelines.set(format, pipeline);
+						this.release(descriptor);
+					},
+					() => this.release(descriptor),
+				);
+			}
 		}
 	}
 
@@ -2315,7 +2379,12 @@ export class Pipelines {
 	): GPURenderPipeline {
 		let pipeline = pipelines.get(format);
 		if (!pipeline) {
-			pipeline = this.device.createRenderPipeline(this.mipDescriptor(format, entry));
+			const descriptor = this.mipDescriptor(format, entry);
+			try {
+				pipeline = this.device.createRenderPipeline(descriptor);
+			} finally {
+				this.release(descriptor);
+			}
 			pipelines.set(format, pipeline);
 		}
 		return pipeline;
@@ -2330,12 +2399,14 @@ export class Pipelines {
 		if (!shader) throw missingShaderError('mip level', 0);
 		const module = this.module('mipmaps', shader);
 		const entryPoints = shader.pipelines[entry];
-		return {
+		const descriptor: GPURenderPipelineDescriptor = {
 			label: entry === 'main' ? 'mipmaps' : 'mip scale',
 			layout: 'auto',
 			vertex: { module, entryPoint: entryPoints?.vertex },
 			fragment: { module, entryPoint: entryPoints?.fragment, targets: [{ format }] },
 		};
+		this.hold(descriptor, shader);
+		return descriptor;
 	}
 
 	/**
@@ -2365,14 +2436,17 @@ export class Pipelines {
 		if (custom) {
 			const shader = variantFor(custom.shader, 0, 'wgsl')?.wgsl;
 			if (!shader) throw new Error(`the compute pass's shader has not arrived`);
-			return {
-				label: `compute pass ${template}`,
-				layout: this.computePipelineLayout(permutation),
-				compute: {
-					module: this.module('compute pass', shader),
-					entryPoint: computeEntryPoint(shader.source),
+			return this.computed(
+				{
+					label: `compute pass ${template}`,
+					layout: this.computePipelineLayout(permutation),
+					compute: {
+						module: this.module('compute pass', shader),
+						entryPoint: computeEntryPoint(shader.source),
+					},
 				},
-			};
+				shader,
+			);
 		}
 		if (template === TEMPLATE_SKIN) {
 			const tangent = (permutation & PERMUTATION_VERTEX_TANGENT) !== 0 ? ' tangent' : '';
@@ -2380,56 +2454,77 @@ export class Pipelines {
 			const shader = variantFor(this.skin, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('skinning', permutation);
 			const constants = this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined;
-			return {
-				label: `skin${tangent}${color}`,
-				layout: this.skinLayout,
-				compute: { module: this.module('skin', shader), entryPoint: 'main', constants },
-			};
+			return this.computed(
+				{
+					label: `skin${tangent}${color}`,
+					layout: this.skinLayout,
+					compute: { module: this.module('skin', shader), entryPoint: 'main', constants },
+				},
+				shader,
+			);
 		}
 		if (template === TEMPLATE_CULL && permutation & PERMUTATION_MOTION) {
 			const shader = variantFor(this.cullMotion, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('motion culling', permutation);
-			return {
-				label: 'cull motion',
-				layout: this.cullLayout,
-				compute: { module: this.module('cull motion', shader), entryPoint: CULL_ENTRY_POINT },
-			};
+			return this.computed(
+				{
+					label: 'cull motion',
+					layout: this.cullLayout,
+					compute: {
+						module: this.module('cull motion', shader),
+						entryPoint: CULL_ENTRY_POINT,
+					},
+				},
+				shader,
+			);
 		}
 		if (template === TEMPLATE_CULL) {
 			if (!this.cull) throw missingShaderError('culling', 0);
-			return {
-				label: 'cull',
-				layout: this.cullLayout,
-				compute: { module: this.module('cull', this.cull), entryPoint: CULL_ENTRY_POINT },
-			};
+			return this.computed(
+				{
+					label: 'cull',
+					layout: this.cullLayout,
+					compute: { module: this.module('cull', this.cull), entryPoint: CULL_ENTRY_POINT },
+				},
+				this.cull,
+			);
 		}
 		const phase = OCCLUSION_ENTRY_POINTS[template];
 		if (phase) {
 			const shader = variantFor(this.occlusion, 0, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('occlusion culling', 0);
-			return {
-				label: `occlusion ${phase}`,
-				layout: this.cullLayout,
-				compute: { module: this.module('occlusion', shader), entryPoint: phase },
-			};
+			return this.computed(
+				{
+					label: `occlusion ${phase}`,
+					layout: this.cullLayout,
+					compute: { module: this.module('occlusion', shader), entryPoint: phase },
+				},
+				shader,
+			);
 		}
 		if (template === TEMPLATE_CLUSTER) {
 			const shader = this.cluster ? variantFor(this.cluster, 0, 'wgsl')?.wgsl : undefined;
 			if (!shader) throw missingShaderError('cluster', 0);
-			return {
-				label: 'cluster cull',
-				layout: this.clusterLayout,
-				compute: { module: this.module('cluster cull', shader), entryPoint: 'main' },
-			};
+			return this.computed(
+				{
+					label: 'cluster cull',
+					layout: this.clusterLayout,
+					compute: { module: this.module('cluster cull', shader), entryPoint: 'main' },
+				},
+				shader,
+			);
 		}
 		if (template === TEMPLATE_DEPTH_PYRAMID) {
 			const shader = variantFor(this.pyramid, 0, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('depth pyramid', 0);
-			return {
-				label: 'depth pyramid',
-				layout: this.pyramidLayout,
-				compute: { module: this.module('depth pyramid', shader), entryPoint: 'main' },
-			};
+			return this.computed(
+				{
+					label: 'depth pyramid',
+					layout: this.pyramidLayout,
+					compute: { module: this.module('depth pyramid', shader), entryPoint: 'main' },
+				},
+				shader,
+			);
 		}
 		if (template === TEMPLATE_FEATURE_ROWS) {
 			const shader = variantFor(this.featureRows, 0, 'wgsl')?.wgsl;
@@ -2437,11 +2532,14 @@ export class Pipelines {
 			this.featureRowsLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_FEATURE_ROWS)],
 			});
-			return {
-				label: 'feature rows',
-				layout: this.featureRowsLayout,
-				compute: { module: this.module('feature rows', shader), entryPoint: 'main' },
-			};
+			return this.computed(
+				{
+					label: 'feature rows',
+					layout: this.featureRowsLayout,
+					compute: { module: this.module('feature rows', shader), entryPoint: 'main' },
+				},
+				shader,
+			);
 		}
 		const exposureEntry = EXPOSURE_ENTRY_POINTS[template];
 		if (exposureEntry) {
@@ -2450,11 +2548,17 @@ export class Pipelines {
 			this.exposureLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_EXPOSURE)],
 			});
-			return {
-				label: `exposure ${exposureEntry}`,
-				layout: this.exposureLayout,
-				compute: { module: this.module('exposure histogram', shader), entryPoint: exposureEntry },
-			};
+			return this.computed(
+				{
+					label: `exposure ${exposureEntry}`,
+					layout: this.exposureLayout,
+					compute: {
+						module: this.module('exposure histogram', shader),
+						entryPoint: exposureEntry,
+					},
+				},
+				shader,
+			);
 		}
 		if (
 			template === TEMPLATE_LIGHT_DEPTH ||
@@ -2468,23 +2572,29 @@ export class Pipelines {
 				template === TEMPLATE_LIGHT_DEPTH_CLEAR || template === TEMPLATE_LIGHT_DEPTH_CLEAR_MS;
 			const shader = multisampled ? this.lightDepthMs : this.lightDepth;
 			if (!shader) throw missingShaderError('light depth', 0);
-			return {
-				label: clear ? 'light depth clear' : 'light depth',
-				layout: multisampled ? this.lightDepthMsLayout : this.lightDepthLayout,
-				compute: {
-					module: this.module('light depth', shader),
-					entryPoint: clear ? 'clear_reduction' : 'reduce_depth',
+			return this.computed(
+				{
+					label: clear ? 'light depth clear' : 'light depth',
+					layout: multisampled ? this.lightDepthMsLayout : this.lightDepthLayout,
+					compute: {
+						module: this.module('light depth', shader),
+						entryPoint: clear ? 'clear_reduction' : 'reduce_depth',
+					},
 				},
-			};
+				shader,
+			);
 		}
 		const entryPoint = LIGHT_ENTRY_POINTS[template];
 		if (!entryPoint) throw new Error(`unknown compute template ${template}`);
 		const shader = this.lightClusters;
 		if (!shader) throw missingShaderError('light clustering', 0);
-		return {
-			label: entryPoint,
-			layout: this.lightLayout,
-			compute: { module: this.module('light clusters', shader), entryPoint },
-		};
+		return this.computed(
+			{
+				label: entryPoint,
+				layout: this.lightLayout,
+				compute: { module: this.module('light clusters', shader), entryPoint },
+			},
+			shader,
+		);
 	}
 }

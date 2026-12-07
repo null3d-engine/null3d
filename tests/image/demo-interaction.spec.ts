@@ -225,8 +225,9 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 	await prefixEngineScripts(page, TEXTURES_FAIL);
 	// ?bench publishes the engine as createEngine resolves, which shows that the start got that far.
 	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu&bench');
+	// The demos page turns a call on a lost device into one sentence a visitor can act on.
 	await expect(page.locator('.loader--error')).toContainText(
-		/E140[45]: .*Unable to create texture/,
+		'The device ran out of graphics memory, so this scene stopped.',
 		{ timeout: PATIENCE },
 	);
 	await restoreEngineScripts(page);

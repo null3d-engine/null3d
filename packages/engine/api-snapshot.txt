@@ -3202,6 +3202,7 @@ export interface WorkerProbe {
 	offscreenWebGL2: boolean;
 	offscreenWebGPU: boolean;
 	requestAnimationFrame: boolean;
+	transientAttachments: boolean;
 	webgpuError?: string;
 }
 
