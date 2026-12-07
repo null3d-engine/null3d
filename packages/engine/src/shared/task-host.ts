@@ -31,6 +31,11 @@ export interface JobTaskHost {
 	/** Asks job worker `index` to leave the job loop for one more task, once no frame work waits. */
 	call(index: number): void;
 	/**
+	 * Takes back one call of job worker `index`, for a task whose request never reached the worker,
+	 * as the worker ends a call after its task. A host without it cannot take a call back.
+	 */
+	callDone?(index: number): void;
+	/**
 	 * Asks for at least `count` job workers, and returns how many have been asked for: the ports
 	 * of those workers take tasks. The page starts the job workers only as the work asks for them.
 	 */

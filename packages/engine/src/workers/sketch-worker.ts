@@ -147,6 +147,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 			jobTaskHost = {
 				ports: message.taskPorts,
 				call: (index) => glue.callJobWorker(index),
+				callDone: (index) => glue.jobWorkerCallDone(index),
 				want: wantJobs,
 			};
 			setJobTasks(jobTaskHost);

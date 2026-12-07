@@ -928,9 +928,9 @@ export interface Engine {
 	 * names with `ctx.engine.settleAfter`, such as plants that it grows or a later group that it
 	 * loads after the first frame. All of that must hold for a short quiet time, so a scene whose
 	 * next load starts just as one ends does not settle between them. A held frame settles
-	 * with the first frame. The canvas then takes the `data-null3d-settled` readiness mark. It does
-	 * not wait for the levels of a model that load as the camera comes close, which may never load,
-	 * or for a still camera's frames to blend. It resolves once per start: a load after it, or a
+	 * with the first frame, and a replay with its last frame. The canvas then takes the
+	 * `data-null3d-settled` readiness mark. It does not wait for the levels of a model that load
+	 * as the camera comes close, which may never load, or for a still camera's frames to blend. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. It rejects as `texturesResident` does:
 	 * when the engine stops drawing first, and with E1109 when a texture waits to upload while
 	 * every frame fails for engine memory.
@@ -3677,6 +3677,7 @@ async function startEngine(
 			jobTaskHost = {
 				ports: threads ? startJobs(threads.jobs) : [],
 				call: (index) => glue.callJobWorker(index),
+				callDone: (index) => glue.jobWorkerCallDone(index),
 				want: wantJobs,
 			};
 			setJobTasks(jobTaskHost);
@@ -4248,6 +4249,9 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
+			// A replay shows its last frame and draws no frame after it, so the scene has settled
+			// with that frame, which is drawn now.
+			if (replay !== undefined) events.settled?.();
 		} catch (error) {
 			await stop();
 			throw error;

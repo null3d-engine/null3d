@@ -401,13 +401,14 @@ impl TextureStore {
             let visible = &mut self.textures[index as usize];
             (visible.array, visible.layer, visible.group) =
                 (hidden.array, hidden.layer, hidden.group);
-            (visible.state, visible.levels) = (hidden.state, hidden.levels);
+            (visible.state, visible.levels, visible.on_gpu) =
+                (hidden.state, hidden.levels, hidden.on_gpu);
             (visible.incoming, visible.reload) = (Handle::NONE, None);
             visible.full_pending = false;
             visible.held_back = 0;
             let old = &mut self.textures[hidden_index as usize];
             (old.array, old.layer, old.group) = (slot.array, slot.layer, slot.group);
-            (old.state, old.levels) = (slot.state, slot.levels);
+            (old.state, old.levels, old.on_gpu) = (slot.state, slot.levels, slot.on_gpu);
             self.set_dropped(index as usize, level);
             let incoming = slot.incoming;
             for release in &mut self.releases {

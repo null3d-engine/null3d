@@ -8,6 +8,7 @@ import {
 	reportLoading,
 	StartMeter,
 } from './progress';
+import { settleFailure } from './run';
 
 describe('reportLoading', () => {
 	/** The messages that a scene posts, driven by the assets progress that it registers. */
@@ -274,5 +275,23 @@ describe('LaterTextures', () => {
 		expect(percentOf(417, 418)).toBe(99);
 		expect(percentOf(418, 418)).toBe(100);
 		expect(percentOf(3, 0)).toBe(0);
+	});
+});
+
+describe('the overlay when the scene cannot settle', () => {
+	it('a texture stall shows the drawn scene, whenever it stalls', () => {
+		expect(settleFailure('E1109', true)).toBe('show');
+		expect(settleFailure('E1109', false)).toBe('show');
+	});
+
+	it("a stop that no failure caused is the page's own, so the overlay ignores it", () => {
+		expect(settleFailure('E1420', true)).toBe('ignore');
+		expect(settleFailure('E1420', false)).toBe('ignore');
+	});
+
+	it('a failure says why once a scene was drawn, and leaves an earlier one to the first frame', () => {
+		expect(settleFailure('E1404', true)).toBe('fail');
+		expect(settleFailure(undefined, true)).toBe('fail');
+		expect(settleFailure('E1404', false)).toBe('ignore');
 	});
 });

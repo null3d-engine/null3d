@@ -686,11 +686,13 @@ export class SketchRunner {
 	private residentFullGroups = 0;
 	/** True once every group's full chains reached the GPU and the host heard of it. */
 	private allFullResident = false;
-	/** The work that the sketch named with `ctx.engine.settleAfter` and that still runs. */
+	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
+	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
+	private settleScene = 0;
 	/** True once the host heard that the scene settled, which it hears once per engine. */
 	private settledReported = false;
-	/** When the scene last became quiet, on the page's clock, or -1 while work runs. */
+	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
 	private quietSince = -1;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
@@ -1618,6 +1620,11 @@ export class SketchRunner {
 		this.input.reset();
 		this.input.resetActions();
 		this.clock.reset();
+		// The old scene's quiet time was read on the clock that restarts, and the work that it named
+		// may never end once its scene is gone, so neither holds the new scene.
+		this.quietSince = -1;
+		this.settleHolds = 0;
+		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
@@ -1762,14 +1769,16 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Holds the settled signal until `work` ends, whether it fulfils or rejects. Work named after
-	 * the scene settled does not reopen the signal.
+	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
+	 * replaces the scene that named it. Work named after the scene settled does not reopen the
+	 * signal.
 	 */
 	private settleAfter(work: PromiseLike<unknown>): void {
 		if (this.settledReported) return;
 		this.settleHolds++;
+		const scene = this.settleScene;
 		const release = () => {
-			this.settleHolds--;
+			if (scene === this.settleScene) this.settleHolds--;
 		};
 		Promise.resolve(work).then(release, release);
 	}

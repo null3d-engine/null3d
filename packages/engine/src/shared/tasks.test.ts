@@ -5,7 +5,13 @@
 // first job workers. The public task hook shares a buffer with its worker rather than copying it,
 // and two tasks that name a WebAssembly file alike each keep their own module.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { serveTasks, type TaskAnswer, type TaskRequest } from '../workers/tasks';
+import {
+	serveTasks,
+	type TaskAnswer,
+	type TaskMessage,
+	type TaskRequest,
+	type TaskSource,
+} from '../workers/tasks';
 import { stopHelperWorkers } from './helper-workers';
 import { runTask } from './run-task';
 import { TaskFailure } from './task-failure';
@@ -211,6 +217,160 @@ describe('runTask', () => {
 		const last = requests[2] as TaskRequest;
 		channel.port1.postMessage([last[0], 'task 2'] satisfies TaskAnswer);
 		expect(await Promise.all(answers)).toEqual(['task 0', 'task 1', 'task 2']);
+		expect(tasksPending()).toBe(0);
+	});
+
+	test('lets a job worker hold a second task only while it holds tasks of a short kind', async () => {
+		const channel = new MessageChannel();
+		channels.push(channel);
+		const requests: TaskRequest[] = [];
+		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => requests.push(event.data);
+		const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+		/** Answers request `k` as a run that took `ms` in the worker. */
+		const answer = (k: number, ms: number) => {
+			const request = requests[k] as TaskRequest;
+			channel.port1.postMessage([request[0], request[2], ms] satisfies TaskAnswer);
+		};
+		setJobTasks({
+			ports: [channel.port2],
+			running: [0],
+			call: () => {},
+			want: jobAsker(1, () => {}),
+		});
+		const quick = { name: 'quick' };
+		const slow = { name: 'slow' };
+		// A kind that has not answered yet has the worker to itself.
+		const tasks = [runTaskWithError(quick, 0, [], error), runTaskWithError(quick, 1, [], error)];
+		await settled();
+		expect(requests).toHaveLength(1);
+		// Its first run was short, so the worker takes a second task of it, but not a third.
+		answer(0, 1);
+		tasks.push(runTaskWithError(quick, 2, [], error), runTaskWithError(quick, 3, [], error));
+		await settled();
+		expect(requests.map((request) => request[2])).toEqual([0, 1, 2]);
+		// A slow kind may wait behind a short task, and then fills the worker.
+		answer(1, 1);
+		await settled();
+		expect(requests.map((request) => request[2])).toEqual([0, 1, 2, 3]);
+		tasks.push(runTaskWithError(slow, 4, [], error), runTaskWithError(quick, 5, [], error));
+		answer(2, 1);
+		await settled();
+		expect(requests.map((request) => request[2])).toEqual([0, 1, 2, 3, 4]);
+		answer(3, 1);
+		await settled();
+		expect(requests).toHaveLength(5);
+		// The slow kind's run was long, so the next task waits until it answers.
+		answer(4, 50);
+		await settled();
+		expect(requests.map((request) => request[2])).toEqual([0, 1, 2, 3, 4, 5]);
+		answer(5, 1);
+		expect(await Promise.all(tasks)).toEqual([0, 1, 2, 3, 4, 5]);
+		expect(tasksPending()).toBe(0);
+	});
+
+	test('fails a task whose module address is not a URL, and lowers its count', async () => {
+		setJobTasks({
+			ports: [jobPort('done')],
+			running: [0],
+			call: () => {},
+			want: jobAsker(1, () => {}),
+		});
+		const task = { name: 'bad-script', script: 'http://localhost/task.js' as unknown as URL };
+		const failure = await runTaskWithError(task, 0, [], error).catch((thrown: unknown) => thrown);
+		expect(failure).toBeInstanceOf(TypeError);
+		expect(tasksPending()).toBe(0);
+		// The loader still runs the next task.
+		expect(await runTaskWithError<string>({ name: 'ktx2' }, 1, [], error)).toBe('done');
+	});
+
+	test('fails only the task whose choice of a worker throws, and lowers its count', async () => {
+		setJobTasks({
+			ports: Array.from({ length: 3 }, () => jobPort()),
+			running: [0, 1],
+			call: () => {},
+			want: (count) => {
+				if (count > 2) throw new Error('no more job workers');
+				return 2;
+			},
+		});
+		// The first task never answers, and fails when the engine stops after the test.
+		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		// The only worker that takes tasks is busy, so the second task asks for more, which throws.
+		const second = await runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(
+			(thrown: unknown) => thrown,
+		);
+		expect((second as Error).message).toBe('no more job workers');
+		expect(tasksPending()).toBe(1);
+	});
+
+	test('fails a waiting task whose choice of a worker throws after another task answers', async () => {
+		let refuse = false;
+		const channel = new MessageChannel();
+		channels.push(channel);
+		const requests: TaskRequest[] = [];
+		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => requests.push(event.data);
+		const host: JobTaskHost = {
+			ports: [jobPort(), channel.port2],
+			running: [0, 1],
+			call: () => {},
+			want: () => {
+				if (refuse) throw new Error('no more job workers');
+				return 2;
+			},
+		};
+		setJobTasks(host);
+		const answered = runTaskWithError<string>({ name: 'ktx2' }, 0, [], error);
+		const waiting = runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(
+			(thrown: unknown) => thrown,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(requests).toHaveLength(1);
+		// The page's next word comes while the host refuses, so the answer's drain throws.
+		refuse = true;
+		host.running = [0, 1, 2];
+		channel.port1.postMessage([(requests[0] as TaskRequest)[0], 'done'] satisfies TaskAnswer);
+		expect(await answered).toBe('done');
+		const outcome = await Promise.race([
+			waiting,
+			new Promise((resolve) => setTimeout(() => resolve('still waiting'), 50)),
+		]);
+		expect((outcome as Error).message).toBe('no more job workers');
+		expect(tasksPending()).toBe(0);
+	});
+
+	test('takes back the call of a task whose input cannot reach its worker, and wakes the worker', async () => {
+		const channel = new MessageChannel();
+		channels.push(channel);
+		/** The job worker's count of calls, as the core keeps it. */
+		let calls = 0;
+		let backInLoop: Promise<string> | undefined;
+		// The job worker's side: it ends a call after each task it runs.
+		const server = serveTasks(channel.port1 as unknown as TaskSource, () => calls--);
+		setJobTasks({
+			ports: [channel.port2],
+			running: [0],
+			call: () => {
+				calls++;
+				// The worker leaves the job loop at once, and waits there until it has run its tasks.
+				backInLoop ??= server.whenIdle(() => calls === 0).then(() => 'back in the job loop');
+			},
+			callDone: () => {
+				calls--;
+			},
+			want: jobAsker(1, () => {}),
+		});
+		const input = { notCopied: () => {} };
+		const failure = await runTaskWithError({ name: 'ktx2' }, input, [], error).catch(
+			(thrown: unknown) => thrown,
+		);
+		expect((failure as Error).name).toBe('DataCloneError');
+		expect(calls).toBe(0);
+		const outcome = await Promise.race([
+			backInLoop,
+			new Promise((resolve) => setTimeout(() => resolve('still waiting'), 50)),
+		]);
+		expect(outcome).toBe('back in the job loop');
 		expect(tasksPending()).toBe(0);
 	});
 
@@ -528,7 +688,7 @@ describe('the public task hook', () => {
 		const answers: TaskAnswer[] = [];
 		let woken = () => {};
 		const source = {
-			onmessage: null as ((event: MessageEvent<TaskRequest>) => unknown) | null,
+			onmessage: null as ((event: MessageEvent<TaskMessage>) => unknown) | null,
 			postMessage(answer: TaskAnswer) {
 				answers.push(answer);
 				woken();
@@ -541,7 +701,7 @@ describe('the public task hook', () => {
 		const send = async (script: string, modules?: [string, WebAssembly.Module][]) => {
 			const done = answered();
 			const request: TaskRequest = [answers.length + 1, script, undefined, script, modules];
-			source.onmessage?.({ data: request } as MessageEvent<TaskRequest>);
+			source.onmessage?.({ data: request } as MessageEvent<TaskMessage>);
 			await done;
 		};
 		const first = task('a');
@@ -565,7 +725,7 @@ describe("a worker's task server", () => {
 		const answers: TaskAnswer[] = [];
 		let woken = () => {};
 		const source = {
-			onmessage: null as ((event: MessageEvent<TaskRequest>) => unknown) | null,
+			onmessage: null as ((event: MessageEvent<TaskMessage>) => unknown) | null,
 			postMessage(answer: TaskAnswer) {
 				answers.push(answer);
 				woken();
@@ -578,7 +738,7 @@ describe("a worker's task server", () => {
 		const send = async (script: string) => {
 			const done = new Promise<void>((resolve) => (woken = resolve));
 			const request: TaskRequest = [answers.length + 1, script, undefined, script, undefined];
-			source.onmessage?.({ data: request } as MessageEvent<TaskRequest>);
+			source.onmessage?.({ data: request } as MessageEvent<TaskMessage>);
 			await done;
 		};
 		const first = task('getter-a');

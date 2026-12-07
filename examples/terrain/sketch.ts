@@ -35,15 +35,9 @@ function noise(x: number, y: number): number {
 	const yi = Math.floor(y);
 	const u = smooth(x - xi);
 	const v = smooth(y - yi);
-	return (
-		math.lerp(
-			math.lerp(hash(xi, yi), hash(xi + 1, yi), u),
-			math.lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u),
-			v,
-		) *
-			2 -
-		1
-	);
+	const near = math.lerp(hash(xi, yi), hash(xi + 1, yi), u);
+	const far = math.lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u);
+	return math.lerp(near, far, v) * 2 - 1;
 }
 
 /** Octaves of noise, each twice as fine and half as strong. */
@@ -138,8 +132,7 @@ export default defineSketch(async (ctx) => {
 		camera.lookAt(ax, ground(ax, az) + 3, az);
 	};
 
-	// The ground's first blocks build for the first view while the setup runs, so the first frame
-	// never draws without them.
+	// The first view's ground builds while the setup runs, so the first frame never lacks it.
 	const eye = vec3.create();
 	circle(0);
 	camera.getPosition(eye);

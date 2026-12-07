@@ -154,7 +154,7 @@ export interface SketchEngine {
 	 * frames, a later group that it loads after the first frame, or a `scene.warmUp()` of objects
 	 * that show later. Call it in the setup, or before the work's own first wait, so the scene
 	 * never settles in the gap before it. Work named after the scene has settled does not reopen
-	 * it.
+	 * it. A swap ends the holds of the scene that it replaces, so the new scene names its own work.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
 }

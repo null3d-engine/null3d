@@ -15,13 +15,14 @@ The demos' card closed at the first frame, and the scene filled in behind it: ma
 - It does not wait for a model's levels that load as the camera comes close, or for a still camera's frames to blend. Those may never end.
 - A sketch names its own work after the first frame: Island's and Creek's growth and later loads, the splats' streaming, the terrain's first ground (`terrain.ready`).
 - The card's bar gives the start seven tenths and the work after the first frame the rest. It stays below 100% until the close. The stage takes `data-scene-ready` as the card closes, for tools that record a demo.
+- The card stops waiting 30 s after the first frame. It shows the scene as it is then and logs a warning, so a scene that never settles cannot keep the visitor out, and the stage does not take `data-scene-ready`. A texture that stalls for engine memory shows the drawn scene at once. A failure after the first frame brings the card back with its error.
 - The render core takes a `draws` flag with each frame. A frame builder that records work once and marks it done keeps it pending on a frame that does not draw ([D-425](D-425-software-upload-frames.md)).
 
 ## Data
 
-Island's sky: the physical sky drew its lookup tables on its first frame of play and marked them done. That frame was load-only, so the GPU dropped the draws and the tables stayed zero. The sky, the sun, the stars and the sky's light on the sea came out black. A held frame never makes load-only frames, so the image tests did not see it. The same fault held for the sky maps, shadow tiles, held skin poses, views drawn every few frames, the still camera's history, the sun's cascade schedule, the exposure meter, the temporal history and the occlusion counts.
+Island's sky: the physical sky drew its lookup tables on its first frame of play and marked them done. That frame was load-only, so the GPU dropped the draws and the tables stayed zero. The sky, the sun, the stars and the sky's light on the sea came out black. A held frame never makes load-only frames, so the image tests did not see it. The same fault held for the physical sky's panorama maps, shadow tiles, held skin poses, views drawn every few frames, the still camera's history, the sun's cascade schedule, the exposure meter, the temporal history and the occlusion counts.
 
-Island's late ground had two causes. The terrain built its first blocks only after the first frame's camera update. The job workers also took a burst of about 17 mesh-planning tasks, all on the one worker that ran when the burst came, so the ground's tasks waited 6 to 10 s behind them. A job worker now holds one task at a time ([D-126](D-126-lazy-job-workers.md)).
+Island's late ground had two causes. The terrain built its first blocks only after the first frame's camera update. The job workers also took a burst of about 17 mesh-planning tasks, all on the one worker that ran when the burst came, so the ground's tasks waited 6 to 10 s behind them. A job worker takes a second task only while every task that it holds is of a kind whose runs average under 4 ms, so a long task such as the mesh planning has a worker to itself ([D-126](D-126-lazy-job-workers.md)).
 
 Measured on a MacBook Pro M5 Max in headless Chrome, at load averages 4 to 20, in ms from navigation:
 
@@ -31,7 +32,7 @@ Measured on a MacBook Pro M5 Max in headless Chrome, at load averages 4 to 20, i
 | island | WebGL2 | 1,857 | 3,669 | 5,511 |
 | creek | WebGPU | 1,741 | 2,895 | 3,962 |
 
-Before these changes, Island's card closed at the first frame. On WebGL2 the scene filled in until 44.5 s. With the card on `engine.settled`, a page with `?shader-tools` read nothing loading or building at the close, and the bar never showed 100% before it.
+A card that closes at the first frame leaves Island on WebGL2 filling in until 44.5 s. With the card on `engine.settled`, a page with `?shader-tools` read nothing loading or building at the close, and the bar never showed 100% before it.
 
 ## Decision
 

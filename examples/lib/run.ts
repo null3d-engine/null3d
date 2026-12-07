@@ -123,6 +123,32 @@ export interface StartOptions {
 
 /** The most of the sketch's early messages that the page keeps, as the engine keeps its own. */
 const MAX_EARLY_MESSAGES = 256;
+/**
+ * How long the overlay waits after the first frame for the scene to settle, in milliseconds. Past
+ * it, the overlay leaves the drawn scene as it is and warns, so a scene that never settles cannot
+ * keep the visitor out.
+ */
+const SETTLE_LIMIT = 30_000;
+/** The codes of a texture stall, and of a stop that no failure caused, which `engine.settled` rejects with. */
+const STALL_CODE = 'E1109';
+const STOP_CODE = 'E1420';
+
+/**
+ * What the loading overlay does when `engine.settled` rejects with the error code `code`, given
+ * whether the first frame has drawn. A texture that stalls for engine memory leaves the engine
+ * drawing though the scene may never settle, so the overlay shows the scene once it has a first
+ * frame. A stop that no failure caused is the page's own, and a failure before the first frame
+ * shows through the first frame's own handler, so the overlay ignores both. A failure after the
+ * first frame stops a drawn scene, so the overlay comes back to say why.
+ */
+export function settleFailure(
+	code: string | undefined,
+	firstFrame: boolean,
+): 'show' | 'ignore' | 'fail' {
+	if (code === STALL_CODE) return 'show';
+	if (code === STOP_CODE || !firstFrame) return 'ignore';
+	return 'fail';
+}
 
 /**
  * A demo's page part, `examples/<name>/page.ts`, which `startDemo` loads and starts for a demo with
@@ -326,16 +352,46 @@ export async function startDemo({
 		if (hud) hud.hidden = true;
 	});
 	// The overlay leaves once the scene has settled, and the stage takes `data-scene-ready` for the
-	// tools that wait for a finished scene. A texture that stalls for engine memory after the first
-	// frame never lets the scene settle, so the overlay leaves the drawn scene to show what it has.
-	const showScene = (): void => {
-		if (signal?.aborted || failedStart) return;
+	// tools that wait for a finished scene.
+	let shown = false;
+	const showScene = (ready: boolean): void => {
+		if (shown || signal?.aborted || failedStart) return;
+		shown = true;
 		loader.hide();
-		if (stageElement) stageElement.dataset.sceneReady = '';
+		if (ready && stageElement) stageElement.dataset.sceneReady = '';
 	};
-	void engine.settled.then(showScene, () => {
-		if (firstFrame) showScene();
-	});
+	const running = engine;
+	void engine.settled.then(
+		() => showScene(true),
+		(error: unknown) => {
+			if (signal?.aborted || failedStart) return;
+			const answer = settleFailure((error as { code?: string } | undefined)?.code, firstFrame);
+			if (answer === 'ignore') return;
+			if (answer === 'show') {
+				void running.firstFrame.then(
+					() => showScene(false),
+					() => {},
+				);
+				return;
+			}
+			shown = true;
+			loader.fail(error instanceof Error ? error.message : String(error));
+			if (hud) hud.hidden = true;
+		},
+	);
+	void engine.firstFrame.then(
+		() => {
+			const limit = setTimeout(() => {
+				if (shown) return;
+				console.warn(
+					`The scene did not settle within ${SETTLE_LIMIT / 1000} s of its first frame, so the loading overlay shows it as it is. A load, an upload, a pipeline build or work named with ctx.engine.settleAfter still runs.`,
+				);
+				showScene(false);
+			}, SETTLE_LIMIT);
+			signal?.addEventListener('abort', () => clearTimeout(limit));
+		},
+		() => {},
+	);
 	if (stageElement) signal?.addEventListener('abort', () => delete stageElement.dataset.sceneReady);
 	// A demo with sound shows its speaker over the canvas's top right corner and plays its sound
 	// from the start. A held frame shows no controls, so it plays no sound.

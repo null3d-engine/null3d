@@ -1,0 +1,137 @@
+// Every demo's loading card closes over a settled scene. The examples page starts each demo live,
+// and the card closes when `engine.settled` resolves, which also gives the page's stage
+// `data-scene-ready`. A scene that has not settled within the page's limit after its first frame
+// still loses its card, without the mark and with a console warning, so a visitor is never kept
+// out: here that warning fails the test, as does a card that shows an error.
+//
+// The page names the preset, as a returning visitor's stored preset check does: the check of a
+// first visit holds back the frames that only load while the first view's textures upload, so a
+// start without a preset is not the start that most visits make.
+//
+// A real GPU opens every demo. CI's software GPU takes minutes over a showcase's first frame and
+// over the work after it, past the page's limit, so there it opens a short list of light demos
+// whose settling covers a later texture group, an add-on's own ready promise and an asset load.
+import { expect, test } from '@playwright/test';
+import { DEMOS } from '../../examples/demos.ts';
+import { defaultEnvironment } from '../../packages/cli/src/browser.js';
+
+/** The preset that every demo starts at. */
+const PRESET = 'medium';
+/** True on the software GPU, where the test opens the short list. */
+const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
+/** The demos that the software GPU opens. */
+const SOFTWARE_LIST = new Set(['terrain', 'water', 'time-of-day', 'shared-textures', 'gltf-model']);
+/** The start of the page's warning for a scene that did not settle in time. */
+const UNSETTLED = 'The scene did not settle within';
+/**
+ * The page's limit after the first frame, and a margin for the warning to arrive. A test waits no
+ * longer than this past the first frame, since the card has closed by then either way.
+ */
+const AFTER_FIRST_FRAME_MS = 45_000;
+/** How long a demo without a time of its own may take to draw its first frame. */
+const FIRST_FRAME_MS = 60_000;
+/**
+ * How long a demo may take to draw its first frame on the software GPU. A demo's first frame there
+ * took up to half a minute alone, and a runner that builds its first pages and runs two workers on
+ * four cores takes several times that.
+ */
+const SOFTWARE_FIRST_FRAME_MS = 300_000;
+/**
+ * The window of the software GPU: the page's own canvas fills the window, and the software GPU
+ * draws each pixel on the CPU, so a smaller window keeps a first frame within reach. The scene
+ * settles the same way at any size.
+ */
+const SOFTWARE_WINDOW = { width: 640, height: 400 };
+/** How often the test reads the page's state. */
+const POLL_MS = 250;
+
+/** What the page shows of the start. */
+interface CardState {
+	/** True once the stage has `data-scene-ready`. */
+	ready: boolean;
+	/** The card's error text, when it shows one. */
+	error: string | null;
+	/** The readiness marks, in milliseconds from the page's navigation. */
+	firstFrame: number | null;
+	settled: number | null;
+}
+
+const demos = SOFTWARE_GPU ? DEMOS.filter((demo) => SOFTWARE_LIST.has(demo.name)) : DEMOS;
+
+// Each test opens a demo of its own, so they run side by side.
+test.describe.configure({ mode: 'parallel' });
+
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	for (const demo of demos) {
+		test(`the ${demo.name} demo's card closes over a settled scene, on ${gpu}`, async ({
+			page,
+		}) => {
+			const firstFrameMs = SOFTWARE_GPU
+				? SOFTWARE_FIRST_FRAME_MS
+				: (demo.timeoutSeconds ?? 0) * 1000 || FIRST_FRAME_MS;
+			if (SOFTWARE_GPU) await page.setViewportSize(SOFTWARE_WINDOW);
+			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000);
+			const warnings: string[] = [];
+			const faults: string[] = [];
+			page.on('console', (message) => {
+				if (message.text().startsWith(UNSETTLED)) warnings.push(message.text());
+			});
+			page.on('pageerror', (error) => faults.push(error.message));
+			await page.goto(`/examples/index.html?demo=${demo.name}&preset=${PRESET}&gpu=${gpu}`);
+			let started = Date.now();
+			let state: CardState | undefined;
+			let firstSeen: number | undefined;
+			for (;;) {
+				state = await page
+					.evaluate(() => {
+						interface Found {
+							textContent: string | null;
+							getAttribute(name: string): string | null;
+							hasAttribute(name: string): boolean;
+						}
+						const { document } = globalThis as unknown as {
+							document: { querySelector(selector: string): Found | null };
+						};
+						const canvas = document.querySelector('main canvas');
+						const mark = (name: string) => {
+							const value = canvas?.getAttribute(`data-null3d-${name}`);
+							return value ? Number(value) : null;
+						};
+						return {
+							ready: document.querySelector('main')?.hasAttribute('data-scene-ready') ?? false,
+							error: document.querySelector('.loader--error')?.textContent ?? null,
+							firstFrame: mark('first-frame'),
+							settled: mark('settled'),
+						};
+					})
+					.catch((error: Error) => {
+						// The dev server reloads a page when it first bundles a module that the page asks
+						// for, which starts the demo again: the wait starts again with it.
+						if (!error.message.includes('Execution context was destroyed')) throw error;
+						started = Date.now();
+						firstSeen = undefined;
+						return undefined;
+					});
+				if (state === undefined) continue;
+				if (state.ready || state.error !== null || warnings.length > 0) break;
+				const now = Date.now();
+				if (state.firstFrame !== null) firstSeen ??= now;
+				const late =
+					firstSeen === undefined
+						? now - started > firstFrameMs
+						: now - firstSeen > AFTER_FIRST_FRAME_MS;
+				if (late) break;
+				await page.waitForTimeout(POLL_MS);
+			}
+			const settleMs =
+				state.firstFrame !== null && state.settled !== null
+					? Math.round(state.settled - state.firstFrame)
+					: null;
+			const reading = `${demo.name} on ${gpu}: first frame ${state.firstFrame === null ? 'none' : `${Math.round(state.firstFrame)} ms`}, settled ${settleMs === null ? 'never' : `${settleMs} ms after it`}${faults.length ? `; page errors: ${faults.join(' | ')}` : ''}`;
+			console.log(reading);
+			expect(state.error, reading).toBeNull();
+			expect(warnings, reading).toEqual([]);
+			expect(state.firstFrame, reading).not.toBeNull();
+			expect(state.ready, reading).toBe(true);
+		});
+	}

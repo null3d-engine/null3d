@@ -51,7 +51,7 @@ const command = (op: number) => [op, ...Array<number>(operandsAfterId(op)).fill(
 describe('the readiness marks that bench start reads', () => {
 	it("are the engine's own marks, in its order, on its attributes", () => {
 		const marks: readonly string[] = START_MARKS;
-		expect(marks).toEqual(engineMarks.READINESS_MARKS);
+		expect(marks).toEqual(engineMarks.READINESS_MARKS.filter((name) => name !== 'settled'));
 		expect(PIPELINES_COUNT_ATTRIBUTE).toBe(engineMarks.PIPELINES_COUNT_ATTRIBUTE);
 		expect(markAttribute('first-frame')).toBe('data-null3d-first-frame');
 	});
