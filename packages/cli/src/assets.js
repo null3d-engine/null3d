@@ -28,6 +28,11 @@ const COMMANDS = {
 			"Lists the images of models, with their sizes and bytes, and checks them against a budget file's classes",
 		load: () => import('./assets/audit.js'),
 	},
+	'uv-audit': {
+		summary:
+			"Measures a model's light map UVs, mesh by mesh: bounds, triangles outside 0 to 1, without area or overlapping",
+		load: () => import('./assets/uv-audit.js'),
+	},
 	budget: {
 		summary:
 			"Reports a scene's load by class and for its first view: downloads, texture memory, pipelines, triangles and draws",

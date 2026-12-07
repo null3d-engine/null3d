@@ -85,6 +85,8 @@ export namespace DEFAULT_OPTIONS {
 	export let blockers: true;
 	export { BVH_MIN_TRIANGLES as bvh };
 	export { TEXTURE_FOLDER as textureFolder };
+	export let lightUvCheck: "off";
+	export let lightUvSet: 1;
 }
 
 export const GENERATOR: string;
@@ -178,10 +180,12 @@ null3d assets normal-from-bump <arguments>
 	--scale: string
 null3d assets optimize <arguments>
 	--bvh: string
+	--check-light-uvs: string
 	--clusters: boolean = false
 	--compression: string
 	--help, -h: boolean = false
 	--jobs: string
+	--light-uv-set: string
 	--lod: boolean = false
 	--max-texture-size: string
 	--no-blockers: boolean = false
@@ -202,6 +206,11 @@ null3d assets pad <arguments>
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
+null3d assets uv-audit <arguments>
+	--help, -h: boolean = false
+	--report: string
+	--set: string = "1"
+	--strict: boolean = false
 null3d bench frames
 	--gpu: string
 	--help, -h: boolean = false
@@ -391,6 +400,33 @@ type EncodedTexture = {
 	width: number;
 };
 
+type LightUvMesh = {
+	collapsed: number;
+	corners: number;
+	largestMove: number;
+	moved: number;
+	name: string;
+	outputCollapsed: number;
+	outputTriangles: number;
+	pass: boolean;
+	result: LightUvResult;
+	storage: string;
+	triangles: number;
+};
+
+type LightUvReport = {
+	levels: number;
+	meshes: LightUvMesh[];
+	missing: string[];
+	mode: "error" | "warn";
+	pass: boolean;
+	result: LightUvResult;
+	set: number;
+	tolerance: number;
+};
+
+type LightUvResult = "changed" | "equivalent" | "identical";
+
 type ModelReport = {
 	bounds: {
 		max: number[];
@@ -400,6 +436,7 @@ type ModelReport = {
 	budgetWarnings: PresetWarning[];
 	clusters: ClusterSummary;
 	inputBytes: number;
+	lightUvs?: LightUvReport | undefined;
 	lodMeshes: number;
 	lodTriangles: number[];
 	merged: DedupReport;
@@ -444,6 +481,8 @@ type OptimizeOptions = {
 	blockers: boolean;
 	bvh: number;
 	clusters: boolean;
+	lightUvCheck: "error" | "off" | "warn";
+	lightUvSet: 0 | 1;
 	lod: boolean;
 	maxTextureSize: number;
 	meshopt: boolean;

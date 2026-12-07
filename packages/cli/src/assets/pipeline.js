@@ -29,6 +29,7 @@ import {
 	storeLevels,
 	storeStages,
 } from './levels.js';
+import { lightUvFailure, markLightUvs, measureLightUvs } from './light-uv-check.js';
 import { lodOf, MSFTLod } from './lod-extension.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
 import { NULL3D_PIECES, Null3dPieces, storePieces } from './pieces-extension.js';
@@ -74,6 +75,11 @@ import { encodeTextures, runImages, TEXTURE_FOLDER, textureCoverage } from './te
  * @property {number} bvh The fewest triangles of a mesh part whose tree for raycasts the file
  *   stores, or 0 for none.
  * @property {string} textureFolder The address of the texture files' folder from the model.
+ * @property {'off' | 'warn' | 'error'} lightUvCheck Measure the light map coordinates of the base
+ *   meshes in the input and the output: `warn` reports a mesh whose triangles collapse or whose
+ *   corners move, and `error` also fails the model. The default is `off`.
+ * @property {0 | 1} lightUvSet The set of texture coordinates that the check measures. The
+ *   default is 1, the set that a bake usually gives its light map.
  */
 
 /** The options that a command gives when it says nothing. */
@@ -91,6 +97,8 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	blockers: true,
 	bvh: BVH_MIN_TRIANGLES,
 	textureFolder: TEXTURE_FOLDER,
+	lightUvCheck: 'off',
+	lightUvSet: 1,
 });
 
 /**
@@ -159,14 +167,25 @@ export const DRACO = 'KHR_draco_mesh_compression';
 let dracoDecoder;
 
 /**
+ * The Khronos mesh compression extension that the tool's glTF library cannot decode. A file that
+ * requires it is refused with a message that names it, ahead of the library's own message.
+ */
+export const KHR_MESHOPT = 'KHR_meshopt_compression';
+
+/**
  * Reads a model, and turns a reader's failure into a message that names the file. A model with
- * Draco data loads Draco's decoder first, so the tool rewrites it without Draco.
+ * Draco data loads Draco's decoder first, so the tool rewrites it without Draco. A model that
+ * requires KHR_meshopt_compression is refused, since the tool cannot read its meshes.
  *
  * @param {NodeIO} io
  * @param {string} path
  */
 export async function readModel(io, path) {
 	const json = extname(path).toLowerCase() === '.gltf' ? readFileSync(path) : glbJson(path);
+	if (json.includes(KHR_MESHOPT) && requires(json, KHR_MESHOPT))
+		throw new Error(
+			`${basename(path)} requires ${KHR_MESHOPT}, which the tool cannot decode. Save it with EXT_meshopt_compression or without mesh compression`,
+		);
 	if (json.includes(DRACO)) await useDraco(io);
 	try {
 		return await io.read(path);
@@ -184,6 +203,21 @@ export async function readModel(io, path) {
 export async function useDraco(io) {
 	dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
 	io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
+}
+
+/**
+ * True when a glTF file's JSON lists an extension as required.
+ *
+ * @param {Buffer} json
+ * @param {string} name
+ */
+function requires(json, name) {
+	try {
+		const required = JSON.parse(json.toString('utf8')).extensionsRequired;
+		return Array.isArray(required) && required.includes(name);
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -406,6 +440,20 @@ export async function readRunImages(paths, pngKey) {
 }
 
 /**
+ * The meshes that have levels of detail: those that the tool plans, and those whose levels the
+ * file holds.
+ *
+ * @param {Document} doc
+ * @param {ReadonlyMap<unknown, unknown>} planned
+ */
+function levelCount(doc, planned) {
+	const meshes = new Set(planned.keys());
+	for (const node of doc.getRoot().listNodes())
+		if ((lodOf(node)?.listLevels().length ?? 0) > 0) meshes.add(node.getMesh());
+	return meshes.size;
+}
+
+/**
  * Optimizes one model.
  *
  * @param {string} path A `.glb` or `.gltf` file.
@@ -442,6 +490,8 @@ export async function optimizeModel(path, options, encode, images) {
 			extension.dispose();
 	bakeClips(doc);
 	const merged = dedup(doc);
+	const lightUvCheck = options.lightUvCheck ?? 'off';
+	const marked = lightUvCheck === 'off' ? undefined : markLightUvs(doc, options.lightUvSet ?? 1);
 	// The triangles that mark each texture's UV islands, before simplification and the levels of
 	// detail cut them or move the finest ones to stage files.
 	const coverage = options.texturePadding > 0 ? textureCoverage(doc) : new Map();
@@ -460,6 +510,14 @@ export async function optimizeModel(path, options, encode, images) {
 	const levels =
 		options.lod || clusters.size > 0 ? await planLevels(doc, clusters, options.lod) : new Map();
 	if (levels.size > 0) orderLevels(doc, levels, clusters);
+	// The base vertices take their last numbering above, and the levels below copy the base mesh's
+	// streams, so the light UV check measures here.
+	const lightUvs =
+		marked && lightUvCheck !== 'off'
+			? measureLightUvs(marked, lightUvCheck, levelCount(doc, levels))
+			: undefined;
+	if (lightUvs && !lightUvs.pass && lightUvs.mode === 'error')
+		throw new Error(lightUvFailure(lightUvs));
 	/** What each tree holds, which the report reads before the bands cut it away. */
 	const trees = clusterSummary([...clusters.values()]);
 	/** @type {Map<string, Uint8Array>} */
@@ -523,5 +581,5 @@ export async function optimizeModel(path, options, encode, images) {
 		shaders,
 		ms: performance.now() - start,
 	});
-	return { glb, files, stages, report };
+	return { glb, files, stages, report: lightUvs ? { ...report, lightUvs } : report };
 }

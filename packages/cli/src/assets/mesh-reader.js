@@ -229,6 +229,9 @@ export function uvTriangles(primitive, set, transform = AS_STORED) {
 	return out;
 }
 
+/** One step of a texture coordinate stored in 16 bits: a sixteenth of a texel of a 4096 map. */
+export const SIXTEEN_BIT_STEP = 1 / 65535;
+
 /**
  * The share of a triangle's longest edge, squared, that the cross product of its edges must pass
  * for its texture coordinates to have area: a sliver about a hundred-thousandth as tall as it is
