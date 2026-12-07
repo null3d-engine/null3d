@@ -64,7 +64,7 @@ export function lightingScene(capacity = 31) {
 	};
 	const formats = new Map<number, number>();
 	const rowAt = (material: number) => materialsAt + (material - 1) * SIZE_MATERIAL_BYTES;
-	const row = (material: number) => new Float32Array(memory.buffer, rowAt(material), ROW_FLOATS);
+	const row = (material: number) => core.f32(rowAt(material), ROW_FLOATS);
 	const calls = {
 		sceneCapacity: () => capacity,
 		sceneArrays: block,
@@ -171,7 +171,7 @@ export function lightingScene(capacity = 31) {
 	});
 	/** Lets the core take every command so far, as a frame does. */
 	const takeCommands = () => {
-		const index = (field: number) => new Uint32Array(memory.buffer, block(RING_BLOCK + field), 1);
+		const index = (field: number) => core.u32(block(RING_BLOCK + field), 1);
 		index(C.RING_FIELD_READ_INDEX)[0] = index(C.RING_FIELD_WRITE_INDEX)[0] as number;
 	};
 	return {
