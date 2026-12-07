@@ -24,11 +24,11 @@ import {
 	routeTimeline,
 	type Shot,
 } from '../../lib/cinematic';
-import { EFFECT_LAYER, INTERIOR_LAYER, SUN_LAYERS } from '../../lib/layers';
+import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { createMoods, isMood, nightAlbedo } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
-import { SEA_LEVEL } from './island';
+import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, PLANT_FILES } from './models';
 import { groundHeight, ROADS } from './plan';
@@ -85,7 +85,56 @@ const DRIVE = {
 	/** The church's dome, which the view turns to over the leg's last stretch, in meters. */
 	dome: [-92, 27, 186],
 	turnFor: 60,
+	/**
+	 * How near the golf course's middle the road comes where the view turns to the course, in meters,
+	 * and over how far along the road the view turns to it and back.
+	 */
+	golfReach: 185,
+	golfEase: 110,
+	/** The widest angle off the road ahead at which the view still holds the course, in radians. */
+	golfSide: 1.75,
 } as const;
+
+/**
+ * How far above the ground a turned view's point stays, and the farthest it moves out, in meters.
+ * The route's curve between shots dips below its points, and a far point would race between them.
+ */
+const LOOK_ABOVE_GROUND = 6;
+const LOOK_OUT_MOST = 90;
+
+/** The signed turn from one bearing to another, the short way round, in radians. */
+function bearingGap(from: number, to: number): number {
+	return ((((to - from) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+}
+
+/**
+ * The point that the view looks at from `eye`: the road's point, turned toward `toward` by a share
+ * of the angle between them. The view turns through the angle, so it sweeps at an even rate however
+ * far to the side the second point lies. The point moves out toward the second point's distance as
+ * the view turns, and stays a little above the ground there, so a turn over a hillside never looks
+ * into it.
+ */
+function lookToward(
+	eye: readonly number[],
+	road: readonly number[],
+	toward: readonly number[],
+	share: number,
+): [number, number, number] {
+	const [x, , z] = eye as [number, number, number];
+	const reach = Math.hypot((road[0] as number) - x, (road[2] as number) - z);
+	const from = Math.atan2((road[0] as number) - x, (road[2] as number) - z);
+	const bearing =
+		from +
+		bearingGap(from, Math.atan2((toward[0] as number) - x, (toward[2] as number) - z)) * share;
+	const far = Math.min(
+		LOOK_OUT_MOST,
+		Math.hypot((toward[0] as number) - x, (toward[2] as number) - z),
+	);
+	const out = reach + (far - reach) * share;
+	const [px, pz] = [x + Math.sin(bearing) * out, z + Math.cos(bearing) * out];
+	const level = (road[1] as number) + ((toward[1] as number) - (road[1] as number)) * share;
+	return [px, Math.max(level, groundHeight(px, pz) + LOOK_ABOVE_GROUND), pz];
+}
 
 /** The index of the road point nearest to x and z. */
 function nearestPoint(points: readonly RoadPoint[], x: number, z: number): number {
@@ -136,12 +185,35 @@ function driveShots(): Shot[] {
 		const lift = DRIVE.height + (DRIVE.high - DRIVE.height) * glide * glide;
 		return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + lift, a.z + (b.z - a.z) * t];
 	};
+	// The stretch of the road beside the golf course, as distances along the path.
+	const golf = [GOLF.x, GOLF.height, GOLF.z];
+	let golfFrom = Number.POSITIVE_INFINITY;
+	let golfTo = Number.NEGATIVE_INFINITY;
+	for (let d = 0; d < total; d += 1) {
+		const [x, , z] = at(d);
+		const [rx, , rz] = at(d + DRIVE.ahead);
+		// The course counts while it lies near and beside or ahead of the camera, never behind it.
+		const off = Math.abs(
+			bearingGap(Math.atan2(rx - x, rz - z), Math.atan2(GOLF.x - x, GOLF.z - z)),
+		);
+		if (Math.hypot(x - GOLF.x, z - GOLF.z) >= DRIVE.golfReach || off > DRIVE.golfSide) continue;
+		golfFrom = Math.min(golfFrom, d);
+		golfTo = d;
+	}
+	/** How far the view has turned to the golf course at a distance along the path, from 0 to 1. */
+	const golfTurn = (d: number): number => {
+		const into = (d - golfFrom + DRIVE.golfEase) / DRIVE.golfEase;
+		const out = (golfTo + DRIVE.golfEase - d) / DRIVE.golfEase;
+		const t = Math.max(0, Math.min(1, into, out));
+		return t * t * (3 - 2 * t);
+	};
 	const shots: Shot[] = [];
 	for (let d = 0; d < total; d += DRIVE.every) {
 		const fast = Math.min(1, Math.max(0, (total - d - DRIVE.slowFor) / DRIVE.ease));
 		const speed = DRIVE.slow + (DRIVE.speed - DRIVE.slow) * fast;
-		// The view turns from the road ahead to the church's dome over the leg's last stretch.
-		const ahead = at(d + DRIVE.ahead);
+		// The view turns from the road ahead to the golf course while the road runs beside it, then
+		// to the church's dome over the leg's last stretch.
+		const ahead = lookToward(at(d), at(d + DRIVE.ahead), golf, golfTurn(d));
 		const turn = Math.min(1, Math.max(0, 1 - (total - d) / DRIVE.turnFor));
 		const toDome = turn * turn * (3 - 2 * turn);
 		shots.push({
@@ -316,7 +388,7 @@ export default defineSketch(
 			fov: FOV,
 			near: 0.3,
 			far: 42000,
-			layers: 1 | INTERIOR_LAYER | EFFECT_LAYER,
+			layers: CAMERA_LAYERS,
 		});
 		scene.setActiveCamera(camera);
 		const opening = SHOTS[0]?.target ?? [0, 25, 0];

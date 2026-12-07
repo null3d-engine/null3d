@@ -6,7 +6,7 @@
 // by changing this file alone.
 import type { Camera, MeshArrays, QualityPreset, SketchContext } from '@null3d/engine';
 import { createOcean, type Ocean, type OceanBand } from '@null3d/water';
-import { INTERIOR_LAYER } from '../../lib/layers';
+import { INTERIOR_LAYER, PLANT_LAYER } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { BAY, GROUND, SEA_LEVEL, sandyBed } from './island';
 import { groundHeight } from './plan';
@@ -477,7 +477,7 @@ export function createSea(
 		softness: 2.5,
 		reflectionScale: 0.5,
 		// The mirror leaves out the surf, which lies on the water and would show only its underside.
-		layers: 1,
+		layers: 1 | PLANT_LAYER,
 		// The route's camera always moves, and an old reflection lags behind the boats that it mirrors.
 		reflectionEvery: { high: 1, ultra: 1 },
 		// Keep that cadence fixed: the governor would trade it for time and the mirror would lag.
