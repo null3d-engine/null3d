@@ -61,8 +61,44 @@ export function keptCommits(range: string, cwd?: string): KeptCommit[] {
 		}));
 }
 
+/**
+ * The kept commits of each pull request that a squash merge in the list merged, read from the pull
+ * request's head on origin, without the commits that the base already holds. GitHub writes a squash's
+ * message when the pull request's auto-merge is armed, so the message of a commit pushed after that
+ * never reaches main, and its trailers would pass the pull request's checks and then be gone from
+ * main. A pull request whose head cannot be fetched adds nothing.
+ */
+export function pullRequestCommits(
+	commits: readonly KeptCommit[],
+	base: string,
+	cwd?: string,
+): KeptCommit[] {
+	const pulls = new Set(
+		commits.flatMap(({ message }) => {
+			const number = SQUASH_SUBJECT.exec(message.split('\n', 1)[0] ?? '')?.[1];
+			return number ? [number] : [];
+		}),
+	);
+	return [...pulls].flatMap((number) => {
+		const ref = `refs/remotes/origin/pull/${number}`;
+		try {
+			execFileSync(
+				'git',
+				['fetch', '--quiet', '--no-tags', 'origin', `+refs/pull/${number}/head:${ref}`],
+				{ cwd, stdio: 'ignore' },
+			);
+			return keptCommits(`${base}..${ref}`, cwd);
+		} catch {
+			console.warn(
+				`could not fetch pull request #${number}, so its own commits' trailers are not read`,
+			);
+			return [];
+		}
+	});
+}
+
 /** The subject that GitHub gives a squash merge: the title, then the pull request's number. */
-const SQUASH_SUBJECT = /\s\(#\d+\)$/;
+const SQUASH_SUBJECT = /\s\(#(\d+)\)$/;
 /** The paragraph of co-authors that GitHub adds at the end of a squash merge's message. */
 const CO_AUTHORS = /\n\n(?:Co-authored-by:[^\n]*(?:\n|$))+$/i;
 /** A line of a squash merge's body that starts one squashed commit's message: `* <subject>`. */

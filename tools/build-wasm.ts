@@ -99,7 +99,7 @@ import {
 } from '../packages/vite-plugin/src/compiler-stamp';
 import { SHADER_COMPILER_URL } from '../packages/vite-plugin/src/shader-compiler';
 import { explainedFiles, SIZE_GROWTH_GUIDANCE } from './hooks/check-size-growth';
-import { keptCommits } from './hooks/check-trailers';
+import { keptCommits, pullRequestCommits } from './hooks/check-trailers';
 import { copyInPlace, replaceFolder } from './lib/atomic-files';
 import {
 	acquireLock,
@@ -1523,7 +1523,9 @@ function checkGrowth(sizes: Record<string, SizeEntry>, ref: string | undefined):
 	const base = resolveBase(chooseBase(ref, process.env));
 	const changes = compareSizes(baseSizes(base.sha), sizes);
 	const watched = changes.filter((c) => overLimit(c) || nearLimit(c)).map(({ file }) => file);
-	const explainedBy = explainedFiles(keptCommits(`${base.sha}..HEAD`, root), watched);
+	const kept = keptCommits(`${base.sha}..HEAD`, root);
+	const pulls = watched.length > 0 ? pullRequestCommits(kept, base.sha, root) : [];
+	const explainedBy = explainedFiles([...kept, ...pulls], watched);
 	const short = base.sha.slice(0, 8);
 	console.log(`\ngrowth after Brotli against the base, ${short} "${base.subject}", ${base.why}`);
 	for (const line of growthLines(changes, explainedBy)) console.log(line);
@@ -1709,7 +1711,7 @@ async function main(): Promise<void> {
 		console.error('');
 		for (const line of SIZE_GROWTH_GUIDANCE) console.error(line);
 		console.error(
-			"\nThe check reads the trailers of every commit after the base except merge commits, which main's squash drops. An empty commit can carry them.",
+			"\nThe check reads the trailers of every commit after the base except merge commits, which main's squash drops, and on main those of each merged pull request's own commits. An empty commit can carry them.",
 		);
 	}
 	if (problems.length + growth.length > 0) process.exit(1);
