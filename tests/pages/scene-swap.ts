@@ -105,7 +105,8 @@ run('scene-swap', async () => {
 			.map((message) => message.data as Partial<SceneMessage> & { name?: string })
 			.find((data) => data?.name === name) as SceneMessage | undefined;
 	await waitFor(() => sceneOf('a') !== undefined, 30_000, 'the first scene');
-	await Promise.all([engine.firstFrame, engine.texturesResident]);
+	// The start's last mark is the settled scene's, which comes once per engine.
+	await Promise.all([engine.firstFrame, engine.texturesResident, engine.settled]);
 	const startMarks = readinessMarks(canvas);
 	const firstA = sceneOf('a') as SceneMessage;
 	const workers = liveWorkers();

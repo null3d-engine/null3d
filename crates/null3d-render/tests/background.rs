@@ -15,6 +15,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_view::DebugView;
 use null3d_render::frame::FrameBuilder;
 use null3d_render::materials::{Shading, feature};
+use null3d_render::physical_sky::Atmosphere;
 
 /// The size of the test's textures.
 const SIZE: u32 = 16;
@@ -572,6 +573,39 @@ fn a_sky_layer_draws_after_the_background_on_webgl2() {
     a_sky_layer_draws_after_the_background(World::build(CpuCulledRenderer::new(
         CpuCulledConfig::default(),
     )));
+}
+
+#[test]
+fn an_analytic_stand_in_does_not_dim_the_layer() {
+    let mut world = World::new();
+    // The Aurora demo's night: no sun, and a faint moon that the physical sky lights.
+    let atmosphere = Atmosphere {
+        sun_intensity: 0.0,
+        moon_intensity: 0.2,
+        ..Atmosphere::default()
+    };
+    let sky = Background {
+        intensity: 0.5,
+        ..background(BackgroundSource::Atmosphere(atmosphere))
+    };
+    {
+        let settings = world.renderer.settings_mut();
+        settings.set_background_source(Some(sky));
+        settings.set_physical_sky(false);
+        settings.set_sky_layer(Some(sky_layer(0.4, 1.0)), 0);
+    }
+    let settings = world.renderer.settings();
+    let shown = settings.background().expect("the stand-in sky draws");
+    assert!(
+        shown.intensity < 0.5,
+        "the stand-in's gain dims its own sky: {}",
+        shown.intensity
+    );
+    assert_eq!(
+        settings.layer_intensity(),
+        0.5,
+        "the layer keeps the background's own intensity"
+    );
 }
 
 #[test]

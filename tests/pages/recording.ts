@@ -6,11 +6,12 @@ import { createEngine, type Engine } from '@null3d/engine';
 /** What each frame gave the sketch, for the test to compare across a recording and its replay. */
 const log: string[] = [];
 
-/** What the test reads: the frame log, the engine, and whether the start ended. */
+/** What the test reads: the frame log, the engine, whether the start ended and the scene settled. */
 const scope = globalThis as {
 	recordingLog?: string[];
 	null3dEngine?: Engine;
 	recordingReady?: boolean;
+	recordingSettled?: boolean;
 	recordingError?: string;
 };
 scope.recordingLog = log;
@@ -29,6 +30,9 @@ createEngine({
 	.then((engine) => {
 		scope.null3dEngine = engine;
 		scope.recordingReady = true;
+		void engine.settled.then(() => {
+			scope.recordingSettled = true;
+		});
 	})
 	.catch((error: unknown) => {
 		scope.recordingError = error instanceof Error ? error.message : String(error);

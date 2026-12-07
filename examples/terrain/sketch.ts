@@ -35,15 +35,9 @@ function noise(x: number, y: number): number {
 	const yi = Math.floor(y);
 	const u = smooth(x - xi);
 	const v = smooth(y - yi);
-	return (
-		math.lerp(
-			math.lerp(hash(xi, yi), hash(xi + 1, yi), u),
-			math.lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u),
-			v,
-		) *
-			2 -
-		1
-	);
+	const near = math.lerp(hash(xi, yi), hash(xi + 1, yi), u);
+	const far = math.lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u);
+	return math.lerp(near, far, v) * 2 - 1;
 }
 
 /** Octaves of noise, each twice as fine and half as strong. */
@@ -129,17 +123,24 @@ export default defineSketch(async (ctx) => {
 	}
 	boulders.markDirty();
 
+	/** Poses the camera on its slow circle over the valley, or in the view that a cost page holds. */
+	const circle = (now: number): void => {
+		const t = STILL ? 1.57 : now * 0.05;
+		const [x, z] = [Math.sin(t) * 230, Math.cos(t) * 230];
+		const [ax, az] = [Math.sin(t + 0.55) * 330, Math.cos(t + 0.55) * 330];
+		camera.setPosition(x, ground(x, z) + 32, z);
+		camera.lookAt(ax, ground(ax, az) + 3, az);
+	};
+
+	// The first view's ground builds while the setup runs, so the first frame never lacks it.
 	const eye = vec3.create();
+	circle(0);
+	camera.getPosition(eye);
+	terrain.update(eye);
+	await terrain.ready;
 	return {
 		onUpdate(dt) {
-			// A slow circle over the valley, or the view that a cost page holds in one place.
-			if (!view.userCamera) {
-				const t = STILL ? 1.57 : time.now * 0.05;
-				const [x, z] = [Math.sin(t) * 230, Math.cos(t) * 230];
-				const [ax, az] = [Math.sin(t + 0.55) * 330, Math.cos(t + 0.55) * 330];
-				camera.setPosition(x, ground(x, z) + 32, z);
-				camera.lookAt(ax, ground(ax, az) + 3, az);
-			}
+			if (!view.userCamera) circle(time.now);
 			camera.getWorldPosition(eye);
 			terrain.update(eye);
 			view.update(dt);

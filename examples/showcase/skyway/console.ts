@@ -102,7 +102,7 @@ export function createConsole(
 	 */
 	const sightOf = (groups: readonly HudGroup[]): string => {
 		const open = groups[tab];
-		const hour = open?.slider ? Math.floor(open.slider.value * 60) : -1;
+		const hour = open?.slider ? (open.slider.readout ?? Math.floor(open.slider.value * 60)) : -1;
 		const lit = (buttons: readonly HudButton[] | undefined) =>
 			(buttons ?? []).map((button) => `${button.label}${button.active ? '+' : '-'}`).join();
 		return `${tab}|${groups.map((group) => group.title).join()}|${hour}|${lit(open?.buttons)}|${lit(open?.extras)}`;
@@ -194,7 +194,7 @@ export function createConsole(
 			const height = Math.min(ROW, room / Math.max(1, rows));
 			y += (room - height * rows) / 2;
 			if (slider) {
-				// The hour bar: a track with the value's share lit, and a press sets the value there.
+				// The slider: a track with the value's share lit, and a press sets the value there.
 				const width = SIZE.width - PAD * 2;
 				const share = (slider.value - slider.min) / (slider.max - slider.min);
 				c.fillStyle = '#0d2633';
@@ -208,7 +208,7 @@ export function createConsole(
 				const hours = Math.floor(slider.value);
 				const minutes = Math.floor((slider.value - hours) * 60);
 				c.fillText(
-					`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
+					slider.readout ?? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`,
 					PAD + 14,
 					y + height / 2,
 				);

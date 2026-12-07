@@ -6,6 +6,7 @@ import { messageOf } from '../../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import { DeviceLossState, GpuLostError } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
@@ -371,6 +372,11 @@ export class WebGPUBackend {
 	 * and takes the faster one. `images` holds the images that uploads read, which the thread that
 	 * draws keeps across GPU devices; by default the backend has its own.
 	 */
+	/** What the device's loss promise says, read when a GPU call fails. */
+	private readonly lossState: DeviceLossState;
+	/** True once a failed command's values were logged, so one report suffices. */
+	private failedCommandLogged = false;
+
 	constructor(
 		readonly device: GPUDevice,
 		private readonly context: GPUCanvasContext | undefined,
@@ -379,6 +385,7 @@ export class WebGPUBackend {
 		private readonly routes = new UploadRoutes(),
 		images?: ImageTable,
 	) {
+		this.lossState = new DeviceLossState(device);
 		this.canvasFormat = canvasFormat;
 		this.pipelines = new Pipelines(device, shaders);
 		this.pipelines.prebuildMipmaps();
@@ -1059,13 +1066,17 @@ export class WebGPUBackend {
 		try {
 			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 				if (!this.computeReady(template, permutation)) return undefined;
-				done = this.device.createComputePipelineAsync(
-					this.pipelines.compute(template, permutation),
-				);
+				const descriptor = this.pipelines.compute(template, permutation);
+				done = this.device
+					.createComputePipelineAsync(descriptor)
+					.finally(() => this.pipelines.release(descriptor));
 			} else {
 				if (this.joins.joined(template) || !this.templateReady(template, permutation))
 					return undefined;
-				done = this.device.createRenderPipelineAsync(this.renderDescriptor(words, a));
+				const descriptor = this.renderDescriptor(words, a);
+				done = this.device
+					.createRenderPipelineAsync(descriptor)
+					.finally(() => this.pipelines.release(descriptor));
 			}
 		} catch {
 			return undefined;
@@ -1153,7 +1164,12 @@ export class WebGPUBackend {
 						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
 					);
 				Promise.resolve()
-					.then(() => this.device.createRenderPipelineAsync(this.renderDescriptor(operands, 0)))
+					.then(() => {
+						const descriptor = this.renderDescriptor(operands, 0);
+						return this.device
+							.createRenderPipelineAsync(descriptor)
+							.finally(() => this.pipelines.release(descriptor));
+					})
 					.then((pipeline) => {
 						// A pipeline destroyed meanwhile stays gone, and a later swap wins.
 						if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
@@ -1203,9 +1219,11 @@ export class WebGPUBackend {
 					if (build.wgsl) this.pipelines.prepareModule(name, build.wgsl);
 		for (const [template, bits] of compute ?? []) {
 			try {
+				const descriptor = this.pipelines.compute(template, bits);
 				this.device
-					.createComputePipelineAsync(this.pipelines.compute(template, bits))
-					.catch(() => undefined);
+					.createComputePipelineAsync(descriptor)
+					.catch(() => undefined)
+					.finally(() => this.pipelines.release(descriptor));
 			} catch (error) {
 				if (!this.reportUnavailable(error, `compute pass ${template}`)) throw error;
 			}
@@ -1225,13 +1243,17 @@ export class WebGPUBackend {
 			const permutation = operands[2] as number;
 			if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 				if (!this.computeReady(template, permutation)) return undefined;
-				return this.device.createComputePipelineAsync(
-					this.pipelines.compute(template, permutation),
-				);
+				const descriptor = this.pipelines.compute(template, permutation);
+				return this.device
+					.createComputePipelineAsync(descriptor)
+					.finally(() => this.pipelines.release(descriptor));
 			}
 			if (this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			return this.device.createRenderPipelineAsync(this.renderDescriptor(operands, 0));
+			const descriptor = this.renderDescriptor(operands, 0);
+			return this.device
+				.createRenderPipelineAsync(descriptor)
+				.finally(() => this.pipelines.release(descriptor));
 		});
 	}
 
@@ -1245,7 +1267,15 @@ export class WebGPUBackend {
 		this.early = undefined;
 		this.ahead.clear();
 		this.aheadByKey.clear();
+		// Modules prepared for pipelines that did not come are not kept once the first frame has
+		// drawn: each live module costs Safari's GPU process memory.
+		this.pipelines.releasePrepared();
 		return this.listing.take();
+	}
+
+	/** The shader modules that the pipelines being built still hold, for tests. */
+	get liveModules(): number {
+		return this.pipelines.liveModules;
 	}
 
 	/**
@@ -1354,13 +1384,22 @@ export class WebGPUBackend {
 			}
 			const early = background ? this.early?.take(op, words, a) : undefined;
 			if (early) {
+				this.pipelines.release(descriptor);
 				this.adopt(this.computePipelines, id, early);
 				return;
 			}
 			if (!background) {
-				this.computePipelines[id] =
-					(this.takeAhead(op, words, a) as GPUComputePipeline | undefined) ??
-					device.createComputePipeline(descriptor);
+				const ahead = this.takeAhead(op, words, a) as GPUComputePipeline | undefined;
+				if (ahead) {
+					this.pipelines.release(descriptor);
+					this.computePipelines[id] = ahead;
+					return;
+				}
+				try {
+					this.computePipelines[id] = device.createComputePipeline(descriptor);
+				} finally {
+					this.pipelines.release(descriptor);
+				}
 				return;
 			}
 			this.computePipelines[id] = null;
@@ -1368,10 +1407,12 @@ export class WebGPUBackend {
 			this.running++;
 			device.createComputePipelineAsync(descriptor).then(
 				(pipeline) => {
+					this.pipelines.release(descriptor);
 					this.running--;
 					this.built(this.computePipelines, id, pipeline);
 				},
 				(error: unknown) => {
+					this.pipelines.release(descriptor);
 					this.running--;
 					this.failed(error);
 				},
@@ -1410,7 +1451,11 @@ export class WebGPUBackend {
 			}
 			const descriptor = this.describedRender(words, a);
 			if (descriptor === null) return;
-			this.renderPipelines[id] = device.createRenderPipeline(descriptor);
+			try {
+				this.renderPipelines[id] = device.createRenderPipeline(descriptor);
+			} finally {
+				this.pipelines.release(descriptor);
+			}
 			return;
 		}
 		const descriptor = this.describedRender(words, a);
@@ -1421,11 +1466,13 @@ export class WebGPUBackend {
 		const start = performance.now();
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
+				this.pipelines.release(descriptor);
 				this.running--;
 				if (joined) this.joins.built(template, performance.now() - start);
 				this.built(this.renderPipelines, id, pipeline);
 			},
 			(error: unknown) => {
+				this.pipelines.release(descriptor);
 				this.running--;
 				if (!joined) return this.refusedOnce({ id, template, permutation, descriptor }, error);
 				this.builds--;
@@ -1513,10 +1560,12 @@ export class WebGPUBackend {
 		this.running++;
 		this.device.createRenderPipelineAsync(build.descriptor).then(
 			(pipeline) => {
+				this.pipelines.release(build.descriptor);
 				this.running--;
 				this.built(this.renderPipelines, build.id, pipeline);
 			},
 			(error: unknown) => {
+				this.pipelines.release(build.descriptor);
 				this.running--;
 				this.builds--;
 				// A pipeline destroyed meanwhile is no loss.
@@ -1581,9 +1630,77 @@ export class WebGPUBackend {
 	/**
 	 * Replays the draw list in `words[start, end)`. `floats` views the same memory as `words`, for
 	 * float operands; the caller keeps both views and rebuilds them only when engine memory grows.
-	 * `memory` is the engine memory that WriteBuffer commands read from.
+	 * `memory` is the engine memory that WriteBuffer commands read from. A lost device turns the
+	 * call's own validation error into the loss, so the page hears E1302 rather than a raw failure
+	 * from whichever command came first.
 	 */
 	replay(
+		words: Uint32Array,
+		floats: Float32Array,
+		start: number,
+		end: number,
+		memory: ArrayBufferLike,
+		draws = true,
+	): void {
+		try {
+			this.replayCommands(words, floats, start, end, memory, draws);
+		} catch (error) {
+			const lost = this.lossState.lost;
+			if (lost !== undefined) {
+				this.logFailedCommand(error, words);
+				throw new GpuLostError(lost);
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * The reason the device was lost, when a failed command's own error does not prove it by
+	 * itself. An error that no loss explains is not a loss, and reaches the caller unchanged.
+	 */
+	confirmLoss(error: unknown): Promise<string | undefined> {
+		return this.lossState.confirm(error);
+	}
+
+	/**
+	 * Says once which command failed and the values that it was given, with the device's limits, so
+	 * a report from a device names what the browser rejected. The replay stops at this command.
+	 */
+	private logFailedCommand(error: unknown, words: Uint32Array): void {
+		if (this.failedCommandLogged) return;
+		this.failedCommandLogged = true;
+		const word = this.replayWord;
+		const a = word + 1;
+		const op = this.replayOp;
+		const value = (at: number) => words[at] as number;
+		let detail: string;
+		switch (op) {
+			case G.OP_CREATE_TEXTURE:
+				detail = `createTexture size ${value(a + 1)}x${value(a + 2)}x${value(a + 3)}, format ${this.format(value(a + 4))}, usage ${value(a + 5)}, samples ${value(a + 6)}, mips ${value(a + 7)}, view dimension ${value(a + 8)}`;
+				break;
+			case G.OP_CREATE_TEXTURE_VIEW:
+			case G.OP_CREATE_BIND_VIEW:
+				detail = `createView of texture ${value(a + 1)}, base mip ${value(a + 2)}, base layer ${value(a + 3)}`;
+				break;
+			case G.OP_CREATE_BUFFER:
+				detail = `createBuffer size ${value(a + 1)}, usage ${value(a + 2)}`;
+				break;
+			case G.OP_WRITE_BUFFER:
+				detail = `writeBuffer to buffer ${value(a)}, offset ${value(a + 1)}, source ${value(a + 2)}, size ${value(a + 3)}`;
+				break;
+			case G.OP_COPY_BUFFER_TO_BUFFER:
+				detail = `copyBufferToBuffer from ${value(a)} at ${value(a + 1)} to ${value(a + 2)} at ${value(a + 3)}, size ${value(a + 4)}`;
+				break;
+			default:
+				detail = `command ${op} at word ${word}`;
+		}
+		const limits = this.device.limits;
+		console.error(
+			`null3D: the GPU rejected ${detail}. The device reports maxBufferSize ${limits.maxBufferSize}, maxStorageBufferBindingSize ${limits.maxStorageBufferBindingSize}, maxTextureDimension2D ${limits.maxTextureDimension2D}, maxTextureArrayLayers ${limits.maxTextureArrayLayers}: ${messageOf(error)}`,
+		);
+	}
+
+	private replayCommands(
 		words: Uint32Array,
 		floats: Float32Array,
 		start: number,

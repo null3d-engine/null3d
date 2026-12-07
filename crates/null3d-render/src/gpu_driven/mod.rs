@@ -2228,6 +2228,7 @@ impl GpuDrivenRenderer {
             parity,
             input.canvas,
             input.render_scale,
+            input.draws,
         ));
         self.graph.set_tone_curve(self.settings.tone_curve());
         self.graph.set_grading(self.settings.grades());
@@ -2316,7 +2317,8 @@ impl GpuDrivenRenderer {
         }));
         self.graph.set_skinning(self.skinning.dispatches());
         self.settings.prepare_probe_capture(input.frame);
-        self.settings.pace_views(input.canvas, input.render_scale);
+        self.settings
+            .pace_views(input.canvas, input.render_scale, input.draws);
         self.settings.mark_shown_views();
         // The shadow, motion and pick passes draw their layouts' materials, so each reads the pass
         // targets those materials sample: a compute pass finds its place before them.
@@ -2334,6 +2336,7 @@ impl GpuDrivenRenderer {
         // device draws the first frame of a held page at its capture, when no earlier frame made
         // them. Their contents wait for the frame's uploads below.
         self.create_feature_buffers(list)?;
+        self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
@@ -2623,7 +2626,7 @@ impl GpuDrivenRenderer {
         physical_sky::record_frame(
             &mut self.physical_sky,
             &mut self.settings,
-            (&self.pipelines, input.pipelines_built),
+            (&self.pipelines, input),
             camera_y,
             list,
             arena,
@@ -3440,8 +3443,14 @@ impl GpuDrivenRenderer {
             }
         }
         let storage = self.settings.meshes();
-        self.skinning
-            .upload(list, arena, input.animations, input.morphs, storage)?;
+        self.skinning.upload(
+            list,
+            arena,
+            input.animations,
+            input.morphs,
+            storage,
+            input.draws,
+        )?;
         let (scene, batches) = (input.scene, input.batches);
         self.sorted
             .gather(scene, batches, parity)
@@ -3911,9 +3920,11 @@ impl GpuDrivenRenderer {
             self.settings.take_pick();
         }
         // The occlusion check's counts copy once the camera's late culling phase has counted them,
-        // and the counts of the pieces' draws with them, or in a read of their own.
+        // and the counts of the pieces' draws with them, or in a read of their own. A frame that
+        // loads only counts nothing, so it copies none.
         let occlusion_read = plan.read && self.culling.occludes(ViewId::CAMERA);
         if (occlusion_read || read_pieces)
+            && input.draws
             && self.count_reads.record(
                 list,
                 ViewId::CAMERA,
@@ -3928,8 +3939,10 @@ impl GpuDrivenRenderer {
         {
             self.check.read_recorded();
         }
-        // A read of a compute pass's region copies it once the pass's runs have finished.
-        if let Some(mut read) = self.settings.take_pass_read()
+        // A read of a compute pass's region copies it once the pass's runs have finished, in a
+        // frame that draws: a frame that loads only runs no pass, so the read waits.
+        if input.draws
+            && let Some(mut read) = self.settings.take_pass_read()
             && let Some((texture, size)) = self.graph.read_target(read.view as usize)
         {
             read.layer = self.graph.read_layer(read.view as usize, read.layer);
@@ -3943,8 +3956,12 @@ impl GpuDrivenRenderer {
                 size,
             )?;
         }
-        self.tiles
-            .finish(input.frame, created_pipelines, input.pipelines_built);
+        self.tiles.finish(
+            input.frame,
+            created_pipelines,
+            input.pipelines_built,
+            input.draws,
+        );
         Ok(upload_everything)
     }
 

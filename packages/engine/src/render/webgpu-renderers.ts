@@ -15,7 +15,13 @@ import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { Counter, type FrameRecorder, Phase } from '../shared/metrics';
-import { deviceLoss, type GpuErrorReport, GpuErrorWatch, refusalText } from './loss';
+import {
+	DeviceLossState,
+	deviceLoss,
+	type GpuErrorReport,
+	GpuErrorWatch,
+	refusalText,
+} from './loss';
 import {
 	type FrameInput,
 	linearToSrgb,
@@ -67,6 +73,7 @@ class WebGPURenderer implements Renderer {
 	private readonly clearColor = Float32Array.of(0, 0, 0, 1);
 	readonly completions: QueueCompletion | undefined;
 	private simulated = false;
+	private readonly lossState: DeviceLossState;
 	readonly lost: Promise<string>;
 	readonly errors: GpuErrorWatch;
 
@@ -77,6 +84,7 @@ class WebGPURenderer implements Renderer {
 		metrics: ArrayBufferLike | undefined,
 		gpuError?: GpuErrorReport,
 	) {
+		this.lossState = new DeviceLossState(device);
 		this.lost = deviceLoss(device, () => this.simulated);
 		this.errors = new GpuErrorWatch(device, gpuError);
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
@@ -143,6 +151,10 @@ class WebGPURenderer implements Renderer {
 		this.device.destroy();
 	}
 
+	confirmLoss(error: unknown): Promise<string | undefined> {
+		return this.lossState.confirm(error);
+	}
+
 	finished(): Promise<void> {
 		return this.device.queue.onSubmittedWorkDone();
 	}
@@ -176,6 +188,7 @@ class WebGPUSceneRenderer implements Renderer {
 	 */
 	private culledLoading = false;
 	private destroyed = false;
+	private readonly lossState: DeviceLossState;
 	readonly lost: Promise<string>;
 	readonly errors: GpuErrorWatch;
 
@@ -199,6 +212,7 @@ class WebGPUSceneRenderer implements Renderer {
 		lists: PipelineLists,
 		gpuError?: GpuErrorReport,
 	) {
+		this.lossState = new DeviceLossState(device);
 		this.lost = deviceLoss(device, () => this.simulated);
 		this.errors = new GpuErrorWatch(device, gpuError);
 		this.slots = new Int32Array(control);
@@ -319,6 +333,10 @@ class WebGPUSceneRenderer implements Renderer {
 	simulateLoss(): void {
 		this.simulated = true;
 		this.device.destroy();
+	}
+
+	confirmLoss(error: unknown): Promise<string | undefined> {
+		return this.lossState.confirm(error);
 	}
 
 	finished(): Promise<void> {

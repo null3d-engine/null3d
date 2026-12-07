@@ -34,7 +34,7 @@ import {
 	type WaterShape,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
-import { type CameraBounds, createCinematic, type Shot } from '../../lib/cinematic';
+import { type CameraBounds, createCinematic, routeStart, type Shot } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
@@ -429,18 +429,22 @@ export default defineSketch(async (ctx) => {
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
 	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
-	else
-		void garden.then(async (models) => {
-			// The garden joins hidden, so its pipelines and its group's textures are ready before it
-			// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
-			// can move for a frame or two; the picture references are drawn from the settled scene.
-			const collected = collectCreations(scene);
-			createGarden(withScene(ctx, collected.scene), models, detail.rock, detail.texture);
-			collected.hide();
-			await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
-			collected.show();
-			stood();
-		}, failed);
+	else {
+		// The page's loading card waits for the garden to stand, or for its load to fail.
+		engine.settleAfter(
+			garden.then(async (models) => {
+				// The garden joins hidden, so its pipelines and its group's textures are ready before it
+				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
+				// can move for a frame or two; the picture references are drawn from the settled scene.
+				const collected = collectCreations(scene);
+				createGarden(withScene(ctx, collected.scene), models, detail.rock, detail.texture);
+				collected.hide();
+				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
+				collected.show();
+				stood();
+			}, failed),
+		);
+	}
 	createSteps(ctx, detail.rock, detail.texture);
 	const stones = createStones(
 		ctx,
@@ -454,19 +458,21 @@ export default defineSketch(async (ctx) => {
 			page.post('loading', 'Planting the garden');
 			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx));
 		} else
-			void firstFrame
-				.then(() => loadPlants(ctx, LATER))
-				.then(async (models) => {
-					// The plants join hidden, so their pipelines and their group's textures are ready
-					// before they show in one frame.
-					const collected = collectCreations(scene);
-					const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
-					collected.hide();
-					await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
-					collected.show();
-					plants = made;
-					stood();
-				}, failed);
+			engine.settleAfter(
+				firstFrame
+					.then(() => loadPlants(ctx, LATER))
+					.then(async (models) => {
+						// The plants join hidden, so their pipelines and their group's textures are ready
+						// before they show in one frame.
+						const collected = collectCreations(scene);
+						const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+						collected.hide();
+						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
+						collected.show();
+						plants = made;
+						stood();
+					}, failed),
+			);
 	}
 	const water = WITHOUT.has('water')
 		? undefined
@@ -652,6 +658,7 @@ export default defineSketch(async (ctx) => {
 
 	const film = createCinematic(ctx, camera, {
 		shots: WATER_CLOSE ? [CLOSE_SHOT] : SHOTS,
+		start: routeStart(params),
 		target,
 		groups: controls.groups,
 		bounds: { ...BOUNDS, ground: cameraFloor },

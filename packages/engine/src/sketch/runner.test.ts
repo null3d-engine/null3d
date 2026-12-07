@@ -630,6 +630,7 @@ async function start(
 		resident,
 		groupResident,
 		groupResidentFull,
+		settled,
 		stall,
 		textureProgress,
 	}: {
@@ -677,6 +678,8 @@ async function start(
 		groupResident?: (group: string) => void;
 		/** How the page hears that one residency group's full chains reached the GPU. */
 		groupResidentFull?: (group: string) => void;
+		/** How the page hears that the scene settled. */
+		settled?: () => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
 		/** How the page hears of each residency group's texture loads. */
@@ -771,6 +774,7 @@ async function start(
 			texturesResident: resident,
 			resident: groupResident,
 			residentFull: groupResidentFull,
+			settled,
 			textureStall: stall,
 			textureProgress,
 		},
@@ -2782,6 +2786,389 @@ describe("SketchRunner and the sketch's first frame", () => {
 		await settle();
 		expect(reached).toBe(true);
 		await context.engine.firstFrame;
+	});
+});
+
+describe('SketchRunner and the settled signal', () => {
+	/** Lets every promise reaction that is due run. */
+	const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	/**
+	 * A live runner that steps a frame each 50 ms of page time from 0, with no pause, so the
+	 * sketch's clock follows the page's. `heard` gets the page time of each `settled` report.
+	 * `frames` steps on by `ms`, `pause` takes one step `ms` later, `firstFrame` marks the GPU's
+	 * first frame done, which the next step reaches, and `now` gives the time of the last step.
+	 */
+	const settling = async (
+		callbacks: (context: SketchContext) => object = () => ({}),
+		options: Parameters<typeof start>[2] = {},
+	) => {
+		const heard: number[] = [];
+		let at = 0;
+		const started = await start((context) => callbacks(context), undefined, {
+			...options,
+			settled: () => heard.push(at),
+		});
+		const { runner, metrics } = started;
+		runner.step(at);
+		return {
+			...started,
+			heard,
+			now: () => at,
+			frames: (ms: number) => {
+				const end = at + ms;
+				while (at < end) {
+					at = Math.min(at + 50, end);
+					runner.step(at);
+				}
+			},
+			pause: (ms: number) => {
+				at += ms;
+				runner.step(at);
+			},
+			firstFrame: () => new FrameRecorder(metrics, Role.Render).markFirstFrameDone(),
+		};
+	};
+
+	/**
+	 * Checks that the scene settles one quiet window after the step at `quiet`, and not before:
+	 * silent through the frame 50 ms short of the window, and heard by the frame 50 ms past it.
+	 */
+	const settlesAfterWindow = (scene: Awaited<ReturnType<typeof settling>>, quiet: number): void => {
+		scene.frames(quiet + 250 - scene.now());
+		expect(scene.heard).toEqual([]);
+		scene.frames(100);
+		expect(scene.heard.length).toBe(1);
+		expect(scene.heard[0]).toBeGreaterThanOrEqual(quiet + 300);
+		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
+	};
+
+	it('settles one quiet window after the first frame, and never before that frame', async () => {
+		const scene = await settling();
+		scene.frames(2000);
+		expect(scene.heard).toEqual([]);
+		scene.firstFrame();
+		scene.frames(50);
+		settlesAfterWindow(scene, scene.now());
+	});
+
+	/** The texture figures that a test gives the page, and the load that it started. */
+	interface Textures {
+		/** Textures that wait to upload, all in the first view. */
+		waiting: number;
+		/** Residency groups whose full chains wait, with bit `n` for group `n`. */
+		full: number;
+		load?: { end(): void };
+	}
+
+	/** A scene that a busy state acts on. */
+	interface Busy {
+		context: SketchContext;
+		control: ReturnType<typeof controlViews>;
+		textures: Textures;
+	}
+
+	/** Each state that keeps the scene busy: `busy` starts it and `clear` ends it. */
+	const BUSY_STATES: { name: string; busy: (scene: Busy) => void; clear: (scene: Busy) => void }[] =
+		[
+			{
+				name: 'a texture load runs',
+				busy: ({ context, textures }) => {
+					textures.load = context.textures.residency.begin(undefined, 'assets.loadTexture');
+				},
+				clear: ({ textures }) => textures.load?.end(),
+			},
+			{
+				name: 'a texture waits to upload',
+				busy: ({ textures }) => {
+					textures.waiting = 2;
+				},
+				clear: ({ textures }) => {
+					textures.waiting = 0;
+				},
+			},
+			{
+				name: 'a texture waits for its full chain',
+				busy: ({ textures }) => {
+					textures.full = 1;
+				},
+				clear: ({ textures }) => {
+					textures.full = 0;
+				},
+			},
+			{
+				name: 'a pipeline builds',
+				busy: ({ control }) => Atomics.store(control.slots, Slot.PipelinesBuilding, 1),
+				clear: ({ control }) => Atomics.store(control.slots, Slot.PipelinesBuilding, 0),
+			},
+		];
+
+	for (const state of BUSY_STATES)
+		for (const from of ['the setup', 'play'] as const)
+			it(`holds the signal while ${state.name} from ${from}, and settles one quiet window after it ends`, async () => {
+				const textures: Textures = { waiting: 0, full: 0 };
+				let context: SketchContext | undefined;
+				const scene = await settling(
+					(ctx) => {
+						context = ctx;
+						return {};
+					},
+					{
+						answers: {
+							textureStat: waitingTextures(
+								() => textures.waiting,
+								() => (textures.waiting > 0 ? 1 : 0),
+								() => (textures.waiting > 0 ? 1 : textures.full),
+							),
+						},
+					},
+				);
+				const busy: Busy = { context: context as SketchContext, control: scene.control, textures };
+				if (from === 'the setup') state.busy(busy);
+				scene.firstFrame();
+				scene.frames(50);
+				if (from === 'play') {
+					// The state starts inside the first frame's quiet window.
+					scene.frames(200);
+					state.busy(busy);
+				}
+				scene.frames(3000);
+				expect(scene.heard).toEqual([]);
+				state.clear(busy);
+				scene.frames(50);
+				settlesAfterWindow(scene, scene.now());
+			});
+
+	for (const outcome of ['fulfils', 'rejects'] as const)
+		it(`holds the signal until each piece of work that the sketch named ${outcome}`, async () => {
+			const first = Promise.withResolvers<void>();
+			const second = Promise.withResolvers<void>();
+			const end = (work: PromiseWithResolvers<void>) =>
+				outcome === 'fulfils' ? work.resolve() : work.reject(new Error('the work failed'));
+			const scene = await settling((ctx) => {
+				ctx.engine.settleAfter(first.promise);
+				ctx.engine.settleAfter(second.promise);
+				return {};
+			});
+			scene.firstFrame();
+			scene.frames(3000);
+			expect(scene.heard).toEqual([]);
+			end(first);
+			await flush();
+			scene.frames(3000);
+			expect(scene.heard).toEqual([]);
+			end(second);
+			await flush();
+			scene.frames(50);
+			settlesAfterWindow(scene, scene.now());
+		});
+
+	it('starts the quiet window again when a load starts inside it', async () => {
+		let context: SketchContext | undefined;
+		const scene = await settling((ctx) => {
+			context = ctx;
+			return {};
+		});
+		scene.firstFrame();
+		scene.frames(50);
+		const firstQuiet = scene.now();
+		scene.frames(200);
+		const load = context?.textures.residency.begin(undefined, 'assets.loadTexture');
+		scene.frames(50);
+		load?.end();
+		scene.frames(50);
+		const quiet = scene.now();
+		// The first window has passed, but the load restarted it.
+		scene.frames(firstQuiet + 350 - scene.now());
+		expect(scene.heard).toEqual([]);
+		settlesAfterWindow(scene, quiet);
+	});
+
+	it("times the quiet window on the sketch's clock, which a pause of the page stops", async () => {
+		const scene = await settling();
+		scene.firstFrame();
+		scene.frames(50);
+		const quiet = scene.now();
+		scene.frames(200);
+		// The page resumes after a long pause, and its next frame counts no sketch time.
+		Atomics.add(scene.control.slots, Slot.Resumes, 1);
+		scene.pause(10_000);
+		expect(scene.heard).toEqual([]);
+		scene.frames(50);
+		expect(scene.heard).toEqual([]);
+		scene.frames(100);
+		expect(scene.heard.length).toBe(1);
+		expect(scene.heard[0]).toBeGreaterThan(quiet + 10_000);
+	});
+
+	it('reports once: work, loads and builds after the scene settled do not report it again', async () => {
+		let context: SketchContext | undefined;
+		const scene = await settling((ctx) => {
+			context = ctx;
+			return {};
+		});
+		scene.firstFrame();
+		scene.frames(50);
+		settlesAfterWindow(scene, scene.now());
+		context?.engine.settleAfter(new Promise(() => {}));
+		const load = context?.textures.residency.begin(undefined, 'assets.loadTexture');
+		Atomics.store(scene.control.slots, Slot.PipelinesBuilding, 1);
+		scene.frames(1000);
+		load?.end();
+		Atomics.store(scene.control.slots, Slot.PipelinesBuilding, 0);
+		scene.frames(1000);
+		expect(scene.heard.length).toBe(1);
+	});
+
+	/**
+	 * A live runner with a stand-in for the thread that draws, whose first frame is done, and whose
+	 * scene `setup` makes. `heard` gets the sketch time of each `settled` report. `frames` steps on
+	 * by `ms`, a frame each 50 ms, and `swap` brings in the scene that its setup makes, whose clock
+	 * starts again at 0.
+	 */
+	const swapping = async (setup: (context: SketchContext) => void = () => {}) => {
+		const heard: number[] = [];
+		let sketchMs = 0;
+		let timestamp = 0;
+		const started = await start(
+			(context) => {
+				setup(context);
+				return {};
+			},
+			undefined,
+			{
+				drawing: { presentedMs: 16, completedMs: 16 },
+				settled: () => heard.push(sketchMs),
+			},
+		);
+		const { runner, control, metrics } = started;
+		runner.step(timestamp);
+		new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+		return {
+			...started,
+			heard,
+			frames: (ms: number) => {
+				const end = sketchMs + ms;
+				while (sketchMs < end) {
+					timestamp += 50;
+					sketchMs += 50;
+					Atomics.store(control.slots, Slot.FramesPublished, runner.step(timestamp));
+					Atomics.notify(control.slots, Slot.FramesPublished);
+				}
+			},
+			swap: async (next: (context: SketchContext) => void = () => {}) => {
+				await runner.swap(
+					defineSketch((context) => {
+						next(context);
+						return {};
+					}),
+					'http://localhost/swapped.ts',
+					undefined,
+					{ stage: () => {} },
+				);
+				sketchMs = 0;
+			},
+		};
+	};
+
+	it('settles a scene that a swap brought in one quiet window after its own first frame', async () => {
+		const scene = await swapping();
+		try {
+			// The old scene turns quiet late on its own clock, and the swap comes inside its window.
+			Atomics.store(scene.control.slots, Slot.PipelinesBuilding, 1);
+			scene.frames(2000);
+			Atomics.store(scene.control.slots, Slot.PipelinesBuilding, 0);
+			scene.frames(100);
+			expect(scene.heard).toEqual([]);
+			await scene.swap();
+			scene.frames(1000);
+			expect(scene.heard.length).toBe(1);
+			expect(scene.heard[0]).toBeLessThanOrEqual(400);
+		} finally {
+			scene.stopDrawing();
+		}
+	});
+
+	it('lets a swap end the holds of work that the old scene named and that never ends', async () => {
+		const scene = await swapping((ctx) => ctx.engine.settleAfter(new Promise(() => {})));
+		try {
+			scene.frames(1000);
+			expect(scene.heard).toEqual([]);
+			await scene.swap();
+			scene.frames(1000);
+			expect(scene.heard.length).toBe(1);
+			expect(scene.heard[0]).toBeLessThanOrEqual(400);
+		} finally {
+			scene.stopDrawing();
+		}
+	});
+
+	it("keeps the new scene's holds when work that the old scene named ends after a swap", async () => {
+		const old = Promise.withResolvers<void>();
+		const fresh = Promise.withResolvers<void>();
+		const scene = await swapping((ctx) => ctx.engine.settleAfter(old.promise));
+		try {
+			scene.frames(500);
+			await scene.swap((ctx) => ctx.engine.settleAfter(fresh.promise));
+			old.resolve();
+			await flush();
+			scene.frames(1000);
+			expect(scene.heard).toEqual([]);
+			fresh.resolve();
+			await flush();
+			scene.frames(1000);
+			expect(scene.heard.length).toBe(1);
+		} finally {
+			scene.stopDrawing();
+		}
+	});
+
+	it(
+		'holds the signal while the preset check measures during play',
+		async () => {
+			const heard: boolean[] = [];
+			const { runner, control, metrics, updates, stopDrawing } = await start(
+				() => ({}),
+				undefined,
+				{
+					quality: { ...MEDIUM, check: 'during-play' },
+					drawing: { presentedMs: 16, completedMs: 16.5 },
+					settled: () => heard.push(updates.some((update) => update.checked)),
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				const { slots } = control;
+				const end = performance.now() + scaledBudget(8_000);
+				let time = 0;
+				// Frames of play, each once the stand-in for the thread that draws took the one before,
+				// until the scene settles.
+				while (heard.length === 0 && performance.now() < end) {
+					const published = Atomics.load(slots, Slot.FramesPublished);
+					if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
+						Atomics.store(slots, Slot.FramesPublished, runner.step(time));
+						time += 16;
+					}
+					await new Promise((resolve) => setTimeout(resolve, 1));
+				}
+				// The check measured for longer than the quiet window, and the scene settled only after it.
+				expect(heard).toEqual([true]);
+				expect(time).toBeGreaterThan(300);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it('leaves a held frame to the page, which settles it with the first frame: the held steps report nothing', async () => {
+		const heard: string[] = [];
+		const { runner } = await start(() => ({}), undefined, {
+			holdSeconds: 1,
+			settled: () => heard.push('settled'),
+		});
+		expect(runner.started).toBe(true);
+		expect(heard).toEqual([]);
 	});
 });
 

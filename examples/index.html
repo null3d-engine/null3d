@@ -522,9 +522,10 @@
 			   key hours never overlap on a narrow screen. */
 			.hud__slider { width: 100%; margin: 2px 0 10px; }
 			.hud__range { display: block; width: 100%; accent-color: #7fd1ff; }
-			.hud__marks { position: relative; height: 30px; margin-top: 7px; font-size: 10.5px; line-height: 1.25; color: rgb(255 255 255 / 0.7); }
+			.hud__marks { position: relative; height: 15px; margin-top: 7px; font-size: 10.5px; line-height: 1.25; color: rgb(255 255 255 / 0.7); }
+			.hud__marks--rows { height: 30px; }
 			.hud__mark { position: absolute; top: 0; white-space: nowrap; transform: translateX(-50%); }
-			.hud__mark:nth-child(even) { top: 15px; }
+			.hud__marks--rows .hud__mark:nth-child(even) { top: 15px; }
 			.hud__buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 			/* A value that wraps round, as the hour does, draws as a dial with a readout beside it: the
 			   ring holds the sky's color at each hour, with midnight at the bottom and noon at the top,
@@ -1140,6 +1141,19 @@
 					color: #9cc2ff;
 				}
 			}
+			/* With ?ui=off the scene shows alone, for a screen recording: the demo's controls hide over
+			   it, and the page's own bar and sidebar make way for a stage that fills the window. */
+			[data-ui="off"] .corner,
+			[data-ui="off"] .choices,
+			[data-ui="off"] .hud,
+			[data-ui="off"] .pad,
+			[data-ui="off"] .sound-toggle,
+			[data-ui="off"] .hud__toast { display: none !important; }
+			body:has(.stage[data-ui="off"]) { display: block; }
+			body:has(.stage[data-ui="off"]) .bar,
+			body:has(.stage[data-ui="off"]) .sidebar,
+			body:has(.stage[data-ui="off"]) .backdrop { display: none; }
+			.stage[data-ui="off"] { position: fixed; inset: 0; }
 			@media (prefers-reduced-motion: reduce) {
 				.sidebar, .sidebar.open { transition: none; }
 				.loader { transition: none; }

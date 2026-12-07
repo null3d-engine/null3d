@@ -104,7 +104,7 @@ The rules for one mesh:
   as only the drawing code had held it.
 - The environment counts at an intensity above 0, on a material whose `envIntensity` is above 0.
   It lights a colored reflection, and a diffuse part whose `environmentDiffuse` is not false
-  ([D-450](D-450-light-mapped-surface-shading.md)).
+  ([D-457](D-457-light-mapped-surface-shading.md)).
 - The probe grid counts at an intensity and an `environmentWeight` above 0, on a diffuse part
   whose `environmentDiffuse` is not false, where the build reads the grid. The material's
   `envIntensity` does not scale the grid in the shader, so it does not here. At an
@@ -147,7 +147,7 @@ which counts from 1. Textures have no naming rule to follow, so the engine's pla
 
 - One setting covers W1443 and W1446. The default is `'warn'`, as for `lightMapUvCheck`
   ([D-447](D-447-light-map-padding-and-uv-check.md)) and `directionCheck`
-  ([D-449](D-449-light-map-diagnostics-and-warning-codes.md)): a development build warns once for
+  ([D-456](D-456-light-map-diagnostics-and-warning-codes.md)): a development build warns once for
   each mesh and cause, and a release build checks nothing. The value `'error'` throws E1439 in
   every build, and `'off'` checks nothing. A default of `'error'` was rejected: a scene that a
   sketch lights in its first frame would fail its start.

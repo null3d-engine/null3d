@@ -297,6 +297,32 @@ fn a_still_character_added_during_play_keeps_its_pose_once_its_pipelines_are_bui
 }
 
 #[test]
+fn a_still_character_keeps_its_pose_only_from_a_frame_that_draws() {
+    // A frame that loads only drops the skinning pass's dispatches, so its regions keep no pose,
+    // and the first frame that draws skins the column again.
+    let (mut world, _) = skinned([0.0, 0.0, 0.0]);
+    world.animation_step = 0.0;
+    world.draws = false;
+    let mut mock = MockBackend::default();
+    let mut skinned = Vec::new();
+    for frame in 0..5 {
+        world.draws = frame >= 3;
+        world.step(&mut mock, frame == 0);
+        skinned.push(world.renderer.skinned_vertices());
+    }
+    assert_eq!(
+        skinned,
+        [
+            RINGS * AROUND,
+            RINGS * AROUND,
+            RINGS * AROUND,
+            RINGS * AROUND,
+            0
+        ]
+    );
+}
+
+#[test]
 fn the_skinned_layout_takes_eight_bit_directions_unless_the_mode_asks_for_floats() {
     for (skinning, stride) in [(SkinningMode::LEAN, 24), (SkinningMode::FULL, 32)] {
         let mut world = World::with_config(RendererConfig {

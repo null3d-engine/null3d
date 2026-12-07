@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
+import { GpuLostError } from '../../render/loss';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
@@ -79,6 +80,14 @@ function fakeDevice() {
 	};
 	const pipeline = { getBindGroupLayout: () => ({}) };
 	const device = {
+		// A device that stays alive: its loss promise settles only if a test settles it.
+		lost: new Promise<{ reason: string; message: string }>(() => {}),
+		limits: {
+			maxBufferSize: 268435456,
+			maxStorageBufferBindingSize: 134217728,
+			maxTextureDimension2D: 8192,
+			maxTextureArrayLayers: 256,
+		},
 		createBindGroupLayout: () => ({}),
 		createPipelineLayout: () => ({}),
 		createShaderModule: () => ({}),
@@ -1216,5 +1225,61 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+});
+
+describe('a device that the browser took away', () => {
+	it('reports the loss rather than the command that happened to fail', async () => {
+		const fake = fakeDevice();
+		let settle: (info: { reason: string; message: string }) => void = () => {};
+		const lost = new Promise<{ reason: string; message: string }>((resolve) => {
+			settle = resolve;
+		});
+		const device = Object.assign(fake.device as unknown as GPUDevice, {
+			lost,
+			createTexture() {
+				throw new Error('GPUDevice.createTexture: Unable to create texture.');
+			},
+		});
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		settle({ reason: 'unknown', message: 'the GPU process ran out of memory' });
+		await Promise.resolve();
+		const words = drawList([
+			G.OP_CREATE_TEXTURE,
+			1,
+			4,
+			4,
+			1,
+			G.FORMAT_RGBA8_UNORM,
+			G.TEXTURE_USAGE_TEXTURE_BINDING,
+			1,
+			1,
+			G.VIEW_2D,
+		]);
+		expect(() => replay(backend, words)).toThrow(GpuLostError);
+	});
+
+	it('reports a range failure as a plain failure while the device stays alive', () => {
+		const fake = fakeDevice();
+		const device = fake.device as unknown as GPUDevice;
+		let wrote = false;
+		device.queue.writeBuffer = () => {
+			wrote = true;
+			throw new Error('Range consisting of offset and length are out of bounds.');
+		};
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		const words = drawList(
+			[G.OP_CREATE_BUFFER, 1, 256, G.BUFFER_USAGE_VERTEX | G.BUFFER_USAGE_COPY_SRC],
+			[G.OP_WRITE_BUFFER, 1, 0, 0, 4],
+		);
+		let thrown: unknown;
+		try {
+			replay(backend, words);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(wrote).toBe(true);
+		expect(thrown).toBeInstanceOf(Error);
+		expect(thrown).not.toBeInstanceOf(GpuLostError);
 	});
 });

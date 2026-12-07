@@ -115,10 +115,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(Number(attributes['data-null3d-pipelines-count'])).toBeGreaterThan(0);
 
 			// The page's performance timeline holds a mark of the same name at each time.
+			// The settled scene's mark comes after the start, whenever the scene's later work ends, and
+			// may come between the reads of the canvas and of the timeline, so the start's marks leave
+			// it out.
 			const entries = await page.evaluate(() =>
 				performance
 					.getEntriesByType('mark')
-					.filter((entry) => entry.name.startsWith('null3d-'))
+					.filter((entry) => entry.name.startsWith('null3d-') && entry.name !== 'null3d-settled')
 					.map((entry) => [entry.name, entry.startTime] as const),
 			);
 			expect(entries.map(([name]) => name).sort()).toEqual(

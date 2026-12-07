@@ -269,6 +269,35 @@ fn a_page_that_turns_the_accumulation_off_never_blends() {
     turned_off_never_blends(webgl2);
 }
 
+fn frames_that_load_only_never_blend<B: FrameBuilder>(mut world: World<B>) {
+    let mut device = device();
+    world.draws = false;
+    step(&mut world, &mut device);
+    for k in 0..8 {
+        step(&mut world, &mut device);
+        assert_eq!(world.renderer.still().samples(), 0, "frame {k}");
+    }
+    // The frames that draw then accumulate from the start.
+    world.draws = true;
+    let mut samples = Vec::new();
+    for _ in 0..4 {
+        step(&mut world, &mut device);
+        samples.push(world.renderer.still().samples());
+    }
+    assert_eq!(
+        samples[0], 0,
+        "the first frame that draws has nothing to compare"
+    );
+    assert!(samples[3] > 0, "{samples:?}");
+}
+
+#[test]
+fn frames_that_load_only_never_blend_into_the_history() {
+    let (webgpu, webgl2) = worlds(Antialias::Msaa);
+    frames_that_load_only_never_blend(webgpu);
+    frames_that_load_only_never_blend(webgl2);
+}
+
 /// The control slot that GPU occlusion culling's reads of its counts raise.
 const READ_SLOT: u32 = 60;
 /// Frames between two trials of GPU occlusion culling's check.

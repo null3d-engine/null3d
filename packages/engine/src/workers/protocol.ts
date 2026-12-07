@@ -297,6 +297,7 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
+	| { type: 'settled' }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
 	/** A load or a texture first named a residency group, which takes `id` from 0. */

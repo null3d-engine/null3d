@@ -12,6 +12,8 @@ import type { HudButton, HudGroup, HudModel, HudSlider } from './controls';
 
 export type { HudButton, HudGroup, HudModel } from './controls';
 
+/** The most labels that a slider shows on one row; more take turns between two rows. */
+const STAGGER_MARKS = 4;
 /** How long a tip stays after a press, in milliseconds. */
 const TIP_HOLD = 2800;
 
@@ -528,6 +530,8 @@ export function createHud(
 						range.addEventListener('input', () => post(group.name, range.value));
 						bindTip(range);
 						const marks = node('div', 'hud__marks');
+						// Many labels take turns between two rows, so neighbours never overlap.
+						marks.classList.toggle('hud__marks--rows', slider.marks.length > STAGGER_MARKS);
 						for (const mark of slider.marks) {
 							const label = node('span', 'hud__mark', mark.label);
 							const share = (mark.at - slider.min) / (slider.max - slider.min);

@@ -5,7 +5,6 @@
 
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
-import { TEXTURE_USAGE_TRANSIENT_ATTACHMENT } from '../generated/gpu';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
@@ -262,10 +261,9 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 			limits,
 			wgslLanguageFeatures: [...(gpu.wgslLanguageFeatures ?? [])].sort(),
 			preferredCanvasFormat: gpu.getPreferredCanvasFormat(),
-			// The engine passes its own usage bits to WebGPU, so the browser's must match them.
-			transientAttachments:
-				(globalThis.GPUTextureUsage as unknown as Record<string, number> | undefined)
-					?.TRANSIENT_ATTACHMENT === TEXTURE_USAGE_TRANSIENT_ATTACHMENT,
+			// The worker's device answers this; a browser can expose the usage constant without
+			// accepting the usage, so the constant alone proves nothing.
+			transientAttachments: false,
 			// The worker's probe measures this on the device that draws; until then the engine
 			// keeps its current path.
 			directDraws: false,
@@ -598,7 +596,12 @@ export async function probeCapabilities(
 		transferControlToOffscreen:
 			typeof HTMLCanvasElement === 'function' &&
 			'transferControlToOffscreen' in HTMLCanvasElement.prototype,
-		webgpu: { ...webgpu, directDraws, drawPath },
+		webgpu: {
+			...webgpu,
+			transientAttachments: probed && worker.transientAttachments,
+			directDraws,
+			drawPath,
+		},
 		webgl2,
 		worker,
 	};

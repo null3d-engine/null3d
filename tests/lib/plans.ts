@@ -2884,6 +2884,34 @@ export function skyPlan(): PlanItem<Check>[] {
 	];
 }
 
+/**
+ * The Aurora demo's sky layer on each draw path. The page records a frame and every GPU failure it
+ * heard, so a draw path that drops the layer shows as a dark sky with no green rather than passing.
+ */
+export function auroraPlan(): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...(
+			[
+				['medium', 'auto'],
+				['low', 'auto'],
+				['low', 'off'],
+				['high', 'auto'],
+			] as const
+		).map(([preset, direct]) =>
+			pageItem(
+				`aurora-layer-${preset}-${direct}`,
+				'aurora-probe',
+				{ kind: 'probe', tier: 'webgpu' },
+				{
+					switches: ['gpu=webgpu', `direct=${direct}`, `preset=${preset}`],
+					timeoutSeconds: 300,
+				},
+			),
+		),
+	];
+}
+
 /** The reflection plan's sizes of S1's reflection pass, with none first. */
 const REFLECTION_SIZES = [undefined, 'quarter', 'half'] as const;
 /** The reflection plan's rounds, and each benchmark page's warm-up and measured seconds. */
@@ -3411,6 +3439,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'lod-cost': lodCostPlan,
 	'two-step': twoStepPlan,
 	sky: skyPlan,
+	aurora: auroraPlan,
 	demos: demosPlan,
 	'showroom-shadow': showroomShadowPlan,
 	'showroom-fps': showroomFpsPlan,

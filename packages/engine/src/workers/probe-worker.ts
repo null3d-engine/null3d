@@ -6,6 +6,7 @@
 import { messageOf } from '../errors/message';
 import { type DrawPathReason, probeDrawPath } from '../gpu/webgpu/draw-path-probe';
 import { needsOwnArguments } from '../gpu/webgpu/indirect-arguments';
+import { probeTransientAttachments } from '../gpu/webgpu/transient';
 import type { PowerPreference } from '../page/capabilities';
 
 /**
@@ -28,6 +29,8 @@ export interface WorkerProbe {
 	directDraws: boolean;
 	/** Why the worker chose that draw path, or why it did not measure. */
 	drawPath: DrawPathReason;
+	/** True when the worker's device accepts the transient attachment usage. */
+	transientAttachments: boolean;
 	/** Why the WebGPU check failed, when it threw. The WebGL2 check's answer still holds. */
 	webgpuError?: string;
 }
@@ -58,6 +61,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 		offscreenWebGPU: false,
 		directDraws: false,
 		drawPath: 'no-probe',
+		transientAttachments: false,
 	};
 	// The adapter request runs while the WebGL2 test, which blocks this thread, does.
 	const adapterRequest = (async () =>
@@ -74,6 +78,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 		const adapter = await adapterRequest;
 		if (adapter) {
 			const device = await adapter.requestDevice();
+			result.transientAttachments = await probeTransientAttachments(device);
 			const context = new OffscreenCanvas(1, 1).getContext('webgpu');
 			if (context) {
 				context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });

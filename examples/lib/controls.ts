@@ -41,6 +41,8 @@ export interface HudSlider {
 	tip: string;
 	/** A dial that the slider draws as instead of a track, for a value that wraps round. */
 	dial?: HudDial;
+	/** The value as short text, for a display that shows it in words, such as a route's `2:06`. */
+	readout?: string;
 }
 
 /**

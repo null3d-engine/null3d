@@ -17,7 +17,7 @@ import { touchesRust } from './check-rust';
 import { scriptReferencesProblem } from './check-script-references';
 import { explainedFiles, growthReason, namesFile, sizeGrowthProblems } from './check-size-growth';
 import { checkCommitMessage as checkSkills, skillBearingFiles } from './check-skills-ack';
-import { keptCommits, squashedMessage } from './check-trailers';
+import { keptCommits, pullRequestCommits, squashedMessage } from './check-trailers';
 import {
 	checkAck,
 	findAckValue,
@@ -424,6 +424,26 @@ describe('keptCommits', () => {
 			const files = ['js/page.js', 'js/render-worker.js'];
 			expect([...explainedFiles(kept, files).keys()]).toEqual(['js/page.js']);
 			expect(kept[0]?.authoredAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+
+			// A squash whose message missed the commit with the trailer still finds it in the pull
+			// request's head on origin, and only the pull request's own plain commits count.
+			git('switch', '--quiet', 'main');
+			const before = git('rev-parse', 'HEAD');
+			git(
+				'commit',
+				'--quiet',
+				'--allow-empty',
+				'-m',
+				'feat(engine): grow a file (#7)\n\n* feat(engine): grow a file',
+			);
+			git('update-ref', 'refs/pull/7/head', 'feature');
+			git('remote', 'add', 'origin', dir);
+			const squash = keptCommits(`${before}..HEAD`, dir);
+			expect(explainedFiles(squash, files).size).toBe(0);
+			const pulled = pullRequestCommits(squash, before, dir);
+			expect(pulled.map(({ sha }) => sha)).toEqual([plain]);
+			expect([...explainedFiles(pulled, files).entries()]).toEqual([['js/page.js', plain]]);
+			expect(pullRequestCommits(keptCommits(`${plain}..feature`, dir), plain, dir)).toEqual([]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

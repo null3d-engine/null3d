@@ -1,4 +1,4 @@
-# D-450: Light-mapped surface shading: direction guard and environment diffuse
+# D-457: Light-mapped surface shading: direction guard and environment diffuse
 
 Status: decided and built. The guard is in the lit shader on every GPU path, and the option is a
 standard material value. Task: none.
@@ -252,7 +252,7 @@ Rejected:
 - The test reads every path with 16-bit floats of scene color. An even probe grid must add the same
   light over each relief quad and the map quad, within half a per cent.
 - Each load of the fixture's map, in both encodings, warns with the codes of
-  [D-449](D-449-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
+  [D-456](D-456-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
   576 of 8,192 radiance texels, and W1441 counts 180 of 2,048 direction texels.
 - The baked light demo puts a reflection probe over its room and two metal props on a layer that the
   probe leaves out. The room's light-mapped materials take `environmentDiffuse: false`.

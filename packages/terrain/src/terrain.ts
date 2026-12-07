@@ -194,6 +194,15 @@ export class Terrain {
 	private firstSelection = false;
 	/** The promise that settles when no selection or build waits. */
 	private settledResolve: (() => void) | undefined;
+	/** Resolves `ready`, once. */
+	private readyResolve: (() => void) | undefined;
+	/**
+	 * Resolves once the ground's first selection is built and draws, or the ground ends first. A
+	 * setup that calls `update` with the first view's camera position and awaits it draws its first
+	 * frame with the ground in place. Without that, the first frames draw before the ground's first
+	 * blocks are built, and show what lies under them.
+	 */
+	readonly ready: Promise<void>;
 	/** The first failure of the builder, which the ground reports once. */
 	private reportedFailure: Error | undefined;
 	/** True moves each block toward its parent's surface. */
@@ -272,6 +281,9 @@ export class Terrain {
 		options: TerrainOptions,
 		builder?: (options: TerrainBuilderOptions, listener: TerrainBuilderListener) => TerrainBuilder,
 	) {
+		this.ready = new Promise((resolve) => {
+			this.readyResolve = resolve;
+		});
 		const {
 			size,
 			chunkQuads = DEFAULT_QUADS,
@@ -534,18 +546,22 @@ export class Terrain {
 		this.builder.select(this.queuedX, this.queuedY, this.queuedZ, this.queuedScale);
 	}
 
-	/** Keeps the leaves that the builder picked, then builds the blocks of the first batch. */
+	/**
+	 * Keeps the leaves that the builder picked, then builds the blocks of the first batch. A newer
+	 * view replaces a selection that has not started, except the first: the ground has nothing to
+	 * draw until one selection is built, and the newer view's builds follow it.
+	 */
 	private selected(count: number): void {
 		if (this.ended) return;
-		// A newer view waits, so this selection would only be replaced: let it go.
-		if (this.hasQueued) {
+		const first = this.blocks.size === 0;
+		if (this.hasQueued && !first) {
 			this.busy = false;
 			this.pump();
 			return;
 		}
 		this.selectionCount = count;
 		this.cursor = 0;
-		this.firstSelection = this.blocks.size === 0;
+		this.firstSelection = first;
 		this.buildNext();
 	}
 
@@ -556,7 +572,7 @@ export class Terrain {
 	 */
 	private buildNext(): void {
 		if (this.ended) return;
-		if (this.hasQueued) {
+		if (this.hasQueued && !this.firstSelection) {
 			this.busy = false;
 			this.pump();
 			return;
@@ -593,7 +609,7 @@ export class Terrain {
 	/** Places the blocks that the builder wrote, then builds the next batch of the selection. */
 	private built(): void {
 		if (this.ended) return;
-		if (this.hasQueued) {
+		if (this.hasQueued && !this.firstSelection) {
 			this.busy = false;
 			this.pump();
 			return;
@@ -622,6 +638,10 @@ export class Terrain {
 	private finished(): void {
 		if (this.ended) return;
 		this.retire(this.buildingStamp);
+		if (this.firstSelection) {
+			this.firstSelection = false;
+			this.reachReady();
+		}
 		this.selectionCount = 0;
 		this.cursor = 0;
 		this.busy = false;
@@ -632,6 +652,9 @@ export class Terrain {
 
 	/** Reports a failed selection once, and lets the last complete ground stand. */
 	private failed(error: unknown): void {
+		// A ground whose first selection fails draws nothing, so nothing that waits for it waits on.
+		this.firstSelection = false;
+		this.reachReady();
 		this.busy = false;
 		this.selectionCount = 0;
 		this.cursor = 0;
@@ -651,6 +674,13 @@ export class Terrain {
 		}
 		if (this.hasQueued) this.pump();
 		else this.settle();
+	}
+
+	/** Resolves `ready`, once. */
+	private reachReady(): void {
+		const resolve = this.readyResolve;
+		this.readyResolve = undefined;
+		resolve?.();
 	}
 
 	/** Resolves the callers that wait for the ground to finish building. */
@@ -697,6 +727,7 @@ export class Terrain {
 		this.cursor = 0;
 		this.ended = true;
 		this.settle();
+		this.reachReady();
 	}
 
 	/**

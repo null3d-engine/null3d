@@ -73,10 +73,18 @@ const FILES_TO = 0.8;
 /** The share at which the scene's counted build begins and ends. */
 const BUILD_FROM = 0.8;
 const BUILD_TO = 0.98;
-/** The most of the main bar that a start shows before the first frame is drawn. */
+/** The most of a stretch that the bar shows before the work that ends it is done. */
 const ALMOST = 0.99;
 /** How long an uncounted stretch of work eases toward its ceiling, in ms. */
 const EASE_TAU = 2600;
+/**
+ * The share of the main bar that the start fills up to the first frame. The work that the scene
+ * does after its first frame fills the rest, so the bar reaches a whole only once the scene has
+ * settled.
+ */
+export const FIRST_FRAME_SHARE = 0.7;
+/** The part of the stretch after the first frame that the scene's counted work fills. */
+const COUNTED_AFTER = 0.85;
 
 /** A share kept inside the range that a bar can show. */
 function shareOf(value: number): number {
@@ -84,34 +92,98 @@ function shareOf(value: number): number {
 }
 
 /**
- * The overall progress of a start, as the overlay's main bar shows it. The countable stretches of a
- * start — the engine's download, the scene's files and the scene's build — fill fixed parts of the
- * bar. The stretches without a count, such as the engine starting and the workers starting, ease
- * toward a mark as time passes, so the main bar keeps moving while the work goes on. The bar holds
- * below a whole until the first frame is drawn.
+ * One stretch of a bar, from 0 to 1. Counted work raises a floor that the stretch never falls
+ * below. Work without a count eases toward a ceiling as time passes, so the bar keeps moving while
+ * the work goes on. The stretch holds below a whole until `finish`.
  */
-export class StartMeter {
+class EasedShare {
 	private floor = 0;
 	private from = 0;
 	private ceiling = 0;
 	private at = 0;
 	private easing = false;
 
-	/** The share that the main bar shows at `now`, from 0 to 1. */
-	value(now = performance.now()): number {
+	/** The share that the stretch shows at `now`, from 0 to 1. */
+	value(now: number): number {
 		if (!this.easing) return this.floor;
 		const eased = 1 - Math.exp(-(now - this.at) / EASE_TAU);
 		return Math.min(ALMOST, Math.max(this.floor, this.from + (this.ceiling - this.from) * eased));
 	}
 
+	/** True while uncounted work still has a part of the stretch to ease through. */
+	moving(now: number): boolean {
+		return this.easing && this.value(now) < this.ceiling - 0.005;
+	}
+
+	/** The work is done: a whole stretch. */
+	finish(): void {
+		this.floor = 1;
+		this.easing = false;
+	}
+
+	/** Raises the floor that counted work sets, which the stretch never falls below. */
+	raise(share: number): void {
+		const next = Math.min(ALMOST, Math.max(0, share));
+		if (next <= this.floor) return;
+		this.floor = next;
+		if (this.easing && this.floor >= this.ceiling) this.easing = false;
+	}
+
+	/**
+	 * Moves the ceiling `step` past the furthest that the stretch shows or eases toward, up to
+	 * `limit`, so each new part of uncounted work gains some of the stretch.
+	 */
+	easeOn(step: number, limit: number, now: number): void {
+		const current = Math.max(this.floor, this.value(now), this.ceiling);
+		this.easeTo(Math.min(limit, current + step), now);
+	}
+
+	/** Starts a part of uncounted work that eases from where the stretch is toward `ceiling`. */
+	easeTo(ceiling: number, now: number): void {
+		const current = Math.max(this.floor, this.value(now));
+		const next = Math.min(ALMOST, Math.max(ceiling, current));
+		// A part that already eases at least this far keeps its course.
+		if (this.easing && next <= this.ceiling) return;
+		this.from = current;
+		this.ceiling = next;
+		this.at = now;
+		this.easing = next - current > 0.005;
+	}
+}
+
+/**
+ * The overall progress of a start, as the overlay's main bar shows it. The start up to the first
+ * frame fills the first part of the bar: its countable stretches — the engine's download, the
+ * scene's files and the scene's build — fill fixed parts of it, and the stretches without a count,
+ * such as the engine starting and the workers starting, ease toward a mark as time passes. The
+ * work after the first frame fills the rest: the share of it that the scene counts, such as its
+ * later textures and its growth, and an easing stretch where it counts none. The bar reaches a
+ * whole only once the scene has settled.
+ */
+export class StartMeter {
+	private readonly start = new EasedShare();
+	private readonly after = new EasedShare();
+	private drawn = false;
+	private settled = false;
+
+	/**
+	 * The share that the main bar shows at `now`, from 0 to 1. It stays below a whole bar in whole
+	 * percent until the scene has settled.
+	 */
+	value(now = performance.now()): number {
+		if (this.settled) return 1;
+		if (!this.drawn) return FIRST_FRAME_SHARE * this.start.value(now);
+		return Math.min(ALMOST, FIRST_FRAME_SHARE + (1 - FIRST_FRAME_SHARE) * this.after.value(now));
+	}
+
 	/** True while uncounted work still has a stretch of bar to ease through. */
 	moving(now = performance.now()): boolean {
-		return this.easing && this.value(now) < this.ceiling - 0.005;
+		return this.drawn ? this.after.moving(now) : this.start.moving(now);
 	}
 
 	/** The overlay is up and the page begins its start. */
 	begin(now = performance.now()): void {
-		this.easeTo(0.1, now);
+		this.start.easeTo(0.1, now);
 	}
 
 	/**
@@ -119,23 +191,23 @@ export class StartMeter {
 	 * the share that the download fills.
 	 */
 	engine(share: number | undefined, now = performance.now()): void {
-		if (share === undefined || !Number.isFinite(share)) this.easeTo(ENGINE_SHARE, now);
-		else this.raise(ENGINE_SHARE * shareOf(share));
+		if (share === undefined || !Number.isFinite(share)) this.start.easeTo(ENGINE_SHARE, now);
+		else this.start.raise(ENGINE_SHARE * shareOf(share));
 	}
 
 	/** The engine waits for the memory that its core needs. */
 	waitForMemory(now = performance.now()): void {
-		this.easeTo(0.32, now);
+		this.start.easeTo(0.32, now);
 	}
 
 	/** The engine's core starts, which it reports no count of. */
 	core(now = performance.now()): void {
-		this.easeTo(0.45, now);
+		this.start.easeTo(0.45, now);
 	}
 
 	/** The engine's workers start, which it reports no count of. */
 	workers(now = performance.now()): void {
-		this.easeTo(0.6, now);
+		this.start.easeTo(0.6, now);
 	}
 
 	/**
@@ -143,46 +215,48 @@ export class StartMeter {
 	 * easing through the build that follows, which reports no count of its own.
 	 */
 	files(share: number, now = performance.now()): void {
-		this.raise(FILES_FROM + (FILES_TO - FILES_FROM) * shareOf(share));
-		if (share >= 1) this.easeTo(0.9, now);
+		this.start.raise(FILES_FROM + (FILES_TO - FILES_FROM) * shareOf(share));
+		if (share >= 1) this.start.easeTo(0.9, now);
 	}
 
 	/** A scene phase begins that reports no count, so the bar eases through it. */
 	scene(now = performance.now()): void {
-		const current = Math.max(this.floor, this.value(now), this.ceiling);
-		this.easeTo(Math.min(0.92, current + 0.08), now);
+		this.start.easeOn(0.08, 0.92, now);
 	}
 
 	/** The scene's counted build reached `share` of its work. A completed build eases toward the frame. */
 	build(share: number, now = performance.now()): void {
-		this.raise(BUILD_FROM + (BUILD_TO - BUILD_FROM) * shareOf(share));
-		if (share >= 1) this.easeTo(ALMOST, now);
+		this.start.raise(BUILD_FROM + (BUILD_TO - BUILD_FROM) * shareOf(share));
+		if (share >= 1) this.start.easeTo(ALMOST, now);
 	}
 
-	/** The first frame is drawn: a whole bar. */
+	/**
+	 * The first frame is drawn: the start's part of the bar is whole, and the work after the frame
+	 * eases through the rest until the scene counts it or settles.
+	 */
+	frameDrawn(now = performance.now()): void {
+		if (this.drawn) return;
+		this.start.finish();
+		this.drawn = true;
+		this.after.easeTo(0.6, now);
+	}
+
+	/**
+	 * The work after the first frame that the scene counts reached `share` of its whole. It fills
+	 * most of the stretch, and the uncounted work that ends the settle, such as the last uploads
+	 * and pipelines, eases through the rest.
+	 */
+	settling(share: number, now = performance.now()): void {
+		this.after.raise(COUNTED_AFTER * shareOf(share));
+		if (share >= 1) this.after.easeTo(ALMOST, now);
+	}
+
+	/** The scene has settled: a whole bar. */
 	finish(): void {
-		this.floor = 1;
-		this.easing = false;
-	}
-
-	/** Raises the floor that counted work sets, which the bar never falls below. */
-	private raise(share: number): void {
-		const next = Math.min(ALMOST, Math.max(0, share));
-		if (next <= this.floor) return;
-		this.floor = next;
-		if (this.easing && this.floor >= this.ceiling) this.easing = false;
-	}
-
-	/** Starts a stretch of uncounted work that eases from where the bar is toward `ceiling`. */
-	private easeTo(ceiling: number, now: number): void {
-		const current = Math.max(this.floor, this.value(now));
-		const next = Math.min(ALMOST, Math.max(ceiling, current));
-		// A stretch that already eases at least this far keeps its course.
-		if (this.easing && next <= this.ceiling) return;
-		this.from = current;
-		this.ceiling = next;
-		this.at = now;
-		this.easing = next - current > 0.005;
+		this.start.finish();
+		this.after.finish();
+		this.drawn = true;
+		this.settled = true;
 	}
 }
 

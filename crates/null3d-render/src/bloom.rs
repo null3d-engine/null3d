@@ -3,8 +3,9 @@
 //! run between the scene passes and the final pass (see [`crate::frame_graph`]):
 //!
 //! 1. Steps down: the first reads the scene color, limits it to what a 16-bit float holds, keeps
-//!    what passes the threshold, and takes a 13-tap filter with a Karis average into the base
-//!    level. The scene color holds exposed color (see [`crate::output`]), so the threshold and its
+//!    what passes the threshold, limits that to a ceiling above the threshold so that a sun's or a
+//!    moon's disc cannot hold every level past white, and takes a 13-tap filter with a Karis
+//!    average into the base level. The scene color holds exposed color (see [`crate::output`]), so the threshold and its
 //!    soft edge take the exposure too: a threshold keeps its meaning in color before the exposure. Each later step takes the same filter, without the average, from the level above
 //!    into a level of half its size.
 //! 2. Steps up: from the smallest level back to the base, each step reads the level below with a
@@ -12,7 +13,8 @@
 //!    blending into the same target. So the base level ends with every level's light in it, each
 //!    level holding its share of the glow.
 //! 3. The final pass reads the base level once and mixes, adds or screens it into the scene color
-//!    before the output transform.
+//!    before the output transform. It reads a coarse base, whose texels span many pixels, with a
+//!    cubic B-spline in four taps, so a small, bright light glows round rather than square.
 //!
 //! The levels have the canvas's shape and a fixed number of texels on its short side, so the glow
 //! keeps its size as a share of the screen at any pixel ratio, render scale or orientation. The
@@ -475,7 +477,25 @@ fn step_block(
     }
 }
 
-/// Texture reads per pixel of the canvas, counted over every step and the final pass's read, for
+/// The most texels on the short side of a base that the final pass reads with a cubic B-spline in
+/// four taps, as `final.wgsl` does: Low's base.
+const SMOOTH_READ_BASE: u32 = 128;
+/// How many canvas rows a row of such a base must span before the final pass reads it with the
+/// B-spline, as `final.wgsl` does.
+const SMOOTH_READ_TEXEL: f64 = 4.0;
+
+/// The final pass's reads of the base for each pixel: four taps of a B-spline on a coarse base whose
+/// rows each span many rows of the canvas, and one linear read otherwise.
+fn final_reads(canvas: (u32, u32), base: (u32, u32)) -> f64 {
+    let coarse = base.0.min(base.1) <= SMOOTH_READ_BASE;
+    if coarse && f64::from(canvas.1) > SMOOTH_READ_TEXEL * f64::from(base.1) {
+        4.0
+    } else {
+        1.0
+    }
+}
+
+/// Texture reads per pixel of the canvas, counted over every step and the final pass's reads, for
 /// `bloom` on a canvas of `canvas` pixels, with a base of `size` texels halved `halvings` times:
 /// the measure that D-21 compares methods by. The second number counts the reads of the steps
 /// up's blending, which reads each target once.
@@ -500,7 +520,11 @@ pub fn texels_per_pixel(bloom: &Bloom, canvas: (u32, u32), size: u32, halvings: 
             blends += pixels;
         }
     }
-    (reads / canvas_pixels + 1.0, blends / canvas_pixels)
+    let base = layout.level(0).corner;
+    (
+        reads / canvas_pixels + final_reads(canvas, base),
+        blends / canvas_pixels,
+    )
 }
 
 /// The GPU objects of bloom, which the frame builder's id ranges set.
@@ -959,8 +983,13 @@ mod tests {
         let (reads, blends) = texels_per_pixel(&bloom, (1920, 1080), 512, 0);
         assert!(reads > 7.0 && reads < 8.0, "{reads}");
         assert!(blends < 0.4, "{blends}");
+        // On a phone's canvas a base of 128 or Low's 64 spans more than 4 pixels a texel, so the
+        // final pass reads 4 taps of it. The chain still reads fewer texels than
+        // `UnrealBloomPass`'s steps, about 10.8.
         let phone = texels_per_pixel(&bloom, (540, 932), 128, 0).0;
-        assert!(phone < 3.0, "{phone}");
+        assert!(phone > 5.0 && phone < 6.0, "{phone}");
+        let low = texels_per_pixel(&bloom, (540, 932), 64, 0).0;
+        assert!(low > 4.0 && low < 5.0, "{low}");
         assert!(texels_per_pixel(&bloom, (1920, 1080), 512, 1).0 < reads / 2.0);
     }
 

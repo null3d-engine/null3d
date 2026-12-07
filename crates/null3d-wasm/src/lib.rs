@@ -375,7 +375,8 @@ impl Engine {
 
     /// The frame builder, and the frame's input for it. The frame's upload list and its lights are
     /// recorded once, by the frame's first step. `pipelines_built` is the newest frame that the
-    /// thread that draws drew with every pipeline built.
+    /// thread that draws drew with every pipeline built, and `draws` is false for a frame that
+    /// loads only, whose draws and dispatches the thread that draws drops.
     fn frame(
         &mut self,
         frame: u32,
@@ -383,6 +384,7 @@ impl Engine {
         render_scale: RenderScale,
         jobs: &'static JobSystem,
         pipelines_built: u32,
+        draws: bool,
     ) -> (&mut dyn FrameBuilder, FrameInput<'_>) {
         self.renderer
             .settings_mut()
@@ -412,6 +414,7 @@ impl Engine {
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
             pipelines_built,
+            draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
         };
@@ -1311,13 +1314,14 @@ pub fn update_batches(frame: u32) -> u32 {
 }
 
 /// Finds the frame's visible objects on the job workers, where the frame builder culls on the CPU,
-/// for a canvas of this size in device pixels. Call it before `recordFrame`, with the same `scale`
-/// and `built`: the render scale in thousandths, which the choice of levels of detail reads and
-/// which the views' frame values carry, and the newest frame that the thread that draws drew with
-/// every pipeline built. The frame values that the cull builds are the ones its frame draws with,
-/// so they must be the render size's, as `recordFrame`'s are.
+/// for a canvas of this size in device pixels. Call it before `recordFrame`, with the same `scale`,
+/// `built` and `draws`: the render scale in thousandths, which the choice of levels of detail reads
+/// and which the views' frame values carry, the newest frame that the thread that draws drew with
+/// every pipeline built, and 1 for a frame that draws or 0 for one that loads only. The frame
+/// values that the cull builds are the ones its frame draws with, so they must be the render
+/// size's, as `recordFrame`'s are.
 #[wasm_bindgen(js_name = cullFrame)]
-pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -> u32 {
+pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, draws: u32) -> u32 {
     if heap_reserve_spent() {
         return reserve_spent_failure();
     }
@@ -1327,7 +1331,7 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
         e.renderer.settings_mut().set_level_scale(scale);
-        let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built);
+        let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         match renderer.cull(&input) {
             Ok(()) => 0,
             Err(error) => record_failure(error),
@@ -1337,12 +1341,21 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -
 
 // The frame draws the debug lines that `drawDebugLines` gave it, and then forgets them. `built` is
 // the newest frame that the thread that draws drew with every pipeline built: shadow tiles drawn
-// while a pipeline may still build draw again in the next frame.
+// while a pipeline may still build draw again in the next frame. `draws` is 0 for a frame that
+// loads only: the thread that draws drops its draws and dispatches, so work that the frame would
+// count as done, such as the physical sky's tables, waits for the next frame that draws.
 /// Records the frame's upload list and its draw list for a canvas of this size in device pixels.
 /// The scene draws at a render scale of `scale` thousandths of the canvas's width and height, from
-/// 1 to 1000.
+/// 1 to 1000. `draws` is 1 for a frame that draws and 0 for a frame that loads only.
 #[wasm_bindgen(js_name = recordFrame)]
-pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -> u32 {
+pub fn record_frame(
+    frame: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+    built: u32,
+    draws: u32,
+) -> u32 {
     // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
     if heap_reserve_spent() {
         let failed = reserve_spent_failure();
@@ -1359,7 +1372,7 @@ pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32)
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
         e.renderer.settings_mut().set_level_scale(scale);
-        let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built);
+        let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
         renderer.settings_mut().materials_mut().end_frame();

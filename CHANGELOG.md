@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.2.5 - 2026-12-07
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Keep the iPad demos inside Safari's GPU process budget ([#777](https://github.com/null3d-engine/null3d/pull/777), [18924bfdc](https://github.com/null3d-engine/null3d/commit/18924bfdccf7c49c2b86a5a7f4bc28cb10965a43))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.4...0.2.5
+
+## 0.2.4 - 2026-12-07
+
+### Features
+
+#### Examples
+
+- Keep the creek tour off the sky and muffle its sound under water ([#769](https://github.com/null3d-engine/null3d/pull/769), [6262f1416](https://github.com/null3d-engine/null3d/commit/6262f14164fdc64c8576507234685323bb1f8864))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Give a sun's or moon's disc a round glow under bloom ([#772](https://github.com/null3d-engine/null3d/pull/772), [9e9c49f4b](https://github.com/null3d-engine/null3d/commit/9e9c49f4ba25a448d615b1c1f01c2b092a2a5e4c))
+
+#### Repository and tooling
+
+- Open each demo card test in a browser of its own ([#776](https://github.com/null3d-engine/null3d/pull/776), [451beb4df](https://github.com/null3d-engine/null3d/commit/451beb4dfb50aa64447c58c3ecbfde876137df7e))
+- Read a merged pull request's own Size-Growth trailers in main's size check ([#775](https://github.com/null3d-engine/null3d/pull/775), [01039afc7](https://github.com/null3d-engine/null3d/commit/01039afc78ef878aa30b4fb288fb30eb06a597cc))
+- Start the website's sync once npm serves the package file ([#770](https://github.com/null3d-engine/null3d/pull/770), [e98468131](https://github.com/null3d-engine/null3d/commit/e9846813165596871d0c8520e153fb8b08f73c40))
+- Take cross-spawn 7.1.1 for GHSA-w3gc-668g-rf8f ([#771](https://github.com/null3d-engine/null3d/pull/771), [6bafcef8b](https://github.com/null3d-engine/null3d/commit/6bafcef8bf571e79907c00274741ac00e81b2dc9))
+
+#### Across the project
+
+- Draw Island's sky, and keep the demo card up until the scene settles ([#774](https://github.com/null3d-engine/null3d/pull/774), [0811b79bf](https://github.com/null3d-engine/null3d/commit/0811b79bfe62f24967bb3eb533288547d2716c24))
+
+### Tests
+
+#### Repository and tooling
+
+- Redraw the Creek pictures that main draws differently ([#773](https://github.com/null3d-engine/null3d/pull/773), [c017daa62](https://github.com/null3d-engine/null3d/commit/c017daa626b2d9994c3bedd0bf2c6e40010a1784))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.3...0.2.4
+
 ## 0.2.3 - 2026-12-06
 
 ### Documentation

@@ -6,7 +6,7 @@
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createTerrain, terrainTextures } from '@null3d/terrain';
 import { createUnderwater, createWater, foamMap, type WaterShape } from '@null3d/water';
-import { routePosition, routeTimeline } from '../lib/cinematic';
+import { routePosition, routeStart, routeTimeline } from '../lib/cinematic';
 import { interact } from '../lib/interact';
 import {
 	FROM,
@@ -107,13 +107,21 @@ export default defineSketch(async (ctx) => {
 	const at = [0, 0, 0] as [number, number, number];
 	const route = routeTimeline(SHOTS);
 	const pose = new Float32Array(6);
+	// `?at=<seconds>` starts the tour that far into its loop.
+	const start = routeStart(new URL(import.meta.url).searchParams);
+
+	// The ground's first blocks build for the tour's first view while the setup runs, so the first
+	// frame never draws without them.
+	routePosition(route, start, pose);
+	terrain.update(pose);
+	await terrain.ready;
 
 	return {
 		onUpdate(dt) {
 			const t = time.now;
 			// The tour is one loop with no cut, as a function of the time, until the user takes over.
 			if (!view.userCamera) {
-				routePosition(route, t, pose);
+				routePosition(route, t + start, pose);
 				target[0] = pose[3] as number;
 				target[1] = pose[4] as number;
 				target[2] = pose[5] as number;

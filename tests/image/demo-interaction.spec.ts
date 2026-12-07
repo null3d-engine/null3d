@@ -225,8 +225,9 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 	await prefixEngineScripts(page, TEXTURES_FAIL);
 	// ?bench publishes the engine as createEngine resolves, which shows that the start got that far.
 	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu&bench');
+	// The demos page turns a call on a lost device into one sentence a visitor can act on.
 	await expect(page.locator('.loader--error')).toContainText(
-		/E140[45]: .*Unable to create texture/,
+		'The device ran out of graphics memory, so this scene stopped.',
 		{ timeout: PATIENCE },
 	);
 	await restoreEngineScripts(page);
@@ -257,9 +258,11 @@ test('a key swaps the weighted demo between its two blends, as the HUD does, and
 	// The label over the brazier names the blend on show.
 	const label = page.locator('.label');
 	await expect(label).toHaveText('Weighted blending', { timeout: PATIENCE });
-	// The page takes its loading overlay away on the engine's first frame, and a read before that
-	// one waits on a frame that is not coming, so the checks start from that frame.
-	await expect(page.locator('.loader')).toHaveCount(0, { timeout: FIRST_FRAME_MS });
+	// A read before the engine's first frame waits on a frame that is not coming, so the checks start
+	// from that frame, which the canvas marks.
+	await page
+		.locator('canvas[data-null3d-first-frame]')
+		.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
 	// The scene's own drift over the gap that the key's change is measured over.
 	const before = await readFrame(page);
 	await page.waitForTimeout(400);

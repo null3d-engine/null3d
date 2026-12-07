@@ -16,16 +16,24 @@
 // maps: the first frame does not wait for them, and their textures upload behind the first view's.
 import { defineSketch } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
-import { type CameraBounds, createCinematic, type Shot } from '../../lib/cinematic';
-import { EFFECT_LAYER, INTERIOR_LAYER, SUN_LAYERS } from '../../lib/layers';
+import {
+	type CameraBounds,
+	createCinematic,
+	routePosition,
+	routeStart,
+	routeTimeline,
+	type Shot,
+} from '../../lib/cinematic';
+import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { createMoods, isMood, nightAlbedo } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
-import { SEA_LEVEL } from './island';
+import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, PLANT_FILES } from './models';
-import { groundHeight } from './plan';
+import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
+import { type RoadPoint, SPINE } from './routes';
 import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
 import { createIslandSound } from './sound';
@@ -53,12 +61,179 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 	distance: 1700,
 };
 
+/** The coast road's leg of the route: its shots' spacing and look-ahead, in meters. */
+const DRIVE = {
+	every: 25,
+	ahead: 45,
+	/** The camera's height over the road, and its height where the leg joins the road. */
+	height: 3.2,
+	high: 45,
+	/** How far along the road the camera glides down to its height, in meters. */
+	descent: 110,
+	/**
+	 * The speed along the road, and the slower speed of the leg's last stretch through the corner
+	 * into the main street, in meters a second, with the distance over which the speed eases down.
+	 */
+	speed: 22,
+	slow: 9,
+	slowFor: 260,
+	ease: 200,
+	/** Where the leg joins the coast road under the highest hill, x and z. */
+	join: [20, -528],
+	/** How far down the main street the leg runs, as the street's z. */
+	streetEnd: 155,
+	/** The church's dome, which the view turns to over the leg's last stretch, in meters. */
+	dome: [-92, 27, 186],
+	turnFor: 60,
+	/**
+	 * How near the golf course's middle the road comes where the view turns to the course, in meters,
+	 * and over how far along the road the view turns to it and back.
+	 */
+	golfReach: 185,
+	golfEase: 110,
+	/** The widest angle off the road ahead at which the view still holds the course, in radians. */
+	golfSide: 1.75,
+} as const;
+
+/**
+ * How far above the ground a turned view's point stays, and the farthest it moves out, in meters.
+ * The route's curve between shots dips below its points, and a far point would race between them.
+ */
+const LOOK_ABOVE_GROUND = 6;
+const LOOK_OUT_MOST = 90;
+
+/** The signed turn from one bearing to another, the short way round, in radians. */
+function bearingGap(from: number, to: number): number {
+	return ((((to - from) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+}
+
+/**
+ * The point that the view looks at from `eye`: the road's point, turned toward `toward` by a share
+ * of the angle between them. The view turns through the angle, so it sweeps at an even rate however
+ * far to the side the second point lies. The point moves out toward the second point's distance as
+ * the view turns, and stays a little above the ground there, so a turn over a hillside never looks
+ * into it.
+ */
+function lookToward(
+	eye: readonly number[],
+	road: readonly number[],
+	toward: readonly number[],
+	share: number,
+): [number, number, number] {
+	const [x, , z] = eye as [number, number, number];
+	const reach = Math.hypot((road[0] as number) - x, (road[2] as number) - z);
+	const from = Math.atan2((road[0] as number) - x, (road[2] as number) - z);
+	const bearing =
+		from +
+		bearingGap(from, Math.atan2((toward[0] as number) - x, (toward[2] as number) - z)) * share;
+	const far = Math.min(
+		LOOK_OUT_MOST,
+		Math.hypot((toward[0] as number) - x, (toward[2] as number) - z),
+	);
+	const out = reach + (far - reach) * share;
+	const [px, pz] = [x + Math.sin(bearing) * out, z + Math.cos(bearing) * out];
+	const level = (road[1] as number) + ((toward[1] as number) - (road[1] as number)) * share;
+	return [px, Math.max(level, groundHeight(px, pz) + LOOK_ABOVE_GROUND), pz];
+}
+
+/** The index of the road point nearest to x and z. */
+function nearestPoint(points: readonly RoadPoint[], x: number, z: number): number {
+	let best = 0;
+	let distance = Number.POSITIVE_INFINITY;
+	for (let k = 0; k < points.length; k++) {
+		const point = points[k] as RoadPoint;
+		const d = Math.hypot(point.x - x, point.z - z);
+		if (d < distance) [best, distance] = [k, d];
+	}
+	return best;
+}
+
+/**
+ * The shots that follow the coast road, from under the highest hill east around the island to the
+ * main street, then down the street toward the church. The path is the town plan's own roads: the
+ * coast road, which closes on itself, from the point nearest the join round to where the main
+ * street meets it, then the main street. A shot stands every few meters along it, near enough that
+ * the route keeps to the road through its tightest bends, each looking along the road ahead.
+ */
+function driveShots(): Shot[] {
+	const ring = ROADS.find((road) => road.end === 'loop')?.points ?? [];
+	const street = [...(ROADS.find((road) => road.half === SPINE)?.points ?? [])].sort(
+		(a, b) => a.z - b.z,
+	);
+	const top = street[0];
+	if (ring.length === 0 || !top) return [];
+	const from = nearestPoint(ring, DRIVE.join[0], DRIVE.join[1]);
+	const to = nearestPoint(ring, top.x, top.z);
+	const path: RoadPoint[] = [];
+	for (let k = from; k !== to; k = (k + 1) % ring.length) path.push(ring[k] as RoadPoint);
+	path.push(...street.filter((point) => point.z > top.z + 4 && point.z < DRIVE.streetEnd));
+	const along = [0];
+	for (let k = 1; k < path.length; k++) {
+		const [a, b] = [path[k - 1] as RoadPoint, path[k] as RoadPoint];
+		along.push((along[k - 1] as number) + Math.hypot(b.x - a.x, b.z - a.z));
+	}
+	const total = along[along.length - 1] as number;
+	/** The road's point at a distance along the path, and the camera's lift over its height there. */
+	const at = (distance: number): [number, number, number] => {
+		const d = Math.min(total, Math.max(0, distance));
+		let k = 1;
+		while (k < path.length - 1 && (along[k] as number) < d) k++;
+		const [a, b] = [path[k - 1] as RoadPoint, path[k] as RoadPoint];
+		const span = (along[k] as number) - (along[k - 1] as number);
+		const t = span > 0 ? (d - (along[k - 1] as number)) / span : 0;
+		const glide = Math.max(0, 1 - d / DRIVE.descent);
+		const lift = DRIVE.height + (DRIVE.high - DRIVE.height) * glide * glide;
+		return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + lift, a.z + (b.z - a.z) * t];
+	};
+	// The stretch of the road beside the golf course, as distances along the path.
+	const golf = [GOLF.x, GOLF.height, GOLF.z];
+	let golfFrom = Number.POSITIVE_INFINITY;
+	let golfTo = Number.NEGATIVE_INFINITY;
+	for (let d = 0; d < total; d += 1) {
+		const [x, , z] = at(d);
+		const [rx, , rz] = at(d + DRIVE.ahead);
+		// The course counts while it lies near and beside or ahead of the camera, never behind it.
+		const off = Math.abs(
+			bearingGap(Math.atan2(rx - x, rz - z), Math.atan2(GOLF.x - x, GOLF.z - z)),
+		);
+		if (Math.hypot(x - GOLF.x, z - GOLF.z) >= DRIVE.golfReach || off > DRIVE.golfSide) continue;
+		golfFrom = Math.min(golfFrom, d);
+		golfTo = d;
+	}
+	/** How far the view has turned to the golf course at a distance along the path, from 0 to 1. */
+	const golfTurn = (d: number): number => {
+		const into = (d - golfFrom + DRIVE.golfEase) / DRIVE.golfEase;
+		const out = (golfTo + DRIVE.golfEase - d) / DRIVE.golfEase;
+		const t = Math.max(0, Math.min(1, into, out));
+		return t * t * (3 - 2 * t);
+	};
+	const shots: Shot[] = [];
+	for (let d = 0; d < total; d += DRIVE.every) {
+		const fast = Math.min(1, Math.max(0, (total - d - DRIVE.slowFor) / DRIVE.ease));
+		const speed = DRIVE.slow + (DRIVE.speed - DRIVE.slow) * fast;
+		// The view turns from the road ahead to the golf course while the road runs beside it, then
+		// to the church's dome over the leg's last stretch.
+		const ahead = lookToward(at(d), at(d + DRIVE.ahead), golf, golfTurn(d));
+		const turn = Math.min(1, Math.max(0, 1 - (total - d) / DRIVE.turnFor));
+		const toDome = turn * turn * (3 - 2 * turn);
+		shots.push({
+			position: at(d),
+			target: [0, 1, 2].map(
+				(k) => (ahead[k] as number) + ((DRIVE.dome[k] as number) - (ahead[k] as number)) * toDome,
+			) as [number, number, number],
+			seconds: Math.min(DRIVE.every, total - d) / speed,
+		});
+	}
+	return shots;
+}
+
 /**
  * The cinematic route. It opens high off the south-east, showing the whole island. Then it drops to
  * the bay and flies in low toward the beach, turns along the town's waterfront to the harbour and the
- * square, climbs over the south face to the highest hill's tower, circles it with the keep's crown in
- * view, pulls out east along the ridge to the eastern hill, sweeps over the golf course, and rises
- * back to the opening view.
+ * square, climbs over the south face to the highest hill's tower, and circles it with the keep's crown
+ * in view. It then drops to the coast road under the north cliffs and follows it at road level, past
+ * the golf course and around the island's east end, back to the town. It comes down the main street,
+ * stops facing the church's blue dome, and pulls slowly back and up to the opening view.
  * The first shot holds still, so a held frame lands on the opening view.
  */
 export const SHOTS: readonly Shot[] = [
@@ -87,14 +262,17 @@ export const SHOTS: readonly Shot[] = [
 	{ position: [-150, 201, -432], target: [-118, 202, -375], seconds: 7.3 },
 	{ position: [-88, 201, -425], target: [-118, 202, -375], seconds: 7 },
 	{ position: [-62, 202, -373], target: [-118, 202, -375], seconds: 11.4 },
-	// Pull out east with the ridge and then the eastern hill as the subject, so land stays in frame.
-	{ position: [20, 232, -300], target: [60, 150, -270], seconds: 11 },
-	{ position: [175, 220, -288], target: [255, 160, -350], seconds: 11 },
-	// Down over the golf course and around the east of the island.
-	{ position: [340, 180, -205], target: [420, 85, -130], seconds: 11 },
-	{ position: [545, 140, -40], target: [430, 55, -70], seconds: 11 },
-	{ position: [680, 230, 280], target: [220, 70, -40], seconds: 6 },
-	{ position: [655, 265, 425], target: [40, 80, -40], seconds: 6.5 },
+	// Drop off the hill's north side to the coast road under the cliffs, high over the road, and
+	// follow it: down to road level along the gap that it cuts through the forest, east along the
+	// cliffs, past the golf course, around the island's east end, west above the bay and down the
+	// main street ([`driveShots`](#driveShots)).
+	{ position: [-95, 170, -470], target: [10, 100, -590], seconds: 6 },
+	...driveShots(),
+	// Down the main street, then stop facing the church's blue dome.
+	{ position: [-58, 14, 165], target: DRIVE.dome, seconds: 6 },
+	// Pull slowly back and up from the dome, then rise out to the opening view.
+	{ position: [-58, 60, 125], target: [-92, 25, 186], seconds: 10 },
+	{ position: [150, 150, 250], target: [-40, 40, 100], seconds: 18 },
 ];
 
 /**
@@ -210,7 +388,7 @@ export default defineSketch(
 			fov: FOV,
 			near: 0.3,
 			far: 42000,
-			layers: 1 | INTERIOR_LAYER | EFFECT_LAYER,
+			layers: CAMERA_LAYERS,
 		});
 		scene.setActiveCamera(camera);
 		const opening = SHOTS[0]?.target ?? [0, 25, 0];
@@ -321,6 +499,7 @@ export default defineSketch(
 
 		const film = createCinematic(ctx, camera, {
 			shots: SHOTS,
+			start: routeStart(params),
 			target,
 			groups: controls.groups,
 			// The island spans kilometres, so a scroll flies eight times as far as the default, and the
@@ -341,6 +520,12 @@ export default defineSketch(
 		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
 		const wind = createIslandWind(ctx, camera);
 		const land = createLand(ctx);
+		// The ground's first blocks start to build for the first view while the rest of the setup
+		// runs, and the page's loading card waits for them.
+		const first = new Float32Array(6);
+		routePosition(routeTimeline(SHOTS), routeStart(params), first);
+		land.update(first);
+		ctx.engine.settleAfter(land.ready);
 		const sea = createSea(ctx, camera);
 		let night: TownNight | undefined;
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
@@ -429,8 +614,20 @@ export default defineSketch(
 		 */
 		const batches = 3;
 		let stood = 0;
-		const landed = (): void => page.post('growing', { done: ++stood, total: batches });
-		if (!grownFirst) page.post('growing', { done: 0, total: batches });
+		// The page's loading card waits for the three, and for the light that the stage's maps give.
+		let allStood: () => void = () => {};
+		const grown = new Promise<void>((resolve) => {
+			allStood = resolve;
+		});
+		const landed = (): void => {
+			page.post('growing', { done: ++stood, total: batches });
+			if (stood === batches) allStood();
+		};
+		if (!grownFirst) {
+			page.post('growing', { done: 0, total: batches });
+			ctx.engine.settleAfter(grown);
+			ctx.engine.settleAfter(stage.ready());
+		}
 		const loadLater = (): void => {
 			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
 				.then(

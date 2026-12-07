@@ -294,6 +294,7 @@ fn a_view_added_after_the_frame_culled_draws_from_the_next_frame() {
         shadow_lights: &[],
         light_table: None,
         pipelines_built: u32::MAX,
+        draws: true,
         animations: None,
         morphs: &world.morphs,
     };

@@ -14,7 +14,7 @@ import {
 	type Texture,
 } from '@null3d/engine';
 import { type Part, standPart } from '../../lib/blender-models';
-import { INTERIOR_LAYER } from '../../lib/layers';
+import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { NIGHT_HOURS, nightAlbedo } from '../../lib/stage';
 import { ROOST_LAMPS } from './birds';
@@ -2250,8 +2250,13 @@ function createHarbour(
 		);
 	}
 	small.markDirty();
-	// Palms line the promenade.
-	const palms = paved.filter((_, k) => k % 11 === 5 && (line[k] as (typeof line)[0]).wide > 8);
+	// Palms line the promenade, off the roads.
+	const palms = paved.filter(
+		(p, k) =>
+			k % 11 === 5 &&
+			(line[k] as (typeof line)[0]).wide > 8 &&
+			roadEdge(p.x, p.z) >= PALM_ROAD_CLEAR,
+	);
 	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
 		castShadows: true,
@@ -2261,6 +2266,7 @@ function createHarbour(
 		row(trees, k, p.x, p.y, p.z, next() * 6.3, undefined, 0.8 + next() * 0.35);
 	});
 	trees.markDirty();
+	markPlant(trees);
 	return {
 		lighthouse: [light],
 		at: [end.x, 1.9, end.z],
@@ -2278,6 +2284,9 @@ export interface ParasolSpot {
 	readonly color: readonly number[];
 	readonly yaw: number;
 }
+
+/** How far a palm's trunk stands from every road's edge, in meters. */
+const PALM_ROAD_CLEAR = 1.5;
 
 /** The beach: tight rows of parasols from the back of the sand, in clubs with palms right behind. */
 /** The parasols' places on the sand: in clubs, off the houses and the roads. */
@@ -2348,7 +2357,7 @@ function createBeach(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		row(set, k, spot.x, groundHeight(spot.x, spot.z), spot.z, spot.yaw, spot.color);
 	});
 	set.markDirty();
-	// Palms stand along the back of the sand.
+	// Palms stand along the back of the sand, off the coast road that runs behind it.
 	const palms: [number, number][] = [];
 	for (let k = 0; k < 60; k++) {
 		const a = BAY.from + BAY.sweep * (k / 59);
@@ -2358,7 +2367,8 @@ function createBeach(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		];
 		const r = BAY.radius + sandWidth(ex, ez) + 4 + next() * 10;
 		const [x, z] = [BAY.x + Math.cos(a) * r, BAY.z + Math.sin(a) * r];
-		if (inland(x, z) > 20 && !inWater(x, z)) palms.push([x, z]);
+		if (inland(x, z) > 20 && !inWater(x, z) && roadEdge(x, z) >= PALM_ROAD_CLEAR)
+			palms.push([x, z]);
 	}
 	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
@@ -2369,6 +2379,7 @@ function createBeach(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		row(trees, k, x, groundHeight(x, z), z, next() * 6.3, undefined, 0.8 + next() * 0.45);
 	});
 	trees.markDirty();
+	markPlant(trees);
 	return set;
 }
 
@@ -3529,6 +3540,9 @@ function standHeads(
 }
 
 /** Street lamps along the town's streets and around the square. */
+/** How far a street lamp stands outside every road's edge, in meters: on its own road's shoulder. */
+const LAMP_ROAD_CLEAR = 0.2;
+
 function createLamps(ctx: SketchContext, night: Nightwork): void {
 	const { scene, geometry, materials } = ctx;
 	const places: { x: number; y: number; z: number }[] = [];
@@ -3542,6 +3556,8 @@ function createLamps(ctx: SketchContext, night: Nightwork): void {
 			const length = hypot(p.x - q.x, p.z - q.z) || 1;
 			const x = p.x - ((p.z - q.z) / length) * (half + 0.5);
 			const z = p.z + ((p.x - q.x) / length) * (half + 0.5);
+			// A lamp at a junction or a bend may fall on the next road, which it would block.
+			if (roadEdge(x, z) < LAMP_ROAD_CLEAR) continue;
 			// A lamp stands on the drawn shoulder, whose surface sits below the road's own line over
 			// the cut ground, rather than on that cut ground.
 			places.push({ x, y: p.y + ROAD_LIFT - 0.05, z });

@@ -25,6 +25,8 @@ The HDR scene buffer, the final pass and `post.set({ toneMapping, exposure })` a
 
 ## 2. three.js EffectComposer passes
 
+On a phone or tablet whose WebGPU device reports no transient attachments, FXAA smooths the scene in place of MSAA at every preset, because the multisampled targets stay in memory there. The rows below that name MSAA give FXAA on such a device.
+
 | Pass and parameters | null3D | Notes |
 | --- | --- | --- |
 | `RenderPass(scene, camera)` | Nothing | The scene pass is built in |
@@ -121,6 +123,8 @@ pmndrs `BloomEffect` with `mipmapBlur` and 8 levels, for the same canvas. Set `b
 <!-- null3d:bloom-table:end -->
 
 For the `bloom()` node, take `UnrealBloomPass`'s row and divide the intensity by 3: the node returns the glow alone, and the port adds it.
+
+null3D's bloom takes no more light from a pixel than a ceiling above the threshold (`api/post`); three.js takes all of it. A source far past white, such as a sun's disc or an emissive of thousands, glows less widely after the port. List it in the port's report.
 
 ## 6. Custom effects
 

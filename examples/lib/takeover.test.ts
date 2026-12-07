@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { quat, vec3 } from '@null3d/engine';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { SHOTS } from '../showcase/island/sketch';
-import { type Cinematic, createCinematic } from './cinematic';
+import { type Cinematic, createCinematic, routeStart } from './cinematic';
 
 /** How far the camera may move at the switch, and over the frames after it, in meters. */
 const EPSILON = 1e-3;
@@ -171,4 +171,78 @@ test('a takeover during the glide back to Auto keeps the camera where it is', ()
 		moved(held, mid),
 		`the camera jumped ${moved(held, mid).toFixed(4)} m at the takeover`,
 	).toBeLessThan(EPSILON);
+});
+
+test('a route that starts at a set time plays on from there, as the whole route does', () => {
+	const at = 150;
+	const play = (start: number | undefined, from: number, seconds: number) => {
+		const { context, time } = stub();
+		const camera = new StandInCamera();
+		const cinematic = createCinematic(context, camera as never, {
+			shots: SHOTS,
+			target: [0, 1.4, 0],
+			speed: 420,
+			start,
+		});
+		time.now = from;
+		cinematic.update(0);
+		run(seconds, cinematic, time);
+		return [...camera.stored];
+	};
+	// The camera that starts at the set time stands where the whole route stands at that time, and
+	// keeps doing so as it plays on.
+	expect(moved(play(at, 0, 0.5), play(undefined, at, 0.5))).toBeLessThan(EPSILON);
+	expect(moved(play(at, 0, 4), play(undefined, at, 4))).toBeLessThan(EPSILON);
+});
+
+test('the address gives the route its start time, and an unreadable time starts at 0', () => {
+	const of = (search: string) => routeStart(new URLSearchParams(search));
+	expect(of('at=126.5')).toBe(126.5);
+	expect(of('')).toBe(0);
+	expect(of('at=-3')).toBe(0);
+	expect(of('at=soon')).toBe(0);
+});
+
+test('the route slider moves the Auto camera to its time, and the route plays on from there', () => {
+	const at = 150;
+	const play = (slide: boolean) => {
+		const { context, time } = stub();
+		const camera = new StandInCamera();
+		const cinematic = createCinematic(context, camera as never, {
+			shots: SHOTS,
+			target: [0, 1.4, 0],
+			speed: 420,
+			// The clock stands at 7 s when the slider moves, so the route that starts there reads 7 s less.
+			start: slide ? 0 : at - 7,
+		});
+		time.now = 7;
+		cinematic.update(0);
+		if (slide) cinematic.select(String(at));
+		run(3, cinematic, time);
+		return [...camera.stored];
+	};
+	expect(moved(play(true), play(false))).toBeLessThan(EPSILON);
+});
+
+test('the route slider shows in Auto only, and follows the camera along the route', () => {
+	const { context, time } = stub();
+	const posted: { groups: { name: string; slider?: { value: number; readout?: string } }[] }[] = [];
+	(context as unknown as { page: { post: (name: string, data: unknown) => void } }).page.post = (
+		name,
+		data,
+	) => {
+		if (name === 'hud') posted.push(data as (typeof posted)[number]);
+	};
+	const cinematic = createCinematic(context, new StandInCamera() as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+		speed: 420,
+	});
+	const slider = () => posted.at(-1)?.groups.find((group) => group.name === 'camera')?.slider;
+	cinematic.update(0);
+	run(2, cinematic, time);
+	expect(slider()?.value).toBeCloseTo(2, 0);
+	expect(slider()?.readout).toBe('0:02');
+	cinematic.select('Manual');
+	expect(slider()).toBeUndefined();
 });

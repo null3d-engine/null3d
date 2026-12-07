@@ -119,7 +119,7 @@ renderers' edges and their rounding, not the light map.
   shaded normal and `n0` the mesh's own, so the weight is the ratio of the two half-Lambert terms.
   A surface with no normal map is unchanged, since the ratio is one. The weight touches the light
   map's light alone, not the environment's or the ambient light's.
-- The stored direction `d` passes [D-450](D-450-light-mapped-surface-shading.md)'s guard first.
+- The stored direction `d` passes [D-457](D-457-light-mapped-surface-shading.md)'s guard first.
   The guard mirrors a direction below the surface into its hemisphere and leans a short one to
   `n0`. The bake's term is then at least a half, and the weight lies from 0 to 2.
 - A light map's scale and offset are its own, as three.js's `texture.repeat` and `texture.offset`

@@ -462,6 +462,8 @@ function lensKitTests(): ImageTest[] {
 
 /** The sketch of the HDR limit tests: light past the largest 16-bit float. */
 export const HDR_LIMIT_SKETCH = 'tests/pages/sketches/hdr-limit-sketch.ts';
+/** The canvas of the HDR limit's Low picture: large enough that Low's base texels span several pixels. */
+export const HDR_LIMIT_LOW_SIZE = [640, 360] as const;
 
 /**
  * Light far past the largest 16-bit float, without bloom and with it, on every tier: an emissive
@@ -477,6 +479,16 @@ function hdrLimitTests(): ImageTest[] {
 		{ name: 'hdr-limit-bloom', sketch: `${HDR_LIMIT_SKETCH}?bloom`, hold: 0 },
 		{ name: 'hdr-limit-nan', sketch: `${HDR_LIMIT_SKETCH}?nan`, hold: 0 },
 		{ name: 'hdr-limit-nan-bloom', sketch: `${HDR_LIMIT_SKETCH}?nan&bloom`, hold: 0 },
+		// Low's bloom base is so coarse that each of its texels spans several pixels here, more than
+		// the sphere. The final pass reads such a base with a B-spline, and a linear read would draw
+		// the sphere in a hard-edged block of white, as it would a moon's disc.
+		{
+			name: 'hdr-limit-bloom-low',
+			sketch: `${HDR_LIMIT_SKETCH}?bloom`,
+			size: HDR_LIMIT_LOW_SIZE,
+			switches: ['preset=low'],
+			hold: 0,
+		},
 		{
 			name: 'hdr-limit-nan-8-bit',
 			sketch: `${HDR_LIMIT_SKETCH}?nan`,

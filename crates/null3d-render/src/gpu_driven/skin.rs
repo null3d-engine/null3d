@@ -846,7 +846,8 @@ impl Skinning {
 
     /// Uploads the frame's joint matrices, its morph weights, and the parts to skin and morph of
     /// each segment: those of the objects that some view draws, with their workgroups, apart from
-    /// objects whose regions hold their pose already (see the module documentation).
+    /// objects whose regions hold their pose already (see the module documentation). A frame that
+    /// does not draw (`draws` false) runs no dispatch, so its regions keep no pose.
     pub(super) fn upload(
         &mut self,
         list: &mut DrawList,
@@ -854,6 +855,7 @@ impl Skinning {
         animations: Option<&Animations>,
         morphs: &MorphWeights,
         storage: &MeshStorage,
+        draws: bool,
     ) -> Result<(), RecordError> {
         if !self.active() {
             return Ok(());
@@ -870,11 +872,12 @@ impl Skinning {
             segment.parts = 0;
             segment.groups = 0;
         }
-        // The regions keep a pose only once the pipelines that write them are surely built: a
-        // dispatch whose pipeline is still building writes nothing. A first frame that waits for
-        // every pipeline counts them all as built, as the pipeline cache does.
-        let built =
-            self.pipelines_built == 0 || built_by(self.pipeline_frame, self.pipelines_built);
+        // The regions keep a pose only once the pipelines that write them are surely built, in a
+        // frame that draws: a dispatch whose pipeline is still building writes nothing, and so
+        // does a dispatch of a frame that loads only. A first frame that waits for every pipeline
+        // counts them all as built, as the pipeline cache does.
+        let built = draws
+            && (self.pipelines_built == 0 || built_by(self.pipeline_frame, self.pipelines_built));
         let keeps = self.mode.skip_held_poses && self.gate.drawn() && built;
         self.skinned_vertices = 0;
         for ((object, &seen), held) in self.objects.iter().zip(&self.seen).zip(&mut self.held) {

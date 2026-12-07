@@ -94,6 +94,8 @@ export default defineSketch(async (ctx) => {
 	}, 100);
 	await splats.ready;
 	if (ctx.engine.held || GROWN) await splats.settle();
+	// A live page streams the rest in behind its frames, and its loading card waits for them.
+	else ctx.engine.settleAfter(splats.settle());
 	clearInterval(counting);
 
 	const view = interact(ctx, camera, { target, minDistance: 3, maxDistance: 80 });

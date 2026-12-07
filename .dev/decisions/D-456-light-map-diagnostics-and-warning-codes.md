@@ -1,4 +1,4 @@
-# D-449: Light-map diagnostics and warning codes
+# D-456: Light-map diagnostics and warning codes
 
 Status: decided and built. The shared figures module, the load's `report`, `metadata`, `warnings`
 and `directionCheck`, and the table of warning codes W1440 to W1446 are in the engine. The load

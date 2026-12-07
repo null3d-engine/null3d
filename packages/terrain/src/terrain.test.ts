@@ -166,6 +166,39 @@ describe('terrain updates', () => {
 		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
 	});
 
+	test('ready resolves once the first selection draws the whole ground, and only then', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		let ready = false;
+		void t.ground.ready.then(() => {
+			ready = true;
+		});
+		t.ground.update([10, 0, 10]);
+		expect(ready).toBe(false);
+		await t.ground.ready;
+		expect(t.visible().length).toBe(t.ground.drawn);
+		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
+	});
+
+	test('a camera that moves on during the first selection still gets the whole first ground', async () => {
+		const t = terrain({ blocksPerUpdate: 1 });
+		t.ground.update([10, 0, 10]);
+		t.ground.update([300, 0, -200]);
+		t.ground.update([-400, 0, 300]);
+		await t.ground.ready;
+		expect(t.visible().length).toBe(t.ground.drawn);
+		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
+		// The newest view follows, and draws whole too.
+		await t.ground.settled();
+		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
+	});
+
+	test('ready resolves for a ground destroyed before its first selection', async () => {
+		const t = terrain();
+		t.ground.update([10, 0, 10]);
+		t.ground.destroy();
+		await t.ground.ready;
+	});
+
 	test('a still camera does no work', async () => {
 		const t = terrain();
 		await settle(t, 10, 10);

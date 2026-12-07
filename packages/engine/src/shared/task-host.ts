@@ -23,13 +23,29 @@ export interface JobTaskHost {
 	 * renderer's setup asks for while its texture loads run and no frame draws.
 	 */
 	reserveFrameWorker?: boolean;
+	/**
+	 * Called after the page's word on which job workers run, so the loader sends the tasks that wait
+	 * for room to the workers that have started. The loader sets it.
+	 */
+	heard?: () => void;
 	/** Asks job worker `index` to leave the job loop for one more task, once no frame work waits. */
 	call(index: number): void;
+	/**
+	 * Takes back one call of job worker `index`, for a task whose request never reached the worker,
+	 * as the worker ends a call after its task. A host without it cannot take a call back.
+	 */
+	callDone?(index: number): void;
 	/**
 	 * Asks for at least `count` job workers, and returns how many have been asked for: the ports
 	 * of those workers take tasks. The page starts the job workers only as the work asks for them.
 	 */
 	want(count: number): number;
+}
+
+/** Takes the page's word on which job workers run, and tells the loader. */
+export function hearJobWorkers(host: JobTaskHost, running: readonly number[]): void {
+	host.running = running;
+	host.heard?.();
 }
 
 /**

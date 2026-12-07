@@ -311,6 +311,13 @@ export interface SketchCore {
 	 */
 	texturesResident?(): void;
 	/**
+	 * Tells the page that the scene has settled after its first frame: no load runs, no texture
+	 * waits for its full chain, no pipeline builds, the preset check has ended and no work that the
+	 * sketch named with `ctx.engine.settleAfter` runs, for a short quiet time. It reports once per
+	 * engine.
+	 */
+	settled?(): void;
+	/**
 	 * Tells the page that a texture stayed waiting to upload while every frame failed for engine
 	 * memory. It reports once per stall, and the engine keeps running, so the uploads resume when
 	 * memory frees. The page reports the error and fails its textures-ready signal with it.
@@ -425,10 +432,15 @@ export function startListedFiles(files: ListedFiles, sketch: SketchDefinition, b
 	);
 }
 
-/** How often a wait for a control slot checks it, where the control block is not shared memory. */
 /** The most frames that a warm-up follows ordinary rebuilds for, waiting for one that builds none. */
 const WARM_QUIET_FRAMES = 16;
-
+/**
+ * How long, in milliseconds, the scene stays quiet after its first frame before it reports that it
+ * settled: long enough that a load which starts as soon as the last one ends does not settle it
+ * between them.
+ */
+const SETTLE_QUIET_MS = 300;
+/** How often a wait for a control slot checks it, where the control block is not shared memory. */
 const SLOT_POLL_MS = 4;
 /** Each meter of automatic exposure, by its code in the core. */
 const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
@@ -676,6 +688,14 @@ export class SketchRunner {
 	private residentFullGroups = 0;
 	/** True once every group's full chains reached the GPU and the host heard of it. */
 	private allFullResident = false;
+	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
+	private settleHolds = 0;
+	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
+	private settleScene = 0;
+	/** True once the host heard that the scene settled, which it hears once per engine. */
+	private settledReported = false;
+	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
+	private quietSince = -1;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
 	 * for group `n`.
@@ -1293,6 +1313,7 @@ export class SketchRunner {
 					return runner.currentFirstFrame;
 				},
 				resident: (group?: string, options?: ResidentOptions) => runner.residentOf(group, options),
+				settleAfter: (work: PromiseLike<unknown>) => runner.settleAfter(work),
 			},
 			scene,
 			materials,
@@ -1627,6 +1648,11 @@ export class SketchRunner {
 		this.input.reset();
 		this.input.resetActions();
 		this.clock.reset();
+		// The old scene's quiet time was read on the clock that restarts, and the work that it named
+		// may never end once its scene is gone, so neither holds the new scene.
+		this.quietSince = -1;
+		this.settleHolds = 0;
+		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
@@ -1770,6 +1796,46 @@ export class SketchRunner {
 		this.sketch.glue.setTextureFullChains(false);
 		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
+	}
+
+	/**
+	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
+	 * replaces the scene that named it. Work named after the scene settled does not reopen the
+	 * signal.
+	 */
+	private settleAfter(work: PromiseLike<unknown>): void {
+		if (this.settledReported) return;
+		this.settleHolds++;
+		const scene = this.settleScene;
+		const release = () => {
+			if (scene === this.settleScene) this.settleHolds--;
+		};
+		Promise.resolve(work).then(release, release);
+	}
+
+	/**
+	 * Tells the host once that the scene has settled: after its first frame, nothing loads, uploads
+	 * or builds, the preset check has ended and the sketch's named work is done, for a quiet time
+	 * that a frame alone cannot span. A frame calls it after its residency check.
+	 */
+	private checkSettled(): void {
+		if (this.settledReported || !this.setUp || this.firstFramePending) return;
+		const busy =
+			this.settleHolds > 0 ||
+			this.checking ||
+			!this.allFullResident ||
+			this.residency.loads !== 0 ||
+			this.textures.waitingFullGroups !== 0 ||
+			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
+		if (busy) {
+			this.quietSince = -1;
+			return;
+		}
+		const now = this.clock.ms;
+		if (this.quietSince < 0) this.quietSince = now;
+		if (now - this.quietSince < SETTLE_QUIET_MS) return;
+		this.settledReported = true;
+		this.sketch.settled?.();
 	}
 
 	/** Starts a setup's residency groups, with none resident and no wait. */
@@ -3317,6 +3383,7 @@ export class SketchRunner {
 		if (this.textures.pollBudget()) this.quality.governed();
 		this.textures.pollProgress();
 		this.checkResidency();
+		this.checkSettled();
 		const loadsOnly = this.loadsOnlyFrame(play);
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
@@ -3330,7 +3397,7 @@ export class SketchRunner {
 			glue.setStillEnabled(stillEnabled);
 		}
 		this.frameOutOfMemory = false;
-		const culled = glue.cullFrame(frame, width, height, scale, built) === 0;
+		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);
 		if (DEV && this.debugDraw) {
@@ -3341,7 +3408,7 @@ export class SketchRunner {
 				this.report(error);
 			}
 		}
-		const recorded = glue.recordFrame(frame, width, height, scale, built) === 0;
+		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);

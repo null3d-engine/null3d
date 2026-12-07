@@ -774,14 +774,20 @@ impl ShadowTiles {
     }
 
     /// Counts the tiles that the frame planned last drew as drawn, unless a pipeline may still be
-    /// building while the GPU draws them: the frame's list created pipelines when
-    /// `created_pipelines`, and `pipelines_built` is the newest frame that the thread that draws
-    /// drew with every pipeline built.
-    pub fn finish(&mut self, frame: u32, created_pipelines: bool, pipelines_built: u32) {
+    /// building while the GPU draws them, or the frame does not draw (`draws` false): the frame's
+    /// list created pipelines when `created_pipelines`, and `pipelines_built` is the newest frame
+    /// that the thread that draws drew with every pipeline built.
+    pub fn finish(
+        &mut self,
+        frame: u32,
+        created_pipelines: bool,
+        pipelines_built: u32,
+        draws: bool,
+    ) {
         if created_pipelines {
             self.last_new_pipeline = frame;
         }
-        if !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
+        if !draws || !crate::pipelines::built_by(self.last_new_pipeline, pipelines_built) {
             return;
         }
         for (slot, drawn) in self.slots.iter_mut().zip(&self.frames) {

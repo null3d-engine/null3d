@@ -14,6 +14,7 @@ The engine uploads each frame's share of the waiting textures inside a recorded 
 - A texture waits to upload. No pass reads the frame before, such as screen-space reflections or bounce light, and temporal anti-aliasing is off.
 - No GPU pick waits, and no probe waits for a first capture or for one that a recapture asked for.
 - A load-only frame runs every resource creation, upload, copy and mip generation. It runs no draw, dispatch or render bundle. The WebGPU first pass still draws.
+- The core learns that a frame does not draw (`FrameInput::draws`). Work that a frame builder records once and then marks done stays pending on such a frame, and runs on the next frame that draws. This covers the physical sky's tables and panorama maps, shadow tiles, held skin poses, views drawn every few frames and the still camera's history ([D-449](D-449-loading-card-waits-for-settled-scene.md)).
 - The sketch thread writes 0 to the frame parity's rest slot and the frame number to the parity's load-only slot. The thread that draws takes the frame, so the sketch keeps stepping, but the frame neither presents nor resolves `engine.firstFrame`.
 - The switch `?load-frames=on|off` forces the behavior in development, or in a production build with URL switches. Without it the engine keeps load-only frames on for every device.
 - A preset with screen-space reflections, bounce light or a waiting probe draws its upload frames, because those passes read the frame before. Such a scene keeps the old pace, and a smaller first view or a cheaper preset is the fix.

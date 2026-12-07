@@ -11,7 +11,8 @@ import type { MetricsReader } from '../shared/metrics';
 
 /**
  * The steps of a start that the page marks, in the order of a start whose first frame waits for
- * its textures. Its pipelines and its uploads end after the setup, in either order.
+ * its textures. Its pipelines and its uploads end after the setup, in either order. The scene
+ * settles last, once the work after its first frame has ended.
  */
 export const READINESS_MARKS = [
 	'engine-start',
@@ -23,6 +24,7 @@ export const READINESS_MARKS = [
 	'upload-done',
 	'textures-resident',
 	'first-frame',
+	'settled',
 ] as const;
 
 /** One step of a start that the page marks. */
