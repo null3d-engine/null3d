@@ -68,7 +68,8 @@ The rows from the back face down are bakes that a renderer makes on purpose:
   so a bake for the front lies below it. The unguarded weight dims the back face to a quarter, and
   the guard gives it the front's light.
 - A grazing direction. Under a low sun, smoothed normals on a low-polygon mesh leave directions a
-  few degrees under the plane. The mirror lowers a normal map's highlight there by up to a tenth.
+  few degrees under the plane. The mirror lowers a normal map's highlight there. The drop grows with
+  the angle under the plane: 3% at 2 degrees, 8% at 5.7 degrees and 14% at 10 degrees.
 - A short blend. A blend shorter than a quarter leans a little toward the normal, which softens the
   relief by a few hundredths.
 
@@ -136,7 +137,8 @@ plain map's light. The fixture's opposed block draws 93, where the unguarded wei
 bright (143).
 
 A well-formed bake draws the same pixels. With a normal map, the mirror lowers a highlight from a
-grazing direction under the plane by up to a tenth. The relief still faces the bake's light.
+grazing direction under the plane, by 3 to 14% in the table's cases. The relief still faces the
+bake's light.
 
 The option looks better on a light-mapped surface under a probe. In the baked light demo, the room's
 light-mapped surfaces lie in the probe's box. With the default, the probe adds its diffuse light to
@@ -180,6 +182,11 @@ The lit shader multiplies the diffuse part of the surrounding light by zero wher
 and by one elsewhere. That light is the irradiance of the environment, the reflection probes and the
 probe grid, and the light through a thin surface's back. Their reflection and its
 multiple-scattering term stay.
+
+The option keeps the screen-space bounce light, which comes from the surfaces on screen and not from
+the environment. Where a bake holds the room's bounced light, the bounce light counts it twice. Then
+`quality.set({ bounceRays: 0 })` turns it off for the page. A scene with a probe grid draws no
+bounce light.
 
 The shader reads the bit where it already reads the row's flags. A material without the bit runs the
 same code with a factor of one. A sheen keeps its environment term, which is a reflection lobe that

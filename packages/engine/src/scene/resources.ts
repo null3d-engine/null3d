@@ -1981,7 +1981,8 @@ export interface StandardValues extends MaterialOptions {
 	 * True, the default, takes the diffuse light of the environment, the reflection probes and the
 	 * light probe grid, as three.js does. False drops that diffuse light and keeps their reflection,
 	 * for a surface whose light map already holds the light of the room: the map then gives its
-	 * diffuse light alone, and a room's probe still gives it a gloss.
+	 * diffuse light alone, and a room's probe still gives it a gloss. It keeps the screen-space
+	 * bounce light, which `quality.set({ bounceRays: 0 })` turns off.
 	 */
 	environmentDiffuse?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */

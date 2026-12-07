@@ -77,7 +77,7 @@ Roughness and metalness.
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the light around the surface: the scene environment's light and the reflection probes' light, their reflections and their diffuse light alike. It multiplies the intensity that `scene.setEnvironment` gives. It does not scale the light probe grid |
 | `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. |
-| `environmentDiffuse` | `true` or `false` | `true` | Whether the surface takes the diffuse light of the environment, the reflection probes and the light probe grid. `false` drops it and keeps their reflections, for a surface whose light map holds that light. See [Indoor metals](../guides/baked-light-data.md#indoor-metals) |
+| `environmentDiffuse` | `true` or `false` | `true` | Whether the surface takes the diffuse light of the environment, the reflection probes and the light probe grid. `false` drops it and keeps their reflections, for a surface whose light map holds that light. It keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which `quality.set({ bounceRays: 0 })` turns off. See [Indoor metals](../guides/baked-light-data.md#indoor-metals) |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](material-layers.md#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
@@ -168,6 +168,8 @@ A mesh without a second set gives its first set to such a map.
 A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates.
 
 A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
+
+The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's light. Where the bake holds the room's bounced light, the bounce light counts it twice. Turn it off for the page with `quality.set({ bounceRays: 0 })`.
 
 [Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
 

@@ -231,7 +231,7 @@ So a fault in the direction payload does not draw black. It draws relief lit fro
 The guard leaves a unit direction in the surface's hemisphere exactly as it is. Three well-formed bakes still reach its other steps:
 
 - **The back face of a double-sided material.** The shader turns the mesh's normal toward the camera there, so a direction baked for the front lies below the back face. The mirror gives the back face the front's light. A weight without the mirror dims it to about a quarter.
-- **A grazing direction just under the plane.** Under a low sun, smoothed normals on a low-polygon mesh can put a direction a few degrees under the plane. The mirror lifts it above the plane, which lowers a normal map's highlight there by up to a tenth. At 5.7 degrees under the plane, with the normal map turned 30 degrees, the weight is 1.44, not 1.57.
+- **A grazing direction just under the plane.** Under a low sun, smoothed normals on a low-polygon mesh can put a direction a few degrees under the plane. The mirror lifts it above the plane, which lowers a normal map's highlight there. With the normal map turned 30 degrees, the weight drops 3% at 2 degrees under the plane, 8% at 5.7 and 14% at 10.
 - **A short filter blend.** Two texels of nearly opposite directions can blend to a vector shorter than a quarter. It leans a little toward the normal, which softens the relief by a few hundredths.
 
 <details>
@@ -271,12 +271,15 @@ Indoors, the sky's environment puts the wrong room in a metal's reflection. A re
 - Place a probe over the room with [`scene.createReflectionProbe`](../concepts/environment.md#reflection-probes), with its box on the room's walls.
 - Keep the metals at `envIntensity: 1`, the default, so they reflect the probe's capture.
 - Give every light-mapped surface `environmentDiffuse: false`. It keeps the probe's gloss, and its light map alone gives its diffuse light.
+- Where the bake holds the room's bounced light, turn the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light) off with `quality.set({ bounceRays: 0 })`. The option keeps that light, since it is not the environment's, so it would count the bake's bounce twice.
 - After a new bake, capture the probe again with `probe.capture()`.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, assets, materials, geometry }) => {
+export default defineSketch(async ({ scene, assets, materials, geometry, quality }) => {
+  // The bake holds the hall's bounced light, so the screen-space bounce light stays off.
+  quality.set({ bounceRays: 0 });
   const hall = await assets.loadGltf('/models/hall.glb');
   scene.instantiate(hall);
   const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
