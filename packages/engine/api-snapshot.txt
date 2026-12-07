@@ -1973,6 +1973,7 @@ export interface PixelProbe {
 	environmentShare: null | number;
 	guardedDirection: [number, number, number] | null;
 	instance: number;
+	limits: string[];
 	maps: PixelProbeMap[];
 	meshNormal: [number, number, number] | null;
 	object: null | string;

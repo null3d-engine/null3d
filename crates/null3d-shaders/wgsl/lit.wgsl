@@ -274,7 +274,7 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef COAT_SHEEN
 #import null3d::globals::{MaterialCoatSheen}
-#import null3d::coat_sheen::{Layers, begin_layers, coat_environment, coat_environment_indirect, coat_facing, coat_transmittance}
+#import null3d::coat_sheen::{Layers, begin_layers, coat_environment, coat_facing, coat_transmittance}
 #import null3d::coat_sheen::{finish_layers, layered_ambient, layered_environment, layered_light}
 #import null3d::mesh::{material_anisotropy, material_coat_sheen, material_iridescence}
 #import null3d::iridescence::{eval_iridescence, schlick_to_reflectance}
@@ -2398,23 +2398,10 @@ fn light_surface(
         let fading = horizon_occlusion(to_view, normal, vertex_normal);
         let specular = image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #ifdef DEBUG_CHANNEL
-#ifdef COAT_SHEEN
-        // The coat's own share of the environment's reflection, without the screen-space or planar
-        // reflection that the frame mixes in.
-        let coat_environment_light = coat_environment_indirect(
-            coat_environment(env, to_view, strength),
-            to_view,
-            occlusion,
-        );
-#else
-        let coat_environment_light = vec3f(0.0);
-#endif
         // The environment's and the probes' whole share: their diffuse light and their reflection,
-        // which holds the multiple scattering that reads their irradiance, with the coat's own
-        // reflection of them.
+        // which holds the multiple scattering that reads their irradiance.
         debug_environment_light = environment_image.diffuse * occlusion
-            + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading)
-            + coat_environment_light;
+            + environment_image.specular * (specular_occlusion(n_dot_v, occlusion, m.roughness) * fading);
 #endif
         indirect += image.diffuse * occlusion + specular;
 #ifdef TRANSMISSION

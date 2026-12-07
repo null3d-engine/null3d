@@ -1508,9 +1508,10 @@ They carry the bits that place a pair's vertices and bend its normal, so the cha
 shading that the frame drew, and the parallax variant of the maps template binds the parallax
 layout. Both stay in `shaders.ts`, where only development builds import them. A pair with an area
 light, a coat and sheen, a vertex colour, light through it, weighted blending, row values or an
-alpha test draws the channel without that feature's light: covering every lit bit would add about
-65,600 GLSL and 25,380 WGSL builds and, in the one development module, about 4 GB of shader text,
-so the record states the limit and the first-use family that would lift it.
+alpha test draws the channel without that feature's light: covering every lit bit, with the two
+probe-grid entries, would take the manifest from 66,996 and 25,906 builds to 136,436 and 52,966,
+adding 69,440 GLSL and 27,060 WGSL builds, and would make about 4.3 GB of shader text in the one
+development module. The record states the limit and the first-use family that would lift it.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.

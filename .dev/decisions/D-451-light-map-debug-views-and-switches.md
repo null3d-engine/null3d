@@ -241,7 +241,8 @@ The near-black mark of the zero view and the probe's verdict share one unit: the
 after the file's scale and before `lightMapIntensity`. The strength in a material's row is the
 intensity times the scale, so the row now carries the scale alone in the float beside the map
 transforms (`LIGHT_MAP_BAKE_SCALE`). The view multiplies the stored texel by it before the
-threshold.
+threshold. The float grew the uploaded material row from 592 bytes to 608, which the material docs
+record; the size and start budgets still pass.
 
 The environment share counts the environment's and the reflection probes' light alone: their
 diffuse irradiance and their reflection, with its multiple scattering. It leaves out the bounce
@@ -251,8 +252,10 @@ material's skin, morph, index-read instance, tangent frame, displacement, parall
 received shadows only. A pair with a feature the channel does not carry (an area light, a coat
 and sheen, a vertex colour, light through it, weighted blending, row values, an alpha test or a
 light probe grid) draws the shading without that feature's light, so its share is of the shading
-the channel drew, not of the frame's. The skin pass's subsurface scatter is not part of it either.
-The docs, the probe's TSDoc and this record say which light each side counts.
+the channel drew, not of the frame's. The probe names every such feature of the picked pair in the
+answer's `limits` list, so a reader does not take the share for the frame's pixel. The skin pass's
+subsurface scatter is not part of it either. The docs, the probe's TSDoc and this record say which
+light each side counts.
 
 Covering every lit bit was measured and rejected for now. Copying the lit and standard-maps
 permutation lists into the two channel entries, with two more entries for the probe grid, raises
@@ -261,12 +264,18 @@ must stay out of the device modules that a release page downloads, every build's
 lands in the one development module, about 4.3 GB, which no typecheck or page build can read. The
 build count alone would be affordable; the module size is not. Lifting the limit needs the channel
 builds to be a first-use shader family, loaded by the renderer before the first channel pipeline,
-as the probe grid's and coat's families are. That is a later change with its own size and
-loading-path work. The split also writes the baked-light payload and the core constants that the
-channel's shading reads to files of their own in the development build; the size report names them
-as parts.
+as the probe grid's and coat's families are. That is the next change after this work, with no
+promise of when; it keeps the release start unchanged. The split also writes the baked-light
+payload and the core constants that the channel's shading reads to files of their own in the
+development build; the size report names them as parts.
 
 A readback reads up to eight frames: the lit frame twice, the pick, and each channel twice. A
 scene that moves during the call can mix frames, and the docs say to probe a still frame. A held or
 paused page draws no new frame, so the probe refuses with E1213 rather than answer a channel that
 it never drew.
+
+The channels and the probe are development-only code, and the release bundles keep none of them.
+The release runner test builds the sketch runner both ways and checks that the development build
+holds the probe's verdict text and the release build does not. The release renderer test does the
+same for the debug views' and the lit channels' shader text, so a future change cannot pull the
+channels into a page that a release build serves.

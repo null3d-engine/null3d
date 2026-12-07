@@ -286,8 +286,10 @@ export default defineSketch(
 			secondSet: () => materials.standard({ ...base, lightMap: secondSet.texture }),
 			// The radiance as RGBM bytes, which the material decodes.
 			rgbm: () => materials.standard({ ...base, lightMap: rgbm, lightMapDecode: 'rgbm' }),
-			// The map placed at half its width along u, so a pixel reads a texel to its left.
-			placed: () => materials.standard({ ...look, lightMapRepeat: [0.5, 1] }),
+			// The map placed at half its width and a quarter of its width along u, so a pixel reads
+			// a texel to its left.
+			placed: () =>
+				materials.standard({ ...look, lightMapRepeat: [0.5, 1], lightMapOffset: [0.25, 0] }),
 			// A coat over the light-mapped surface, which the environment lights.
 			// A layered material takes no light map, so the coat draws a plain surface under the environment.
 			coat: () =>
@@ -301,8 +303,8 @@ export default defineSketch(
 			mask: () => materials.standard({ ...look, map: hole, alphaMode: 'mask', alphaCutoff: 0.5 }),
 			// The map whose file scale is 2, with a byte-6 patch that the scale makes lit.
 			scaled: () => materials.standard({ ...base, lightMap: scaledMap.texture }),
-			// The quad with a vertex colour, which the channel's shading reads.
-			vertex: () => materials.standard({ ...look, color: '#ffffff' }),
+			// The quad with a vertex colour, which the channel's build leaves out.
+			vertex: () => materials.standard({ ...look, color: '#ffffff', vertexColors: true }),
 		};
 		const shape = quad();
 		const mesh = scene.createMesh({ mesh: geometry.fromArrays(shape), material: mapped() });

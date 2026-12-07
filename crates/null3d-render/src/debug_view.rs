@@ -268,10 +268,12 @@ const fn light_map_view(
 
 /// The template, permutation and state of a pair in a lit channel view, from the permutation of
 /// the material's shading and the template that draws it: the lit channel's template, which binds
-/// the material's maps for the standard material's maps builds, with every bit that the pair's
-/// shading carries, so the channel's total light is the frame's own. A pair whose shading is not
-/// the standard material's own, such as an unlit, sprite, particle, decal or custom pair, draws
-/// the light-map views' marker, since it has no lit shading for the channel to show.
+/// the material's maps for the standard material's maps builds, with the bits that the channel's
+/// two builds carry. Its total light is the light that the channel's own build drew, not the
+/// frame's: the channel leaves out area lights, a coat and sheen, vertex colours, light through
+/// the surface, weighted blending, row values, an alpha test and a light probe grid. A pair whose
+/// shading is not the standard material's own, such as an unlit, sprite, particle, decal or custom
+/// pair, draws the light-map views' marker, since it has no lit shading for the channel to show.
 const fn lit_channel_key(material: u32, source: u32, faces: u32) -> (u32, u32, u32) {
     let lit = matches!(
         source,

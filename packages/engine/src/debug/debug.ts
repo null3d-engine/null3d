@@ -116,12 +116,25 @@ export interface PixelProbe {
 	weight: number | null;
 	/**
 	 * The share of the light that the environment and the reflection probes give: their diffuse
-	 * light and their reflection, over the light that the channel's shading drew. The channel
-	 * carries the standard material's skin, morph, instance, tangent, displacement, parallax, bump
-	 * and shadow features; a pair with a feature it does not carry, such as an area light, a coat,
-	 * a vertex colour or an alpha test, draws without that feature's light. 0 to 1, or null.
+	 * light and their reflection, with the reflection's multiple scattering, over the light that
+	 * the channel's shading drew. The numerator leaves out the bounce light, the grid's light and
+	 * any screen-space or planar reflection, and the total leaves out the surface's own emissive
+	 * light. The channel carries the standard material's skin, morph, instance, tangent,
+	 * displacement, parallax, bump and shadow features. It leaves out an area light, a coat and
+	 * sheen, a vertex colour, light through the surface, weighted blending, row values, an alpha
+	 * test and a light probe grid, so while `limits` is not empty the share is of the light that
+	 * the channel drew, not of the frame's pixel. 0 to 1, or null.
 	 */
 	environmentShare: number | null;
+	/**
+	 * The features that the pair uses and the channels' builds leave out, in this order: `'an area
+	 * light'`, `'a coat'`, `'a sheen'`, `'vertex colours'`, `'light through the surface'`,
+	 * `'weighted blending'`, `'row values'`, `'an alpha test'` and `'a light probe grid'`. Each one
+	 * changes the frame's light without changing the light that the channel drew, so it makes the
+	 * environment share a share of the channel's shading rather than of the final pixel. Empty when
+	 * the pair uses none of them.
+	 */
+	limits: string[];
 	/** The light around the point. */
 	environment: PixelProbeEnvironment;
 	/** The maps that the material draws, by slot. */
@@ -193,6 +206,12 @@ export interface Debug {
 	 * The answer's `verdict` names the first cause that the probe found for a dark surface: near
 	 * black radiance, a direction that opposes the normal, a metal that takes no light around it, a
 	 * mesh that lacks the light map's texture coordinates, or no light regime.
+	 *
+	 * The channel builds leave out some light that a frame draws. The answer's `limits` names each
+	 * such feature that the pair uses: an area light, a coat, a sheen, vertex colours, light through
+	 * the surface, weighted blending, row values, an alpha test or a light probe grid. While that
+	 * list is not empty, `environmentShare` is the environment's share of the light that the channel
+	 * drew, not of the frame's pixel.
 	 */
 	probePixel(x: number, y: number): Promise<PixelProbe>;
 	/**

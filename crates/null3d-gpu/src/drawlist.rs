@@ -1894,12 +1894,13 @@ pub mod sizes {
     pub const MULTI_DRAW_RECORDS: u32 = 256;
     /// Materials in the material table.
     pub const MAX_MATERIALS: u32 = 1024;
-    /// Bytes of one material's row in the material table: thirty-seven `vec4f`s. The row holds the
+    /// Bytes of one material's row in the material table: thirty-eight `vec4f`s. The row holds the
     /// base values, the transmission's values, the attenuation's, the clear coat's, the sheen's,
     /// the diffuse transmission's, the subsurface scatter's, the iridescence's, the anisotropy's,
-    /// the light map's transform, the layers of the transmission and thickness maps, and the
-    /// transforms of the maps of the row's slots from the second up. On WebGL2 each row is a row
-    /// of thirty-seven `RGBA32_FLOAT` texels of a data texture.
+    /// the light map's transform, the layers of the transmission and thickness maps, the file's
+    /// scale of the light map's light, and the transforms of the maps of the row's slots from the
+    /// second up. On WebGL2 each row is a row of thirty-eight `RGBA32_FLOAT` texels of a data
+    /// texture.
     pub const MATERIAL_BYTES: u32 = 608;
     /// The map slots of a material: the textures of the [`super::layout::MATERIAL_MAPS`] layout,
     /// at bindings from 0, with each one's sampler at the bindings after every texture.

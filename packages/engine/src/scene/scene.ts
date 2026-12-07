@@ -2349,11 +2349,12 @@ export class Light extends Object3D {
 	 */
 	readonly unitScale = new Float64Array(1).fill(1);
 	/**
-	 * @internal The intensity that `setIntensity` hands to its helper. The setter stores it in the
-	 * light's own typed array rather than in the core's call values, whose view takes calls to
-	 * reach, so its bytecode stays within the size that the browser's middle tier inlines at any
-	 * depth: a sketch's step that the browser inlines into a larger callback then still inlines
-	 * the setter, and the fraction never becomes a number object of its own.
+	 * @internal The light's intensity in its own unit, from its creation and kept current by
+	 * `setIntensity`. The setter stores it in the light's own typed array rather than in the core's
+	 * call values, whose view takes calls to reach, so its bytecode stays within the size that the
+	 * browser's middle tier inlines at any depth: a sketch's step that the browser inlines into a
+	 * larger callback then still inlines the setter, and the fraction never becomes a number
+	 * object of its own.
 	 */
 	readonly intensityIn = new Float64Array(1);
 	/**
@@ -5858,6 +5859,8 @@ export class Scene implements ViewHolder {
 			throw error;
 		}
 		light.unitScale[0] = intensityScale(type, intensityUnit);
+		// The creation intensity in the light's own unit, which `setIntensity` keeps current.
+		light.intensityIn[0] = options.intensity ?? 1;
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;

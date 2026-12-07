@@ -241,6 +241,60 @@ function isLight(object: Object3D): boolean {
 	return light.linear instanceof Float64Array && light.unitScale instanceof Float64Array;
 }
 
+/**
+ * The features that the pair uses and the channels' builds leave out. Each one changes the frame's
+ * light without changing the light that the channel drew, so the share is not of the frame's pixel
+ * while the list is not empty.
+ */
+function limitsOf(
+	scene: Scene,
+	target: QueryTarget | null,
+	values: Readonly<Record<string, unknown>>,
+): string[] {
+	if (target === null) return [];
+	const limits: string[] = [];
+	if (lightsAnArea(scene, layersOf(target))) limits.push('an area light');
+	if (values.clearcoat !== undefined && (values.clearcoat as number) > 0) limits.push('a coat');
+	const sheen = values.sheenColor;
+	if (typeof sheen === 'string' && sheen !== '#000000') limits.push('a sheen');
+	if (values.vertexColors === true) limits.push('vertex colours');
+	if (passesThrough(values.transmission) || passesThrough(values.diffuseTransmission))
+		limits.push('light through the surface');
+	if (values.blending === 'weighted') limits.push('weighted blending');
+	if (hasRowValues(target)) limits.push('row values');
+	if (values.alphaMode === 'mask' || values.alphaMode === 'hash') limits.push('an alpha test');
+	if (scene.probeGridOn) limits.push('a light probe grid');
+	return limits;
+}
+
+/** True when an area light that lights the target's layers gives light. */
+function lightsAnArea(scene: Scene, layers: number): boolean {
+	for (const object of scene.listObjects()) {
+		if (!isLight(object) || object.destroyedFrame !== -1) continue;
+		if ((object.layerMask & layers) === 0) continue;
+		const light = object as {
+			setSize?: unknown;
+			intensityIn?: Float64Array;
+			unitScale?: Float64Array;
+		};
+		if (typeof light.setSize !== 'function') continue;
+		const intensity = (light.intensityIn?.[0] ?? 0) * (light.unitScale?.[0] ?? 1);
+		if (intensity > 0) return true;
+	}
+	return false;
+}
+
+/** True when a light share lets light through the surface. */
+function passesThrough(value: unknown): boolean {
+	return typeof value === 'number' && value > 0;
+}
+
+/** True when a batch target draws rows with values of their own. */
+function hasRowValues(target: QueryTarget): boolean {
+	const rows = (target as { values?: unknown }).values;
+	return rows !== null && typeof rows === 'object';
+}
+
 /** The pixel probe's answer for a point, from the pick and the frames that the reader read. */
 export async function probePixel(
 	scene: Scene,
@@ -341,6 +395,7 @@ export async function probePixel(
 	const normalPixel = await reader.channel(CHANNEL_SHADING_NORMAL);
 	const weight = isMarked(weightPixel) ? null : share(weightPixel[0]) * 2;
 	const environmentShare = isMarked(sharePixel) ? null : share(sharePixel[0]);
+	const limits = limitsOf(scene, target, values);
 	const shadingNormal: [number, number, number] | null = isMarked(normalPixel)
 		? null
 		: [share(normalPixel[0]) * 2 - 1, share(normalPixel[1]) * 2 - 1, share(normalPixel[2]) * 2 - 1];
@@ -370,6 +425,7 @@ export async function probePixel(
 		guardedDirection,
 		weight,
 		environmentShare,
+		limits,
 		environment: environment.state,
 		maps,
 		pixel,

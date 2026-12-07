@@ -3,7 +3,7 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-seven `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
 //! into a `Material`. Only the builds that let light through read the next two, the transmission's
 //! values; only the builds of layered materials read the next two, the clear coat's and the
@@ -12,6 +12,7 @@
 //! distances of the subsurface blur. The vec4f after them holds a light map's transform, and the
 //! spare float of the transmission's vec4f holds the direction map's layer. The next vec4f holds
 //! the layers of the transmission and thickness maps, which sample the specular slots' arrays. The
+//! vec4f after it holds the file's scale of the light map's light in its first float. The
 //! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
 //! second up, two for each: the base color map's two rows sit with the values that every shader
 //! reads. The [`param`] module names where each value sits. A row also holds the texture array

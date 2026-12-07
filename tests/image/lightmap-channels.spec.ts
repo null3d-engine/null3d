@@ -14,15 +14,24 @@ interface Channels {
 	share: {
 		environment: number;
 		environmentByte: number;
+		environmentLimits: string[];
 		withArea: number;
 		withAreaByte: number;
+		withAreaLimits: string[];
 		litEnvironment: number[];
 		litArea: number[];
 	};
-	grid: { only: number; onlyByte: number; withEnvironment: number; withEnvironmentByte: number };
-	mask: { litHole: number[]; hole: number[]; solid: number[] };
-	coat: { share: number; byte: number };
-	vertex: { share: number; byte: number };
+	grid: {
+		only: number;
+		onlyByte: number;
+		onlyLimits: string[];
+		withEnvironment: number;
+		withEnvironmentByte: number;
+		withEnvironmentLimits: string[];
+	};
+	mask: { litHole: number[]; hole: number[]; solid: number[]; limits: string[] };
+	coat: { share: number; byte: number; limits: string[] };
+	vertex: { share: number; byte: number; limits: string[] };
 	parallax: { weight: number | null; byte: number };
 	placed: { placed: Vec3; mappedAtShifted: Vec3; mappedAtPlace: Vec3 };
 	scaled: { redInPatch: number; radiance: Vec3 | null; verdict: string | null };
@@ -32,6 +41,13 @@ interface Channels {
 interface ChannelResult {
 	tier: string;
 	channels: Channels;
+	failures: string[];
+	error?: string;
+}
+
+interface HoldResult {
+	tier: string;
+	held: string;
 	failures: string[];
 	error?: string;
 }
@@ -105,6 +121,11 @@ for (const { gpu, tier } of PATHS)
 			Math.abs(channels.share.withArea - channels.share.withAreaByte / 255),
 			'the area share byte',
 		).toBeLessThanOrEqual(CHANNEL_STEP);
+		// The probe names the omitted light, so a reader does not take the share for the frame's.
+		expect(channels.share.environmentLimits, 'the share along the environment').toEqual([]);
+		expect(channels.share.withAreaLimits, 'the share beside the area light').toContain(
+			'an area light',
+		);
 
 		// A grid is in neither side of the channel's build: with no environment the share is 0,
 		// and with one it is the environment's, as without the grid.
@@ -118,12 +139,17 @@ for (const { gpu, tier } of PATHS)
 			Math.abs(channels.grid.withEnvironment - channels.grid.withEnvironmentByte / 255),
 			'the grid share byte',
 		).toBeLessThanOrEqual(CHANNEL_STEP);
+		expect(channels.grid.onlyLimits, 'the grid alone').toContain('a light probe grid');
+		expect(channels.grid.withEnvironmentLimits, 'the grid beside the environment').toContain(
+			'a light probe grid',
+		);
 
 		// The frame cuts the mask's hole; the channel's build carries no alpha test and draws the
 		// surface there. The docs state that limit.
 		expect(Math.max(...channels.mask.litHole), 'the lit hole').toBeLessThanOrEqual(2);
 		expect(Math.max(...channels.mask.hole), 'the channel over the hole').toBeGreaterThan(100);
 		expect(Math.max(...channels.mask.solid), 'the masked solid').toBeGreaterThan(100);
+		expect(channels.mask.limits, 'the masked pair').toContain('an alpha test');
 
 		// A coat and a vertex colour draw the shading the channel's build carries, and the channel
 		// shows what the probe read.
@@ -132,11 +158,13 @@ for (const { gpu, tier } of PATHS)
 			Math.abs(channels.coat.share - channels.coat.byte / 255),
 			'the coat share byte',
 		).toBeLessThanOrEqual(CHANNEL_STEP);
+		expect(channels.coat.limits, 'the coat pair').toContain('a coat');
 		expect(channels.vertex.share, 'the vertex-colour share').toBeGreaterThan(0.8);
 		expect(
 			Math.abs(channels.vertex.share - channels.vertex.byte / 255),
 			'the vertex-colour share byte',
 		).toBeLessThanOrEqual(CHANNEL_STEP);
+		expect(channels.vertex.limits, 'the vertex-colour pair').toContain('vertex colours');
 
 		// The parallax pair draws its channel and reports its weight.
 		expect(channels.parallax.weight, 'the parallax weight').not.toBeNull();
@@ -145,8 +173,9 @@ for (const { gpu, tier } of PATHS)
 			'the parallax weight byte',
 		).toBeLessThanOrEqual(WEIGHT_STEP);
 
-		// The placed map reads the texel the frame draws: at half its repeat, a point reads the map
-		// where the point half its distance reads it without the placement.
+		// The placed map reads the texel the frame draws: the repeat halves the coordinate and the
+		// offset moves it by a quarter, so the point reads the map where the transformed point
+		// reads it without the placement.
 		for (let c = 0; c < 3; c++)
 			expect(
 				Math.abs(
@@ -173,4 +202,17 @@ for (const { gpu, tier } of PATHS)
 
 		// A paused engine draws no channel frame.
 		expect(channels.paused, 'the paused refusal').toContain('E1213');
+	});
+
+for (const { gpu, tier } of PATHS)
+	test(`a held page refuses the probe on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		await page.setViewportSize({ width: 800, height: 600 });
+		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on&hold=0.1`);
+		const result = await pageResult<HoldResult>(page, 160_000);
+		expect(result.error).toBeUndefined();
+		expect(result.failures).toEqual([]);
+		expect(result.tier).toBe(tier);
+		expect(result.held, 'the held refusal').toContain('E1213');
+		expect(result.held, 'the held refusal').toContain('held page draws the frame it holds');
 	});

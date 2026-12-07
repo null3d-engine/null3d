@@ -3803,10 +3803,13 @@ const INSPECTOR_NUMBERS = [
 	'ior',
 	'specularIntensity',
 	'envIntensity',
+	'clearcoat',
+	'transmission',
+	'diffuseTransmission',
 ] as const;
 
 /** The value of each of those numbers where a material's options leave it out. */
-const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1] as const;
+const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1, 0, 0, 0] as const;
 
 /**
  * The linear value of a specular color option in `out`, or none when it is not set. Its three
@@ -4521,6 +4524,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal The alpha mode and the blending that the inspector shows. */
 	declare private inspectorAlphaMode: string;
 	declare private inspectorBlending: string;
+	/** @internal The sheen colour as linear RGB, where a call gave it. */
+	declare private inspectorSheen: Float64Array | undefined;
+	declare private inspectorSheenGiven: boolean;
+	/** @internal True when the material reads the mesh's vertex colours. */
+	declare private inspectorVertexColors: boolean;
 	/** @internal The light map's own repeat and offset, as the inspector read them. */
 	declare private inspectorMapPlacement: [number, number, number, number];
 
@@ -4574,6 +4582,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				out[INSPECTOR_NUMBERS[k] as string] = numbers[k] as number;
 		out.alphaMode = this.inspectorAlphaMode ?? 'opaque';
 		out.blending = this.inspectorBlending ?? 'normal';
+		if (this.inspectorSheenGiven) out.sheenColor = hexOf(this.inspectorSheen as Float64Array);
+		if (this.inspectorVertexColors) out.vertexColors = true;
 		const placement = this.inspectorMapPlacement;
 		if (placement !== undefined) {
 			out.lightMapRepeat = [placement[0], placement[1]];
@@ -4626,6 +4636,18 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorAlphaMode = 'opaque';
 		if (creation.blending !== undefined) this.inspectorBlending = creation.blending;
 		else if (defaults) this.inspectorBlending = 'normal';
+		const sheenColor = (values as StandardValues).sheenColor;
+		if (sheenColor !== undefined) {
+			if (this.inspectorSheen === undefined) this.inspectorSheen = new Float64Array(3);
+			writeLinearColor(this.inspectorSheen, sheenColor, 'a material');
+			this.inspectorSheenGiven = true;
+		} else if (defaults) {
+			this.inspectorSheen = new Float64Array(3);
+			this.inspectorSheenGiven = true;
+		}
+		const vertexColors = (values as MaterialFeatures).vertexColors;
+		if (vertexColors !== undefined) this.inspectorVertexColors = vertexColors;
+		else if (defaults) this.inspectorVertexColors = false;
 		const repeat = values.lightMapRepeat;
 		const offset = values.lightMapOffset;
 		if (repeat !== undefined || offset !== undefined) {

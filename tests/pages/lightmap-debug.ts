@@ -126,6 +126,28 @@ run('lightmap-debug', async () => {
 	};
 	await waitFor(() => ready, 60_000, 'the sketch’s ready message');
 
+	// A held page draws the frame it holds and no channel frame, so the probe refuses. The page
+	// asks for one probe and reports the refusal, and runs none of the frame comparisons.
+	if (new URLSearchParams(location.search).has('hold')) {
+		const held = await new Promise<string>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				off();
+				reject(new Error('the probe answered nothing'));
+			}, 60_000);
+			const off = engine.onSketchMessage((name, data) => {
+				if (name !== 'probed' && name !== 'probe-failed') return;
+				clearTimeout(timer);
+				off();
+				if (name === 'probe-failed') resolve(String(data));
+				else reject(new Error('the probe answered a held page'));
+			});
+			engine.postToSketch('pixel-probe', { x: 400, y: 300 });
+		});
+		const tier = engine.capabilities.tier;
+		await engine.destroy();
+		return { tier, held, failures };
+	}
+
 	// A frame that three frames in a row repeat within rounding, so a view whose pipelines are
 	// still building cannot pass for its own frame. A frame that never settles fails the run.
 	const steady = async (): Promise<Frame> => {
@@ -278,8 +300,10 @@ run('lightmap-debug', async () => {
 		channels.share = {
 			environment: envShare.environmentShare,
 			environmentByte: framePixel(shareFrame, shareX, shareRow)[0],
+			environmentLimits: envShare.limits,
 			withArea: areaShare.environmentShare,
 			withAreaByte: framePixel(areaFrame, shareX, shareRow)[0],
+			withAreaLimits: areaShare.limits,
 			litEnvironment: framePixel(litEnvironment, shareX, shareRow),
 			litArea: framePixel(litArea, shareX, shareRow),
 		};
@@ -294,8 +318,10 @@ run('lightmap-debug', async () => {
 		channels.grid = {
 			only: gridOnly.environmentShare,
 			onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
+			onlyLimits: gridOnly.limits,
 			withEnvironment: gridRoomShare.environmentShare,
 			withEnvironmentByte: framePixel(gridRoom, shareX, shareRow)[0],
+			withEnvironmentLimits: gridRoomShare.limits,
 		};
 
 		// The frame cuts the mask's hole; the channel's build carries no alpha test, so it draws the
@@ -304,10 +330,13 @@ run('lightmap-debug', async () => {
 		const maskFrame = await after('view:environment-share');
 		const holeAt = Math.floor(maskFrame.height * 0.8);
 		const solidAt = Math.floor(maskFrame.height * 0.2);
+		const maskProbe = await probeAt(shareX, holeAt);
+		await after('view:lit');
 		channels.mask = {
 			litHole: framePixel(maskLit, shareX, holeAt),
 			hole: framePixel(maskFrame, shareX, holeAt),
 			solid: framePixel(maskFrame, shareX, solidAt),
+			limits: maskProbe.limits,
 		};
 
 		// A coat and a vertex colour draw the shading the channel's build carries, and the channel
@@ -325,10 +354,12 @@ run('lightmap-debug', async () => {
 		channels.coat = {
 			share: coatProbe.environmentShare,
 			byte: framePixel(coatFrame, shareX, shareRow)[0],
+			limits: coatProbe.limits,
 		};
 		channels.vertex = {
 			share: vertexProbe.environmentShare,
 			byte: framePixel(vertexFrame, shareX, shareRow)[0],
+			limits: vertexProbe.limits,
 		};
 
 		// A parallax pair draws its channel and reports a weight.
@@ -340,11 +371,12 @@ run('lightmap-debug', async () => {
 			byte: framePixel(parallaxFrame, shareX, shareRow)[0],
 		};
 
-		// A placed map reads the texel that the frame draws: at half the width, a pixel reads the map
-		// where a pixel half its distance reads it without the placement.
+		// A placed map reads the texel that the frame draws: the repeat halves the coordinate and the
+		// offset moves it by a quarter, so a pixel reads the map where a pixel at the transformed
+		// coordinate reads it without the placement.
 		const placeY = Math.floor(weightView.height * 0.7);
-		const placeX = Math.floor(weightView.width * 0.85);
-		const shiftedX = Math.floor(weightView.width * 0.425);
+		const placeX = Math.floor(weightView.width * 0.7);
+		const shiftedX = Math.floor(weightView.width * 0.6);
 		await after('material:mapped', 'view:lit');
 		const mappedAtPlace = await probeAt(placeX, placeY);
 		const mappedAtShifted = await probeAt(shiftedX, placeY);
