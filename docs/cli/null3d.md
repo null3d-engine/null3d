@@ -1070,7 +1070,7 @@ Distances count texels as mip levels do. A distance is the larger of the steps a
 
 Black that the fill would replace is a texel outside the islands that is black by the fill's own rule. The fill must also change its color by more than encode noise. In a PNG, black means red, green and blue 0. In a JPEG or KTX2 file, it means each of them at most 32 of 255, since a lossy encode lifts black a little.
 
-A fully transparent texel counts too. glTF colors are not premultiplied, so filtering blends its color into the island beside it. Black beside a dark island is not at risk, since the fill would copy the island's dark color there.
+A black texel counts whatever its alpha, so fully transparent black counts too. Colors in glTF are not premultiplied, so filtering blends its color into the island beside it. Black beside a dark island is not at risk, since the fill would copy the island's dark color there.
 
 An island is at risk when such black lies within the reach of the mip levels that the audit checks. A texel of level L averages a square of 2^L texels a side, and bilinear filtering blends the next square. So the samples of level L read texels up to 2^(L+1) - 1 from an island. Each level halves the padding's ring, so the audit checks the levels at which the ring is still one texel wide:
 

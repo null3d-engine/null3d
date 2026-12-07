@@ -241,10 +241,10 @@ a texel outside the islands that is dark by the fill's rule. The fill must also 
 more than encode noise. Dark means red, green and blue 0 in a lossless file, and each at most 32 of
 255 in a lossy one.
 
-A fully transparent texel counts, as in `assets pad`: glTF colors are not premultiplied, so
-filtering blends its color into the edge. A dark island's fill copies its own color, so the black
-beside it is not at risk. The report gives every island's nearest black and the first level that
-reads it, past the reach too.
+A black texel counts whatever its alpha, as in `assets pad`, so fully transparent black counts.
+Colors in glTF are not premultiplied, so filtering blends its color into the edge. A dark
+island's fill copies its own color, so the black beside it is not at risk. The report gives every
+island's nearest black and the first level that reads it, past the reach too.
 
 The covered share is the share of the texture that the islands' colors cover. That is the island
 texels, and the texels of the padding's ring that hold no black that the fill would replace. The

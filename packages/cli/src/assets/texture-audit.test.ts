@@ -106,15 +106,15 @@ const inside = (x: number, y: number, [x0, y0, x1, y1]: Rect) =>
 
 /**
  * An atlas whose islands take their parts' colors, with paint of a part's color over a rectangle
- * of the space between them, and the rest pure black.
+ * of the space between them, and the rest `space`, opaque pure black by default.
  */
-function atlasPixels(parts: [string, Rect][], paint?: [string, Rect]) {
+function atlasPixels(parts: [string, Rect][], paint?: [string, Rect], space = [0, 0, 0, 255]) {
 	const data = new Uint8Array(TEXELS * 4);
 	for (let y = 0; y < SIDE; y++)
 		for (let x = 0; x < SIDE; x++) {
 			const part = parts.find(([, rect]) => inside(x, y, rect))?.[0];
 			const painted = paint && inside(x, y, paint[1]) ? paint[0] : undefined;
-			data.set(COLORS[part ?? painted ?? ''] ?? [0, 0, 0, 255], (y * SIDE + x) * 4);
+			data.set(COLORS[part ?? painted ?? ''] ?? space, (y * SIDE + x) * 4);
 		}
 	return { width: SIDE, height: SIDE, data };
 }
@@ -347,12 +347,12 @@ describe('assets texture-audit', () => {
 
 	it('counts a texel that two islands touch but neither covers as the space between them', async () => {
 		// The seat's quad ends a third of the way into column 30, and the back's starts past its
-		// middle, so the center of column 30 lies in neither. It stays black, one texel between the
-		// two islands.
+		// middle, so the center of column 30 lies in neither. Its author painted it in the seat's
+		// color, but it is still one texel between the two islands, as the padding counts it.
 		const doc = new Document();
 		doc.createBuffer();
 		const pixels = atlasPixels([
-			['seat', SEAT],
+			['seat', [0, 0, 31, 30]],
 			['back', [31, 0, 64, 30]],
 		]);
 		const atlas = doc.createTexture('tight').setImage(encodePng(pixels)).setMimeType('image/png');
@@ -391,23 +391,39 @@ describe('assets texture-audit', () => {
 	});
 
 	it('measures across the border of a texture whose sampler repeats it', async () => {
-		/** The nearest other island of each of two islands, at a texture's left and right edges. */
-		async function edges(name: string, right: Rect, wrap: WrapMode) {
+		/** The islands of an atlas of parts whose sampler wraps as given, each part a mesh. */
+		async function wrappedIslands(
+			name: string,
+			parts: [string, Rect][],
+			wrap: WrapMode,
+			paint?: [string, Rect],
+		) {
 			const doc = new Document();
 			doc.createBuffer();
-			const left: Rect = [0, 0, 10, 10];
-			const pixels = atlasPixels([
-				['seat', left],
-				['back', right],
-			]);
+			const pixels = atlasPixels(parts, paint);
 			const atlas = doc.createTexture(name).setImage(encodePng(pixels)).setMimeType('image/png');
 			const material = doc.createMaterial(name).setBaseColorTexture(atlas);
 			material.getBaseColorTextureInfo()?.setWrapS(wrap).setWrapT(wrap);
-			addMesh(doc, 'left', quad(doc, quadUvs(left)).setMaterial(material));
-			addMesh(doc, 'right', quad(doc, quadUvs(right)).setMaterial(material));
-			const islands = (await audit(await writeModel(name, doc))).json?.textures[0]?.islands;
-			return islands?.map((island) => island.nearest?.gap);
+			for (const [part, rect] of parts)
+				addMesh(doc, part, quad(doc, quadUvs(rect)).setMaterial(material));
+			return (await audit(await writeModel(name, doc))).json?.textures[0]?.islands;
 		}
+		const left: Rect = [0, 0, 10, 10];
+		/** The nearest other island of each of two islands, at a texture's left and right edges. */
+		const edges = async (name: string, right: Rect, wrap: WrapMode) =>
+			(
+				await wrappedIslands(
+					name,
+					[
+						['seat', left],
+						['back', right],
+					],
+					wrap,
+				)
+			)?.map((island) => island.nearest?.gap);
+		/** The nearest black of an island at the left edge, with black along the right edge alone. */
+		const blackBeyond = async (name: string, wrap: WrapMode) =>
+			(await wrappedIslands(name, [['seat', left]], wrap, ['seat', [0, 0, 62, 64]]))?.[0]?.black;
 		// Around the border, column 61 steps to 62, 63 and then 0: two texels lie between.
 		expect(await edges('repeat', [54, 0, 62, 10], REPEAT)).toEqual([2, 2]);
 		// Inside the texture, columns 10 to 53 lie between. A mirrored sampler reads the border
@@ -416,6 +432,10 @@ describe('assets texture-audit', () => {
 		expect(await edges('mirror', [54, 0, 62, 10], MIRRORED_REPEAT)).toEqual([44, 44]);
 		// Islands that touch across the border stay two, with no texel between them.
 		expect(await edges('touch', [54, 0, 64, 10], REPEAT)).toEqual([0, 0]);
+		// Black in columns 62 and 63 lies one texel from column 0 around the border, and 53 texels
+		// from column 9 inside the texture.
+		expect(await blackBeyond('black-repeat', REPEAT)).toEqual({ distance: 1, level: 0 });
+		expect(await blackBeyond('black-clamp', CLAMP_TO_EDGE)).toEqual({ distance: 53, level: 5 });
 	});
 
 	/** Checks that a padded chair has no black between its islands, and so no island at risk. */
@@ -610,6 +630,33 @@ describe('assets texture-audit', () => {
 			},
 		]);
 		expect(texture?.covered?.now).toBe(texture?.covered?.padded ?? 0);
+	});
+
+	it('counts fully transparent black, whose color filtering still blends into an island', async () => {
+		const doc = new Document();
+		doc.createBuffer();
+		const atlas = doc
+			.createTexture('cut-out')
+			.setImage(encodePng(atlasPixels([['seat', SEAT]], undefined, [0, 0, 0, 0])))
+			.setMimeType('image/png');
+		const material = doc.createMaterial('cut-out').setBaseColorTexture(atlas);
+		clamped(material.getBaseColorTextureInfo());
+		addMesh(doc, 'seat', quad(doc, quadUvs(SEAT)).setMaterial(material));
+		const { code, json } = await audit(await writeModel('cut-out', doc));
+		expect(code).toBe(1);
+		const texture = json?.textures[0];
+		expect(texture?.gutterBlack).toBe(1);
+		expect(texture?.islands).toEqual([
+			{
+				island: 1,
+				meshes: ['seat'],
+				texels: area(SEAT),
+				box: { min: [0, 0], max: [29, 29] },
+				nearest: null,
+				black: { distance: 1, level: 0 },
+				atRisk: true,
+			},
+		]);
 	});
 
 	it('gives the islands of an image that it cannot decode, from the size in its header', async () => {
