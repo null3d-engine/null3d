@@ -1030,7 +1030,9 @@ The command exits with 1 when the model cannot be read, and under `--strict` whe
 
 ### assets texture-audit
 
-`assets texture-audit` finds the UV islands of each texture of a model, as `assets pad` finds them, and measures the space between them. No triangle samples that space, but filtering and mip levels blend it into the islands' edges, so black there shows as a dark seam. The command names the islands at risk before a frame shows the seam. It writes nothing but its report.
+`assets texture-audit` finds the UV islands of each texture of a model, as `assets pad` finds them, and measures the space between them. No triangle samples that space, but filtering and mip levels blend it into the islands' edges. So a color there that differs from an island's, such as black, shows as a seam on the island.
+
+The command names the islands at risk before a frame shows the seam. It writes nothing but its report.
 
 ```sh
 bunx @null3d/cli assets texture-audit public/models/chair.glb
@@ -1047,22 +1049,24 @@ For each texture, the report gives these facts:
 - Its kind, type, size and mip levels.
 - The material slots that read it, each with its set of texture coordinates, and whether a texture transform moves the set.
 - The share of its texels between islands, and the share of those that are pure black and near black.
-- The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that hold no black that the fill would replace. The difference is what `--texture-padding` would add.
-- The islands at risk of dark seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest black and its nearest other island.
+- The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that are not stray, as below. The difference is what `--texture-padding` would add.
+- The islands at risk of seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest stray texel of another color and its nearest other island.
 - The three closest pairs of islands, with the texels between them.
 
-The report of `assets pad` gives the same shares of the space between islands, as `gutter`, `gutterBlack.before` and `gutterNearBlack.before`. When the covered share would rise, `assets pad` writes the image again. It may also write an image whose share would not rise, such as one padded with a narrower ring. Its fill changes colors other than black too.
+The report of `assets pad` gives the same shares of the space between islands, as `gutter`, `gutterBlack.before` and `gutterNearBlack.before`.
 
-The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them, and its nearest black with the first mip level that reads it.
+Take an image that `assets optimize` padded with a ring of 1 or 2. Past that ring it holds averages of farther islands, which mip levels 2 and 3 blend in. So the audit at the default ring names the islands beside them, and `assets pad` writes the image again. At the image's own ring, such as `--texture-padding 2`, the audit names none.
+
+The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them. Last, it gives its nearest stray texel of another color within the audit's reach, with the first mip level that reads it.
 
 This is the report of a chair whose atlas packs its islands close, with pure black between them. The leg's author painted its color 15 texels out by hand:
 
 ```text
-models/chair.glb: 1 texture, 3 islands at risk of dark seams, with --texture-padding 8
-  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 74.097% covered by the islands' colors, 91.113% after --texture-padding 8; 3 islands at risk through mip level 3
-    island 1 of seat (chair-seat): 900 texels; u 0 to 0.4688, v 0 to 0.4688; black 1 texel away, from mip level 0; island 2 2 texels apart
-    island 2 of back (chair-back): 960 texels; u 0.5 to 1, v 0 to 0.4688; black 1 texel away, from mip level 0; island 1 2 texels apart
-    island 3 of arm (chair-arm): 400 texels; u 0 to 0.3125, v 0.625 to 0.9375; black 1 texel away, from mip level 0; island 1 10 texels apart
+models/chair.glb: 1 texture, 3 islands at risk of seams, with --texture-padding 8
+  atlas (color map, PNG, 64 x 64, 7 mip levels; chair baseColorTexture, set 0): 4 islands; 40.723% of its texels between islands, 52.698% of them pure black and 52.698% near black; 72.510% covered by the islands' colors, 91.113% after --texture-padding 8; 3 islands at risk through mip level 3
+    island 1 of seat (chair-seat): 900 texels; u 0 to 0.4688, v 0 to 0.4688; other color 1 texel away, from mip level 0; island 2 2 texels apart
+    island 2 of back (chair-back): 960 texels; u 0.5 to 1, v 0 to 0.4688; other color 1 texel away, from mip level 0; island 1 2 texels apart
+    island 3 of arm (chair-arm): 400 texels; u 0 to 0.3125, v 0.625 to 0.9375; other color 1 texel away, from mip level 0; island 1 10 texels apart
     closest islands: 1 and 2, 2 texels apart; 3 and 1, 10 texels apart; 4 and 2, 16 texels apart
 ```
 
@@ -1072,25 +1076,56 @@ A texture takes the islands of every material slot that reads it. Each slot read
 
 Distances count texels as mip levels do. A distance is the larger of the steps across and down, so the texel beside an island on a diagonal lies one texel away. Two islands lie the distance less one texels apart. On an axis whose sampler repeats the texture, which is glTF's default, distances cross the border, as the GPU's samples do.
 
-Black that the fill would replace is a texel outside the islands that is black by the fill's own rule. The fill must also change its color by more than encode noise. In a PNG, black means red, green and blue 0. In a JPEG or KTX2 file, it means each of them at most 32 of 255, since a lossy encode lifts black a little.
+#### Stray texels
 
-A black texel counts whatever its alpha, so fully transparent black counts too. Colors in glTF are not premultiplied, so filtering blends its color into the island beside it. Black beside a dark island is not at risk, since the fill would copy the island's dark color there.
+A mip level averages squares of texels, so the audit judges each texel between islands by the square that holds it. That is its square at the first mip level whose samples of an island can read it. In a JPEG or KTX2 image the square is at least 4 x 4 texels, the blocks that the codec encodes. The encode moves single texels much more than it moves the mean of such a block.
 
-An island is at risk when such black lies within the reach of the mip levels that the audit checks. A texel of level L averages a square of 2^L texels a side, and bilinear filtering blends the next square. So the samples of level L read texels up to 2^(L+1) - 1 from an island. Each level halves the padding's ring, so the audit checks the levels at which the ring is still one texel wide:
+A texel is stray when two things hold:
+
+- The padding's fill would move the mean color of its square by more than the encode noise.
+- That mean lies outside the colors of the island texels that the level can blend with it, widened by the encode noise. Those island texels lie in the squares of the next level around it. The audit checks each channel, and the sum of the red, green and blue too. It widens that sum by three times the noise, since the noise moves each of the three channels.
+
+The fill's own output passes, since a second fill does not move it. A gutter that another tool padded by copying the islands' edges passes too, since its squares hold the islands' own colors. Black beside a dark island is not stray: the island's own colors include it.
+
+A blend of the islands' colors is never darker than the darkest of them, or brighter than the brightest. So black or white between islands of pure red, green and blue is stray, though each of its channels lies within theirs.
+
+| Image | Encode noise, in steps of 255 |
+| --- | --- |
+| PNG | 32 |
+| JPEG | 24 |
+| KTX2, ETC1S | 40 |
+| KTX2, UASTC | 24 |
+
+Each figure is one step of 8 above the least noise at which no correctly padded sample texture has an island at risk. A PNG keeps its texels, but a fill can average differently. The pad fills an image that color and data slots share once, in linear light. The audit fills the copy that the data slots read as data.
+
+A texel counts whatever its alpha, so fully transparent black counts too. Colors in glTF are not premultiplied, so filtering blends its color into the island beside it.
+
+#### The mip levels that the audit checks
+
+An island is at risk when its nearest stray texel lies within the reach of the levels that the audit checks. The stray texel's square must also differ from the island's color by more than the noise.
+
+A texel of mip level L averages a square of 2^L texels a side. A triangle's samples reach up to the next texel center past its island's edge. At each level, bilinear filtering blends the square that holds a sample with the next square. So the samples of level L read up to 1.5 × 2^L texels from an island, rounded down.
+
+Each level halves the padding's ring, so the audit checks the levels at which the ring is still one texel wide:
 
 | `--texture-padding` | Levels checked | Reach in texels |
 | --- | --- | --- |
 | 1 | 0 | 1 |
 | 2 or 3 | 0 to 1 | 3 |
-| 4 to 7 | 0 to 2 | 7 |
-| 8 to 15 | 0 to 3 | 15 |
-| 16 to 31 | 0 to 4 | 31 |
+| 4 to 7 | 0 to 2 | 6 |
+| 8 to 15 | 0 to 3 | 12 |
+| 16 to 31 | 0 to 4 | 24 |
 
-A KTX2 file with fewer levels has fewer to check. The engine makes every level of a PNG or JPEG. The padding's fill leaves no black between the islands, so the output of `assets optimize` and `assets pad` has no island at risk. Black past the reach still darkens the levels below it, and the JSON file gives its distance and first level for every island.
+A KTX2 file with fewer levels has fewer to check. The engine makes every level of a PNG or JPEG. The reach holds wherever an island's squares fall. So the audit may name an island whose own samples miss the stray square, and padding fixes such an island too.
 
-The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, says why it gives no black figures, and names no island at risk.
+The audit does not check two cases:
 
-The command exits with 1 when an island is at risk, or when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
+- A stray texel past the reach. The smaller levels still blend it in, but there the padding's ring is less than a texel wide anyway. The report gives no distance for it.
+- Anisotropic filtering, which reads farther along a slanted surface. At 16x, the samples of level 3 can read up to 76 texels along the slant.
+
+The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, and names the texture as not read.
+
+The command exits with 1 when an island is at risk, or when it cannot read the pixels of a texture that triangles read. It also exits with 1 when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
 ### assets budget
 

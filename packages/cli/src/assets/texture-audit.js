@@ -2,8 +2,8 @@
 // padding does, and measures the space between them, which no triangle samples but which texture
 // filtering and mip levels blend into the islands' edges. It gives the space's black share, each
 // island's nearest other island, the share of the texture that the islands' colors cover before
-// and after the padding's fill, and the islands that the black would give dark seams. Nothing is
-// written but the report.
+// and after the padding's fill, and the islands that a color between them would give seams.
+// Nothing is written but the report.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
@@ -12,6 +12,7 @@ import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
 import { glTFIO, readModelToInspect } from './pipeline.js';
+import { auditReach, ENCODE_NOISE } from './texture-audit-image.js';
 import { primitivesOf, textureCoverage, textureKinds, textureReaders } from './textures.js';
 
 /** @import { Document, Mesh } from '@gltf-transform/core' */
@@ -29,29 +30,45 @@ export const HELP = `Usage: bunx @null3d/cli assets texture-audit <model.glb|mod
 
 Finds the UV islands of each texture of a model, as --texture-padding finds them, and measures the
 space between them. No triangle samples that space, but texture filtering and mip levels blend it
-into the islands' edges, so black there shows as dark seams. Nothing is written but the report.
+into the islands' edges, so a color there that differs from an island's shows as a seam on it, as
+black does. Nothing is written but the report.
 
 For each texture it gives the share of its texels between islands, and the share of those that are
 pure black and near black. It gives each island's nearest other island and the texels between
 them. It gives the share of the texture that the islands' colors cover: the islands, and the
-texels of the padding's ring around them that hold no black. It gives that share now and after
---texture-padding, and it names the islands at risk of dark seams.
+texels of the padding's ring around them that are not stray. It gives that share now and after
+--texture-padding, and it names the islands at risk of seams.
 
-An island is at risk when black that the padding's fill would replace lies within the reach of its
-samples. Each mip level halves the padding's ring, so the audit checks the levels at which the ring
-is still a texel wide: levels 0 to 3 for a ring of 8, whose samples read up to 15 texels from an
-island. A KTX2 file with fewer levels has fewer to check. For each island, the report gives its
-nearest black and the first mip level whose samples read it.
+The audit judges each texel between islands by its block at the first mip level whose samples of
+an island read it, or by its 4 x 4 block in a JPEG or KTX2 image when that is larger. The texel is
+stray when the padding's fill would move the block's mean color by more than the encode noise,
+and the mean lies outside the colors of the island texels that the level could blend with it,
+widened by that noise, in a channel or in the sum of the three. So the fill's own output passes,
+and so does a gutter that another tool padded by copying the islands' edges, but black or white
+between islands of pure red, green and blue does not. The noise is ${ENCODE_NOISE.png} steps of 255 for PNG,
+${ENCODE_NOISE.jpeg} for JPEG, ${ENCODE_NOISE.etc1s} for ETC1S and ${ENCODE_NOISE.uastc} for UASTC. An island is at risk when its nearest stray
+texel lies within the reach of its samples, and that texel's block differs from the island's
+color by more than the noise.
+
+Each mip level halves the padding's ring, so the audit checks the levels at which the ring is still
+a texel wide: levels 0 to ${auditReach(DEFAULT_TEXTURE_PADDING, Infinity).level} for a ring of ${DEFAULT_TEXTURE_PADDING}, whose bilinear samples read up to ${auditReach(DEFAULT_TEXTURE_PADDING, Infinity).texels} texels from an
+island. A KTX2 file with fewer levels has fewer to check. Past a narrower ring, assets optimize
+leaves averages of farther islands, which those levels blend in, so audit its output at its own
+--texture-padding. Anisotropic filtering reads farther along a slanted surface, which the audit
+does not check. For each island, the report gives its nearest stray texel of another color and
+the first mip level whose samples read it.
 
 It reads PNG, JPEG and Basis Universal KTX2 images, as an optimized model holds them. For another
-image type, such as WebP, it gives the islands and their distances alone.
+image type, such as WebP, it gives the islands and their distances alone, and names the texture as
+not read.
 
 Options:
   --texture-padding <texels>   The ring of texels around each island that the fill would copy the
                                island's edge into, as in assets optimize and assets pad (${DEFAULT_TEXTURE_PADDING})
   --report <file.json>         Also write the report as a JSON file
 
-It exits with 1 when an island is at risk, or when the model cannot be read.`;
+It exits with 1 when an island is at risk, when it cannot read the pixels of a texture that
+triangles read, or when the model cannot be read.`;
 
 /**
  * @typedef {object} TextureAuditArgs
@@ -113,6 +130,7 @@ export function parseTextureAuditArgs(args) {
  *   kind: TextureKind,
  *   readers: ReaderRecord[],
  *   atRisk: number,
+ *   unread: boolean,
  * }} TextureAudit
  */
 
@@ -125,7 +143,9 @@ export function parseTextureAuditArgs(args) {
  * @property {TextureAudit[]} textures
  * @property {Record<string, string[]>} meshes The nodes that draw each mesh that names an island.
  * @property {number} atRisk The islands at risk, over every texture.
- * @property {boolean} pass False when an island is at risk.
+ * @property {number} unread The textures that triangles read but whose pixels the tool did not
+ *   read, so that it cannot say whether their islands are at risk.
+ * @property {boolean} pass False when an island is at risk, or a texture is unread.
  */
 
 /**
@@ -168,15 +188,15 @@ const transformed = ({ transform: { offset, rotation, scale } }) =>
 	offset[0] !== 0 || offset[1] !== 0 || rotation !== 0 || scale[0] !== 1 || scale[1] !== 1;
 
 /**
- * The order of the islands at risk: the earliest mip level first, then the nearest black, the
+ * The order of the islands at risk: the earliest mip level first, then the nearest stray texel, the
  * nearest other island and the island's number.
  *
  * @param {IslandRecord} a
  * @param {IslandRecord} b
  */
 const riskOrder = (a, b) =>
-	(a.black?.level ?? 0) - (b.black?.level ?? 0) ||
-	(a.black?.distance ?? 0) - (b.black?.distance ?? 0) ||
+	(a.seam?.level ?? 0) - (b.seam?.level ?? 0) ||
+	(a.seam?.distance ?? 0) - (b.seam?.distance ?? 0) ||
 	(a.nearest?.gap ?? Infinity) - (b.nearest?.gap ?? Infinity) ||
 	a.island - b.island;
 
@@ -245,6 +265,7 @@ export async function auditTextures(doc, model, padding, measure) {
 				})),
 				...measured,
 				atRisk: measured.islands.filter((island) => island.atRisk).length,
+				unread: groups !== undefined && measured.unmeasured !== undefined,
 			};
 			return audit;
 		}),
@@ -261,13 +282,15 @@ export async function auditTextures(doc, model, padding, measure) {
 				.filter((parent) => parent.propertyType === 'Node')
 				.map((node) => /** @type {any} */ (node).getName());
 	const atRisk = audits.reduce((sum, audit) => sum + audit.atRisk, 0);
+	const unread = audits.filter((audit) => audit.unread).length;
 	return {
 		model,
 		texturePadding: padding,
 		textures: audits,
 		meshes: meshNodes,
 		atRisk,
-		pass: atRisk === 0,
+		unread,
+		pass: atRisk === 0 && unread === 0,
 	};
 }
 
@@ -313,9 +336,9 @@ function riskLine(island, audit, meshes) {
 		`${whole(island.texels)} texels`,
 		`u ${shown(min[0] / audit.width)} to ${shown((max[0] + 1) / audit.width)}, v ${shown(min[1] / audit.height)} to ${shown((max[1] + 1) / audit.height)}`,
 	];
-	if (island.black)
+	if (island.seam)
 		facts.push(
-			`black ${counted(island.black.distance, 'texel')} away, from mip level ${island.black.level}`,
+			`other color ${counted(island.seam.distance, 'texel')} away, from mip level ${island.seam.level}`,
 		);
 	if (island.nearest)
 		facts.push(`island ${island.nearest.island} ${counted(island.nearest.gap, 'texel')} apart`);
@@ -396,7 +419,7 @@ function textureLines(audit, meshes, padding) {
  */
 export function textureAuditLines(report) {
 	return [
-		`${shownPath(report.model)}: ${counted(report.textures.length, 'texture')}, ${report.atRisk === 0 ? 'no island' : counted(report.atRisk, 'island')} at risk of dark seams, with --texture-padding ${report.texturePadding}`,
+		`${shownPath(report.model)}: ${counted(report.textures.length, 'texture')}${report.unread > 0 ? ` (${report.unread} not read)` : ''}, ${report.atRisk === 0 ? 'no island' : counted(report.atRisk, 'island')} at risk of seams, with --texture-padding ${report.texturePadding}`,
 		...report.textures.flatMap((audit) =>
 			textureLines(audit, report.meshes, report.texturePadding),
 		),

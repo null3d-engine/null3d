@@ -38,7 +38,7 @@ The command's sub-commands:
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
 - [`audit`](#audit-the-images-of-your-models): lists the images of your models and checks them against a budget file.
 - [`uv-audit`](../cli/null3d.md#assets-uv-audit): measures a model's light map coordinates, mesh by mesh: triangles without area, overlaps and corners outside 0 to 1.
-- [`texture-audit`](../cli/null3d.md#assets-texture-audit): measures the space between UV islands in each texture of a model, and names the islands that black there would give dark seams.
+- [`texture-audit`](../cli/null3d.md#assets-texture-audit): measures the space between UV islands in each texture of a model, and names the islands that black or another color there would give seams.
 
 ## Optimize a model
 
@@ -294,7 +294,7 @@ The command places the islands as the engine samples them. For a map with a text
 
 It runs the same fill on the same islands. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
 
-To check a model's textures without writing anything, run `bunx @null3d/cli assets texture-audit <model>`. It finds the same islands, and names those that black between them would give dark seams. It also gives how much of each texture the padding's ring would cover. It reads the KTX2 files of an optimized model too ([assets texture-audit](../cli/null3d.md#assets-texture-audit)).
+To check a model's textures without writing anything, run `bunx @null3d/cli assets texture-audit <model>`. It finds the same islands, and names those that black or another color between them would give seams. It also gives how much of each texture the padding's ring would cover. It reads the KTX2 files of an optimized model too ([assets texture-audit](../cli/null3d.md#assets-texture-audit)).
 
 ### The roughness bake
 

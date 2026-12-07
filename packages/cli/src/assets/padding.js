@@ -67,16 +67,33 @@ const TILED_SPAN = 4;
  * @param {ArrayLike<number>} array
  * @param {number} i
  */
-export const at = (array, i) => /** @type {number} */ (array[i]);
+const at = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The value at an index that the caller knows lies inside a byte array. Each kind of array has
- * its own reader, so that the engine reads every kind as fast as a plain index.
+ * its own reader, so that the engine reads every kind as fast as a plain index. A reader that
+ * sees many kinds reads each of them several times slower.
  *
  * @param {Uint8Array} array
  * @param {number} i
  */
-const u8 = (array, i) => /** @type {number} */ (array[i]);
+export const u8 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
+ * The value at an index that the caller knows lies inside an array of 16-bit integers.
+ *
+ * @param {Uint16Array} array
+ * @param {number} i
+ */
+export const u16 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
+ * The value at an index that the caller knows lies inside an array of 32-bit integers.
+ *
+ * @param {Int32Array} array
+ * @param {number} i
+ */
+export const i32 = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The value at an index that the caller knows lies inside an array of 32-bit floats.
@@ -84,7 +101,7 @@ const u8 = (array, i) => /** @type {number} */ (array[i]);
  * @param {Float32Array} array
  * @param {number} i
  */
-const f32 = (array, i) => /** @type {number} */ (array[i]);
+export const f32 = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The value at an index that the caller knows lies inside an array of 64-bit floats.
@@ -92,7 +109,7 @@ const f32 = (array, i) => /** @type {number} */ (array[i]);
  * @param {Float64Array} array
  * @param {number} i
  */
-const f64 = (array, i) => /** @type {number} */ (array[i]);
+export const f64 = (array, i) => /** @type {number} */ (array[i]);
 
 /**
  * The texel that an index past the image's side reads, by the sampler's wrap mode.
@@ -959,7 +976,7 @@ const CHANGE_STEP = 32;
  *
  * @param {boolean} lossy
  */
-export const darkestValue = (lossy) => (lossy ? CHANGE_STEP : 0);
+const darkestValue = (lossy) => (lossy ? CHANGE_STEP : 0);
 
 /**
  * True when the texel at index `t` of RGBA pixels has red, green and blue all at most `darkest`.
@@ -968,20 +985,19 @@ export const darkestValue = (lossy) => (lossy ? CHANGE_STEP : 0);
  * @param {number} t
  * @param {number} darkest
  */
-export const darkTexel = (data, t, darkest) =>
+const darkTexel = (data, t, darkest) =>
 	at(data, t * 4) <= darkest && at(data, t * 4 + 1) <= darkest && at(data, t * 4 + 2) <= darkest;
 
 /**
- * True when one of the first `channels` channels of the texel at index `t` differs between two
- * images of one size by more than encode noise.
+ * True when a channel of the texel at index `t` differs between two images of one size by more
+ * than encode noise.
  *
  * @param {ArrayLike<number>} before
  * @param {ArrayLike<number>} after
  * @param {number} t
- * @param {number} [channels] 3 for red, green and blue alone, 4 with alpha.
  */
-export function texelMoved(before, after, t, channels = 4) {
-	for (let c = 0, i = t * 4; c < channels; c++, i++)
+function texelMoved(before, after, t) {
+	for (let c = 0, i = t * 4; c < 4; c++, i++)
 		if (Math.abs(at(before, i) - at(after, i)) > CHANGE_STEP) return true;
 	return false;
 }

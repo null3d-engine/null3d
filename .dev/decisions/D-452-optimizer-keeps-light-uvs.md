@@ -2,8 +2,8 @@
 
 Status: decided. The optimizer keeps a set of texture coordinates as floats where 16-bit steps
 would collapse a triangle, and its option `--check-light-uvs` measures one set. The command
-`assets uv-audit` measures a model's set mesh by mesh, and `assets texture-audit` names the UV
-islands of each texture that black between them would give dark seams. Task: none.
+`assets uv-audit` measures a model's set mesh by mesh, and `assets texture-audit` names the islands
+at risk of seams in each texture. Task: none.
 
 Summary: The quantize step collapsed 5,816 of 23,328 light map triangles of a venue-like model at
 16 texels a meter, and 11,692 at 8. Keeping the floats of such a set leaves none collapsed, for
@@ -42,8 +42,10 @@ a source model and an optimized one, and say how much the padding would cover.
   wrap modes. It uses the padding's island and fill masks, its black rule for lossless and lossy
   files, and the fill itself.
 - The output of `assets optimize` and `assets pad` has no island at risk, for every codec and
-  ring. An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S
-  and UASTC. Black beside a dark island is no seam, and is not at risk.
+  ring. A gutter that another tool padded by copying the islands' edges has none either.
+- An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S and
+  UASTC. So does a gutter of another color, and black or white between islands of pure red, green
+  and blue. Black beside a dark island is no seam, and is not at risk.
 - The audit's cost grows with the texels, not with the pairs of islands.
 - The padding reads each texture's triangles before simplification, so a model optimized alone
   pads as it does in a run.
@@ -154,12 +156,15 @@ others come from the same chair after each command.
 
 | Chair | Islands at risk | Covered now | Covered after padding | Pure black between islands | Near black |
 | --- | --- | --- | --- | --- | --- |
-| PNG | seat, back, arm | 3,035 texels | 3,732 texels | 52.698% | 52.698% |
-| JPEG at quality 95 | seat, back, arm | 3,035 | 3,732 | 39.568% | 52.698% |
-| `optimize --texture-padding 0`, ETC1S | seat, back, arm | 3,061 | 3,758 | 52.698% | 52.698% |
-| `optimize --texture-padding 0`, UASTC | seat, back, arm | 3,061 | 3,758 | 50.600% | 52.698% |
+| PNG | seat, back, arm | 2,970 texels | 3,732 texels | 52.698% | 52.698% |
+| JPEG at quality 95 | seat, back, arm | 3,000 | 3,732 | 39.568% | 52.698% |
+| `optimize --texture-padding 0`, ETC1S | seat, back, arm | 3,050 | 3,758 | 52.698% | 52.698% |
+| `optimize --texture-padding 0`, UASTC | seat, back, arm | 3,026 | 3,758 | 50.600% | 52.698% |
 | `optimize`, ETC1S or UASTC, ring 8 | none | 3,796 | 3,796 | 0% | 0% |
-| `optimize --texture-padding 1` or `2` | none | 3,796 | 3,796 | 0% | 0% |
+| `optimize --texture-padding 1`, audited at 1 | none | 2,809 | 2,809 | 0% | 0% |
+| `optimize --texture-padding 2`, audited at 2 | none | 3,010 | 3,010 | 0% | 0% |
+| `optimize --texture-padding 1`, audited at 8 | seat, back | 3,764 | 3,796 | 0% | 0% |
+| `optimize --texture-padding 2`, audited at 8 | seat, back, arm | 3,780 | 3,796 | 0% | 0% |
 | `assets pad`, PNG or JPEG | none | 3,732 | 3,732 | 0% | 0% |
 
 In every run the leg's nearest black lies 16 texels out, which mip level 4 reads first. The
@@ -170,15 +175,16 @@ counts.
 
 | `assets texture-audit` on | Islands | Audit time | Peak memory | `assets pad` time |
 | --- | --- | --- | --- | --- |
-| A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 1.12 to 1.22 s | 0.38 GB | 1.19 to 1.28 s |
-| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 3.96 to 4.76 s | 0.96 GB | 2.87 to 3.17 s |
+| A 2,048 PNG atlas of squares 28 texels wide, 4 apart | 4,096 | 4.48 to 5.01 s | 0.39 GB | 2.68 to 3.14 s |
+| A 4,096 PNG atlas of squares 60 texels wide, 4 apart | 4,096 | 11.07 to 13.08 s | 0.96 GB | 6.00 to 7.67 s |
 
 How the texture audit's data was produced: the chair is the fixture of `texture-audit.test.ts`,
 which counts the PNG's figures by hand. A scratch script ran each command on it and read the JSON
 reports. Another wrote the two atlases, each island a square of its own color with black between.
 
 The times are whole runs of each command on Node 24.22, three each, on the machine above. They ran
-in the CPU lane of its job queue, at a load of 14 to 17.
+in the CPU lane of its job queue, at a load of 35 to 62, so a quiet machine runs both commands
+faster. The audit takes 1.6 to 1.7 times the pad's time.
 
 ## Look
 
@@ -246,39 +252,116 @@ cell whose triangles are all marked.
 
 ### The texture audit
 
-A seam goes dark when the GPU blends texels from outside an island into its edge. Bilinear
-filtering at level 0 reads the texel beside the edge. A texel of mip level L averages a square of
-2^L texels a side, and filtering blends the next square. So the samples of level L read texels up
-to 2^(L+1) - 1 from the island.
+A seam shows when the GPU blends texels from outside an island into its edge. A triangle's samples
+reach up to the next texel center past its island's last covered center.
+
+A texel of mip level L averages a square of 2^L texels a side. Bilinear filtering blends the square
+that holds a sample with the next one. So the samples of level L read texels up to 1.5 × 2^L from
+the island, rounded down. For levels 0 to 4, that is 1, 3, 6, 12 and 24 texels.
 
 Each level halves the padding's ring. So the audit checks the levels at which the ring is still one
-texel wide. For the default ring of 8, those are levels 0 to 3, which read 15 texels out. A KTX2
+texel wide. For the default ring of 8, those are levels 0 to 3, which read 12 texels out. A KTX2
 file with fewer levels has fewer to check.
 
-An island is at risk when black that the fill would replace lies within that reach. Such black is
-a texel outside the islands that is dark by the fill's rule. The fill must also move its color by
-more than encode noise. Dark means red, green and blue 0 in a lossless file, and each at most 32 of
-255 in a lossy one.
+The audit judges each gutter texel by the square that holds it at the first level that reads it.
+In a JPEG or KTX2 file the square is at least the codec's 4 x 4 block. The texel is stray when two
+things hold:
 
-A black texel counts whatever its alpha, as in `assets pad`, so fully transparent black counts.
-Colors in glTF are not premultiplied, so filtering blends its color into the edge. A dark
-island's fill copies its own color, so the black beside it is not at risk. The report gives every
-island's nearest black and the first level that reads it, past the reach too.
+- The padding's fill would move the square's mean color by more than the encode noise.
+- The mean lies outside the colors of the island texels in the nine squares of the next level
+  around it, widened by the noise. Those are the island texels that the level can blend with it.
+  The audit checks each channel, and the sum of the red, green and blue, which it widens by three
+  times the noise. Noise in each of the three channels moves the sum by that much at most.
+
+An island is at risk when its nearest stray texel lies within the reach. That texel's square must
+also differ from the island texel's color by more than the noise. The square's mean is the color
+that the level blends in, so the audit compares the mean, not the texel's own color. Paint of the
+island's own color inside a black square still darkens the island.
+
+The fill's own output passes, since a second fill does not move it. A gutter that another tool
+padded by copying the islands' edges passes too, since its squares hold the islands' own colors.
+Black beside a dark island is not stray: the island's colors include it.
+
+The range alone would name islands beside the fill's own output, which can lie outside the
+islands' colors. The fill of a normal map renormalizes the mean of the normals beside a gutter
+texel, which can point out more than any of them. Past the ring, the fill blends islands farther
+away than the nine squares.
+
+A blend of the islands' colors is never darker than the darkest of them, or brighter than the
+brightest. So black or white between islands of pure red, green and blue is stray, though each of
+its channels lies within theirs. A texel counts whatever its alpha, as in `assets pad`. Colors in
+glTF are not premultiplied, so filtering blends a transparent texel's color into the edge.
+
+Darker and brighter use one measure, the sum of red, green and blue. A sum is linear, so a blend of
+colors never lies past the darkest or the brightest of them. The largest channel fails that: an
+even blend of (200, 60, 60) and (60, 200, 60) peaks at 130, below both. Noise in each channel moves
+the sum by up to three times the noise, so the audit widens it by that much.
+
+A square darker or brighter than an island texel by more than that differs from it by more than
+the noise in some channel. So the at-risk rule, which compares each channel, names it too.
+
+The fill blends a color map in linear light. The sRGB encoding is concave, so each channel of a
+linear blend, read back in sRGB, is at least the plain blend of the bytes. The sum then stays at
+or above the darkest island's.
+
+The same bend can lift the sum past the brightest island's. An even linear blend of pure red and
+pure green reads back as (188, 188, 0), whose sum is 121 above both. The move test passes it in
+the fill's own output, since a second fill does not move it.
+
+The reach holds for every place where an island's squares fall, but the verdicts use the squares
+where they fall. So the audit can name an island whose own samples miss the stray square. The
+test's post starts at column 51, 12 texels from a black square at columns 32 to 39. The audit names
+it at level 3, though the squares that the post's samples read there start at column 40.
+
+The pad fixes such an island too, so the audit errs on the side of the fix.
+
+The audit does not check two cases:
+
+- A stray texel past the reach. The levels below blend it in, but there the padding's ring is less
+  than a texel wide anyway. The report gives no distance for it.
+- Anisotropic filtering. Along a slanted surface, a sample of level L at N times reads up to
+  (N/2 + 1.5) × 2^L texels. That is 76 at level 3 for 16 times. A reach that long would name most
+  packed atlases, and the pad's ring of 8 does not cover it either.
 
 The covered share is the share of the texture that the islands' colors cover. That is the island
-texels, and the texels of the padding's ring that hold no black that the fill would replace. The
-fill covers the whole ring, so after padding the share is the islands and the ring.
+texels, and the texels of the padding's ring that are not stray. The fill covers the whole ring,
+so after padding the share is the islands and the ring. The difference is what
+`--texture-padding` would add.
 
-The difference is what `--texture-padding` would add. The fill runs on a copy of the decoded
-pixels, through `padIslands`, so the figure is what the padding does and not a formula.
+The fill runs on a copy of the decoded pixels, through `padIslands`, so the figure is what the
+padding does and not a formula.
 
-The audit's gutter, pure black and near black shares equal the before figures of the pad's
-report for the same file. That holds in PNG, JPEG, ETC1S and UASTC. When the covered share would rise,
-`assets pad` writes the image again.
+The audit's gutter, pure black and near black shares equal the before figures of the pad's report
+for the same file. That holds in PNG, JPEG, ETC1S and UASTC.
 
-The converse does not hold. Take a KTX2 file that `assets optimize` padded with a ring of 1 or 2.
-The pad writes it again, since its ring of 8 copies the islands' edges where the narrower pad left
-averages. No black lies there, so the audit's share does not rise, and no island is at risk.
+The pad decides by its own test whether to write an image again. It writes a KTX2 file that
+`assets optimize` padded with a ring of 1 or 2, since its ring of 8 copies the islands' edges
+there. Past the narrow ring, the optimizer's fill left averages of farther islands, which levels 2
+and 3 blend in. So the audit at the default ring names the islands beside them, and at the file's
+own ring it names none.
+
+The encode noise of each type comes from a sweep of the audit at noise figures from 8 to 48. The
+correctly padded textures are the outputs of `assets optimize` with its ring of 8, and of
+`assets pad`. Outputs of a ring of 1 or 2 count too, audited at their own ring. The broken ones are
+the raw sources, and the outputs of `assets optimize --texture-padding 0`.
+
+The models are the creek showcase's lantern, statue, gate and dragon, and the Khronos SheenChair,
+BoomBox, ClearcoatWicker, TextureTransformMultiTest and ToyCar. KayKit's knight, the reviewer's
+edge atlas and the test chair complete them.
+
+| Type | Correctly padded textures | With an island at risk at 8, 16, 24, 32 | Noise | Broken textures named |
+| --- | --- | --- | --- | --- |
+| PNG | 35 | 1, 1, 0, 0 | 32 | 21 of 35 |
+| JPEG | 10 | 3, 0, 0, 0 | 24 | 9 of 10 |
+| ETC1S | 16 | 7, 3, 1, 0 | 40 | 12 of 13 |
+| UASTC | 19 | 8, 0, 0, 0 | 24 | 10 of 13 |
+
+Each figure is the smallest step at which no correctly padded texture has an island at risk, plus
+one step of 8. That is the most over all of them, with no percentile cut.
+
+A PNG keeps its texels, but one image of TextureTransformMultiTest serves color and data slots.
+The pad fills it once, in linear light, and the audit fills the copy that the data slots read as
+data. A block across the repeat border then moves by 23.
 
 The islands are the runs of texels, joined by sides or corners, whose centers the triangles
 cover. These are the texels that the padding keeps.
@@ -286,7 +369,8 @@ cover. These are the texels that the padding keeps.
 A transform from every island gives each texel its nearest island and the distance to it. Where two
 neighbouring texels take different islands, the two islands lie at most the sum of their
 distances, plus one step, apart. The least such sum for an island is its distance from the nearest
-other island, in one pass over the texels.
+other island, in one pass over the texels. A second transform from the stray texels gives each
+island texel its nearest stray texel.
 
 Distances are Chebyshev distances, the larger of the steps across and down, as mip levels square
 off. On an axis whose sampler repeats the texture, they cross the border, as the GPU's samples do.
@@ -297,13 +381,32 @@ for every slot that reads it, each through its own set and transform, as the pad
 
 Options rejected for the texture audit:
 
-- A reach of the ring alone, 8 texels. Level 3 blends the next square of 8 texels, so black 9 to 15
-  texels out still darkens it.
-- A rule of any color that the fill would move past encode noise. On a padded ETC1S atlas, the
-  blocks where two islands' rings meet move by more than 32. That rule named 172 texels of the
-  optimizer's own output, and black is what the seams showed.
-- A rule of exact zeros. JPEG and UASTC lift black off 0: the chair's JPEG holds 39.568% exact
-  black where the PNG holds 52.698%.
+- Ranges of each channel alone. Between islands of pure red, green and blue, every channel's range
+  runs from 0 to 255, so black and white passed.
+- The sum widened by the noise alone. The noise of three channels moves a sum by up to three
+  times the noise. On the test chair, that rule named the leg, for a level 3 square of its paint
+  and 3 columns of black. That square is 32.5 darker than the darkest island, and 11 texels from
+  the leg.
+- One reader for every kind of array. V8 reads through a function several times slower once it
+  has seen many kinds. With one reader, in the same runs, the audit gave the same reports in 11.86
+  to 13.18 s and 36.18 to 37.34 s. The audit reads each array through a reader of its kind.
+- A range with no move test. Without it, the audit named islands in 23 of 28 correctly padded
+  models, 916 of them in ToyCar's padded maps. A test pads a normal map whose fill points out more
+  than its islands' normals, and fails without the move test.
+- A rule of any color that the fill would move past the noise, with no range. The blocks where two
+  islands' rings meet move by more than the noise in a padded ETC1S atlas. In its first form, the
+  rule named 172 texels of the optimizer's own output there.
+- A rule of black that the fill would replace, the audit's first rule. It named 19 islands of the
+  dragon's optimized color map and 7 of BoomBox's. There, ETC1S block error left a few dark texels
+  inside the ring. It also missed a seam of another color.
+- Texels judged alone. When ETC1S encodes black, one texel moves by up to 99 of 255. A 4 x 4
+  block's mean moves by 34 at most.
+- A texel's own color for the seam. Paint of the island's color inside a black square hid the
+  black past it. The audit keeps only the nearest stray texel of each island texel.
+- A reach of 2^(L+1) - 1 texels, 15 at level 3. That counts the whole next square from the far
+  side of the island's last square, which a sample never reads.
+- A reach of the ring alone, 8 texels. Level 3 blends the next square, so a color 9 to 12 texels
+  out still reaches it.
 - The touched mask for the islands. A texel that two islands touch but neither covers is gutter,
   and its black is the seam of a tight atlas.
 - Islands as charts of joined triangles. Two charts whose texels touch would report 0 texels
@@ -315,8 +418,9 @@ Options rejected for the texture audit:
   where the two-pass transform takes 4.0 to 4.8 s.
 
 The audit decodes PNG and JPEG with the tool's decoders, and KTX2 through the engine's Basis
-Universal transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives the islands
-and their distances from the size in the header, and says why it gives no black figures.
+Universal transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives
+the islands and their distances from the size in the header, and counts the texture as not read.
+The command then exits with 1, since it cannot say that the texture is safe.
 
 ### Reading PNG files
 
