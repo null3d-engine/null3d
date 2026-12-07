@@ -3245,6 +3245,42 @@ pub fn material_features(material: u32) -> u32 {
     })
 }
 
+/// What the pair of mesh `mesh` and material `material` takes light from, for the scene's
+/// lighting report: the bits of `constants::pair_light`, or 0 for a pair that no pipeline draws.
+#[wasm_bindgen(js_name = pairLight)]
+pub fn pair_light(mesh: u32, material: u32) -> u32 {
+    value_with_engine(|e| Ok(e.renderer.settings().pair_light(mesh, material)))
+}
+
+/// 1 when the range of light `light` meets the world bounding sphere of the object `handle`, as
+/// the last transform update placed both, and 0 when it does not or the object is gone. A light
+/// without a range reaches every object.
+#[wasm_bindgen(js_name = lightReaches)]
+pub fn light_reaches(light: u32, handle: u32) -> u32 {
+    value_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => {
+                u32::from(e.lights.range_meets(&e.scene, light, center, radius))
+            }
+            Err(_) => 0,
+        })
+    })
+}
+
+/// 1 when a reflection probe lights some of the world bounding sphere of the object `handle`, as
+/// the last transform update placed it, and 0 when none does or the object is gone.
+#[wasm_bindgen(js_name = probesReach)]
+pub fn probes_reach(handle: u32) -> u32 {
+    value_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => {
+                u32::from(e.renderer.settings().probes().meet_sphere(center, radius))
+            }
+            Err(_) => 0,
+        })
+    })
+}
+
 /// Changes one value of a material, by the float where the value starts in the material's row
 /// (`constants::material_param`), and keeps the others. The value takes as many of the first three
 /// call values as it has floats. Colors are linear.

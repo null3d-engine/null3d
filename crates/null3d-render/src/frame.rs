@@ -33,7 +33,7 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::ao::{self, Ao, Contact};
-use crate::area_shading::AreaShading;
+use crate::area_shading::{AreaShading, shades_area_lights};
 use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
@@ -66,7 +66,7 @@ use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, analytic_stand_in};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
 use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
-use crate::probe_shading::ProbeShading;
+use crate::probe_shading::{ProbeShading, probe_template};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -86,6 +86,17 @@ use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames};
 pub const NO_MESH: u32 = 0;
 /// Engine material ids count from 1 too: material table index plus one.
 pub const NO_MATERIAL: u32 = 0;
+
+/// The bits of [`SceneSettings::pair_light`]: what a mesh and material pair takes light from.
+pub mod pair_light {
+    /// A pipeline draws the pair.
+    pub const DRAWN: u32 = 1 << 0;
+    /// The pair's build reads the light probe grid while the scene holds no rectangle or tube
+    /// light.
+    pub const GRID: u32 = 1 << 1;
+    /// The pair's build reads the light probe grid while the scene holds a rectangle or tube light.
+    pub const GRID_BESIDE_AREA: u32 = 1 << 2;
+}
 
 /// The material that a mesh draws with: the scene's override material while it sets one, else the
 /// mesh's own. A sprite, line or particle material keeps its own, because it draws the rows of its
@@ -4301,6 +4312,52 @@ impl SceneSettings {
         material: u32,
         row_values: bool,
     ) -> Option<DrawKey> {
+        let (key, decal) = self.shading_key(mesh, material, row_values)?;
+        if decal {
+            // A debug view draws no decals.
+            return (!self.debug_view.is_debug()).then_some(key);
+        }
+        Some(self.debug_view.draw_key(key))
+    }
+
+    /// What the pair of `mesh` and `material` takes light from in the camera's view, whatever
+    /// debug view draws, for the scene's lighting report and check: [`pair_light::DRAWN`] when a
+    /// pipeline draws the pair, [`pair_light::GRID`] when its build reads the light probe grid in a
+    /// scene without rectangle or tube lights, and [`pair_light::GRID_BESIDE_AREA`] when it reads
+    /// the grid in a scene with one. It asks [`probe_template`], which picks each frame's builds,
+    /// so the answer follows that choice. A material that blends by weight counts as drawing in
+    /// the camera's weighted layer, whose builds read no grid.
+    pub fn pair_light(&self, mesh: u32, material: u32) -> u32 {
+        let Some((key, decal)) = self.shading_key(mesh, material, false) else {
+            return 0;
+        };
+        if decal {
+            return pair_light::DRAWN;
+        }
+        let weighs = feature::weighs(self.materials.features(material - 1));
+        let permutation = key.permutation | if weighs { permutation::WEIGHTED } else { 0 };
+        let grid = |permutation: u32| probe_template(key.template, permutation) != key.template;
+        let beside_area = if shades_area_lights(key.template) {
+            permutation | permutation::AREA_LIGHTS
+        } else {
+            permutation
+        };
+        pair_light::DRAWN
+            | if grid(permutation) {
+                pair_light::GRID
+            } else {
+                0
+            }
+            | if grid(beside_area) {
+                pair_light::GRID_BESIDE_AREA
+            } else {
+                0
+            }
+    }
+
+    /// What the pair of `mesh` and `material` asks of its pipeline before a debug view changes it,
+    /// and true for a decal's pair, or `None` when the pair draws nowhere.
+    fn shading_key(&self, mesh: u32, material: u32, row_values: bool) -> Option<(DrawKey, bool)> {
         if mesh == NO_MESH || material == NO_MATERIAL {
             return None;
         }
@@ -4308,7 +4365,9 @@ impl SceneSettings {
         let id = material - 1;
         let mut shading = self.materials.shading(id).ok()?;
         if self.materials.features(id) & feature::DECAL != 0 {
-            return self.decal_key(id, shading, format, row_values);
+            return self
+                .decal_key(id, shading, format, row_values)
+                .map(|key| (key, true));
         }
         let uv0 = format & vertex::UV0 != 0;
         let live = |slot: MapSlot| self.textures.is_live(self.materials.map(id, slot));
@@ -4377,14 +4436,13 @@ impl SceneSettings {
                 | blend_state(features),
             bias: self.materials.depth_bias(id),
         });
-        key.map(|key| self.debug_view.draw_key(key))
+        key.map(|key| (key, false))
     }
 
     /// What a decal's pair asks of its pipeline: the decal template of its shading, with maps where
     /// the material has a live one, whatever texture coordinates the mesh has, since the box gives
     /// them. Each decal draws the back faces of its box with no depth test, so it draws with the
-    /// camera inside the box too, and blends its premultiplied color over the scene's. A debug
-    /// view draws no decals.
+    /// camera inside the box too, and blends its premultiplied color over the scene's.
     fn decal_key(
         &self,
         id: u32,
@@ -4392,9 +4450,6 @@ impl SceneSettings {
         format: u32,
         row_values: bool,
     ) -> Option<DrawKey> {
-        if self.debug_view.is_debug() {
-            return None;
-        }
         let shading = if shading == Shading::Lit && self.has_live_map(id) {
             Shading::StandardMaps
         } else {

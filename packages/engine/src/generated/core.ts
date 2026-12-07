@@ -45,6 +45,8 @@ export const LIGHT_KIND_TUBE = 7;
 export const LIGHT_COLOR_MAIN = 0;
 export const LIGHT_COLOR_GROUND = 1;
 
+export const LIGHT_DIRECTIONAL_KEPT = 4;
+
 export const LIGHT_VALUE_INTENSITY = 0;
 export const LIGHT_VALUE_RANGE = 1;
 export const LIGHT_VALUE_DECAY = 2;
@@ -223,6 +225,10 @@ export const MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE = 262144;
 export const MATERIAL_FLAG_LIGHT_MAP_RGBM = 65536;
 
 export const MATERIAL_ROW_FLAGS = 14;
+
+export const PAIR_LIGHT_DRAWN = 1;
+export const PAIR_LIGHT_GRID = 2;
+export const PAIR_LIGHT_GRID_BESIDE_AREA = 4;
 
 export const MATERIAL_FEATURE_DOUBLE_SIDED = 1;
 export const MATERIAL_FEATURE_VERTEX_COLORS = 2;
