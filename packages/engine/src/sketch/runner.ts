@@ -74,6 +74,7 @@ import type { FetchFile } from '../scene/downloads';
 import { FrameCameras } from '../scene/frame-cameras';
 import { GltfExtensions } from '../scene/gltf-extensions';
 import { GradeTable } from '../scene/grade-table';
+import type { LightingCheck } from '../scene/lighting';
 import { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import type { Prefab } from '../scene/prefab';
@@ -1403,7 +1404,7 @@ export class SketchRunner {
 					this.listed = listed.downloads;
 				}
 			}
-			this.context.scene.setLightingCheck(options.lightingCheck ?? 'warn');
+			const lighting = this.prepareLighting(options.lightingCheck);
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
 			this.record.markSetupStart();
 			const growing = performance.now();
@@ -1412,7 +1413,7 @@ export class SketchRunner {
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.checkSetupLighting();
+			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
@@ -1449,10 +1450,25 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Runs the scene's lighting check on the scene that the setup built, before a frame draws it.
-	 * With `'error'`, a fault fails the setup.
+	 * Sets what the scene's lighting check does, and starts the download of its rules where the
+	 * check runs in this build, so the download runs beside the setup. A failed download fails the
+	 * start at the check that ends the setup.
 	 */
-	private checkSetupLighting(): void {
+	private prepareLighting(mode: LightingCheck = 'warn'): Promise<void> {
+		const { scene } = this.context;
+		scene.setLightingCheck(mode);
+		const ready = scene.prepareLighting();
+		// A setup that fails first leaves the download's own failure with no one to hear it.
+		ready.catch(() => {});
+		return ready;
+	}
+
+	/**
+	 * Runs the scene's lighting check on the scene that the setup built, once its rules have
+	 * downloaded, before a frame draws it. With `'error'`, a fault fails the setup.
+	 */
+	private async checkSetupLighting(ready: Promise<void>): Promise<void> {
+		await ready;
 		const error = this.context.scene.checkLighting();
 		if (error) throw error;
 	}
@@ -1636,13 +1652,13 @@ export class SketchRunner {
 				startListedFiles(listed, sketch, pageUrl);
 				this.listed = listed.downloads;
 			}
-			this.context.scene.setLightingCheck(options.lightingCheck ?? 'warn');
+			const lighting = this.prepareLighting(options.lightingCheck);
 			this.record.markSetupStart();
 			const growing = performance.now();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
-			this.checkSetupLighting();
+			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;

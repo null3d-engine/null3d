@@ -419,7 +419,7 @@ export interface DebugLightOptions {
 export type DebugView = EngineDebugView;
 export type DebugViewName = (string & {}) | DebugView;
 
-export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
+export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
 }
 
 export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
@@ -1081,6 +1081,7 @@ export interface HeldFrame {
 
 declare class HemisphereLight extends Light {
 	setGroundColor(color: ColorInput): void;
+	protected get shineColors(): number;
 }
 export type { HemisphereLight };
 
@@ -1279,6 +1280,7 @@ declare class Light extends Object3D {
 	protected get looksDownMinusZ(): boolean;
 	setColor(color: ColorInput): void;
 	setIntensity(intensity: number): void;
+	protected get shineColors(): number;
 }
 export type { Light };
 
@@ -1368,7 +1370,7 @@ export interface LightOptions extends NodeOptions {
 	intensity?: number;
 }
 
-export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'unlit';
+export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
 
 export declare class LightProbeGridData {
 	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array);
@@ -1406,6 +1408,7 @@ export interface LightingReport {
 	readonly materials: readonly LightingReportMaterial[];
 	readonly meshes: readonly LightingReportMesh[];
 	readonly probeGrid: {
+		readonly environmentWeight: number;
 		readonly intensity: number;
 		readonly on: boolean;
 	};
@@ -1580,6 +1583,7 @@ export type Mat4Like = {
 declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly call: string;
 	destroy(): void;
+	get name(): string;
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
@@ -1601,6 +1605,10 @@ export interface MaterialFeatures {
 	toneMapped?: boolean;
 	vertexColors?: boolean;
 	wireframe?: boolean;
+}
+
+export interface MaterialName {
+	name?: string;
 }
 
 export interface MaterialOptions {
@@ -2511,7 +2519,7 @@ declare class Scene implements ViewHolder {
 	dropViews(): void;
 	find(name: string): Object3D | undefined;
 	instantiate(prefab: Prefab, options?: InstantiateOptions): PrefabInstance;
-	lightingReport(): LightingReport;
+	lightingReport(): Promise<LightingReport>;
 	listObjects(): Object3D[];
 	overlapBox(min: Vec3Like, max: Vec3Like, options: QueryOptions | undefined, out: OverlapHit[]): number;
 	overlapSphere(center: Vec3Like, radius: number, options: QueryOptions | undefined, out: OverlapHit[]): number;
@@ -2597,7 +2605,7 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 
 export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & UniformValues<Wgsl> : never;
 
-export interface ShadowCatcherOptions extends ShadowCatcherValues {
+export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	depthWrite?: boolean;
 	doubleSided?: boolean;
 }
@@ -2827,7 +2835,7 @@ export interface SsrSettings {
 	thickness?: number;
 }
 
-export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
+export interface StandardBaseOptions extends StandardValues, MaterialFeatures, MaterialName {
 	contactShadows?: boolean;
 	flatShading?: boolean;
 	lightMapDirection?: Texture;
@@ -3169,7 +3177,7 @@ export type UniformValues<Wgsl> = WgslUniforms<Wgsl> extends infer Uniforms exte
 	readonly [Name in keyof Uniforms]?: UniformValueByType[Uniforms[Name]];
 } : never;
 
-export interface UnlitOptions extends UnlitValues, MaterialFeatures {
+export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialName {
 	map?: Texture;
 }
 

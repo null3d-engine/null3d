@@ -149,7 +149,6 @@ import {
 	PERMUTATION_TRANSLUCENCY,
 	PERMUTATION_TRANSMISSION,
 	SIZE_MAP_ROWS,
-	VERTEX_UV1,
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
@@ -568,12 +567,9 @@ export class MeshGeometry {
 		updateVertices(this.core, id, layout, name, values, start, vertices, call);
 	}
 
-	/**
-	 * @internal True when the mesh has a second set of texture coordinates. A mesh without one reads
-	 * its first set wherever a material samples the second.
-	 */
-	get hasSecondUv(): boolean {
-		return (this.vertexLayout().format & VERTEX_UV1) !== 0;
+	/** @internal The mesh's vertex format: the `VERTEX_*` bits of the attributes that it has. */
+	get vertexFormat(): number {
+		return this.vertexLayout().format;
 	}
 
 	/** The vertex count and format, which the engine core gives once and which never change. */
@@ -2360,11 +2356,25 @@ export type MapChanges = {
 };
 
 /**
+ * The name that a material's create call can give it.
+ *
+ * @category api/materials
+ */
+export interface MaterialName {
+	/**
+	 * The material's name, which `material.name` gives, and which the scene's lighting report, its
+	 * warnings and its errors show. It is fixed when the material is created. A material without
+	 * one is named `material <n>`, with its number among the engine's materials.
+	 */
+	name?: string;
+}
+
+/**
  * The options of `materials.standard` besides its texture maps. Custom materials take them too.
  *
  * @category api/materials
  */
-export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
+export interface StandardBaseOptions extends StandardValues, MaterialFeatures, MaterialName {
 	/**
 	 * Lights each triangle with one normal, the normal of its face, so the mesh looks faceted. It
 	 * is fixed when the material is created. The default is false.
@@ -2458,14 +2468,15 @@ export interface DecalValues
  */
 export interface DecalOptions
 	extends DecalValues,
-		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'> {}
+		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
+		MaterialName {}
 
 /**
  * Options of `materials.unlit`.
  *
  * @category api/materials
  */
-export interface UnlitOptions extends UnlitValues, MaterialFeatures {
+export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialName {
 	/**
 	 * A color map, in sRGB, whose color multiplies `color`. It is fixed when the material is
 	 * created, and meshes need texture coordinates to show it.
@@ -2485,7 +2496,7 @@ export interface ShadowCatcherValues extends MaterialOptions {}
  *
  * @category api/materials
  */
-export interface ShadowCatcherOptions extends ShadowCatcherValues {
+export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	/** Draws both faces of each triangle. Back faces light as if they faced the camera. The default is false. */
 	doubleSided?: boolean;
 	/** False to write no depth, so the surface hides nothing behind it. The default is true. */
@@ -3090,6 +3101,18 @@ function skipsLayerMap(options: StandardOptions, key: keyof StandardMaps): boole
 	if (takesAnyMap(options, COAT_SHEEN_MAPS))
 		return IRIDESCENCE_MAPS.includes(key) || key === 'anisotropyMap';
 	return false;
+}
+
+/**
+ * The name that a create call's `options` give the material, or empty. A development build throws
+ * E1213 for a name that is not a string.
+ */
+function nameOf(options: MaterialName, call: string): string {
+	const { name } = options;
+	if (name === undefined) return '';
+	if (DEV && typeof name !== 'string')
+		throw new EngineError('E1213', `${call}() got the name ${String(name)}: give a string.`);
+	return name;
 }
 
 /** True when `options` give the material layers above its base. */
@@ -4507,11 +4530,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
-	/**
-	 * @internal The name that the scene's lighting report and its warnings give the material: the
-	 * model file's name for it, or empty.
-	 */
-	name = '';
+	/** @internal The name that the material's create call or its model file gave it, or empty. */
+	givenName = '';
 
 	/**
 	 * @internal What the material takes light from, as the lighting check last read it from the
@@ -4576,6 +4596,15 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal True until `destroy` runs. */
 	get live(): boolean {
 		return this.liveId !== 0;
+	}
+
+	/**
+	 * The material's name: the one that its create call or its model file gave, or `material <n>`,
+	 * with its number among the engine's materials. The scene's lighting report, its warnings and
+	 * its errors show it.
+	 */
+	get name(): string {
+		return this.givenName !== '' ? this.givenName : `material ${this.place}`;
 	}
 
 	/**
@@ -5178,6 +5207,7 @@ export class Materials {
 		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
@@ -5496,6 +5526,7 @@ export class Materials {
 		if (sceneDepth) this.shaders.need('particles');
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

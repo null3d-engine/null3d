@@ -418,7 +418,7 @@ const DOCS = {
 		example:
 			'E1406: the threaded engine core did not download from /assets/null3d_bg-3f9c1a2b.wasm: HTTP 404.',
 		details:
-			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a baked light file | its reader |\n| a light map load that checks its payloads | the light map checks |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |',
+			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a baked light file | its reader |\n| a light map load that checks its payloads | the light map checks |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |\n| `scene.lightingReport()`, or the lighting check where it runs | the lighting rules |',
 		detailsSummary: 'the files that load on first use',
 	},
 	E1407: {
@@ -646,9 +646,9 @@ const DOCS = {
 	E1439: {
 		title: 'Lighting check failed',
 		cause:
-			"The scene's lighting check, which `lightingCheck: 'error'` in the options of `defineSketch()` sets, found a visible mesh with a lighting fault. Either no light path reaches the mesh, so it draws black (W1446), or its light map reads a second set of texture coordinates that the mesh lacks (W1443). A fault that the check finds when the setup ends fails the start. A later fault, after a change, reaches `onSketchError`. The message names the mesh, its material, the warning code and the cause.",
+			"The scene's lighting check, which `lightingCheck: 'error'` in the options of `defineSketch()` sets, found a visible mesh with a lighting fault. Either no light path reaches the mesh, so it draws black (W1446), or its light map reads texture coordinates that the mesh lacks (W1443). A fault that the check finds when the setup ends fails the start. A later fault, after a change, reaches `onSketchError`. The message names the mesh, its material, the warning code and the cause.",
 		example:
-			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal or has no color, so it takes nothing from its light map, and no environment, probe or scene light reaches it.',
+			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal, so it takes nothing from its light map, and no environment, probe or scene light reaches it. Give it an environment or a probe with an envIntensity above 0, a scene light that reaches it, a light map on a material with a diffuse color, or an emissive or unlit material.',
 		see: ['api/scene', 'api/sketch'],
 	},
 	E1501: {

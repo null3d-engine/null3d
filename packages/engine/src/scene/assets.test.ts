@@ -316,6 +316,16 @@ describe('assets', () => {
 		expect(fetched).toEqual([]);
 	});
 
+	test("a model's light-map check that is no mode throws E1208 before it downloads", async () => {
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		fetched.length = 0;
+		const loud = 'loud' as unknown as 'warn';
+		expect(await codeOf(model.loadGltf('/model.gltf', { lightMapUvCheck: loud }))).toStartWith(
+			`E1208: assets.loadGltf() got the lightMapUvCheck "loud": give 'warn', 'error' or 'off'.`,
+		);
+		expect(fetched).toEqual([]);
+	});
+
 	test('a model with no textures still checks its progressive options', async () => {
 		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
 		fetched.length = 0;

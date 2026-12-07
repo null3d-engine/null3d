@@ -206,7 +206,7 @@ export class DebugChannel {
 			case 'info':
 				return this.host.info();
 			case 'lighting':
-				return this.host.scene.lightingReport();
+				return await this.host.scene.lightingReport();
 			default:
 				throw new EngineError(
 					'E1213',

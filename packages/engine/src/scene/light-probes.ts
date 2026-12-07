@@ -326,6 +326,11 @@ export class SceneLightProbeGrid implements ViewHolder {
 		return this.block()[LIGHT_PROBE_VALUE_INTENSITY] as number;
 	}
 
+	/** The share of the environment's diffuse light that the grid takes, or 0 without a grid. */
+	get environmentWeight(): number {
+		return this.block()[LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT] as number;
+	}
+
 	/** The core's block of values, through a view made again after the memory grew. */
 	private block(): Float32Array {
 		const { core } = this;

@@ -190,54 +190,82 @@ The change reaches the frame after the call, and that frame rebuilds the engine'
 
 `scene.lightingReport()` lists every mesh that the scene draws, with the paths by which light reaches it. A mesh with no path draws black, and the report finds it before a frame shows it.
 
-Every build gives the whole report, from the state that the sketch set. The call allocates, so call it in a test, a setup or a debug panel, and not in each frame. The report holds:
+The call returns a promise. Its first call downloads the report's rules, which every build has, and later calls reuse them. The report reads the values that the sketch set, so every build gives the same report. The call allocates, so call it in a test, a setup or a debug panel, and not in each frame.
+
+The report holds:
 
 - `environment`: whether the scene has an environment, and its intensity.
 - `reflectionProbes`: the number of reflection probes that light the scene.
-- `probeGrid`: whether the scene has a light probe grid, and its intensity.
+- `probeGrid`: whether the scene has a light probe grid, its intensity and its `environmentWeight`.
 - `materials`: each material that draws a listed mesh. An entry gives the material's name, its kind, its meshes and its light map, with the map's address, `uvSet`, intensity, bake scale and direction. It also gives `envIntensity`, `environmentDiffuse`, `probeReflections`, the metalness, the roughness, the emissive strength and the transparency.
-- `meshes`: each mesh object and each part of an instance batch, hidden or not. An entry gives the mesh's name, its material, whether it is visible, its light paths, its light map's address and the lights that reach it.
+- `meshes`: each mesh object and each part of an instance batch, hidden or not. An entry gives its name, material, light paths and light map's address, whether it is visible, and the lights that reach it.
 - `warnings`: W1443 and W1446 for each visible mesh that raises them, each with a message that names the mesh and its material.
 
-A material from a model file has the file's name for it, and another material shows as `material <n>`. A light map's address is the file that `assets.loadLightMap` loaded. A mesh is visible when neither it nor a parent is hidden, and a camera draws one of its layers.
+A material's name is the `name` option of its create call, or the model file's name for it. A material without a name shows as `material <n>`, with its number among the engine's materials ([Material names](materials.md#material-names)).
+
+A light map's address is the file that `assets.loadLightMap` loaded. Textures have no names, so a light map that no file load made has no address. A destroyed light map does not count.
+
+A mesh is visible when neither it nor a parent is hidden, and a camera draws one of its layers. Its mesh must also have the vertex attributes that its material reads.
 
 ### Light paths
 
+A path counts only where it reaches a part of the material that carries its color. A material has a diffuse part when its color is above black, and its metalness is below 1 or a metalness map can lower it. It has a colored reflection when its color is above black and its metalness is above 0. A dielectric's reflection takes no color of its own, so it is not a path.
+
 | Path | Where the light comes from |
 | --- | --- |
-| `lightMap` | The material's light map. It counts only on a material with a diffuse color, and on a mesh that has the set of texture coordinates that the map reads. |
+| `lightMap` | The material's light map, at an intensity above 0, on a diffuse part. The mesh needs texture coordinates. A mesh with only its first set reads a map of the second set at its first, and W1443 names it. |
 | `emissive` | The material's emissive color, at an emissive intensity above 0. |
-| `environment` | The scene's environment, at an intensity above 0, on a material whose `envIntensity` is above 0. |
-| `probeGrid` | The scene's light probe grid, on a material with a diffuse color whose `environmentDiffuse` is not false. |
-| `reflectionProbe` | A reflection probe, on a material whose `envIntensity` is above 0 and whose `probeReflections` is not false. |
-| `directLights` | A scene light that lights a camera's view in which the mesh draws. An ambient or hemisphere light counts only on a material with a diffuse color. |
+| `environment` | The scene's environment, at an intensity above 0, on a material whose `envIntensity` is above 0. It lights a colored reflection, and a diffuse part whose `environmentDiffuse` is not false. |
+| `probeGrid` | The scene's light probe grid, at an intensity and an `environmentWeight` above 0, on a diffuse part whose `environmentDiffuse` is not false. The material's `envIntensity` does not scale it. |
+| `reflectionProbe` | A reflection probe whose box, grown by its blend, meets the mesh's bounds. It lights as the environment does, on a material whose `probeReflections` is not false. A decal takes none. |
+| `directLights` | A scene light with an intensity above 0 and a color above black, in the view of a camera that draws the mesh. An ambient or hemisphere light counts only on a diffuse part. |
+| `transmission` | The material lets light through from the scene behind it. |
 | `unlit` | An unlit material, which draws its color as it is. |
 | `custom` | A custom material, whose own WGSL decides its light. |
 
-A material has a diffuse color when its color is above black, and its metalness is below 1 or a metalness map can lower it. A metal takes no light from a light map, a probe grid or an ambient light. So a metal under a light map alone draws black: give it an environment or a reflection probe. A material with `environmentDiffuse: false` keeps the reflection of the environment and the reflection probes, so those paths stay.
+A metal takes no light from a light map, a probe grid or an ambient light. So a metal under a light map alone draws black: give it an environment or a reflection probe. A material with `environmentDiffuse: false` drops the diffuse light of the environment, the reflection probes and the probe grid. A dielectric with that option and no other path draws black.
 
-The rules read flags, layers and values. They do not read places, so a point light's range, a spot light's cone and a probe's box do not limit a path. A light reaches a mesh when a camera that draws the mesh shares a layer with the light, as [Render layers](../concepts/render-layers.md) explains. A shadow catcher draws no color of its own, so it raises no W1446.
+The probe grid's `environmentWeight` is the share of the environment's diffuse light that the grid takes. At 1, the environment gives a diffuse part no light. No mesh reads the grid in a scene with a rectangle or tube light, shown or not. Nor does a material with a clear coat or sheen, transmission, weighted blending, or a bump, displacement or parallax map.
+
+A view draws the first four directional lights that share a layer with it, in the order of their creation. A dark light still takes its place among the four. A point, spot, rectangle or tube light counts where its range meets the mesh's bounds, and on every row of an instance batch. A light reaches a mesh only when a camera that draws the mesh shares a layer with the light, as [Render layers](../concepts/render-layers.md) explains.
+
+The rules judge places as the last transform update left them. They do not judge shadows, a spot light's cone or an area light's face. So a path is the least that a lit mesh needs, and a mesh with a path can still draw dark. A material whose color is black carries no color, and a shadow catcher draws none of its own, so neither raises W1446.
 
 A test can assert the rules of its own scene from the report. This one checks a light-mapped page. The page keeps an environment, each metal takes its light, each dielectric has an `envIntensity` of 0, and no visible mesh draws black:
 
 ```ts
-const report = scene.lightingReport();
+const report = await scene.lightingReport();
 expect(report.environment.on).toBe(true);
 for (const material of report.materials) expect(material.envIntensity > 0).toBe(material.metalness === 1);
 expect(report.meshes.filter((mesh) => mesh.visible && mesh.paths.length === 0)).toEqual([]);
 ```
 
-In a development build, the inspector's `lighting` call gives the same report: `await engine.inspect?.('lighting')`.
+In a development build, the inspector's `lighting` call gives the same report: `await engine.inspect?.('lighting')`. A release build has no inspector, so a test there asks the sketch for the report through [messages](page.md):
+
+```ts
+// sketch.ts
+page.onMessage(async (name) => {
+  if (name === 'lighting') page.post('lighting', await scene.lightingReport());
+});
+
+// The test, on the page
+const report = new Promise((resolve) => engine.onSketchMessage((name, data) => name === 'lighting' && resolve(data)));
+engine.postToSketch('lighting');
+```
 
 ### The lighting check
 
-The `lightingCheck` option of [`defineSketch`](sketch.md#options) applies the same rules while the sketch runs. The check runs when the setup ends, before the first frame. It runs again before the next frame after a change to a mesh, a material, a light, a camera, a probe or the environment. A frame with no change pays nothing.
+The `lightingCheck` option of [`defineSketch`](sketch.md#options) applies the same rules while the sketch runs. The check runs when the setup ends, before the first frame. It runs again before the next frame after a change that can move a path. Such a change is to a mesh, a material, a light, a camera, a probe, the environment or a batch's count of rows.
+
+Moving a mesh or a light does not run the check. The check judges places when it runs, and `scene.lightingReport()` judges them again whenever a test asks. A frame with no change compares two counts and the length of a list.
 
 | Value | What the check does |
 | --- | --- |
-| `'warn'`, the default | A development build warns once for each mesh and cause. A release build checks nothing. |
+| `'warn'`, the default | A development build warns once for each mesh and cause. A release build checks nothing, and downloads none of the rules. |
 | `'error'` | Every build throws E1439, which names the mesh, its material and the cause. A fault when the setup ends fails the start, and a later fault reaches `onSketchError`. |
 | `'off'` | The check does nothing. The report still works. |
+
+Where the check runs, the engine downloads its rules while the setup runs. A failed download fails the start with [E1406](../errors/E1406.md). With `'error'`, light the scene in the setup, or wait there for the loads that light it. A light map or an environment that arrives after the setup ends leaves the first check a black mesh.
 
 The `lightMapUvCheck` option of `assets.loadGltf` is a different check. It finds the triangles that collapse in a model's second set of texture coordinates, when the model loads. The lighting check finds a mesh that has no second set, as the scene draws it.
 

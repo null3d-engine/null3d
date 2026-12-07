@@ -511,6 +511,11 @@ export async function reduceImageForFirstMap(
  * @category api/textures
  */
 export class Texture {
+	/**
+	 * @internal The textures destroyed so far in this thread, which the scene's lighting check
+	 * compares to find a frame where a light map may have gone.
+	 */
+	static destroys = 0;
 	private size: [number, number];
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
@@ -693,6 +698,7 @@ export class Texture {
 	destroy(): void {
 		this.textures.destroy(this);
 		this.destroyed = true;
+		Texture.destroys++;
 		this.canvas = undefined;
 		this.video = undefined;
 	}

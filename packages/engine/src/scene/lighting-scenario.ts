@@ -1,7 +1,9 @@
 // Test support for lighting.test.ts, which runs the scenario below as a development build and as a
 // release build. The fake core keeps the scene's arrays, its command ring, and a row of values for
 // each material in its memory, as the engine core does, so the lighting report reads the rows that
-// the materials wrote. Its other calls succeed and do nothing.
+// the materials wrote. A test sets which builds draw a material, and which meshes a light's range
+// and the reflection probes reach, which the engine core finds. Its other calls succeed and do
+// nothing.
 
 import type { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
@@ -51,7 +53,15 @@ export function lightingScene(capacity = 31) {
 	let lights = 0;
 	let views = 0;
 	const features: number[] = [];
+	const shadings: number[] = [];
 	const live: boolean[] = [];
+	/** The core's answer to `pairLight` for a material, by id, where a test sets one. */
+	const pairs = new Map<number, number>();
+	/** Which meshes the ranges of lights and the reflection probes reach, by their core handles. */
+	const reach = {
+		light: (_light: number, _object: number) => true,
+		probes: (_object: number) => true,
+	};
 	const formats = new Map<number, number>();
 	const rowAt = (material: number) => materialsAt + (material - 1) * SIZE_MATERIAL_BYTES;
 	const row = (material: number) => new Float32Array(memory.buffer, rowAt(material), ROW_FLOATS);
@@ -67,15 +77,9 @@ export function lightingScene(capacity = 31) {
 		probeGenerator: () => 1,
 		environmentValues: () => block(ENVIRONMENT_BLOCK),
 		lightProbeValues: () => block(ENVIRONMENT_BLOCK + 1),
-		createMaterial: (
-			_shading: number,
-			bits: number,
-			r: number,
-			g: number,
-			b: number,
-			a: number,
-		) => {
+		createMaterial: (shading: number, bits: number, r: number, g: number, b: number, a: number) => {
 			const id = features.push(bits);
+			shadings.push(shading);
 			live.push(true);
 			const values = row(id).fill(0);
 			values.set([r, g, b, a], C.MATERIAL_PARAM_COLOR);
@@ -104,6 +108,18 @@ export function lightingScene(capacity = 31) {
 			live[material - 1] ? (features[material - 1] ?? 0) : 0,
 		meshFormat: (mesh: number) => formats.get(mesh) ?? VERTEX_UV0,
 		meshVertexCount: () => 24,
+		// A lit material draws with a build that reads the probe grid, and with none beside area
+		// lights, as the engine core's builds do.
+		pairLight: (_mesh: number, material: number) => {
+			const set = pairs.get(material);
+			if (set !== undefined) return set;
+			const shading = shadings[material - 1];
+			return shading === C.SHADING_LIT || shading === C.SHADING_LINE_LIT
+				? C.PAIR_LIGHT_DRAWN | C.PAIR_LIGHT_GRID
+				: C.PAIR_LIGHT_DRAWN;
+		},
+		lightReaches: (light: number, object: number) => (reach.light(light, object) ? 1 : 0),
+		probesReach: (object: number) => (reach.probes(object) ? 1 : 0),
 	};
 	// Every other call succeeds and does nothing.
 	const glue = new Proxy(calls as Record<string, unknown>, {
@@ -118,10 +134,16 @@ export function lightingScene(capacity = 31) {
 	const camera = scene.createPerspectiveCamera({ name: 'Camera' });
 	scene.setActiveCamera(camera);
 	let meshes = 0;
-	/** A mesh with one set of texture coordinates, or two with `second`. */
-	const mesh = (second: boolean) => {
+	/**
+	 * A mesh with `sets` sets of texture coordinates: none, the first, or both. `format` gives its
+	 * vertex format in their place.
+	 */
+	const mesh = (
+		sets: 0 | 1 | 2,
+		format = sets === 0 ? 0 : sets === 1 ? VERTEX_UV0 : VERTEX_UV0 | VERTEX_UV1,
+	) => {
 		const id = ++meshes;
-		formats.set(id, second ? VERTEX_UV0 | VERTEX_UV1 : VERTEX_UV0);
+		formats.set(id, format);
 		return new MeshGeometry(id, 1, core);
 	};
 	let textures = 100;
@@ -132,6 +154,7 @@ export function lightingScene(capacity = 31) {
 			uvSet,
 			bakeScale: 1,
 			source: lightMapAddress(name),
+			live: true,
 		}) as unknown as Texture;
 	/** An environment whose diffuse light is a grey sky. */
 	const environment = () => {
@@ -151,7 +174,19 @@ export function lightingScene(capacity = 31) {
 		const index = (field: number) => new Uint32Array(memory.buffer, block(RING_BLOCK + field), 1);
 		index(C.RING_FIELD_READ_INDEX)[0] = index(C.RING_FIELD_WRITE_INDEX)[0] as number;
 	};
-	return { core, scene, camera, materials, mesh, lightMap, environment, probeGrid, takeCommands };
+	return {
+		core,
+		scene,
+		camera,
+		materials,
+		mesh,
+		lightMap,
+		environment,
+		probeGrid,
+		takeCommands,
+		pairs,
+		reach,
+	};
 }
 
 /** What the release-build run found: the report, and what the check did in each mode. */
@@ -165,19 +200,22 @@ export interface LightingRun {
 
 /**
  * Builds a scene with a light-mapped wall, a brass lamp under the same map that draws black, and
- * a floor whose mesh lacks the second set of texture coordinates that its map reads. Gives the
- * report and what the check does in each mode.
+ * a floor whose mesh lacks the second set of texture coordinates that its map reads, so it reads
+ * the map at its first set. Gives the report and what the check does in each mode.
  */
-export function lightingRun(): LightingRun {
+export async function lightingRun(): Promise<LightingRun> {
 	const { scene, materials, mesh, lightMap } = lightingScene();
 	const map = lightMap('room');
-	const plaster = materials.standard({ color: '#e0dcd0', lightMap: map });
-	plaster.name = 'Plaster';
-	const brass = materials.standard({ color: '#c8a050', metalness: 1, lightMap: map });
-	brass.name = 'Brass';
-	scene.createMesh({ name: 'Wall', mesh: mesh(true), material: plaster });
-	scene.createMesh({ name: 'Lamp', mesh: mesh(true), material: brass });
-	scene.createMesh({ name: 'Floor', mesh: mesh(false), material: plaster });
+	const plaster = materials.standard({ name: 'Plaster', color: '#e0dcd0', lightMap: map });
+	const brass = materials.standard({
+		name: 'Brass',
+		color: '#c8a050',
+		metalness: 1,
+		lightMap: map,
+	});
+	scene.createMesh({ name: 'Wall', mesh: mesh(2), material: plaster });
+	scene.createMesh({ name: 'Lamp', mesh: mesh(2), material: brass });
+	scene.createMesh({ name: 'Floor', mesh: mesh(1), material: plaster });
 	const warned: Record<LightingCheck, string[]> = { warn: [], error: [], off: [] };
 	const errors: Record<LightingCheck, string | null> = { warn: null, error: null, off: null };
 	const print = console.warn;
@@ -185,10 +223,11 @@ export function lightingRun(): LightingRun {
 		console.warn = (text: string) => warned[mode].push(text);
 		try {
 			scene.setLightingCheck(mode);
+			await scene.prepareLighting();
 			errors[mode] = (scene.checkLighting() as EngineError | undefined)?.code ?? null;
 		} finally {
 			console.warn = print;
 		}
 	}
-	return { report: scene.lightingReport(), errors, warned };
+	return { report: await scene.lightingReport(), errors, warned };
 }

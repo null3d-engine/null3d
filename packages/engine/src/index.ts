@@ -347,6 +347,7 @@ export type {
 	MapUvTransforms,
 	Material,
 	MaterialFeatures,
+	MaterialName,
 	MaterialOptions,
 	Materials,
 	MeshArrays,

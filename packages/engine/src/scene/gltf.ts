@@ -16,6 +16,7 @@
 // first file into a file of its own, which every page would then download at its start. So the
 // caller hands it the engine's objects and error class.
 
+import type { CheckMode } from '../errors/checks';
 import type { EngineError } from '../errors/engine-error';
 import {
 	FLAG_OCCLUDER,
@@ -394,12 +395,8 @@ export async function loadGltf(
 			'E1208',
 			`${call}() got decodedMemoryMiB ${cap}, which is not a whole number of MiB from ${DECODED_MEMORY_MIB.min} to ${DECODED_MEMORY_MIB.max}.`,
 		);
+	// The asset loader refused any other mode before it downloaded the file.
 	const uvCheck = options.lightMapUvCheck ?? 'warn';
-	if (uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
-		throw context.error(
-			'E1208',
-			`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
-		);
 	const { data, bitmaps } = await parse(context, await file.arrayBuffer(), address, call, options);
 	reportLightMapUvs(context, data, address, call, uvCheck);
 	return makePrefab(context, data, bitmaps, address, call, options);
@@ -418,7 +415,7 @@ export function reportLightMapUvs(
 	data: GltfData,
 	address: URL,
 	call: string,
-	check: 'warn' | 'error' | 'off',
+	check: CheckMode,
 ): void {
 	const faults = data.lightMapUv;
 	if (!faults || check === 'off') return;
@@ -2001,11 +1998,9 @@ export class FileMaterials {
 	): Material {
 		const { materials } = this.context;
 		const { name, unlit, values, maps } = this.valuesOf(k);
-		const material = unlit
-			? materials.unlit({ ...values, vertexColors, map: maps.map })
-			: this.standard(values, maps, vertexColors, flatShading, tangents, lightMap);
-		material.name = name;
-		return material;
+		return unlit
+			? materials.unlit({ ...values, vertexColors, map: maps.map, name })
+			: this.standard({ ...values, name }, maps, vertexColors, flatShading, tangents, lightMap);
 	}
 
 	/** The file's standard material, with the options that `create` takes. */

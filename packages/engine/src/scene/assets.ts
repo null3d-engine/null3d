@@ -6,7 +6,7 @@
 // mode. The downloads themselves, with the files that `preload` and the sketch's download list
 // fetched ahead of their loads, are downloads.ts's.
 
-import { DEV } from '../errors/checks';
+import { type CheckMode, checkModeFault, DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
@@ -466,12 +466,9 @@ export class Assets {
 		// A model with no texture makes no texture to check its progressive options, so the load
 		// checks them here, before it reads the file.
 		checkProgressiveOptions(options, call);
-		const uvCheck = options.lightMapUvCheck ?? 'warn';
-		if (DEV && uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
-			throw new EngineError(
-				'E1208',
-				`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
-			);
+		// Every build checks the mode here, and the glTF loader takes it as given.
+		const uvFault = checkModeFault(options.lightMapUvCheck ?? 'warn', call, 'lightMapUvCheck');
+		if (uvFault) throw new EngineError('E1208', uvFault);
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
@@ -890,11 +887,8 @@ export class Assets {
 					'E1208',
 					`${call}() got the report ${String(report)}: give true or false.`,
 				);
-			if (directionCheck !== 'warn' && directionCheck !== 'error' && directionCheck !== 'off')
-				throw new EngineError(
-					'E1208',
-					`${call}() got the directionCheck ${JSON.stringify(directionCheck)}: give 'warn', 'error' or 'off'.`,
-				);
+			const fault = checkModeFault(directionCheck, call, 'directionCheck');
+			if (fault) throw new EngineError('E1208', fault);
 		}
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority);
@@ -912,7 +906,7 @@ export class Assets {
 		uvSet: 0 | 1,
 		padding: number | undefined,
 		report: boolean,
-		directionCheck: 'warn' | 'error' | 'off',
+		directionCheck: CheckMode,
 		load: TextureLoad,
 		call: string,
 	): Promise<LightMapData> {

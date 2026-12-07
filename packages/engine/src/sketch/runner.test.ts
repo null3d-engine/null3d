@@ -16,6 +16,7 @@ import {
 } from '../quality/presets';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
+import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
 import type { CoreMemory } from '../scene/memory';
 import { boundsOf, Prefab } from '../scene/prefab';
 import { Material, type MeshGeometry } from '../scene/resources';
@@ -167,6 +168,8 @@ function fakeGlue(
 		takeHandedUs: () => (handed.timing?.at(-1) ? Math.round(handed.handedMs * 1000) : 0),
 		// The fake takes numbers, so the flag arrives as one.
 		timeHandedLoops: (on) => handed.timing?.push(Boolean(on)) ?? 0,
+		// Every mesh draws with its material.
+		pairLight: () => C.PAIR_LIGHT_DRAWN,
 		...answers,
 	};
 	const clearDirty = () =>
@@ -556,8 +559,8 @@ function drawFrames(
 }
 
 /**
- * A mesh named Crate that the active camera draws. The fake core keeps no row of values for its
- * material, so the lighting rules find no light that reaches it.
+ * A mesh named Crate that the active camera draws, with a material that has a diffuse part alone.
+ * The scene has no light, so the lighting rules find no light that reaches it.
  */
 function darkMesh(scene: SketchContext['scene']) {
 	const { core } = scene;
@@ -576,7 +579,8 @@ function darkMesh(scene: SketchContext['scene']) {
 		live: true,
 		name: 'Paint',
 		shading: C.SHADING_LIT,
-		lightingBits: -1,
+		// The material's light as the rules read it once: a diffuse part, as a colored dielectric's.
+		lightingBits: MATERIAL_PART_DIFFUSE,
 	} as unknown as Material;
 	return scene.createMesh({ name: 'Crate', mesh, material });
 }
