@@ -11,12 +11,13 @@ build.
 
 ## Question
 
-A light map whose UVs are repacked, with the radiance re-baked and the direction not, keeps a
-stale direction that points down over the new floor charts. A weight with no guard zeroes the baked
-light there, so the floor draws hard black rectangles; D-450's guard keeps that light, and the
-relief then takes it from the wrong side. How does a developer see the direction payload and its
-faults, and how does the loader report a missing direction without changing what a production page
-does?
+A bake can repack a light map's UVs and re-bake the radiance but not the direction. The stale
+direction then points down over the new floor charts. A weight with no guard zeroes the baked light
+there, so the floor draws hard black rectangles. D-450's guard keeps that light, and the relief then
+takes it from the wrong side.
+
+How does a developer see the direction payload and its faults? How does the loader report a missing
+direction without changing what a production page does?
 
 ## Rule
 
@@ -25,8 +26,8 @@ does?
 - A direction file whose bytes do not match its declared dimensions keeps its present contract: it
   fails with E1434 in every build.
 - The inspector is a development page. No production engine bundle or game start carries it.
-- The direction's weight is D-450's: a stored direction below the surface is mirrored into its
-  hemisphere, and a short one leans to the mesh's normal, so no stored value deletes the baked
+- The direction's weight is D-450's. A stored direction below the surface is mirrored into its
+  hemisphere, and a short one leans to the mesh's normal. No stored value then deletes the baked
   light. A stale payload is still the fault, and the inspector and the loader's checks name it.
 - Page state reaches the sketch as start data. The setup runs in the sketch worker, where `window`
   and `document` do not exist.

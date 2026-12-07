@@ -167,9 +167,15 @@ A mesh without a second set gives its first set to such a map.
 
 A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates.
 
-A light map lights the diffuse color alone, so a metal takes nothing from it. A light-mapped surface also takes the environment's and the probes' diffuse light by default, as three.js gives it. `environmentDiffuse: false` drops that light, so the map's light does not count twice, and keeps the reflections. [Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
+A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
 
-A directional light map also stores the light's direction at each texel. Give the map's `directionTexture` as `lightMapDirection`. That is the light map's own texture, and the material's normal map bends the baked light, so relief faces the light of the bake and turns away from it. A direction below the surface or of zero length does not darken the light; [the direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the formula. The direction sits in the texture's second mip level, at half the radiance's sides, and the engine reads the radiance at level 0 alone. `assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
+[Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
+
+A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
+
+A direction below the surface or of zero length does not darken the light. [The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the formula. The direction sits in the texture's second mip level, at half the radiance's sides. The engine reads the radiance at level 0 alone.
+
+`assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
 
 A normal map takes its frame from the mesh's tangents when the mesh has them, as `geometry.fromArrays` with `computeTangents` makes them. Otherwise the shader finds the frame from how the positions and the coordinates change between pixels.
 

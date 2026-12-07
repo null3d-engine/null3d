@@ -230,14 +230,14 @@ So a fault in the direction payload does not draw black. It draws relief lit fro
 
 The guard leaves a unit direction in the surface's hemisphere exactly as it is. Three well-formed bakes still reach its other steps:
 
-- **The back face of a double-sided material.** The shader turns the mesh's normal toward the camera there, so a direction baked for the front lies below the back face. The mirror gives the back face the front's light, where a weight without the mirror would dim it to about a quarter.
-- **A grazing direction just under the plane.** Smoothed normals on a low-polygon mesh, under a low sun, can leave a direction a few degrees under the interpolated normal's plane. The mirror lifts it above the plane, which lowers a normal map's highlight there by up to a tenth: a weight of 1.44 in place of 1.57 at 5.7 degrees under the plane, with the normal map turned 30 degrees toward the light.
+- **The back face of a double-sided material.** The shader turns the mesh's normal toward the camera there, so a direction baked for the front lies below the back face. The mirror gives the back face the front's light. A weight without the mirror dims it to about a quarter.
+- **A grazing direction just under the plane.** Under a low sun, smoothed normals on a low-polygon mesh can put a direction a few degrees under the plane. The mirror lifts it above the plane, which lowers a normal map's highlight there by up to a tenth. At 5.7 degrees under the plane, with the normal map turned 30 degrees, the weight is 1.44, not 1.57.
 - **A short filter blend.** Two texels of nearly opposite directions can blend to a vector shorter than a quarter. It leans a little toward the normal, which softens the relief by a few hundredths.
 
 <details>
 <summary>Technical details: the weight, step by step</summary>
 
-The shader reads the direction texel `t` at level 1. `n` is the mesh's interpolated unit normal, which faces the camera on the back faces of a double-sided material. `s` is the shaded normal after the normal map, and `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
+The shader reads the direction texel `t` at level 1. `n` is the mesh's interpolated unit normal. On the back faces of a double-sided material, it faces the camera. `s` is the shaded normal after the normal map. `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
 
 ```text
 d = 2t - 1                      the stored vector, from -1 to 1 on each axis
@@ -248,7 +248,9 @@ weight = (1 + s·u) / (1 + n·u)
 L' = L × weight
 ```
 
-After the mirror, `n·m` is 0 or more, and the lean adds a length of 0 or more along `n`. So `|v|` is never below 0.25/√2, about 0.18, and the division is always defined. `n·u` is 0 or more, so the denominator is at least 1, and the weight lies from 0 to 2. For a unit direction in the surface's hemisphere, `v` equals `d`, and the weight is the ratio of the two half-Lambert terms. A bake tool can write its directions against these steps.
+After the mirror, `n·m` is 0 or more. The lean adds a length of 0 or more along `n` too. So `|v|` is never below about 0.18 (0.25/√2), and the division is always defined. The term `n·u` is 0 or more, so the denominator is at least 1, and the weight lies from 0 to 2.
+
+For a unit direction in the surface's hemisphere, `v` equals `d`, and the weight is the ratio of the two half-Lambert terms. A bake tool can write its directions against these steps.
 
 An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back as about 0.006 rather than 0. An `rgba16float` map reads an exact 0. Both are short vectors, and both lean to the normal.
 
