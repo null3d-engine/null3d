@@ -282,4 +282,7 @@ struct Material {
     more_maps: vec4f,
     /// The specular color, which tints the dielectric reflectance, and the specular intensity.
     specular: vec4f,
+    /// The least radiance that a light map's texels draw, divided by the bake's scale, or 0 for
+    /// none, as the row's volume holds it.
+    least_radiance: f32,
 }
