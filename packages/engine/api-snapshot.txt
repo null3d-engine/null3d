@@ -3459,6 +3459,8 @@ export interface AxisStats {
 	readonly min: number;
 }
 
+export declare const BAKED_LIGHT_FORMAT: 'null3d.baked-light';
+export declare const DEFAULT_LIGHT_MAP_PADDING: 8;
 export declare const DIRECTION_TOLERANCE: 2;
 export declare const DIRECTION_UNIT: 127;
 
@@ -3492,6 +3494,32 @@ export interface DirectionStats {
 }
 
 export type LightMapEncoding = 'rgb8' | 'rgba16float';
+
+export interface LightMapFile {
+	readonly directionFile: string | undefined;
+	readonly directionHeight: number;
+	readonly directionWidth: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly kind: 'light-map';
+	readonly metadata: {
+		readonly [member: string]: unknown;
+	};
+	readonly radianceFile: string;
+	readonly scale: number;
+	readonly width: number;
+}
+
+export interface LightMapLevels {
+	readonly direction: Int8Array | undefined;
+	readonly directionHeight: number;
+	readonly directionWidth: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly radiance: Uint8Array;
+	readonly scale: number;
+	readonly width: number;
+}
 
 export interface LightMapMemory {
 	readonly directionLevelBytes: number;
@@ -3573,6 +3601,9 @@ export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8
 export declare function radianceDiff(before: RadiancePayload, after: RadiancePayload, threshold: number): RadianceDiff;
 export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
 export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
+export declare function readLightMap(text: string): LightMapFile;
+export declare function readLightMapPayloads(file: LightMapFile, radiance: ArrayBuffer, direction?: ArrayBuffer, directionSize?: readonly [number, number], padding?: number): LightMapLevels;
+export declare function requirePayloadSize(file: LightMapFile, payload: 'direction' | 'radiance', bytes: number): void;
 export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
 export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
 

@@ -30,7 +30,7 @@ test('each module that the engine ships with a declaration file declares what it
 	const folders = declaredModules();
 	expect(Object.fromEntries(folders)).toEqual({
 		'levels/': ['planner', 'pieces'],
-		'baked-light/': ['payload', 'stats'],
+		'baked-light/': ['half-float', 'payload', 'stats'],
 		'textures/': ['index', 'ktx2', 'memory'],
 		'quality/': ['settings'],
 	});

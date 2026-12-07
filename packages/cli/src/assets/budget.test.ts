@@ -977,30 +977,34 @@ describe('a scene', () => {
 	});
 
 	it('reports engine memory without a budget file, and fails nothing', async () => {
-		// A light map of 16,384 texels a side with its direction: more than the preset's maximum on
-		// every path. Its data files are sparse, as the command reads their sizes alone.
+		// Light maps at the largest side that the engine loads, with their directions: together more
+		// than the preset's maximum on every path. Their data files are sparse, as the command reads
+		// their sizes alone.
 		const light = join(folder, 'huge-light');
 		mkdirSync(light, { recursive: true });
-		const side = 16384;
-		writeFileSync(
-			join(light, 'huge.json'),
-			JSON.stringify({
-				format: 'null3d.baked-light',
-				version: 2,
-				kind: 'light-map',
-				encoding: 'rgb8',
-				width: side,
-				height: side,
-				radianceFile: 'huge.bin',
-				directionFile: 'huge-dir.bin',
-			}),
-		);
-		for (const name of ['huge.bin', 'huge-dir.bin']) {
-			writeFileSync(join(light, name), '');
-			truncateSync(join(light, name), side * side * 3);
+		const side = 4096;
+		const maps = Array.from({ length: 16 }, (_, k) => `huge-${k}`);
+		for (const name of maps) {
+			writeFileSync(
+				join(light, `${name}.json`),
+				JSON.stringify({
+					format: 'null3d.baked-light',
+					version: 2,
+					kind: 'light-map',
+					encoding: 'rgb8',
+					width: side,
+					height: side,
+					radianceFile: `${name}.bin`,
+					directionFile: `${name}-dir.bin`,
+				}),
+			);
+			for (const file of [`${name}.bin`, `${name}-dir.bin`]) {
+				writeFileSync(join(light, file), '');
+				truncateSync(join(light, file), side * side * 3);
+			}
 		}
 		const scene = sceneOf(
-			{ lightMaps: [{ file: 'huge-light/huge.json', firstView: true }] },
+			{ lightMaps: maps.map((name) => ({ file: `huge-light/${name}.json`, firstView: true })) },
 			'scene.json',
 		);
 		const unchecked = await sceneBudget(join(folder, 'scene.json'), scene, undefined);

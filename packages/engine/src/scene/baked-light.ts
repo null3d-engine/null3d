@@ -11,17 +11,23 @@
 //
 // Every fault names itself: a wrong marker, a version that this engine does not read, a kind that
 // the call does not take, an element count that does not match the file's own size, and text that
-// stops before its JSON is complete.
+// stops before its JSON is complete. A light map's metadata and payloads are read, padded and
+// resampled by the light-map module that the engine shares with the asset tool, so the tool refuses
+// what the engine refuses and samples the levels that the engine uploads.
 //
 // This module loads on first use, so a page that reads no baked light file downloads none of it.
 
 import {
-	DIRECTION_BYTES,
+	BAKED_LIGHT_FORMAT,
+	bakedLightKind,
+	bakedLightObject,
 	directionSrgbTable,
+	type LightMapFile,
+	type LightMapLevels,
 	type LightMapShape,
 	lightMapMemory,
-	markZeroRadiance,
-	radianceTexelBytes,
+	readLightMapObject,
+	requireVersion,
 } from '../../baked-light/payload.js';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
@@ -35,16 +41,16 @@ import {
 } from './light-probes';
 import type { Texture, Textures } from './textures';
 
-export { directionLevelSize } from '../../baked-light/payload.js';
-
-/** The marker that every baked light file carries. */
-export const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
+export {
+	BAKED_LIGHT_FORMAT,
+	DEFAULT_LIGHT_MAP_PADDING,
+	directionLevelSize,
+	LIGHT_MAP_VERSION,
+	readLightMapPayloads,
+} from '../../baked-light/payload.js';
 
 /** The version of a probe-grid file, whose payloads are base64 in the JSON. */
 export const PROBE_GRID_VERSION = 1;
-
-/** The version of a light-map file, whose payloads are binary files beside the metadata. */
-export const LIGHT_MAP_VERSION = 2;
 
 /**
  * How a light map's file encodes its radiance.
@@ -60,54 +66,16 @@ export interface BakedProbeGrid {
 }
 
 /** The metadata of a split light map: where its binary payloads lie and how to read them. */
-export interface BakedLightMapFile {
-	readonly kind: 'light-map';
+export interface BakedLightMapFile extends LightMapFile {
 	/** The file's JSON as it holds it, with the members that the engine does not read, frozen. */
 	readonly metadata: LightMapMetadata;
-	readonly width: number;
-	readonly height: number;
-	readonly encoding: LightMapEncoding;
-	/**
-	 * The factor of the radiance's linear values. An `rgb8` map keeps its bytes and applies the
-	 * factor where materials sample it. An `rgba16float` map stores its values times the factor.
-	 */
-	readonly scale: number;
-	/** The texels across and down of the direction payload. */
-	readonly directionWidth: number;
-	readonly directionHeight: number;
-	/** The name of the radiance file, relative to the metadata file's address. */
-	readonly radianceFile: string;
-	/** The name of the direction file, or undefined for a light map without a direction. */
-	readonly directionFile: string | undefined;
 }
 
 /** A baked light file that this engine reads. */
 export type BakedLight = BakedProbeGrid | BakedLightMapFile;
 
 /** A light map's payloads, with its direction at the size of the light map's second mip level. */
-export interface BakedLightMapData {
-	readonly width: number;
-	readonly height: number;
-	readonly encoding: LightMapEncoding;
-	readonly scale: number;
-	/**
-	 * The radiance bytes, as the file holds them, with each lit island extended into the unlit
-	 * space by the load's padding ring: three bytes per texel for `rgb8`, in sRGB, and eight bytes
-	 * per texel for `rgba16float`, as little-endian half floats. A map without an unlit texel, or
-	 * without a lit one, keeps the file's bytes. Row 0 is the row a mesh samples where its v = 0.
-	 * glTF models count v from the top of a texture image, so for them row 0 is the map's top row.
-	 */
-	readonly radiance: Uint8Array;
-	/**
-	 * Three signed bytes per texel at the direction level's size: half the radiance's sides, or 1
-	 * where a side is 1. Each lit direction is repeated into the unlit space by the load's padding
-	 * ring for the direction. It is undefined for a light map without a direction.
-	 */
-	readonly direction: Int8Array | undefined;
-	/** The texels across and down of `direction`, or 0 without one. */
-	readonly directionWidth: number;
-	readonly directionHeight: number;
-}
+export type BakedLightMapData = LightMapLevels;
 
 /**
  * A light map file's metadata as the file holds it: the engine's own members, which the load
@@ -311,14 +279,6 @@ export interface LightMapData {
 	readonly warnings: readonly EngineWarning[];
 }
 
-/**
- * The ring of texels that a light map's padding extends each lit island by, at the radiance's
- * stored resolution, when the load gives no other setting.
- *
- * @internal
- */
-export const DEFAULT_LIGHT_MAP_PADDING = 8;
-
 /** The characters of base64, with the one or two padding characters at its end. */
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -329,41 +289,11 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
  * @internal
  */
 export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'): BakedLight {
-	let value: unknown;
-	try {
-		value = JSON.parse(text);
-	} catch (error) {
-		throw new Error(jsonReason(error, text));
-	}
-	if (typeof value !== 'object' || value === null || Array.isArray(value))
-		throw new Error('it does not hold a JSON object');
-	const file = value as Record<string, unknown>;
-	if (file.format !== BAKED_LIGHT_FORMAT)
-		throw new Error(
-			file.format === undefined
-				? 'it has no format member'
-				: `it is not a null3D baked light file: its format is ${quote(file.format)}, not "${BAKED_LIGHT_FORMAT}"`,
-		);
-	if (file.kind === 'probe-grid') {
-		if (wanted !== undefined && wanted !== 'probe-grid')
-			throw new Error(`its kind is "probe-grid", and this call reads a "light-map" file`);
-		requireVersion(file, PROBE_GRID_VERSION, 'a probe grid');
-		return readProbeGrid(file);
-	}
-	if (file.kind === 'light-map') {
-		if (wanted !== undefined && wanted !== 'light-map')
-			throw new Error(`its kind is "light-map", and this call reads a "probe-grid" file`);
-		requireVersion(file, LIGHT_MAP_VERSION, 'a light map');
-		return readLightMapFile(file);
-	}
-	throw new Error(`its kind is ${quote(file.kind)}; it takes "probe-grid" or "light-map"`);
-}
-
-/** Throws when a file's version is not `version`, which `kind` names. */
-function requireVersion(file: Record<string, unknown>, version: number, kind: string): void {
-	if (file.version === version) return;
-	if (file.version === undefined) throw new Error('it has no version');
-	throw new Error(`its version is ${quote(file.version)}, and ${kind} takes version ${version}.`);
+	const file = bakedLightObject(text);
+	if (bakedLightKind(file, wanted) === 'light-map')
+		return readLightMapObject(file) as BakedLightMapFile;
+	requireVersion(file, PROBE_GRID_VERSION, 'a probe grid');
+	return readProbeGrid(file);
 }
 
 /**
@@ -477,112 +407,6 @@ function mask(value: unknown, name: string, probes: number, missing: number): Fl
 		out[at] = number;
 	}
 	return out;
-}
-
-/** Reads a light-map file's metadata, or throws an `Error` that names the first fault. */
-function readLightMapFile(file: Record<string, unknown>): BakedLightMapFile {
-	const width = side(file.width, 'width');
-	const height = side(file.height, 'height');
-	const encoding = file.encoding;
-	if (encoding !== 'rgb8' && encoding !== 'rgba16float')
-		throw new Error(`its encoding is ${quote(encoding)}; it takes "rgb8" or "rgba16float"`);
-	const scale = file.scale === undefined ? 1 : file.scale;
-	if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0)
-		throw new Error(`its scale is ${quote(scale)}, and it takes a finite number of 0 or more`);
-	const directionWidth = optionalSide(file.directionWidth, width, 'directionWidth');
-	const directionHeight = optionalSide(file.directionHeight, height, 'directionHeight');
-	const radianceFile = fileName(file.radianceFile, 'radianceFile');
-	const directionFile =
-		file.directionFile === undefined ? undefined : fileName(file.directionFile, 'directionFile');
-	return {
-		kind: 'light-map',
-		metadata: freezeAll(file) as unknown as LightMapMetadata,
-		width,
-		height,
-		encoding,
-		scale,
-		directionWidth,
-		directionHeight,
-		radianceFile,
-		directionFile,
-	};
-}
-
-/**
- * Reads a split light map's payloads. `radiance` and `direction` are the bytes of the files that
- * its metadata names. The direction comes back at `directionSize`, the light map's direction level,
- * sampled bilinearly where the file gives it another size. It keeps the file's own texels where the
- * size matches. It defaults to the radiance's size. Throws an `Error` that names the first fault.
- *
- * `padding` is the ring of texels, at the radiance's stored resolution, that extends each lit
- * island's edge into the unlit space around it. The direction takes a ring of half as many texels
- * at the direction level, scaled to a payload of another size. Padding changes the downloaded
- * bytes in memory alone: the payloads and their format stay as they are. A ring of 0 leaves both
- * payloads as the files hold them.
- *
- * @internal
- */
-export function readLightMapPayloads(
-	file: BakedLightMapFile,
-	radiance: ArrayBuffer,
-	direction?: ArrayBuffer,
-	directionSize?: readonly [number, number],
-	padding = DEFAULT_LIGHT_MAP_PADDING,
-): BakedLightMapData {
-	const { width, height, encoding, scale } = file;
-	const texels = width * height;
-	const texelBytes = radianceTexelBytes(encoding);
-	const expected = texels * texelBytes;
-	if (radiance.byteLength !== expected)
-		throw new Error(
-			`its ${quote(file.radianceFile)} holds ${radiance.byteLength} bytes, and ${width} x ${height} texels of ${texelBytes} bytes need ${expected}`,
-		);
-	const bytes = new Uint8Array(radiance);
-	let signed: Int8Array | undefined;
-	let directionWidth = 0;
-	let directionHeight = 0;
-	if (file.directionFile !== undefined) {
-		if (!direction) throw new Error(`its ${quote(file.directionFile)} was not downloaded`);
-		const directionTexels = file.directionWidth * file.directionHeight;
-		const wanted = directionTexels * DIRECTION_BYTES;
-		if (direction.byteLength !== wanted)
-			throw new Error(
-				`its ${quote(file.directionFile)} holds ${direction.byteLength} bytes, and ${file.directionWidth} x ${file.directionHeight} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
-			);
-		const raw = new Int8Array(direction);
-		const [targetWidth, targetHeight] = directionSize ?? [width, height];
-		// Pad at the payload's own size, so a resample keeps the ring's lit edge beside each
-		// island instead of blending the black gutter into it. The ring is half the radiance's at
-		// the direction level, so a payload of another size takes a ring scaled to it. The larger
-		// of the two sides' scales covers whichever axis the level stretches further.
-		const scale = Math.max(file.directionWidth / targetWidth, file.directionHeight / targetHeight);
-		const rings = padding > 0 ? Math.max(1, Math.ceil((padding * scale) / 2)) : 0;
-		const padded =
-			rings > 0 ? padDirection(raw, file.directionWidth, file.directionHeight, rings) : raw;
-		signed =
-			file.directionWidth === targetWidth && file.directionHeight === targetHeight
-				? padded
-				: resampleDirection(
-						padded,
-						file.directionWidth,
-						file.directionHeight,
-						targetWidth,
-						targetHeight,
-					);
-		directionWidth = targetWidth;
-		directionHeight = targetHeight;
-	}
-	const paddedRadiance = padding > 0 ? padRadiance(bytes, width, height, encoding, padding) : bytes;
-	return {
-		width,
-		height,
-		encoding,
-		scale,
-		radiance: paddedRadiance,
-		direction: signed,
-		directionWidth,
-		directionHeight,
-	};
 }
 
 /**
@@ -748,298 +572,6 @@ function amount(bytes: number): string {
 	return `${bytes} bytes`;
 }
 
-/**
- * Freezes a parsed JSON value and every object and array in it. The walk keeps its own stack, so
- * a file nested deeper than the call stack still freezes.
- */
-function freezeAll<T>(value: T): T {
-	const stack: unknown[] = [value];
-	while (stack.length > 0) {
-		const item = stack.pop();
-		if (typeof item !== 'object' || item === null) continue;
-		Object.freeze(item);
-		if (Array.isArray(item)) for (const element of item) stack.push(element);
-		else for (const key of Object.keys(item)) stack.push((item as Record<string, unknown>)[key]);
-	}
-	return value;
-}
-
-/**
- * The radiance bytes with each lit island extended by `rings` rings into the unlit space. A texel
- * is unlit when the shared figures count it as zero, so the padding fills the texels that the
- * figures count. A texel of a ring takes the rounded average of its eight filled neighbors, in
- * the payload's own storage. The pass reads only the bytes and
- * writes only the unlit texels, so the same payload and setting give the same bytes on every
- * machine. A map with no unlit texel, or with no lit one, comes back as it was.
- */
-function padRadiance(
-	bytes: Uint8Array,
-	width: number,
-	height: number,
-	encoding: LightMapEncoding,
-	rings: number,
-): Uint8Array {
-	const texels = width * height;
-	const size = radianceTexelBytes(encoding);
-	const empty = new Uint8Array(texels);
-	const emptyCount = markZeroRadiance({ bytes, width, height, encoding }, empty);
-	if (emptyCount === 0 || emptyCount === texels) return bytes;
-	const out = new Uint8Array(bytes.length);
-	out.set(bytes);
-	growRings(empty, width, height, rings, emptyCount, (texel) => {
-		averageRadiance(out, texel, width, height, encoding, size, empty);
-	});
-	return out;
-}
-
-/**
- * The direction bytes with each lit direction repeated into the unlit space by `rings` rings. A
- * direction texel is unlit when its three axes are zero, which no unit vector gives. A ring texel
- * repeats the first filled neighbor in row-major order, so the bytes are a copy of a payload's
- * own and the same payload gives the same bytes on every machine.
- */
-function padDirection(raw: Int8Array, width: number, height: number, rings: number): Int8Array {
-	const texels = width * height;
-	const empty = new Uint8Array(texels);
-	let emptyCount = 0;
-	for (let texel = 0; texel < texels; texel++) {
-		const at = texel * DIRECTION_BYTES;
-		if (raw[at] === 0 && raw[at + 1] === 0 && raw[at + 2] === 0) {
-			empty[texel] = 1;
-			emptyCount++;
-		}
-	}
-	if (emptyCount === 0 || emptyCount === texels) return raw;
-	const out = new Int8Array(raw.length);
-	out.set(raw);
-	growRings(empty, width, height, rings, emptyCount, (texel) => {
-		const x = texel % width;
-		const y = (texel - x) / width;
-		const to = texel * DIRECTION_BYTES;
-		for (let dy = -1; dy <= 1; dy++)
-			for (let dx = -1; dx <= 1; dx++) {
-				const nx = x + dx;
-				const ny = y + dy;
-				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-				const neighbor = ny * width + nx;
-				if (empty[neighbor] !== 0) continue;
-				const from = neighbor * DIRECTION_BYTES;
-				out[to] = out[from] as number;
-				out[to + 1] = out[from + 1] as number;
-				out[to + 2] = out[from + 2] as number;
-				return;
-			}
-	});
-	return out;
-}
-
-/**
- * Fills the unlit texels that lie within `rings` rings of a lit one, one ring at a time. `mask` is
- * 0 for each lit texel and 1 for each unlit one, `unlit` of them; the walk marks a queued texel 2,
- * and `fill` reads only the texels that `mask` holds at 0. `fill` writes one ring texel from the
- * texels that are lit now, and the walk marks the ring's texels lit after the whole ring is written.
- * So the order of the texels inside a ring changes nothing, and every ring sees the ring before it.
- * A texel joins a ring once at most, so one list with a slot for each unlit texel holds every ring
- * in turn. The walk starts from the smaller side of the mask, so a map with few lit texels pays for
- * them rather than for the unlit ones.
- */
-function growRings(
-	mask: Uint8Array,
-	width: number,
-	height: number,
-	rings: number,
-	unlit: number,
-	fill: (texel: number) => void,
-): void {
-	const texels = width * height;
-	const queue = new Uint32Array(unlit);
-	let tail = 0;
-	const touch = (texel: number) => {
-		const x = texel % width;
-		const y = (texel - x) / width;
-		for (let dy = -1; dy <= 1; dy++)
-			for (let dx = -1; dx <= 1; dx++) {
-				const nx = x + dx;
-				const ny = y + dy;
-				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-				const neighbor = ny * width + nx;
-				if (mask[neighbor] === 1) {
-					mask[neighbor] = 2;
-					queue[tail++] = neighbor;
-				}
-			}
-	};
-	if (unlit <= texels - unlit) {
-		// The unlit texels are the smaller side: find the ones beside a lit texel.
-		for (let texel = 0; texel < texels; texel++) {
-			if (mask[texel] === 0) continue;
-			const x = texel % width;
-			const y = (texel - x) / width;
-			for (let dy = -1; dy <= 1; dy++) {
-				let edge = false;
-				for (let dx = -1; dx <= 1; dx++) {
-					const nx = x + dx;
-					const ny = y + dy;
-					if (nx >= 0 && ny >= 0 && nx < width && ny < height && mask[ny * width + nx] === 0) {
-						edge = true;
-						break;
-					}
-				}
-				if (edge) {
-					mask[texel] = 2;
-					queue[tail++] = texel;
-					break;
-				}
-			}
-		}
-	} else {
-		// The lit texels are the smaller side: each one queues the unlit texels beside it.
-		for (let texel = 0; texel < texels; texel++) if (mask[texel] === 0) touch(texel);
-	}
-	let head = 0;
-	for (let r = 0; r < rings && head < tail; r++) {
-		const end = tail;
-		for (let at = head; at < end; at++) fill(queue[at] as number);
-		for (let at = head; at < end; at++) mask[queue[at] as number] = 0;
-		if (r + 1 < rings) for (let at = head; at < end; at++) touch(queue[at] as number);
-		head = end;
-	}
-}
-
-/** A half float's full 16 bits, sign included, at a byte index of little-endian data. */
-function halfWord(bytes: Uint8Array, at: number): number {
-	return (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
-}
-
-/**
- * Writes the rounded average of a radiance texel's eight filled neighbors into `out`. An `rgb8`
- * map averages its bytes. An `rgba16float` map averages its half floats, alpha included, through
- * the float that each bits value gives.
- */
-function averageRadiance(
-	out: Uint8Array,
-	texel: number,
-	width: number,
-	height: number,
-	encoding: LightMapEncoding,
-	size: number,
-	empty: Uint8Array,
-): void {
-	const x = texel % width;
-	const y = (texel - x) / width;
-	const to = texel * size;
-	let count = 0;
-	if (encoding === 'rgb8') {
-		let r = 0;
-		let g = 0;
-		let b = 0;
-		for (let dy = -1; dy <= 1; dy++)
-			for (let dx = -1; dx <= 1; dx++) {
-				const nx = x + dx;
-				const ny = y + dy;
-				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-				const neighbor = ny * width + nx;
-				if (empty[neighbor] !== 0) continue;
-				const from = neighbor * size;
-				r += out[from] as number;
-				g += out[from + 1] as number;
-				b += out[from + 2] as number;
-				count++;
-			}
-		out[to] = Math.floor((r + (count >> 1)) / count);
-		out[to + 1] = Math.floor((g + (count >> 1)) / count);
-		out[to + 2] = Math.floor((b + (count >> 1)) / count);
-		return;
-	}
-	let r = 0;
-	let g = 0;
-	let b = 0;
-	let a = 0;
-	for (let dy = -1; dy <= 1; dy++)
-		for (let dx = -1; dx <= 1; dx++) {
-			const nx = x + dx;
-			const ny = y + dy;
-			if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-			const neighbor = ny * width + nx;
-			if (empty[neighbor] !== 0) continue;
-			const from = neighbor * size;
-			r += halfToFloat(halfWord(out, from));
-			g += halfToFloat(halfWord(out, from + 2));
-			b += halfToFloat(halfWord(out, from + 4));
-			a += halfToFloat(halfWord(out, from + 6));
-			count++;
-		}
-	writeHalf(out, to, r / count);
-	writeHalf(out, to + 2, g / count);
-	writeHalf(out, to + 4, b / count);
-	writeHalf(out, to + 6, a / count);
-}
-
-/** Writes the half float nearest to `value` at a byte index of little-endian data. */
-function writeHalf(out: Uint8Array, at: number, value: number): void {
-	const half = toHalfFloat(value);
-	out[at] = half & 0xff;
-	out[at + 1] = half >> 8;
-}
-
-/**
- * Samples signed direction bytes at `width` x `height` texels from a grid of another size, by the
- * bilinear weight of each output texel's center. A direction is a smooth field, so the samples
- * between its texels blend their axes.
- */
-function resampleDirection(
-	raw: Int8Array,
-	fromWidth: number,
-	fromHeight: number,
-	width: number,
-	height: number,
-): Int8Array {
-	const out = new Int8Array(width * height * DIRECTION_BYTES);
-	for (let y = 0; y < height; y++) {
-		const at = clamp(((y + 0.5) * fromHeight) / height - 0.5, 0, fromHeight - 1);
-		const top = Math.floor(at);
-		const bottom = Math.min(top + 1, fromHeight - 1);
-		const down = at - top;
-		for (let x = 0; x < width; x++) {
-			const along = clamp(((x + 0.5) * fromWidth) / width - 0.5, 0, fromWidth - 1);
-			const left = Math.floor(along);
-			const right = Math.min(left + 1, fromWidth - 1);
-			const across = along - left;
-			const topLeft = (top * fromWidth + left) * DIRECTION_BYTES;
-			const topRight = (top * fromWidth + right) * DIRECTION_BYTES;
-			const bottomLeft = (bottom * fromWidth + left) * DIRECTION_BYTES;
-			const bottomRight = (bottom * fromWidth + right) * DIRECTION_BYTES;
-			const to = (y * width + x) * DIRECTION_BYTES;
-			for (let c = 0; c < DIRECTION_BYTES; c++) {
-				const upper =
-					(raw[topLeft + c] as number) * (1 - across) + (raw[topRight + c] as number) * across;
-				const lower =
-					(raw[bottomLeft + c] as number) * (1 - across) +
-					(raw[bottomRight + c] as number) * across;
-				out[to + c] = Math.round(upper * (1 - down) + lower * down);
-			}
-		}
-	}
-	return out;
-}
-
-/** `value` kept between `least` and `most`. */
-function clamp(value: number, least: number, most: number): number {
-	return value < least ? least : value > most ? most : value;
-}
-
-/** Reads a light map's width, height or direction side. */
-function optionalSide(value: unknown, missing: number, name: string): number {
-	return value === undefined ? missing : side(value, name);
-}
-
-/** Reads a payload's file name, or throws an `Error` that names it. */
-function fileName(value: unknown, name: string): string {
-	if (typeof value !== 'string' || value.length === 0)
-		throw new Error(`its ${name} is ${quote(value)}, and it takes a file name`);
-	return value;
-}
-
 /** Reads a member of three numbers, or throws an `Error` that names it and what it takes. */
 function triple(value: unknown, name: string, takes: string): Float32Array {
 	if (
@@ -1073,17 +605,6 @@ function probeCounts(value: unknown): ProbeCounts {
 			);
 	}
 	return [value[0] as number, value[1] as number, value[2] as number];
-}
-
-/** Reads a light map's width or height: a whole number from 1 to the longest texture side. */
-function side(value: unknown, name: string): number {
-	if (typeof value !== 'number' || !Number.isInteger(value) || value < 1)
-		throw new Error(`its ${name} is ${quote(value)}, and it takes a whole number of 1 or more`);
-	if (value > FILE_LIMITS.textureSide)
-		throw new Error(
-			`its ${name} is ${value}, more than the ${FILE_LIMITS.textureSide} texels that a texture may have`,
-		);
-	return value;
 }
 
 /** A base64 member's text, or a refusal that names the member. */
@@ -1120,41 +641,6 @@ function takeBytes(bytes: number, name: string): void {
 	throw new Error(
 		`its ${name} decodes to ${Math.round(bytes / (1024 * 1024)).toLocaleString('en-US')} MiB, more than the ${mib.toLocaleString('en-US')} MiB that one file may hold`,
 	);
-}
-
-/** Why the text is not JSON: a file whose structures never close is cut short. */
-function jsonReason(error: unknown, text: string): string {
-	if (isCutShort(text))
-		return 'its text stops before its JSON is complete, so the file is cut short';
-	const reason = error instanceof Error ? error.message : String(error);
-	return `it is not JSON (${reason})`;
-}
-
-/**
- * True when the text ends inside a string or with a bracket or a brace still open, which is what a
- * file that a download cut short looks like. A parser's own reason for such a file names a token it
- * expected, which says nothing to the reader.
- */
-function isCutShort(text: string): boolean {
-	let depth = 0;
-	let inString = false;
-	let escaped = false;
-	for (let at = 0; at < text.length; at++) {
-		const character = text[at];
-		if (inString) {
-			if (escaped) escaped = false;
-			else if (character === '\\') escaped = true;
-			else if (character === '"') inString = false;
-		} else if (character === '"') inString = true;
-		else if (character === '{' || character === '[') depth++;
-		else if (character === '}' || character === ']') depth--;
-	}
-	return inString || depth > 0;
-}
-
-/** A member's value as a message names it: a string in quotes, or the value itself. */
-function quote(value: unknown): string {
-	return typeof value === 'string' ? `"${value}"` : String(value);
 }
 
 /** A member's bytes as base64. */

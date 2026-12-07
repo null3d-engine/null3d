@@ -58,7 +58,7 @@ test('a tool imports the module by its package name', async () => {
 	expect(published.lightMapStats).toBe(lightMapStats);
 });
 
-test('the figures import only the core, which imports nothing, so Node runs both as they stand', async () => {
+test('the shared modules import only each other, and the half floats nothing, so Node runs them as they stand', async () => {
 	/** The modules that a shared module's code imports, without the type comments. */
 	const imports = async (name: string) => {
 		const text = await Bun.file(new URL(`../../baked-light/${name}`, import.meta.url)).text();
@@ -67,8 +67,9 @@ test('the figures import only the core, which imports nothing, so Node runs both
 		expect(code).not.toMatch(/\brequire\(|\bimport\s*\(/);
 		return [...code.matchAll(/\bfrom\s+'([^']+)'/g)].map((found) => found[1]);
 	};
-	expect(await imports('payload.js')).toEqual([]);
-	expect(await imports('stats.js')).toEqual(['./payload.js', './payload.js']);
+	expect(await imports('half-float.js')).toEqual([]);
+	expect(await imports('payload.js')).toEqual(['./half-float.js']);
+	expect(await imports('stats.js')).toEqual(['./half-float.js', './payload.js', './payload.js']);
 });
 
 test('the shared module’s figures fit the public report types both ways', () => {

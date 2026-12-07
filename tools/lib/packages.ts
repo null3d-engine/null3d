@@ -102,6 +102,8 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'levels/planner.d.ts',
 			'levels/pieces.js',
 			'levels/pieces.d.ts',
+			'baked-light/half-float.js',
+			'baked-light/half-float.d.ts',
 			'baked-light/payload.js',
 			'baked-light/payload.d.ts',
 			'baked-light/stats.js',

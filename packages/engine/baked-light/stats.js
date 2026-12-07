@@ -12,14 +12,18 @@
 // direction from the surface toward the light, times 127. Row 0 is the row that a mesh samples where
 // its v = 0, in both payloads.
 //
-// The module imports payload.js alone and runs no code at its load, so Node runs it as it stands in
-// the asset tool, and a bundle that does not call it drops it. A size that does not match its
+// The module imports only the modules of its own folder and runs no code at its load, so Node runs it
+// as it stands in the asset tool, and a bundle that does not call it drops it. A size that does not match its
 // payload throws a plain `Error` that names it, so a reader of a user's file refuses it rather than
 // failing.
 
+import { halfToFloat } from './half-float.js';
 import {
+	clamp,
 	DIRECTION_BYTES,
 	directionSrgbTable,
+	halfWord,
+	signedByte as i8,
 	lightMapMemory,
 	markZeroRadiance,
 	number,
@@ -31,11 +35,16 @@ import {
 } from './payload.js';
 
 export {
+	BAKED_LIGHT_FORMAT,
+	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	directionSrgbBytes,
 	lightMapMemory,
 	markZeroRadiance,
 	radianceTexelBytes,
+	readLightMap,
+	readLightMapPayloads,
+	requirePayloadSize,
 } from './payload.js';
 
 /** The length of a unit direction in a direction payload's steps. */
@@ -339,17 +348,6 @@ function enclosedZero(zeros, width, height) {
 }
 
 /**
- * The value at `at` of an array of signed bytes whose length the caller has checked.
- *
- * @param {Int8Array} values
- * @param {number} at
- * @returns {number}
- */
-function i8(values, at) {
-	return /** @type {number} */ (values[at]);
-}
-
-/**
  * The value at `at` of an array of 32-bit whole numbers whose length the caller has checked.
  *
  * @param {Uint32Array} values
@@ -431,21 +429,6 @@ function directionFigures(direction, lit) {
 }
 
 /**
- * The float that a half float's bits give.
- *
- * @param {number} bits
- * @returns {number}
- */
-function halfValue(bits) {
-	const sign = (bits & 0x8000) === 0 ? 1 : -1;
-	const exponent = (bits >> 10) & 0x1f;
-	const mantissa = bits & 0x3ff;
-	if (exponent === 0) return sign * mantissa * 2 ** -24;
-	if (exponent === 31) return mantissa === 0 ? sign * Number.POSITIVE_INFINITY : Number.NaN;
-	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
-}
-
-/**
  * The linear light of one channel of a radiance texel, times the payload's scale.
  *
  * @param {import('./stats').RadiancePayload} radiance
@@ -458,7 +441,7 @@ function radianceValue(radiance, texel, channel) {
 	const scale = radiance.scale ?? 1;
 	if (encoding === 'rgb8') return number(srgbLinearTable(), u8(bytes, texel * 3 + channel)) * scale;
 	const at = texel * 8 + channel * 2;
-	return halfValue(u8(bytes, at) | (u8(bytes, at + 1) << 8)) * scale;
+	return halfToFloat(halfWord(bytes, at)) * scale;
 }
 
 /**
@@ -760,16 +743,4 @@ function requireSameSize(a, b, name) {
 		throw new Error(
 			`the two ${name} payloads are ${a.width} x ${a.height} and ${b.width} x ${b.height} texels, and a comparison needs one size`,
 		);
-}
-
-/**
- * `value` kept between `least` and `most`.
- *
- * @param {number} value
- * @param {number} least
- * @param {number} most
- * @returns {number}
- */
-function clamp(value, least, most) {
-	return value < least ? least : value > most ? most : value;
 }

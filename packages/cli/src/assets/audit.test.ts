@@ -676,8 +676,24 @@ describe('the loose files of a folder', () => {
 		const report = await auditModels(broken);
 		expect(report.pass).toBe(false);
 		expect(report.loose[0]?.errors).toEqual([
-			'its room-radiance.bin holds 191 bytes, and 8 x 8 texels of 3 bytes need 192',
+			'its "room-radiance.bin" holds 191 bytes, and 8 x 8 texels of 3 bytes need 192',
 			expect.stringMatching(/^its directionFile room-direction\.bin cannot be read: /),
+		]);
+	});
+
+	it("names each light map that the engine's loader refuses, with the engine's message", async () => {
+		const refused = join(scratch, 'refused-light');
+		writeLightMap(join(refused, 'tall.json'), 8, 4);
+		const tall = JSON.parse(readFileSync(join(refused, 'tall.json'), 'utf8'));
+		writeFileSync(join(refused, 'tall.json'), JSON.stringify({ ...tall, height: 8192 }));
+		writeLightMap(join(refused, 'later.json'), 8, 4);
+		const later = JSON.parse(readFileSync(join(refused, 'later.json'), 'utf8'));
+		writeFileSync(join(refused, 'later.json'), JSON.stringify({ ...later, version: 3 }));
+		const report = await auditModels(refused);
+		expect(report.pass).toBe(false);
+		expect(report.loose.map((record) => [record.path, record.errors, record.images])).toEqual([
+			['later.json', ['its version is 3, and a light map takes version 2.'], []],
+			['tall.json', ['its height is 8192, more than the 4096 texels that a texture may have'], []],
 		]);
 	});
 

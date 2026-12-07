@@ -6,16 +6,23 @@ import type { LightMapEncoding, LightMapMemory, LightMapShape, RadiancePayload }
 
 export type {
 	LightMapEncoding,
+	LightMapFile,
+	LightMapLevels,
 	LightMapMemory,
 	LightMapShape,
 	RadiancePayload,
 } from './payload';
 export {
+	BAKED_LIGHT_FORMAT,
+	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	directionSrgbBytes,
 	lightMapMemory,
 	markZeroRadiance,
 	radianceTexelBytes,
+	readLightMap,
+	readLightMapPayloads,
+	requirePayloadSize,
 } from './payload';
 
 /** An array of three numbers that a call writes into. */

@@ -3,6 +3,11 @@
 // report.
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+	BAKED_LIGHT_FORMAT,
+	readLightMap,
+	requirePayloadSize,
+} from '@null3d/engine/light-map-stats';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { imageHeader } from './audit-image.js';
@@ -432,15 +437,6 @@ async function readModel(path, base, measures, reader) {
 /** The endings of the image files that the loose files of a folder may be. */
 const IMAGE_FILE = /\.(?:ktx2|png|jpe?g|webp|avif)$/i;
 
-/** The marker of the engine's baked-light files, which a light map's metadata starts with. */
-const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
-
-/** The bytes of each texel of a light map's light page, by its encoding. */
-const LIGHT_PAGE_BYTES = /** @type {Record<string, number>} */ ({ rgb8: 3, rgba16float: 8 });
-
-/** The bytes of each texel of a light map's direction page: three signed bytes. */
-const DIRECTION_TEXEL_BYTES = 3;
-
 /** The largest JSON file that the audit reads to see whether it is a light map's metadata. */
 const LIGHT_MAP_MOST_BYTES = 1 << 20;
 
@@ -496,9 +492,10 @@ function looseImage(path, root) {
 
 /**
  * A light map in the engine's baked-light format, with its light page and its direction page as
- * its images, at the sizes that its metadata gives. Each fault that the engine's reader refuses in
- * the sizes, the encoding or the bytes of a page is an error. Undefined for a JSON file of another
- * kind.
+ * its images, at the sizes that its metadata gives. The metadata and the size of each page go
+ * through the engine's own light-map reader, so each fault that the engine refuses is an error with
+ * the engine's message; a page whose file cannot be read is one too. Undefined for a JSON file of
+ * another kind.
  *
  * @param {string} path The metadata file.
  * @param {string} root
@@ -506,16 +503,18 @@ function looseImage(path, root) {
  */
 export function lightMapOf(path, root) {
 	/** @type {any} */
-	let file;
+	let json;
 	let bytes;
+	let text;
 	try {
 		bytes = statSync(path).size;
 		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
-		file = JSON.parse(readFileSync(path, 'utf8'));
+		text = readFileSync(path, 'utf8');
+		json = JSON.parse(text);
 	} catch {
 		return undefined;
 	}
-	if (file?.format !== BAKED_LIGHT_FORMAT || file.kind !== 'light-map') return undefined;
+	if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
 	/** @type {LooseRecord} */
 	const record = {
 		path: posix(relative(root, path)),
@@ -525,72 +524,54 @@ export function lightMapOf(path, root) {
 		images: [],
 		errors: [],
 	};
-	/** @param {string} name @param {unknown} value */
-	const sideOf = (name, value) => {
-		if (Number.isInteger(value) && /** @type {number} */ (value) >= 1)
-			return /** @type {number} */ (value);
-		record.errors.push(
-			`its ${name} is ${JSON.stringify(value)}, and it takes a whole number of 1 or more`,
-		);
-		return 0;
-	};
-	const texelBytes = LIGHT_PAGE_BYTES[file.encoding];
-	if (texelBytes === undefined)
-		record.errors.push(
-			`its encoding is ${JSON.stringify(file.encoding)}; it takes ${Object.keys(LIGHT_PAGE_BYTES)
-				.map((key) => `"${key}"`)
-				.join(' or ')}`,
-		);
-	const width = sideOf('width', file.width);
-	const height = sideOf('height', file.height);
+	let file;
+	try {
+		file = readLightMap(text);
+	} catch (error) {
+		record.errors.push(reasonOf(error));
+		return record;
+	}
+	/** @type {{ name: string, key: string, payload: 'radiance' | 'direction', role: string, format: string, width: number, height: number }[]} */
 	const pages = [
 		{
+			name: file.radianceFile,
 			key: 'radianceFile',
+			payload: 'radiance',
 			role: 'lightMap',
-			format: String(file.encoding),
-			width,
-			height,
-			texelBytes,
+			format: file.encoding,
+			width: file.width,
+			height: file.height,
 		},
 	];
 	if (file.directionFile !== undefined)
 		pages.push({
+			name: file.directionFile,
 			key: 'directionFile',
+			payload: 'direction',
 			role: 'lightMapDirection',
 			format: 'direction',
-			width:
-				file.directionWidth === undefined ? width : sideOf('directionWidth', file.directionWidth),
-			height:
-				file.directionHeight === undefined
-					? height
-					: sideOf('directionHeight', file.directionHeight),
-			texelBytes: DIRECTION_TEXEL_BYTES,
+			width: file.directionWidth,
+			height: file.directionHeight,
 		});
 	pages.forEach((page, index) => {
-		const name = file[page.key];
-		if (typeof name !== 'string' || name === '' || basename(name) !== name) {
-			record.errors.push(
-				`its ${page.key} is ${JSON.stringify(name)}, not the name of a file beside it`,
-			);
-			return;
-		}
-		const at = join(dirname(path), name);
+		// The engine reads each page from the metadata's address, so a name is a path from its folder.
+		const at = join(dirname(path), page.name);
 		let size;
 		try {
 			size = statSync(at).size;
 		} catch (error) {
-			record.errors.push(`its ${page.key} ${name} cannot be read: ${reasonOf(error)}`);
+			record.errors.push(`its ${page.key} ${page.name} cannot be read: ${reasonOf(error)}`);
 			return;
 		}
-		const wanted = page.width * page.height * (page.texelBytes ?? 0);
-		if (wanted > 0 && size !== wanted)
-			record.errors.push(
-				`its ${name} holds ${size} bytes, and ${page.width} x ${page.height} texels of ${page.texelBytes} bytes need ${wanted}`,
-			);
+		try {
+			requirePayloadSize(file, page.payload, size);
+		} catch (error) {
+			record.errors.push(reasonOf(error));
+		}
 		record.bytes += size;
 		record.images.push({
 			index,
-			name,
+			name: basename(page.name),
 			mimeType: 'application/octet-stream',
 			format: page.format,
 			place: 'file',
