@@ -175,13 +175,19 @@ The scene is the website's night: `timeOfDay(22.5, { model: 'physical' })`, `moo
 | White pixels, the afternoon sun's disc in view, Medium | 1,660 | 98 |
 | Light in a ring of 12 to 200 pixels, its spread over 13 frames that move the moon by 0.01 degrees each | 4.44% | 4.89% |
 
-The Low preset draws no bloom, so its picture does not change. The ceiling keeps the disc's own pixels: only bloom reads the limited light.
+The ceiling keeps the disc's own pixels: only bloom reads the limited light.
+
+On Low the moon still sits in a soft-edged white square, as it did without the ceiling. Low's base of 64 makes one texel about 17 pixels wide at 1080 rows, wider than the disc. The disc's light gathers in one or two base texels, and the final pass's bilinear read spreads each over a square.
+
+The square softens only when those texels stay below about the inverse of the intensity. A ceiling of 2 instead of 128 softens it, but it also dims windows, lanterns and neon on Low by up to ten times. A finer base on Low would undo the owner's ruling on its cost.
+
+So Low keeps the square as a known limit of its base. The white-pixel count cannot show it, as Low draws at a lower render scale and its upscaled disc alone fills 330 pixels.
 
 The same scene drew ceilings of 32, 64, 128 and 256. Its threshold's upper edge is 1.98 in exposed color, so they limit a pixel to 63, 127, 253 and 507. At 32 and 64 the moon's glow shrinks to a few pixels around the disc. At 256 a slightly square core shows again.
 
 Glowing objects in the demos reach about 40 in exposed color. Windows give off 6, lanterns 12, neon 20 and the subsurface demo 40. They stay below the ceiling, so their glow does not change.
 
-On the Mac's GPU, `bun run test:images` drew the 139 tests whose scenes turn bloom on: 387 pictures on three GPU paths. 375 matched their references.
+On a Mac with an Apple GPU, `bun run test:images` drew the 139 tests whose scenes turn bloom on: 387 pictures on three GPU paths. 375 matched their references.
 
 `hdr-limit-bloom` and `hdr-limit-nan-bloom` moved on all three paths, since their sphere gives off 100,000. Six pictures of the Creek demo differ from their references by 0.11% to 0.43% of their pixels. They differ by the same amounts with and without the ceiling, so the ceiling does not move them.
 
@@ -354,6 +360,7 @@ At 32 or 64 times the threshold's edge, the glow shrinks to a few pixels, and th
 - A ceiling on luminance. Luminance weighs blue at 0.07, so a saturated blue light would keep 14 times the ceiling in its blue channel and draw a block.
 - A ceiling in fixed units, with no regard for the threshold. A threshold above the ceiling would then cut off every light, and the brightest first.
 - A smooth roll-off below the ceiling. It would tame lights below the ceiling too, and move pictures of ordinary bloom, for no change in the disc's look.
+- A ceiling that falls with the square of the base, 128 at 512 and 2 at 64, to soften the moon's square on Low. With the default threshold it limits Low's lights at 2 times white. Lanterns and neon would lose most of their glow on phones.
 - Ceilings of 32, 64 and 256 times the threshold's upper edge. 32 and 64 shrink the moon's glow to a few pixels; 256 shows a square core again.
 - A composite pass at half size that sums the levels, as three.js draws. It writes and reads a half-size target once more per frame, to save four texture reads per pixel in the final pass.
 
