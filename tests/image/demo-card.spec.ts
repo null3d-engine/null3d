@@ -12,7 +12,8 @@
 // over the work after it, past the page's limit, so there it opens a short list of light demos
 // whose settling covers a later texture group and an add-on's own ready promise. A water or glTF
 // model scene there settles past the limit.
-import { expect, test } from '@playwright/test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium, expect, type Page, test } from '@playwright/test';
 import { DEMOS } from '../../examples/demos.ts';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 
@@ -45,6 +46,11 @@ const SOFTWARE_FIRST_FRAME_MS = 300_000;
 const SOFTWARE_WINDOW = { width: 640, height: 400 };
 /** How often the test reads the page's state. */
 const POLL_MS = 250;
+/**
+ * How long a test waits for its own browser to close. A browser still open by then is ended with the
+ * worker, so a close that hangs costs the test this wait and no more.
+ */
+const CLOSE_MS = 30_000;
 
 /** What the page shows of the start. */
 interface CardState {
@@ -65,74 +71,97 @@ test.describe.configure({ mode: 'parallel' });
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const demo of demos) {
 		test(`the ${demo.name} demo's card closes over a settled scene, on ${gpu}`, async ({
-			page,
+			baseURL,
+			headless,
+			launchOptions,
 		}) => {
 			const firstFrameMs = SOFTWARE_GPU
 				? SOFTWARE_FIRST_FRAME_MS
 				: (demo.timeoutSeconds ?? 0) * 1000 || FIRST_FRAME_MS;
-			if (SOFTWARE_GPU) await page.setViewportSize(SOFTWARE_WINDOW);
-			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000);
-			const warnings: string[] = [];
-			const faults: string[] = [];
-			page.on('console', (message) => {
-				if (message.text().startsWith(UNSETTLED)) warnings.push(message.text());
-			});
-			page.on('pageerror', (error) => faults.push(error.message));
-			await page.goto(`/examples/index.html?demo=${demo.name}&preset=${PRESET}&gpu=${gpu}`);
-			let started = Date.now();
-			let state: CardState | undefined;
-			let firstSeen: number | undefined;
-			for (;;) {
-				state = await page
-					.evaluate(() => {
-						interface Found {
-							textContent: string | null;
-							getAttribute(name: string): string | null;
-							hasAttribute(name: string): boolean;
-						}
-						const { document } = globalThis as unknown as {
-							document: { querySelector(selector: string): Found | null };
-						};
-						const canvas = document.querySelector('main canvas');
-						const mark = (name: string) => {
-							const value = canvas?.getAttribute(`data-null3d-${name}`);
-							return value ? Number(value) : null;
-						};
-						return {
-							ready: document.querySelector('main')?.hasAttribute('data-scene-ready') ?? false,
-							error: document.querySelector('.loader--error')?.textContent ?? null,
-							firstFrame: mark('first-frame'),
-							settled: mark('settled'),
-						};
-					})
-					.catch((error: Error) => {
-						// The dev server reloads a page when it first bundles a module that the page asks
-						// for, which starts the demo again: the wait starts again with it.
-						if (!error.message.includes('Execution context was destroyed')) throw error;
-						started = Date.now();
-						firstSeen = undefined;
-						return undefined;
-					});
-				if (state === undefined) continue;
-				if (state.ready || state.error !== null || warnings.length > 0) break;
-				const now = Date.now();
-				if (state.firstFrame !== null) firstSeen ??= now;
-				const late =
-					firstSeen === undefined
-						? now - started > firstFrameMs
-						: now - firstSeen > AFTER_FIRST_FRAME_MS;
-				if (late) break;
-				await page.waitForTimeout(POLL_MS);
+			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000 + CLOSE_MS);
+			// Each demo opens in a browser of its own, which closes with the test. On CI's software
+			// GPU, the browser that had shown the terrain demo on WebGL2 opened no new context for the
+			// next test in the same worker, which timed out before it started.
+			const browser = await chromium.launch({ ...launchOptions, headless });
+			try {
+				const page = await browser.newPage({
+					baseURL,
+					...(SOFTWARE_GPU ? { viewport: SOFTWARE_WINDOW } : {}),
+				});
+				await checkCard(page, demo.name, gpu, firstFrameMs);
+			} finally {
+				await Promise.race([browser.close(), sleep(CLOSE_MS)]);
 			}
-			const settleMs =
-				state.firstFrame !== null && state.settled !== null
-					? Math.round(state.settled - state.firstFrame)
-					: null;
-			const reading = `${demo.name} on ${gpu}: first frame ${state.firstFrame === null ? 'none' : `${Math.round(state.firstFrame)} ms`}, settled ${settleMs === null ? 'never' : `${settleMs} ms after it`}${faults.length ? `; page errors: ${faults.join(' | ')}` : ''}`;
-			console.log(reading);
-			expect(state.error, reading).toBeNull();
-			expect(warnings, reading).toEqual([]);
-			expect(state.firstFrame, reading).not.toBeNull();
-			expect(state.ready, reading).toBe(true);
 		});
 	}
+
+/** Opens a demo and checks that its card closes over a settled scene. */
+async function checkCard(
+	page: Page,
+	name: string,
+	gpu: string,
+	firstFrameMs: number,
+): Promise<void> {
+	const warnings: string[] = [];
+	const faults: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().startsWith(UNSETTLED)) warnings.push(message.text());
+	});
+	page.on('pageerror', (error) => faults.push(error.message));
+	await page.goto(`/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`);
+	let started = Date.now();
+	let state: CardState | undefined;
+	let firstSeen: number | undefined;
+	for (;;) {
+		state = await page
+			.evaluate(() => {
+				interface Found {
+					textContent: string | null;
+					getAttribute(name: string): string | null;
+					hasAttribute(name: string): boolean;
+				}
+				const { document } = globalThis as unknown as {
+					document: { querySelector(selector: string): Found | null };
+				};
+				const canvas = document.querySelector('main canvas');
+				const mark = (name: string) => {
+					const value = canvas?.getAttribute(`data-null3d-${name}`);
+					return value ? Number(value) : null;
+				};
+				return {
+					ready: document.querySelector('main')?.hasAttribute('data-scene-ready') ?? false,
+					error: document.querySelector('.loader--error')?.textContent ?? null,
+					firstFrame: mark('first-frame'),
+					settled: mark('settled'),
+				};
+			})
+			.catch((error: Error) => {
+				// The dev server reloads a page when it first bundles a module that the page asks
+				// for, which starts the demo again: the wait starts again with it.
+				if (!error.message.includes('Execution context was destroyed')) throw error;
+				started = Date.now();
+				firstSeen = undefined;
+				return undefined;
+			});
+		if (state === undefined) continue;
+		if (state.ready || state.error !== null || warnings.length > 0) break;
+		const now = Date.now();
+		if (state.firstFrame !== null) firstSeen ??= now;
+		const late =
+			firstSeen === undefined
+				? now - started > firstFrameMs
+				: now - firstSeen > AFTER_FIRST_FRAME_MS;
+		if (late) break;
+		await page.waitForTimeout(POLL_MS);
+	}
+	const settleMs =
+		state.firstFrame !== null && state.settled !== null
+			? Math.round(state.settled - state.firstFrame)
+			: null;
+	const reading = `${name} on ${gpu}: first frame ${state.firstFrame === null ? 'none' : `${Math.round(state.firstFrame)} ms`}, settled ${settleMs === null ? 'never' : `${settleMs} ms after it`}${faults.length ? `; page errors: ${faults.join(' | ')}` : ''}`;
+	console.log(reading);
+	expect(state.error, reading).toBeNull();
+	expect(warnings, reading).toEqual([]);
+	expect(state.firstFrame, reading).not.toBeNull();
+	expect(state.ready, reading).toBe(true);
+}
