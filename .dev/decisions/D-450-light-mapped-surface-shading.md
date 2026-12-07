@@ -125,13 +125,14 @@ The relief quads ran on the same paths, under a normal map tilted 45 degrees. Th
 halves draw 86.3 to 86.4 along the normal and 95.3 to 95.7 at 30 degrees. Each half of the second
 band differs from the first band's half beside it by at most 2 per pixel, the two places' dither.
 
-One run stored the normal in place of the 150-degree direction, so that half drew as a guard that
-took the normal draws it. There the 150-degree half differs by 11 to 12.
+One run stored the normal in place of the 150-degree direction, which is how a guard that took the
+normal draws that half. There the 150-degree half differs by 11 to 12.
 
 The baked light demo, with the probe and the two metals, started four times cold on each path on the
-same Mac. Each start used a new browser profile and this branch's dev server, at a load average of
-17 to 18. The first frame came 1.18 to 1.76 s after the page opened on WebGPU, and 1.19 to 1.33 s on
-WebGL2. The setup, with the bake, ended 0.83 to 1.53 s after the page opened.
+same Mac. Each start opened the examples page at `?demo=baked-light` from `bun run dev`, in a new
+browser profile, at a load average of 17 to 18. The first frame came 1.18 to 1.76 s after the page
+opened on WebGPU, and 1.19 to 1.33 s on WebGL2. The setup, with the bake, ended 0.83 to 1.53 s after
+the page opened.
 
 The demo draws six shader words, and the examples' list holds all six.
 
