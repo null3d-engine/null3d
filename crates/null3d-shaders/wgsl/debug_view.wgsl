@@ -20,6 +20,10 @@ enable draw_index;
 //   shadow and white in full light, so a pixel's value is the factor that lit shading multiplies
 //   the sun's light by. A surface that faces away from the sun is black. With the low bit too, the surface shows no shadows and shows white: it
 //   receives none, or with the high bit as well, its material takes no light.
+// - RECEIVE_SHADOWS and DEBUG_VIEW_HIGH without the low bit, local shadows: the least shadow
+//   factor of the spot and point lights that reach the surface and light the side it shows, as a
+//   gray from black in full shadow to white in full light. A surface that no local light lights
+//   shows white.
 //
 // With LIGHT_MAP_VIEW, the light-map views show what a material's light map gives each surface,
 // before the direction weights it. The MAPS builds bind the material's maps, as the standard
@@ -74,6 +78,10 @@ enable draw_index;
 #endif
 #ifdef RECEIVE_SHADOWS
 #import null3d::shadows::{sun_shadow}
+#ifdef DEBUG_VIEW_HIGH
+#import null3d::lights::{KIND_RECT, cluster_lights, grid_word, light_of}
+#import null3d::shadows::{light_shadow}
+#endif
 #endif
 #ifdef LOD_FADE
 #import null3d::mesh::{lod_hash, lod_kept}
@@ -377,6 +385,41 @@ fn depth_gray(depth: vec2f) -> f32 {
     return clamp(1.0 - log(distance / near) / log(far / near), 0.0, 1.0);
 }
 
+#ifdef RECEIVE_SHADOWS
+#ifdef DEBUG_VIEW_HIGH
+/// The least shadow factor of the spot and point lights that reach `relative` and light the side
+/// `normal` shows, from 0 in full shadow to 1 in full light. A light that has no tile, that lies
+/// out of reach or that the surface faces away from gives nothing, so a surface that no local
+/// light lights is fully lit.
+fn local_shadow(relative: vec3f, normal: vec3f) -> f32 {
+    let seen = relative + frame.shadow_origin.xyz;
+    let found = cluster_lights(relative);
+    var least = 1.0;
+    for (var k = 0u; k < found.y; k++) {
+        let light = light_of(grid_word(found.x + k));
+        if bitcast<u32>(light.penumbra.y) >= KIND_RECT {
+            continue;
+        }
+        let tile = light.penumbra.w;
+        if tile <= 0.5 {
+            continue;
+        }
+        let offset = light.position_range.xyz - relative;
+        let gap = length(offset);
+        if gap > light.position_range.w {
+            continue;
+        }
+        let to_light = offset / max(gap, 1e-6);
+        if dot(normal, to_light) <= 0.0 {
+            continue;
+        }
+        least = min(least, light_shadow(u32(tile) - 1u, seen, normal, to_light, gap));
+    }
+    return least;
+}
+#endif
+#endif
+
 /// The color of level `level`, or the striped marker of a source that the size rule or a draw
 /// range hid, at `pixel`.
 fn tint(level: u32, hidden: bool, pixel: vec2f) -> vec3f {
@@ -434,11 +477,16 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 #ifdef DEBUG_VIEW_LOW
     let lit = 1.0;
 #else
+#ifdef DEBUG_VIEW_HIGH
+    // The spot and point lights' coverage, over the surface's own normal.
+    let lit = local_shadow(in.relative, normalize(in.normal));
+#else
     // A surface that faces away from the sun gets none of its light, so it shows full shadow, as
     // lit shading darkens it, and the depth tests of its own back faces never show.
     let normal = normalize(in.normal);
     let to_light = -frame.sun_direction.xyz;
     let lit = select(0.0, sun_shadow(in.relative, normal, normal, to_light), dot(normal, to_light) > 0.0);
+#endif
 #endif
     let linear = srgb_to_linear(vec3f(lit));
 #else

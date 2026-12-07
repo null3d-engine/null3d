@@ -1220,6 +1220,7 @@ pub fn typescript() -> String {
                 ("LIGHT_MAP", debug_view::code::LIGHT_MAP),
                 ("LIGHT_MAP_DIRECTION", debug_view::code::LIGHT_MAP_DIRECTION),
                 ("LIGHT_MAP_ZERO", debug_view::code::LIGHT_MAP_ZERO),
+                ("SHADOWS_LOCAL", debug_view::code::SHADOWS_LOCAL),
             ],
         ),
         // The bits of the debug switches that `setDebugRows` takes.

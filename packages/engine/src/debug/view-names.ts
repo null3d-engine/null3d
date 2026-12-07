@@ -16,6 +16,7 @@ export const ENGINE_DEBUG_VIEWS = [
 	'wireframe',
 	'overdraw',
 	'shadows',
+	'shadows-local',
 	'motion',
 	'levels',
 	'lightmap',

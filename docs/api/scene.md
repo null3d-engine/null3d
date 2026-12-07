@@ -199,7 +199,7 @@ The report holds:
 - `probeGrid`: whether the scene has a light probe grid, its intensity and its `environmentWeight`.
 - `materials`: each material that draws a listed mesh. An entry gives the material's name, its kind, its meshes and its light map, with the map's address, `uvSet`, intensity, bake scale and direction. It also gives `envIntensity`, `environmentDiffuse`, `probeReflections`, the metalness, the roughness, the emissive strength and the transparency.
 - `meshes`: each mesh object and each part of an instance batch, hidden or not. An entry gives its name, material, light paths and light map's address, whether it is visible, and the lights that reach it.
-- `warnings`: W1443 and W1446 for each visible mesh that raises them, each with a message that names the mesh and its material.
+- `warnings`: W1443, W1446 and W1447 for each visible mesh or light that raises them, each with a message that names it. W1447 names a shadow-casting spot or point light that stands within 1 m of a large surface that receives shadows.
 
 A material's name is the `name` option of its create call, or the model file's name for it. A material without a name shows as `material <n>`, with its number among the engine's materials ([Material names](materials.md#material-names)).
 
@@ -230,6 +230,8 @@ The probe grid's `environmentWeight` is the share of the environment's diffuse l
 A view draws the first four directional lights that share a layer with it, in the order of their creation. A dark light still takes its place among the four. A point, spot, rectangle or tube light counts where its range meets the mesh's bounds, and on every row of an instance batch. A light reaches a mesh only when a camera that draws the mesh shares a layer with the light, as [Render layers](../concepts/render-layers.md) explains.
 
 The rules judge places as the last transform update left them. They do not judge shadows, a spot light's cone or an area light's face. So a path is the least that a lit mesh needs, and a mesh with a path can still draw dark. A material whose color is black carries no color, and a shadow catcher draws none of its own, so neither raises W1446.
+
+The check also names a spot or point light that casts shadows within 1 m of a large mesh that receives shadows (W1447). The mesh's bounds must reach at least as far as the light stands from them. The light's tile then covers that surface at a scale where the surface can shadow itself, and `?view=shadows-local` shows the result. Raising the light's `bias` and `normalBias`, or moving it further away, clears it. Moving a light or a mesh does not run the check; the report judges places again when it is called.
 
 A test can assert the rules of its own scene from the report. This one checks a light-mapped page. The page keeps an environment, each metal takes its light, each dielectric has an `envIntensity` of 0, and no visible mesh draws black:
 

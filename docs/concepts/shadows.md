@@ -100,7 +100,7 @@ if (next !== held) {
 
 A new cascade count or map size makes the shadow map again, so set them at setup. The other settings cost nothing to change, so a sketch can change them in any frame.
 
-The `shadow` option and `setShadow` of spot and point lights take `bias`, `normalBias` and `intensity` alone, with the same defaults. The biases are in meters, up to one texel of the light's tile at the receiving surface's distance from the light. The preset sets the tile size.
+The `shadow` option and `setShadow` of spot and point lights take `bias`, `normalBias` and `intensity` alone, with the same defaults. The biases are in meters, and a spot or point light applies them in full. The preset sets the tile size.
 
 ## Where the cascades split
 
@@ -216,7 +216,17 @@ A caster that draws both faces, such as a plane with a double-sided material, is
 
 A bias in meters keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 2 cm.
 
-The biases of spot and point lights work the same way, in meters. One texel of the light's tile at the surface's distance from the light caps them.
+The biases of spot and point lights work the same way, in meters. Their tiles' texels do not cap them.
+
+A finer tile does not need a smaller bias. The tile compares depths without the sun's receiver plane, and a cap left acne near a close light. Each bias applies in full, scaled by the angle.
+
+A receiver of a spot or point light also moves half a texel toward the light whatever its angle. Those lights compare depths without a receiver plane. A surface that faces one straight on would otherwise compare its rounding against its own depth.
+
+A light close to a large surface is the riskiest for acne. Its tile's texels are fine, and the surface's depth changes quickly across them.
+
+The lighting check names such a light with W1447. It applies when the light stands within 1 m of a mesh that receives shadows. The mesh's bounds must also reach at least as far as the light stands from them.
+
+`?view=shadows-local` shows the shadow coverage of every spot and point light on each surface. Rings and speckles then show where a surface that nothing else shadows darkens itself. Raise the light's `bias` and `normalBias`, or move the light further from the surface.
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 
@@ -229,7 +239,7 @@ A stored depth can sit up to one step from the caster's true depth. So in each c
 
 </details>
 
-Values that are too large make shadows start a little away from their casters. A thin lit line then shows at each object's base. Raise the biases in small steps if a surface shows acne. A bias above one texel acts as one texel.
+Values that are too large make shadows start a little away from their casters. A thin lit line then shows at each object's base. Raise the biases in small steps if a surface shows acne. The sun's cascade caps each bias at one texel, and a spot or point light does not cap them.
 
 ### Where shadows meet their casters
 

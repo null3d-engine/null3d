@@ -1,0 +1,106 @@
+// Shadow acne near a strong local light on each GPU path. The page draws one sphere with a
+// double-sided material under a single spot or point light very close to it, and reads the
+// shadow-only local view. Nothing else casts a shadow there, so every pixel of the lit side must
+// show full light; a darker pixel is the surface shadowing itself. The same case with a
+// single-sided material, and a light far enough away, must be clean, so the test tells the
+// self-shadow from a fault in the view. The page's fields are in tests/pages/local-shadow-near.ts.
+import { expect, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+/** What the page publishes. */
+interface LocalShadowResult {
+	tier: string;
+	width: number;
+	height: number;
+	kind: string;
+	distance: number;
+	bias: number;
+	normalBias: number;
+	acne: {
+		litPixels: number;
+		darkPixels: number;
+		deepPixels: number;
+		darkShare: number;
+		deepShare: number;
+		edgeShare: number;
+		brightest: number;
+	};
+	localShadow: {
+		pixels: number;
+		darkPixels: number;
+		deepPixels: number;
+		darkShare: number;
+		deepShare: number;
+	};
+	failures: string[];
+	error?: string;
+}
+
+/** The most of the lit surface's pixels that the view may show in half shadow or darker. */
+const MOST_DEEP = 0.005;
+
+const PATHS = [
+	{ gpu: 'webgpu', tier: 'webgpu' },
+	{ gpu: 'compat', tier: 'webgpu-compat' },
+	{ gpu: 'webgl2', tier: 'webgl2' },
+] as const;
+
+/**
+ * The cases that must show full light, and the cases that show the fault if the test's own scene
+ * is wrong: a single-sided sphere cannot cast onto its lit side, and a light far enough away is
+ * not close. Each case names the query it needs.
+ */
+const CLEAN: { name: string; kind: string; distance: string; switches?: Record<string, string> }[] =
+	[
+		{ name: 'front 0.5', kind: 'point', distance: '0.5' },
+		{ name: 'z 0.5', kind: 'point', distance: '0.5', switches: { placement: 'z' } },
+		{ name: 'front 0.5 spot', kind: 'spot', distance: '0.5' },
+		{ name: 'front 0.5 filter 5', kind: 'point', distance: '0.5', switches: { filter: '5' } },
+		{ name: 'edge 0.1', kind: 'point', distance: '0.1', switches: { placement: 'edge' } },
+		{ name: 'edge 3', kind: 'point', distance: '3', switches: { placement: 'edge' } },
+	];
+/** The controls: each must be clean, and one is clean because its material casts one face only. */
+const CONTROLS: typeof CLEAN = [
+	{
+		name: 'edge 0.1 single side',
+		kind: 'point',
+		distance: '0.1',
+		switches: { placement: 'edge', side: 'single' },
+	},
+];
+
+/** Runs one case and returns its result. */
+async function run(page: import('@playwright/test').Page, gpu: string, c: (typeof CLEAN)[number]) {
+	const query = new URLSearchParams({ gpu, preset: 'high', kind: c.kind, distance: c.distance });
+	for (const [name, value] of Object.entries(c.switches ?? {})) query.set(name, value);
+	await page.goto(`local-shadow-near.html?${query}`);
+	const result = await pageResult<LocalShadowResult>(page, 130_000);
+	expect(result.error, `${c.name}: the page started`).toBeUndefined();
+	expect(result.failures, `${c.name}: no engine failure`).toEqual([]);
+	return result;
+}
+
+for (const { gpu, tier } of PATHS) {
+	test(`a local light close to a curved surface shadows only itself on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(600_000);
+		await page.setViewportSize({ width: 800, height: 600 });
+		for (const c of [...CLEAN, ...CONTROLS]) {
+			const result = await run(page, gpu, c);
+			expect(result.tier, c.name).toBe(tier);
+			expect([result.width, result.height], c.name).toEqual([800, 600]);
+			// The sphere fills much of the frame, so a mask of it proves the view drew it.
+			expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(100_000);
+			expect(
+				result.localShadow.deepShare,
+				`${c.name}: the share in half shadow or darker`,
+			).toBeLessThanOrEqual(MOST_DEEP);
+			const share = (value: number) => `${(value * 100).toFixed(2)}%`;
+			console.log(
+				`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
+					`${share(result.localShadow.deepShare)} half or darker of ${result.localShadow.pixels} px`,
+			);
+		}
+	});
+}

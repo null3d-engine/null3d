@@ -786,6 +786,29 @@ impl LightTable {
         reach >= 0.0 && apart <= reach * reach
     }
 
+    /// The gap in meters from the point or spot light `light` to the world bounding sphere at
+    /// `center` with `radius`, 0 when the light lies inside the sphere: `None` for a light of
+    /// another kind, or a light whose object is gone.
+    pub fn surface_gap(
+        &self,
+        scene: &SceneStorage,
+        light: u32,
+        center: [f64; 3],
+        radius: f32,
+    ) -> Option<f64> {
+        let row = self.row(light).ok()?;
+        if !matches!(row.kind, kind::POINT | kind::SPOT) {
+            return None;
+        }
+        let slot = lit_slot(scene, row.object)?;
+        let at = scene.cell_position(slot, scene.parity()).absolute();
+        let apart = (0..3)
+            .map(|k| (at[k] - center[k]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        Some((apart - f64::from(radius)).max(0.0))
+    }
+
     /// Sets one of a light's linear colors, by [`color`].
     pub fn set_color(&mut self, light: u32, which: u32, rgb: [f32; 3]) -> Result<(), CoreError> {
         let colors = &mut self.row_mut(light)?.colors;

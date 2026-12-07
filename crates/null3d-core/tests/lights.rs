@@ -979,3 +979,37 @@ fn meets(world: &World, light: u32, object: Handle) -> bool {
         .lights
         .range_meets(&world.scene, light, center, radius)
 }
+
+#[test]
+fn a_surface_gap_measures_how_close_a_point_or_spot_light_stands() {
+    let mut world = World::new();
+    let point = world.ranged(kind::POINT, [0.0, 0.0, -10.0], 30.0);
+    let spot = world.ranged(kind::SPOT, [0.0, 0.0, -10.0], 30.0);
+    let tube = world.ranged(kind::TUBE, [0.0, 0.0, -10.0], 30.0);
+    let (_, sun) = world.light(kind::DIRECTIONAL, [0.0, 10.0, 0.0], NO_TURN);
+    let inside = world.ranged(kind::POINT, [0.0, 0.0, -13.0], 30.0);
+    let mesh = world.object([0.0, 0.0, -14.0], NO_TURN, Handle::NONE, flags::VISIBLE);
+    world.scene.set_local_radius(mesh, 1.5).unwrap();
+    world.frame(None);
+    let (center, radius) = world.scene.absolute_sphere(mesh).unwrap();
+    let gap = |light| {
+        world
+            .lights
+            .surface_gap(&world.scene, light, center, radius)
+    };
+    // 4 m from the center, less the sphere's 1.5 m radius.
+    assert_eq!(gap(point), Some(2.5));
+    assert_eq!(gap(spot), Some(2.5));
+    // A light of another kind gives no gap, and a light inside the sphere gives 0.
+    assert_eq!(gap(tube), None);
+    assert_eq!(gap(sun), None);
+    assert_eq!(gap(inside), Some(0.0));
+    // A destroyed light gives none.
+    world.lights.destroy(inside).unwrap();
+    assert_eq!(
+        world
+            .lights
+            .surface_gap(&world.scene, inside, center, radius),
+        None
+    );
+}

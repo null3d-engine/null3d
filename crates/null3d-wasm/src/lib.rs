@@ -545,6 +545,20 @@ fn value_with_engine(f: impl FnOnce(&mut Engine) -> Result<u32, u32>) -> u32 {
     if status == 0 { value } else { 0 }
 }
 
+/// The answer of `f` as a float, where it gave one, or -1 where it failed, which no gap or length
+/// is.
+fn float_with_engine(f: impl FnOnce(&mut Engine) -> Result<f32, u32>) -> f32 {
+    let mut value = -1.0;
+    let status = with_engine(|engine| match f(engine) {
+        Ok(v) => {
+            value = v;
+            0
+        }
+        Err(code) => code,
+    });
+    if status == 0 { value } else { -1.0 }
+}
+
 fn address<T>(slice: &[T]) -> u32 {
     slice.as_ptr() as usize as u32
 }
@@ -3263,6 +3277,24 @@ pub fn light_reaches(light: u32, handle: u32) -> u32 {
                 u32::from(e.lights.range_meets(&e.scene, light, center, radius))
             }
             Err(_) => 0,
+        })
+    })
+}
+
+/// The gap in meters from the point or spot light `light` to the world bounding sphere of the
+/// object `handle`, as the last transform update placed both, and 0 when the light lies inside it.
+/// Answers -1 when the light is of another kind, the object is gone, or the surface is smaller than
+/// the gap: the lighting check asks only about a light that stands within a large surface's own
+/// scale, where its tile's texels are too coarse for the surface's curvature.
+#[wasm_bindgen(js_name = shadowGap)]
+pub fn shadow_gap(light: u32, handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => match e.lights.surface_gap(&e.scene, light, center, radius) {
+                Some(gap) if f64::from(radius) >= gap => gap as f32,
+                _ => -1.0,
+            },
+            Err(_) => -1.0,
         })
     })
 }

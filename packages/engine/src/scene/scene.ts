@@ -794,15 +794,15 @@ export interface PointLightOptions extends LightOptions {
 export interface LightShadowOptions {
 	/**
 	 * How far each receiving surface moves toward the light before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the tangent of its angle to the light, up to twice it. Raise it when surfaces show stripes
-	 * of shadow on themselves. The default is 0.01.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the tangent of its angle to the light, up to twice it. Raise it when
+	 * surfaces show stripes of shadow on themselves. The default is 0.01.
 	 */
 	bias?: number;
 	/**
 	 * How far each receiving surface moves along its normal before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the sine of its angle to the light. The default is 0.02.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the sine of its angle to the light. The default is 0.02.
 	 */
 	normalBias?: number;
 	/**

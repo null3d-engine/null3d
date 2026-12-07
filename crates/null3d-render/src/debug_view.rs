@@ -13,6 +13,9 @@
 //!   from black in full shadow to white in full light. The gray is the shadow factor that lit
 //!   shading multiplies the sun's light by, so tests can read shadows alone, without the lighting
 //!   and the materials. A surface that receives no shadows shows white.
+//! - local shadows: the same for the spot and point lights, as the least shadow factor of the
+//!   lights that reach a surface and light the side it shows. A surface that no local light lights
+//!   shows white.
 //! - levels: one color for each level of detail that a draw picks, and a dither of two colors where
 //!   two levels hand over in a fading band. A source that the size rule or a draw range hid draws
 //!   at its base level in a striped marker color, at the place it would have drawn. Each level is
@@ -53,6 +56,7 @@ pub mod code {
     pub const LIGHT_MAP: u32 = 8;
     pub const LIGHT_MAP_DIRECTION: u32 = 9;
     pub const LIGHT_MAP_ZERO: u32 = 10;
+    pub const SHADOWS_LOCAL: u32 = 11;
 }
 
 /// How a mesh and material pair draws its light map, which the light-map views show.
@@ -84,6 +88,7 @@ pub enum DebugView {
     LightMap = code::LIGHT_MAP as isize,
     LightMapDirection = code::LIGHT_MAP_DIRECTION as isize,
     LightMapZero = code::LIGHT_MAP_ZERO as isize,
+    ShadowsLocal = code::SHADOWS_LOCAL as isize,
 }
 
 impl DebugView {
@@ -101,6 +106,7 @@ impl DebugView {
             code::LIGHT_MAP => Self::LightMap,
             code::LIGHT_MAP_DIRECTION => Self::LightMapDirection,
             code::LIGHT_MAP_ZERO => Self::LightMapZero,
+            code::SHADOWS_LOCAL => Self::ShadowsLocal,
             _ => return None,
         })
     }
@@ -123,10 +129,11 @@ impl DebugView {
     /// material's shading. Each debug view keeps the pair's mesh and which faces it culls, and
     /// drops the material's blending, depth options and depth bias. Overdraw adds every fragment
     /// without a depth test, so its pairs draw in the transparent pass. Wireframe draws lines. In
-    /// the debug view template, the receive shadows bit picks the shadows view, whose low bit marks
-    /// a surface that shows no shadows: [`receiving`] clears it on a receiver. The high bit marks a
-    /// surface whose shading takes no light, which shows no shadows even where it receives them.
-    /// The motion view keeps the material's shading, and draws over it afterwards.
+    /// the debug view template, the receive shadows bit picks the shadows views, whose low bit
+    /// marks a surface that shows no shadows: [`receiving`] clears it on a receiver. The high bit
+    /// with the receive bit, and without the low bit, shows the spot and point lights' coverage.
+    /// The high bit alone marks a surface whose shading takes no light, which shows no shadows
+    /// even where it receives them.
     ///
     /// The light-map views draw with a template of their own, whose debug view bits pick the
     /// view: none for the radiance, the low bit for the direction and the high bit for the zero
@@ -165,6 +172,21 @@ impl DebugView {
                 faces,
             ),
             Self::Shadows => (
+                view,
+                permutation::RECEIVE_SHADOWS
+                    | permutation::DEBUG_VIEW_LOW
+                    | permutation::DEBUG_VIEW_HIGH,
+                faces,
+            ),
+            // The local shadow view reads the high bit, where the sun's view reads neither bit: the
+            // fragment then shows the shadow coverage of the spot and point lights. A pair whose
+            // material takes no light keeps the low bit too, which shows full light.
+            Self::ShadowsLocal if shades_with_lights(key.template) => (
+                view,
+                permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_HIGH,
+                faces,
+            ),
+            Self::ShadowsLocal => (
                 view,
                 permutation::RECEIVE_SHADOWS
                     | permutation::DEBUG_VIEW_LOW
@@ -295,22 +317,31 @@ pub const fn shades_with_lights(template: u32) -> bool {
         || template >= template::CUSTOM_FIRST
 }
 
-/// The key of a pair that receives shadows, from the key that [`DebugView::draw_key`] gave it: the
-/// shadows view reads the shadow maps where the pair's material takes light, and every other debug
-/// view keeps its key.
-pub const fn receiving(key: DrawKey) -> DrawKey {
-    let shadows_view = permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_LOW;
-    let unlit = permutation::DEBUG_VIEW_HIGH;
-    if key.template == template::DEBUG_VIEW
-        && key.permutation & (shadows_view | unlit) == shadows_view
-    {
-        DrawKey {
-            permutation: key.permutation & !permutation::DEBUG_VIEW_LOW,
-            ..key
-        }
-    } else {
-        key
+/// The key of a pair that the shadows views draw, from the key that [`DebugView::draw_key`] gave
+/// it and the view that shows: the shadow views read the shadow maps where the pair receives
+/// shadows, and show full light elsewhere. A pair whose material takes no light, or whose mesh does
+/// not receive shadows, draws white. Every other debug view keeps its key.
+pub const fn receiving(key: DrawKey, view: DebugView, receives: bool) -> DrawKey {
+    if key.template != template::DEBUG_VIEW || key.permutation & permutation::RECEIVE_SHADOWS == 0 {
+        return key;
     }
+    let white =
+        permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH;
+    let unlit = permutation::DEBUG_VIEW_LOW | permutation::DEBUG_VIEW_HIGH;
+    if key.permutation & unlit == unlit || !receives {
+        return DrawKey {
+            permutation: white,
+            ..key
+        };
+    }
+    // A lit pair that receives shadows shows the sun's shadows or the local lights' coverage, and
+    // the view's bit is the one that its key carries.
+    let permutation = match view {
+        DebugView::Shadows => permutation::RECEIVE_SHADOWS,
+        DebugView::ShadowsLocal => permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_HIGH,
+        _ => return key,
+    };
+    DrawKey { permutation, ..key }
 }
 
 #[cfg(test)]
@@ -340,10 +371,10 @@ mod tests {
 
     #[test]
     fn codes_name_each_view_once() {
-        for view in 0..11 {
+        for view in 0..12 {
             assert_eq!(DebugView::from_code(view).map(|v| v as u32), Some(view));
         }
-        assert_eq!(DebugView::from_code(11), None);
+        assert_eq!(DebugView::from_code(12), None);
         assert!(DebugView::Motion.is_debug());
         assert_eq!(
             DebugView::Motion.draw_key(BLENDED, LightMapUse::None),
@@ -408,7 +439,11 @@ mod tests {
         }
         assert_eq!(levels.state, state_flags::CULL_NONE);
         assert!(!levels.blends());
-        assert_eq!(receiving(levels), levels, "a shadow map adds nothing here");
+        assert_eq!(
+            receiving(levels, DebugView::Levels, true),
+            levels,
+            "a shadow map adds nothing here"
+        );
     }
 
     #[test]
@@ -420,12 +455,23 @@ mod tests {
         );
         assert_eq!(shadows.state, state_flags::CULL_NONE);
         assert!(!shadows.blends());
-        assert_eq!(receiving(shadows).permutation, permutation::RECEIVE_SHADOWS);
+        assert_eq!(
+            receiving(shadows, DebugView::Shadows, true).permutation,
+            permutation::RECEIVE_SHADOWS
+        );
+        // A pair that receives no shadows shows full light.
+        let white = permutation::RECEIVE_SHADOWS
+            | permutation::DEBUG_VIEW_LOW
+            | permutation::DEBUG_VIEW_HIGH;
+        assert_eq!(
+            receiving(shadows, DebugView::Shadows, false).permutation,
+            white
+        );
         // The other debug views keep their keys on a receiver.
         let depth = DebugView::Depth.draw_key(BLENDED, LightMapUse::None);
-        assert_eq!(receiving(depth), depth);
+        assert_eq!(receiving(depth, DebugView::Depth, true), depth);
         let wireframe = DebugView::Wireframe.draw_key(BLENDED, LightMapUse::None);
-        assert_eq!(receiving(wireframe), wireframe);
+        assert_eq!(receiving(wireframe, DebugView::Wireframe, true), wireframe);
         // An unlit material shows no shadows.
         let unlit = DebugView::Shadows.draw_key(
             DrawKey {
@@ -434,7 +480,47 @@ mod tests {
             },
             LightMapUse::None,
         );
-        assert_eq!(receiving(unlit), unlit);
+        assert_eq!(receiving(unlit, DebugView::Shadows, true), unlit);
+    }
+
+    #[test]
+    fn the_local_shadows_view_reads_the_high_bit_and_marks_an_unlit_pair_white() {
+        let local = DebugView::ShadowsLocal.draw_key(BLENDED, LightMapUse::None);
+        // The high bit without the low one names the local lights' coverage, and a receiver keeps
+        // that key as it is.
+        assert_eq!(
+            local.permutation,
+            permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_HIGH
+        );
+        assert_eq!(
+            receiving(local, DebugView::ShadowsLocal, true).permutation,
+            permutation::RECEIVE_SHADOWS | permutation::DEBUG_VIEW_HIGH
+        );
+        // The sun's view keeps its own key, so the two views never share a bucket.
+        let sun = DebugView::Shadows.draw_key(BLENDED, LightMapUse::None);
+        assert_ne!(sun.permutation, local.permutation);
+        // A pair that receives no shadows, and a material that takes no light, show full light.
+        let white = permutation::RECEIVE_SHADOWS
+            | permutation::DEBUG_VIEW_LOW
+            | permutation::DEBUG_VIEW_HIGH;
+        assert_eq!(
+            receiving(local, DebugView::ShadowsLocal, false).permutation,
+            white
+        );
+        let unlit = DebugView::ShadowsLocal.draw_key(
+            DrawKey {
+                template: template::INSTANCED_UNLIT,
+                ..BLENDED
+            },
+            LightMapUse::None,
+        );
+        assert_eq!(
+            unlit.permutation,
+            permutation::RECEIVE_SHADOWS
+                | permutation::DEBUG_VIEW_LOW
+                | permutation::DEBUG_VIEW_HIGH
+        );
+        assert_eq!(receiving(unlit, DebugView::ShadowsLocal, true), unlit);
     }
 
     const LIGHT_MAP_VIEWS: [(DebugView, u32); 3] = [
@@ -459,8 +545,8 @@ mod tests {
             assert_eq!(marker.template, template::LIGHT_MAP_VIEW, "{view:?}");
             assert_eq!(marker.permutation, 0, "{view:?}");
             // No light-map view receives shadows.
-            assert_eq!(receiving(mapped), mapped);
-            assert_eq!(receiving(marker), marker);
+            assert_eq!(receiving(mapped, view, true), mapped);
+            assert_eq!(receiving(marker, view, true), marker);
         }
         assert!(!DebugView::Normals.shows_light_maps());
         assert!(!DebugView::Lit.shows_light_maps());

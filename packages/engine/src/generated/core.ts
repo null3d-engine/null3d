@@ -273,6 +273,7 @@ export const DEBUG_VIEW_LEVELS = 7;
 export const DEBUG_VIEW_LIGHT_MAP = 8;
 export const DEBUG_VIEW_LIGHT_MAP_DIRECTION = 9;
 export const DEBUG_VIEW_LIGHT_MAP_ZERO = 10;
+export const DEBUG_VIEW_SHADOWS_LOCAL = 11;
 
 export const DEBUG_ROWS_NO_LIGHT_MAPS = 1;
 export const DEBUG_ROWS_NO_LIGHT_MAP_DIRECTIONS = 2;

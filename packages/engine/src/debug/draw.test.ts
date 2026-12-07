@@ -533,6 +533,7 @@ describe('debug.view', () => {
 			'overdraw',
 			'wireframe',
 			'shadows',
+			'shadows-local',
 			'levels',
 			'lightmap',
 			'lightmap-direction',
@@ -546,6 +547,7 @@ describe('debug.view', () => {
 			C.DEBUG_VIEW_OVERDRAW,
 			C.DEBUG_VIEW_WIREFRAME,
 			C.DEBUG_VIEW_SHADOWS,
+			C.DEBUG_VIEW_SHADOWS_LOCAL,
 			C.DEBUG_VIEW_LEVELS,
 			C.DEBUG_VIEW_LIGHT_MAP,
 			C.DEBUG_VIEW_LIGHT_MAP_DIRECTION,
@@ -564,7 +566,7 @@ describe('debug.view', () => {
 	test('refuses a view that it does not know with E1213, naming every engine view', () => {
 		const { draw, views } = fakeCore();
 		expect(() => draw.view('flat' as DebugView)).toThrow(
-			`E1213: debug.view() got "flat", which is not one of the engine's views ('lit', 'normals', 'depth', 'wireframe', 'overdraw', 'shadows', 'motion', 'levels', 'lightmap', 'lightmap-direction', 'lightmap-zero'), and no add-on feature registers a view with that name.`,
+			`E1213: debug.view() got "flat", which is not one of the engine's views ('lit', 'normals', 'depth', 'wireframe', 'overdraw', 'shadows', 'shadows-local', 'motion', 'levels', 'lightmap', 'lightmap-direction', 'lightmap-zero'), and no add-on feature registers a view with that name.`,
 		);
 		expect(views).toEqual([]);
 	});

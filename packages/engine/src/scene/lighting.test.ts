@@ -692,6 +692,97 @@ describe('the lighting check', () => {
 		expect(codes(await scene.lightingReport())).toEqual(['W1446']);
 	});
 
+	test('gives W1447 for a shadow-casting light close to a large receiving mesh', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// The fake core gives the gap that the test sets, measured from the light to the mesh's
+		// bounds.
+		gaps.set(lamp.id, 0.4);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toHaveLength(1);
+		expect(warned[0]).toStartWith('null3D W1447: the shadow-casting light "Lamp"');
+		expect(warned[0]).toContain('stands 0.40 m from the mesh "Wall"');
+		expect(codes(await scene.lightingReport())).toContain('W1447');
+		// One warning for the light, however many checks run.
+		scene.createMesh({ name: 'Step', mesh: mesh(2), material: materials.standard() });
+		scene.checkLighting();
+		expect(warned.filter((text) => text.includes('W1447'))).toHaveLength(1);
+	});
+
+	test('gives no W1447 beyond the stated distance, or for a mesh that receives no shadows', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// Past the stated distance the light is far enough for the warning.
+		gaps.set(lamp.id, 2);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+		// A light that casts no shadows raises nothing either.
+		gaps.set(lamp.id, 0.2);
+		lamp.setCastShadows(false);
+		scene.createMesh({ name: 'Step', mesh: mesh(2), material: materials.standard() });
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
+	test("gives E1439 with W1447 for a close shadow-casting light with 'error'", async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'error');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		gaps.set(lamp.id, 0.4);
+		const error = scene.checkLighting() as EngineError;
+		expect(error.code).toBe('E1439');
+		expect(error.message).toContain('W1447');
+		expect(error.message).toContain('"Lamp"');
+		expect(warned).toEqual([]);
+	});
+
 	test('refuses a mode that is not a check with E1214', () => {
 		const { scene } = lightingScene();
 		expect(() => scene.setLightingCheck('loud' as never)).toThrow(

@@ -4238,14 +4238,14 @@ impl SceneSettings {
         cuts_its_shadow(&self.materials, material)
     }
 
-    /// The pipeline that draws an object with `pipeline` where it receives shadows: the same one,
-    /// reading the shadow maps where its shading reflects the lights, or shows the shadows in the
-    /// shadows debug view. Custom materials light their surfaces as the standard material does, so
-    /// they receive shadows too.
-    pub fn receiving(&self, pipeline: DrawKey) -> DrawKey {
+    /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
+    /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
+    /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
+    /// standard material does, so they receive shadows too.
+    pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
         if pipeline.template == template::DEBUG_VIEW {
-            debug_view::receiving(pipeline)
-        } else if debug_view::shades_with_lights(pipeline.template) {
+            debug_view::receiving(pipeline, self.debug_view, receives)
+        } else if receives && debug_view::shades_with_lights(pipeline.template) {
             DrawKey {
                 permutation: pipeline.permutation | permutation::RECEIVE_SHADOWS,
                 ..pipeline
