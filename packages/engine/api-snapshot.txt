@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/early-core
 //   @null3d/engine/levels-planner
+//   @null3d/engine/light-map-stats
 //   @null3d/engine/math
 //   @null3d/engine/math/mat4
 //   @null3d/engine/math/math
@@ -637,6 +638,11 @@ export interface EngineOptions {
 	targetFps?: TargetFps;
 	textureMemoryMiB?: number;
 	transparent?: boolean;
+}
+
+export interface EngineWarning {
+	readonly code: WarningCode;
+	readonly message: string;
 }
 
 declare class Environment {
@@ -1282,16 +1288,80 @@ export interface LightImagePixels {
 	width: number;
 }
 
+export interface LightMapAxisStats {
+	readonly max: number;
+	readonly mean: number;
+	readonly min: number;
+}
+
 export interface LightMapData {
 	readonly direction: Int8Array | undefined;
 	readonly directionTexture: Texture | undefined;
 	readonly height: number;
+	readonly metadata: LightMapMetadata;
+	readonly report: LightMapReport | undefined;
 	readonly scale: number;
 	readonly texture: Texture;
+	readonly warnings: readonly EngineWarning[];
 	readonly width: number;
 }
 
+export interface LightMapDirectionStats {
+	readonly down: number;
+	readonly height: number;
+	readonly lengthMax: number;
+	readonly lengthMin: number;
+	readonly offUnit: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly x: LightMapAxisStats;
+	readonly y: LightMapAxisStats;
+	readonly z: LightMapAxisStats;
+	readonly zero: number;
+	readonly zeroUnderLit: number;
+}
+
 export type LightMapEncoding = 'rgb8' | 'rgba16float';
+
+export interface LightMapMemory {
+	readonly directionLevelBytes: number;
+	readonly engineBytes: number;
+	readonly gpuBytes: number;
+	readonly hostBytes: number;
+	readonly peakBytes: number;
+	readonly radianceLevelBytes: number;
+}
+
+export interface LightMapMetadata {
+	readonly [member: string]: unknown;
+	readonly encoding: LightMapEncoding;
+	readonly format: 'null3d.baked-light';
+	readonly height: number;
+	readonly kind: 'light-map';
+	readonly radianceFile: string;
+	readonly version: 2;
+	readonly width: number;
+}
+
+export interface LightMapPayloadStats {
+	readonly direction: LightMapDirectionStats | undefined;
+	readonly radiance: LightMapRadianceStats;
+}
+
+export interface LightMapRadianceStats {
+	readonly enclosed: number;
+	readonly height: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly zero: number;
+	readonly zeroShare: number;
+}
+
+export interface LightMapReport {
+	readonly file: LightMapPayloadStats;
+	readonly loaded: LightMapPayloadStats;
+	readonly memory: LightMapMemory;
+}
 
 export interface LightOptions extends NodeOptions {
 	color?: ColorInput;
@@ -1400,7 +1470,9 @@ export interface LoadImageOptions {
 }
 
 export interface LoadLightMapOptions extends LoadGroupOptions {
+	directionCheck?: 'error' | 'off' | 'warn';
 	padding?: number;
+	report?: boolean;
 	uvSet?: 0 | 1;
 }
 
@@ -3122,6 +3194,8 @@ export interface VignetteSettings {
 	size?: number;
 }
 
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
+
 export interface WasmFile {
 	name: string;
 	url: URL;
@@ -3320,10 +3394,10 @@ export interface Card {
 	vertices: number[];
 }
 
-export const LOD_FLOOR_TRIANGLES: number;
-export const LOD_MAX_LEVELS: number;
-export const LOD_MIN_TRIANGLES: number;
-export const LOD_STEP: number;
+export const LOD_FLOOR_TRIANGLES: 32;
+export const LOD_MAX_LEVELS: 15;
+export const LOD_MIN_TRIANGLES: 64;
+export const LOD_STEP: 0.5;
 
 export interface ListStreams {
 	color: Stream | null;
@@ -3377,6 +3451,131 @@ export function simplifyStep(meshopt: Meshopt, lists: PlanningList[], from: Uint
 
 export function simplifyTries(meshopt: Meshopt, list: PlanningList, indices: Uint32Array, share: number, limit: number, flags: SimplifierFlag[], locks?: [Uint8Array | null, Uint8Array | null]): [Uint32Array, number] | undefined;
 export function weldList(streams: ListStreams, posed?: boolean, side?: number, cards?: boolean): PlanningList;
+
+// Entry point @null3d/engine/light-map-stats
+
+export interface AxisStats {
+	readonly max: number;
+	readonly mean: number;
+	readonly min: number;
+}
+
+export declare const DIRECTION_TOLERANCE: 2;
+export declare const DIRECTION_UNIT: 127;
+
+export interface DirectionDiff {
+	readonly changed: number;
+	readonly changedShare: number;
+	readonly maxAngle: number;
+	readonly texels: number;
+	readonly zeroChanged: number;
+}
+
+export interface DirectionPayload {
+	readonly bytes: Int8Array;
+	readonly height: number;
+	readonly width: number;
+}
+
+export interface DirectionStats {
+	readonly down: number;
+	readonly height: number;
+	readonly lengthMax: number;
+	readonly lengthMin: number;
+	readonly offUnit: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly x: AxisStats;
+	readonly y: AxisStats;
+	readonly z: AxisStats;
+	readonly zero: number;
+	readonly zeroUnderLit: number;
+}
+
+export type LightMapEncoding = 'rgb8' | 'rgba16float';
+
+export interface LightMapMemory {
+	readonly directionLevelBytes: number;
+	readonly engineBytes: number;
+	readonly gpuBytes: number;
+	readonly hostBytes: number;
+	readonly peakBytes: number;
+	readonly radianceLevelBytes: number;
+}
+
+export interface LightMapPayloads {
+	readonly direction?: DirectionPayload;
+	readonly radiance: RadiancePayload;
+}
+
+export interface LightMapReport {
+	readonly file: LightMapStats;
+	readonly loaded: LightMapStats;
+	readonly memory: LightMapMemory;
+}
+
+export interface LightMapShape {
+	readonly direction: boolean;
+	readonly directionHeight?: number;
+	readonly directionWidth?: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly measures?: boolean;
+	readonly padding?: number;
+	readonly scale?: number;
+	readonly width: number;
+}
+
+export interface LightMapStats {
+	readonly direction: DirectionStats | undefined;
+	readonly radiance: RadianceStats;
+}
+
+export interface RadianceDiff {
+	readonly changed: number;
+	readonly changedShare: number;
+	readonly meanChange: number;
+	readonly texels: number;
+}
+
+export interface RadiancePayload {
+	readonly bytes: Uint8Array;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly scale?: number;
+	readonly width: number;
+}
+
+export interface RadianceStats {
+	readonly enclosed: number;
+	readonly height: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly zero: number;
+	readonly zeroShare: number;
+}
+
+export declare const SHORT_DIRECTION: 0.25;
+
+export type Vec3Out = {
+	[index: number]: number;
+	readonly length: number;
+};
+
+export declare function directionDiff(before: DirectionPayload, after: DirectionPayload, thresholdDegrees: number): DirectionDiff;
+export declare function directionLevelSize(width: number, height: number): [number, number];
+export declare function directionSrgbBytes(): Uint8Array;
+export declare function directionStats(direction: DirectionPayload, litRadiance?: RadiancePayload): DirectionStats;
+export declare function directionWeight(out: Vec3Out, stored: ArrayLike<number>, normal: ArrayLike<number>, shading: ArrayLike<number>): number;
+export declare function lightMapMemory(map: LightMapShape): LightMapMemory;
+export declare function lightMapReport(shape: LightMapShape, file: LightMapPayloads, loaded?: LightMapPayloads): LightMapReport;
+export declare function lightMapStats(radiance: RadiancePayload, direction?: DirectionPayload, litRadiance?: RadiancePayload): LightMapStats;
+export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
+export declare function radianceDiff(before: RadiancePayload, after: RadiancePayload, threshold: number): RadianceDiff;
+export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
+export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
+export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
+export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
 
 // Entry point @null3d/engine/math
 
@@ -3485,14 +3684,14 @@ export type Clusterize = (indices: Uint32Array, positions: Float32Array) => {
 	indices: Uint32Array;
 };
 
-export const FACING_DRAWN_MIN_TRIANGLES: number;
-export const FACING_GROUPS: number;
-export const FACING_LIST_MIN_TRIANGLES: number;
-export const FACING_MIN_SHARE: number;
-export const GROUP_CONE_WEIGHT: number;
-export const GROUP_LIST_MIN_TRIANGLES: number;
-export const GROUP_TRIANGLES: number;
-export const GROUP_VERTICES: number;
+export const FACING_DRAWN_MIN_TRIANGLES: 65536;
+export const FACING_GROUPS: 6;
+export const FACING_LIST_MIN_TRIANGLES: 1024;
+export const FACING_MIN_SHARE: 0.25;
+export const GROUP_CONE_WEIGHT: 0.25;
+export const GROUP_LIST_MIN_TRIANGLES: 4096;
+export const GROUP_TRIANGLES: 128;
+export const GROUP_VERTICES: 256;
 
 export interface GroupPlan {
 	readonly bounds: Float32Array<ArrayBuffer>;
@@ -3500,13 +3699,13 @@ export interface GroupPlan {
 	readonly indices: Uint32Array<ArrayBuffer>;
 }
 
-export const ONE_WAY_FACING: number;
-export const PIECE_BOUNDS: number;
-export const PIECE_FACINGS: number;
-export const PIECE_LIST_MIN_TRIANGLES: number;
-export const PIECE_MAX: number;
-export const PIECE_MIN: number;
-export const PIECE_TRIANGLES: number;
+export const ONE_WAY_FACING: 0.7;
+export const PIECE_BOUNDS: 8;
+export const PIECE_FACINGS: 14;
+export const PIECE_LIST_MIN_TRIANGLES: 32768;
+export const PIECE_MAX: 16;
+export const PIECE_MIN: 8;
+export const PIECE_TRIANGLES: 4096;
 
 export interface PiecePlan {
 	readonly bounds: Float32Array;

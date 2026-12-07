@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -733,6 +733,8 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--no-blockers` | Gives no mesh a blocker for software occlusion culling | Blockers for meshes that enclose space |
 | `--bvh <triangles>` | Stores the tree that raycasts walk for each mesh part of at least this many triangles, or for none with 0 | 20000 |
 | `--jobs <count>` | The worker threads that encode textures | One per CPU core |
+| `--check-light-uvs[=warn\|error]` | Measures the light map coordinates of each base mesh in the input and in the output. It reports triangles that collapse and corners that move. `=error` also fails the model, and the bare option warns | No check |
+| `--light-uv-set <0\|1>` | The set of texture coordinates that `--check-light-uvs` measures | 1 |
 | `--report <file.json>` | Also writes the budget report as a JSON file | No file |
 
 `--clusters` gives no tree to a mesh that more than four copies in the file draw. The tool cannot see the copies that page code places in an instance batch, so such a mesh still gets a tree. An instance batch always draws whole levels, so its copies draw the levels that `--clusters` writes beside the tree. [Cluster levels](../guides/assets-pipeline.md#cluster-levels) has the detail.
@@ -741,7 +743,7 @@ A mesh's glTF extras change two steps for that mesh alone. `"occluder": false` g
 
 Use it for a mesh that spreads small parts over a large space, such as a city's buildings merged by material. Integer steps would move their corners by centimeters.
 
-It exits with 1 when a model fails, after it writes the others. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`.
+It exits with 1 when a model fails, after it writes the others. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`. [What assets optimize preserves](#what-assets-optimize-preserves) says what each step keeps.
 
 `assets env` makes an environment map from an equirectangular HDR image, a Radiance (`.hdr`) or OpenEXR (`.exr`) file. The output is one KTX2 file. It holds a cube map with a level for each roughness, filtered as the engine's materials reflect light. It also holds nine spherical harmonics coefficients of the diffuse light.
 
@@ -814,9 +816,37 @@ It writes three files, named after the model. `pine-impostor.json` describes the
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
-The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures. The command draws triangle lists alone, and leaves out points and lines.
+The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
+
+The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 
 An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
+
+### What assets optimize preserves
+
+`assets optimize` stores a model's data in smaller forms. This list says what each form keeps:
+
+- Every set of texture coordinates stays, with its number. A set whose values all lie from 0 to 1 takes 16-bit integers. Its steps are 1/65,535, a sixteenth of a texel on a 4,096 map. A set with a value outside that range keeps its 32-bit floats.
+- A set also keeps its floats when 16-bit steps would collapse one of its triangles. A light map chart can be narrower than one step, such as the chart of a thin cable at a low texel density.
+- A mesh and its levels of detail store each set in one form. The engine draws a level only when its vertices take the base mesh's forms.
+- Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
+- Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
+- A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
+
+`--check-light-uvs` measures one set of each base mesh, before the steps and after them. It measures `TEXCOORD_1`, or `TEXCOORD_0` with `--light-uv-set 0`. A light map reads its coordinates as the file stores them, so the check applies no texture transform. For each mesh it gives these figures:
+
+- The triangles whose coordinates have no area, in the input and in the output. The test is the engine's light map check, which the [`lightMapUvCheck`](../api/assets.md) option of a load runs. A triangle has no area when the cross product of two edges is at most 1e-5 of its longest edge, squared.
+- The corners that moved more than one 16-bit step, 1/65,535, and the largest move.
+- Whether the set is bit-identical to the input, within one step of it, or moved past it, and how the output stores it.
+
+With `=warn` or the bare option, the command prints a warning for each mesh that gains collapsed triangles or moves a corner past one step. With `=error`, the model also fails. The value follows an equals sign, so a bare `--check-light-uvs` before the input file leaves the file name alone. The check leaves out levels of detail, and its report says so.
+
+The output file is the same with the check or without it. The JSON report holds each mesh's figures under `lightUvs`.
+
+```text
+  light UVs (TEXCOORD_1) of 14 base meshes, 23,328 triangles: within one 16-bit step (1/65,535) of the input, stored as float in 12, 16-bit in 2; collapsed triangles 0 in the input, 0 in the output
+    not checked: the lower levels of 8 meshes with levels of detail, whose simplified triangles may collapse light UVs
+```
 
 ### assets pad
 
@@ -959,6 +989,42 @@ The same file can hold the load limits that [`assets budget`](#assets-budget) ch
 The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
 
 The command exits with 1 when a limit fails, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
+
+### assets uv-audit
+
+`assets uv-audit` measures one set of a model's texture coordinates, mesh by mesh, as a light map reads them. It reads the coordinates as the file stores them, with no texture transform. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets uv-audit models/venue.glb --strict
+bunx @null3d/cli assets uv-audit models/venue.glb --set 0 --report uv-audit.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--set <0\|1>` | The set of texture coordinates to measure | 1, the set that a bake usually gives its light map |
+| `--strict` | Exits with 1 when a triangle has no area or overlaps another. For set 1, a corner outside 0 to 1 fails too | Exits with 0 when the model reads |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For each mesh with the set, the report gives these facts:
+
+- The set's bounds: the least and greatest u and v of its triangles' corners.
+- The triangles with a corner outside 0 to 1. A light map does not repeat, so set 1 fails for them under `--strict`. Set 0 may repeat a texture.
+- The triangles without area, by the engine's light map check, as [What assets optimize preserves](#what-assets-optimize-preserves) gives it.
+- The triangles that overlap another triangle of the mesh by more than one 16-bit step. A corner or the middle of one lies inside the other, or the two cross. Two overlapping triangles take their light from the same texels.
+- The share of corners that lie inside another triangle of the mesh.
+- The area that the triangles cover, as a share of the unit square. Each triangle counts, so overlaps count more than once.
+
+The meshes with the largest share of faulty triangles come first. The report names the meshes without the set. It reads triangle lists, strips and fans, and leaves out points and lines. It also leaves out a triangle that names one vertex twice, since such a triangle draws nothing.
+
+The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts.
+
+Long slivers that cross near their ends overlap too, though no corner and no middle lies inside the other. A sliver that is at most about two steps wide counts only by its corners and its middle.
+
+The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffers, and 16-bit normalized integers as fractions from 0 to 1. Integers that are not normalized read as whole numbers, so their triangles lie outside 0 to 1. A light map reads them the same way, since it takes no texture transform.
+
+The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
+
+The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
 
 ### assets budget
 

@@ -3,7 +3,8 @@
 // missing direction. The page (tests/pages/lightmap-inspector.ts) is in tests/pages, so no
 // production engine bundle carries it. This test loads a deliberately bad direction payload, whose
 // texels point down and include zero-length ones, and a direction file shorter than its metadata
-// declares, and checks the counts, the fault marks and the development warning.
+// declares, and checks the counts, the fault marks and the warning codes that the loader's checks
+// raise.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -14,10 +15,12 @@ interface InspectorResult {
 	texels: number;
 	zero: number;
 	zeroShare: number;
+	zeroUnderLit: number;
 	down: number;
 	downShare: number;
+	offUnit: number;
 	badCells: number;
-	warnings: string[];
+	warnings: { code: string; message: string }[];
 	error?: string;
 }
 
@@ -33,10 +36,25 @@ test('the inspector reports a direction payload that points down and has zero te
 	expect([result.texels, result.zero, result.down]).toEqual([64, 4, 52]);
 	expect(result.zeroShare).toBeCloseTo(4 / 64, 10);
 	expect(result.downShare).toBeCloseTo(52 / 64, 10);
+	// The four zero texels lie under the fixture's lit island, and every other texel is a unit vector.
+	expect([result.zeroUnderLit, result.offUnit]).toEqual([4, 0]);
 	// Each zero and each down texel is marked on the canvas.
 	expect(result.badCells).toBe(56);
-	// The reader's development warning names the zero-length texels.
-	expect(result.warnings.some((line) => line.includes('4 of 64 texels of zero length'))).toBe(true);
+	// Without padding, the zero block resamples to one zero texel of the 4 x 4 direction level, under
+	// lit radiance, so the loader's checks raise W1441.
+	expect(result.warnings.map((warning) => warning.code)).toEqual(['W1441']);
+	expect(result.warnings[0]?.message).toContain('1 of 16 texels of its 4 x 4 direction level');
+});
+
+test('the inspector raises no W1441 where the load’s padding fills the zero block', async ({
+	page,
+}) => {
+	await page.goto('lightmap-inspector.html?map=./assets/light/bad-direction.json&padding=8');
+	const result = await pageResult<InspectorResult>(page, 30_000);
+	expect(result.error).toBeUndefined();
+	// The file's own figures do not change with the load's padding.
+	expect([result.zero, result.zeroUnderLit]).toEqual([4, 4]);
+	expect(result.warnings).toEqual([]);
 });
 
 test('the inspector reports a direction file that does not match its declared size', async ({

@@ -193,6 +193,12 @@ export interface CoreGlue extends CoreErrors {
 	/** Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. */
 	setMemoryMaximum(mib: number): void;
 	/**
+	 * The bytes that a large request can still take under the memory's declared maximum: the
+	 * maximum less the static part, the heap's reserve for small requests and what the allocations
+	 * hold now. -1 for a memory without a maximum.
+	 */
+	heapRoom(): number;
+	/**
 	 * For a test: with `fill`, fills the heap until a small request spends its reserve. Without it,
 	 * frees what the fills took, as a page frees memory. Returns whether the reserve is spent.
 	 */
@@ -1502,6 +1508,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'drawListWords',
 	'updateMemoryRegister',
 	'setMemoryMaximum',
+	'heapRoom',
 	'fillHeapForTest',
 	'memoryAreas',
 	'reserveDebugLines',

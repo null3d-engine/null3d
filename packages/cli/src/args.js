@@ -65,6 +65,30 @@ export function readArguments(args, config, positionals) {
 }
 
 /**
+ * `args` with each bare `--<name>` written as `--<name>=<bare>`, so an option whose value may be
+ * left out never takes the next argument as its value. A bare option that one of `values` follows
+ * is refused, since it reads as that value given without an equals sign.
+ *
+ * @param {readonly string[]} args
+ * @param {string} name The option's name, without its dashes.
+ * @param {string} bare The value that the bare option stands for.
+ * @param {readonly string[]} values The values that the option takes.
+ */
+export function optionalValue(args, name, bare, values) {
+	const option = `--${name}`;
+	const end = args.indexOf('--');
+	return args.map((arg, k) => {
+		if (arg !== option || (end !== -1 && k > end)) return arg;
+		const next = args[k + 1];
+		if (next !== undefined && values.includes(next))
+			throw new UsageError(
+				`write ${option}=${next}, with an equals sign: a bare ${option} means ${option}=${bare}, and the argument after it is not its value`,
+			);
+		return `${option}=${bare}`;
+	});
+}
+
+/**
  * A number of seconds from an option's text: at least 0, or above 0 when `above` is set.
  *
  * @param {string} option The option's name, such as `--time`.

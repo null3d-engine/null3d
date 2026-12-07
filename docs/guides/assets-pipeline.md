@@ -37,6 +37,7 @@ The command's sub-commands:
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
 - [`audit`](#audit-the-images-of-your-models): lists the images of your models and checks them against a budget file.
+- [`uv-audit`](../cli/null3d.md#assets-uv-audit): measures a model's light map coordinates, mesh by mesh: triangles without area, overlaps and corners outside 0 to 1.
 
 ## Optimize a model
 
@@ -114,7 +115,7 @@ For TypeScript, add `@null3d/vite-plugin/client` to the `types` of your `tsconfi
 | Triangle order | Reordered for the GPU's vertex cache, and vertices in the order that triangles use them | The GPU shades fewer vertices and reads memory in order |
 | Positions | 16-bit integers in 16,384 steps across each mesh, with `KHR_mesh_quantization`, unless the mesh's extras keep them as floats | Half the size of floats. A mesh 100 m long gets steps of 6 mm |
 | Normals and tangents | 8-bit integers | A quarter of the size. Directions stay within about 1 degree |
-| Texture coordinates | 16-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them | Values past 1 would need a texture transform per material. A level draws only when its vertices are stored as the mesh's are |
+| Texture coordinates | 16-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them. A set also keeps its floats when 16-bit steps would collapse one of its triangles | Values past 1 would need a texture transform per material. A light map chart can be narrower than a step of 1/65,535. A level draws only when its vertices are stored as the mesh's are |
 | Vertex colors | 8-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them | A quarter of the size |
 | Joint weights | 8-bit integers | Weights still add up to one |
 | Indices | 16 bits when a mesh has at most 65,535 vertices | Half the size |

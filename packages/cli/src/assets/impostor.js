@@ -10,25 +10,29 @@ import { readArguments, UsageError } from '../args.js';
 import { encodePng } from '../png.js';
 import { counted, shownPath } from '../text.js';
 import { decodeImage } from './images.js';
+import {
+	drawnCorners,
+	drawnPrimitives,
+	exactValues,
+	normalMatrix,
+	slotCoordinates,
+	TRIANGLE_MODES,
+	transformOf,
+	vertexUvs,
+	worldNormals,
+	worldPositions,
+} from './mesh-reader.js';
 import { glTFIO, readModel } from './pipeline.js';
 import { shownBytes } from './report.js';
 
-/** @import { Document, Material, Node, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { Document, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { ImpostorBakeMap, ImpostorBakePart } from '@null3d/impostors/bake' */
-
-/**
- * A normal matrix's nine numbers, column by column, then the sign of the matrix's determinant.
- *
- * @typedef {[number, number, number, number, number, number, number, number, number, number]} NormalMatrix
- */
 
 /** The views when the command names none: a five by five grid, which a far crown needs. */
 export const DEFAULT_VIEWS = 25;
 /** The texels on each side of a cell when the command names none. */
 export const DEFAULT_TEXELS = 64;
 
-/** glTF's triangle list mode, the only mode that the bake draws. */
-const TRIANGLES = 4;
 /** glTF's clamp-to-edge wrap. */
 const CLAMP_TO_EDGE = 33071;
 
@@ -48,8 +52,9 @@ files: <name>-impostor.json, which describes the bake, and the colour and surfac
 <name>-impostor-color.png and <name>-impostor-surface.png.
 
 The bake reads each material's base color factor and texture, its alpha mode and cutoff, and its
-double-sided flag. Base color textures must be PNG or JPEG images: bake the source model, not one
-that assets optimize wrote with KTX2 textures.
+double-sided flag. It leaves out a node that KHR_node_visibility hides, and the nodes below it.
+Base color textures must be PNG or JPEG images: bake the source model, not one that assets
+optimize wrote with KTX2 textures.
 
 Options:
   --out <folder>     The folder for the three files (the model's folder)
@@ -120,16 +125,15 @@ export function impostorFileNames(input) {
 }
 
 /**
- * The parts that a bake draws for a model: every triangle list of every mesh in its scene, in the
- * scene's frame, with each material's colour, coverage and sides.
+ * The parts that a bake draws for a model: every triangle that a mesh of its scene draws, from
+ * lists, strips and fans, once for each copy that the scene draws, in the scene's frame, with each
+ * material's colour, coverage and sides. A node that KHR_node_visibility hides draws nothing, nor
+ * do the nodes below it.
  *
  * @param {Document} doc
  * @returns {{ parts: ImpostorBakePart[], min: [number, number, number], max: [number, number, number] }}
  */
 export function impostorParts(doc) {
-	const root = doc.getRoot();
-	const scene = root.getDefaultScene() ?? root.listScenes()[0];
-	if (!scene) throw new Error('it has no scene');
 	/** @type {ImpostorBakePart[]} */
 	const parts = [];
 	/** @type {[number, number, number]} */
@@ -138,24 +142,19 @@ export function impostorParts(doc) {
 	const max = [-Infinity, -Infinity, -Infinity];
 	/** @type {Map<Texture, ImpostorBakeMap>} */
 	const images = new Map();
-	scene.traverse((/** @type {Node} */ node) => {
-		const mesh = node.getMesh();
-		if (!mesh) return;
-		const matrix = node.getWorldMatrix();
-		for (const primitive of mesh.listPrimitives()) {
-			if (primitive.getMode() !== TRIANGLES) continue;
-			const part = primitivePart(primitive, matrix, images);
-			if (!part) continue;
-			const p = part.positions;
-			for (let i = 0; i < p.length; i += 3)
-				for (let axis = 0; axis < 3; axis++) {
-					const v = /** @type {number} */ (p[i + axis]);
-					if (v < /** @type {number} */ (min[axis])) min[axis] = v;
-					if (v > /** @type {number} */ (max[axis])) max[axis] = v;
-				}
-			parts.push(part);
-		}
-	});
+	for (const { primitive, matrix, hidden } of drawnPrimitives(doc)) {
+		if (hidden || !TRIANGLE_MODES.has(primitive.getMode())) continue;
+		const part = primitivePart(primitive, matrix, images);
+		if (!part) continue;
+		const p = part.positions;
+		for (let i = 0; i < p.length; i += 3)
+			for (let axis = 0; axis < 3; axis++) {
+				const v = /** @type {number} */ (p[i + axis]);
+				if (v < /** @type {number} */ (min[axis])) min[axis] = v;
+				if (v > /** @type {number} */ (max[axis])) max[axis] = v;
+			}
+		parts.push(part);
+	}
 	if (parts.length === 0) throw new Error('its scene has no mesh of triangles');
 	return { parts, min, max };
 }
@@ -165,56 +164,19 @@ export function impostorParts(doc) {
  * positions.
  *
  * @param {Primitive} primitive
- * @param {readonly number[]} matrix The node's world matrix, column by column.
+ * @param {readonly number[]} matrix The copy's matrix in the scene's frame, column by column.
  * @param {Map<Texture, ImpostorBakeMap>} images The colour maps already decoded, by texture.
  * @returns {ImpostorBakePart | null}
  */
 function primitivePart(primitive, matrix, images) {
-	const positionAccessor = primitive.getAttribute('POSITION');
-	if (!positionAccessor) return null;
-	const count = positionAccessor.getCount();
-	const m = matrix;
-	/** @type {number[]} */
-	const element = [];
-	const positions = new Float32Array(count * 3);
-	for (let i = 0; i < count; i++) {
-		positionAccessor.getElement(i, element);
-		const [x, y, z] = /** @type {[number, number, number]} */ (element);
-		for (let r = 0; r < 3; r++)
-			positions[i * 3 + r] =
-				/** @type {number} */ (m[r]) * x +
-				/** @type {number} */ (m[4 + r]) * y +
-				/** @type {number} */ (m[8 + r]) * z +
-				/** @type {number} */ (m[12 + r]);
-	}
-	// Normals turn by the inverse transpose of the matrix's upper three by three.
-	const normal = normalMatrix(m);
-	const normalAccessor = primitive.getAttribute('NORMAL');
-	let normals;
-	if (normalAccessor) {
-		normals = new Float32Array(count * 3);
-		for (let i = 0; i < count; i++) {
-			normalAccessor.getElement(i, element);
-			const [x, y, z] = /** @type {[number, number, number]} */ (element);
-			let nx = normal[0] * x + normal[3] * y + normal[6] * z;
-			let ny = normal[1] * x + normal[4] * y + normal[7] * z;
-			let nz = normal[2] * x + normal[5] * y + normal[8] * z;
-			const length = Math.hypot(nx, ny, nz) || 1;
-			nx /= length;
-			ny /= length;
-			nz /= length;
-			normals[i * 3] = nx;
-			normals[i * 3 + 1] = ny;
-			normals[i * 3 + 2] = nz;
-		}
-	}
-	const indexAccessor = primitive.getIndices();
-	const indices = indexAccessor
-		? Uint32Array.from(indexAccessor.getArray() ?? [])
-		: Uint32Array.from({ length: count }, (_, i) => i);
+	const positions = worldPositions(primitive, matrix);
+	if (!positions) return null;
+	const count = positions.length / 3;
+	const normals = worldNormals(primitive, matrix);
+	const indices = drawnCorners(primitive);
 	// A mirroring transform turns the triangles inside out, so their corners swap to keep them
 	// facing out.
-	if (normal[9] < 0)
+	if (normalMatrix(matrix)[9] < 0)
 		for (let i = 0; i + 2 < indices.length; i += 3) {
 			const b = /** @type {number} */ (indices[i + 1]);
 			indices[i + 1] = /** @type {number} */ (indices[i + 2]);
@@ -240,14 +202,9 @@ function primitivePart(primitive, matrix, images) {
 		doubleSided: material?.getDoubleSided() ?? false,
 	};
 	if (texture && info) {
-		const uvAccessor = primitive.getAttribute(`TEXCOORD_${info.getTexCoord()}`);
-		if (uvAccessor) {
-			const uvs = new Float32Array(count * 2);
-			for (let i = 0; i < count; i++) {
-				uvAccessor.getElement(i, element);
-				uvs[i * 2] = /** @type {number} */ (element[0]);
-				uvs[i * 2 + 1] = /** @type {number} */ (element[1]);
-			}
+		const slot = slotCoordinates(info);
+		const uvs = vertexUvs(primitive, slot.set, transformOf(slot));
+		if (uvs) {
 			const color = colorMap(texture, info, images);
 			return {
 				...base,
@@ -258,52 +215,20 @@ function primitivePart(primitive, matrix, images) {
 		}
 	}
 	const colorAccessor = primitive.getAttribute('COLOR_0');
+	const vertexColors = colorAccessor ? exactValues(colorAccessor) : null;
+	const size = colorAccessor?.getElementSize() ?? 4;
 	const colors = new Float32Array(count * 4);
 	for (let i = 0; i < count; i++) {
-		if (colorAccessor) colorAccessor.getElement(i, element);
 		const at = i * 4;
-		colors[at] = colorAccessor ? /** @type {number} */ (element[0]) : 1;
-		colors[at + 1] = colorAccessor ? /** @type {number} */ (element[1]) : 1;
-		colors[at + 2] = colorAccessor ? /** @type {number} */ (element[2]) : 1;
-		const alpha = colorAccessor && element.length > 3 ? /** @type {number} */ (element[3]) : 1;
+		/** @param {number} k */
+		const channel = (k) => (vertexColors ? /** @type {number} */ (vertexColors[i * size + k]) : 1);
+		colors[at] = channel(0);
+		colors[at + 1] = channel(1);
+		colors[at + 2] = channel(2);
+		const alpha = vertexColors && size > 3 ? channel(3) : 1;
 		colors[at + 3] = covered ? alpha * /** @type {number} */ (factor[3]) : 1;
 	}
 	return { ...base, colors };
-}
-
-/**
- * The inverse transpose of a matrix's upper three by three, column by column, with the
- * determinant's sign at index 9.
- *
- * @param {readonly number[]} m A four by four matrix, column by column.
- * @returns {NormalMatrix}
- */
-function normalMatrix(m) {
-	const [a, b, c, , d, e, f, , g, h, i] = /** @type {number[]} */ (m);
-	const A = /** @type {number} */ (a);
-	const B = /** @type {number} */ (b);
-	const C = /** @type {number} */ (c);
-	const D = /** @type {number} */ (d);
-	const E = /** @type {number} */ (e);
-	const F = /** @type {number} */ (f);
-	const G = /** @type {number} */ (g);
-	const H = /** @type {number} */ (h);
-	const I = /** @type {number} */ (i);
-	const det = A * (E * I - F * H) - D * (B * I - C * H) + G * (B * F - C * E);
-	const s = det === 0 ? 1 : 1 / det;
-	// The cofactor matrix over the determinant is the inverse's transpose.
-	return [
-		(E * I - F * H) * s,
-		(F * G - D * I) * s,
-		(D * H - E * G) * s,
-		(C * H - B * I) * s,
-		(A * I - C * G) * s,
-		(B * G - A * H) * s,
-		(B * F - C * E) * s,
-		(C * D - A * F) * s,
-		(A * E - B * D) * s,
-		Math.sign(det) || 1,
-	];
 }
 
 /**

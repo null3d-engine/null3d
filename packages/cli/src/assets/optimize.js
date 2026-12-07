@@ -3,7 +3,7 @@
 // become KTX2 files in a folder beside it. It prints a budget report for each model.
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { readArguments, UsageError } from '../args.js';
+import { optionalValue, readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { defaultJobs, encodeOnce, encoderPool } from './encoder-pool.js';
 import { DEFAULT_TEXTURE_SIDE, MAX_TEXTURE_SIDE } from './images.js';
@@ -13,6 +13,9 @@ import { TEXTURE_FOLDER } from './textures.js';
 
 /** @import { OptimizeOptions } from './pipeline.js' */
 /** @import { ModelReport } from './report.js' */
+
+/** The modes of the light UV check that an option names. */
+const LIGHT_UV_MODES = ['warn', 'error'];
 
 const OPTIONS = /** @type {const} */ ({
 	lod: { type: 'boolean', default: false },
@@ -28,6 +31,9 @@ const OPTIONS = /** @type {const} */ ({
 	'no-blockers': { type: 'boolean', default: false },
 	bvh: { type: 'string', default: String(DEFAULT_OPTIONS.bvh) },
 	jobs: { type: 'string' },
+	// A bare --check-light-uvs warns: the parse writes it with its value first.
+	'check-light-uvs': { type: 'string' },
+	'light-uv-set': { type: 'string' },
 	report: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
@@ -42,7 +48,9 @@ its file.
 
 Meshes: equal meshes, materials and textures merged into one, vertices reordered for the GPU's
 vertex cache, then stored as 8-bit and 16-bit integers (KHR_mesh_quantization). A mesh whose
-glTF extras hold "quantizePositions": false keeps its positions as floats.
+glTF extras hold "quantizePositions": false keeps its positions as floats. A set of texture
+coordinates keeps its floats when 16 bits would collapse one of its triangles, as a light map's
+narrow charts can.
 Clips: keys at the rate the engine keeps them, 16-bit rotations, one key for a track that never
 changes, so the engine copies them at load. No key or track is dropped.
 Textures: PNG and JPEG images encoded to KTX2 with every mip level, each side at its nearest
@@ -93,6 +101,12 @@ Options:
   --bvh <triangles>            Store the tree that raycasts walk for each mesh part of at least
                                this many triangles, or for none with 0 (NULL3D_mesh_bvh) (20000)
   --jobs <count>               The worker threads that encode textures (one per CPU core)
+  --check-light-uvs[=warn|error]
+                               Measure the light map coordinates of each base mesh in the input
+                               and in the output, and report triangles that collapse and corners
+                               that move by more than one 16-bit step; =error also fails the
+                               model, and the bare option warns. Levels of detail are left out
+  --light-uv-set <0|1>         The set of texture coordinates that --check-light-uvs measures (1)
   --report <file.json>         Also write the budget report as a JSON file`;
 
 /**
@@ -112,7 +126,11 @@ Options:
  * @returns {OptimizeArgs}
  */
 export function parseOptimizeArgs(args) {
-	const { values, positionals } = readArguments(args, OPTIONS, true);
+	const { values, positionals } = readArguments(
+		optionalValue(args, 'check-light-uvs', 'warn', LIGHT_UV_MODES),
+		OPTIONS,
+		true,
+	);
 	const help = values.help;
 	if (help) return { input: '', output: '', options: DEFAULT_OPTIONS, jobs: 1, help };
 	if (positionals.length !== 2)
@@ -153,6 +171,19 @@ export function parseOptimizeArgs(args) {
 	const jobs = values.jobs === undefined ? defaultJobs() : Number(values.jobs);
 	if (!Number.isInteger(jobs) || jobs < 1)
 		throw new UsageError(`--jobs takes a whole number from 1, such as 4, not "${values.jobs}"`);
+	const lightUvCheck = values['check-light-uvs'] ?? 'off';
+	if (lightUvCheck !== 'off' && lightUvCheck !== 'warn' && lightUvCheck !== 'error')
+		throw new UsageError(
+			`--check-light-uvs takes warn or error after an equals sign, not "${lightUvCheck}"`,
+		);
+	const setText = values['light-uv-set'] ?? '1';
+	if (setText !== '0' && setText !== '1')
+		throw new UsageError(`--light-uv-set takes 0 or 1, not "${setText}"`);
+	const lightUvSet = setText === '0' ? 0 : 1;
+	if (values['light-uv-set'] !== undefined && lightUvCheck === 'off')
+		throw new UsageError(
+			'--light-uv-set names the set that --check-light-uvs measures, so it needs --check-light-uvs',
+		);
 	if (values.stages && !values.lod && !values.clusters)
 		throw new UsageError(
 			'--stages writes the levels that --lod makes and the bands that --clusters makes, so it needs one of them',
@@ -175,6 +206,8 @@ export function parseOptimizeArgs(args) {
 			meshopt: compression === 'meshopt',
 			blockers: !values['no-blockers'],
 			bvh,
+			lightUvCheck,
+			lightUvSet,
 		},
 		jobs,
 		...(values.report !== undefined && { report: resolve(values.report) }),

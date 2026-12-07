@@ -6,8 +6,10 @@ import { isAbsolute, relative } from 'node:path';
  *
  * @param {number} count
  * @param {string} noun
+ * @param {string} [plural] The noun for any count but one, when it is not the noun with an s.
  */
-export const counted = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+export const counted = (count, noun, plural = `${noun}s`) =>
+	`${count} ${count === 1 ? noun : plural}`;
 
 /**
  * A file as a summary names it: from the current folder when the file is inside it, and in full

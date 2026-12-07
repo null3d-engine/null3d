@@ -1,18 +1,29 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { directionSrgbBytes } from '../../baked-light/stats.js';
 import {
+	BAKED_LIGHT_FORMAT,
 	type BakedLightMapFile,
-	directionStats,
+	LIGHT_MAP_VERSION,
+	type LightMapChecks,
+	type LightMapMetadata,
+	lightMapFileMemory,
+	lightMapTextures,
+	measuresPayloads,
+	metadataWarnings,
+	type OtherMemory,
 	readBakedLight,
 	readLightMapPayloads,
 	writeBakedProbeGrid,
 } from './baked-light';
 import { Environment } from './environment';
+import { toHalfFloat } from './half-float';
+import { checkLightMapPayloads } from './light-map-checks';
 import { bakeProbes, LightProbeGridData } from './light-probes';
 import type { RaycastBatchHits } from './queries';
 import type { Scene } from './scene';
-import type { Texture } from './textures';
+import type { Texture, Textures } from './textures';
 
 const LIGHT = join(import.meta.dir, '../../../../tests/pages/assets/light');
 
@@ -91,17 +102,7 @@ test('reads a split light map’s payloads, with the direction at the direction 
 });
 
 test('keeps the payloads’ rows in the file’s order', () => {
-	const file: BakedLightMapFile = {
-		kind: 'light-map',
-		width: 2,
-		height: 2,
-		encoding: 'rgb8',
-		scale: 1,
-		directionWidth: 2,
-		directionHeight: 2,
-		radianceFile: 'radiance.bin',
-		directionFile: 'direction.bin',
-	};
+	const file = mapFile(2, 2, 'rgb8', true);
 	// Two rows of two texels each. Row 0 holds the low values and row 1 the high values.
 	const radiance = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 	const direction = new Int8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -116,15 +117,27 @@ function mapFile(
 	height: number,
 	encoding: 'rgb8' | 'rgba16float' = 'rgb8',
 	direction = false,
+	directionWidth = width,
+	directionHeight = height,
 ): BakedLightMapFile {
-	return {
+	const metadata: LightMapMetadata = {
+		format: 'null3d.baked-light',
+		version: 2,
 		kind: 'light-map',
 		width,
 		height,
 		encoding,
+		radianceFile: 'radiance.bin',
+	};
+	return {
+		kind: 'light-map',
+		metadata,
+		width,
+		height,
+		encoding,
 		scale: 1,
-		directionWidth: width,
-		directionHeight: height,
+		directionWidth,
+		directionHeight,
 		radianceFile: 'radiance.bin',
 		directionFile: direction ? 'direction.bin' : undefined,
 	};
@@ -268,44 +281,464 @@ test('a light map without a direction reads', () => {
 	expect(map.direction).toBeUndefined();
 });
 
-test('the direction stats count zero-length and downward texels', () => {
-	const direction = new Int8Array([0, 0, 0, 0, -127, 0, 0, 127, 0, 127, 0, 0]);
-	expect(directionStats(direction)).toEqual({ texels: 4, zero: 1, down: 1 });
-	expect(directionStats(new Int8Array(0))).toEqual({ texels: 0, zero: 0, down: 0 });
+/** The address that the warning tests name. */
+const ADDRESS = 'https://game.example/light/map.json';
+
+/** What a development build's load checks, with padding off. */
+const DEV_CHECKS: LightMapChecks = { report: false, dev: true, directionCheck: 'warn', padding: 0 };
+
+/** The codes that a light map's payloads raise, with the reader's map of them. */
+function payloadCodes(
+	file: BakedLightMapFile,
+	radiance: Uint8Array,
+	direction: Int8Array | undefined,
+	checks: Partial<LightMapChecks> = {},
+) {
+	const all = { ...DEV_CHECKS, ...checks };
+	const level: [number, number] = [
+		Math.max(1, Math.floor(file.width / 2)),
+		Math.max(1, Math.floor(file.height / 2)),
+	];
+	const map = readLightMapPayloads(
+		file,
+		radiance.buffer as ArrayBuffer,
+		direction?.buffer as ArrayBuffer | undefined,
+		level,
+		all.padding,
+	);
+	const result = checkLightMapPayloads(
+		file,
+		radiance.buffer as ArrayBuffer,
+		direction?.buffer as ArrayBuffer | undefined,
+		map,
+		ADDRESS,
+		all,
+	);
+	return { ...result, codes: result.warnings.map((warning) => warning.code) };
+}
+
+/** A 4 x 4 rgb8 radiance with every texel lit, but those that `dark` lists by index. */
+function litRadiance(dark: readonly number[] = []): Uint8Array {
+	const bytes = new Uint8Array(16 * 3).fill(90);
+	for (const texel of dark) bytes.fill(0, texel * 3, texel * 3 + 3);
+	return bytes;
+}
+
+/** A direction of `texels` texels, each the given axes. */
+function uniformDirection(texels: number, x: number, y: number, z: number): Int8Array {
+	const bytes = new Int8Array(texels * 3);
+	for (let at = 0; at < bytes.length; at += 3) bytes.set([x, y, z], at);
+	return bytes;
+}
+
+test("the metadata's type gives the format's marker and version", () => {
+	// The public type spells both out, as the package exports neither constant; the type check
+	// fails here when one of them changes.
+	const format: LightMapMetadata['format'] = BAKED_LIGHT_FORMAT;
+	const version: LightMapMetadata['version'] = LIGHT_MAP_VERSION;
+	expect([format, version]).toEqual(['null3d.baked-light', 2]);
 });
 
-test('a direction payload with a zero-length texel warns in development', () => {
-	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
-	try {
-		readLightMapPayloads(
-			mapFile(2, 2, 'rgb8', true),
-			new ArrayBuffer(12),
-			new Int8Array([0, 0, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]).buffer,
-			[2, 2],
-			0,
-		);
-		expect(warnings).toHaveBeenCalledTimes(1);
-		expect(warnings.mock.calls[0]?.[0]).toContain('1 of 4 texels of zero length');
-	} finally {
-		warnings.mockRestore();
-	}
+test('the metadata keeps every member that the reader does not know, frozen all through', () => {
+	const text = JSON.stringify({
+		format: 'null3d.baked-light',
+		version: 2,
+		kind: 'light-map',
+		width: 2,
+		height: 2,
+		encoding: 'rgb8',
+		radianceFile: 'radiance.bin',
+		sourceRoomSha256: 'ab'.repeat(32),
+		proofOnly: true,
+		bake: { samples: [64, 256], tool: { name: 'baker' } },
+	});
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const { metadata } = file;
+	expect(metadata.sourceRoomSha256).toBe('ab'.repeat(32));
+	expect(metadata.proofOnly).toBe(true);
+	expect(metadata.bake).toEqual({ samples: [64, 256], tool: { name: 'baker' } });
+	const bake = metadata.bake as { samples: number[]; tool: object };
+	for (const part of [metadata, bake, bake.samples, bake.tool])
+		expect(Object.isFrozen(part)).toBe(true);
 });
 
-test('a direction payload without a zero-length texel does not warn', () => {
-	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
-	try {
-		readLightMapPayloads(
-			mapFile(2, 2, 'rgb8', true),
-			new ArrayBuffer(12),
-			new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]).buffer,
-			[2, 2],
-			0,
-		);
-		expect(warnings).not.toHaveBeenCalled();
-	} finally {
-		warnings.mockRestore();
-	}
+test('a metadata member named __proto__ stays a member and changes no prototype', () => {
+	const text = `{"format":"null3d.baked-light","version":2,"kind":"light-map","width":1,"height":1,"encoding":"rgb8","radianceFile":"r.bin","__proto__":{"proofOnly":true,"polluted":1}}`;
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const { metadata } = file;
+	expect(Object.getPrototypeOf(metadata)).toBe(Object.prototype);
+	expect(Object.hasOwn(metadata, '__proto__')).toBe(true);
+	expect(metadata.proofOnly).toBeUndefined();
+	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+	expect(Object.isFrozen(Object.getOwnPropertyDescriptor(metadata, '__proto__')?.value)).toBe(true);
+	// The member's proofOnly is not the metadata's own, so it raises no W1444.
+	const memory = lightMapFileMemory(file, 0, false);
+	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
+	const others = { engineBytes: 0, gpuBytes: 0 };
+	expect(metadataWarnings(file, ADDRESS, memory, room, others)).toEqual([]);
 });
+
+test('metadata nested deeper than the call stack still freezes', () => {
+	const depth = 20_000;
+	const text = `{"format":"null3d.baked-light","version":2,"kind":"light-map","width":1,"height":1,"encoding":"rgb8","radianceFile":"r.bin","deep":${'['.repeat(depth)}${']'.repeat(depth)}}`;
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	let inner = file.metadata.deep as unknown[];
+	for (let level = 0; level < depth - 1; level++) inner = inner[0] as unknown[];
+	expect(Object.isFrozen(inner)).toBe(true);
+});
+
+test('zero radiance texels that lit texels enclose raise W1440 in development, after the padding', () => {
+	const file = mapFile(4, 4);
+	// Texel 5 sits inside the page with lit texels on four sides; texel 0 is in the page's corner.
+	const { codes, warnings } = payloadCodes(file, litRadiance([0, 5]), undefined);
+	expect(codes).toEqual(['W1440']);
+	expect(warnings[0]?.message).toStartWith(
+		`light map ${ADDRESS}: 1 of 16 radiance texels are exactly zero in holes that lit texels enclose`,
+	);
+	// Zero texels joined to the page's edge are gutter.
+	expect(payloadCodes(file, litRadiance([0, 1, 4]), undefined).codes).toEqual([]);
+	// The padding fills a hole beside a lit texel, so the loaded map holds no zero.
+	expect(payloadCodes(file, litRadiance([5]), undefined, { padding: 1 }).codes).toEqual([]);
+	expect(payloadCodes(file, litRadiance(), undefined).codes).toEqual([]);
+});
+
+test('a release build raises the payload warnings only for a load that asks for the report', () => {
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const direction = uniformDirection(4, 0, 0, 0);
+	const release = { dev: false };
+	expect(payloadCodes(file, litRadiance([5]), direction, release)).toMatchObject({
+		codes: [],
+		report: undefined,
+	});
+	expect(
+		payloadCodes(file, litRadiance([5]), direction, { ...release, report: true }).codes,
+	).toEqual(['W1440', 'W1441']);
+});
+
+test('a zero direction under lit radiance raises W1441, and one under unlit radiance does not', () => {
+	// The 4 x 4 radiance's direction level is 2 x 2; its first texel covers radiance texels 0, 1, 4
+	// and 5.
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const direction = uniformDirection(4, 0, 127, 0);
+	direction.fill(0, 0, 3);
+	const lit = payloadCodes(file, litRadiance(), direction);
+	expect(lit.codes).toEqual(['W1441']);
+	expect(lit.warnings[0]?.message).toContain('1 of 4 texels of its 2 x 2 direction level');
+	// The dark corner is gutter, joined to the page's edge, so it raises no W1440 either.
+	expect(payloadCodes(file, litRadiance([0, 1, 4, 5]), direction).codes).toEqual([]);
+});
+
+test('W1441 counts a zero direction that half of a lit radiance texel lies under', () => {
+	// The reviewer's case: a 5 x 1 map lit in its middle texel alone, whose direction level of
+	// 2 x 1 texels holds a zero texel over the left half of the lit texel.
+	const file = mapFile(5, 1, 'rgb8', true, 2, 1);
+	const radiance = new Uint8Array(5 * 3);
+	radiance.fill(90, 2 * 3, 3 * 3);
+	const direction = new Int8Array([0, 0, 0, 0, 127, 0]);
+	const result = payloadCodes(file, radiance, direction, { padding: 0, report: true });
+	expect(result.codes).toEqual(['W1441']);
+	expect(result.report?.loaded.direction?.zeroUnderLit).toBe(1);
+});
+
+test('a direction file of zero-length texels alone raises W1441 though no texel is lit', () => {
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const { codes, warnings } = payloadCodes(file, new Uint8Array(48), uniformDirection(4, 0, 0, 0), {
+		directionCheck: 'warn',
+	});
+	expect(codes).toEqual(['W1441']);
+	expect(warnings[0]?.message).toContain('holds only zero-length texels');
+});
+
+test('W1441 counts the zero directions that the resample makes from opposing ones', () => {
+	// A 2 x 2 direction file for a 2 x 2 radiance resamples to a 1 x 1 level, and opposing x axes
+	// blend to zero there.
+	const file = mapFile(2, 2, 'rgb8', true, 2, 2);
+	const direction = new Int8Array([-127, 0, 0, 127, 0, 0, -127, 0, 0, 127, 0, 0]);
+	const { codes, report } = payloadCodes(file, new Uint8Array(12).fill(90), direction, {
+		report: true,
+	});
+	expect(codes).toEqual(['W1441']);
+	expect(report?.file.direction?.zero).toBe(0);
+	expect(report?.loaded.direction).toMatchObject({ width: 1, height: 1, zero: 1, zeroUnderLit: 1 });
+});
+
+test('W1441 leaves out the zero directions that the padding fills, and counts those past its ring', () => {
+	// A 16 x 2 radiance, lit all through, over a direction file at its 8 x 1 level: one set texel,
+	// then seven zero ones. The direction's ring is half the radiance's, rounded up.
+	const file = mapFile(16, 2, 'rgb8', true, 8, 1);
+	const radiance = new Uint8Array(16 * 2 * 3).fill(90);
+	const direction = new Int8Array(8 * 3);
+	direction.set([0, 127, 0]);
+	const zeroUnderLit = (padding: number) => {
+		const { codes, report, warnings } = payloadCodes(file, radiance, direction, {
+			padding,
+			report: true,
+		});
+		return [codes, report?.loaded.direction?.zeroUnderLit, warnings[0]?.message ?? ''] as const;
+	};
+	const [codes, unpadded, message] = zeroUnderLit(0);
+	expect(codes).toEqual(['W1441']);
+	expect(unpadded).toBe(7);
+	expect(message).toContain('7 of 8 texels of its 8 x 1 direction level');
+	// A ring of 1 fills the next texel, and a ring of 4 the next four.
+	expect(zeroUnderLit(2)[1]).toBe(6);
+	expect(zeroUnderLit(8)[1]).toBe(3);
+	// A ring that reaches every zero texel leaves none to count.
+	expect(zeroUnderLit(14)[0]).toEqual([]);
+});
+
+test('the padding fills exactly the radiance texels that the figures count as zero', () => {
+	// A 5 x 1 half-float radiance: lit, a negative zero, NaN, a zero with alpha 1, lit. A NaN texel
+	// holds bits, so both count it as lit; a negative zero and a zero color count as zero.
+	const file = mapFile(5, 1, 'rgba16float');
+	const halves = new Uint16Array(5 * 4);
+	halves.set([toHalfFloat(1), toHalfFloat(1), toHalfFloat(1), toHalfFloat(1)], 0);
+	halves.set([0x8000, 0x8000, 0x8000, 0], 4);
+	halves.set([0x7e00, 0x7e00, 0x7e00, toHalfFloat(1)], 8);
+	halves.set([0, 0, 0, toHalfFloat(1)], 12);
+	halves.set([toHalfFloat(1), toHalfFloat(1), toHalfFloat(1), toHalfFloat(1)], 16);
+	const radiance = new Uint8Array(halves.buffer);
+	const { report } = payloadCodes(file, radiance, undefined, { padding: 1, report: true });
+	expect(report?.file.radiance.zero).toBe(2);
+	expect(report?.loaded.radiance.zero).toBe(0);
+	const map = readLightMapPayloads(file, radiance.buffer, undefined, [2, 1], 1);
+	const padded = new Uint16Array(map.radiance.buffer, map.radiance.byteOffset, 20);
+	const changed = [0, 1, 2, 3, 4].filter(
+		(texel) =>
+			padded[texel * 4] !== halves[texel * 4] || padded[texel * 4 + 3] !== halves[texel * 4 + 3],
+	);
+	expect(changed).toEqual([1, 3]);
+});
+
+test('direction texels that are not unit vectors raise W1442 from the file’s own texels', () => {
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const direction = uniformDirection(4, 0, 127, 0);
+	direction.set([0, 100, 0], 3);
+	const { codes, warnings } = payloadCodes(file, litRadiance(), direction);
+	expect(codes).toEqual(['W1442']);
+	expect(warnings[0]?.message).toContain(
+		'1 of 4 texels of its direction file are not unit vectors',
+	);
+	expect(warnings[0]?.message).toContain('from 100.0 to 127.0 steps');
+	// A length within two steps of a unit vector counts as one.
+	direction.set([0, 125, 0], 3);
+	expect(payloadCodes(file, litRadiance(), direction).codes).toEqual([]);
+});
+
+test('directionCheck error refuses a direction fault in every build, and off skips the checks', () => {
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const direction = uniformDirection(4, 0, 127, 0);
+	direction.fill(0, 0, 3);
+	for (const dev of [true, false])
+		expect(() =>
+			payloadCodes(file, litRadiance(), direction, { dev, directionCheck: 'error' }),
+		).toThrow("directionCheck 'error' refused it for W1441: 1 of 4 texels");
+	expect(payloadCodes(file, litRadiance([5]), direction, { directionCheck: 'off' }).codes).toEqual([
+		'W1440',
+	]);
+	// A healthy direction passes the check.
+	expect(
+		payloadCodes(file, litRadiance(), uniformDirection(4, 0, 127, 0), { directionCheck: 'error' })
+			.codes,
+	).toEqual([]);
+});
+
+test('the report gives the files’ figures, the loaded figures and the memory', () => {
+	const file = mapFile(4, 4, 'rgb8', true, 2, 2);
+	const direction = uniformDirection(4, 0, 127, 0);
+	const unpadded = payloadCodes(file, litRadiance(), direction, { report: true }).report;
+	// A load that neither pads nor resamples measures its files once.
+	expect(unpadded?.loaded).toBe(unpadded?.file);
+	expect(unpadded?.file.radiance).toEqual({
+		width: 4,
+		height: 4,
+		texels: 16,
+		zero: 0,
+		zeroShare: 0,
+		enclosed: 0,
+	});
+	expect(unpadded?.file.direction).toMatchObject({
+		texels: 4,
+		zero: 0,
+		lengthMin: 127,
+		offUnit: 0,
+	});
+	expect(unpadded?.memory).toMatchObject({ radianceLevelBytes: 64, directionLevelBytes: 16 });
+	const padded = payloadCodes(file, litRadiance([15]), direction, {
+		report: true,
+		padding: 1,
+	}).report;
+	expect(padded?.file.radiance.zero).toBe(1);
+	expect(padded?.loaded.radiance.zero).toBe(0);
+	expect(padded?.loaded).not.toBe(padded?.file);
+});
+
+test('a proof-only map raises W1444, and a map past a memory limit raises W1445', () => {
+	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
+	/** The warnings of a map's metadata, with what the engine's other light maps take. */
+	const warn = (
+		file: BakedLightMapFile,
+		given: Partial<typeof room>,
+		others: Partial<OtherMemory> = {},
+	) =>
+		metadataWarnings(
+			file,
+			ADDRESS,
+			lightMapFileMemory(file, 8, false),
+			{ ...room, ...given },
+			{
+				engineBytes: 0,
+				gpuBytes: 0,
+				...others,
+			},
+		);
+	const file = mapFile(4, 4);
+	expect(warn(file, {})).toEqual([]);
+	const [warning] = warn({ ...file, metadata: { ...file.metadata, proofOnly: true } }, {});
+	expect(warning?.code).toBe('W1444');
+	expect(warning?.message).toStartWith(`proof-only light map; do not judge the venue: ${ADDRESS}`);
+	// Only the value true marks a proof.
+	for (const proofOnly of ['yes', 1, 'true', null, {}])
+		expect(warn({ ...file, metadata: { ...file.metadata, proofOnly } }, {})).toEqual([]);
+	// A 4096 x 4096 half-float map takes 128 MiB at level 0 and 32 MiB at level 1.
+	const big = mapFile(4096, 4096, 'rgba16float', true, 2048, 2048);
+	const MiB = 1024 * 1024;
+	const engine = warn(big, { engineRoomBytes: 150 * MiB });
+	expect(engine.map((each) => each.code)).toEqual(['W1445']);
+	expect(engine[0]?.message).toContain(
+		`light map ${ADDRESS}: its two levels need 160.0 MiB of engine memory, past the 150.0 MiB that the memory has left under its maximum`,
+	);
+	// The heap figure: the two files, 140 MiB; the padding's masks, copies and lists, 240 MiB; and
+	// the buffer of both levels, 160 MiB.
+	expect(engine[0]?.message).toContain(
+		"The load also makes up to 540.0 MiB of arrays on the page's JavaScript heap",
+	);
+	// The budget drops no level of a light map, so it weighs the map's levels with the textures that
+	// the engine holds at their fewest levels, and with the light maps that it is loading.
+	const budget = warn(big, { textureBudgetBytes: 128 * MiB });
+	expect(budget[0]?.message).toContain(
+		'its levels take 160.0 MiB of GPU memory, past the texture memory budget of 128.0 MiB, which drops no level of a light map',
+	);
+	expect(warn(big, { textureBudgetBytes: 160 * MiB })).toEqual([]);
+	// Two such maps each fit the Low preset's budget alone, and pass it together; so does one beside
+	// a page's own data textures of as many bytes.
+	expect(warn(big, { textureBudgetBytes: 256 * MiB })).toEqual([]);
+	const second = warn(big, { textureBudgetBytes: 256 * MiB }, { gpuBytes: 160 * MiB });
+	expect(second[0]?.message).toContain(
+		'its levels take 160.0 MiB of GPU memory, and the textures that the engine holds, at the fewest levels that the budget can leave them, and the light maps that it is loading take 160.0 MiB more, 320.0 MiB in all, past the texture memory budget of 256.0 MiB',
+	);
+	// Room enough raises nothing, until other loads in flight fill it.
+	expect(warn(big, { engineRoomBytes: 200 * MiB })).toEqual([]);
+	const crowded = warn(big, { engineRoomBytes: 200 * MiB }, { engineBytes: 50 * MiB });
+	expect(crowded[0]?.message).toContain(
+		'its two levels need 160.0 MiB of engine memory, and other light-map loads hold 50.0 MiB more until their uploads end, 210.0 MiB in all, past the 200.0 MiB',
+	);
+	// A memory without a maximum, as a single-threaded page has, has no room to pass.
+	expect(warn(big, { engineRoomBytes: -1 }, { engineBytes: 4096 * MiB })).toEqual([]);
+	// Both limits passed name both in one warning.
+	const both = warn(big, { engineRoomBytes: MiB, textureBudgetBytes: MiB });
+	expect(both).toHaveLength(1);
+	expect(both[0]?.message).toContain(
+		'under its maximum, so the load can fail for lack of memory; its levels take',
+	);
+});
+
+test('a write to the shared sRGB table changes no direction level that the engine writes', () => {
+	// A 2 x 2 rgb8 map whose direction level holds one texel, all axes zero.
+	const file = mapFile(2, 2, 'rgb8', true, 1, 1);
+	const map = readLightMapPayloads(
+		file,
+		new Uint8Array(2 * 2 * 3).fill(60).buffer,
+		new Int8Array(3).buffer,
+		[1, 1],
+		0,
+	);
+	const levels: Uint8Array[] = [];
+	const textures = {
+		fromDataLevels: ({ texels }: { texels: Uint8Array }) => {
+			levels.push(texels.slice());
+			return {};
+		},
+	} as unknown as Textures;
+	lightMapTextures(textures, map, 1, 1, 0, 'test');
+	directionSrgbBytes().fill(0);
+	lightMapTextures(textures, map, 1, 1, 0, 'test');
+	expect(levels[1]).toEqual(levels[0] as Uint8Array);
+	// The direction level follows the radiance's four texels of four bytes. A zero axis takes the
+	// byte nearest the middle of the range.
+	const zero = directionSrgbBytes()[127] as number;
+	expect(zero).toBeGreaterThan(0);
+	expect([...(levels[1] as Uint8Array).subarray(16, 19)]).toEqual([zero, zero, zero]);
+});
+
+test('the memory estimate counts every array that the load makes, and the most each can take', () => {
+	// One lit radiance texel and one lit direction texel leave every other texel to the padding,
+	// whose ring of 1 leaves zero texels for the loaded figures. The direction file is not at its
+	// level's size, so the load resamples it.
+	const file = mapFile(8, 6, 'rgba16float', true, 5, 7);
+	const radiance = new Uint8Array(8 * 6 * 8);
+	radiance.set([0, 60, 0, 60, 0, 60, 0, 60], 9 * 8);
+	const direction = new Int8Array(5 * 7 * 3);
+	direction.set([0, 127, 0], 12 * 3);
+	const checks: LightMapChecks = { report: true, dev: false, directionCheck: 'warn', padding: 1 };
+	const textures = {
+		fromData: () => ({}),
+		fromDataLevels: () => ({}),
+	} as unknown as Textures;
+	const load = () => {
+		const map = readLightMapPayloads(file, radiance.buffer, direction.buffer, [4, 3], 1);
+		checkLightMapPayloads(file, radiance.buffer, direction.buffer, map, ADDRESS, checks);
+		lightMapTextures(textures, map, 4, 3, 0, 'test');
+	};
+	// The first load makes the module's tables, which later loads share.
+	load();
+	const made = madeBytes(load);
+	const memory = lightMapFileMemory(file, 1, measuresPayloads(file, checks));
+	expect(made + radiance.length + direction.length).toBe(memory.hostBytes);
+	// A load with more lit texels makes shorter lists of unlit texels, within the figure.
+	radiance.fill(60);
+	radiance.fill(0, 0, 8);
+	expect(madeBytes(load) + radiance.length + direction.length).toBeLessThan(memory.hostBytes);
+});
+
+/**
+ * The bytes of the arrays of numbers that `run` makes, read by wrapping the constructors of each
+ * kind. A view of a buffer that exists makes no bytes.
+ */
+function madeBytes(run: () => void): number {
+	const kinds = [
+		'Uint8Array',
+		'Int8Array',
+		'Uint16Array',
+		'Int32Array',
+		'Uint32Array',
+		'Float32Array',
+		'Float64Array',
+	] as const;
+	const global = globalThis as unknown as Record<string, unknown>;
+	const kept = kinds.map((kind) => global[kind]);
+	let bytes = 0;
+	for (const kind of kinds) {
+		const made = global[kind] as Float64ArrayConstructor;
+		global[kind] = new Proxy(made, {
+			construct(target, args, newTarget) {
+				if (typeof args[0] === 'number') bytes += args[0] * target.BYTES_PER_ELEMENT;
+				return Reflect.construct(target, args, newTarget);
+			},
+		});
+	}
+	try {
+		run();
+	} finally {
+		kinds.forEach((kind, at) => {
+			global[kind] = kept[at];
+		});
+	}
+	return bytes;
+}
 
 test('a direction of another size blends its axes at the direction level’s texels', () => {
 	const text = JSON.stringify({

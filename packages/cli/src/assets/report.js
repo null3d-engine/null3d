@@ -3,6 +3,7 @@
 import { fullChain, ktx2Format, textureBytes } from '@null3d/engine/texture-memory';
 import { counted } from '../text.js';
 import { BLOCK } from './images.js';
+import { lightUvLines } from './light-uv-check.js';
 
 /** @import { Document, Mesh, Node } from '@gltf-transform/core' */
 /** @import { BakeSkip, TextureRecord } from './textures.js' */
@@ -11,6 +12,7 @@ import { BLOCK } from './images.js';
 /** @import { MeshLevels } from './levels.js' */
 /** @import { ClusterSummary } from './clusters.js' */
 /** @import { DrawBucket, ShaderList } from './shaders.js' */
+/** @import { LightUvReport } from './light-uv-check.js' */
 
 /**
  * @typedef {object} TextureGroup Textures of one size, format and color space. The engine keeps
@@ -77,6 +79,7 @@ import { BLOCK } from './images.js';
  *   first. Every object that draws with one key shares one pipeline.
  * @property {PresetWarning[]} budgetWarnings The quality presets whose texture memory budget the
  *   model's textures pass.
+ * @property {LightUvReport} [lightUvs] The light UV check, when the command ran it.
  */
 
 /**
@@ -534,7 +537,7 @@ export function shownBytes(bytes) {
  *
  * @param {number} count
  */
-const meshes = (count) => `${count} ${count === 1 ? 'mesh' : 'meshes'}`;
+const meshes = (count) => counted(count, 'mesh', 'meshes');
 
 /** The most meshes without a blocker whose reasons the terminal lists. */
 const LISTED_REASONS = 5;
@@ -712,6 +715,7 @@ export function reportLines(report) {
 		.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
 	if (parts.length > 0) lines.push(`  merged copies: ${parts.join(', ')}`);
 	lines.push(...spatialLines(report.spatial));
+	if (report.lightUvs) lines.push(...lightUvLines(report.lightUvs));
 	if (report.textures.length > 0) {
 		const m = report.textureMemory;
 		lines.push(

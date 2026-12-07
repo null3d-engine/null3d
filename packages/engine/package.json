@@ -79,6 +79,10 @@
 			"types": "./levels/pieces.d.ts",
 			"default": "./levels/pieces.js"
 		},
+		"./light-map-stats": {
+			"types": "./baked-light/stats.d.ts",
+			"default": "./baked-light/stats.js"
+		},
 		"./texture-memory": {
 			"types": "./textures/index.d.ts",
 			"default": "./textures/index.js"
@@ -99,6 +103,7 @@
 		"dist/wasm/*/*.wasm",
 		"vendor",
 		"levels",
+		"baked-light",
 		"textures",
 		"quality",
 		"docs",

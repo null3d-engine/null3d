@@ -11,6 +11,7 @@ import {
 } from '@null3d/engine/pieces-planner';
 import { MeshoptClusterizer, MeshoptEncoder } from 'meshoptimizer';
 import { lodOf, MSFT_LOD } from './lod-extension.js';
+import { areaCorners, collapsedTriangle, collapsedVertices } from './mesh-reader.js';
 
 /** @import { Document, Mesh, Node, PrimitiveTarget, Skin } from '@gltf-transform/core' */
 
@@ -638,6 +639,12 @@ function isFraction(accessor) {
 	return true;
 }
 
+/** The bits of a quantized texture coordinate. */
+const TEXCOORD_BITS = 16;
+
+/** The bits of a quantized vertex color. */
+const COLOR_BITS = 8;
+
 /**
  * Quantizes a stream of values from 0 to 1 to unsigned normalized integers of 8 or 16 bits.
  *
@@ -651,6 +658,43 @@ function quantizeFraction(accessor, bits) {
 	for (let i = 0; i < source.length; i++)
 		out[i] = Math.round(/** @type {number} */ (source[i]) * max);
 	accessor.setArray(out).setNormalized(true);
+}
+
+/**
+ * True when rounding texture coordinates to {@link TEXCOORD_BITS} bits would take the area of a
+ * triangle that has area as floats, by the engine's test of light map coordinates. A light map's
+ * charts can be narrower than one step, a sixteenth of a texel of a 4096 map, and the rounding
+ * then lays their corners on one line. The test reads the triangles that the engine's does.
+ *
+ * @param {Primitive[]} prims The primitives that read the streams.
+ * @param {string} semantic
+ * @param {Set<Accessor>} streams The streams that would take integers.
+ */
+function roundingCollapses(prims, semantic, streams) {
+	const max = 2 ** TEXCOORD_BITS - 1;
+	/** @param {number} v */
+	const step = (v) => Math.round(v * max);
+	for (const prim of prims) {
+		const accessor = prim.getAttribute(semantic);
+		if (!accessor || !streams.has(accessor)) continue;
+		const uv = /** @type {Float32Array} */ (accessor.getArray());
+		const indices = areaCorners(prim);
+		for (let t = 0; t < indices.length; t += 3) {
+			const ia = /** @type {number} */ (indices[t]);
+			const ib = /** @type {number} */ (indices[t + 1]);
+			const ic = /** @type {number} */ (indices[t + 2]);
+			if (collapsedVertices(uv, ia, ib, ic)) continue;
+			const ax = /** @type {number} */ (uv[ia * 2]);
+			const ay = /** @type {number} */ (uv[ia * 2 + 1]);
+			const bx = /** @type {number} */ (uv[ib * 2]);
+			const by = /** @type {number} */ (uv[ib * 2 + 1]);
+			const cx = /** @type {number} */ (uv[ic * 2]);
+			const cy = /** @type {number} */ (uv[ic * 2 + 1]);
+			if (collapsedTriangle(step(ax), step(ay), step(bx), step(by), step(cx), step(cy)))
+				return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -683,8 +727,10 @@ function quantizeWeights(accessor) {
  *
  * Texture coordinates and colors take one form across each group of meshes that shares a volume,
  * as positions do: when any stream of one attribute in a group holds a value outside 0 to 1, every
- * stream of that attribute in the group keeps its floats. A mesh's levels of detail are in its
- * group, and the engine draws a level only when its vertices take the base mesh's forms.
+ * stream of that attribute in the group keeps its floats. A set of texture coordinates also keeps
+ * its floats across the group when 16 bits would collapse one of its triangles, so a light map's
+ * narrow charts keep their area. A mesh's levels of detail are in its group, and the engine draws a
+ * level only when its vertices take the base mesh's forms.
  *
  * @param {Document} doc
  */
@@ -708,10 +754,14 @@ export function quantizeMeshes(doc) {
 					quantized = true;
 				}
 			}
+		// Every primitive that reads a stream counts, a strip or fan that shares it with a list too.
+		const readers = group.flatMap((mesh) => mesh.listPrimitives());
 		for (const [semantic, accessors] of fractions) {
 			if (!accessors.every(isFraction)) continue;
+			const color = semantic.startsWith('COLOR_');
+			if (!color && roundingCollapses(readers, semantic, new Set(accessors))) continue;
 			for (const accessor of accessors)
-				quantizeFraction(accessor, semantic.startsWith('COLOR_') ? 8 : 16);
+				quantizeFraction(accessor, color ? COLOR_BITS : TEXCOORD_BITS);
 			quantized = true;
 		}
 	}

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
 import { encodeOnce, groupHash } from './encoder-pool.js';
 import { pixelsKey } from './images.js';
+import { slotCoordinates, transformOf, uvTriangles } from './mesh-reader.js';
 import { WRAP } from './padding.js';
 
 /** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -156,19 +157,15 @@ export const codecFor = (kind, quality) =>
  */
 
 /**
- * The texture coordinates that a material slot reads: its set and its KHR_texture_transform.
+ * The texture coordinates that a material slot reads, as a key: its set and its
+ * KHR_texture_transform.
  *
  * @param {TextureInfo | null} info
  */
 function coordinates(info) {
 	if (!info) return '';
-	const transform = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
-	return JSON.stringify([
-		transform?.getTexCoord() ?? info.getTexCoord(),
-		transform?.getOffset() ?? [0, 0],
-		transform?.getRotation() ?? 0,
-		transform?.getScale() ?? [1, 1],
-	]);
+	const { set, offset, rotation, scale } = slotCoordinates(info);
+	return JSON.stringify([set, offset, rotation, scale]);
 }
 
 /**
@@ -563,86 +560,6 @@ const WRAP_CODES = new Map([
 	[10497, WRAP.repeat],
 ]);
 
-/** glTF's primitive modes. */
-const MODE = { points: 0, lines: 1, lineLoop: 2, lineStrip: 3, triangles: 4, strip: 5, fan: 6 };
-
-/**
- * The corners of each triangle that a primitive draws, as vertex indices, three per triangle.
- * Strips and fans become their triangles. A point becomes a triangle whose corners meet, and a
- * line one whose corners lie on it, so the texels they read count as island too.
- *
- * @param {number} mode
- * @param {(k: number) => number} vertex The vertex of the primitive's k-th index.
- * @param {number} count The primitive's indices.
- * @returns {number[]}
- */
-function triangleCorners(mode, vertex, count) {
-	/** @type {number[]} */
-	const out = [];
-	const v = vertex;
-	if (mode === MODE.triangles)
-		for (let k = 0; k + 2 < count; k += 3) out.push(v(k), v(k + 1), v(k + 2));
-	else if (mode === MODE.strip)
-		for (let k = 0; k + 2 < count; k++) out.push(v(k), v(k + 1), v(k + 2));
-	else if (mode === MODE.fan) for (let k = 1; k + 1 < count; k++) out.push(v(0), v(k), v(k + 1));
-	else if (mode === MODE.points) for (let k = 0; k < count; k++) out.push(v(k), v(k), v(k));
-	else if (mode === MODE.lines)
-		for (let k = 0; k + 1 < count; k += 2) out.push(v(k), v(k + 1), v(k + 1));
-	else {
-		for (let k = 0; k + 1 < count; k++) out.push(v(k), v(k + 1), v(k + 1));
-		if (mode === MODE.lineLoop && count > 1) out.push(v(count - 1), v(0), v(0));
-	}
-	return out;
-}
-
-/**
- * A slot's texture transform as the engine applies it: each coordinate rotated, then scaled,
- * then offset. That order matches three.js, and differs from the glTF extension's only for a
- * rotated map with a scale that differs between its axes. A slot with no rotation needs no sine
- * or cosine, so its coordinates do not depend on how a machine rounds them.
- *
- * @param {{ offset: number[], rotation: number, scale: number[] }} transform
- * @returns {(u: number, v: number, out: Float32Array, at: number) => void}
- */
-function transformOf({ offset, rotation, scale }) {
-	const [ox = 0, oy = 0] = offset;
-	const [sx = 1, sy = 1] = scale;
-	const c = rotation === 0 ? 1 : Math.cos(rotation);
-	const s = rotation === 0 ? 0 : Math.sin(rotation);
-	return (u, v, out, at) => {
-		out[at] = sx * (c * u + s * v) + ox;
-		out[at + 1] = sy * (-s * u + c * v) + oy;
-	};
-}
-
-/**
- * The texture coordinates of each triangle that a primitive draws, three pairs per triangle,
- * through a slot's texture transform. Empty for a primitive with no such set.
- *
- * @param {Primitive} primitive
- * @param {number} set
- * @param {ReturnType<typeof transformOf>} transform
- * @returns {Float32Array}
- */
-function uvTriangles(primitive, set, transform) {
-	const uv = primitive.getAttribute(`TEXCOORD_${set}`);
-	if (!uv) return new Float32Array(0);
-	const indices = primitive.getIndices();
-	const corners = triangleCorners(
-		primitive.getMode(),
-		indices ? (k) => indices.getScalar(k) : (k) => k,
-		indices ? indices.getCount() : uv.getCount(),
-	);
-	const out = new Float32Array(corners.length * 2);
-	/** @type {number[]} */
-	const value = [0, 0];
-	corners.forEach((vertex, k) => {
-		uv.getElement(vertex, value);
-		transform(/** @type {number} */ (value[0]), /** @type {number} */ (value[1]), out, k * 2);
-	});
-	return out;
-}
-
 /**
  * The share of the unit square of texture coordinates past which two equal triangles count as
  * one: marking a large triangle costs a pass over its rows, and tiled walls repeat the same large
@@ -730,13 +647,7 @@ export function textureCoverage(doc) {
 			if (!info) continue;
 			/** @type {Property[]} */
 			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
-			const t = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
-			const set = t?.getTexCoord() ?? info.getTexCoord();
-			const transform = {
-				offset: t?.getOffset() ?? [0, 0],
-				rotation: t?.getRotation() ?? 0,
-				scale: t?.getScale() ?? [1, 1],
-			};
+			const { set, ...transform } = slotCoordinates(info);
 			const wrapS = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat);
 			const wrapT = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat);
 			for (const owner of owners) {
