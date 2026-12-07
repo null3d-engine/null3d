@@ -99,15 +99,18 @@ function worstOff(frame: Frame, means: readonly number[]): number {
 const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 const PATHS = [
-	{ gpu: 'webgpu', tier: 'webgpu' },
-	{ gpu: 'webgl2', tier: 'webgl2' },
+	{ gpu: 'webgpu', tier: 'webgpu', switches: '' },
+	{ gpu: 'webgl2', tier: 'webgl2', switches: '' },
+	// Compatibility mode with MSAA starts on the 8-bit path, where no HDR color is drawn. FXAA is
+	// the mode that gives it HDR color, and so the packed format.
+	{ gpu: 'compat', tier: 'compat', switches: '&antialias=fxaa' },
 ] as const;
 
-for (const { gpu, tier } of PATHS)
+for (const { gpu, tier, switches } of PATHS)
 	test(`the small scene color dithers its steps on ${tier}`, async ({ page }) => {
 		test.setTimeout(120_000);
 		await page.setViewportSize({ width: 800, height: 600 });
-		const path = `scene-color-rounding.html?gpu=${gpu}&preset=high`;
+		const path = `scene-color-rounding.html?gpu=${gpu}&preset=high${switches}`;
 		const wide = await frameOf(page, `${path}&scene-format=rgba16f`);
 		const small = await frameOf(page, `${path}&scene-format=rg11b10`);
 		expect([wide.frame.width, wide.frame.height]).toEqual([800, 600]);
