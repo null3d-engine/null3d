@@ -2,13 +2,20 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Document } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRTextureTransform } from '@gltf-transform/extensions';
 import {
+	EXTMeshGPUInstancing,
+	KHRNodeVisibility,
+	KHRTextureTransform,
+} from '@gltf-transform/extensions';
+import {
+	areaCorners,
 	COLLAPSED_RATIO,
 	collapsedTriangle,
+	collapsedVertices,
 	decodedValues,
 	drawnCorners,
 	drawnPrimitives,
+	exactValues,
 	MODE,
 	slotCoordinates,
 	TRIANGLE_MODES,
@@ -66,6 +73,21 @@ describe('triangleCorners', () => {
 			);
 		expect(Array.from(drawnCorners(prim))).toEqual([3, 2, 1, 2, 0, 1]);
 	});
+
+	it('leaves out the joins of a stitched strip, and points and lines, from the triangles with area', () => {
+		const { doc, buffer, floats } = document();
+		const indices = (values: number[]) =>
+			doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(values)).setBuffer(buffer);
+		const positions = floats('VEC3', new Array(24).fill(0));
+		const strip = doc
+			.createPrimitive()
+			.setMode(MODE.strip)
+			.setAttribute('POSITION', positions)
+			.setIndices(indices([0, 1, 2, 3, 3, 4, 4, 5, 6, 7]));
+		expect(Array.from(areaCorners(strip))).toEqual([0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6]);
+		const lines = doc.createPrimitive().setMode(MODE.lines).setAttribute('POSITION', positions);
+		expect(areaCorners(lines)).toHaveLength(0);
+	});
 });
 
 describe('decodedValues', () => {
@@ -96,6 +118,18 @@ describe('decodedValues', () => {
 		const copy = decodedValues(floats);
 		copy[0] = 1;
 		expect(values[0]).toBe(0.25);
+	});
+
+	it('keeps full precision in exactValues, which decodedValues rounds once', () => {
+		const { doc, buffer } = document();
+		const unsigned = doc
+			.createAccessor()
+			.setType('SCALAR')
+			.setArray(new Uint16Array([32768]))
+			.setNormalized(true)
+			.setBuffer(buffer);
+		expect(exactValues(unsigned)[0]).toBe(32768 / 65535);
+		expect(decodedValues(unsigned)[0]).toBe(Math.fround(32768 / 65535));
 	});
 });
 
@@ -161,6 +195,15 @@ describe('collapsedTriangle', () => {
 		expect(Number(share)).toBe(COLLAPSED_RATIO);
 	});
 
+	it('reads stored integers in collapsedVertices, as the engine does, so a triangle on the edge of the test gets its answer', () => {
+		// The cross product is exactly the share of the longest edge squared.
+		const stored = new Uint16Array([0, 0, 30000, 10000, 2, 1]);
+		expect(collapsedVertices(stored, 0, 1, 2)).toBe(true);
+		// The same values rounded to floats after their decoding give the other answer.
+		const rounded = Array.from(stored, (v) => Math.fround(v / 65535));
+		expect(collapsedVertices(rounded, 0, 1, 2)).toBe(false);
+	});
+
 	it('gives a triangle the same answer at any size, so a small chart is not flat for its size', () => {
 		for (const scale of [1, 1e-3, 1e-6])
 			expect(collapsedTriangle(0, 0, scale, 0, 0, scale)).toBe(false);
@@ -198,12 +241,78 @@ describe('drawnPrimitives', () => {
 		]);
 	});
 
+	it('marks the primitives of a node that KHR_node_visibility hides, and of the nodes below it', () => {
+		const { doc, floats } = document();
+		const visibility = doc.createExtension(KHRNodeVisibility);
+		const node = (name: string) =>
+			doc
+				.createNode(name)
+				.setMesh(
+					doc
+						.createMesh(name)
+						.addPrimitive(
+							doc
+								.createPrimitive()
+								.setAttribute('POSITION', floats('VEC3', [0, 0, 0, 1, 0, 0, 0, 1, 0])),
+						),
+				);
+		const shown = node('shown').setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(true),
+		);
+		const hidden = node('hidden').setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(false),
+		);
+		hidden.addChild(node('child').addChild(node('grandchild')));
+		doc.createScene().addChild(shown).addChild(hidden).addChild(node('plain'));
+		const drawn = drawnPrimitives(doc).map((d) => [d.node.getName(), d.hidden]);
+		expect(Object.fromEntries(drawn)).toEqual({
+			shown: false,
+			hidden: true,
+			child: true,
+			grandchild: true,
+			plain: false,
+		});
+	});
+
 	it('refuses a model with no scene', () => {
 		expect(() => drawnPrimitives(new Document())).toThrow('it has no scene');
 	});
 });
 
-describe('worldNormals', () => {
+describe('worldPositions and worldNormals', () => {
+	it('decode packed integers at full precision, and round once after the matrix', () => {
+		const { doc, buffer } = document();
+		const packed = (values: number[]) =>
+			doc
+				.createAccessor()
+				.setType('VEC3')
+				.setArray(new Int16Array(values))
+				.setNormalized(true)
+				.setBuffer(buffer);
+		const stored = [12345, -23456, 30001, -7, 9999, 32767];
+		const prim = doc
+			.createPrimitive()
+			.setAttribute('POSITION', packed(stored))
+			.setAttribute('NORMAL', packed([20000, -11111, 0]));
+		const matrix = [3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 0.1, 0.2, 0.3, 1];
+		const offset = (i: number) => matrix[12 + (i % 3)]!;
+		const once = stored.map((v, i) => Math.fround(3 * (v / 32767) + offset(i)));
+		// Rounding each value to a float before the matrix gives other floats.
+		const twice = stored.map((v, i) => Math.fround(3 * Math.fround(v / 32767) + offset(i)));
+		expect(once).not.toEqual(twice);
+		expect(Array.from(worldPositions(prim, matrix)!)).toEqual(once);
+		const normal = [20000 / 32767, -11111 / 32767];
+		const length = Math.hypot(normal[0]!, normal[1]!);
+		const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+		expect(Array.from(worldNormals(prim, identity)!)).toEqual([
+			Math.fround(normal[0]! / length),
+			Math.fround(normal[1]! / length),
+			0,
+		]);
+	});
+
 	it('keeps normals of unit length, square to the surface, under a stretching matrix', () => {
 		const { doc, floats } = document();
 		const prim = doc

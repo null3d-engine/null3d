@@ -11,9 +11,9 @@ import { encodePng } from '../png.js';
 import { counted, shownPath } from '../text.js';
 import { decodeImage } from './images.js';
 import {
-	decodedValues,
 	drawnCorners,
 	drawnPrimitives,
+	exactValues,
 	normalMatrix,
 	slotCoordinates,
 	TRIANGLE_MODES,
@@ -52,7 +52,7 @@ files: <name>-impostor.json, which describes the bake, and the colour and surfac
 <name>-impostor-color.png and <name>-impostor-surface.png.
 
 The bake reads each material's base color factor and texture, its alpha mode and cutoff, and its
-double-sided flag. Base color textures must be PNG or JPEG images: bake the source model, not one
+double-sided flag. It leaves out a node that KHR_node_visibility hides, and the nodes below it. Base color textures must be PNG or JPEG images: bake the source model, not one
 that assets optimize wrote with KTX2 textures.
 
 Options:
@@ -126,7 +126,8 @@ export function impostorFileNames(input) {
 /**
  * The parts that a bake draws for a model: every triangle that a mesh of its scene draws, from
  * lists, strips and fans, once for each copy that the scene draws, in the scene's frame, with each
- * material's colour, coverage and sides.
+ * material's colour, coverage and sides. A node that KHR_node_visibility hides draws nothing, nor
+ * do the nodes below it.
  *
  * @param {Document} doc
  * @returns {{ parts: ImpostorBakePart[], min: [number, number, number], max: [number, number, number] }}
@@ -140,8 +141,8 @@ export function impostorParts(doc) {
 	const max = [-Infinity, -Infinity, -Infinity];
 	/** @type {Map<Texture, ImpostorBakeMap>} */
 	const images = new Map();
-	for (const { primitive, matrix } of drawnPrimitives(doc)) {
-		if (!TRIANGLE_MODES.has(primitive.getMode())) continue;
+	for (const { primitive, matrix, hidden } of drawnPrimitives(doc)) {
+		if (hidden || !TRIANGLE_MODES.has(primitive.getMode())) continue;
 		const part = primitivePart(primitive, matrix, images);
 		if (!part) continue;
 		const p = part.positions;
@@ -213,7 +214,7 @@ function primitivePart(primitive, matrix, images) {
 		}
 	}
 	const colorAccessor = primitive.getAttribute('COLOR_0');
-	const vertexColors = colorAccessor ? decodedValues(colorAccessor) : null;
+	const vertexColors = colorAccessor ? exactValues(colorAccessor) : null;
 	const size = colorAccessor?.getElementSize() ?? 4;
 	const colors = new Float32Array(count * 4);
 	for (let i = 0; i < count; i++) {

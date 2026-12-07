@@ -818,7 +818,7 @@ Each image is upright: its top left cell is the grid's first cell. In the sketch
 
 The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
 
-The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It reads a base color texture through its slot's `KHR_texture_transform`.
+The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 
 An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
 
@@ -1010,15 +1010,19 @@ For each mesh with the set, the report gives these facts:
 - The set's bounds: the least and greatest u and v of its triangles' corners.
 - The triangles with a corner outside 0 to 1. A light map does not repeat, so set 1 fails for them under `--strict`. Set 0 may repeat a texture.
 - The triangles without area, by the engine's light map check, as [What assets optimize preserves](#what-assets-optimize-preserves) gives it.
-- The triangles that overlap another triangle of the mesh. A corner or the middle of one lies inside the other, by more than one 16-bit step. Two overlapping triangles take their light from the same texels.
+- The triangles that overlap another triangle of the mesh by more than one 16-bit step. A corner or the middle of one lies inside the other, or the two cross. Two overlapping triangles take their light from the same texels.
 - The share of corners that lie inside another triangle of the mesh.
 - The area that the triangles cover, as a share of the unit square. Each triangle counts, so overlaps count more than once.
 
 The meshes with the largest share of faulty triangles come first. The report names the meshes without the set. It reads triangle lists, strips and fans, and leaves out points and lines. It also leaves out a triangle that names one vertex twice, since such a triangle draws nothing.
 
-The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts. The test misses two triangles that cross with no corner and no middle inside the other, such as long slivers that cross near their ends.
+The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts.
+
+Long slivers that cross near their ends overlap too, though no corner and no middle lies inside the other. A sliver that is at most about two steps wide counts only by its corners and its middle.
 
 The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffers, and 16-bit normalized integers as fractions from 0 to 1. Integers that are not normalized read as whole numbers, so their triangles lie outside 0 to 1. A light map reads them the same way, since it takes no texture transform.
+
+The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
 The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
 

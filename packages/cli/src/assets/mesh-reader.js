@@ -9,15 +9,19 @@
 //
 // The functions:
 // - `drawnPrimitives(doc)`: each primitive that the model's scene draws, once for each copy, with
-//   the copy's matrix in the scene's frame.
-// - `drawnCorners(primitive)`: the vertex of each corner of each triangle that it draws.
+//   the copy's matrix in the scene's frame, and whether KHR_node_visibility hides it.
+// - `drawnCorners(primitive)`: the vertex of each corner of each triangle that it draws, and
+//   `areaCorners(primitive)`: those of the triangles with three vertices, which the light map
+//   checks read.
 // - `worldPositions(primitive, matrix)` and `worldNormals(primitive, matrix)`: its vertices in the
 //   scene's frame.
 // - `slotCoordinates(info)`, `transformOf(transform)`, `vertexUvs(primitive, set, transform)` and
 //   `uvTriangles(primitive, set, transform)`: a set of texture coordinates, by vertex or by
 //   triangle corner, through a slot's texture transform.
-// - `collapsedTriangle(...)`: the test that a triangle's texture coordinates have no area.
-// - `decodedValues(accessor)`: an accessor's values as floats.
+// - `collapsedTriangle(...)` and `collapsedVertices(stored, a, b, c)`: the test that a triangle's
+//   texture coordinates have no area, the second on the values as the file stores them.
+// - `exactValues(accessor)` and `decodedValues(accessor)`: an accessor's values at full precision,
+//   or rounded to floats.
 import { MathUtils } from '@gltf-transform/core';
 
 /** @import { Accessor, Document, Mesh, Node, Primitive, TextureInfo } from '@gltf-transform/core' */
@@ -66,25 +70,35 @@ export const TRIANGLE_MODES = new Set([MODE.triangles, MODE.strip, MODE.fan]);
  * @property {number[]} matrix The copy's matrix in the scene's frame, column by column: the node's
  *   world matrix, times the copy's own transform for a node with EXT_mesh_gpu_instancing.
  * @property {number} copy The copy's row in the node's instancing, or 0.
+ * @property {boolean} hidden True when KHR_node_visibility hides the node or a node above it: the
+ *   engine draws nothing of it until a clip shows it.
  */
 
 /**
- * An accessor's values as floats, in a new array: normalized integers become the fractions that
- * glTF defines for them, from -1 or 0 to 1.
+ * An accessor's values at full precision, in a new array: normalized integers become the
+ * fractions that glTF defines for them, from -1 or 0 to 1.
  *
  * @param {Accessor} accessor
- * @returns {Float32Array<ArrayBuffer>}
+ * @returns {Float64Array<ArrayBuffer>}
  */
-export function decodedValues(accessor) {
-	const array = /** @type {ArrayLike<number>} */ (accessor.getArray());
-	const out = new Float32Array(array.length);
-	out.set(array);
+export function exactValues(accessor) {
+	const out = Float64Array.from(/** @type {ArrayLike<number>} */ (accessor.getArray()));
 	if (accessor.getNormalized()) {
 		const type = accessor.getComponentType();
 		for (let i = 0; i < out.length; i++)
 			out[i] = MathUtils.decodeNormalizedInt(/** @type {number} */ (out[i]), type);
 	}
 	return out;
+}
+
+/**
+ * An accessor's values as floats, in a new array: {@link exactValues}, each rounded once.
+ *
+ * @param {Accessor} accessor
+ * @returns {Float32Array<ArrayBuffer>}
+ */
+export function decodedValues(accessor) {
+	return Float32Array.from(exactValues(accessor));
 }
 
 /**
@@ -137,6 +151,31 @@ export function drawnCorners(primitive) {
 		indices ? (k) => /** @type {number} */ (indices[k]) : (k) => k,
 		count,
 	);
+}
+
+/**
+ * The vertex of each corner of each triangle with three vertices that a primitive of triangles,
+ * strips or fans draws. A triangle that names one vertex twice draws nothing, as the joins of a
+ * stitched strip do, and the engine's light map check skips it, so it is left out. Empty for
+ * points and lines.
+ *
+ * @param {Primitive} primitive
+ * @returns {Uint32Array}
+ */
+export function areaCorners(primitive) {
+	if (!TRIANGLE_MODES.has(primitive.getMode())) return new Uint32Array(0);
+	const corners = drawnCorners(primitive);
+	let kept = 0;
+	for (let t = 0; t + 2 < corners.length; t += 3) {
+		const a = /** @type {number} */ (corners[t]);
+		const b = /** @type {number} */ (corners[t + 1]);
+		const c = /** @type {number} */ (corners[t + 2]);
+		if (a === b || b === c || a === c) continue;
+		corners[kept++] = a;
+		corners[kept++] = b;
+		corners[kept++] = c;
+	}
+	return corners.slice(0, kept);
 }
 
 /**
@@ -193,16 +232,10 @@ export function vertexUvs(primitive, set, transform = AS_STORED) {
 	if (!uv) return null;
 	if (transform === AS_STORED) return decodedValues(uv);
 	// The transform reads each value at full precision, before it rounds to a float.
-	const array = /** @type {ArrayLike<number>} */ (uv.getArray());
-	const type = uv.getComponentType();
-	const normalized = uv.getNormalized();
-	/** @param {number} k */
-	const value = (k) =>
-		normalized
-			? MathUtils.decodeNormalizedInt(/** @type {number} */ (array[k]), type)
-			: /** @type {number} */ (array[k]);
-	const out = new Float32Array(array.length);
-	for (let at = 0; at + 1 < array.length; at += 2) transform(value(at), value(at + 1), out, at);
+	const values = exactValues(uv);
+	const out = new Float32Array(values.length);
+	for (let at = 0; at + 1 < values.length; at += 2)
+		transform(/** @type {number} */ (values[at]), /** @type {number} */ (values[at + 1]), out, at);
 	return out;
 }
 
@@ -265,6 +298,28 @@ export function collapsedTriangle(ax, ay, bx, by, cx, cy) {
 }
 
 /**
+ * {@link collapsedTriangle} for three vertices of a set of texture coordinates, read as the file
+ * stores them, two values for each vertex, as the engine reads them: integers stay integers, so a
+ * triangle on the edge of the test gets the engine's answer.
+ *
+ * @param {ArrayLike<number>} stored
+ * @param {number} a
+ * @param {number} b
+ * @param {number} c
+ */
+export function collapsedVertices(stored, a, b, c) {
+	const at = (/** @type {number} */ k) => /** @type {number} */ (stored[k]);
+	return collapsedTriangle(
+		at(a * 2),
+		at(a * 2 + 1),
+		at(b * 2),
+		at(b * 2 + 1),
+		at(c * 2),
+		at(c * 2 + 1),
+	);
+}
+
+/**
  * The inverse transpose of a matrix's upper three by three, column by column, with the
  * determinant's sign at index 9.
  *
@@ -309,13 +364,14 @@ export function normalMatrix(m) {
 export function worldPositions(primitive, matrix) {
 	const accessor = primitive.getAttribute('POSITION');
 	if (!accessor) return null;
-	const out = decodedValues(accessor);
+	const values = exactValues(accessor);
+	const out = new Float32Array(values.length);
 	/** @param {number} k */
 	const m = (k) => /** @type {number} */ (matrix[k]);
 	for (let at = 0; at < out.length; at += 3) {
-		const x = /** @type {number} */ (out[at]);
-		const y = /** @type {number} */ (out[at + 1]);
-		const z = /** @type {number} */ (out[at + 2]);
+		const x = /** @type {number} */ (values[at]);
+		const y = /** @type {number} */ (values[at + 1]);
+		const z = /** @type {number} */ (values[at + 2]);
 		for (let r = 0; r < 3; r++) out[at + r] = m(r) * x + m(4 + r) * y + m(8 + r) * z + m(12 + r);
 	}
 	return out;
@@ -333,11 +389,12 @@ export function worldNormals(primitive, matrix) {
 	const accessor = primitive.getAttribute('NORMAL');
 	if (!accessor) return null;
 	const n = normalMatrix(matrix);
-	const out = decodedValues(accessor);
+	const values = exactValues(accessor);
+	const out = new Float32Array(values.length);
 	for (let at = 0; at < out.length; at += 3) {
-		const x = /** @type {number} */ (out[at]);
-		const y = /** @type {number} */ (out[at + 1]);
-		const z = /** @type {number} */ (out[at + 2]);
+		const x = /** @type {number} */ (values[at]);
+		const y = /** @type {number} */ (values[at + 1]);
+		const z = /** @type {number} */ (values[at + 2]);
 		const nx = n[0] * x + n[3] * y + n[6] * z;
 		const ny = n[1] * x + n[4] * y + n[7] * z;
 		const nz = n[2] * x + n[5] * y + n[8] * z;
@@ -378,10 +435,10 @@ export function multiplyMatrices(a, b) {
 function copyMatrices(node) {
 	const world = node.getWorldMatrix();
 	const instancing = /** @type {any} */ (node.getExtension('EXT_mesh_gpu_instancing'));
-	/** @type {(semantic: string) => Float32Array | null} */
+	/** @type {(semantic: string) => Float64Array | null} */
 	const stream = (semantic) => {
 		const accessor = instancing?.getAttribute(semantic);
-		return accessor ? decodedValues(accessor) : null;
+		return accessor ? exactValues(accessor) : null;
 	};
 	const count = instancing?.listAttributes?.()[0]?.getCount() ?? 0;
 	if (count === 0) return [Array.from(world)];
@@ -405,7 +462,8 @@ function copyMatrices(node) {
 
 /**
  * Each primitive that the model's scene draws, once for each copy: the default scene, or else the
- * first. Throws for a model with no scene.
+ * first. Throws for a model with no scene. The primitives of a node that KHR_node_visibility hides,
+ * or whose parent it hides, are marked hidden.
  *
  * @param {Document} doc
  * @returns {DrawnPrimitive[]}
@@ -414,14 +472,29 @@ export function drawnPrimitives(doc) {
 	const root = doc.getRoot();
 	const scene = root.getDefaultScene() ?? root.listScenes()[0];
 	if (!scene) throw new Error('it has no scene');
+	/** @type {Map<Node, boolean>} */
+	const hiddenNodes = new Map();
+	/** @param {Node} node @returns {boolean} */
+	const hiddenOf = (node) => {
+		let hidden = hiddenNodes.get(node);
+		if (hidden === undefined) {
+			const parent = node.getParentNode();
+			hidden =
+				/** @type {any} */ (node.getExtension('KHR_node_visibility'))?.getVisible() === false ||
+				(parent !== null && hiddenOf(parent));
+			hiddenNodes.set(node, hidden);
+		}
+		return hidden;
+	};
 	/** @type {DrawnPrimitive[]} */
 	const drawn = [];
 	scene.traverse((/** @type {Node} */ node) => {
 		const mesh = node.getMesh();
 		if (!mesh) return;
+		const hidden = hiddenOf(node);
 		copyMatrices(node).forEach((matrix, copy) => {
 			for (const primitive of mesh.listPrimitives())
-				drawn.push({ node, mesh, primitive, matrix, copy });
+				drawn.push({ node, mesh, primitive, matrix, copy, hidden });
 		});
 	});
 	return drawn;

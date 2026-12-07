@@ -290,6 +290,51 @@ describe('assets uv-audit', () => {
 		expect(data.lightMapUv?.total).toBe(json.totals.collapsed);
 	});
 
+	it('reads a 16-bit set as the file stores it, so a triangle on the edge of the test counts as the engine counts it', async () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const prim = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				doc
+					.createAccessor()
+					.setType('VEC3')
+					.setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+					.setBuffer(buffer),
+			)
+			.setAttribute(
+				'TEXCOORD_1',
+				doc
+					.createAccessor()
+					.setType('VEC2')
+					// The cross product is exactly the share of the longest edge squared.
+					.setArray(new Uint16Array([0, 0, 30000, 10000, 2, 1]))
+					.setNormalized(true)
+					.setBuffer(buffer),
+			);
+		doc
+			.createScene()
+			.addChild(doc.createNode('edge').setMesh(doc.createMesh('edge').addPrimitive(prim)));
+		const path = join(scratch, 'edge.glb');
+		await new NodeIO().write(path, doc);
+		const report = join(scratch, 'edge.json');
+		expect((await audit(path, '--report', report)).code).toBe(0);
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		expect(json.totals).toMatchObject({ triangles: 1, collapsed: 1 });
+		const url = 'https://example.com/edge.glb';
+		const data = parseGltf(
+			readContainer(readFileSync(path), url),
+			new Map(),
+			url,
+			{},
+			[],
+			undefined,
+			true,
+		);
+		expect(data.lightMapUv?.total).toBe(1);
+	});
+
 	it('finds no overlap in a grid whose triangles share corners, read through shuffled indices', async () => {
 		const side = 8;
 		const corners: number[][] = [];
@@ -357,6 +402,83 @@ describe('assets uv-audit', () => {
 				triangles: count,
 				collapsed: 0,
 				overlapping: count,
+				cornersInside: 0,
+			});
+		},
+		scaledBudget(60_000),
+	);
+
+	it('finds two slivers that cross with no corner and no middle inside the other', async () => {
+		// One sliver runs across the square to a short base at its right; the other runs up to a
+		// short base at its top, and crosses the first near that base.
+		const path = await model('crossing', {
+			crossing: [
+				{
+					corners: [
+						[0.1, 0.2],
+						[0.9, 0.24],
+						[0.9, 0.26],
+						[0.85, 0.1],
+						[0.86, 0.9],
+						[0.84, 0.9],
+					],
+				},
+			],
+			beside: [{ corners: quad(0.1, 0.5, 0.4, 0.8) }],
+		});
+		const report = join(scratch, 'crossing.json');
+		expect((await audit(path, '--report', report)).code).toBe(0);
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		expect(json.meshes.find((m) => m.name === 'crossing')).toMatchObject({
+			overlapping: 2,
+			cornersInside: 0,
+		});
+		expect(json.meshes.find((m) => m.name === 'beside')).toMatchObject({ overlapping: 0 });
+	});
+
+	it(
+		'audits slivers that lie side by side, and slivers that all cross at one place, within a few seconds',
+		async () => {
+			// A fan of slivers around one corner lies side by side; a star of slivers crosses at its
+			// middle, where no corner and no middle lies.
+			const fan: number[][] = [];
+			const sides = 50_000;
+			for (let k = 0; k < sides; k++) {
+				const a = (2 * Math.PI * k) / sides;
+				const b = (2 * Math.PI * (k + 1)) / sides;
+				fan.push(
+					[0.5, 0.5],
+					[0.5 + 0.45 * Math.cos(a), 0.5 + 0.45 * Math.sin(a)],
+					[0.5 + 0.45 * Math.cos(b), 0.5 + 0.45 * Math.sin(b)],
+				);
+			}
+			const star: number[][] = [];
+			const rays = 25_000;
+			const half = 5e-5;
+			for (let k = 0; k < rays; k++) {
+				const dx = Math.cos((Math.PI * k) / rays);
+				const dy = Math.sin((Math.PI * k) / rays);
+				star.push(
+					[0.5 - 0.45 * dx, 0.5 - 0.45 * dy],
+					[0.5 + 0.45 * dx - half * dy, 0.5 + 0.45 * dy + half * dx],
+					[0.5 + 0.45 * dx + half * dy, 0.5 + 0.45 * dy - half * dx],
+				);
+			}
+			const path = await model('slivers', { fan: [{ corners: fan }], star: [{ corners: star }] });
+			const report = join(scratch, 'slivers.json');
+			const start = performance.now();
+			expect((await audit(path, '--report', report)).code).toBe(0);
+			// About a second on an idle machine; a test of each pair of slivers that a cell lists
+			// takes minutes.
+			expect(performance.now() - start).toBeLessThan(scaledBudget(5_000));
+			const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+			expect(json.meshes.find((m) => m.name === 'fan')).toMatchObject({
+				triangles: sides,
+				overlapping: 0,
+			});
+			expect(json.meshes.find((m) => m.name === 'star')).toMatchObject({
+				triangles: rays,
+				overlapping: rays,
 				cornersInside: 0,
 			});
 		},

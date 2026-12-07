@@ -7,15 +7,15 @@ import { basename, dirname, extname, resolve } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import {
-	collapsedTriangle,
-	drawnCorners,
+	areaCorners,
+	collapsedVertices,
+	exactValues,
 	SIXTEEN_BIT_STEP,
 	TRIANGLE_MODES,
-	vertexUvs,
 } from './mesh-reader.js';
 import { glTFIO, readModel } from './pipeline.js';
 
-/** @import { Document, Mesh } from '@gltf-transform/core' */
+/** @import { Accessor, Document, Mesh } from '@gltf-transform/core' */
 
 const OPTIONS = /** @type {const} */ ({
 	set: { type: 'string', default: '1' },
@@ -28,14 +28,14 @@ export const HELP = `Usage: bunx @null3d/cli assets uv-audit <model.glb|model.gl
 
 Measures one set of a model's texture coordinates, mesh by mesh, as a light map reads them: as the
 file stores them, with no texture transform. For each mesh it gives the set's bounds, the
-triangles with a corner outside 0 to 1, the triangles whose coordinates have no area, the share of
-corners that lie inside another triangle of the same mesh, and the area that the triangles cover.
-The meshes with the most faults come first.
+triangles with a corner outside 0 to 1, the triangles whose coordinates have no area, the
+triangles that overlap another triangle of the same mesh, the share of corners that lie inside
+one, and the area that the triangles cover. The meshes with the most faults come first.
 
 A triangle has no area when the cross product of its edges is at most 1e-5 of its longest edge,
-squared: the engine's light map check. A triangle overlaps when one of its corners or its middle
-lies inside another triangle of the mesh by more than one 16-bit step, 1/65,535. Points and lines
-are left out.
+squared: the engine's light map check, on the values as the file stores them. A triangle overlaps
+another triangle of the mesh by more than one 16-bit step, 1/65,535, when a corner or its middle
+lies inside the other, or when the two cross. Points and lines are left out.
 
 Options:
   --set <0|1>            The set of texture coordinates: 1, the set that a bake usually gives
@@ -104,8 +104,8 @@ export function parseUvAuditArgs(args) {
  * @property {number} collapsed The triangles whose coordinates have no area.
  * @property {number} corners The triangles' corners, three per triangle.
  * @property {number} cornersInside Those that lie inside another triangle of the mesh.
- * @property {number} overlapping The triangles with a corner or their middle inside another
- *   triangle of the mesh.
+ * @property {number} overlapping The triangles that overlap another triangle of the mesh: a
+ *   corner or the middle of one lies inside the other, or the two cross.
  * @property {number} area The area that the triangles cover, in units of the unit square, with
  *   overlaps counted each time.
  */
@@ -124,32 +124,47 @@ export function parseUvAuditArgs(args) {
  */
 
 /**
- * The triangles of a mesh in one set, six values each, without those that name one vertex twice,
- * or null for a mesh without the set.
+ * The triangles of a mesh in one set that the engine's check reads, six values each at full
+ * precision, and 1 for each whose stored values have no area. Null for a mesh of triangles
+ * without the set.
  *
  * @param {Mesh} mesh
  * @param {number} set
+ * @returns {{ uvs: Float64Array, flat: Uint8Array } | null}
  */
 function meshTriangles(mesh, set) {
-	/** @type {number[]} */
-	const uvs = [];
-	let found = false;
+	/** @type {{ corners: Uint32Array, uv: Accessor }[]} */
+	const parts = [];
+	let triangles = 0;
 	for (const prim of mesh.listPrimitives()) {
-		if (!TRIANGLE_MODES.has(prim.getMode())) continue;
-		const values = vertexUvs(prim, set);
-		if (!values) continue;
-		found = true;
-		const corners = drawnCorners(prim);
-		for (let t = 0; t + 2 < corners.length; t += 3) {
-			const a = /** @type {number} */ (corners[t]);
-			const b = /** @type {number} */ (corners[t + 1]);
-			const c = /** @type {number} */ (corners[t + 2]);
-			if (a === b || b === c || a === c) continue;
-			for (const v of [a, b, c])
-				uvs.push(/** @type {number} */ (values[v * 2]), /** @type {number} */ (values[v * 2 + 1]));
+		const uv = prim.getAttribute(`TEXCOORD_${set}`);
+		if (!uv || !TRIANGLE_MODES.has(prim.getMode())) continue;
+		const corners = areaCorners(prim);
+		parts.push({ corners, uv });
+		triangles += corners.length / 3;
+	}
+	if (parts.length === 0) return null;
+	const uvs = new Float64Array(triangles * 6);
+	const flat = new Uint8Array(triangles);
+	let t = 0;
+	for (const { corners, uv } of parts) {
+		const stored = /** @type {ArrayLike<number>} */ (uv.getArray());
+		const values = exactValues(uv);
+		for (let k = 0; k < corners.length; k += 3, t++) {
+			const a = /** @type {number} */ (corners[k]);
+			const b = /** @type {number} */ (corners[k + 1]);
+			const c = /** @type {number} */ (corners[k + 2]);
+			if (collapsedVertices(stored, a, b, c)) flat[t] = 1;
+			const at = t * 6;
+			uvs[at] = /** @type {number} */ (values[a * 2]);
+			uvs[at + 1] = /** @type {number} */ (values[a * 2 + 1]);
+			uvs[at + 2] = /** @type {number} */ (values[b * 2]);
+			uvs[at + 3] = /** @type {number} */ (values[b * 2 + 1]);
+			uvs[at + 4] = /** @type {number} */ (values[c * 2]);
+			uvs[at + 5] = /** @type {number} */ (values[c * 2 + 1]);
 		}
 	}
-	return found ? Float64Array.from(uvs) : null;
+	return { uvs, flat };
 }
 
 /**
@@ -252,168 +267,351 @@ function sortedCorners(uvs) {
 	return out;
 }
 
-/** The most cells along a side of the grid that the search starts from. */
+/** The most cells along a side of a search's first grid. */
 const GRID_SIDE = 1024;
 
 /**
- * The places in cells that the search's grid may hold for each triangle, past which its cells
+ * The places in cells that a search's first grid may hold for each triangle, past which its cells
  * grow: a mesh of large triangles over one another, such as one whose every face maps to the whole
  * texture, would otherwise fill a fine grid.
  */
 const PLACES_PER_TRIANGLE = 16;
 
-/** The places that the search's grid may hold for any mesh, 64 MB of them. */
-const MIN_PLACES = 2 ** 24;
+/** The places that a search's first grid may hold for any mesh. */
+const MIN_PLACES = 2 ** 20;
 
 /**
- * The deepest that the search halves a box. Past it, a box a few billionths of the set's bounds
- * across tests each of its points against each of its triangles.
+ * The deepest that a search halves a box. Past it, a box a few billionths of the set's bounds
+ * across tests what it holds one against another.
  */
 const MAX_DEPTH = 64;
 
-/** The points or triangles at or below which a box tests each point against each triangle. */
+/** The points or triangles at or below which a box tests what it holds one against another. */
 const FEW = 8;
 
-/**
- * Writes a triangle's edges into `lines` at `at` as lines whose value at a point is its distance
- * from the edge, positive inside: three values for each edge, its unit normal and its offset.
- * Returns false when no point lies inside the triangle by more than {@link INSIDE_MARGIN}, which
- * is so when the circle that fits inside it is no wider than that.
- *
- * @param {Float64Array} uvs
- * @param {number} k The triangle's first value.
- * @param {Float64Array} lines
- * @param {number} at
- */
-function edgeLines(uvs, k, lines, at) {
-	const ax = /** @type {number} */ (uvs[k]);
-	const ay = /** @type {number} */ (uvs[k + 1]);
-	const bx = /** @type {number} */ (uvs[k + 2]);
-	const by = /** @type {number} */ (uvs[k + 3]);
-	const cx = /** @type {number} */ (uvs[k + 4]);
-	const cy = /** @type {number} */ (uvs[k + 5]);
-	const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-	const sign = Math.sign(cross);
-	let perimeter = 0;
-	const corners = [ax, ay, bx, by, cx, cy, ax, ay];
-	for (let e = 0; e < 3; e++) {
-		const x0 = /** @type {number} */ (corners[e * 2]);
-		const y0 = /** @type {number} */ (corners[e * 2 + 1]);
-		const dx = /** @type {number} */ (corners[e * 2 + 2]) - x0;
-		const dy = /** @type {number} */ (corners[e * 2 + 3]) - y0;
-		const length = Math.sqrt(dx * dx + dy * dy);
-		perimeter += length;
-		const nx = (-dy * sign) / length;
-		const ny = (dx * sign) / length;
-		lines[at + e * 3] = nx;
-		lines[at + e * 3 + 1] = ny;
-		lines[at + e * 3 + 2] = nx * x0 + ny * y0;
-	}
-	return Math.abs(cross) / perimeter > INSIDE_MARGIN;
-}
+/** @typedef {[number, number, number, number]} Box A box's least u and v, then its greatest. */
 
 /**
- * For each point, whether it lies inside one of the held triangles other than its own by more
- * than {@link INSIDE_MARGIN} from each edge.
+ * The held triangles of a mesh as the searches read them: each shrunk by {@link INSIDE_MARGIN} from
+ * each edge, to the points that lie inside it by more than that.
  *
- * The search starts from a grid over the points, whose cells list the triangles whose bounds reach
- * them. It halves a cell along its longer side until few points or few triangles are left in it,
- * and keeps for each half the triangles that may hold one of its points. A triangle that holds the
- * whole half covers its points, and two such triangles end the search there. So a pile of corners
- * at one place, which every triangle around it touches but none holds, costs a few halvings rather
- * than a test against each of those triangles.
+ * @typedef {object} Shapes
+ * @property {number[]} held The triangles, by their index in the mesh.
+ * @property {Float64Array} lines Three lines for each triangle, three values each: a unit normal
+ *   that points inside, and an offset, so a point's distance inside the edge is the normal times
+ *   the point, less the offset.
+ * @property {Float64Array} corners Six values for each triangle: the corners of its shrunk shape.
+ * @property {Float64Array} bounds Four values for each triangle: its shrunk shape's least u and v,
+ *   then its greatest.
+ * @property {number[]} live The triangles whose shrunk shape is not empty, by their index in
+ *   `held`. The others are too thin to hold a point by the margin.
+ */
+
+/**
+ * The shrunk shapes of the held triangles.
  *
  * @param {Float64Array} uvs Six values for each triangle.
- * @param {number[]} held The triangles that may hold the points.
- * @param {Float64Array} px
- * @param {Float64Array} py
- * @param {Int32Array} self Each point's own triangle, which never counts, or -1.
+ * @param {number[]} held
+ * @returns {Shapes}
  */
-function coveredPoints(uvs, held, px, py, self) {
+function shapesOf(uvs, held) {
 	const lines = new Float64Array(held.length * 9);
-	/** Each held triangle's bounds: least u and v, then greatest. */
+	const corners = new Float64Array(held.length * 6);
 	const bounds = new Float64Array(held.length * 4);
 	/** @type {number[]} */
 	const live = [];
+	const at = new Float64Array(8);
 	for (let i = 0; i < held.length; i++) {
 		const k = /** @type {number} */ (held[i]) * 6;
-		if (!edgeLines(uvs, k, lines, i * 9)) continue;
+		for (let c = 0; c < 6; c++) at[c] = /** @type {number} */ (uvs[k + c]);
+		at[6] = /** @type {number} */ (at[0]);
+		at[7] = /** @type {number} */ (at[1]);
+		const ax = /** @type {number} */ (uvs[k]);
+		const ay = /** @type {number} */ (uvs[k + 1]);
+		const bx = /** @type {number} */ (uvs[k + 2]);
+		const by = /** @type {number} */ (uvs[k + 3]);
+		const cx = /** @type {number} */ (uvs[k + 4]);
+		const cy = /** @type {number} */ (uvs[k + 5]);
+		const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+		const sign = Math.sign(cross);
+		let perimeter = 0;
+		const l = i * 9;
+		for (let e = 0; e < 3; e++) {
+			const x0 = /** @type {number} */ (at[e * 2]);
+			const y0 = /** @type {number} */ (at[e * 2 + 1]);
+			const dx = /** @type {number} */ (at[e * 2 + 2]) - x0;
+			const dy = /** @type {number} */ (at[e * 2 + 3]) - y0;
+			const length = Math.sqrt(dx * dx + dy * dy);
+			perimeter += length;
+			const nx = (-dy * sign) / length;
+			const ny = (dx * sign) / length;
+			lines[l + e * 3] = nx;
+			lines[l + e * 3 + 1] = ny;
+			lines[l + e * 3 + 2] = nx * x0 + ny * y0;
+		}
+		// The circle that fits inside the triangle must be wider than the margin for any point to
+		// lie inside it by that much.
+		if (!(Math.abs(cross) / perimeter > INSIDE_MARGIN)) continue;
 		live.push(i);
-		const au = /** @type {number} */ (uvs[k]);
-		const av = /** @type {number} */ (uvs[k + 1]);
-		const bu = /** @type {number} */ (uvs[k + 2]);
-		const bv = /** @type {number} */ (uvs[k + 3]);
-		const cu = /** @type {number} */ (uvs[k + 4]);
-		const cv = /** @type {number} */ (uvs[k + 5]);
-		bounds[i * 4] = Math.min(au, bu, cu);
-		bounds[i * 4 + 1] = Math.min(av, bv, cv);
-		bounds[i * 4 + 2] = Math.max(au, bu, cu);
-		bounds[i * 4 + 3] = Math.max(av, bv, cv);
+		// Each corner of the shrunk shape is where two edges' lines, moved in by the margin, meet.
+		let u0 = Infinity;
+		let v0 = Infinity;
+		let u1 = -Infinity;
+		let v1 = -Infinity;
+		for (let e = 0; e < 3; e++) {
+			const f = (e + 1) % 3;
+			const ax = /** @type {number} */ (lines[l + e * 3]);
+			const ay = /** @type {number} */ (lines[l + e * 3 + 1]);
+			const ac = /** @type {number} */ (lines[l + e * 3 + 2]) + INSIDE_MARGIN;
+			const bx = /** @type {number} */ (lines[l + f * 3]);
+			const by = /** @type {number} */ (lines[l + f * 3 + 1]);
+			const bc = /** @type {number} */ (lines[l + f * 3 + 2]) + INSIDE_MARGIN;
+			const det = ax * by - ay * bx;
+			const u = (ac * by - ay * bc) / det;
+			const v = (ax * bc - ac * bx) / det;
+			corners[i * 6 + e * 2] = u;
+			corners[i * 6 + e * 2 + 1] = v;
+			if (u < u0) u0 = u;
+			if (u > u1) u1 = u;
+			if (v < v0) v0 = v;
+			if (v > v1) v1 = v;
+		}
+		bounds[i * 4] = u0;
+		bounds[i * 4 + 1] = v0;
+		bounds[i * 4 + 2] = u1;
+		bounds[i * 4 + 3] = v1;
 	}
-	const covered = new Uint8Array(px.length);
-	/**
-	 * Whether the held triangle at `i` holds a point.
-	 *
-	 * @param {number} i
-	 * @param {number} x
-	 * @param {number} y
-	 */
-	const holds = (i, x, y) => {
-		const k = i * 9;
-		for (let e = k; e < k + 9; e += 3)
-			if (
-				/** @type {number} */ (lines[e]) * x +
-					/** @type {number} */ (lines[e + 1]) * y -
-					/** @type {number} */ (lines[e + 2]) <=
-				INSIDE_MARGIN
-			)
-				return false;
-		return true;
-	};
-	/**
-	 * How the held triangle at `i` meets a box: 0 when it holds none of its points, 2 when it holds
-	 * all of them, and 1 otherwise. A triangle within the box holds some of its points, and one
-	 * whose bounds miss the box holds none. Otherwise the lines' values over the box are least and
-	 * most at its corners.
-	 *
-	 * @param {number} i
-	 * @param {number} x0
-	 * @param {number} y0
-	 * @param {number} x1
-	 * @param {number} y1
-	 */
-	const reach = (i, x0, y0, x1, y1) => {
-		const b = i * 4;
+	return { held, lines, corners, bounds, live };
+}
+
+/**
+ * Whether a held triangle holds a point by more than {@link INSIDE_MARGIN}.
+ *
+ * @param {Shapes} shapes
+ * @param {number} i The triangle's index in `held`.
+ * @param {number} x
+ * @param {number} y
+ */
+function holds({ lines }, i, x, y) {
+	const k = i * 9;
+	for (let e = k; e < k + 9; e += 3)
+		if (
+			/** @type {number} */ (lines[e]) * x +
+				/** @type {number} */ (lines[e + 1]) * y -
+				/** @type {number} */ (lines[e + 2]) <=
+			INSIDE_MARGIN
+		)
+			return false;
+	return true;
+}
+
+/** {@link reach} of a shape that misses a box, crosses it, and holds all of it. */
+const MISSES = 0;
+const CROSSES = 1;
+const HOLDS = 2;
+
+/**
+ * How a held triangle's shrunk shape meets a box. The two are convex, so they meet unless a side
+ * of the box or a line of the shape parts them; a line's values over the box are least and most at
+ * the box's corners.
+ *
+ * @param {Shapes} shapes
+ * @param {number} i
+ * @param {Box} box
+ */
+function reach(shapes, i, box) {
+	const { lines, bounds } = shapes;
+	const x0 = box[0];
+	const y0 = box[1];
+	const x1 = box[2];
+	const y1 = box[3];
+	const b = i * 4;
+	const u0 = /** @type {number} */ (bounds[b]);
+	const v0 = /** @type {number} */ (bounds[b + 1]);
+	const u1 = /** @type {number} */ (bounds[b + 2]);
+	const v1 = /** @type {number} */ (bounds[b + 3]);
+	if (u1 <= x0 || u0 >= x1 || v1 <= y0 || v0 >= y1) return MISSES;
+	if (u0 >= x0 && u1 <= x1 && v0 >= y0 && v1 <= y1) return CROSSES;
+	const k = i * 9;
+	let all = true;
+	for (let e = k; e < k + 9; e += 3) {
+		const nx = /** @type {number} */ (lines[e]);
+		const ny = /** @type {number} */ (lines[e + 1]);
+		const offset = /** @type {number} */ (lines[e + 2]) + INSIDE_MARGIN;
+		if (nx * (nx > 0 ? x1 : x0) + ny * (ny > 0 ? y1 : y0) - offset <= 0) return MISSES;
+		if (nx * (nx > 0 ? x0 : x1) + ny * (ny > 0 ? y0 : y1) - offset <= 0) all = false;
+	}
+	return all ? HOLDS : CROSSES;
+}
+
+/**
+ * Whether a line of one held triangle's shrunk shape has all of another's shrunk corners on its
+ * far side, which parts the two shapes.
+ *
+ * @param {Shapes} shapes
+ * @param {number} a
+ * @param {number} b
+ */
+function parts({ lines, corners }, a, b) {
+	const c = b * 6;
+	for (let e = a * 9; e < a * 9 + 9; e += 3) {
+		const nx = /** @type {number} */ (lines[e]);
+		const ny = /** @type {number} */ (lines[e + 1]);
+		const offset = /** @type {number} */ (lines[e + 2]) + INSIDE_MARGIN;
+		let parted = true;
+		for (let p = c; p < c + 6 && parted; p += 2)
+			parted =
+				nx * /** @type {number} */ (corners[p]) + ny * /** @type {number} */ (corners[p + 1]) <=
+				offset;
+		if (parted) return true;
+	}
+	return false;
+}
+
+/**
+ * Whether two held triangles' shrunk shapes meet: the two are convex, so they meet unless a line
+ * of one parts them.
+ *
+ * @param {Shapes} shapes
+ * @param {number} i
+ * @param {number} j
+ */
+function meet(shapes, i, j) {
+	return !parts(shapes, i, j) && !parts(shapes, j, i);
+}
+
+/**
+ * A grid over a box, whose cells list the live triangles whose shrunk bounds reach them. Its side
+ * starts at `side` and halves until the lists fit {@link MIN_PLACES}, or
+ * {@link PLACES_PER_TRIANGLE} for each triangle when that is more.
+ *
+ * @param {Shapes} shapes
+ * @param {Box} box
+ * @param {number} side
+ */
+function firstGrid({ bounds, live }, [x0, y0, x1, y1], side) {
+	const width = Math.max(x1 - x0, Number.MIN_VALUE);
+	const height = Math.max(y1 - y0, Number.MIN_VALUE);
+	/** Each live triangle's shrunk bounds as shares of the box. */
+	const share = new Float64Array(live.length * 4);
+	for (let k = 0; k < live.length; k++) {
+		const b = /** @type {number} */ (live[k]) * 4;
 		const u0 = /** @type {number} */ (bounds[b]);
 		const v0 = /** @type {number} */ (bounds[b + 1]);
 		const u1 = /** @type {number} */ (bounds[b + 2]);
 		const v1 = /** @type {number} */ (bounds[b + 3]);
-		if (u1 < x0 || u0 > x1 || v1 < y0 || v0 > y1) return 0;
-		if (u0 >= x0 && u1 <= x1 && v0 >= y0 && v1 <= y1) return 1;
-		const k = i * 9;
-		let all = true;
-		for (let e = k; e < k + 9; e += 3) {
-			const nx = /** @type {number} */ (lines[e]);
-			const ny = /** @type {number} */ (lines[e + 1]);
-			const offset = /** @type {number} */ (lines[e + 2]);
-			const most = nx * (nx > 0 ? x1 : x0) + ny * (ny > 0 ? y1 : y0) - offset;
-			if (most <= INSIDE_MARGIN) return 0;
-			if (nx * (nx > 0 ? x0 : x1) + ny * (ny > 0 ? y0 : y1) - offset <= INSIDE_MARGIN) all = false;
+		share[k * 4] = (u0 - x0) / width;
+		share[k * 4 + 1] = (v0 - y0) / height;
+		share[k * 4 + 2] = (u1 - x0) / width;
+		share[k * 4 + 3] = (v1 - y0) / height;
+	}
+	let n = Math.min(GRID_SIDE, Math.max(1, side));
+	/** The cell along one side that a share of the box falls in. @param {number} at */
+	const cellOf = (at) => Math.min(n - 1, Math.max(0, Math.floor(at * n)));
+	/**
+	 * Calls a visitor for each cell that each live triangle's bounds reach.
+	 *
+	 * @param {(cell: number, k: number) => void} visit
+	 */
+	const each = (visit) => {
+		for (let k = 0; k < live.length; k++) {
+			const u0 = cellOf(/** @type {number} */ (share[k * 4]));
+			const u1 = cellOf(/** @type {number} */ (share[k * 4 + 2]));
+			const v1 = cellOf(/** @type {number} */ (share[k * 4 + 3]));
+			for (let v = cellOf(/** @type {number} */ (share[k * 4 + 1])); v <= v1; v++)
+				for (let u = u0; u <= u1; u++) visit(v * n + u, k);
 		}
-		return all ? 2 : 1;
 	};
+	const budget = Math.max(MIN_PLACES, PLACES_PER_TRIANGLE * live.length);
+	const places = () => {
+		let count = 0;
+		for (let k = 0; k < share.length; k += 4)
+			count +=
+				(cellOf(/** @type {number} */ (share[k + 2])) -
+					cellOf(/** @type {number} */ (share[k])) +
+					1) *
+				(cellOf(/** @type {number} */ (share[k + 3])) -
+					cellOf(/** @type {number} */ (share[k + 1])) +
+					1);
+		return count;
+	};
+	while (n > 1 && places() > budget) n = Math.ceil(n / 2);
+	const cells = n * n;
+	const starts = new Uint32Array(cells + 1);
+	each((cell) => {
+		starts[cell + 1] = /** @type {number} */ (starts[cell + 1]) + 1;
+	});
+	for (let c = 1; c <= cells; c++)
+		starts[c] = /** @type {number} */ (starts[c]) + /** @type {number} */ (starts[c - 1]);
+	const items = new Int32Array(/** @type {number} */ (starts[cells]));
+	const next = starts.slice(0, cells);
+	each((cell, k) => {
+		items[/** @type {number} */ (next[cell])] = /** @type {number} */ (live[k]);
+		next[cell] = /** @type {number} */ (next[cell]) + 1;
+	});
+	return {
+		side: n,
+		/** The cell that a point falls in. @param {number} x @param {number} y */
+		cellAt: (x, y) => cellOf((y - y0) / height) * n + cellOf((x - x0) / width),
+		/** A cell's box. @param {number} c @returns {Box} */
+		boxOf: (c) => {
+			const u = c % n;
+			const v = (c - u) / n;
+			return [
+				x0 + (u / n) * width,
+				y0 + (v / n) * height,
+				x0 + ((u + 1) / n) * width,
+				y0 + ((v + 1) / n) * height,
+			];
+		},
+		/** The triangles that a cell lists. @param {number} c */
+		listOf: (c) =>
+			items.subarray(/** @type {number} */ (starts[c]), /** @type {number} */ (starts[c + 1])),
+	};
+}
+
+/**
+ * A box's half along its longer side, and its other half.
+ *
+ * @param {Box} box
+ * @returns {{ alongU: boolean, half: number, low: Box, high: Box }}
+ */
+function halves([x0, y0, x1, y1]) {
+	const alongU = x1 - x0 >= y1 - y0;
+	const half = alongU ? (x0 + x1) / 2 : (y0 + y1) / 2;
+	return alongU
+		? { alongU, half, low: [x0, y0, half, y1], high: [half, y0, x1, y1] }
+		: { alongU, half, low: [x0, y0, x1, half], high: [x0, half, x1, y1] };
+}
+
+/**
+ * For each point, whether a held triangle other than its own holds it by more than
+ * {@link INSIDE_MARGIN} from each edge.
+ *
+ * The search starts from a grid over the points, whose cells list the triangles whose shrunk
+ * bounds reach them. It halves a cell along its longer side until few points or few triangles are
+ * left in it, and keeps for each half the triangles whose shrunk shape meets it. A triangle that
+ * holds the whole half settles its points, and two such triangles end the search there. So a pile
+ * of corners at one place, which every triangle around it touches but none holds, costs a few
+ * halvings rather than a test against each of those triangles.
+ *
+ * @param {Shapes} shapes
+ * @param {Float64Array} px
+ * @param {Float64Array} py
+ * @param {Int32Array} self Each point's own triangle, which never counts, or -1.
+ */
+function coveredPoints(shapes, px, py, self) {
+	const { held } = shapes;
+	const covered = new Uint8Array(px.length);
 	/**
 	 * Tests the points of a box against its triangles, or halves the box.
 	 *
-	 * @param {number} x0
-	 * @param {number} y0
-	 * @param {number} x1
-	 * @param {number} y1
+	 * @param {Box} box
 	 * @param {Int32Array} points
 	 * @param {Int32Array} triangles Indices into `held`.
 	 * @param {number} depth
 	 */
-	const search = (x0, y0, x1, y1, points, triangles, depth) => {
+	const search = (box, points, triangles, depth) => {
 		if (points.length <= FEW || triangles.length <= FEW || depth === MAX_DEPTH) {
 			for (let a = 0; a < points.length; a++) {
 				const p = /** @type {number} */ (points[a]);
@@ -421,7 +619,7 @@ function coveredPoints(uvs, held, px, py, self) {
 				const y = /** @type {number} */ (py[p]);
 				for (let b = 0; b < triangles.length; b++) {
 					const i = /** @type {number} */ (triangles[b]);
-					if (held[i] !== self[p] && holds(i, x, y)) {
+					if (held[i] !== self[p] && holds(shapes, i, x, y)) {
 						covered[p] = 1;
 						break;
 					}
@@ -429,51 +627,42 @@ function coveredPoints(uvs, held, px, py, self) {
 			}
 			return;
 		}
-		const alongU = x1 - x0 >= y1 - y0;
-		const half = alongU ? (x0 + x1) / 2 : (y0 + y1) / 2;
+		const { alongU, half, low, high } = halves(box);
 		const along = alongU ? px : py;
-		let low = 0;
+		let lows = 0;
 		for (let a = 0; a < points.length; a++)
-			if (/** @type {number} */ (along[/** @type {number} */ (points[a])]) < half) low++;
-		const lows = new Int32Array(low);
-		const highs = new Int32Array(points.length - low);
+			if (/** @type {number} */ (along[/** @type {number} */ (points[a])]) < half) lows++;
+		const below = new Int32Array(lows);
+		const above = new Int32Array(points.length - lows);
 		let l = 0;
 		let h = 0;
 		for (let a = 0; a < points.length; a++) {
 			const p = /** @type {number} */ (points[a]);
-			if (/** @type {number} */ (along[p]) < half) lows[l++] = p;
-			else highs[h++] = p;
+			if (/** @type {number} */ (along[p]) < half) below[l++] = p;
+			else above[h++] = p;
 		}
-		if (alongU) {
-			part(x0, y0, half, y1, lows, triangles, depth);
-			part(half, y0, x1, y1, highs, triangles, depth);
-		} else {
-			part(x0, y0, x1, half, lows, triangles, depth);
-			part(x0, half, x1, y1, highs, triangles, depth);
-		}
+		part(low, below, triangles, depth);
+		part(high, above, triangles, depth);
 	};
 	/**
-	 * Keeps the triangles that meet one half of a box, and settles the points that a triangle
-	 * holding the whole half covers.
+	 * Keeps the triangles that meet a box, and settles the points that a triangle holding the
+	 * whole box covers.
 	 *
-	 * @param {number} x0
-	 * @param {number} y0
-	 * @param {number} x1
-	 * @param {number} y1
+	 * @param {Box} box
 	 * @param {Int32Array} points
 	 * @param {Int32Array} triangles
 	 * @param {number} depth
 	 */
-	const part = (x0, y0, x1, y1, points, triangles, depth) => {
+	const part = (box, points, triangles, depth) => {
 		if (points.length === 0) return;
 		const kept = new Int32Array(triangles.length);
 		let count = 0;
 		let cover = -1;
 		for (let b = 0; b < triangles.length; b++) {
 			const i = /** @type {number} */ (triangles[b]);
-			const meets = reach(i, x0, y0, x1, y1);
-			if (meets === 1) kept[count++] = i;
-			else if (meets === 2) {
+			const meets = reach(shapes, i, box);
+			if (meets === CROSSES) kept[count++] = i;
+			else if (meets === HOLDS) {
 				if (cover === -1) cover = i;
 				else {
 					// Of two triangles that hold the whole box, one is not a point's own.
@@ -494,7 +683,7 @@ function coveredPoints(uvs, held, px, py, self) {
 			}
 			rest = rest.subarray(0, left);
 		}
-		search(x0, y0, x1, y1, rest, kept.subarray(0, count), depth + 1);
+		search(box, rest, kept.subarray(0, count), depth + 1);
 	};
 	let x0 = Infinity;
 	let y0 = Infinity;
@@ -508,106 +697,264 @@ function coveredPoints(uvs, held, px, py, self) {
 		if (y < y0) y0 = y;
 		if (y > y1) y1 = y;
 	}
-	const width = Math.max(x1 - x0, Number.MIN_VALUE);
-	const height = Math.max(y1 - y0, Number.MIN_VALUE);
-	let side = Math.min(GRID_SIDE, Math.max(1, Math.ceil(Math.sqrt(px.length / FEW))));
-	/**
-	 * The cell along one side of the grid that a value falls in.
-	 *
-	 * @param {number} value
-	 * @param {number} start
-	 * @param {number} span
-	 */
-	const cellOf = (value, start, span) =>
-		Math.min(side - 1, Math.max(0, Math.floor(((value - start) / span) * side)));
-	/**
-	 * Calls `visit` with each cell that a held triangle's bounds reach.
-	 *
-	 * @param {number} i
-	 * @param {(cell: number) => void} visit
-	 */
-	const cellsOf = (i, visit) => {
-		const b = i * 4;
-		const u1 = cellOf(/** @type {number} */ (bounds[b + 2]), x0, width);
-		const v1 = cellOf(/** @type {number} */ (bounds[b + 3]), y0, height);
-		for (let v = cellOf(/** @type {number} */ (bounds[b + 1]), y0, height); v <= v1; v++)
-			for (let u = cellOf(/** @type {number} */ (bounds[b]), x0, width); u <= u1; u++)
-				visit(v * side + u);
-	};
-	const budget = Math.max(MIN_PLACES, PLACES_PER_TRIANGLE * live.length);
-	const places = () => {
-		let count = 0;
-		for (const i of live) {
-			const b = i * 4;
-			count +=
-				(cellOf(/** @type {number} */ (bounds[b + 2]), x0, width) -
-					cellOf(/** @type {number} */ (bounds[b]), x0, width) +
-					1) *
-				(cellOf(/** @type {number} */ (bounds[b + 3]), y0, height) -
-					cellOf(/** @type {number} */ (bounds[b + 1]), y0, height) +
-					1);
-		}
-		return count;
-	};
-	while (side > 1 && places() > budget) side = Math.ceil(side / 2);
-	const cells = side * side;
-	/**
-	 * The items of each cell in one array, with each cell's first item at its start.
-	 *
-	 * @param {number} count
-	 * @param {(fill: (item: number, cell: number) => void) => void} each Calls `fill` with each
-	 *   item and a cell it lies in.
-	 */
-	const listed = (count, each) => {
-		const starts = new Uint32Array(cells + 1);
-		each((_, cell) => {
-			starts[cell + 1] = /** @type {number} */ (starts[cell + 1]) + 1;
-		});
-		for (let c = 1; c <= cells; c++)
-			starts[c] = /** @type {number} */ (starts[c]) + /** @type {number} */ (starts[c - 1]);
-		const items = new Int32Array(/** @type {number} */ (starts[cells]));
-		const next = starts.slice(0, cells);
-		each((item, cell) => {
-			items[/** @type {number} */ (next[cell])] = item;
-			next[cell] = /** @type {number} */ (next[cell]) + 1;
-		});
-		return { starts, items, count };
-	};
-	const triangles = listed(live.length, (fill) => {
-		for (const i of live) cellsOf(i, (cell) => fill(i, cell));
-	});
-	const points = listed(px.length, (fill) => {
-		for (let p = 0; p < px.length; p++)
-			fill(
-				p,
-				cellOf(/** @type {number} */ (py[p]), y0, height) * side +
-					cellOf(/** @type {number} */ (px[p]), x0, width),
-			);
-	});
+	const grid = firstGrid(shapes, [x0, y0, x1, y1], Math.ceil(Math.sqrt(px.length / FEW)));
+	const cells = grid.side * grid.side;
+	const starts = new Uint32Array(cells + 1);
+	for (let p = 0; p < px.length; p++) {
+		const c = grid.cellAt(/** @type {number} */ (px[p]), /** @type {number} */ (py[p]));
+		starts[c + 1] = /** @type {number} */ (starts[c + 1]) + 1;
+	}
+	for (let c = 1; c <= cells; c++)
+		starts[c] = /** @type {number} */ (starts[c]) + /** @type {number} */ (starts[c - 1]);
+	const items = new Int32Array(px.length);
+	const next = starts.slice(0, cells);
+	for (let p = 0; p < px.length; p++) {
+		const c = grid.cellAt(/** @type {number} */ (px[p]), /** @type {number} */ (py[p]));
+		items[/** @type {number} */ (next[c])] = p;
+		next[c] = /** @type {number} */ (next[c]) + 1;
+	}
 	for (let c = 0; c < cells; c++) {
-		const first = /** @type {number} */ (points.starts[c]);
-		const end = /** @type {number} */ (points.starts[c + 1]);
-		if (first === end) continue;
-		const u = c % side;
-		const v = (c - u) / side;
-		part(
-			x0 + (u / side) * width,
-			y0 + (v / side) * height,
-			x0 + ((u + 1) / side) * width,
-			y0 + ((v + 1) / side) * height,
-			points.items.subarray(first, end),
-			triangles.items.subarray(
-				/** @type {number} */ (triangles.starts[c]),
-				/** @type {number} */ (triangles.starts[c + 1]),
-			),
-			0,
-		);
+		const first = /** @type {number} */ (starts[c]);
+		const end = /** @type {number} */ (starts[c + 1]);
+		if (first < end) part(grid.boxOf(c), items.subarray(first, end), grid.listOf(c), 0);
 	}
 	return covered;
 }
 
 /**
- * The corners and triangles of a mesh that lie inside another of its triangles. Triangles without
+ * The pairs that a box may test for each shape that it keeps before it halves instead: a box whose
+ * shapes lie side by side, as slivers that run beside one another do, tests few pairs.
+ */
+const PAIRS_PER_SHAPE = 32;
+
+/** Room for a triangle clipped by four sides, which adds at most one corner for each side. */
+const CLIP_A = new Float64Array(14);
+const CLIP_B = new Float64Array(14);
+
+/**
+ * The least and greatest values of a direction over the part of a held triangle's shrunk shape that
+ * lies within a box, written to `out`, or false when no part does. The part is the shape clipped
+ * by each side of the box in turn.
+ *
+ * @param {Shapes} shapes
+ * @param {number} i
+ * @param {Box} box
+ * @param {number} ax
+ * @param {number} ay
+ * @param {Float64Array} out
+ */
+function clippedRange({ corners }, i, box, ax, ay, out) {
+	let from = CLIP_A;
+	let to = CLIP_B;
+	for (let k = 0; k < 6; k++) from[k] = /** @type {number} */ (corners[i * 6 + k]);
+	let n = 3;
+	// The sides in the box's order keep the values at or past its least u and v, then at or before
+	// its greatest.
+	for (let side = 0; side < 4 && n > 0; side++) {
+		const axis = side & 1;
+		const limit = /** @type {number} */ (box[side]);
+		const sign = side < 2 ? 1 : -1;
+		let m = 0;
+		let x = /** @type {number} */ (from[n * 2 - 2]);
+		let y = /** @type {number} */ (from[n * 2 - 1]);
+		let inside = ((axis === 0 ? x : y) - limit) * sign;
+		for (let k = 0; k < n; k++) {
+			const nx = /** @type {number} */ (from[k * 2]);
+			const ny = /** @type {number} */ (from[k * 2 + 1]);
+			const next = ((axis === 0 ? nx : ny) - limit) * sign;
+			if (inside >= 0 !== next >= 0) {
+				const t = inside / (inside - next);
+				to[m * 2] = x + t * (nx - x);
+				to[m * 2 + 1] = y + t * (ny - y);
+				m++;
+			}
+			if (next >= 0) {
+				to[m * 2] = nx;
+				to[m * 2 + 1] = ny;
+				m++;
+			}
+			x = nx;
+			y = ny;
+			inside = next;
+		}
+		const swap = from;
+		from = to;
+		to = swap;
+		n = m;
+	}
+	if (n === 0) return false;
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (let k = 0; k < n; k++) {
+		const value =
+			ax * /** @type {number} */ (from[k * 2]) + ay * /** @type {number} */ (from[k * 2 + 1]);
+		if (value < lo) lo = value;
+		if (value > hi) hi = value;
+	}
+	out[0] = lo;
+	out[1] = hi;
+	return true;
+}
+
+/**
+ * The direction across which shapes lie side by side: the one at right angles to their longest
+ * edges on the whole, with each edge weighed by its square length. Opposite edges count as one
+ * direction, so their angles are doubled before they are added.
+ *
+ * @param {Shapes} shapes
+ * @param {Int32Array} triangles
+ * @returns {[number, number]}
+ */
+function sweepDirection({ corners }, triangles) {
+	let cos = 0;
+	let sin = 0;
+	for (let b = 0; b < triangles.length; b++) {
+		const c = /** @type {number} */ (triangles[b]) * 6;
+		let dx = 0;
+		let dy = 0;
+		let longest = -1;
+		for (let e = 0; e < 3; e++) {
+			const f = (e + 1) % 3;
+			const ex =
+				/** @type {number} */ (corners[c + f * 2]) - /** @type {number} */ (corners[c + e * 2]);
+			const ey =
+				/** @type {number} */ (corners[c + f * 2 + 1]) -
+				/** @type {number} */ (corners[c + e * 2 + 1]);
+			const square = ex * ex + ey * ey;
+			if (square > longest) {
+				longest = square;
+				dx = ex;
+				dy = ey;
+			}
+		}
+		cos += dx * dx - dy * dy;
+		sin += 2 * dx * dy;
+	}
+	const angle = Math.atan2(sin, cos) / 2;
+	return [-Math.sin(angle), Math.cos(angle)];
+}
+
+/**
+ * For each held triangle, whether it overlaps another: it is known to, or its shrunk shape meets
+ * another's. Two such shapes share points that lie inside each triangle by more than
+ * {@link INSIDE_MARGIN}, as two slivers that cross do, though no corner of either lies inside the
+ * other.
+ *
+ * The search starts from a grid over the shapes, whose cells list the shapes whose bounds reach
+ * them, most crowded first. A cell keeps the shapes that meet it. A shape that holds the whole cell
+ * meets every other one there. Otherwise the cell sorts its shapes' parts by where they lie across
+ * the direction that its shapes run along, and tests the pairs whose parts reach past one another.
+ * A cell with too many such pairs halves instead, along its longer side. So slivers that run side by
+ * side test their neighbours only, and slivers that cross at one place end the search there once
+ * the halves are smaller than the slivers are wide.
+ *
+ * @param {Shapes} shapes
+ * @param {Uint8Array} known 1 for each triangle of the mesh already known to overlap another. The
+ *   search marks these at the start, and so it tests only pairs that could mark another.
+ * @returns {Uint8Array} 1 for each held triangle that overlaps another, by its index in `held`.
+ */
+function meetingShapes(shapes, known) {
+	const { bounds, live, held } = shapes;
+	const met = new Uint8Array(held.length);
+	for (let i = 0; i < held.length; i++)
+		met[i] = /** @type {number} */ (known[/** @type {number} */ (held[i])]);
+	const range = new Float64Array(2);
+	/**
+	 * Marks the shapes of a box that meet another, or halves the box.
+	 *
+	 * @param {Box} box
+	 * @param {Int32Array} triangles
+	 * @param {number} depth
+	 */
+	const search = (box, triangles, depth) => {
+		if (triangles.every((i) => met[i] === 1)) return;
+		const kept = new Int32Array(triangles.length);
+		let count = 0;
+		let cover = -1;
+		let fresh = false;
+		for (let b = 0; b < triangles.length; b++) {
+			const i = /** @type {number} */ (triangles[b]);
+			const meets = reach(shapes, i, box);
+			if (meets === MISSES) continue;
+			if (met[i] === 0) fresh = true;
+			if (meets === CROSSES) kept[count++] = i;
+			else if (cover === -1) cover = i;
+			else {
+				// Two shapes that hold the whole box meet each other and every shape in it.
+				met[i] = met[cover] = 1;
+				for (let a = b + 1; a < triangles.length; a++) {
+					const j = /** @type {number} */ (triangles[a]);
+					if (reach(shapes, j, box) !== MISSES) met[j] = 1;
+				}
+				for (let a = 0; a < count; a++) met[/** @type {number} */ (kept[a])] = 1;
+				return;
+			}
+		}
+		if (!fresh) return;
+		if (cover !== -1) {
+			if (count === 0) return;
+			met[cover] = 1;
+			for (let a = 0; a < count; a++) met[/** @type {number} */ (kept[a])] = 1;
+			return;
+		}
+		if (count < 2) return;
+		const [ax, ay] = sweepDirection(shapes, kept.subarray(0, count));
+		const lo = new Float64Array(count);
+		const hi = new Float64Array(count);
+		/** @type {number[]} */
+		const order = [];
+		for (let a = 0; a < count; a++) {
+			if (!clippedRange(shapes, /** @type {number} */ (kept[a]), box, ax, ay, range)) continue;
+			lo[a] = /** @type {number} */ (range[0]);
+			hi[a] = /** @type {number} */ (range[1]);
+			order.push(a);
+		}
+		order.sort((p, q) => /** @type {number} */ (lo[p]) - /** @type {number} */ (lo[q]));
+		const budget =
+			depth === MAX_DEPTH || order.length <= FEW ? Infinity : PAIRS_PER_SHAPE * order.length;
+		let pairs = 0;
+		for (let a = 0; a < order.length; a++) {
+			const p = /** @type {number} */ (order[a]);
+			const end = /** @type {number} */ (hi[p]);
+			const i = /** @type {number} */ (kept[p]);
+			for (let b = a + 1; b < order.length; b++) {
+				const q = /** @type {number} */ (order[b]);
+				if (/** @type {number} */ (lo[q]) >= end) break;
+				if (++pairs > budget) {
+					const { low, high } = halves(box);
+					const rest = kept.subarray(0, count);
+					search(low, rest, depth + 1);
+					search(high, rest, depth + 1);
+					return;
+				}
+				const j = /** @type {number} */ (kept[q]);
+				if ((met[i] === 0 || met[j] === 0) && meet(shapes, i, j)) met[i] = met[j] = 1;
+			}
+		}
+	};
+	if (live.length < 2) return met;
+	let x0 = Infinity;
+	let y0 = Infinity;
+	let x1 = -Infinity;
+	let y1 = -Infinity;
+	for (const i of live) {
+		x0 = Math.min(x0, /** @type {number} */ (bounds[i * 4]));
+		y0 = Math.min(y0, /** @type {number} */ (bounds[i * 4 + 1]));
+		x1 = Math.max(x1, /** @type {number} */ (bounds[i * 4 + 2]));
+		y1 = Math.max(y1, /** @type {number} */ (bounds[i * 4 + 3]));
+	}
+	const grid = firstGrid(shapes, [x0, y0, x1, y1], Math.ceil(Math.sqrt(live.length / FEW)));
+	/** @type {number[]} */
+	const crowded = [];
+	for (let c = 0; c < grid.side * grid.side; c++) if (grid.listOf(c).length > 1) crowded.push(c);
+	crowded.sort((a, b) => grid.listOf(b).length - grid.listOf(a).length);
+	for (const c of crowded) search(grid.boxOf(c), grid.listOf(c), 0);
+	return met;
+}
+
+/**
+ * The corners of a mesh that lie inside another of its triangles, and the triangles that overlap
+ * another: a corner or the middle of one lies inside the other, or the two cross. Triangles without
  * area neither hold nor count as such a point.
  *
  * Triangles with the same corners, such as those of charts stacked on one place, overlap one
@@ -662,21 +1009,26 @@ function overlaps(uvs, flat) {
 		py[p] = middle(uvs, t * 6 + 1);
 		self[p] = t;
 	}
-	const covered = coveredPoints(uvs, held, px, py, self);
+	const shapes = shapesOf(uvs, held);
+	const covered = coveredPoints(shapes, px, py, self);
+	/** 1 for each triangle that overlaps another. */
+	const over = new Uint8Array(triangles);
 	let cornersInside = 0;
-	let overlapping = 0;
 	for (let t = 0; t < triangles; t++) {
 		if (flat[t]) continue;
-		let over = twinned[t] === 1;
+		if (twinned[t]) over[t] = 1;
 		for (let c = t * 3; c < t * 3 + 3; c++)
 			if (covered[/** @type {number} */ (pointOf[/** @type {number} */ (place[c])])]) {
 				cornersInside++;
-				over = true;
+				over[t] = 1;
 			}
 		const m = /** @type {number} */ (middleOf[t]);
-		if (!over && m !== -1 && covered[m]) over = true;
-		if (over) overlapping++;
+		if (m !== -1 && covered[m]) over[t] = 1;
 	}
+	const met = meetingShapes(shapes, over);
+	let overlapping = 0;
+	for (let i = 0; i < held.length; i++) if (met[i]) over[/** @type {number} */ (held[i])] = 1;
+	for (let t = 0; t < triangles; t++) overlapping += /** @type {number} */ (over[t]);
 	return { cornersInside, overlapping };
 }
 
@@ -689,12 +1041,12 @@ function overlaps(uvs, flat) {
  * @returns {UvMesh | null}
  */
 function auditMesh(mesh, name, set) {
-	const uvs = meshTriangles(mesh, set);
-	if (!uvs) return null;
-	const triangles = uvs.length / 6;
+	const read = meshTriangles(mesh, set);
+	if (!read) return null;
+	const { uvs, flat } = read;
+	const triangles = flat.length;
 	/** @type {{ min: [number, number], max: [number, number] }} */
 	const bounds = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
-	const flat = new Uint8Array(triangles);
 	let outside = 0;
 	let collapsed = 0;
 	let area = 0;
@@ -718,10 +1070,7 @@ function auditMesh(mesh, name, set) {
 		const cx = /** @type {number} */ (uvs[k + 4]);
 		const cy = /** @type {number} */ (uvs[k + 5]);
 		area += Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
-		if (collapsedTriangle(ax, ay, bx, by, cx, cy)) {
-			flat[t] = 1;
-			collapsed++;
-		}
+		collapsed += /** @type {number} */ (flat[t]);
 	}
 	if (triangles === 0) bounds.min = bounds.max = [0, 0];
 	const { cornersInside, overlapping } =

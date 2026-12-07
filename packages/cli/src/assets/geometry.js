@@ -11,7 +11,7 @@ import {
 } from '@null3d/engine/pieces-planner';
 import { MeshoptClusterizer, MeshoptEncoder } from 'meshoptimizer';
 import { lodOf, MSFT_LOD } from './lod-extension.js';
-import { collapsedTriangle, drawnCorners, TRIANGLE_MODES } from './mesh-reader.js';
+import { areaCorners, collapsedTriangle, collapsedVertices } from './mesh-reader.js';
 
 /** @import { Document, Mesh, Node, PrimitiveTarget, Skin } from '@gltf-transform/core' */
 
@@ -664,8 +664,7 @@ function quantizeFraction(accessor, bits) {
  * True when rounding texture coordinates to {@link TEXCOORD_BITS} bits would take the area of a
  * triangle that has area as floats, by the engine's test of light map coordinates. A light map's
  * charts can be narrower than one step, a sixteenth of a texel of a 4096 map, and the rounding
- * then lays their corners on one line. The test skips a triangle that names one vertex twice, as
- * the engine's does, since it draws nothing.
+ * then lays their corners on one line. The test reads the triangles that the engine's does.
  *
  * @param {Primitive[]} prims The primitives that read the streams.
  * @param {string} semantic
@@ -677,21 +676,20 @@ function roundingCollapses(prims, semantic, streams) {
 	const step = (v) => Math.round(v * max);
 	for (const prim of prims) {
 		const accessor = prim.getAttribute(semantic);
-		if (!accessor || !streams.has(accessor) || !TRIANGLE_MODES.has(prim.getMode())) continue;
+		if (!accessor || !streams.has(accessor)) continue;
 		const uv = /** @type {Float32Array} */ (accessor.getArray());
-		const indices = drawnCorners(prim);
-		for (let t = 0; t + 2 < indices.length; t += 3) {
+		const indices = areaCorners(prim);
+		for (let t = 0; t < indices.length; t += 3) {
 			const ia = /** @type {number} */ (indices[t]);
 			const ib = /** @type {number} */ (indices[t + 1]);
 			const ic = /** @type {number} */ (indices[t + 2]);
-			if (ia === ib || ib === ic || ia === ic) continue;
+			if (collapsedVertices(uv, ia, ib, ic)) continue;
 			const ax = /** @type {number} */ (uv[ia * 2]);
 			const ay = /** @type {number} */ (uv[ia * 2 + 1]);
 			const bx = /** @type {number} */ (uv[ib * 2]);
 			const by = /** @type {number} */ (uv[ib * 2 + 1]);
 			const cx = /** @type {number} */ (uv[ic * 2]);
 			const cy = /** @type {number} */ (uv[ic * 2 + 1]);
-			if (collapsedTriangle(ax, ay, bx, by, cx, cy)) continue;
 			if (collapsedTriangle(step(ax), step(ay), step(bx), step(by), step(cx), step(cy)))
 				return true;
 		}

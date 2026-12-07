@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRTextureTransform } from '@gltf-transform/extensions';
+import {
+	EXTMeshGPUInstancing,
+	KHRNodeVisibility,
+	KHRTextureTransform,
+} from '@gltf-transform/extensions';
 import { checkImpostorFile } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
 import { UsageError } from '../args.js';
@@ -145,6 +149,36 @@ describe('impostorParts', () => {
 		expect(part.alphaCutoff).toBe(0.5);
 	});
 
+	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const primitive = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				doc
+					.createAccessor()
+					.setType('VEC3')
+					.setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+					.setBuffer(buffer),
+			)
+			.setAttribute(
+				'COLOR_0',
+				doc
+					.createAccessor()
+					.setType('VEC4')
+					.setArray(new Uint16Array([65535, 0, 0, 40000, 65535, 0, 0, 40000, 65535, 0, 0, 40000]))
+					.setNormalized(true)
+					.setBuffer(buffer),
+			)
+			.setMaterial(doc.createMaterial().setAlphaMode('MASK').setBaseColorFactor([1, 1, 1, 0.7]));
+		doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
+		const alpha = impostorParts(doc).parts[0]!.colors![3];
+		expect(alpha).toBe(Math.fround((40000 / 65535) * 0.7));
+		// Rounding the stored alpha to a float before the factor gives another float.
+		expect(alpha).not.toBe(Math.fround(Math.fround(40000 / 65535) * 0.7));
+	});
+
 	it('bakes each copy of an instanced node, draws strips, and maps colour through the slot transform', () => {
 		const doc = new Document();
 		const buffer = doc.createBuffer();
@@ -193,6 +227,52 @@ describe('impostorParts', () => {
 		// The strip's second triangle keeps its winding, as glTF orders it.
 		expect(Array.from(parts[0]!.indices)).toEqual([0, 1, 2, 1, 3, 2]);
 		expect(Array.from(parts[0]!.uvs ?? [])).toEqual([0.5, 0, 1, 0, 0.5, 1, 1, 1]);
+	});
+
+	it('leaves out a node that the file hides and the nodes below it, as the engine does', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const visibility = doc.createExtension(KHRNodeVisibility);
+		const square = (name: string, x: number) =>
+			doc
+				.createNode(name)
+				.setTranslation([x, 0, 0])
+				.setMesh(
+					doc.createMesh(name).addPrimitive(
+						doc
+							.createPrimitive()
+							.setAttribute(
+								'POSITION',
+								doc
+									.createAccessor()
+									.setType('VEC3')
+									.setArray(new Float32Array(SQUARE.positions))
+									.setBuffer(buffer),
+							)
+							.setIndices(
+								doc
+									.createAccessor()
+									.setType('SCALAR')
+									.setArray(new Uint16Array(SQUARE.indices))
+									.setBuffer(buffer),
+							),
+					),
+				);
+		const shown = square('shown', 0).setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(true),
+		);
+		const hidden = square('hidden', 10).setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(false),
+		);
+		const child = square('child', 20);
+		hidden.addChild(child.addChild(square('grandchild', 30)));
+		doc.createScene().addChild(shown).addChild(hidden);
+		const { parts, min, max } = impostorParts(doc);
+		expect(parts).toHaveLength(1);
+		expect(min).toEqual([-0.5, 0, 0]);
+		expect(max).toEqual([0.5, 1, 0]);
 	});
 
 	it('refuses a texture that it cannot decode', async () => {

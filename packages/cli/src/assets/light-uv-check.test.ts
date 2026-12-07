@@ -180,16 +180,21 @@ describe('quantizeMeshes and light map charts', () => {
 		);
 	});
 
-	it('keeps one form of a set across a mesh and its levels of detail', () => {
+	it('keeps one form of a set across a mesh and its levels of detail, whichever holds the narrow chart', () => {
 		const doc = new Document();
 		doc.createBuffer();
 		const scene = doc.createScene();
 		const lod = doc.createExtension(MSFTLod);
-		/** A node of a tube, with a level of six sides that 16 bits alone would not collapse. */
-		const withLevel = (name: string, chart: Parameters<typeof tube>[2]) => {
-			const level = doc
-				.createNode(`${name}_lod1`)
-				.setMesh(tube(doc, `${name}_lod1`, { ...chart, sides: 6, rings: 6 }));
+		/**
+		 * A node of a tube with a level: by default the base's chart in six sides, which 16 bits
+		 * alone would not collapse.
+		 */
+		const withLevel = (
+			name: string,
+			chart: Parameters<typeof tube>[2],
+			levelChart: Parameters<typeof tube>[2] = { ...chart, sides: 6, rings: 6 },
+		) => {
+			const level = doc.createNode(`${name}_lod1`).setMesh(tube(doc, `${name}_lod1`, levelChart));
 			const base = doc
 				.createNode(name)
 				.setMesh(tube(doc, name, chart))
@@ -199,15 +204,39 @@ describe('quantizeMeshes and light map charts', () => {
 		};
 		const [cable, cableLevel] = withLevel('cable', {});
 		const [wall, wallLevel] = withLevel('wall', { width: 0.05, u0: 0.2, radius: 2 });
+		// A wide chart in the base, and a cable's narrow chart in its level.
+		const [post, postLevel] = withLevel(
+			'post',
+			{ width: 0.05, u0: 0.5, radius: 2, sides: 8, rings: 4 },
+			{ u0: 0.6 },
+		);
 		expect(collapsed(cable, sixteenBits)).toBeGreaterThan(0);
 		expect(collapsed(cableLevel, sixteenBits)).toBe(0);
+		expect(collapsed(post, sixteenBits)).toBe(0);
+		expect(collapsed(postLevel, sixteenBits)).toBeGreaterThan(0);
 		quantizeMeshes(doc);
 
 		const light = (mesh: Mesh) => mesh.listPrimitives()[0]!.getAttribute('TEXCOORD_1')!.getArray();
 		expect(light(cable)).toBeInstanceOf(Float32Array);
 		expect(light(cableLevel)).toBeInstanceOf(Float32Array);
+		expect(light(post)).toBeInstanceOf(Float32Array);
+		expect(light(postLevel)).toBeInstanceOf(Float32Array);
 		expect(light(wall)).toBeInstanceOf(Uint16Array);
 		expect(light(wallLevel)).toBeInstanceOf(Uint16Array);
+	});
+
+	it('quantizes a set whose only flat triangles were flat before rounding', () => {
+		const doc = new Document();
+		doc.createBuffer();
+		const mesh = tube(doc, 'wall', { width: 0.05, u0: 0.2, radius: 2, sides: 8, rings: 4 });
+		doc.createScene().addChild(doc.createNode('wall').setMesh(mesh));
+		const prim = mesh.listPrimitives()[0]!;
+		const indices = prim.getIndices()!;
+		// The first three vertices of the tube's first ring lie on one line of its chart.
+		indices.setArray(new Uint32Array([...(indices.getArray() as Uint32Array), 0, 1, 2]));
+		expect(collapsed(mesh)).toBe(1);
+		quantizeMeshes(doc);
+		expect(prim.getAttribute('TEXCOORD_1')!.getArray()).toBeInstanceOf(Uint16Array);
 	});
 
 	it('quantizes a set whose only flat triangles name one vertex twice, which draw nothing', () => {
@@ -325,6 +354,41 @@ describe('the light UV check', () => {
 			outputCollapsed: 1,
 			moved: 0,
 			pass: false,
+		});
+	});
+
+	it('counts the stored values of a 16-bit set, so a triangle on the edge of the test counts as the engine counts it', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const uv = doc
+			.createAccessor()
+			.setType('VEC2')
+			// The cross product is exactly the share of the longest edge squared.
+			.setArray(new Uint16Array([0, 0, 30000, 10000, 2, 1]))
+			.setNormalized(true)
+			.setBuffer(buffer);
+		const prim = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				doc
+					.createAccessor()
+					.setType('VEC3')
+					.setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+					.setBuffer(buffer),
+			)
+			.setAttribute('TEXCOORD_1', uv);
+		doc
+			.createScene()
+			.addChild(doc.createNode('edge').setMesh(doc.createMesh('edge').addPrimitive(prim)));
+		const marks = markLightUvs(doc, 1);
+		expect(marks.meshes[0]).toMatchObject({ triangles: 1, collapsed: 1 });
+		const report = measureLightUvs(marks, 'error', 0);
+		expect(report.meshes[0]).toMatchObject({
+			outputTriangles: 1,
+			outputCollapsed: 1,
+			result: 'identical',
+			pass: true,
 		});
 	});
 

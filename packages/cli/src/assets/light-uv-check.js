@@ -12,9 +12,9 @@ import { Accessor } from '@gltf-transform/core';
 import { counted } from '../text.js';
 import { lodOf } from './lod-extension.js';
 import {
-	collapsedTriangle,
+	areaCorners,
+	collapsedVertices,
 	decodedValues,
-	drawnCorners,
 	SIXTEEN_BIT_STEP,
 	TRIANGLE_MODES,
 } from './mesh-reader.js';
@@ -81,26 +81,26 @@ const SOURCE = '_NULL3D_SOURCE_UV';
  */
 
 /**
- * The count of triangles of a set's values, and those whose values have no area. A triangle that
- * names one vertex twice draws nothing and counts as neither, as the engine's check skips it.
+ * The count of the triangles that a primitive's corners name, and of those whose stored values of
+ * the set have no area, as the engine's check counts them.
  *
- * @param {Uint32Array} corners
- * @param {ArrayLike<number>} uvs Two values for each vertex.
+ * @param {Uint32Array} corners The primitive's {@link areaCorners}.
+ * @param {Accessor} uv The set.
  */
-function countTriangles(corners, uvs) {
-	let triangles = 0;
+function countTriangles(corners, uv) {
+	const stored = /** @type {ArrayLike<number>} */ (uv.getArray());
 	let collapsed = 0;
-	for (let t = 0; t + 2 < corners.length; t += 3) {
-		const a = /** @type {number} */ (corners[t]);
-		const b = /** @type {number} */ (corners[t + 1]);
-		const c = /** @type {number} */ (corners[t + 2]);
-		if (a === b || b === c || a === c) continue;
-		triangles++;
-		const u = (/** @type {number} */ k) => /** @type {number} */ (uvs[k]);
-		if (collapsedTriangle(u(a * 2), u(a * 2 + 1), u(b * 2), u(b * 2 + 1), u(c * 2), u(c * 2 + 1)))
+	for (let t = 0; t < corners.length; t += 3)
+		if (
+			collapsedVertices(
+				stored,
+				/** @type {number} */ (corners[t]),
+				/** @type {number} */ (corners[t + 1]),
+				/** @type {number} */ (corners[t + 2]),
+			)
+		)
 			collapsed++;
-	}
-	return { triangles, collapsed };
+	return { triangles: corners.length / 3, collapsed };
 }
 
 /**
@@ -164,10 +164,7 @@ export function markLightUvs(doc, set) {
 					copies.set(uv, copy);
 				}
 				prim.setAttribute(SOURCE, copy);
-				const counts = countTriangles(
-					drawnCorners(prim),
-					/** @type {Float32Array} */ (copy.getArray()),
-				);
+				const counts = countTriangles(areaCorners(prim), uv);
 				entry.triangles += counts.triangles;
 				entry.collapsed += counts.collapsed;
 				entry.primitives.push(prim);
@@ -235,8 +232,8 @@ export function measureLightUvs(marked, mode, levels) {
 			storage.add(storageOf(uv));
 			const input = /** @type {Float32Array} */ (copy.getArray());
 			const output = decodedValues(uv);
-			const corners = drawnCorners(prim);
-			const counts = countTriangles(corners, output);
+			const corners = areaCorners(prim);
+			const counts = countTriangles(corners, uv);
 			mesh.outputTriangles += counts.triangles;
 			mesh.outputCollapsed += counts.collapsed;
 			for (const vertex of corners) {
