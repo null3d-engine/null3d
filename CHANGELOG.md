@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.6 - 2026-12-07
+
+### Bug fixes
+
+#### Examples
+
+- Keep the Creek gate's roof dragons over the solid ridge ([50220893f](https://github.com/null3d-engine/null3d/commit/50220893fccb30d890c2555b3035c7d81612bce5))
+
+### Tests
+
+#### Repository and tooling
+
+- Redraw the Creek render-scale pictures with the dragons moved in ([136de1f00](https://github.com/null3d-engine/null3d/commit/136de1f0022b59a91a39f92456d010c8d3927f15))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.5...0.2.6
+
 ## 0.2.5 - 2026-12-07
 
 ### Bug fixes
