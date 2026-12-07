@@ -134,10 +134,11 @@ const GATE_YAW = facing([TERRACE.x, TERRACE.z], [LANDING.x, LANDING.z]);
 const GATE_LANTERN = { side: 3.9, front: 0.9 } as const;
 /**
  * The roof dragons, in the gate model's own meters: how far each stands from the ridge's middle,
- * with its wave base inside the end curls; the ridge's level top; and how deep its base sinks into
- * the ridge, so the base does not read as a plinth. Each faces out along the ridge.
+ * with its whole wave base over the solid ridge, short of the thin end curl, under which a sunk base
+ * would show; the ridge's level top; and how deep its base sinks into the ridge, so the base does
+ * not read as a plinth. Each faces out along the ridge.
  */
-export const DRAGON = { end: 1.85, ridge: 3.77, sink: 0.14 } as const;
+export const DRAGON = { end: 1.7, ridge: 3.77, sink: 0.14 } as const;
 
 /** The lanterns away from the gate: one on the creek's near bank, and one at the front rim. */
 const LANTERNS: readonly (readonly [number, number, number])[] = [

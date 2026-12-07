@@ -149,9 +149,9 @@ test("a dragon stands on each end of the gate's ridge, facing out, its base insi
 		// Its head points out along the ridge, away from the gate's middle.
 		const out = Math.sin(dragon.yaw) * c - Math.cos(dragon.yaw) * s;
 		expect(out * Math.sign(across), 'a dragon facing in').toBeGreaterThan(0.99);
-		// Its wave base reaches 0.38 m ahead of its foot. The ridge's top is level to 2.2 m out and
-		// rises into the curl past it, so the sunk base may reach a few centimeters further, no more.
-		expect(Math.abs(across) + 0.38 * dragon.size, 'a dragon past the end curl').toBeLessThan(2.25);
+		// Its wave base reaches 0.38 m ahead of its foot. The ridge is solid to 2.1 m out; past it the
+		// end curl is a thin shell, and a sunk base that reached under it would show below the roof.
+		expect(Math.abs(across) + 0.38 * dragon.size, 'a dragon under the end curl').toBeLessThan(2.1);
 	}
 });
 
