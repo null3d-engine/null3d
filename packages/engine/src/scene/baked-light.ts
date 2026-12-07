@@ -666,11 +666,12 @@ export interface LightMapRoom {
 }
 
 /**
- * @internal What the engine's other light maps take: the engine memory that the loads in progress
- * hold until their uploads end, and the GPU bytes of the maps that the engine holds and of the
- * loads in progress.
+ * @internal What the engine holds besides a light map's load: the engine memory that the other
+ * light-map loads in progress hold until their uploads end, and the GPU bytes of the textures that
+ * the engine holds, at the fewest levels that the texture memory budget can leave them, with those
+ * of the light-map loads in progress.
  */
-export interface OtherLightMaps {
+export interface OtherMemory {
 	readonly engineBytes: number;
 	readonly gpuBytes: number;
 }
@@ -678,10 +679,11 @@ export interface OtherLightMaps {
 /**
  * The warnings that a light map's metadata raises in every build, before its payloads download:
  * W1444 for a proof-only map, and W1445 when the map would not fit. `memory` is what the load
- * takes, and `others` what the engine's other light maps take. The engine memory fails the load
- * when this load's levels and those of the loads in progress pass the room it has left. The texture
- * budget drops no level of a light map, so the light maps pass it when this map's levels, those of
- * the maps that the engine holds and those of the loads in progress pass it together.
+ * takes, and `others` what the engine holds besides. The engine memory fails the load when this
+ * load's levels and those of the loads in progress pass the room it has left. The texture budget
+ * drops no level of a light map, so the textures pass it when this map's levels, those of the
+ * loads in progress and the textures that the engine holds, at the fewest levels that the budget
+ * can leave them, pass it together.
  *
  * @internal
  */
@@ -690,7 +692,7 @@ export function metadataWarnings(
 	address: string,
 	memory: LightMapMemory,
 	room: LightMapRoom,
-	others: OtherLightMaps,
+	others: OtherMemory,
 ): EngineWarning[] {
 	const warnings: EngineWarning[] = [];
 	if (file.metadata.proofOnly === true)
@@ -713,7 +715,7 @@ export function metadataWarnings(
 	if (room.textureBudgetBytes > 0 && gpuTotal > room.textureBudgetBytes) {
 		const held =
 			others.gpuBytes > 0
-				? `, and the light maps that the engine holds or is loading take ${amount(others.gpuBytes)} more, ${amount(gpuTotal)} in all`
+				? `, and the textures that the engine holds, at the fewest levels that the budget can leave them, and the light maps that it is loading take ${amount(others.gpuBytes)} more, ${amount(gpuTotal)} in all`
 				: '';
 		passes.push(
 			`its levels take ${amount(memory.gpuBytes)} of GPU memory${held}, past the texture memory budget of ${amount(room.textureBudgetBytes)}, which drops no level of a light map`,
@@ -724,7 +726,7 @@ export function metadataWarnings(
 			mapWarning(
 				'W1445',
 				address,
-				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map or the rgb8 encoding, destroy the light maps that the scene no longer draws, or raise the limit after a measurement on the device`,
+				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map or the rgb8 encoding, destroy the light maps and data textures that the scene no longer draws, or raise the limit after a measurement on the device`,
 			),
 		);
 	return warnings;

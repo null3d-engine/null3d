@@ -869,7 +869,7 @@ export class Assets {
 	 * The result keeps the metadata file's JSON with every member that the engine does not read, and
 	 * lists the warnings that the load raised. Every build raises W1444 for a map whose metadata
 	 * sets `proofOnly: true`, and W1445 for a map whose levels would pass the memory maximum, or the
-	 * texture memory budget with the light maps that the engine holds. A development build, or a
+	 * texture memory budget with the textures that the budget cannot shrink. A development build, or a
 	 * load with `report: true`, also raises W1440 for zero radiance texels, and W1441 and W1442 for
 	 * direction faults.
 	 */
@@ -932,7 +932,10 @@ export class Assets {
 			textureBudgetBytes: this.textures.memory.budgetBytes,
 		};
 		const ledger = lightMapLedger(this.textures);
-		const others = { engineBytes: ledger.engineBytes, gpuBytes: lightMapGpuBytes(ledger) };
+		const others = {
+			engineBytes: ledger.engineBytes,
+			gpuBytes: this.textures.memoryFloorBytes() + ledger.gpuBytes,
+		};
 		for (const warning of files.metadataWarnings(file, address.href, memory, room, others))
 			raiseWarning(warning.code, warning.message, warnings);
 		const radianceUrl = partAddress(file.radianceFile, address, call);
@@ -954,7 +957,8 @@ export class Assets {
 		}
 		let decoded = 0;
 		// The levels count against the memory that later loads on the same engine project, in engine
-		// memory until their upload ends, and on the GPU until the texture holds them.
+		// memory until their upload ends, and on the GPU until the texture holds them. The core counts
+		// the texture from then on, and the ledger gives the bytes back in the same task.
 		ledger.engineBytes += memory.engineBytes;
 		ledger.gpuBytes += memory.gpuBytes;
 		try {
@@ -991,8 +995,6 @@ export class Assets {
 				uvSet,
 				call,
 			);
-			ledger.textures.add(texture);
-			if (directionTexture) ledger.textures.add(directionTexture);
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
 			decoded++;
@@ -1271,15 +1273,12 @@ async function lightMapChecker(what: string): Promise<LightMapChecker> {
 }
 
 /**
- * The light maps of one engine: the level bytes of the loads that have not made their texture yet,
- * in engine memory and on the GPU, and the textures of the maps that the engine holds. The texture
- * memory budget drops no level of a light map, so a map's GPU bytes count until its texture is
- * destroyed.
+ * The light-map loads of one engine that have not made their texture yet: the bytes of their
+ * levels in engine memory and on the GPU.
  */
 interface LightMapLedger {
 	engineBytes: number;
 	gpuBytes: number;
-	readonly textures: Set<Texture>;
 }
 
 /**
@@ -1292,22 +1291,10 @@ const lightMapLedgers = new WeakMap<Textures, LightMapLedger>();
 function lightMapLedger(textures: Textures): LightMapLedger {
 	let ledger = lightMapLedgers.get(textures);
 	if (!ledger) {
-		ledger = { engineBytes: 0, gpuBytes: 0, textures: new Set() };
+		ledger = { engineBytes: 0, gpuBytes: 0 };
 		lightMapLedgers.set(textures, ledger);
 	}
 	return ledger;
-}
-
-/**
- * The GPU bytes of the light maps that the ledger's engine holds, as its texture store counts them,
- * and of the loads that have not made their texture yet. Forgets the textures that were destroyed.
- */
-function lightMapGpuBytes(ledger: LightMapLedger): number {
-	let bytes = ledger.gpuBytes;
-	for (const texture of ledger.textures)
-		if (texture.live) bytes += texture.bytes;
-		else ledger.textures.delete(texture);
-	return bytes;
 }
 
 /** The address of a payload that a light map's metadata names, or E1434 for a name that is not one. */

@@ -12,6 +12,7 @@ import {
 	TEXTURE_FORMAT_HALF_FLOAT,
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_MEMORY_BUDGET,
+	TEXTURE_STAT_MEMORY_FLOOR,
 	TEXTURE_STAT_TEXTURE_BYTES,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
@@ -145,6 +146,7 @@ function fakeTextures() {
 		setImage(texture: Texture, image: ImageBitmap, premultiplied: number) {
 			set.push([texture, image, premultiplied]);
 		},
+		memoryFloorBytes: () => 0,
 	} as unknown as Textures;
 	return { textures, made, reloads, set, datas, dataLevels, volumes, memory };
 }
@@ -192,7 +194,8 @@ function notLive(texture: number): never {
  * The engine's own textures over a core that stands in for the engine core, with room for one
  * texture of `side` texels a side and its levels, and a texture memory budget of `budget` bytes,
  * or none for 0. The core counts each texture's bytes as the engine core does: every level that
- * it holds, at four bytes a texel, or eight for half floats. As the engine core does, it fails a
+ * it holds, at four bytes a texel, or eight for half floats. Its textures come from data, which
+ * the budget never shrinks, so its memory floor is their sum. As the engine core does, it fails a
  * question about a texture that was destroyed, and never gives its handle to another texture.
  */
 function stubbedTextures(side: number, budget = 0) {
@@ -227,7 +230,9 @@ function stubbedTextures(side: number, budget = 0) {
 					? side
 					: field === TEXTURE_STAT_MEMORY_BUDGET
 						? budget
-						: 0,
+						: field === TEXTURE_STAT_MEMORY_FLOOR
+							? [...bytes.values()].reduce((sum, held) => sum + held, 0)
+							: 0,
 		lastErrorCode: () => 0,
 		lastErrorDetail: () => 0,
 	} as unknown as CoreGlue;
@@ -1406,27 +1411,43 @@ describe('baked light files', () => {
 		}
 	});
 
-	test('W1445 weighs the light maps that the engine holds against the budget, until each is destroyed', async () => {
+	test('W1445 weighs the textures that the budget cannot shrink against it, until each is destroyed', async () => {
 		serve({
 			'https://game.example/light/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+			'https://game.example/light/plain.json': lightMapJson(8, 8, 'rgb8'),
 			'https://game.example/light/radiance.bin': new Uint8Array(8 * 8 * 3).fill(60),
 			'https://game.example/light/direction.bin': unitDirections(8 * 8),
 			'https://game.example/elsewhere/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
 		});
 		const warn = spyOn(console, 'warn').mockImplementation(() => {});
 		try {
-			// Each map takes 320 bytes, so two pass a budget of 500 that each fits alone.
-			const assets = new Assets(stubbedTextures(8, 500).textures, PAGE, roomFor(-1));
+			// A directional map takes 320 bytes and a plain one 256, so two pass a budget of 500
+			// that each fits alone.
+			const { textures } = stubbedTextures(8, 500);
+			const assets = new Assets(textures, PAGE, roomFor(-1));
 			const first = await assets.loadLightMap('/light/budget.json');
 			expect(first.warnings).toEqual([]);
 			const second = await assets.loadLightMap('/light/budget.json');
 			expect(second.warnings.map((warning) => warning.code)).toEqual(['W1445']);
 			expect(second.warnings[0]?.message).toContain(
-				'its levels take 320 bytes of GPU memory, and the light maps that the engine holds or is loading take 320 bytes more, 640 bytes in all, past the texture memory budget of 500 bytes',
+				'its levels take 320 bytes of GPU memory, and the textures that the engine holds, at the fewest levels that the budget can leave them, and the light maps that it is loading take 320 bytes more, 640 bytes in all, past the texture memory budget of 500 bytes',
 			);
-			// A destroyed map gives its bytes back.
+			// A destroyed map gives its bytes back, and a map without a direction counts as one.
 			first.texture.destroy();
 			second.texture.destroy();
+			const plain = await assets.loadLightMap('/light/plain.json');
+			expect(plain.directionTexture).toBeUndefined();
+			expect(plain.warnings).toEqual([]);
+			const beside = await assets.loadLightMap('/light/budget.json');
+			expect(beside.warnings[0]?.message).toContain('take 256 bytes more, 576 bytes in all');
+			plain.texture.destroy();
+			beside.texture.destroy();
+			// So does a texture that the page makes from data, which the budget never shrinks.
+			const data = textures.fromData({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4) });
+			const after = await assets.loadLightMap('/light/budget.json');
+			expect(after.warnings[0]?.message).toContain('take 256 bytes more, 576 bytes in all');
+			data.destroy();
+			after.texture.destroy();
 			const third = await assets.loadLightMap('/light/budget.json');
 			expect(third.warnings).toEqual([]);
 			third.texture.destroy();

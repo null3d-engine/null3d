@@ -3715,6 +3715,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::UPLOAD_BUDGET => f64::from(textures.budget()),
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
+            texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),

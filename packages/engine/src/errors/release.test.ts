@@ -128,6 +128,7 @@ describe('release builds', () => {
 				const textures = {
 					residency: new ResidencyGroups(),
 					memory: { budgetBytes: 0 },
+					memoryFloorBytes: () => 0,
 					fromDataLevels: () => made,
 					fromData: () => made,
 				} as unknown as Textures;

@@ -36,10 +36,10 @@ figures that agree? And what does a production build report?
 | The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 266 ms median, 252 ms least | A |
 | The development checks of that load, without `report` | 90 ms median, 83 ms least | A |
 | The checks with `report: true` | 121 ms median, 117 ms least | A |
-| The first-use reader file after Brotli | 3,470 bytes at the base, 5,469 bytes here | B |
-| The checks file after Brotli, new | 2,376 bytes | B |
-| The assets file after Brotli | 8,847 bytes at the base, 8,616 bytes here | B |
-| The threaded engine core after Brotli | 623,989 bytes at the base, 623,871 bytes here | B |
+| The first-use reader file after Brotli | 3,470 bytes at the base, 5,476 bytes here | B |
+| The checks file after Brotli, new | 2,380 bytes | B |
+| The assets file after Brotli | 8,847 bytes at the base, 8,552 bytes here | B |
+| The threaded engine core after Brotli | 623,989 bytes at the base, 624,346 bytes here | B |
 
 Run A: a Bun script outside the repository made the bench map and timed `readLightMapPayloads`
 and `checkLightMapPayloads` seven times each, after the first run warmed them. It ran on one thread
@@ -57,11 +57,12 @@ less gutter on a quiet machine. So the ratios between the three rows say more th
 development checks take about a third of the padding's time, and the report about half.
 
 Run B: `bun run build:check-size`, which builds this branch and main's commit e98468131 and
-compares their size reports. The reader file grew by the level writers that left the assets file, the memory figure, the
-dark-texel test, the direction's sRGB table and the metadata warnings' messages. The checks, the
+compares their size reports. The reader file grew by the level writers that left the assets file,
+the memory figure, the dark-texel test, the direction's sRGB table and the metadata warnings'
+messages. The checks, the
 figures and their messages make up the new checks file. Other files moved by a few bytes as the
-hashed names in them changed. With the core's count of its heap's bytes in use, the threaded core
-came out 118 bytes smaller and the single-threaded core 249 bytes larger.
+hashed names in them changed. The core gained its count of its heap's bytes in use and its memory
+floor. The threaded core came out 357 bytes larger and the single-threaded core 576 bytes larger.
 
 The bench map holds square charts of 200 texels with gutters of 56. That leaves 29% of its
 radiance texels zero, all joined to the page's edge, and one zero texel inside each chart that the
@@ -133,14 +134,21 @@ No picture changes. The warnings print to the console and the report is data.
   map's levels and those of other light-map loads in flight pass that room. An engine without a
   maximum has no room figure, and the check is skipped. The levels in flight sit in one ledger for
   each engine's texture store, so every loader on one engine counts the loads of the others.
-- W1445 also fires when the light maps pass the texture memory budget: this map's GPU bytes, those
-  of the maps that the engine holds and those of the loads in flight. The budget drops levels only
-  of textures from files, which the page can load again, and stops at a floor. It keeps every level
-  of a light map, so no drop can make room under the light maps alone.
-- The ledger keeps the textures of the light maps that the loader made, and the texture store gives
-  their GPU bytes. A texture that was destroyed leaves the ledger at the next load, which never
-  asks the core about it. Other textures that keep their levels, such as those that a sketch makes
-  from data, do not count, since the warning names light maps.
+- W1445 also weighs three figures against the texture budget: this map's GPU bytes, those of the
+  light-map loads in flight, and the core's memory floor. The floor is the GPU bytes that the
+  engine's textures take once the budget has dropped every level that it can. The budget drops
+  levels only of textures from files, which the page can load again. It keeps every level of a
+  light map, so no drop can make room under the floor.
+- The core's floor stops each texture where the budget's drop rule stops it. The rule allows at
+  most three drops. It drops only a 2D texture of two levels or more that holds at least 64 KiB.
+  The next size must also split into whole blocks of its format. The budget's drop check runs the
+  same rule, so the two cannot part.
+- A texture that the page cannot load again, such as a light map or one that a sketch makes from
+  data, counts whole in the floor. A hidden texture that a load again fills counts in its owner's
+  place, which it takes when it swaps in.
+- The light maps that the engine holds are inside the floor, so the loader keeps no list of them.
+  Its ledger holds only the loads in flight. It gives their bytes back in the same task that makes
+  their textures, so no map counts twice.
 - W1445's figures are the engine's own. The docs say that they leave out what the browser and the
   device hold besides, such as a driver's copy of an upload.
 - Warning codes take numbers that no error code holds, so a number names one fault. A test checks
@@ -168,8 +176,13 @@ Rejected:
   their bytes are no fault of the map.
 - The map's own levels alone against the budget. Two maps that each fit can pass it together, and
   no warning would come.
-- A figure from the core of every texture that the budget cannot drop. It needs a change to the
-  core, and it counts textures that the warning does not name.
+- The light maps that the loader made, from a list of its own, against the budget. A page's data
+  textures and its file textures at their floor fill the budget too. So a page with large data
+  textures and one light map passed the budget with no warning.
+- A count of the textures that the page cannot load again. That count fell short, since the budget
+  also keeps the levels that three drops leave, and every level of some file textures. These are
+  textures under 64 KiB, of one level, cubes, 3D textures, and those whose next size splits into no
+  whole blocks.
 - Prose warnings. A test that matched a phrase broke when the words changed, and a reader could not
   look up a fault by name.
 - The payload checks in every build. They read every texel, which a shipped page pays on each load
@@ -202,9 +215,14 @@ Rejected:
 - `baked-light.test.ts`, `assets.test.ts`, `light-map-stats.test.ts` and `errors/release.test.ts`
   cover each function, option and code, the last on a production build of the loader, whose strict
   load fetches the checks file. `assets.test.ts` loads two maps that each fit the texture budget
-  and pass it together, then destroys them and loads again. `errors.test.ts` checks that no
-  warning takes an error's number, and the core's heap tests check its count of the bytes in use
+  and pass it together. It also loads a map without a direction beside one with a direction, and
+  a data texture beside a map. Then it destroys them and loads again. `errors.test.ts` checks that
+  no warning takes an error's number. The core's heap tests check its count of the bytes in use
   and the room.
+- The core's budget tests drain a mix of textures under a budget of one byte. The memory left
+  then equals the floor that the core gave before the drops. They also check the textures that
+  the floor holds whole: a cube, a 3D texture, a texture of one level, and one whose next size
+  splits into no whole blocks. The drop check refuses each of these too.
 - `tests/image/lightmap-inspector.spec.ts` asserts W1441, and the inspector page reads the shared
   module. The baked-light fuzz target runs the warnings, the report, a strict load and the shared
   figures on payloads that it makes from each case, with a seed whose metadata holds provenance

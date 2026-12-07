@@ -12,7 +12,7 @@ import {
 	lightMapTextures,
 	measuresPayloads,
 	metadataWarnings,
-	type OtherLightMaps,
+	type OtherMemory,
 	readBakedLight,
 	readLightMapPayloads,
 	writeBakedProbeGrid,
@@ -582,7 +582,7 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	const warn = (
 		file: BakedLightMapFile,
 		given: Partial<typeof room>,
-		others: Partial<OtherLightMaps> = {},
+		others: Partial<OtherMemory> = {},
 	) =>
 		metadataWarnings(
 			file,
@@ -616,18 +616,19 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	expect(engine[0]?.message).toContain(
 		"The load also makes up to 540.0 MiB of arrays on the page's JavaScript heap",
 	);
-	// The budget drops no level of a light map, so it weighs the map's levels with those of the
-	// light maps that the engine holds or is loading.
+	// The budget drops no level of a light map, so it weighs the map's levels with the textures that
+	// the engine holds at their fewest levels, and with the light maps that it is loading.
 	const budget = warn(big, { textureBudgetBytes: 128 * MiB });
 	expect(budget[0]?.message).toContain(
 		'its levels take 160.0 MiB of GPU memory, past the texture memory budget of 128.0 MiB, which drops no level of a light map',
 	);
 	expect(warn(big, { textureBudgetBytes: 160 * MiB })).toEqual([]);
-	// Two such maps each fit the Low preset's budget alone, and pass it together.
+	// Two such maps each fit the Low preset's budget alone, and pass it together; so does one beside
+	// a page's own data textures of as many bytes.
 	expect(warn(big, { textureBudgetBytes: 256 * MiB })).toEqual([]);
 	const second = warn(big, { textureBudgetBytes: 256 * MiB }, { gpuBytes: 160 * MiB });
 	expect(second[0]?.message).toContain(
-		'its levels take 160.0 MiB of GPU memory, and the light maps that the engine holds or is loading take 160.0 MiB more, 320.0 MiB in all, past the texture memory budget of 256.0 MiB',
+		'its levels take 160.0 MiB of GPU memory, and the textures that the engine holds, at the fewest levels that the budget can leave them, and the light maps that it is loading take 160.0 MiB more, 320.0 MiB in all, past the texture memory budget of 256.0 MiB',
 	);
 	// Room enough raises nothing, until other loads in flight fill it.
 	expect(warn(big, { engineRoomBytes: 200 * MiB })).toEqual([]);
