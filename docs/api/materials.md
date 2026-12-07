@@ -41,6 +41,12 @@ Without lights, a standard material draws black, apart from its emissive color. 
 
 Every material on this page draws on WebGPU, WebGPU's compatibility mode and WebGL2.
 
+## Material names
+
+Every create call takes a `name`, and `material.name` gives it. The scene's [lighting report](scene.md#the-lighting-report), its warnings and its errors show it, so a test can find a material by its name. The name is fixed when the material is created.
+
+A material from a model file takes the file's name for it. A material without a name shows as `material <n>`, with its number among the engine's materials.
+
 <details>
 <summary>Technical details: how the GPU paths differ</summary>
 
@@ -270,6 +276,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
 A material with `vertexColors` draws a mesh without colors in its base color alone. The kind of material, standard or unlit, is fixed too.

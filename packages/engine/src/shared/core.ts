@@ -632,6 +632,30 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	materialsWaiting(): number;
 	/**
+	 * The address of a live material's row, `SIZE_MATERIAL_BYTES` bytes that the `MATERIAL_PARAM_*`
+	 * codes place, as the sketch last set them, or 0 for a material that is not live. Read it before
+	 * the next call into the engine, which may move the row.
+	 */
+	materialRow(material: number): number;
+	/** A live material's `MATERIAL_FEATURE_*` bits, or 0 for a material that is not live. */
+	materialFeatures(material: number): number;
+	/**
+	 * What the pair of a mesh and a material, by engine ids, takes light from, whatever debug view
+	 * draws: the `PAIR_LIGHT_*` bits, or 0 for a pair that no pipeline draws.
+	 */
+	pairLight(mesh: number, material: number): number;
+	/**
+	 * 1 when the range of the light in row `light` meets the world bounding sphere of the object
+	 * `handle`, as the last transform update placed both, else 0. A light without a range reaches
+	 * every object.
+	 */
+	lightReaches(light: number, handle: number): number;
+	/**
+	 * 1 when a reflection probe at an intensity above 0 lights some of the world bounding sphere of
+	 * the object `handle`, as the last transform update placed it, else 0.
+	 */
+	probesReach(handle: number): number;
+	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
 	 * `mipmaps` has the GPU make the mip levels; without it, `levels` is the mip levels that its data
 	 * brings. The rest set its sampler with `ADDRESS_*` and `FILTER_*` codes. Returns its handle.
@@ -1597,6 +1621,11 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'moveMaterialUser',
 	'materialsTaken',
 	'materialsWaiting',
+	'materialRow',
+	'materialFeatures',
+	'pairLight',
+	'lightReaches',
+	'probesReach',
 	'createTexture',
 	'createVolumeTexture',
 	'createCubeTexture',

@@ -563,9 +563,22 @@ export class MeshGeometry {
 			this.automaticOff = true;
 			this.dropBuilt(call);
 		}
+		const layout = this.vertexLayout();
+		const vertices = count ?? layout.count - start;
+		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+	}
+
+	/** @internal The mesh's vertex format: the `VERTEX_*` bits of the attributes that it has. */
+	get vertexFormat(): number {
+		return this.vertexLayout().format;
+	}
+
+	/** The vertex count and format, which the engine core gives once and which never change. */
+	private vertexLayout(): VertexLayout {
 		let layout = this.layout;
 		if (layout === undefined) {
 			const { glue } = this.core;
+			const id = this.id;
 			layout = {
 				count: glue.meshVertexCount(id),
 				format: glue.meshFormat(id),
@@ -573,8 +586,7 @@ export class MeshGeometry {
 			};
 			this.layout = layout;
 		}
-		const vertices = count ?? layout.count - start;
-		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+		return layout;
 	}
 
 	/** @internal Marks the mesh destroyed, once the engine core freed it. */
@@ -2353,11 +2365,25 @@ export type MapChanges = {
 };
 
 /**
+ * The name that a material's create call can give it.
+ *
+ * @category api/materials
+ */
+export interface MaterialName {
+	/**
+	 * The material's name, which `material.name` gives, and which the scene's lighting report, its
+	 * warnings and its errors show. It is fixed when the material is created. A material without
+	 * one is named `material <n>`, with its number among the engine's materials.
+	 */
+	name?: string;
+}
+
+/**
  * The options of `materials.standard` besides its texture maps. Custom materials take them too.
  *
  * @category api/materials
  */
-export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
+export interface StandardBaseOptions extends StandardValues, MaterialFeatures, MaterialName {
 	/**
 	 * Lights each triangle with one normal, the normal of its face, so the mesh looks faceted. It
 	 * is fixed when the material is created. The default is false.
@@ -2452,14 +2478,15 @@ export interface DecalValues
  */
 export interface DecalOptions
 	extends DecalValues,
-		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'> {}
+		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
+		MaterialName {}
 
 /**
  * Options of `materials.unlit`.
  *
  * @category api/materials
  */
-export interface UnlitOptions extends UnlitValues, MaterialFeatures {
+export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialName {
 	/**
 	 * A color map, in sRGB, whose color multiplies `color`. It is fixed when the material is
 	 * created, and meshes need texture coordinates to show it.
@@ -2479,7 +2506,7 @@ export interface ShadowCatcherValues extends MaterialOptions {}
  *
  * @category api/materials
  */
-export interface ShadowCatcherOptions extends ShadowCatcherValues {
+export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	/** Draws both faces of each triangle. Back faces light as if they faced the camera. The default is false. */
 	doubleSided?: boolean;
 	/** False to write no depth, so the surface hides nothing behind it. The default is true. */
@@ -3087,6 +3114,18 @@ function skipsLayerMap(options: StandardOptions, key: keyof StandardMaps): boole
 	if (takesAnyMap(options, COAT_SHEEN_MAPS))
 		return IRIDESCENCE_MAPS.includes(key) || key === 'anisotropyMap';
 	return false;
+}
+
+/**
+ * The name that a create call's `options` give the material, or empty. A development build throws
+ * E1213 for a name that is not a string.
+ */
+function nameOf(options: MaterialName, call: string): string {
+	const { name } = options;
+	if (name === undefined) return '';
+	if (DEV && typeof name !== 'string')
+		throw new EngineError('E1213', `${call}() got the name ${String(name)}: give a string.`);
+	return name;
 }
 
 /** True when `options` give the material layers above its base. */
@@ -4528,6 +4567,18 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	mapState: MapState | undefined;
 
+	/** @internal The name that the material's create call or its model file gave it, or empty. */
+	givenName = '';
+
+	/**
+	 * @internal What the material takes light from, as the lighting check last read it from the
+	 * engine core's row, or -1 before its first read.
+	 */
+	lightingBits = -1;
+
+	/** @internal True while the lighting check holds the material in its list of changed materials. */
+	lightingStale = false;
+
 	/** The displacement map's scale and bias, which `set` changes one at a time, where it has one. */
 	private displacement: [number, number] | undefined;
 
@@ -4582,6 +4633,42 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal True until `destroy` runs. */
 	get live(): boolean {
 		return this.liveId !== 0;
+	}
+
+	/**
+	 * The material's name: the one that its create call or its model file gave, or `material <n>`,
+	 * with its number among the engine's materials. The scene's lighting report, its warnings and
+	 * its errors show it.
+	 */
+	get name(): string {
+		return this.givenName !== '' ? this.givenName : `material ${this.place}`;
+	}
+
+	/**
+	 * @internal The light map that the material draws, or undefined. Only standard materials and
+	 * decals take one, and a material's layers take its slot.
+	 */
+	get drawnLightMap(): Texture | undefined {
+		const state = this.mapState;
+		return state !== undefined && !state.layered ? state.options.lightMap : undefined;
+	}
+
+	/** @internal True when the material draws its light map with a direction. */
+	get drawnLightMapDirection(): boolean {
+		const state = this.mapState;
+		return state !== undefined && drawnDirection(state.options, state.layered) !== undefined;
+	}
+
+	/**
+	 * @internal Puts the material on the lighting check's list of changed materials, once, while a
+	 * check watches them. The check reads its row again before the next frame. It allocates nothing
+	 * once the list has grown, so a value that changes in every frame costs a flag's test.
+	 */
+	noteLighting(): void {
+		const maker = this.maker;
+		if (maker === undefined || !maker.lightingWatched || this.lightingStale) return;
+		this.lightingStale = true;
+		maker.lightingStale.push(this);
 	}
 
 	/** @internal The editable values that the inspector shows for this material. */
@@ -4701,6 +4788,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		writeMapUvTransforms(core, id, values.mapUvTransforms, this.owners, call);
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
+		this.noteLighting();
 	}
 
 	/**
@@ -4808,6 +4896,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
 		}
 		state.options = next;
+		this.noteLighting();
 	}
 
 	/**
@@ -4893,6 +4982,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	sendNumber(name: string): void {
 		const { core } = this;
+		this.noteLighting();
 		if (COLOR_VALUES.has(name))
 			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number, this);
 		else sendOneNumber(core, this.id, this.oneCall, name, this);
@@ -4901,6 +4991,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this);
+		this.noteLighting();
 	}
 
 	/**
@@ -4910,6 +5001,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
+		this.noteLighting();
 		if (typeof value === 'number') {
 			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
 			core.callValues()[0] = Math.max(0, Math.min(value, most));
@@ -5018,6 +5110,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (DEV) strengthWarned.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
+		this.noteLighting();
 	}
 
 	/**
@@ -5104,6 +5197,13 @@ class ShaderMaterial extends Material<ShaderValues> {
 export class Materials {
 	/** The materials that this made and that a destroy has not freed. */
 	private readonly made = new Set<Material>();
+	/**
+	 * @internal True while the scene's lighting check runs, which reads the rows of the materials
+	 * that changed since its last run.
+	 */
+	lightingWatched = false;
+	/** @internal The materials whose values or maps changed since the lighting check last ran. */
+	readonly lightingStale: Material[] = [];
 
 	/** @internal */
 	constructor(
@@ -5148,6 +5248,7 @@ export class Materials {
 		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;
 		material.lightMapMinRadiance[0] = made.lightMapMinRadiance;
@@ -5473,6 +5574,7 @@ export class Materials {
 		if (sceneDepth) this.shaders.need('particles');
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

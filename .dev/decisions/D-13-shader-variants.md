@@ -18,7 +18,7 @@ The sizes below compare the options against that 60 KB budget. [D-14](D-14-js-bu
 
 ### Sizes
 
-M1 plans five bits for the standard material: tone mapping in the shader (TONE_MAP), vertex colors, normal maps, alpha masks and shadows. The draw index of WebGL2's multi-draw is a sixth on that path. In the measured build only the draw index had shader code, so stand-in code of each feature's size filled the others:
+M1 plans five bits for the standard material: tone mapping in the shader (`TONE_MAP`), vertex colors, normal maps, alpha masks and shadows. The draw index of WebGL2's multi-draw is a sixth on that path. In the measured build only the draw index had shader code, so stand-in code of each feature's size filled the others:
 
 - The real tone mapping library of the HDR branch, with ACES, AgX and Khronos PBR Neutral.
 - A color attribute that multiplies the base color.
@@ -156,7 +156,7 @@ How the data was produced: `bun tests/real-browsers.ts --plan warm-up-time --lan
 
 ## Decision
 
-(b3): the shaders of each GPU path load as files of their own. There is one file for each value of the bits that a device fixes when the engine starts. A page loads exactly one at its start. The device fixes the draw index (WebGL2 with multi-draw or without) and TONE_MAP (the 8-bit output path or HDR). The start file holds every combination of the material bits for the templates that every page draws with. A feature that most pages do not use has files of its own by the same fixed bits. A page downloads them on the feature's first use ([D-56](D-56-first-use-shader-files.md)). The thread that draws starts the download as soon as the page knows its GPU path and its fixed bits. That is right after the GPU probe, while the core downloads. The first frame waits for its pipelines anyway.
+(b3): the shaders of each GPU path load as files of their own. There is one file for each value of the bits that a device fixes when the engine starts. A page loads exactly one at its start. The device fixes the draw index (WebGL2 with multi-draw or without) and `TONE_MAP` (the 8-bit output path or HDR). The start file holds every combination of the material bits for the templates that every page draws with. A feature that most pages do not use has files of its own by the same fixed bits. A page downloads them on the feature's first use ([D-56](D-56-first-use-shader-files.md)). The thread that draws starts the download as soon as the page knows its GPU path and its fixed bits. That is right after the GPU probe, while the core downloads. The first frame waits for its pipelines anyway.
 
 (b3) gives the smallest page on both paths at every bit count, and the least JavaScript to parse. At five bits, a WebGL2 page is 52.0 KB and parses 414 KB of shader text. With every variant in the file that draws, it is 57.6 KB and parses 1,644 KB. (b3) kept 8 KB of the 60 KB budget with M1's five bits, and each more material bit cost about 1 KB. (c) saves 0.6 KB more on a WebGPU page and nothing on WebGL2, but each template needs a second way to write it. So (c) waits until WebGPU warm-up time asks for fewer shader modules. T-26 gives no such reason: on the iPad, no scene's WebGPU pipelines took more than 32 ms.
 

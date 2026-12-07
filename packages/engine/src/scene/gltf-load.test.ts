@@ -91,6 +91,7 @@ test('the default-store flag is true only for the engine store', () => {
 			{
 				cache: made.usesDefaultCacheStore,
 				extensionHandlers: [],
+				checkRuns: () => false,
 			} as unknown as GltfContext,
 			new ArrayBuffer(0),
 			new URL('https://example.com/model.glb'),
@@ -116,7 +117,7 @@ test('the default-store flag is true only for the engine store', () => {
 
 	const request = (cache?: boolean) =>
 		gltfRequest(
-			{ cache, extensionHandlers: [] } as unknown as GltfContext,
+			{ cache, extensionHandlers: [], checkRuns: () => false } as unknown as GltfContext,
 			new ArrayBuffer(1),
 			new URL('https://example.com/model.glb'),
 			{},
@@ -125,6 +126,27 @@ test('the default-store flag is true only for the engine store', () => {
 	expect(request(true).cache).toBe(true);
 	expect(request(false).cache).toBe(false);
 	expect(request(undefined).cache).toBe(false);
+});
+
+test("the worker checks a file's light map coordinates when the engine's rule runs the load's check", () => {
+	const asked: string[] = [];
+	const checkRuns = (mode: string) => {
+		asked.push(mode);
+		return mode === 'error';
+	};
+	const checked = (lightMapUvCheck?: 'warn' | 'error' | 'off') =>
+		gltfRequest(
+			{ cache: false, extensionHandlers: [], checkRuns } as unknown as GltfContext,
+			new ArrayBuffer(1),
+			new URL('https://example.com/model.glb'),
+			{ lightMapUvCheck },
+			1,
+		).lightMapUv;
+	expect(checked()).toBe(false);
+	expect(checked('error')).toBe(true);
+	expect(checked('off')).toBe(false);
+	// A load without the option asks for the default mode.
+	expect(asked).toEqual(['warn', 'error', 'off']);
 });
 
 test("a load makes its textures in the file's order, whatever order its images decode in", async () => {
@@ -1042,10 +1064,12 @@ test("each file material's values, in the file's order, make the material that t
 	const read = values[painted] as PrefabMaterialValues;
 	const material = list[painted] as Material;
 	const { options } = material as unknown as { options: Record<string, unknown> };
-	// The plain material takes the values and the maps alone, with its part's flags off.
+	// The plain material takes the values, the maps and the file's name for it, with its part's
+	// flags off.
 	expect(options).toEqual({
 		...read.values,
 		...read.maps,
+		name: 'painted',
 		vertexColors: false,
 		flatShading: false,
 	});

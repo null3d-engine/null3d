@@ -1074,6 +1074,16 @@
       "detect": "\\balphaHash\\s*[:=]"
     },
     {
+      "id": "mat-name",
+      "category": "Materials",
+      "three": "material.name",
+      "status": "changed",
+      "target": "materials.standard({ name }), and the same option on every material; material.name reads it",
+      "notes": "The name is fixed when the material is created, so an assignment after it becomes the `name` option. A glTF file's material keeps the file's name, as `GLTFLoader` gives it. The scene's lighting report, its warnings and its errors show the name, and a material without one shows as `material <n>`.",
+      "docs": "api/materials",
+      "detect": "\\bmaterial\\.name\\s*="
+    },
+    {
       "id": "mat-wireframe",
       "category": "Materials",
       "three": "material.wireframe = true",

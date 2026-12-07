@@ -431,7 +431,7 @@ export interface DebugStartOptions {
 export type DebugView = EngineDebugView;
 export type DebugViewName = (string & {}) | DebugView;
 
-export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
+export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'>, MaterialName {
 }
 
 export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
@@ -1381,6 +1381,8 @@ export interface LightOptions extends NodeOptions {
 	intensity?: number;
 }
 
+export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
+
 export declare class LightProbeGridData {
 	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array);
 	readonly coefficients: Float32Array;
@@ -1405,6 +1407,58 @@ export interface LightShadowOptions {
 	bias?: number;
 	intensity?: number;
 	normalBias?: number;
+}
+
+export type LightingCheck = 'error' | 'off' | 'warn';
+
+export interface LightingReport {
+	readonly environment: {
+		readonly intensity: number;
+		readonly on: boolean;
+	};
+	readonly materials: readonly LightingReportMaterial[];
+	readonly meshes: readonly LightingReportMesh[];
+	readonly probeGrid: {
+		readonly environmentWeight: number;
+		readonly intensity: number;
+		readonly on: boolean;
+	};
+	readonly reflectionProbes: number;
+	readonly warnings: readonly EngineWarning[];
+}
+
+export interface LightingReportMaterial {
+	readonly emissiveStrength: number;
+	readonly envIntensity: number;
+	readonly environmentDiffuse: boolean;
+	readonly kind: 'custom' | 'shadowCatcher' | 'standard' | 'unlit';
+	readonly lightMap: null | {
+		readonly address: null | string;
+		readonly directional: boolean;
+		readonly intensity: number;
+		readonly scale: number;
+		readonly uvSet: 0 | 1;
+	};
+	readonly meshes: readonly string[];
+	readonly metalness: number;
+	readonly name: string;
+	readonly probeReflections: boolean;
+	readonly roughness: number;
+	readonly transparency: {
+		readonly alphaTest: boolean;
+		readonly blend: boolean;
+		readonly transmission: number;
+	};
+}
+
+export interface LightingReportMesh {
+	readonly lightMap: null | string;
+	readonly lights: readonly string[];
+	readonly material: string;
+	readonly name: string;
+	readonly paths: readonly LightPath[];
+	readonly slot: null | number;
+	readonly visible: boolean;
 }
 
 declare class LineBatch implements ViewHolder {
@@ -1540,6 +1594,7 @@ export type Mat4Like = {
 declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly call: string;
 	destroy(): void;
+	get name(): string;
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setMaps(changes: MapChanges): void;
@@ -1561,6 +1616,10 @@ export interface MaterialFeatures {
 	toneMapped?: boolean;
 	vertexColors?: boolean;
 	wireframe?: boolean;
+}
+
+export interface MaterialName {
+	name?: string;
 }
 
 export interface MaterialOptions {
@@ -2471,6 +2530,7 @@ declare class Scene implements ViewHolder {
 	dropViews(): void;
 	find(name: string): Object3D | undefined;
 	instantiate(prefab: Prefab, options?: InstantiateOptions): PrefabInstance;
+	lightingReport(): Promise<LightingReport>;
 	listObjects(): Object3D[];
 	overlapBox(min: Vec3Like, max: Vec3Like, options: QueryOptions | undefined, out: OverlapHit[]): number;
 	overlapSphere(center: Vec3Like, radius: number, options: QueryOptions | undefined, out: OverlapHit[]): number;
@@ -2556,7 +2616,7 @@ export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl
 
 export type ShaderValues<Wgsl = CompiledWgsl | string> = [Wgsl] extends [unknown] ? Omit<StandardValues, MapValues> & UniformValues<Wgsl> : never;
 
-export interface ShadowCatcherOptions extends ShadowCatcherValues {
+export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	depthWrite?: boolean;
 	doubleSided?: boolean;
 }
@@ -2615,6 +2675,7 @@ export interface SketchOptions {
 	cache?: CacheStore | false;
 	downloads?: readonly (URL | string)[];
 	fixedRate?: number;
+	lightingCheck?: LightingCheck;
 	lowestTier?: boolean;
 	maxFixedSteps?: number;
 	serialLoadWarning?: boolean;
@@ -2785,7 +2846,7 @@ export interface SsrSettings {
 	thickness?: number;
 }
 
-export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
+export interface StandardBaseOptions extends StandardValues, MaterialFeatures, MaterialName {
 	contactShadows?: boolean;
 	flatShading?: boolean;
 	lightMapDirection?: Texture;
@@ -3128,7 +3189,7 @@ export type UniformValues<Wgsl> = WgslUniforms<Wgsl> extends infer Uniforms exte
 	readonly [Name in keyof Uniforms]?: UniformValueByType[Uniforms[Name]];
 } : never;
 
-export interface UnlitOptions extends UnlitValues, MaterialFeatures {
+export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialName {
 	map?: Texture;
 }
 
@@ -4081,6 +4142,7 @@ declare const ERROR_FIXES: {
 	E1436: string;
 	E1437: string;
 	E1438: string;
+	E1439: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;

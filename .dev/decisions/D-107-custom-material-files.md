@@ -26,9 +26,9 @@ All sizes are KB of 1,024 bytes: uncompressed, after gzip at level 9, and after 
 | Part | Figure |
 | --- | --- |
 | Builds of one material | 80: 16 for WebGPU and 64 for WebGL2 |
-| Bits of the WebGPU builds | TONE_MAP, VERTEX_COLOR, ALPHA_MASK and RECEIVE_SHADOWS: 2^4 |
-| Bits of the WebGL2 builds | The same four, and DRAW_INDEX and SKIN: 2^6 |
-| Builds that one device can use | 8 on WebGPU and 16 on WebGL2, because the device fixes TONE_MAP and DRAW_INDEX. On the 8-bit path, bloom also asks for the builds without TONE_MAP, so 16 or 32 |
+| Bits of the WebGPU builds | `TONE_MAP`, `VERTEX_COLOR`, `ALPHA_MASK` and `RECEIVE_SHADOWS`: 2^4 |
+| Bits of the WebGL2 builds | The same four, and `DRAW_INDEX` and SKIN: 2^6 |
+| Builds that one device can use | 8 on WebGPU and 16 on WebGL2, because the device fixes `TONE_MAP` and `DRAW_INDEX`. On the 8-bit path, bloom also asks for the builds without `TONE_MAP`, so 16 or 32 |
 | One material's value in the module | 3,808 to 3,870 uncompressed, 836 to 854 after gzip, 31.3 to 32.2 after Brotli |
 | Stage sources of one material | 144 (16 WGSL, and a vertex and a fragment stage for each of the 64 GLSL builds), of which 40 are distinct |
 | Distinct paragraphs of one material | 360 to 373, 234 to 237 KB: the 3.8 MB holds each about 16 times |
@@ -68,7 +68,7 @@ How the data was produced: scripts that compile the sketch's tagged literals wit
 | (b) Share the template's text between materials | 722 KB for 4 materials in one module. Across separate files, a table for the whole build | None at run time | As D-13's paragraphs that sources share | Low within one module. A table for the whole build depends on every material in the build, so the files are written at the build's end, and the dev server needs another form |
 | (c) Each source and each paragraph once, at build time | 1,393 KB for 4 materials; Brotli gains nothing | The page joins the text when it evaluates the module: 20 ms against 69 ms | As the engine's own device modules, which D-13 writes so | Low: only the plugin changes, and the engine gets the same strings |
 | (d1) Join a material's own code into a host's builds at run time, as custom effects' pieces do ([D-71](D-71-custom-effects.md)) | A few KB for each material | The joiner, and a host file for each combination of the material's functions, uniforms and textures | As D-71 | High: the standard material has two stages, and naga's names must read the same in every build |
-| (d2) Fewer bits for custom materials: a branch in the shader in place of RECEIVE_SHADOWS, VERTEX_COLOR or ALPHA_MASK | Half for each bit taken out | GPU time in every draw of the material | Against D-13: a cost in the shader is a bit | Medium: looks and benchmarks change |
+| (d2) Fewer bits for custom materials: a branch in the shader in place of `RECEIVE_SHADOWS`, `VERTEX_COLOR` or `ALPHA_MASK` | Half for each bit taken out | GPU time in every draw of the material | Against D-13: a cost in the shader is a bit | Medium: looks and benchmarks change |
 | (d3) Compressed text in the module, with `DecompressionStream` at run time | About 1.1 MB for each material as base64 gzip: larger than (c) | Decompression on the sketch thread | None | Not taken: larger than (c), and async |
 | (d4) (c), with the joins done on the thread that draws, for only its device's builds | As (c) or (b) | No more requests | Partly: the page still downloads every build | Low to medium: the shader message carries parts, and the backends join them |
 

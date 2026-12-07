@@ -511,6 +511,11 @@ export async function reduceImageForFirstMap(
  * @category api/textures
  */
 export class Texture {
+	/**
+	 * @internal The textures destroyed so far in this thread, which the scene's lighting check
+	 * compares to find a frame where a light map may have gone.
+	 */
+	static destroys = 0;
 	private size: [number, number];
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
@@ -525,6 +530,11 @@ export class Texture {
 	bakeScale = 1;
 	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
 	residency = 0;
+	/**
+	 * @internal The address of the file that the texture was loaded from, which the scene's
+	 * lighting report names for a light map, or empty for a texture that no load of a file made.
+	 */
+	source = '';
 
 	/** @internal */
 	constructor(
@@ -688,6 +698,7 @@ export class Texture {
 	destroy(): void {
 		this.textures.destroy(this);
 		this.destroyed = true;
+		Texture.destroys++;
 		this.canvas = undefined;
 		this.video = undefined;
 	}

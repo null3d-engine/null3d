@@ -8,7 +8,9 @@ use null3d_core::animation::{
 use null3d_core::cells::{CELL_SIZE, MAX_CELLS};
 use null3d_core::handle::{DEAD_GENERATION, GENERATION_BITS, MAX_SLOTS, SLOT_BITS};
 use null3d_core::layers::DEFAULT_LAYERS;
-use null3d_core::lights::{color as light_color, kind as light_kind, value as light_value};
+use null3d_core::lights::{
+    MAX_FILL_DIRECTIONAL_LIGHTS, color as light_color, kind as light_kind, value as light_value,
+};
 use null3d_core::lines::LineMode;
 use null3d_core::scene::{NO_PARENT, flags, op};
 use null3d_core::world::MATRIX_FLOATS;
@@ -17,7 +19,7 @@ use null3d_gpu::drawlist::{address, filter, format, sizes, upload_flags};
 use null3d_render::arrays::ArrayName;
 use null3d_render::cpu_culled::{CpuCulledConfig, MAX_SOURCE_BITS};
 use null3d_render::feature_instances;
-use null3d_render::frame::{NO_MATERIAL, NO_MESH};
+use null3d_render::frame::{NO_MATERIAL, NO_MESH, pair_light};
 use null3d_render::geometry::Shape;
 use null3d_render::gpu_driven::{MAX_USEFUL_BINDING_BYTES, PORTABLE_MAX_SOURCES};
 use null3d_render::materials::{feature, flag, param};
@@ -866,6 +868,12 @@ pub fn typescript() -> String {
             "LIGHT_COLOR",
             &[("MAIN", light_color::MAIN), ("GROUND", light_color::GROUND)],
         ),
+        // The directional lights that a view draws: the shown ones that share a layer with it,
+        // the first created first, the main light and its fill lights.
+        (
+            "LIGHT_DIRECTIONAL",
+            &[("KEPT", MAX_FILL_DIRECTIONAL_LIGHTS as u32 + 1)],
+        ),
         (
             "LIGHT_VALUE",
             &[
@@ -1146,6 +1154,18 @@ pub fn typescript() -> String {
                 ("NO_PROBES", flag::NO_PROBES),
                 ("NO_ENVIRONMENT_DIFFUSE", flag::NO_ENVIRONMENT_DIFFUSE),
                 ("LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
+            ],
+        ),
+        // The float of a material's row that holds its row flags as a whole number, which the
+        // scene's lighting report reads.
+        ("MATERIAL_ROW", &[("FLAGS", param::FLAGS as u32)]),
+        // What a mesh and material pair takes light from, as `pairLight` gives it.
+        (
+            "PAIR_LIGHT",
+            &[
+                ("DRAWN", pair_light::DRAWN),
+                ("GRID", pair_light::GRID),
+                ("GRID_BESIDE_AREA", pair_light::GRID_BESIDE_AREA),
             ],
         ),
         // The features that `createMaterial` takes, fixed from then on.

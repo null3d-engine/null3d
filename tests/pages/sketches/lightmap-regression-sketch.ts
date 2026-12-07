@@ -156,168 +156,173 @@ function evenGrid(level: number): LightProbeGridData {
 	);
 }
 
-export default defineSketch(async (context) => {
-	const { scene, materials, geometry, assets, quality, post, page, textures } = context;
-	// The light map alone lights the surfaces, and the canvas shows its linear light in sRGB.
-	quality.set({ governor: false, bounceRays: 0 });
-	post.set({ toneMapping: 'none', exposure: 1 });
-	scene.setBackground('#000000');
-	scene.setActiveCamera(
-		scene.createOrthographicCamera({
-			height: 3,
-			near: 0.1,
-			far: 20,
-			position: [0, 0, 5],
-			target: [0, 0, 0],
-		}),
-	);
-	const radiance = radianceBytes();
-	const direction = directionBytes();
-	const unpadded = { padding: 0 };
-	const maps: Record<string, LightMapData> = {
-		rgb8: await assets.loadLightMap(
-			lightMapUrl({ width: WIDTH, height: HEIGHT, radiance, direction }),
+export default defineSketch(
+	async (context) => {
+		const { scene, materials, geometry, assets, quality, post, page, textures } = context;
+		// The light map alone lights the surfaces, and the canvas shows its linear light in sRGB.
+		quality.set({ governor: false, bounceRays: 0 });
+		post.set({ toneMapping: 'none', exposure: 1 });
+		scene.setBackground('#000000');
+		scene.setActiveCamera(
+			scene.createOrthographicCamera({
+				height: 3,
+				near: 0.1,
+				far: 20,
+				position: [0, 0, 5],
+				target: [0, 0, 0],
+			}),
+		);
+		const radiance = radianceBytes();
+		const direction = directionBytes();
+		const unpadded = { padding: 0 };
+		const maps: Record<string, LightMapData> = {
+			rgb8: await assets.loadLightMap(
+				lightMapUrl({ width: WIDTH, height: HEIGHT, radiance, direction }),
+				unpadded,
+			),
+			half: await assets.loadLightMap(
+				lightMapUrl({
+					width: WIDTH,
+					height: HEIGHT,
+					encoding: 'rgba16float',
+					radiance: halfBytes(radiance),
+					direction,
+				}),
+				unpadded,
+			),
+		};
+		const matte = { color: '#ffffff', roughness: 1, metalness: 0 } as const;
+		// A copy of the 8-bit map at another bake's scale, and its half-float copy at the same light,
+		// so the same least radiance draws the same light on three routes.
+		const scaled = await assets.loadLightMap(
+			lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 4, radiance, direction }),
 			unpadded,
-		),
-		half: await assets.loadLightMap(
+		);
+		const scaledHalf = await assets.loadLightMap(
 			lightMapUrl({
 				width: WIDTH,
 				height: HEIGHT,
 				encoding: 'rgba16float',
-				radiance: halfBytes(radiance),
+				radiance: halfBytes(radiance, 4),
 				direction,
 			}),
 			unpadded,
-		),
-	};
-	const matte = { color: '#ffffff', roughness: 1, metalness: 0 } as const;
-	// A copy of the 8-bit map at another bake's scale, and its half-float copy at the same light,
-	// so the same least radiance draws the same light on three routes.
-	const scaled = await assets.loadLightMap(
-		lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 4, radiance, direction }),
-		unpadded,
-	);
-	const scaledHalf = await assets.loadLightMap(
-		lightMapUrl({
-			width: WIDTH,
-			height: HEIGHT,
-			encoding: 'rgba16float',
-			radiance: halfBytes(radiance, 4),
-			direction,
-		}),
-		unpadded,
-	);
-	const byMessage: Record<string, Material> = {};
-	for (const [encoding, map] of Object.entries(maps)) {
-		byMessage[`plain:${encoding}`] = materials.standard({ ...matte, lightMap: map.texture });
-		byMessage[`directional:${encoding}`] = materials.standard({
-			...matte,
-			lightMap: map.texture,
-			lightMapDirection: map.directionTexture,
-		});
-	}
-	// The least radiance, on the routes that a sketch can give it: at creation, with `set` and with
-	// `setUniform`, and through a map of another scale in both encodings.
-	const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
-	floorSet.set({ lightMapMinRadiance: FLOOR });
-	const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
-	floorUniform.setUniform('lightMapMinRadiance', FLOOR);
-	byMessage['floor:set'] = floorSet;
-	byMessage['floor:uniform'] = floorUniform;
-	byMessage['floor:scale4'] = materials.standard({
-		...matte,
-		lightMap: scaled.texture,
-		lightMapMinRadiance: FLOOR,
-	});
-	byMessage['floor:half4'] = materials.standard({
-		...matte,
-		lightMap: scaledHalf.texture,
-		lightMapMinRadiance: FLOOR,
-	});
-	const surface = scene.createMesh({
-		mesh: geometry.fromArrays(quad(...MAP_QUAD, [0, 0, 1, 1])),
-		material: byMessage['plain:rgb8'] as Material,
-	});
-	// The relief quads, in the free space under the map quad.
-	const normalMap = textures.fromData({
-		width: 4,
-		height: 4,
-		colorSpace: 'linear',
-		data: new Uint8Array(4 * 4 * 4).map((_, at) => TILTED_NORMAL[at % 4] as number),
-	});
-	for (const [encoding, map] of Object.entries(maps)) {
-		const left = RELIEF[encoding as 'rgb8' | 'half'];
-		scene.createMesh({
-			mesh: geometry.fromArrays(
-				quad(left, RELIEF.y0, left + 0.64, RELIEF.y1, [0, 0.25, 0.5, 0.75]),
-			),
-			material: materials.standard({
+		);
+		const byMessage: Record<string, Material> = {};
+		for (const [encoding, map] of Object.entries(maps)) {
+			byMessage[`plain:${encoding}`] = materials.standard({ ...matte, lightMap: map.texture });
+			byMessage[`directional:${encoding}`] = materials.standard({
 				...matte,
 				lightMap: map.texture,
 				lightMapDirection: map.directionTexture,
-				normalMap,
-			}),
-		});
-	}
-	// The four quads under them read the inside of the first band.
-	const firstBand = [0.03, 0.1, 0.22, 0.9];
-	const lightMap = maps.rgb8?.texture;
-	const shiny = { color: '#ffffff', metalness: 1, roughness: 0.25, lightMap, envIntensity: 0 };
-	const metals = [
-		materials.standard(shiny),
-		materials.standard({ ...shiny, environmentDiffuse: false }),
-	];
-	const kept = materials.standard({ ...matte, lightMap, environmentDiffuse: false });
-	const doubled = materials.standard({ ...matte, lightMap });
-	for (const [x, material] of [
-		[-1.9, metals[0]],
-		[-0.95, metals[1]],
-		[0, kept],
-		[0.95, doubled],
-	] as const)
-		scene.createMesh({
-			mesh: geometry.fromArrays(quad(x, -1.4, x + 0.8, -0.4, firstBand)),
-			material: material as Material,
-		});
-	// A glowing panel behind the camera, which only the probe's captures see.
-	scene.createMesh({
-		mesh: geometry.box({ width: 12, height: 12, depth: 0.2 }),
-		material: materials.standard({ color: '#000000', emissive: '#ffffff', emissiveIntensity: 1 }),
-		position: [0, 0, 8],
-	});
-
-	page.post('ready', {
-		width: maps.rgb8?.width,
-		height: maps.rgb8?.height,
-		formats: Object.values(maps).map((map) => map.texture.format),
-		zeroDirections: Object.values(maps).map(zeroDirections),
-		warnings: Object.values(maps).map((map) =>
-			map.warnings.map(({ code, message }) => ({ code, message })),
-		),
-	});
-	page.onMessage((message) => {
-		if (message === 'probe') {
-			scene.createReflectionProbe({
-				box: { min: [-3, -2, -1], max: [3, 2, 9] },
-				position: [0, 0, 3],
-				blend: 0,
 			});
-			for (const metal of metals) metal.set({ envIntensity: 1 });
-		} else if (message === 'metal-off') {
-			for (const metal of metals) metal.set({ envIntensity: 0 });
-		} else if (message === 'grid') {
-			const grid = evenGrid(1);
-			scene.setLightProbeGrid({
-				texture: grid.toTexture(textures),
-				origin: grid.origin,
-				spacing: grid.spacing,
-				counts: grid.counts,
-			});
-		} else {
-			const material = typeof message === 'string' ? byMessage[message] : undefined;
-			if (!material) return;
-			surface.setMaterial(material);
 		}
-		void scene.warmUp().then(() => page.post('settled', message));
-	});
-});
+		// The least radiance, on the routes that a sketch can give it: at creation, with `set` and
+		// with `setUniform`, and through a map of another scale in both encodings.
+		const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+		floorSet.set({ lightMapMinRadiance: FLOOR });
+		const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+		floorUniform.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:set'] = floorSet;
+		byMessage['floor:uniform'] = floorUniform;
+		byMessage['floor:scale4'] = materials.standard({
+			...matte,
+			lightMap: scaled.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		byMessage['floor:half4'] = materials.standard({
+			...matte,
+			lightMap: scaledHalf.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		const surface = scene.createMesh({
+			mesh: geometry.fromArrays(quad(...MAP_QUAD, [0, 0, 1, 1])),
+			material: byMessage['plain:rgb8'] as Material,
+		});
+		// The relief quads, in the free space under the map quad.
+		const normalMap = textures.fromData({
+			width: 4,
+			height: 4,
+			colorSpace: 'linear',
+			data: new Uint8Array(4 * 4 * 4).map((_, at) => TILTED_NORMAL[at % 4] as number),
+		});
+		for (const [encoding, map] of Object.entries(maps)) {
+			const left = RELIEF[encoding as 'rgb8' | 'half'];
+			scene.createMesh({
+				mesh: geometry.fromArrays(
+					quad(left, RELIEF.y0, left + 0.64, RELIEF.y1, [0, 0.25, 0.5, 0.75]),
+				),
+				material: materials.standard({
+					...matte,
+					lightMap: map.texture,
+					lightMapDirection: map.directionTexture,
+					normalMap,
+				}),
+			});
+		}
+		// The four quads under them read the inside of the first band.
+		const firstBand = [0.03, 0.1, 0.22, 0.9];
+		const lightMap = maps.rgb8?.texture;
+		const shiny = { color: '#ffffff', metalness: 1, roughness: 0.25, lightMap, envIntensity: 0 };
+		const metals = [
+			materials.standard(shiny),
+			materials.standard({ ...shiny, environmentDiffuse: false }),
+		];
+		const kept = materials.standard({ ...matte, lightMap, environmentDiffuse: false });
+		const doubled = materials.standard({ ...matte, lightMap });
+		for (const [x, material] of [
+			[-1.9, metals[0]],
+			[-0.95, metals[1]],
+			[0, kept],
+			[0.95, doubled],
+		] as const)
+			scene.createMesh({
+				mesh: geometry.fromArrays(quad(x, -1.4, x + 0.8, -0.4, firstBand)),
+				material: material as Material,
+			});
+		// A glowing panel behind the camera, which only the probe's captures see.
+		scene.createMesh({
+			mesh: geometry.box({ width: 12, height: 12, depth: 0.2 }),
+			material: materials.standard({ color: '#000000', emissive: '#ffffff', emissiveIntensity: 1 }),
+			position: [0, 0, 8],
+		});
+
+		page.post('ready', {
+			width: maps.rgb8?.width,
+			height: maps.rgb8?.height,
+			formats: Object.values(maps).map((map) => map.texture.format),
+			zeroDirections: Object.values(maps).map(zeroDirections),
+			warnings: Object.values(maps).map((map) =>
+				map.warnings.map(({ code, message }) => ({ code, message })),
+			),
+		});
+		page.onMessage((message) => {
+			if (message === 'probe') {
+				scene.createReflectionProbe({
+					box: { min: [-3, -2, -1], max: [3, 2, 9] },
+					position: [0, 0, 3],
+					blend: 0,
+				});
+				for (const metal of metals) metal.set({ envIntensity: 1 });
+			} else if (message === 'metal-off') {
+				for (const metal of metals) metal.set({ envIntensity: 0 });
+			} else if (message === 'grid') {
+				const grid = evenGrid(1);
+				scene.setLightProbeGrid({
+					texture: grid.toTexture(textures),
+					origin: grid.origin,
+					spacing: grid.spacing,
+					counts: grid.counts,
+				});
+			} else {
+				const material = typeof message === 'string' ? byMessage[message] : undefined;
+				if (!material) return;
+				surface.setMaterial(material);
+			}
+			void scene.warmUp().then(() => page.post('settled', message));
+		});
+	},
+	// The metals draw black until the page gives them the light around them, as the test expects, so
+	// the scene's lighting check is off.
+	{ lightingCheck: 'off' },
+);

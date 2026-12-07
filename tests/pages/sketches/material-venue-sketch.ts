@@ -46,6 +46,7 @@ export default defineSketch<VenueData>(async ({ scene, assets, materials, page, 
 	const { parts: count = VENUE_PARTS, tangents = true, setupRounds = SETUP_ROUNDS } = data ?? {};
 	scene.setBackground('#000000');
 	scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 8, 40], target: [0, 8, 0] }));
+	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	const url = URL.createObjectURL(
 		new Blob([venueModel(count, tangents) as Uint8Array<ArrayBuffer>], {
 			type: 'model/gltf-binary',

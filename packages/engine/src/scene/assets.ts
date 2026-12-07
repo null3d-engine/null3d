@@ -6,7 +6,7 @@
 // mode. The downloads themselves, with the files that `preload` and the sketch's download list
 // fetched ahead of their loads, are downloads.ts's.
 
-import { DEV } from '../errors/checks';
+import { type CheckMode, checkModeFault, checkRuns, DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
@@ -391,6 +391,7 @@ export class Assets {
 					);
 			load.decodedTexture(texture, address.href);
 			this.reloadsFrom(texture, { url: address }, options, call);
+			texture.source = address.href;
 			return texture;
 		} catch (error) {
 			load.failedTexture(address.href);
@@ -465,12 +466,9 @@ export class Assets {
 		// A model with no texture makes no texture to check its progressive options, so the load
 		// checks them here, before it reads the file.
 		checkProgressiveOptions(options, call);
-		const uvCheck = options.lightMapUvCheck ?? 'warn';
-		if (DEV && uvCheck !== 'warn' && uvCheck !== 'error' && uvCheck !== 'off')
-			throw new EngineError(
-				'E1208',
-				`${call}() got the lightMapUvCheck ${JSON.stringify(uvCheck)}: give 'warn', 'error' or 'off'.`,
-			);
+		// Every build checks the mode here, and the glTF loader takes it as given.
+		const uvFault = checkModeFault(options.lightMapUvCheck ?? 'warn', call, 'lightMapUvCheck');
+		if (uvFault) throw new EngineError('E1208', uvFault);
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
@@ -524,6 +522,7 @@ export class Assets {
 					);
 				},
 				error: engineError,
+				checkRuns,
 				extensionHandlers: this.extensions.all(),
 				cache: this.textures.usesDefaultCacheStore,
 			},
@@ -889,11 +888,8 @@ export class Assets {
 					'E1208',
 					`${call}() got the report ${String(report)}: give true or false.`,
 				);
-			if (directionCheck !== 'warn' && directionCheck !== 'error' && directionCheck !== 'off')
-				throw new EngineError(
-					'E1208',
-					`${call}() got the directionCheck ${JSON.stringify(directionCheck)}: give 'warn', 'error' or 'off'.`,
-				);
+			const fault = checkModeFault(directionCheck, call, 'directionCheck');
+			if (fault) throw new EngineError('E1208', fault);
 		}
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority);
@@ -911,7 +907,7 @@ export class Assets {
 		uvSet: 0 | 1,
 		padding: number | undefined,
 		report: boolean,
-		directionCheck: 'warn' | 'error' | 'off',
+		directionCheck: CheckMode,
 		load: TextureLoad,
 		call: string,
 	): Promise<LightMapData> {
@@ -997,6 +993,7 @@ export class Assets {
 			);
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
 			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
+			texture.source = address.href;
 			decoded++;
 			load.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {
