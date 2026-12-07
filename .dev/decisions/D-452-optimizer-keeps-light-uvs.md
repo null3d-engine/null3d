@@ -45,6 +45,10 @@ a source model and an optimized one, and say how much the padding would cover.
   ring. An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S
   and UASTC. Black beside a dark island is no seam, and is not at risk.
 - The audit's cost grows with the texels, not with the pairs of islands.
+- The padding reads each texture's triangles before simplification, at the texture coordinates
+  that the output stores. It reads a set that the quantize step stores in 16 bits rounded to those
+  values. So a model optimized alone pads as it does in a run. Without simplification, the fill's
+  islands are the texels whose centers the output's own triangles cover.
 - The padding is one fill in a fixed order. First, the dark texels that a triangle touches, but
   whose centers it does not cover, take the covered texels' colors. Then the space between islands
   fills from both.

@@ -4,11 +4,12 @@
 import { createHash } from 'node:crypto';
 import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
 import { encodeOnce, groupHash } from './encoder-pool.js';
+import { roundedTexcoords } from './geometry.js';
 import { pixelsKey } from './images.js';
 import { slotCoordinates, transformOf, uvTriangles } from './mesh-reader.js';
 import { WRAP } from './padding.js';
 
-/** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { Accessor, Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { Codec, EncodedTexture, TextureKind } from './encoder.js' */
 /** @import { CoverageGroup, WrapCode } from './padding.js' */
 
@@ -447,7 +448,7 @@ export function runImages(pngKey = async (png) => pixelsKey(png)) {
 	};
 	return {
 		add(doc) {
-			for (const [texture, groups] of textureCoverage(doc)) {
+			for (const [texture, groups] of storedCoverage(doc)) {
 				const image = texture.getImage();
 				if (!image) continue;
 				const hash = bytesHash(image);
@@ -665,9 +666,11 @@ export function textureReaders(doc) {
  * entry. Read it before simplification and levels of detail cut or move triangles.
  *
  * @param {Document} doc
+ * @param {ReadonlySet<Accessor>} [rounded] Streams to read as the 16-bit integers that the
+ *   quantize step will store them in, as {@link storedCoverage} gives them.
  * @returns {Map<Texture, CoverageGroup[]>}
  */
-export function textureCoverage(doc) {
+export function textureCoverage(doc, rounded) {
 	/** @type {Map<Material, Map<string, Float32Array>>} */
 	const made = new Map();
 	/**
@@ -685,7 +688,9 @@ export function textureCoverage(doc) {
 		let uvs = byKey.get(key);
 		if (!uvs) {
 			const transform = transformOf(t);
-			uvs = sharedTriangles(primitivesOf(material).map((p) => uvTriangles(p, set, transform)));
+			uvs = sharedTriangles(
+				primitivesOf(material).map((p) => uvTriangles(p, set, transform, rounded)),
+			);
 			byKey.set(key, uvs);
 		}
 		return uvs;
@@ -702,6 +707,18 @@ export function textureCoverage(doc) {
 		if (groups.length > 0) coverage.set(texture, groups);
 	}
 	return coverage;
+}
+
+/**
+ * The triangles that read each texture, as {@link textureCoverage} gives them, at the texture
+ * coordinates that the optimizer's output will store: the streams that the quantize step will
+ * store in 16 bits are read rounded to them. Read it before the optimizer changes the model.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, CoverageGroup[]>}
+ */
+export function storedCoverage(doc) {
+	return textureCoverage(doc, roundedTexcoords(doc));
 }
 
 /** The properties between a material and a primitive that draws it as one of its variants. */

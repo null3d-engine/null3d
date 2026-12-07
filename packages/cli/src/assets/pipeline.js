@@ -43,7 +43,7 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, runImages, TEXTURE_FOLDER, textureCoverage } from './textures.js';
+import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
@@ -475,7 +475,8 @@ function chunk(data, type) {
 
 /**
  * Reads the images of a run's models and the triangles that read them, before any model
- * optimizes. A model that the tool cannot read adds nothing, and its own optimize names the fault.
+ * optimizes, at the texture coordinates that the outputs store. A model that the tool cannot read
+ * adds nothing, and its own optimize names the fault.
  *
  * @param {readonly string[]} paths
  * @param {(png: Uint8Array) => Promise<string>} [pngKey] Gives a PNG file's picture key, such as
@@ -551,9 +552,10 @@ export async function optimizeModel(path, options, encode, images) {
 	const merged = dedup(doc);
 	const lightUvCheck = options.lightUvCheck ?? 'off';
 	const marked = lightUvCheck === 'off' ? undefined : markLightUvs(doc, options.lightUvSet ?? 1);
-	// The triangles that mark each texture's UV islands, before simplification and the levels of
-	// detail cut them or move the finest ones to stage files.
-	const coverage = options.texturePadding > 0 ? textureCoverage(doc) : new Map();
+	// The triangles that mark each texture's UV islands, at the texture coordinates that the output
+	// stores, before simplification and the levels of detail cut them or move the finest ones to
+	// stage files.
+	const coverage = options.texturePadding > 0 ? storedCoverage(doc) : new Map();
 	if (options.texturePadding > 0 && images)
 		for (const texture of doc.getRoot().listTextures()) {
 			const image = texture.getImage();

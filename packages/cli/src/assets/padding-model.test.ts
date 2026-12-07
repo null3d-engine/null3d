@@ -403,6 +403,42 @@ describe('texture padding', () => {
 		expect(record.gutter).toBeCloseTo(GUTTER, 6);
 	});
 
+	it('marks the islands at the texture coordinates that the output stores', async () => {
+		// The second island's right edge lies past the centers of the next column of texels as
+		// floats, and short of them once rounded to the 16 bits that the output stores. That column
+		// is black in the source. The output's triangles do not cover its centers, so the fill must
+		// give it the island's color.
+		const steps = 65535;
+		const column = 224;
+		const edge = (Math.floor(((column + 0.5) / SIDE) * steps) + 0.4) / steps;
+		expect(edge * SIDE).toBeGreaterThan(column + 0.5);
+		expect((Math.round(edge * steps) / steps) * SIDE).toBeLessThan(column + 0.5);
+		const second = ISLANDS[1] as Island;
+		const quads = [ISLANDS[0] as Island, { ...second, wide: edge - second.u }];
+		const path = await writeModel('rounded-edge', quads, { base: islandPng(ISLANDS) });
+		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		const { out, srgb } = await transcodeLevel(ktx2, 0);
+		const island = brightness(second.color, srgb);
+		for (let y = second.v * SIDE + 4; y < (second.v + second.size) * SIDE - 4; y++) {
+			const t = (y * SIDE + column) * 4;
+			expect(brightness(out.subarray(t, t + 3), srgb)).toBeGreaterThan(island / 2);
+		}
+	});
+
+	it('pads around the islands that the triangles cover before simplification', async () => {
+		// Halving the sample's triangles moves the outlines of its islands along their seams. A
+		// model in a run pads around the islands that the run's read finds before any
+		// simplification, so a model alone must too.
+		const path = join(
+			import.meta.dir,
+			'../../../../tests/pages/assets/models/sources/khronos/IridescenceSuzanne/IridescenceSuzanne.glb',
+		);
+		const noise = async (simplify: number) =>
+			textureFile(await optimizeModel(path, { ...DEFAULT_OPTIONS, simplify }, encode), 'noise')
+				.record.uri;
+		expect(await noise(0.5)).toBe(await noise(1));
+	});
+
 	it('keeps the color of a thin dark island, whose texels all lie on its edge', async () => {
 		// A dark stripe 1.4 texels wide between white islands, in a JPEG: no texel of the stripe has
 		// all four corners covered.
