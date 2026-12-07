@@ -27,6 +27,11 @@ export const LIGHT_MAP = {
 	/** The material's light-map intensity. */
 	intensity: 0.5,
 	/**
+	 * The least radiance that the sketch's floored material gives, in the file's decoded light: the
+	 * plain view draws it where the radiance is below it, the zero block among them.
+	 */
+	lightMapMinRadiance: 0.05,
+	/**
 	 * The alpha byte of each texel of the RGBM light map outside its zero block, which scales the
 	 * texel's color by this over 255, times 8. The zero block holds a color under an alpha of 0.
 	 */
@@ -34,5 +39,5 @@ export const LIGHT_MAP = {
 } as const;
 
 /** The sketch's other light-mapped materials, which the page draws in each light-map view. */
-export const OTHER_MATERIALS = ['half', 'own', 'parallax', 'secondSet', 'rgbm'] as const;
+export const OTHER_MATERIALS = ['half', 'own', 'parallax', 'secondSet', 'rgbm', 'floor'] as const;
 export type OtherMaterial = (typeof OTHER_MATERIALS)[number];

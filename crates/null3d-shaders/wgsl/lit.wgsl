@@ -166,7 +166,7 @@ enable draw_index;
 #import null3d::mesh::{Morphed, morph_vertex}
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish_exposed_material, finish_material, fogged, fragment_color}
-#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
+#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_light_map_min_radiance, material_of}
 #import null3d::mesh::{relative_position, world_normal}
 #ifndef DECAL
 #import null3d::probes::{has_probes, probe_light}
@@ -1259,7 +1259,7 @@ fn light_direction_texel(at: MapUv) -> vec4f {
 
 /// The surface with the material's texture maps: each map that has an image multiplies or
 /// replaces the values that it holds, and the normal map bends the normal last.
-fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
+fn with_maps(surface: Surface, input: SurfaceInput, material_id: u32) -> Surface {
     let m = material_row;
     let flags = u32(m.strengths.z);
     var s = surface;
@@ -1344,7 +1344,12 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
 #else
     if map_ready(m.more_maps.y) {
         let texel = light_map_texel(m.more_maps.y, light_map_at(map_uv(flags, 5u, raw)));
-        s.irradiance = texel.rgb * m.strengths.y;
+        // The least radiance applies per channel to the decoded sample after the file's scale, so
+        // the row holds it divided by the scale. It is off at 0, where a half-float map keeps the
+        // small negative texels that a filter leaves.
+        let least = material_light_map_min_radiance(material_id);
+        let radiance = select(texel.rgb, max(texel.rgb, vec3f(least)), least > 0.0);
+        s.irradiance = radiance * m.strengths.y;
     }
     // A material that lets light through a thin surface keeps its diffuse transmission maps in
     // the specular maps' slots, which read the same channels.
@@ -1545,7 +1550,7 @@ fn surface_place(relative: vec3f, normal: vec3f, front: bool) -> SurfaceInput {
 /// The surface as the material's own values make it: its base color times the vertex color, its
 /// metalness, roughness and emissive light, and the normal of the input, with the material's
 /// texture maps in the builds that have them.
-fn defaultSurface(input: SurfaceInput) -> Surface {
+fn defaultSurface(input: SurfaceInput, material_id: u32) -> Surface {
     let m = material_row;
     var s: Surface;
     s.baseColor = m.color.rgb * input.vertexColor.rgb;
@@ -1619,7 +1624,7 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     s.iridescenceThickness = 0.0;
 #endif
 #ifdef MAPS
-    s = with_maps(s, input);
+    s = with_maps(s, input, material_id);
 #else
 #ifdef COAT_SHEEN
 #ifndef CUSTOM
@@ -1869,7 +1874,7 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #else ifdef CUSTOM_SURFACE
     let alpha = surface(input).alpha;
 #else
-    let alpha = defaultSurface(input).alpha;
+    let alpha = defaultSurface(input, in.material).alpha;
 #endif
 #ifdef ALPHA_HASH
     if alpha < alpha_hash_threshold(in.mesh_place) {
@@ -2930,7 +2935,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
 #else ifdef CUSTOM_SURFACE
     var alpha = surface(input).alpha;
 #else
-    var alpha = defaultSurface(input).alpha;
+    var alpha = defaultSurface(input, in.material).alpha;
 #endif
 #ifdef ALPHA_HASH
     if alpha < alpha_hash_threshold(in.mesh_place) {
@@ -3028,13 +3033,13 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #ifdef CUSTOM_UNLIT
     // The material's own color stands in for the surface's light, and its opacity for its alpha.
     let own = unlit(input);
-    var s = defaultSurface(input);
+    var s = defaultSurface(input, in.material);
     s.emissive = own.rgb;
     s.alpha = own.a;
 #else ifdef CUSTOM_SURFACE
     let s = surface(input);
 #else
-    let s = defaultSurface(input);
+    let s = defaultSurface(input, in.material);
 #endif
 #ifdef PREPASS_COVERAGE
     // The depth prepass's fragment: it keeps a fragment only where the shading keeps every sample
@@ -3255,7 +3260,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     input.tangent = in.to_box_x - normal * dot(in.to_box_x, normal);
     input.bitangent = in.to_box_y - normal * dot(in.to_box_y, normal);
     input.frontFacing = true;
-    let s = defaultSurface(input);
+    let s = defaultSurface(input, in.material);
     return shade(s, input, vec4f(in.clip.xy, depth, 1.0));
 }
 #endif

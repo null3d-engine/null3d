@@ -434,7 +434,7 @@ export type DebugViewName = (string & {}) | DebugView;
 export interface DecalOptions extends DecalValues, Omit<StandardMaps, 'lightMap' | 'thicknessMap' | 'transmissionMap'> {
 }
 
-export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
+export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'attenuationColor' | 'attenuationDistance' | 'dispersion' | 'environmentDiffuse' | 'lightMapDecode' | 'lightMapIntensity' | 'lightMapMinRadiance' | 'lightMapOffset' | 'lightMapRepeat' | 'probeReflections' | 'thickness' | 'transmission'> {
 	angleFade?: readonly [number, number];
 	edgeFade?: number;
 }
@@ -2845,6 +2845,7 @@ export interface StandardValues extends MaterialOptions {
 	iridescenceThicknessRange?: readonly [number, number];
 	lightMapDecode?: 'rgbm' | 'srgb';
 	lightMapIntensity?: number;
+	lightMapMinRadiance?: number;
 	lightMapOffset?: readonly [number, number];
 	lightMapRepeat?: readonly [number, number];
 	mapUvTransforms?: MapUvTransforms;

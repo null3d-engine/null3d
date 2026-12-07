@@ -30,6 +30,11 @@ room's light twice.
 Setting `envIntensity: 0` on those surfaces drops the double count, and their gloss with it. How
 does a light-mapped surface keep its reflection without the second diffuse share?
 
+A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels
+draw black, and the patch looks like a missing light map. A material that cannot be baked again
+needs the renderer to keep its darkest texels visible. What gives them a least light, without
+changing the default look?
+
 ## Rule
 
 - A well-formed bake draws the same pixels as with no guard, on every GPU path. Such a bake has a
@@ -39,6 +44,9 @@ does a light-mapped surface keep its reflection without the second diffuse share
   stays defined and bounded for every stored value, on `rgb8` and `rgba16float` maps.
 - The default stays three.js's: a light-mapped surface takes the environment's diffuse light too.
   The option costs nothing on a material that does not set it.
+- A material may give its light map a least radiance, in the file's decoded light, and 0 keeps
+  today's pixels. The floor applies to each channel after the file's scale and before the light map
+  intensity and the direction's weight.
 - The shader meets the WebGL2 rules. No struct value leaves half precision's range (hard rule 23),
   and no name starts with `gl` (hard rule 26). The change adds no uniform array read and no run-time
   text (hard rules 21 and 33).
@@ -219,6 +227,15 @@ The shader reads the bit where it already reads the row's flags. A material with
 same code with a factor of one. A sheen keeps its environment term, which is a reflection lobe that
 reads the irradiance. A coat or a sheen takes no light map anyway.
 
+The option `lightMapMinRadiance` is one float in the row's volume vec4f, after the two map layers.
+It holds the least radiance divided by the bake's scale. The floor therefore counts in the file's
+decoded light, and a map of another scale keeps it.
+
+The engine writes the value at creation, in `set` and in `setUniform`, and again with a new map's
+scale in `setMaps`. The shader takes each channel's maximum of the decoded sample and the row value,
+above 0 alone. At 0 the sample passes as it is, so a half-float map's small negative texels stay.
+The light-map debug view applies the same floor, so it shows the light that the surface draws.
+
 Rejected:
 
 - Lean, then mirror: a stored vector of length 0.125 that points straight into the surface cancels
@@ -255,6 +272,9 @@ Rejected:
   light over each relief quad and the map quad, within half a per cent. Its light takes the place
   of the room probe's diffuse light, and must change each quad's light by a tenth at least. A grid
   that lights nothing leaves the probe's light, which the first check alone reads as even.
+- A material's least radiance lifts the fixture's zero and near-black blocks to one level. It is
+  given at creation, with `set` and with `setUniform`, and through an 8-bit map at scale 4 and its
+  half-float copy. The light-map debug view draws the floored value in its plain view.
 - Each load of the fixture's map, in both encodings, warns with the codes of
   [D-449](D-449-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
   576 of 8,192 radiance texels, and W1441 counts 180 of 2,048 direction texels.

@@ -424,6 +424,8 @@ const brick = materials.standard({   // setMaps changes the maps later; the mesh
                                               // parallax occlusion mapping from the same map
   emissiveMap: glow, emissive: '#ffffff',    // sRGB; multiplies emissive times emissiveIntensity
   lightMap: baked, lightMapIntensity: 1,     // baked light; load it with loadLightMap(url, { uvSet: 1 })
+  lightMapMinRadiance: 0.05,                 // the least light a texel draws, in the file's decoded light;
+                                              // lifts a bake's darkest texels without a re-bake; default 0
   lightMapDirection: bakedDirection,         // a directional bake: its directionTexture, the light
                                               // map's own texture with the direction in its level 1;
                                               // bends the baked light with the normal map; a
@@ -466,7 +468,7 @@ worn.destroy();   // objects that still use it draw nothing; its place frees onc
 - `envIntensity` scales the scene environment's light and the reflection probes' light on one standard material, times `setEnvironment`'s `intensity`. It does not scale the light probe grid. With `probeReflections: false`, a surface keeps the environment's light where it lies in a reflection probe's box, and `set()` changes it.
 - A light map lights only the diffuse color, so a metal takes nothing from it. Light a light-mapped room's metals with a reflection probe over the room at `envIntensity: 1`. Give the light-mapped surfaces `environmentDiffuse: false`: the probe then adds their gloss and does not count the map's light twice (`guides/baked-light-data#indoor-metals`). The option keeps screen-space bounce light, which adds the bake's bounced light a second time; where that shows, `quality.set({ bounceRays: 0 })` turns it off.
 - A ground plane made with `materials.shadowCatcher({ color, opacity })` shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
-- `set()` changes values cheaply at any time. A standard material's or a decal's maps change in place with `setMaps()`, which takes no new place in the table of 1,024 materials. A layer's maps need the layer at creation (`clearcoat: 0` and so on). The bump map, the displacement map and `parallax` stay as created, and a light map of another `scale` keeps the material's `lightMapIntensity`.
+- `set()` changes values cheaply at any time. A standard material's or a decal's maps change in place with `setMaps()`, which takes no new place in the table of 1,024 materials. A layer's maps need the layer at creation (`clearcoat: 0` and so on). The bump map, the displacement map and `parallax` stay as created, and a light map of another `scale` keeps the material's `lightMapIntensity` and `lightMapMinRadiance`.
 - Other options that change the shader or the pipeline are fixed when you create the material. They are `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
 
 ## 10. Textures (`api/textures`)

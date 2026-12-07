@@ -9,7 +9,8 @@
 // first two bands under a tilted normal map, it returns the largest step between each half of the
 // second band and the first band's half beside it, pixel by pixel, and the mean of each first half.
 // Over each relief quad and the map quad it returns how much the grid changes the light, and how
-// evenly.
+// evenly. It also returns the map's zero and near-black blocks under a material's least radiance,
+// on each route that a sketch can give it.
 import { color, createEngine } from '@null3d/engine';
 import type { Frame } from './lib/frame-difference';
 import { run } from './lib/result';
@@ -61,6 +62,8 @@ const TEXELS = {
 	zeroDirection: [80, 32],
 	/** The zero radiance in the fourth band. */
 	zeroRadiance: [112, 32],
+	/** The near-black radiance in the fourth band, below the zero block. */
+	nearBlack: [101, 49],
 } as const;
 const POINTS = {
 	metal: [-1.5, -0.9],
@@ -277,6 +280,13 @@ run('lightmap-regression', async () => {
 		return shown;
 	};
 	await swaps('');
+	// The least radiance lifts the map's zero and near-black blocks on each route that a sketch
+	// can give it. It runs before the probe and the grid add light of their own.
+	const floors: Record<string, Record<string, Block>> = {};
+	for (const name of ['floor:set', 'floor:uniform', 'floor:scale4', 'floor:half4'])
+		floors[name] = blocks(await show(name));
+	// The map quad goes back to the map with its direction, which the grid's comparison reads.
+	await show('directional:half');
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;
 	engine.postToSketch('probe');
@@ -296,5 +306,14 @@ run('lightmap-regression', async () => {
 	for (const [quad, corners] of Object.entries(GRID_QUADS))
 		gridLights[quad] = gridLight(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, ready, frames, steps, reliefs, gridLights, failures };
+	return {
+		tier: engine.capabilities.tier,
+		ready,
+		frames,
+		steps,
+		reliefs,
+		gridLights,
+		floors,
+		failures,
+	};
 });

@@ -240,6 +240,9 @@ export default defineSketch(
 			secondSet: () => materials.standard({ ...base, lightMap: secondSet.texture }),
 			// The radiance as RGBM bytes, which the material decodes.
 			rgbm: () => materials.standard({ ...base, lightMap: rgbm, lightMapDecode: 'rgbm' }),
+			// The same light map under a least radiance, which the plain view shows in dark texels.
+			floor: () =>
+				materials.standard({ ...look, lightMapMinRadiance: LIGHT_MAP.lightMapMinRadiance }),
 		};
 		const shape = quad();
 		const mesh = scene.createMesh({ mesh: geometry.fromArrays(shape), material: mapped() });

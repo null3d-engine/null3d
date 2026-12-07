@@ -11,7 +11,8 @@
 //! transmission's values; and only the skin pass's builds read the one after that, the scatter
 //! distances of the subsurface blur. The vec4f after them holds a light map's transform, and the
 //! spare float of the transmission's vec4f holds the direction map's layer. The next vec4f holds
-//! the layers of the transmission and thickness maps, which sample the specular slots' arrays. The
+//! the layers of the transmission and thickness maps, which sample the specular slots' arrays, and
+//! the light map's least radiance divided by the bake's scale. The
 //! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
 //! second up, two for each: the base color map's two rows sit with the values that every shader
 //! reads. The [`param`] module names where each value sits. A row also holds the texture array
@@ -737,6 +738,10 @@ pub mod param {
     /// float. The next float holds the same for the thickness map, which samples the specular
     /// color slot's array. A shader reads each through the slot's binding, at the layer here.
     pub const VOLUME_LAYERS: usize = 72;
+    /// The least radiance that a light map texel draws, in the units of the file's decoded light:
+    /// the material's `lightMapMinRadiance` divided by the bake's scale, or 0 for no floor. It
+    /// shares the volume's vec4f with the two map layers.
+    pub const LIGHT_MAP_MIN_RADIANCE: usize = 74;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
@@ -788,6 +793,7 @@ pub mod param {
             | ROUGHNESS
             | OCCLUSION_STRENGTH
             | LIGHT_MAP_INTENSITY
+            | LIGHT_MAP_MIN_RADIANCE
             | EMISSIVE_INTENSITY
             | ENV_INTENSITY
             | REFLECTANCE
@@ -2583,6 +2589,8 @@ mod tests {
         );
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
+        // A light map with no least radiance draws every texel as the file holds it.
+        assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
         assert_eq!(row[param::FLAGS], 0.0);
         assert_eq!(row[param::EMISSIVE_INTENSITY], 1.0);
         assert_eq!(&row[param::UV_U..param::UV_U + 3], &[1.0, 0.0, 0.0]);
@@ -2666,6 +2674,7 @@ mod tests {
             (param::ANISOTROPY, 1),
             (param::ANISOTROPY_ROTATION, 1),
             (param::DISPERSION, 1),
+            (param::LIGHT_MAP_MIN_RADIANCE, 1),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.

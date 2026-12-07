@@ -578,6 +578,16 @@ fn material_volume_layers(id: u32) -> vec2f {
 #endif
 }
 
+/// The least radiance that material `id`'s light map texel draws, divided by the bake's scale, or
+/// 0 for no floor.
+fn material_light_map_min_radiance(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(18u, id), 0).z;
+#else
+    return materials[id].volume.z;
+#endif
+}
+
 /// The bit of a material's flags that keeps the scene's fog off its color.
 const NO_FOG: u32 = 4u;
 

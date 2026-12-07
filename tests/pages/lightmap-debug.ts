@@ -207,7 +207,11 @@ run('lightmap-debug', async () => {
 		others: Object.fromEntries(
 			Object.entries(others).map(([name, frames]) => [
 				name,
-				{ zero: zeroMarks(frames.zero), ...patches(frames.plain, frames.direction) },
+				{
+					zero: zeroMarks(frames.zero),
+					...patches(frames.plain, frames.direction),
+					plainZero: pixel(frames.plain, ...center(LIGHT_MAP.zero, TEXEL_PIXELS)),
+				},
 			]),
 		),
 		/** The zero view's color of a material without a light map, and of a mesh that fell back. */

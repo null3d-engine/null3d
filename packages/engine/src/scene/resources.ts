@@ -101,6 +101,7 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
+	MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
 	MATERIAL_PARAM_LIGHT_MAP_SCALE,
 	MATERIAL_PARAM_MAP_UV,
@@ -1925,6 +1926,14 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	lightMapIntensity?: number;
 	/**
+	 * The least light that a light map's texels draw, in the units of the file's decoded light:
+	 * linear, 0 or more, and 0 by default. Every texel below it draws this value, before
+	 * `lightMapIntensity` and the direction's weight. A bake should lift its own darkest texels;
+	 * this is the renderer's guarantee for a map that cannot be run again. It applies only above
+	 * 0, so a half-float map's small negative texels draw as they do without it.
+	 */
+	lightMapMinRadiance?: number;
+	/**
 	 * Where a light map's texture coordinates start: the engine adds it to the coordinates after
 	 * `lightMapRepeat` scales them. A bake places each light map on a mesh with its own scale and
 	 * offset, apart from the other maps. It takes two numbers. The default leaves the coordinates
@@ -2406,6 +2415,7 @@ export interface DecalValues
 		StandardValues,
 		| 'alphaCutoff'
 		| 'lightMapIntensity'
+		| 'lightMapMinRadiance'
 		| 'lightMapOffset'
 		| 'lightMapRepeat'
 		| 'lightMapDecode'
@@ -2689,6 +2699,7 @@ type Ranged =
 	| 'emissiveIntensity'
 	| 'aoMapIntensity'
 	| 'lightMapIntensity'
+	| 'lightMapMinRadiance'
 	| 'specularIntensity'
 	| 'envIntensity'
 	| 'transmission'
@@ -2712,6 +2723,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['emissiveIntensity', Number.POSITIVE_INFINITY],
 	['aoMapIntensity', Number.POSITIVE_INFINITY],
 	['lightMapIntensity', Number.POSITIVE_INFINITY],
+	['lightMapMinRadiance', Number.POSITIVE_INFINITY],
 	['specularIntensity', 1],
 	['envIntensity', Number.POSITIVE_INFINITY],
 	['transmission', 1],
@@ -2739,6 +2751,7 @@ const RANGED_NAMES: readonly string[] = [
 	'emissive intensity',
 	'aoMapIntensity',
 	'lightMapIntensity',
+	'light map least radiance',
 	'specularIntensity',
 	'envIntensity',
 	'transmission',
@@ -3294,6 +3307,16 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 		}
 	}
+	if ('lightMapMinRadiance' in values) {
+		const value = values.lightMapMinRadiance;
+		if (value !== undefined) {
+			scaled.lightMapMinRadiance[0] = value;
+			// The row holds the floor divided by the scale, since the shader multiplies the sample
+			// by the scale. A scale of 0 draws no light, so it holds no floor.
+			numbers[0] = scaled.bakeScale > 0 ? value / scaled.bakeScale : 0;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
+		}
+	}
 	if ('specularIntensity' in values) {
 		const value = values.specularIntensity;
 		if (value !== undefined) {
@@ -3559,6 +3582,7 @@ const ONE_VALUE_PARAMS: ReadonlyMap<string, number> = new Map<string, number>([
 	['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
 	['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
 	['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
+	['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
 	['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],
 	['envIntensity', MATERIAL_PARAM_ENV_INTENSITY],
 	['transmission', MATERIAL_PARAM_TRANSMISSION],
@@ -3663,6 +3687,11 @@ function sendOneNumber(
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
 		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
+	if (param === MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE) {
+		const numbers = core.callValues();
+		scaled.lightMapMinRadiance[0] = numbers[0] as number;
+		numbers[0] = scaled.bakeScale > 0 ? (numbers[0] as number) / scaled.bakeScale : 0;
+	}
 	sendValue(core, id, param, call);
 }
 
@@ -3702,14 +3731,15 @@ function writeOneValue(
 
 /**
  * Something that holds the bake's scale of a material's light map, the factor of its radiance,
- * and the light map intensity that a sketch last gave, before the scale, in a one-slot array: the
- * material, or a record of both while the material is created. The scale is not the light map's
- * repeat, which stretches its texture coordinates. `setMaps` writes the intensity again with a new
- * map's scale.
+ * and the light map intensity and least radiance that a sketch last gave, before the scale, in a
+ * one-slot array each: the material, or a record of them while the material is created. The scale
+ * is not the light map's repeat, which stretches its texture coordinates. `setMaps` writes the
+ * intensity and the least radiance again with a new map's scale.
  */
 interface BakeScaled {
 	readonly bakeScale: number;
 	readonly lightMapIntensity: Float64Array;
+	readonly lightMapMinRadiance: Float64Array;
 }
 
 /**
@@ -4485,6 +4515,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	readonly lightMapIntensity = new Float64Array(1).fill(1);
 
 	/**
+	 * @internal The least radiance that the material's light map draws, before the bake's scale and
+	 * the light map intensity, which a sketch last gave, so a light map of another scale writes the
+	 * row's floor again. It sits in a typed array for the same reason as the intensity.
+	 */
+	readonly lightMapMinRadiance = new Float64Array(1);
+
+	/**
 	 * @internal What `setMaps` reads of a standard material or a decal: its options as created, with
 	 * the maps and transforms of later calls, its feature bits and whether it has layers. Other
 	 * materials have none.
@@ -4765,6 +4802,10 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			if (DEV) warnLightMapStrength(strength, id, call);
 			core.callValues()[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			// The least radiance keeps its own units, so the row takes it divided by the new scale.
+			core.callValues()[0] =
+				bakeScale > 0 ? (this.lightMapMinRadiance[0] as number) / bakeScale : 0;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
 		}
 		state.options = next;
 	}
@@ -5109,6 +5150,7 @@ export class Materials {
 		this.made.add(material);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;
+		material.lightMapMinRadiance[0] = made.lightMapMinRadiance;
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
@@ -5143,6 +5185,7 @@ export class Materials {
 		features: number;
 		bakeScale: number;
 		lightMapIntensity: number;
+		lightMapMinRadiance: number;
 	} {
 		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
 		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
@@ -5201,6 +5244,7 @@ export class Materials {
 		const scaled = {
 			bakeScale: options.lightMap?.bakeScale ?? 1,
 			lightMapIntensity: new Float64Array(1).fill(1),
+			lightMapMinRadiance: new Float64Array(1),
 		};
 		const values = {
 			...options,
@@ -5233,6 +5277,7 @@ export class Materials {
 			features,
 			bakeScale: scaled.bakeScale,
 			lightMapIntensity,
+			lightMapMinRadiance: scaled.lightMapMinRadiance[0] as number,
 		};
 	}
 
@@ -5400,26 +5445,29 @@ export class Materials {
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
-		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity } = this.createId(
-			shading,
-			{
-				...options,
-				// A production build draws such a material at its cutoff, as it has no builds of the
-				// hash or of alpha to coverage.
-				alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
-				alphaToCoverage: alpha ? options.alphaToCoverage : false,
-				diffuseTransmission,
-				subsurfaceRadius: undefined,
-			},
-			call,
-			layered,
-			(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
-				(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
-				(alpha || compiled.functions.includes('coverage') ? MATERIAL_FEATURE_CASTER_COVERAGE : 0) |
-				(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
-			options.swayDistance ?? 0,
-			(options as InternalShaderOptions).singleLayer === true,
-		);
+		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity, lightMapMinRadiance } =
+			this.createId(
+				shading,
+				{
+					...options,
+					// A production build draws such a material at its cutoff, as it has no builds of the
+					// hash or of alpha to coverage.
+					alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
+					alphaToCoverage: alpha ? options.alphaToCoverage : false,
+					diffuseTransmission,
+					subsurfaceRadius: undefined,
+				},
+				call,
+				layered,
+				(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
+					(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
+					(alpha || compiled.functions.includes('coverage')
+						? MATERIAL_FEATURE_CASTER_COVERAGE
+						: 0) |
+					(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
+				options.swayDistance ?? 0,
+				(options as InternalShaderOptions).singleLayer === true,
+			);
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
@@ -5430,6 +5478,7 @@ export class Materials {
 		material.facesBoth = facesBoth;
 		material.bakeScale = bakeScale;
 		material.lightMapIntensity[0] = lightMapIntensity;
+		material.lightMapMinRadiance[0] = lightMapMinRadiance;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
 		const { core } = this;
 		writeUniforms(core, id, uniforms, uniformValues, call);

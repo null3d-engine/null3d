@@ -6,8 +6,10 @@
 // 150 degrees from it in its bottom half, the mirror image of the first band's. A block of
 // zero-length directions sits inside the top half, so the GPU's filter blends a zero texel with an
 // opposite one along its edges. The third band is lit along the normal, with a block of zero-length
-// directions. The fourth holds a block of zero radiance. The map loads without padding, so the
-// shader reads each fault as the file holds it.
+// directions. The fourth holds a block of zero radiance and a block a few sRGB steps above it. The
+// map loads without padding, so the shader reads each fault as the file holds it. Materials of the
+// same map with a least radiance show how the option lifts the two dark blocks, at creation and
+// with `set` and `setUniform`, and through a map of another bake's scale and its half-float copy.
 //
 // The map quad draws two pixels for each radiance texel, four for each direction texel, from a
 // pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
@@ -40,6 +42,11 @@ const BAND = WIDTH / 8;
 const LIT = 160;
 /** The block of zero radiance in the fourth band: its first column and row, and its side. */
 const ZERO_RADIANCE = [100, 20, 24] as const;
+/** A block of near-black radiance in the fourth band, below the zero block, and its sRGB byte. */
+const NEAR_BLACK = [96, 44, 12] as const;
+const NEAR_BLACK_BYTE = 8;
+/** The least radiance that the floored materials draw, in the file's decoded light. */
+const FLOOR = 0.05;
 /** The blocks of zero-length directions, at the direction level: in the second band and the third. */
 const ZERO_OPPOSED = [24, 4, 6] as const;
 const ZERO_DIRECTION = [34, 10, 12] as const;
@@ -55,13 +62,16 @@ function inBlock(x: number, y: number, [first, top, side]: readonly [number, num
 	return x >= first && x < first + side && y >= top && y < top + side;
 }
 
-/** The radiance as three sRGB bytes a texel: lit everywhere but the zero block. */
+/** The radiance as three sRGB bytes a texel: lit everywhere but the two dark blocks. */
 function radianceBytes(): Uint8Array {
 	const bytes = new Uint8Array(WIDTH * HEIGHT * 3);
 	for (let y = 0; y < HEIGHT; y++)
-		for (let x = 0; x < WIDTH; x++)
-			if (!inBlock(x, y, ZERO_RADIANCE))
-				bytes.fill(LIT, (y * WIDTH + x) * 3, (y * WIDTH + x + 1) * 3);
+		for (let x = 0; x < WIDTH; x++) {
+			const at = (y * WIDTH + x) * 3;
+			if (inBlock(x, y, ZERO_RADIANCE)) continue;
+			const byte = inBlock(x, y, NEAR_BLACK) ? NEAR_BLACK_BYTE : LIT;
+			bytes.fill(byte, at, at + 3);
+		}
 	return bytes;
 }
 
@@ -98,14 +108,14 @@ function toHalf(value: number): number {
 }
 
 /** The radiance as linear half floats, four a texel: the same light as the 8-bit payload. */
-function halfBytes(source: Uint8Array): Uint8Array {
+function halfBytes(source: Uint8Array, scale = 1): Uint8Array {
 	const linear = (byte: number) => {
 		const c = byte / 255;
 		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 	};
 	const halves = new Uint16Array(WIDTH * HEIGHT * 4);
 	for (let from = 0, at = 0; at < halves.length; at += 4, from += 3) {
-		for (let c = 0; c < 3; c++) halves[at + c] = toHalf(linear(source[from + c] as number));
+		for (let c = 0; c < 3; c++) halves[at + c] = toHalf(linear(source[from + c] as number) * scale);
 		halves[at + 3] = toHalf(1);
 	}
 	return new Uint8Array(halves.buffer);
@@ -181,6 +191,22 @@ export default defineSketch(async (context) => {
 		),
 	};
 	const matte = { color: '#ffffff', roughness: 1, metalness: 0 } as const;
+	// A copy of the 8-bit map at another bake's scale, and its half-float copy at the same light,
+	// so the same least radiance draws the same light on three routes.
+	const scaled = await assets.loadLightMap(
+		lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 4, radiance, direction }),
+		unpadded,
+	);
+	const scaledHalf = await assets.loadLightMap(
+		lightMapUrl({
+			width: WIDTH,
+			height: HEIGHT,
+			encoding: 'rgba16float',
+			radiance: halfBytes(radiance, 4),
+			direction,
+		}),
+		unpadded,
+	);
 	const byMessage: Record<string, Material> = {};
 	for (const [encoding, map] of Object.entries(maps)) {
 		byMessage[`plain:${encoding}`] = materials.standard({ ...matte, lightMap: map.texture });
@@ -190,6 +216,24 @@ export default defineSketch(async (context) => {
 			lightMapDirection: map.directionTexture,
 		});
 	}
+	// The least radiance, on the routes that a sketch can give it: at creation, with `set` and with
+	// `setUniform`, and through a map of another scale in both encodings.
+	const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+	floorSet.set({ lightMapMinRadiance: FLOOR });
+	const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
+	floorUniform.setUniform('lightMapMinRadiance', FLOOR);
+	byMessage['floor:set'] = floorSet;
+	byMessage['floor:uniform'] = floorUniform;
+	byMessage['floor:scale4'] = materials.standard({
+		...matte,
+		lightMap: scaled.texture,
+		lightMapMinRadiance: FLOOR,
+	});
+	byMessage['floor:half4'] = materials.standard({
+		...matte,
+		lightMap: scaledHalf.texture,
+		lightMapMinRadiance: FLOOR,
+	});
 	const surface = scene.createMesh({
 		mesh: geometry.fromArrays(quad(...MAP_QUAD, [0, 0, 1, 1])),
 		material: byMessage['plain:rgb8'] as Material,

@@ -52,7 +52,7 @@ enable draw_index;
 #import null3d::color::{luminance}
 #import null3d::globals::{Material}
 #import null3d::mesh::{map_layer, map_ready, material_light_map_direction, material_light_map_uv}
-#import null3d::mesh::{material_map_uv}
+#import null3d::mesh::{material_light_map_min_radiance, material_map_uv}
 #import null3d::material_maps::{map_place}
 #import null3d::vertex::{mesh_second_uv, mesh_uv}
 #ifdef WEBGL2
@@ -253,7 +253,11 @@ fn light_map_color(in: VertexOut, uv: vec4f) -> vec3f {
     }
     return vec3f(luminance(stored * m.strengths.y));
 #else
-    return radiance_of(m, map_texel(layer, at, 0.0)) * m.strengths.y;
+    // The view shows the radiance that the lit shader reads, so the material's least radiance
+    // floors it here as it does there.
+    let radiance = radiance_of(m, map_texel(layer, at, 0.0));
+    let least = material_light_map_min_radiance(in.material);
+    return select(radiance, max(radiance, vec3f(least)), least > 0.0) * m.strengths.y;
 #endif
 #endif
 }

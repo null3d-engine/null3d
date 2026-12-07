@@ -10,9 +10,13 @@
 //   where a plain normalize gives NaN for the half-float copy's exact zero;
 // - a block of zero-length directions inside the opposite ones keeps it too, along the edges where
 //   the filter blends the two, which a lean before the mirror cancels to zero;
-// - a block of zero radiance draws black, with the direction and without it.
+// - a block of zero radiance draws black, with the direction and without it, and a block a few
+//   sRGB steps above zero draws black too.
 // Each load warns of the faults by code, with their counts: W1440 for the zero radiance block,
-// which lit texels enclose, and W1441 for the zero-length directions under lit radiance.
+// which lit texels enclose, and W1441 for the zero-length directions under lit radiance. A
+// material's `lightMapMinRadiance` lifts the zero and near-black blocks to one level, given at
+// creation, with `set` and with `setUniform`, and through a map of another scale and its
+// half-float copy.
 // The map with its direction must draw every pixel of the quad as the plain map does, since the
 // quad has no normal map: a mean over a block would hide a line one pixel wide.
 // Under a normal map tilted 45 degrees, the weight differs from 1, and the relief quads show the
@@ -62,6 +66,7 @@ interface LightmapRegressionResult {
 	steps: Record<string, number>;
 	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
 	gridLights: Record<string, { spread: number; change: number }>;
+	floors: Record<string, Record<string, Block>>;
 	failures: string[];
 	error?: string;
 }
@@ -124,6 +129,15 @@ const EVEN_GRID = 0.005;
  * lights nothing leaves the probe's light, a change of 0, which the spread alone reads as even.
  */
 const LEAST_GRID_CHANGE = 0.1;
+/**
+ * The least radiance that the sketch's floored materials give the map, in the file's decoded light,
+ * and the 8-bit level that a white matte surface draws under it. The map's light is divided by pi
+ * and the output encodes sRGB, as the lit band's own figures show.
+ */
+const FLOOR = 0.05;
+/** The engine's sRGB encoding of linear color from 0 to 1. */
+const encode = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+const FLOORED = Math.round(encode(FLOOR / Math.PI) * 255);
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -174,6 +188,14 @@ for (const { gpu, tier } of PATHS)
 		console.log(`LIGHTMAPREGRESSION ${tier} steps: ${JSON.stringify(steps)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} reliefs: ${JSON.stringify(result.reliefs)}`);
 		console.log(`LIGHTMAPREGRESSION ${tier} grid light: ${JSON.stringify(result.gridLights)}`);
+		console.log(
+			`LIGHTMAPREGRESSION ${tier} floors: ${Object.entries(result.floors)
+				.map(
+					([route, blocks]) =>
+						`${route} ${blocks.nearBlack?.rgb.map((c) => c.toFixed(1)).join('/')}`,
+				)
+				.join(', ')}`,
+		);
 
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
@@ -224,6 +246,8 @@ for (const { gpu, tier } of PATHS)
 			expect(relief?.bottom.step, `the 150-degree half of ${what}`).toBeLessThanOrEqual(TWO_PLACES);
 			// Zero radiance draws black, with or without the direction.
 			expect(plain.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);
+			// The near-black block draws black too, as a few sRGB steps can at the venue's light.
+			expect(plain.nearBlack?.max).toBeLessThanOrEqual(BLACK);
 			expect(frames[`directional:${encoding}`]?.zeroRadiance?.max).toBeLessThanOrEqual(BLACK);
 			// A light map gives a metal nothing.
 			expect(plain.metal?.max).toBeLessThanOrEqual(BLACK);
@@ -267,4 +291,22 @@ for (const { gpu, tier } of PATHS)
 			);
 			expect(spread, `the grid's light over the ${quad} quad`).toBeLessThanOrEqual(EVEN_GRID);
 		}
+		// The least radiance lifts the zero and near-black blocks to one level, given at creation,
+		// with set and with setUniform, and on a map of another scale and its half-float copy.
+		expect(Object.keys(result.floors)).toEqual([
+			'floor:set',
+			'floor:uniform',
+			'floor:scale4',
+			'floor:half4',
+		]);
+		for (const [route, blocks] of Object.entries(result.floors))
+			for (const place of ['zeroRadiance', 'nearBlack']) {
+				const block = blocks[place];
+				expect(block, `${route}: the ${place} block`).toBeDefined();
+				for (let c = 0; c < 3; c++)
+					expect(
+						Math.abs((block?.rgb[c] ?? 0) - FLOORED),
+						`${route}: the ${place} block, channel ${c}`,
+					).toBeLessThanOrEqual(TWO_PLACES);
+			}
 	});
