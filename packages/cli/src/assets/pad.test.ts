@@ -334,13 +334,16 @@ function reportImage(path: string, name: string) {
 	return record;
 }
 
-/** The four-character types of a PNG file's chunks, in order. */
-function pngChunkTypes(png: Uint8Array) {
+/** A PNG file's chunks in order: each one's four-character type, and its data as Latin-1 text. */
+function pngChunks(png: Uint8Array) {
 	const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-	const types: string[] = [];
+	const chunks: { type: string; text: string }[] = [];
 	for (let at = 8; at + 12 <= png.byteLength; at += 12 + view.getUint32(at))
-		types.push(Buffer.from(png.subarray(at + 4, at + 8)).toString('latin1'));
-	return types;
+		chunks.push({
+			type: Buffer.from(png.subarray(at + 4, at + 8)).toString('latin1'),
+			text: Buffer.from(png.subarray(at + 8, at + 8 + view.getUint32(at))).toString('latin1'),
+		});
+	return chunks;
 }
 
 describe('assets pad', () => {
@@ -797,8 +800,9 @@ describe('assets pad', () => {
 			const written = decodePngFile(bytes);
 			expect([written.depth, written.channels]).toEqual([depth, channels]);
 			expect([...(written.transparency ?? [])]).toEqual([...key]);
-			expect(written.text).toEqual({ Author: 'pad test' });
-			const types = pngChunkTypes(bytes);
+			const chunks = pngChunks(bytes);
+			expect(chunks.find(({ type }) => type === 'tEXt')?.text).toBe('Author\0pad test');
+			const types = chunks.map(({ type }) => type);
 			expect(types.indexOf('gAMA')).toBeLessThan(types.indexOf('IDAT'));
 			expect(types.indexOf('tRNS')).toBeLessThan(types.indexOf('IDAT'));
 			for (let t = 0; t < count; t++)

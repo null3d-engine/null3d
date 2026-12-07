@@ -329,9 +329,30 @@ Some Khronos samples hold such blocks: one PNG each in SheenChair, ToyCar and Cl
 tool called them damaged. It split the image data into 64 KiB chunks first, which turned the wrong
 rows of two of them into an error.
 
-The tool now inflates the image data with Node's zlib, as it already did to check the size. It
-gives fast-png the rows as stored deflate blocks, which fast-png copies with the room checked. The
-PNG reader's test builds a block of literal bytes by hand.
+The tool's own PNG reader now decodes the image data, and fast-png only writes PNG files. The
+reader inflates the data with Node's zlib, as it already did to check the size. It then undoes each
+row's filter in place and packs the rows together, so a file that is not interlaced holds its image
+once.
+
+The result keeps fast-png's form. Samples of 8 bits are bytes and samples of 16 bits are 16-bit
+integers. Samples of fewer bits stay packed, and each row starts on a new byte.
+
+A first fix gave fast-png the rows as stored deflate blocks, which fast-png copies with the room
+checked. It held the inflated rows, their stored copy, the new file and fast-png's own buffers at
+once. The peak memory of a process that decodes one 4096 x 4096 PNG, the median of three runs:
+
+| Reader | Smooth picture | Picture of noise |
+| --- | --- | --- |
+| fast-png alone | 442 MB | 673 MB |
+| fast-png with stored blocks | 671 MB | 689 MB |
+| The tool's reader | 163 MB | 334 MB |
+
+The reader also decodes two kinds of file that fast-png 8.0.0 does not. An interlaced file of
+fewer than 8 bits a sample failed with an unknown row filter. An RGB file that suggests a palette
+failed in the step that turns texels into RGBA, which read its samples as palette indices.
+
+The reader's test builds a block of literal bytes by hand. It also builds a file for each depth and
+color type, interlaced or not, whose rows take every filter.
 
 ### Reading a model with Khronos meshopt
 

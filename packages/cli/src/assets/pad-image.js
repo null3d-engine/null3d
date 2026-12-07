@@ -89,7 +89,7 @@ export const JPEG_QUALITY = 95;
  *   and a linear one as the normals or data that its slots read.
  * @property {number} levels The mip levels that the engine samples: a KTX2 file's own, and every
  *   level down to one texel for an image that the engine makes the levels of.
- * @property {import('fast-png').DecodedPng} [png] A PNG file as its decoder gives it.
+ * @property {import('../png.js').PngImage} [png] A PNG file as its decoder gives it.
  */
 
 /**
@@ -340,7 +340,7 @@ function seeThrough(data) {
  */
 function padPng(job, read) {
 	const { pixels } = read;
-	const png = /** @type {import('fast-png').DecodedPng} */ (read.png);
+	const png = /** @type {import('../png.js').PngImage} */ (read.png);
 	const source = { ...pixels, data: pixels.data.slice() };
 	const masks = islandMasks(job.coverage, source);
 	const { islands, mask } = masks;
