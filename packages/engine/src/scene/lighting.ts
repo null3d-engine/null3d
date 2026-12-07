@@ -140,6 +140,8 @@ export interface LightingReportMaterial {
 		readonly uvSet: 0 | 1;
 		/** The light map intensity that the sketch gave, before the bake's scale. */
 		readonly intensity: number;
+		/** The least radiance that the map's texels draw, in the file's decoded light, or 0. */
+		readonly minRadiance: number;
 		/** The scale of the bake's 8-bit map, which the intensity takes, or 1. */
 		readonly scale: number;
 		/** True when the map draws with a direction. */
@@ -950,6 +952,7 @@ function materialEntry(
 						address: sourceOf(material),
 						uvSet: map.uvSet,
 						intensity: material.lightMapIntensity[0] as number,
+						minRadiance: material.lightMapMinRadiance[0] as number,
 						scale: material.bakeScale,
 						directional: material.drawnLightMapDirection,
 					},

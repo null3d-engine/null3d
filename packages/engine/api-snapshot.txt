@@ -1436,6 +1436,7 @@ export interface LightingReportMaterial {
 		readonly address: null | string;
 		readonly directional: boolean;
 		readonly intensity: number;
+		readonly minRadiance: number;
 		readonly scale: number;
 		readonly uvSet: 0 | 1;
 	};

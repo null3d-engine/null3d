@@ -81,6 +81,7 @@ describe('the lighting report', () => {
 					address: lightMapAddress('room'),
 					uvSet: 1,
 					intensity: 1,
+					minRadiance: 0,
 					scale: 1,
 					directional: false,
 				},
