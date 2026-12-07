@@ -84,8 +84,9 @@ branch writes 11,676 triangles and none collapsed.
 | Knight | 2,409,872 bytes | 2,422,184 bytes | `TEXCOORD_0` of 9 of its 14 triangle lists |
 | ToyCar | Not written | Not written | `TEXCOORD_0` of one more triangle list |
 
-ToyCar's file holds a PNG that the image decoder refuses, so neither tool writes it. The quantize
-count comes from the survey below.
+ToyCar's file holds a PNG that the tool's PNG reader misread when this table was made, so neither
+tool wrote it. The reader now inflates the image data itself, as "Reading PNG files" says. The
+quantize count comes from the survey below.
 
 A survey of 70 sample models counts collapsed triangles after merging and after quantizing. On
 the base, quantizing collapses 37 more set 0 triangles. Knight gains 31 (914 to 945 of 6,652), and
@@ -310,6 +311,21 @@ Options rejected for the texture audit:
 The audit decodes PNG and JPEG with the tool's decoders, and KTX2 through the engine's Basis
 Universal transcoder, as the padding does. The CLI has no WebP decoder. For a WebP image it gives the islands
 and their distances from the size in the header, and says why it gives no black figures.
+
+### Reading PNG files
+
+fast-png 8.0.0 inflates a PNG's image data with the streaming inflater of fflate 0.8.3. That
+inflater checks its output room at the start of each deflate block and before each copy of earlier
+bytes. It does not check before a literal byte. So a block with a long run of literal bytes loses
+the bytes past that room.
+
+Some Khronos samples hold such blocks: one PNG each in SheenChair, ToyCar and ClearcoatWicker. The
+tool called them damaged. It split the image data into 64 KiB chunks first, which turned the wrong
+rows of two of them into an error.
+
+The tool now inflates the image data with Node's zlib, as it already did to check the size. It
+gives fast-png the rows as stored deflate blocks, which fast-png copies with the room checked. The
+PNG reader's test builds a block of literal bytes by hand.
 
 ### Reading a model with Khronos meshopt
 

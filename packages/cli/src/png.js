@@ -2,10 +2,10 @@
 // images and diffs of image tests.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { decode, encode } from 'fast-png';
 
-/** The most bytes of compressed image data that the decoder takes in one piece. */
+/** The most bytes of image data in each chunk of a file that the decoder takes. */
 const DATA_PIECE = 65536;
 
 /**
@@ -20,60 +20,40 @@ const DEFLATE_MOST_RATIO = 1032;
 /** The channels of each PNG color type: gray, RGB, palette, gray with alpha, and RGBA. */
 const PNG_CHANNELS = /** @type {Record<number, number>} */ ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 });
 
-/** The CRC-32 table of the PNG format's chunk checks. */
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
-	let c = n;
-	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-	return c >>> 0;
-});
-
 /**
- * The CRC-32 of a chunk's type and data.
+ * The same PNG file with its image data as stored deflate blocks, which hold the rows as they are,
+ * in chunks of at most 64 KiB. fast-png's inflater checks its output room only at the start of a
+ * block and before each copy of earlier bytes, so a block with a long run of literal bytes, as some
+ * encoders write, loses the bytes past that room, and the image decodes with wrong rows or not at
+ * all. A stored block's bytes are copied with room checked first.
  *
  * @param {Uint8Array} bytes
- */
-function crc32(bytes) {
-	let c = 0xffffffff;
-	for (const byte of bytes) c = /** @type {number} */ (CRC_TABLE[(c ^ byte) & 0xff]) ^ (c >>> 8);
-	return (c ^ 0xffffffff) >>> 0;
-}
-
-/**
- * The same PNG file with its image data in chunks of at most 64 KiB. fast-png feeds each image data
- * chunk to fflate's streaming inflater as one piece, and that inflater writes wrong bytes past the
- * first 512 KiB of output when one piece is large, so a large picture saved with one data chunk
- * decodes with garbled rows. Pieces of 64 KiB inflate correctly. A file whose chunks are all small
- * is returned as it is.
- *
- * @param {Uint8Array} bytes
+ * @param {Uint8Array} rows The image data inflated: each row's filter byte and its pixels.
  * @returns {Uint8Array}
  */
-export function splitImageData(bytes) {
+export function storedImageData(bytes, rows) {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const stored = deflateSync(rows, { level: 0 });
 	/** @type {Uint8Array[]} */
 	const parts = [bytes.subarray(0, 8)];
-	let split = false;
-	for (let at = 8; at + 12 <= bytes.length; ) {
-		const length = view.getUint32(at);
-		const end = at + 12 + length;
-		const isData = view.getUint32(at + 4) === 0x49444154;
-		if (!isData || length <= DATA_PIECE) parts.push(bytes.subarray(at, end));
-		else {
-			split = true;
-			for (let from = 0; from < length; from += DATA_PIECE) {
-				const piece = bytes.subarray(at + 8 + from, at + 8 + Math.min(length, from + DATA_PIECE));
+	let written = false;
+	for (let at = 8; at + 12 <= bytes.length; at += 12 + view.getUint32(at)) {
+		const end = at + 12 + view.getUint32(at);
+		if (view.getUint32(at + 4) !== 0x49444154) parts.push(bytes.subarray(at, end));
+		else if (!written) {
+			written = true;
+			for (let from = 0; from < stored.length; from += DATA_PIECE) {
+				const piece = stored.subarray(from, Math.min(stored.length, from + DATA_PIECE));
 				const chunk = new Uint8Array(piece.length + 12);
 				const out = new DataView(chunk.buffer);
 				out.setUint32(0, piece.length);
-				chunk.set(bytes.subarray(at + 4, at + 8), 4);
+				out.setUint32(4, 0x49444154);
 				chunk.set(piece, 8);
 				out.setUint32(8 + piece.length, crc32(chunk.subarray(4, 8 + piece.length)));
 				parts.push(chunk);
 			}
 		}
-		at = end;
 	}
-	if (!split) return bytes;
 	const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
 	let offset = 0;
 	for (const part of parts) {
@@ -84,15 +64,16 @@ export function splitImageData(bytes) {
 }
 
 /**
- * Decodes a PNG file with fast-png, its image data split first so that every row decodes right.
+ * Decodes a PNG file with fast-png. The image data inflates here first, and fast-png takes it as
+ * stored blocks, so that every row decodes right.
  *
  * @param {Uint8Array} bytes
  * @returns {import('fast-png').DecodedPng}
  */
 export function decodePngFile(bytes) {
-	checkPngSize(bytes);
+	const rows = inflatedRows(bytes);
 	try {
-		return decode(splitImageData(bytes));
+		return decode(storedImageData(bytes, rows));
 	} catch (error) {
 		throw new Error(
 			`the PNG file is damaged or cut short (${error instanceof Error ? error.message : String(error)}); save or download it again`,
@@ -136,15 +117,16 @@ function plainBytes(width, height, pixelBits, interlaced) {
 }
 
 /**
- * Throws for a PNG file that the decoder must not take: no header chunk as its first chunk, an
- * image larger than the tools decode, or image data that does not inflate to the bytes
- * of the header's rows. The decoder makes the image's array from the header, and its inflater
- * grows its buffer without end on some broken streams, so a small file could otherwise ask for
- * gigabytes. The image data inflates here first, never past the rows' bytes.
+ * The image data of a PNG file, inflated: the bytes of the header's rows. Throws for a file that
+ * the decoder must not take: no header chunk as its first chunk, an image larger than the tools
+ * decode, or image data that does not inflate to the bytes of the header's rows. The decoder makes
+ * the image's array from the header, so a small file could otherwise ask for gigabytes. The image
+ * data never inflates past the rows' bytes.
  *
  * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
  */
-function checkPngSize(bytes) {
+function inflatedRows(bytes) {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	/** @type {Uint8Array[]} */
 	const data = [];
@@ -175,6 +157,7 @@ function checkPngSize(bytes) {
 		throw new Error(broken);
 	}
 	if (inflated.length < plain) throw new Error(broken);
+	return inflated;
 }
 
 /**
