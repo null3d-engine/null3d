@@ -340,7 +340,7 @@ export const BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> =
 	},
 	'render-worker': {
 		// The passes' objects, and the canvas texture and its view at 48.
-		'replay webgpu/backend.ts': 368,
+		'replayCommands webgpu/backend.ts': 368,
 		'commandEncoder webgpu/backend.ts': 32,
 		'draw render/loop.ts': 64,
 		'drawFrame render/webgpu-renderers.ts': 192,
@@ -456,7 +456,7 @@ const PROBE_FILTER_BUDGET = 55 * 64;
 const PROBE_BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> = {
 	'sketch-worker': {},
 	'render-worker': {
-		'replay webgpu/backend.ts': PROBES_REPLAY_BUDGET,
+		'replayCommands webgpu/backend.ts': PROBES_REPLAY_BUDGET,
 		'draw webgpu/probes.ts': PROBE_FILTER_BUDGET,
 	},
 };
@@ -666,7 +666,7 @@ export function placeBudget(
 }
 
 /** The place of the WebGPU replay, which makes the browser's objects of each pass. */
-const REPLAY = 'replay webgpu/backend.ts';
+const REPLAY = 'replayCommands webgpu/backend.ts';
 
 /**
  * Functions whose objects the check counts in their caller's place. The browser counts an object in
@@ -945,19 +945,21 @@ const INERTIAL_CROWD = 64;
  */
 const SCENE_BUDGETS: Partial<Record<(typeof ALLOCATION_SCENES)[number], WorkerBudgets>> = {
 	s4: {
-		'render-worker': { 'replay webgpu/backend.ts': CONTACT_PASSES * PASS_REPLAY_BYTES },
+		'render-worker': { 'replayCommands webgpu/backend.ts': CONTACT_PASSES * PASS_REPLAY_BYTES },
 	},
 	s5: {
 		'sketch-worker': { '(anonymous) null3d/sketch-common.ts': 48 },
 		'render-worker': {
-			'replay webgpu/backend.ts': CONTACT_PASSES * PASS_REPLAY_BYTES,
+			'replayCommands webgpu/backend.ts': CONTACT_PASSES * PASS_REPLAY_BYTES,
 			'write webgpu/staging.ts': 8 * 64,
 			'giveUpStalled gpu/completion.ts': 12,
 		},
 	},
 	s6: {
 		'sketch-worker': { '(anonymous) null3d/sketch-common.ts': 16 },
-		'render-worker': { 'replay webgpu/backend.ts': (15 + 1 + 3 + 2 * 4) * PASS_REPLAY_BYTES },
+		'render-worker': {
+			'replayCommands webgpu/backend.ts': (15 + 1 + 3 + 2 * 4) * PASS_REPLAY_BYTES,
+		},
 	},
 };
 

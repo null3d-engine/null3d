@@ -8,7 +8,8 @@ use crate::caps::{
 };
 use crate::drawlist::{
     Command, NO_TARGET, Op, address, buffer_usage, compare, decode, filter, format, groups,
-    permutation, resource_kind, state_flags, template, texture_usage, upload_flags, vertex, view,
+    permutation, resource_kind, sizes, state_flags, template, texture_usage, upload_flags, vertex,
+    view,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -366,6 +367,34 @@ impl MockBackend {
         } else {
             Err(missing(op, what, id))
         }
+    }
+
+    /// Fails when a vertex or index buffer's range passes the buffer's end, or does not start and
+    /// end on a whole 32-bit value.
+    fn check_vertex_range(&self, op: Op, id: u32, offset: u32, size: u32) -> Result<(), MockError> {
+        let buffer = self
+            .buffers
+            .get(&id)
+            .ok_or_else(|| missing(op, "buffer", id))?;
+        check(
+            offset.is_multiple_of(4),
+            op,
+            "a vertex or index range starts on a 32-bit value",
+        )?;
+        check(
+            size.is_multiple_of(4),
+            op,
+            "a vertex or index range holds whole 32-bit values",
+        )?;
+        check(
+            if size == 0 {
+                offset <= buffer.size
+            } else {
+                fits(offset, size, buffer.size)
+            },
+            op,
+            "a vertex or index range passes the buffer's end",
+        )
     }
 
     fn in_draw_scope(&self) -> bool {
@@ -1111,7 +1140,30 @@ impl MockBackend {
             let id = entry[2];
             match entry[1] {
                 resource_kind::BUFFER => {
-                    Self::require(self.buffers.contains_key(&id), op, "buffer", id)?;
+                    let buffer = self
+                        .buffers
+                        .get(&id)
+                        .ok_or_else(|| missing(op, "buffer", id))?;
+                    let (offset, size) = (entry[3], entry[4]);
+                    check(
+                        offset.is_multiple_of(crate::caps::OFFSET_ALIGNMENT),
+                        op,
+                        "a buffer binding's offset needs the offset alignment",
+                    )?;
+                    check(
+                        size.is_multiple_of(4),
+                        op,
+                        "a buffer binding's size needs whole 32-bit values",
+                    )?;
+                    check(
+                        if size == 0 {
+                            offset <= buffer.size
+                        } else {
+                            fits(offset, size, buffer.size)
+                        },
+                        op,
+                        "a buffer binding's range passes the buffer's end",
+                    )?;
                     resources.push(Resource::Buffer(id));
                     let generation = self.buffer_generations.get(&id).copied();
                     buffers.push((id, generation.unwrap_or_default()));
@@ -1565,12 +1617,12 @@ impl MockBackend {
                 }
             }
             Op::SetVertexBuffer => {
-                Self::require(self.buffers.contains_key(&o[1]), op, "buffer", o[1])?;
+                self.check_vertex_range(op, o[1], o[2], o[3])?;
                 self.use_resource(Resource::Buffer(o[1]));
                 self.vertex_buffer_set = true;
             }
             Op::SetIndexBuffer => {
-                Self::require(self.buffers.contains_key(&o[0]), op, "buffer", o[0])?;
+                self.check_vertex_range(op, o[0], o[2], o[3])?;
                 self.use_resource(Resource::Buffer(o[0]));
                 self.index_buffer_set = true;
             }
@@ -1613,11 +1665,19 @@ impl MockBackend {
                     });
                 }
                 if op == Op::DrawIndexedIndirect {
-                    Self::require(
-                        self.buffers.contains_key(&o[0]),
+                    let buffer = self
+                        .buffers
+                        .get(&o[0])
+                        .ok_or_else(|| missing(op, "indirect buffer", o[0]))?;
+                    check(
+                        o[1].is_multiple_of(4),
                         op,
-                        "indirect buffer",
-                        o[0],
+                        "an indirect draw starts on a 32-bit value",
+                    )?;
+                    check(
+                        fits(o[1], sizes::INDIRECT_WORDS * 4, buffer.size),
+                        op,
+                        "an indirect draw's arguments pass the buffer's end",
                     )?;
                     self.use_resource(Resource::Buffer(o[0]));
                 }
@@ -3026,6 +3086,105 @@ mod tests {
             }),
             Ok(()),
             "a group made again binds the new buffer"
+        );
+    }
+
+    #[test]
+    fn a_buffer_binding_past_its_buffer_is_rejected() {
+        let group = |offset: u32, size: u32| {
+            run_buffers(&|l| {
+                l.push(Op::CreateBuffer, &[900, 1024, buffer_usage::UNIFORM])
+                    .unwrap();
+                l.push(
+                    Op::CreateBindGroup,
+                    &[901, 0, 1, 0, resource_kind::BUFFER, 900, offset, size],
+                )
+                .unwrap();
+            })
+        };
+        assert_eq!(group(0, 1024), Ok(()));
+        assert_eq!(group(0, 0), Ok(()), "a size of 0 takes the rest");
+        assert_eq!(group(1024, 0), Ok(()));
+        assert!(
+            matches!(group(0, 1028), Err(MockError::Invalid { rule, .. }) if rule.contains("passes the buffer's end")),
+            "{:?}",
+            group(0, 1028)
+        );
+        assert!(
+            matches!(group(1024, 4), Err(MockError::Invalid { rule, .. }) if rule.contains("passes the buffer's end")),
+            "{:?}",
+            group(1024, 4)
+        );
+        assert!(
+            matches!(group(4, 0), Err(MockError::Invalid { rule, .. }) if rule.contains("offset alignment")),
+            "{:?}",
+            group(4, 0)
+        );
+        assert!(
+            matches!(group(0, 6), Err(MockError::Invalid { rule, .. }) if rule.contains("32-bit")),
+            "{:?}",
+            group(0, 6)
+        );
+    }
+
+    #[test]
+    fn vertex_and_index_ranges_past_their_buffers_are_rejected() {
+        let set = |op: Op, offset: u32, size: u32| {
+            run_buffers(&|l| {
+                begin_scene_pass(l);
+                if op == Op::SetVertexBuffer {
+                    l.push(op, &[0, 1, offset, size]).unwrap();
+                } else {
+                    l.push(op, &[2, index_format::UINT16, offset, size])
+                        .unwrap();
+                }
+                l.push(Op::EndRenderPass, &[]).unwrap();
+            })
+        };
+        assert_eq!(set(Op::SetVertexBuffer, 0, 4096), Ok(()));
+        assert_eq!(set(Op::SetVertexBuffer, 0, 0), Ok(()));
+        assert_eq!(set(Op::SetIndexBuffer, 4, 0), Ok(()));
+        for (op, offset, size) in [
+            (Op::SetVertexBuffer, 0, 4100),
+            (Op::SetIndexBuffer, 0, 1028),
+            (Op::SetVertexBuffer, 2, 4),
+        ] {
+            assert!(
+                matches!(
+                    set(op, offset, size),
+                    Err(MockError::Invalid { rule, .. })
+                        if rule.contains("32-bit") || rule.contains("passes the buffer's end")
+                ),
+                "{op:?} {offset} {size}: {:?}",
+                set(op, offset, size)
+            );
+        }
+    }
+
+    #[test]
+    fn an_indirect_draw_past_its_buffer_is_rejected() {
+        let draw = |offset: u32| {
+            run_buffers(&|l| {
+                begin_scene_pass(l);
+                l.push(Op::SetPipeline, &[1]).unwrap();
+                l.push(Op::SetBindGroup, &[0, 1, 1, 256]).unwrap();
+                l.push(Op::SetVertexBuffer, &[0, 1, 0, 0]).unwrap();
+                l.push(Op::SetIndexBuffer, &[2, index_format::UINT16, 0, 0])
+                    .unwrap();
+                l.push(Op::DrawIndexedIndirect, &[4, offset]).unwrap();
+                l.push(Op::EndRenderPass, &[]).unwrap();
+            })
+        };
+        assert_eq!(draw(44), Ok(()));
+        assert!(
+            matches!(draw(48), Err(MockError::Invalid { rule, .. }) if rule.contains("pass the buffer's end")),
+            "{:?}",
+            draw(48)
+        );
+        assert!(
+            matches!(draw(2), Err(MockError::Invalid { rule, .. }) if rule.contains("32-bit")),
+            "{:?}",
+            draw(2)
         );
     }
 

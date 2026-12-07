@@ -49,16 +49,28 @@ export interface FramePacing {
 /**
  * An animation frame callback that runs `step`, which asks for the next callback itself. When
  * `step` throws, the loop ends, and `fault` hears the error. Without `fault` the error goes on to
- * the thread's error handler, which in a worker tells the page that the worker failed.
+ * the thread's error handler, which in a worker tells the page that the worker failed. With
+ * `confirmLoss`, a failure that a lost GPU explains is left to the loss recovery, and never reaches
+ * `fault`; any other failure reaches it as before.
  */
 export function guardFrame(
 	step: (timestamp: number) => void,
 	fault: LoopFault | undefined,
+	confirmLoss?: (error: unknown) => Promise<string | undefined>,
 ): FrameRequestCallback {
 	return (timestamp) => {
 		try {
 			step(timestamp);
 		} catch (error) {
+			if (fault && confirmLoss) {
+				void confirmLoss(error).then(
+					(reason) => {
+						if (reason === undefined) fault(error);
+					},
+					() => fault(error),
+				);
+				return;
+			}
 			if (!fault) throw error;
 			fault(error);
 		}
@@ -294,6 +306,11 @@ export class Presenter {
 		this.queue = pacing.queue ?? MAX_FRAMES_IN_FLIGHT;
 		this.displayChecks = !this.inWorker && pacing.displayChecks !== false;
 		this.labels = controlLabels(slots.buffer);
+	}
+
+	/** The loss that explains a failed draw, or undefined when the GPU is still there. */
+	confirmLoss(error: unknown): Promise<string | undefined> {
+		return this.renderer.confirmLoss(error);
 	}
 
 	/**
@@ -577,7 +594,10 @@ export class HoldLoop implements RenderLoop {
 						}
 					} catch (error) {
 						clearTimeout(clock);
-						reject(error);
+						void this.presenter.confirmLoss(error).then(
+							(reason) => reject(reason === undefined ? error : new Error(reason)),
+							() => reject(error),
+						);
 					}
 			};
 			requestAnimationFrame(attempt);
@@ -604,28 +624,32 @@ export function runRenderLoop(
 	let taken = 0;
 	let stopped = false;
 
-	const frame = guardFrame((timestamp) => {
-		browserCalls++;
-		if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
-		presenter.tick(timestamp);
-		presenter.wakeBeforeNextFrame();
-		presenter.applyResize();
-		const published = Atomics.load(slots, Slot.FramesPublished);
-		if (frameAfter(published, taken)) {
-			// Judge the frame before any wake below. The sketch records no frame after one that the
-			// loop has not taken, so this answer holds until the frame draws, though the sketch may
-			// record the next frame as soon as the wake reaches it. A skipped list never draws again,
-			// so the work that only it records, such as a probe's capture, would be lost.
-			const stale = presenter.deviceStale(published);
-			if (presenter.ready(published, stale) && presenter.due(timestamp)) {
-				taken = published;
-				Atomics.store(slots, Slot.FramesTaken, taken);
-				notifySlot(slots, Slot.FramesTaken, wake);
-				presenter.draw(taken, timestamp, stale);
+	const frame = guardFrame(
+		(timestamp) => {
+			browserCalls++;
+			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
+			presenter.tick(timestamp);
+			presenter.wakeBeforeNextFrame();
+			presenter.applyResize();
+			const published = Atomics.load(slots, Slot.FramesPublished);
+			if (frameAfter(published, taken)) {
+				// Judge the frame before any wake below. The sketch records no frame after one that the
+				// loop has not taken, so this answer holds until the frame draws, though the sketch may
+				// record the next frame as soon as the wake reaches it. A skipped list never draws again,
+				// so the work that only it records, such as a probe's capture, would be lost.
+				const stale = presenter.deviceStale(published);
+				if (presenter.ready(published, stale) && presenter.due(timestamp)) {
+					taken = published;
+					Atomics.store(slots, Slot.FramesTaken, taken);
+					notifySlot(slots, Slot.FramesTaken, wake);
+					presenter.draw(taken, timestamp, stale);
+				}
 			}
-		}
-		requestAnimationFrame(frame);
-	}, fault);
+			requestAnimationFrame(frame);
+		},
+		fault,
+		(error) => presenter.confirmLoss(error),
+	);
 	requestAnimationFrame(frame);
 
 	return {

@@ -301,6 +301,11 @@ export type DeviceOptions = Pick<
 	expectedObjects: number;
 	/** True to cull each camera view in two phases against a depth pyramid. */
 	gpuOcclusion: boolean;
+	/**
+	 * True on a phone or tablet: a device without transient attachments then smooths with FXAA in
+	 * place of MSAA, whose samples stay in the GPU's memory there.
+	 */
+	mobile?: boolean;
 };
 
 /**
@@ -495,8 +500,19 @@ export function drawPath(tier: Tier, report: DeviceReport, direct: DirectSwitch)
  * `derivedCache` off makes every load make its data again, to time the cache against it.
  */
 export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOptions): CoreDevice {
-	const sceneColor = sceneColorFormat(tier, report, options);
-	const effects = effectsOutput(tier, report, options);
+	// A phone or tablet without transient attachments keeps its multisampled targets in memory, and
+	// Safari's GPU process has a small budget: FXAA smooths at one sample. Chrome and Android Chrome
+	// keep MSAA, since their targets can stay in tile memory.
+	const antialias =
+		options.antialias === 'msaa' &&
+		options.mobile === true &&
+		tier !== 'webgl2' &&
+		!report.webgpu.transientAttachments
+			? 'fxaa'
+			: options.antialias;
+	const modes = { ...options, antialias };
+	const sceneColor = sceneColorFormat(tier, report, modes);
+	const effects = effectsOutput(tier, report, modes);
 	const toneMap = sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
 	const half = halfPrecision(tier, report, options.half);
 	const common = {
@@ -506,7 +522,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		sceneColorTruncates: sceneColorTruncates(tier, report, sceneColor),
 		directDraws: drawPath(tier, report, options.direct).directDraws,
 		softwareRenderer: softwareRenderer(report),
-		antialias: ANTIALIAS_CODES[options.antialias],
+		antialias: ANTIALIAS_CODES[antialias],
 		effectsSceneColor: effects.sceneColor,
 		effectsSceneColorTruncates: sceneColorTruncates(tier, report, effects.sceneColor),
 		effectsAntialias: ANTIALIAS_CODES[effects.antialias],

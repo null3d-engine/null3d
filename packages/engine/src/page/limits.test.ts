@@ -230,6 +230,21 @@ describe('sceneColorFormat', () => {
 		);
 		expect(coreDevice('webgpu', report({}), PLAIN).capabilities).toBe(F16);
 	});
+
+	it('smooths with FXAA on a phone or tablet whose device keeps multisampled targets', () => {
+		const withoutThem = report({});
+		const withThem = report({});
+		withThem.webgpu.transientAttachments = true;
+		expect(coreDevice('webgpu', withoutThem, { ...PLAIN, mobile: true }).antialias).toBe(
+			C.ANTIALIAS_FXAA,
+		);
+		expect(coreDevice('webgpu', withThem, { ...PLAIN, mobile: true }).antialias).toBe(
+			C.ANTIALIAS_MSAA,
+		);
+		expect(coreDevice('webgpu', withoutThem, { ...PLAIN, mobile: false }).antialias).toBe(
+			C.ANTIALIAS_MSAA,
+		);
+	});
 });
 
 describe('coreDevice on WebGPU', () => {

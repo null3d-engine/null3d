@@ -38,7 +38,7 @@ const engine = await createEngine({
   targetFps: 'display',  // the frame rate that the preset check and governor defend: 'display' for 120 or 144 Hz games, or a whole number; default the display's rate, at most 60
   presetCheck: 'during-play',  // the default: the preset check measures the first frames of play; 'before-play' makes createEngine wait for it behind the loading screen
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap
-  antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above)
+  antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; FXAA at every preset on a phone or tablet without transient attachments)
   depthPrepass: false,   // true draws opaque depth first, so each pixel shades once; presets: on for WebGL2, off for WebGPU
   gpuOcclusion: false,   // false keeps the GPU from skipping what large opaque objects hide (WebGPU only); on at High and Ultra on desktops
   softwareOcclusion: false,  // the same on WebGL2, on the job workers; presets leave it off; measure before keeping it

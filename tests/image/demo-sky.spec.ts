@@ -54,6 +54,13 @@ interface SkyCheck {
 	 * frames in minutes there, past the test's limit, so its check runs on a real GPU alone.
 	 */
 	software?: boolean;
+	/** The preset to open, where a fault shows at one preset alone. The default is `PRESET`. */
+	preset?: 'low' | 'medium' | 'high';
+	/**
+	 * The most of the band that may read as black, where the sky's own picture leaves more of it
+	 * dark. The default is `MOST_BLACK`, which a black sky fills.
+	 */
+	mostBlack?: number;
 }
 
 /** The preset that every demo starts at. */
@@ -76,6 +83,9 @@ const SKIES: readonly SkyCheck[] = [
 	{ demo: 'skyway', mood: 'Midday', least: 60 },
 	{ demo: 'skyway', mood: 'Night', least: 12 },
 	{ demo: 'atmosphere', least: 15 },
+	// The aurora's green curtain lifts the night sky above black on every GPU path. Low turns the
+	// physical sky off and draws the analytic stand-in, whose gain must not dim the layer over it.
+	{ demo: 'aurora', least: 5, preset: 'low', mostBlack: 0.7 },
 	{ demo: 'time-of-day', least: 40, software: true },
 	{ demo: 'ocean', least: 30, software: true },
 	{ demo: 'water', least: 50, software: true },
@@ -119,7 +129,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// first frame that draws, and a showcase's later loads would take minutes more.
 			test.setTimeout(600_000);
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
-			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${PRESET}`);
+			const preset = sky.preset ?? PRESET;
+			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}`);
 			const frame = await pageResult<SkyFrame>(page, 570_000);
 			expect(frame.error).toBeUndefined();
 			const pixels = new Uint8Array(Buffer.from(frame.pixels, 'base64'));
@@ -131,7 +142,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const brightness = (band.r + band.g + band.b) / 3;
 			const reading = `${named} on ${frame.tier} at ${frame.preset}: band ${band.r.toFixed(1)}, ${band.g.toFixed(1)}, ${band.b.toFixed(1)}, ${(band.black * 100).toFixed(0)}% black`;
 			console.log(reading);
-			expect(band.black, reading).toBeLessThanOrEqual(MOST_BLACK);
+			expect(band.black, reading).toBeLessThanOrEqual(sky.mostBlack ?? MOST_BLACK);
 			expect(brightness, reading).toBeGreaterThanOrEqual(sky.least);
 			// Every sky here is blue above, even at night and at dusk.
 			expect(band.b, reading).toBeGreaterThan(band.r);

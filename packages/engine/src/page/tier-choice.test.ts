@@ -22,6 +22,7 @@ describe('the GPU path for a worker that draws', () => {
 			directDraws: false,
 			drawPath: 'no-probe',
 			sceneColorRounding: null,
+			transientAttachments: false,
 			webgpuError: 'requestDevice() failed',
 		});
 		expect(chooseTier(report, 'webgl2', true)).toEqual({ tier: 'webgl2', forceCompat: false });
@@ -46,6 +47,7 @@ describe('a build that ships one GPU path', () => {
 		directDraws: false,
 		drawPath: 'no-probe',
 		sceneColorRounding: null,
+		transientAttachments: false,
 		webgpuError: undefined,
 	} as const;
 

@@ -132,6 +132,7 @@ const ANSWER: WorkerProbe = {
 	directDraws: false,
 	drawPath: 'no-probe',
 	sceneColorRounding: null,
+	transientAttachments: false,
 };
 
 /**

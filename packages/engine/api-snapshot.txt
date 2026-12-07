@@ -3206,6 +3206,7 @@ export interface WorkerProbe {
 	offscreenWebGPU: boolean;
 	requestAnimationFrame: boolean;
 	sceneColorRounding: 'nearest' | 'toward-zero' | null;
+	transientAttachments: boolean;
 	webgpuError?: string;
 }
 
