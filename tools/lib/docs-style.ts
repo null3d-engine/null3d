@@ -386,6 +386,33 @@ function findPhrase(text: string, phrases: string[]): string | undefined {
 }
 
 /** Every style finding in one Markdown file. */
+/**
+ * A placeholder for text still to come, outside code format: capitals joined by underscores, such as
+ * DATA_ROWS, or a to-do marker. A name that is code, such as a constant, stays in code format.
+ */
+const PLACEHOLDER = /\b(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|TODO|TBD|FIXME)\b/;
+
+/**
+ * The placeholders of a decision record, an error for each block that holds one. A record states
+ * the data behind a choice, so text that is still to come must not land in it.
+ */
+export function recordPlaceholders(md: string): StyleFinding[] {
+	const findings: StyleFinding[] = [];
+	for (const block of blocks(md)) {
+		const text = visibleText(block.text);
+		const placeholder = PLACEHOLDER.exec(text)?.[0];
+		if (placeholder)
+			findings.push({
+				rule: 'placeholder',
+				severity: 'error',
+				line: block.line,
+				excerpt: excerptOf(text),
+				message: `"${placeholder}" holds the place of text still to come: write that text, or put a name that is code in code format.`,
+			});
+	}
+	return findings;
+}
+
 export function checkDocsStyle(md: string, audience: DocsAudience = 'users'): StyleFinding[] {
 	const findings: StyleFinding[] = [];
 	const add = (

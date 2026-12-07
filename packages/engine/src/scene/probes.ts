@@ -143,7 +143,17 @@ export class ReflectionProbes {
 	constructor(
 		readonly core: CoreMemory,
 		private readonly host: ProbeHost,
+		/** Hears of each probe that comes or goes. */
+		private readonly changed: () => void = () => {},
 	) {}
+
+	/** The live probes that light the scene: none on a device that draws no half-float targets. */
+	get lighting(): number {
+		if (!this.host.floatTargets) return 0;
+		let count = 0;
+		for (const probe of this.slots) if (probe !== undefined) count++;
+		return count;
+	}
 
 	/** Makes a probe with `options` in the first free slot. */
 	create(options: ReflectionProbeOptions, call: string): ReflectionProbe {
@@ -161,6 +171,7 @@ export class ReflectionProbes {
 		const probe = new ReflectionProbe(this, slot);
 		this.apply(probe, options, call);
 		this.slots[slot] = probe;
+		this.changed();
 		if (!this.sent && this.host.floatTargets) {
 			this.sent = true;
 			this.host.sendGenerator(this.core.check(this.core.glue.probeGenerator(), call));
@@ -225,6 +236,7 @@ export class ReflectionProbes {
 		if (this.host.floatTargets) this.core.glue.removeReflectionProbe(probe.slot);
 		this.slots[probe.slot] = undefined;
 		probe.destroyedFrame = this.host.time.frame;
+		this.changed();
 	}
 }
 

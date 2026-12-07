@@ -23,6 +23,7 @@ import {
 	markZeroRadiance,
 	radianceTexelBytes,
 } from '../../baked-light/payload.js';
+import type { CheckMode } from '../errors/checks';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
@@ -597,7 +598,7 @@ export interface LightMapChecks {
 	/** True in a development build, which raises the payload warnings. */
 	readonly dev: boolean;
 	/** `'error'` refuses a direction fault in every build, and `'off'` skips the direction checks. */
-	readonly directionCheck: 'warn' | 'error' | 'off';
+	readonly directionCheck: CheckMode;
 	/** The load's padding ring in texels. */
 	readonly padding: number;
 }

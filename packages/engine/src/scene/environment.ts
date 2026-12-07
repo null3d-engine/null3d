@@ -101,6 +101,8 @@ export class SceneEnvironment implements ViewHolder {
 	private generation = -1;
 	/** The environment whose coefficients the block holds. */
 	private coefficientsOf: Environment | null = null;
+	/** True while the scene has an environment. */
+	on = false;
 
 	constructor(private readonly core: CoreMemory) {
 		core.holdViews(this);
@@ -128,6 +130,17 @@ export class SceneEnvironment implements ViewHolder {
 		}
 		const status = this.core.glue.setEnvironment(environment ? environment.texture.handle : 0);
 		this.core.check(status, CALL, 'an environment', true);
+		this.on = environment !== null;
+	}
+
+	/** The environment's intensity, as the last `set` gave it. */
+	get intensity(): number {
+		return this.block()[ENVIRONMENT_VALUE_INTENSITY] as number;
+	}
+
+	/** True while the scene has an environment whose intensity is above 0, which lights surfaces. */
+	get lights(): boolean {
+		return this.on && this.intensity > 0;
 	}
 
 	/**
