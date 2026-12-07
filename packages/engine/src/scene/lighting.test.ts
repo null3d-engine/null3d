@@ -288,7 +288,8 @@ describe('the lighting report', () => {
 			emissiveIntensity: 2,
 		});
 		const label = materials.unlit({ color: '#ffffff' });
-		const catcher = materials.shadowCatcher();
+		// A shadow catcher with a shadow color draws only the shadows that fall on it.
+		const catcher = materials.shadowCatcher({ color: '#203040' });
 		scene.createMesh({ name: 'Sign', mesh: mesh(1), material: glow });
 		scene.createMesh({ name: 'Label', mesh: mesh(1), material: label });
 		scene.createMesh({ name: 'Ground', mesh: mesh(1), material: catcher });
@@ -339,6 +340,18 @@ describe('the lighting report', () => {
 		report = await scene.lightingReport();
 		expect(codes(report)).toEqual([]);
 		expect(meshOf(report.meshes, 'Floor').paths).toEqual(['lightMap']);
+	});
+
+	test('gives no W1443 to a metal, which takes nothing from its light map', async () => {
+		const { scene, materials, mesh, lightMap, environment } = lightingScene();
+		const steel = materials.standard({ name: 'Steel', metalness: 1, lightMap: lightMap('room') });
+		scene.createMesh({ name: 'Rail', mesh: mesh(1), material: steel });
+		scene.createMesh({ name: 'Post', mesh: mesh(0), material: steel });
+		scene.setEnvironment(environment());
+		const report = await scene.lightingReport();
+		expect(meshOf(report.meshes, 'Rail').paths).toEqual(['environment']);
+		expect(meshOf(report.meshes, 'Post').paths).toEqual(['environment']);
+		expect(report.warnings).toEqual([]);
 	});
 
 	test('gives W1443 for no coordinates, and W1446 while nothing else lights the mesh', async () => {
@@ -612,6 +625,22 @@ describe('the lighting check', () => {
 		scene.checkLighting();
 		expect(warned).toHaveLength(3);
 		expect(warned[2]).toStartWith('null3D W1446: the mesh "Step"');
+	});
+
+	test('warns for a metal that only an ambient light reaches, as the report does', async () => {
+		const { scene, materials, mesh } = lightingScene();
+		await checking(scene, 'warn');
+		scene.createAmbientLight({ name: 'Fill' });
+		scene.createMesh({
+			name: 'Rail',
+			mesh: mesh(1),
+			material: materials.standard({ metalness: 1 }),
+		});
+		scene.createMesh({ name: 'Door', mesh: mesh(1), material: materials.standard() });
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toHaveLength(1);
+		expect(warned[0]).toStartWith('null3D W1446: the mesh "Rail"');
+		expect(codes(await scene.lightingReport())).toEqual(['W1446']);
 	});
 
 	test('warns for no mesh that its material does not draw, with a probe grid or without', async () => {

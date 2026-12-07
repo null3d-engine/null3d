@@ -172,6 +172,8 @@ export interface GltfContext {
 			| 'E1420',
 		message: string,
 	): EngineError;
+	/** True when a check of `mode` runs in this build: the engine's rule for every check mode. */
+	checkRuns(mode: CheckMode): boolean;
 	/** The handlers that add-ons registered for glTF extensions, if the page loaded any. */
 	extensionHandlers: readonly GltfExtensionHandler[];
 	/**
@@ -305,7 +307,7 @@ export function gltfRequest(
 		extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
 		cap: options.decodedMemoryMiB,
 		cache: workerMayCache(context),
-		lightMapUv: options.lightMapUvCheck !== 'off' && (DEV || options.lightMapUvCheck === 'error'),
+		lightMapUv: context.checkRuns(options.lightMapUvCheck ?? 'warn'),
 	};
 }
 

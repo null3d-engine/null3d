@@ -138,7 +138,9 @@ which counts from 1. Textures have no naming rule to follow, so the engine's pla
   every build, and `'off'` checks nothing. A default of `'error'` was rejected: a scene that a
   sketch lights in its first frame would fail its start.
 - One reader, `checkModeFault` in `errors/checks.ts`, refuses a value that is not a mode for all
-  four settings. One rule, `checkRuns`, says whether a build checks.
+  four settings. One rule, `checkRuns`, says whether a build runs the lighting check or a model's
+  coordinates check. The glTF loader and the lighting rules take it from their callers. The light
+  map's direction check also runs for a load with `report: true`.
 - The check runs when the setup ends, so `'error'` fails the start. After a change, it runs again
   between the frame's transform update and its batch update. So it reads the places that the frame
   draws. A later error reaches `onSketchError`.

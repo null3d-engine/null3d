@@ -6,7 +6,7 @@
 // mode. The downloads themselves, with the files that `preload` and the sketch's download list
 // fetched ahead of their loads, are downloads.ts's.
 
-import { type CheckMode, checkModeFault, DEV } from '../errors/checks';
+import { type CheckMode, checkModeFault, checkRuns, DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
@@ -522,6 +522,7 @@ export class Assets {
 					);
 				},
 				error: engineError,
+				checkRuns,
 				extensionHandlers: this.extensions.all(),
 				cache: this.textures.usesDefaultCacheStore,
 			},
