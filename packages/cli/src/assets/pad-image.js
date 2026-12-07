@@ -36,7 +36,7 @@ import { basisCodec } from './textures.js';
 
 /** @import { Codec, TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
-/** @import { CoverageGroup } from './padding.js' */
+/** @import { CoverageGroup, IslandMasks } from './padding.js' */
 
 /**
  * An image to pad.
@@ -208,14 +208,15 @@ function gutterDiffers(before, after, mask) {
  *
  * @param {Pixels} pixels The image, which the fill changes.
  * @param {Pixels} source A copy of the image before the fill.
- * @param {{ islands: Uint8Array, mask: Uint8Array }} masks
+ * @param {IslandMasks} masks
  * @param {number} padding
  * @param {TextureKind} kind
  * @param {boolean} lossy True when a second encode loses detail.
  * @returns {string | undefined} Why the image keeps its bytes, or undefined when it changed.
  */
-function fill(pixels, source, { islands, mask }, padding, kind, lossy) {
-	const gutter = padIslands(pixels, { islands, mask }, padding, kind);
+function fill(pixels, source, masks, padding, kind, lossy) {
+	const { mask } = masks;
+	const gutter = padIslands(pixels, masks, padding, kind);
 	if (gutter === null) return 'no island texel lies in it';
 	if (gutter === 0) return 'its UV islands cover every texel';
 	if (!lossy)

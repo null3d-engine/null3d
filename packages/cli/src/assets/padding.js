@@ -41,6 +41,17 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
  */
 
 /**
+ * The masks of an image's islands, as `islandMasks` gives them: 1 for each texel in the mask,
+ * 0 for the rest.
+ *
+ * @typedef {object} IslandMasks
+ * @property {Uint8Array} islands The texels whose centers the triangles cover.
+ * @property {Uint8Array} mask The texels that the fill copies outward as they are.
+ * @property {Uint8Array} [first] The texels that the fill gives the island's colors before it
+ *   copies them outward. Without it, the fill copies only the first mask.
+ */
+
+/**
  * A triangle whose rows span more than this many images along a repeating axis reaches every row
  * of the image many times over. The tool then marks each row with the triangle's whole span
  * across, which keeps every texel it reads, instead of drawing each repeat.
@@ -723,10 +734,14 @@ function renormalize(pixels, mask) {
  * Dark means pure black, or in a lossy source, whose encode turns black into near-black values,
  * every channel within encode noise of 0.
  *
+ * The third mask holds the dark texels that a triangle touches but whose centers it does not
+ * cover. The fill gives them the island's colors first, and then copies them outward with the
+ * island.
+ *
  * @param {readonly CoverageGroup[]} coverage
  * @param {Pixels} source
  * @param {boolean} [lossy] True for a source that a lossy encode made, such as a JPEG or KTX2.
- * @returns {{ islands: Uint8Array, mask: Uint8Array }}
+ * @returns {IslandMasks}
  */
 export function islandMasks(coverage, source, lossy = false) {
 	const { width, height, data } = source;
@@ -758,35 +773,42 @@ export function islandMasks(coverage, source, lossy = false) {
 	// One pass decides each dark texel that a triangle touches, and clears its touched flag when
 	// it leaves the fill's sources. The test reads only the corner flags and the source, so a
 	// cleared flag changes no later decision.
+	const first = new Uint8Array(flags.length);
 	for (let y = 0, t = 0; y < height; y++)
 		for (let x = 0; x < width; x++, t++) {
 			const f = u8(flags, t);
 			if ((f & TOUCHED) === 0 || !dark(t)) continue;
-			if ((f & CENTER) === 0 || (!inside(x, y) && brightInside(x, y))) flags[t] = f & ~TOUCHED;
+			if ((f & CENTER) === 0) first[t] = 1;
+			else if (inside(x, y) || !brightInside(x, y)) continue;
+			flags[t] = f & ~TOUCHED;
 		}
 	const islands = new Uint8Array(flags.length);
 	for (let t = 0; t < flags.length; t++) {
 		islands[t] = (u8(flags, t) & CENTER) >> 1;
 		flags[t] = u8(flags, t) & TOUCHED;
 	}
-	return { islands, mask: flags };
+	return { islands, mask: flags, first };
 }
 
 /**
- * Fills an image's gutter from the fill's mask, as `padImage` does, and keeps the values of every
- * island texel that the mask leaves out. Those values come from `from`, an image at the same size
- * whose island texels the fill does not reach, or from the image itself before the fill.
+ * Fills an image's gutter from its island masks, as `padImage` does, in a fixed order. First the
+ * texels of the third mask take the colors that a fill from the island texels of the second mask
+ * gives them. Then the gutter fills from the second mask and those texels together. Each step
+ * reads only texels that the fill keeps, so a fill of its own result changes no texel.
+ *
+ * The fill keeps the values of every island texel that the second mask leaves out. Those values
+ * come from `from`, an image at the same size whose island texels the fill does not reach, or from
+ * the image itself before the fill.
  *
  * @param {Pixels} pixels
- * @param {{ islands: Uint8Array, mask: Uint8Array }} masks As `islandMasks` gives them, at the
- *   image's size.
+ * @param {IslandMasks} masks As `islandMasks` gives them, at the image's size.
  * @param {number} ring
  * @param {TextureKind} kind
  * @param {Pixels} [from]
- * @returns {number | null} The share of the fill mask's texels that are gutter, or null when no
- *   texel is island.
+ * @returns {number | null} The share of the image's texels that the second mask leaves out, or
+ *   null when it holds none.
  */
-export function padIslands(pixels, { islands, mask }, ring, kind, from = pixels) {
+export function padIslands(pixels, { islands, mask, first }, ring, kind, from = pixels) {
 	/** @type {number[]} */
 	const kept = [];
 	for (let t = 0; t < mask.length; t++) if (islands[t] === 1 && mask[t] === 0) kept.push(t);
@@ -794,11 +816,38 @@ export function padIslands(pixels, { islands, mask }, ring, kind, from = pixels)
 	kept.forEach((t, k) => {
 		values.set(from.data.subarray(t * 4, t * 4 + 4), k * 4);
 	});
-	const gutter = padImage(pixels, mask, ring, kind);
+	padImage(pixels, first ? fillFirst(pixels, islands, mask, first, ring, kind) : mask, ring, kind);
 	kept.forEach((t, k) => {
 		pixels.data.set(values.subarray(k * 4, k * 4 + 4), t * 4);
 	});
-	return gutter;
+	return gutterShare(mask);
+}
+
+/**
+ * Gives the texels of `first` the colors that a fill from the island texels of `mask` gives them,
+ * and returns `mask` with them added. With no texel to fill, or no island texel to fill from, it
+ * changes nothing and returns `mask`.
+ *
+ * @param {Pixels} pixels
+ * @param {Uint8Array} islands
+ * @param {Uint8Array} mask
+ * @param {Uint8Array} first
+ * @param {number} ring
+ * @param {TextureKind} kind
+ */
+function fillFirst(pixels, islands, mask, first, ring, kind) {
+	if (!first.includes(1)) return mask;
+	const own = islands.map((island, t) => island & at(mask, t));
+	if (!own.includes(1)) return mask;
+	const early = { ...pixels, data: pixels.data.slice() };
+	padImage(early, own, ring, kind);
+	const sources = mask.slice();
+	for (let t = 0; t < first.length; t++) {
+		if (first[t] !== 1) continue;
+		pixels.data.set(early.data.subarray(t * 4, t * 4 + 4), t * 4);
+		sources[t] = 1;
+	}
+	return sources;
 }
 
 /**

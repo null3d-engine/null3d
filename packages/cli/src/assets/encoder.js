@@ -259,21 +259,24 @@ function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const { islands, mask } = islandMasks(job.coverage, image, job.mimeType !== 'image/png');
+	const { islands, mask, first } = islandMasks(job.coverage, image, job.mimeType !== 'image/png');
 	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	// Island texels that the fill does not copy keep their colors: at the source's size from the
 	// source, and at another size from the island texels under them. At another size, only the
-	// texels whose centers the triangles cover there count as island.
-	let keep = shrunk.image === image ? islands : shrunk.mask;
+	// texels whose centers the triangles cover there count as island, and the shrink has left out
+	// the dark texels that the fill would give the island's colors first.
+	const same = shrunk.image === image;
+	let keep = same ? islands : shrunk.mask;
 	let from = shrunk.image;
-	if (shrunk.image !== image && islands.some((island, t) => island === 1 && mask[t] === 0)) {
+	if (!same && islands.some((island, t) => island === 1 && mask[t] === 0)) {
 		const whole = resizeIslands(image, islands, width, height, srgb);
 		const centers = centerMask(job.coverage, width, height);
 		keep = whole.mask.map((island, t) => island & /** @type {number} */ (centers[t]));
 		from = whole.image;
 	}
-	padIslands(shrunk.image, { islands: keep, mask: shrunk.mask }, job.padding, kind, from);
+	const masks = { islands: keep, mask: shrunk.mask, first: same ? first : undefined };
+	padIslands(shrunk.image, masks, job.padding, kind, from);
 	return { pixels: shrunk.image, gutter: gutterShare(islands) ?? 1, mask: shrunk.mask };
 }
 

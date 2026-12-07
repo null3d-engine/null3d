@@ -7,9 +7,12 @@ import { encodePixels, keyValue, PADDING_KEY, paddingMark, withKeyValue } from '
 import { resizeIslands, srgbToLinear } from './images.js';
 import {
 	type CoverageGroup,
+	centerMask,
 	coverageMask,
 	gutterChanged,
+	islandMasks,
 	padImage,
+	padIslands,
 	pureBlackShare,
 	WRAP,
 } from './padding.js';
@@ -203,6 +206,29 @@ describe('the gutter fill', () => {
 			const n = [0, 1, 2].map((c) => image.data[i * 4 + c]! / 127.5 - 1);
 			expect(Math.hypot(...n)).toBeCloseTo(1, 1);
 		}
+	});
+
+	it('gives the dark texels that an island partly covers its colors, and then fills nothing more', () => {
+		// A triangle across a 16 x 16 image, baked as a renderer that writes only the texels whose
+		// centers it covers: the texels that its slanted edge crosses stay black. Its colors change
+		// across it, so the order in which the fill takes its sources changes the gutter's colors.
+		const side = 16;
+		const coverage = [group([0.1, 0.1, 0.9, 0.1, 0.1, 0.9], WRAP.clamp)];
+		const centers = centerMask(coverage, side, side);
+		const image = islandImage(centers, side, [0, 0, 0, 255]);
+		for (let t = 0; t < centers.length; t++)
+			if (centers[t] === 1) image.data.set([60 + 12 * (t % side), 60 + 12 * (t >> 4), 90], t * 4);
+		const masks = islandMasks(coverage, image);
+		const partial = [...(masks.first ?? [])].flatMap((v, t) => (v === 1 ? [t] : []));
+		expect(partial.length).toBeGreaterThan(10);
+		padIslands(image, masks, 4, 'color');
+		for (const t of partial)
+			for (let c = 0; c < 3; c++) expect(image.data[t * 4 + c]).toBeGreaterThanOrEqual(60);
+		const once = image.data.slice();
+		const again = islandMasks(coverage, image);
+		expect(again.first?.includes(1)).toBe(false);
+		padIslands(image, again, 4, 'color');
+		expect(Buffer.from(image.data).equals(Buffer.from(once))).toBe(true);
 	});
 
 	it('leaves an image with no island as it is, with no gutter to report', () => {

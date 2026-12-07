@@ -869,6 +869,8 @@ An island is the texels whose centers the triangles cover, and they keep their v
 
 The fill copies outward every texel that a triangle touches, except two kinds of black texel. The first is a black texel whose center no triangle covers. The second is a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
 
+The fill works in a fixed order. First, each black texel of the first kind takes the colors that the island's covered texels give it. Then the space between islands fills from the island and those texels, while a black texel of the second kind keeps its value. Each step reads only texels that the fill keeps, so `assets pad` changes no texel of its own output.
+
 Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the black beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.

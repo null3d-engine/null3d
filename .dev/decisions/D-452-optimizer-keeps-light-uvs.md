@@ -45,6 +45,10 @@ a source model and an optimized one, and say how much the padding would cover.
   ring. An atlas with black beside its islands has each such island at risk, in PNG, JPEG, ETC1S
   and UASTC. Black beside a dark island is no seam, and is not at risk.
 - The audit's cost grows with the texels, not with the pairs of islands.
+- The padding is one fill in a fixed order: the dark texels that a triangle touches but whose
+  centers it does not cover take the covered texels' colors first, and then the space between
+  islands fills from both. A fill of its own output changes no texel. On the reviewer's 10 real
+  models, a second `assets pad` keeps the bytes of every image.
 - Every command that reads a model without rewriting it reads every model that `assets pad`
   reads. A file that requires `KHR_meshopt_compression` gives the same result as its copy under
   `EXT_meshopt_compression`.
