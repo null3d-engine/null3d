@@ -7,7 +7,14 @@ import type { ColorInput } from '../scene/color';
 import type { Camera, DirectionalLight, Object3D } from '../scene/scene';
 import type { FrameStats } from './stats';
 import type { StatsOverlayOptions } from './stats-options';
-import type { EngineDebugView } from './view-names';
+import type { DebugMetalEnvironment, DebugViewName } from './view-names';
+
+export type {
+	DebugMetalEnvironment,
+	DebugStartOptions,
+	DebugView,
+	DebugViewName,
+} from './view-names';
 
 /**
  * Options for `debug.grid`.
@@ -42,23 +49,6 @@ export interface DebugLightOptions {
 	/** The color of the drawing. The default is the light's own color. */
 	color?: ColorInput;
 }
-
-/**
- * A debug view of `debug.view`: the materials' own shading with `'lit'`, one debug shading in
- * place of every material, each pixel's motion with `'motion'`, or each draw's level of detail
- * with `'levels'`. An add-on registers further views in its feature description.
- *
- * @category api/debug
- */
-export type DebugView = EngineDebugView;
-
-/**
- * The name that `debug.view` takes: one of the engine's own views, or a view that an add-on
- * feature registers.
- *
- * @category api/debug
- */
-export type DebugViewName = DebugView | (string & {});
 
 /**
  * Debug drawing and frame figures. The drawing calls draw lines that show where things are, such
@@ -113,10 +103,47 @@ export interface Debug {
 	 * views use no tone mapping. A view may also be the name that an add-on registers in its
 	 * feature description.
 	 *
+	 * The three light-map views show what each material's light map gives its surface, before the
+	 * direction weights it. `'lightmap'` shows the light map's light times the material's
+	 * intensity. `'lightmap-direction'` shows the stored direction as a color, 0.5 + 0.5 times each
+	 * axis, so a zero direction is mid-gray. `'lightmap-zero'` shows the light of the texel under
+	 * each pixel as a gray, and magenta where the texel holds exactly zero, so a bake's holes show
+	 * texel by texel. It shows orange on a mesh whose light map reads the second texture
+	 * coordinates, which the mesh lacks. The three views show dark blue where there is nothing to
+	 * show: a material without a light map, or a light map without a direction in the direction
+	 * view.
+	 *
 	 * Only development builds draw them: in a release build the call does nothing. A view's first
 	 * frame builds its pipelines, so objects can be missing for a few frames after a change.
 	 */
 	view(view: DebugViewName): void;
+	/**
+	 * Draws every material without its light map with `false`, from the next frame on, until a
+	 * call with `true`: the light map's intensity is 0 in the values that the GPU reads, so the
+	 * surface takes no baked light. It holds for materials made later too. The sketch's own values
+	 * stay, and `true` draws them again. The page's `?lightmaps=off` switch sets it from the start.
+	 * Only development builds use it: in a release build the call does nothing.
+	 */
+	lightMaps(on?: boolean): void;
+	/**
+	 * Draws every light map without its direction with `false`, from the next frame on, until a
+	 * call with `true`: the baked light then falls on each surface without the direction's weight,
+	 * as from a light map without one. It holds for materials made later too, and `true` draws the
+	 * sketch's own directions again. The page's `?lightmap-direction=off` switch sets it from the
+	 * start. Only development builds use it: in a release build the call does nothing.
+	 */
+	lightMapDirections(on?: boolean): void;
+	/**
+	 * Sets every metal's share of the environment's light, from the next frame on, until the next
+	 * call: `'off'` gives every metal an environment strength of 0, so a metal shows what it gets
+	 * without the environment, and `'on'` gives every metal a strength of at least 1, so a metal
+	 * that a strength of 0 made dark shows the environment's reflection. `'material'` draws each
+	 * material's own strength again. A metal is a material whose metalness is above 0. It holds for
+	 * materials made later too, and the sketch's own values stay. The page's `?metal-env=off` and
+	 * `?metal-env=on` switches set it from the start. Only development builds use it: in a release
+	 * build the call does nothing.
+	 */
+	metalEnvironment(mode: DebugMetalEnvironment): void;
 	/**
 	 * Draws the bounding sphere that culling tests for each object whose mesh has levels of
 	 * detail, from the next frame on, until the next call. It draws the first 128 such objects, so

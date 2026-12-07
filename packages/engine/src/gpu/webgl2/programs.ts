@@ -49,6 +49,8 @@ import {
 	TEMPLATE_INSTANCED_TEXCOORDS,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
+	TEMPLATE_LIGHT_MAP_VIEW,
+	TEMPLATE_LIGHT_MAP_VIEW_MAPS,
 	TEMPLATE_LINE,
 	TEMPLATE_LINE_LIT,
 	TEMPLATE_MOMENT_COMPOSITE,
@@ -102,6 +104,8 @@ import {
 	type DeviceShaders,
 	type GlslProgram,
 	type GlslStage,
+	LIGHT_MAP_VIEW_MAPS_SHADER,
+	LIGHT_MAP_VIEW_SHADER,
 	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 } from '../../generated/shaders';
@@ -450,6 +454,8 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		};
 		// The debug views draw meshes in place of every material, so they draw the prepass too.
 		templates[TEMPLATE_DEBUG_VIEW] = mesh(DEBUG_VIEW_SHADER);
+		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(LIGHT_MAP_VIEW_SHADER);
+		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(LIGHT_MAP_VIEW_MAPS_SHADER);
 		templates[TEMPLATE_MOTION_VIEW] = { shader: MOTION_VIEW_SHADER, pipeline: 'main' };
 	}
 	return templates;

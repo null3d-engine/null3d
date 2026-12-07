@@ -5,6 +5,8 @@ export type {
 	Debug,
 	DebugGridOptions,
 	DebugLightOptions,
+	DebugMetalEnvironment,
+	DebugStartOptions,
 	DebugView,
 	DebugViewName,
 } from './debug/debug';

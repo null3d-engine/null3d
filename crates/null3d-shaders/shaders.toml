@@ -995,6 +995,31 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE", "SKIN", "MORPH"], targets = ["glsl"] }
 
+# The light-map debug views, from the debug views' file with LIGHT_MAP_VIEW, which development
+# builds draw in place of every material. The maps build binds the material's maps after the
+# frame's group, as the standard material's maps template does, and the two debug view bits pick
+# the view: none for the radiance times the intensity, the low bit for the stored direction, the
+# high bit for each texel's radiance as a gray with exact zero marked, and both for the mark of a
+# mesh whose light map fell back from the second texture coordinates. The parallax variants
+# bind the maps group of the layout that materials with parallax bind, and move the texture
+# coordinates by the standard material's parallax march (null3d::material_maps); they hold the
+# DISPLACEMENT bit that PARALLAX needs, and move no vertex. The marker build binds no maps and
+# draws one color in every view, for a material that draws no light map. Both stay in shaders.ts,
+# where only development builds import them.
+[shaders.light_map_view]
+file = "debug_view.wgsl"
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["LIGHT_MAP_VIEW"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "LIGHT_MAP_VIEW"], permutations = ["DRAW_INDEX", "TONE_MAP", "SKIN", "MORPH"], targets = ["glsl"] }
+
+[shaders.light_map_view_maps]
+file = "debug_view.wgsl"
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["LIGHT_MAP_VIEW", "MAPS"], permutations = ["TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "LIGHT_MAP_VIEW", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "SKIN", "MORPH"], targets = ["glsl"] }
+variants.webgpu_parallax = { defs = ["LIGHT_MAP_VIEW", "MAPS"], permutations = ["TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DISPLACEMENT", "PARALLAX"], required = ["DISPLACEMENT", "PARALLAX"], targets = ["wgsl"] }
+variants.webgl2_parallax = { defs = ["WEBGL2", "LIGHT_MAP_VIEW", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "SKIN", "MORPH", "DISPLACEMENT", "PARALLAX"], required = ["DISPLACEMENT", "PARALLAX"], targets = ["glsl"] }
+
 # The motion debug view's step, which development builds draw over the scene color: each pixel's
 # whole motion as a color, from the motion target and the depth. TONE_MAP writes display color for
 # the 8-bit path, and DEPTH_MULTISAMPLED reads sample 0 of a multisampled depth, on WebGPU. It

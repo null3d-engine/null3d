@@ -7,7 +7,7 @@ use crate::caps::{
     TEXTURE_3D_SIZE,
 };
 use crate::drawlist::{
-    Command, NO_TARGET, Op, address, buffer_usage, compare, decode, filter, format, groups,
+    Command, NO_TARGET, Op, address, buffer_usage, compare, decode, filter, format, groups, layout,
     permutation, resource_kind, state_flags, template, texture_usage, upload_flags, vertex, view,
 };
 use std::collections::{HashMap, HashSet};
@@ -121,6 +121,24 @@ struct Formats {
 /// and the WebGL2 path binds a decal's scene depth at a fifth.
 const BOUND_SLOTS: usize = 8;
 
+/// The index of the maps group on WebGPU, after the frame group.
+const WEBGPU_MAPS: usize = 1;
+
+/// True for the engine templates whose page layouts hold a material's maps group, which a build
+/// with parallax lays out in its parallax form.
+const fn binds_material_maps(template: u32) -> bool {
+    matches!(
+        template,
+        template::INSTANCED_STANDARD_MAPS
+            | template::PROBE_GRID_MAPS
+            | template::SUBSURFACE_MAPS
+            | template::PICK_MAPS
+            | template::MOMENT_STANDARD_MAPS
+            | template::DECAL_MAPS
+            | template::LIGHT_MAP_VIEW_MAPS
+    )
+}
+
 /// A render pipeline: the template its groups come from, and the formats it draws into.
 #[derive(Clone, Copy, Debug)]
 struct RenderPipeline {
@@ -130,6 +148,9 @@ struct RenderPipeline {
     /// True when the pipeline writes no color: its fragment stage has no output, so the pass's
     /// color target, or its absence, does not apply to it.
     ignores_color: bool,
+    /// True when its permutation has [`permutation::PARALLAX`]. WebGPU then lays out its frame
+    /// group and its maps group in their parallax forms, and every other build in the plain forms.
+    parallax: bool,
 }
 
 /// A bind group: the layout it was made with, the buffers and textures it binds, and the
@@ -266,8 +287,8 @@ pub struct MockBackend {
     current_pipeline: u32,
     /// True while the pipeline that draws is a compute pipeline.
     pipeline_is_compute: bool,
-    /// The layout of the group bound at each index, or 0 where none is bound.
-    bound: [u32; BOUND_SLOTS],
+    /// The layout of the group bound at each index, or `None` where none is bound.
+    bound: [Option<u32>; BOUND_SLOTS],
     vertex_buffer_set: bool,
     index_buffer_set: bool,
     /// The resources that commands used since the last submit.
@@ -1149,7 +1170,7 @@ impl MockBackend {
         self.pipeline_set = false;
         self.current_pipeline = 0;
         self.pipeline_is_compute = false;
-        self.bound = [0; BOUND_SLOTS];
+        self.bound = [None; BOUND_SLOTS];
         self.vertex_buffer_set = false;
         self.index_buffer_set = false;
     }
@@ -1157,34 +1178,66 @@ impl MockBackend {
     /// Fails when a group bound at a draw is not one that the pipeline's template binds at its
     /// index. WebGPU checks every bound group against the pipeline's layout when it draws, so a
     /// frame that binds another layout draws nothing on a device while this backend accepts it.
-    /// A template whose page decides its layouts is not judged.
+    /// On WebGPU the frame group, which every layout holds, and the maps group of a template that
+    /// binds the maps take their parallax forms exactly where the pipeline's permutation has
+    /// parallax, as the page lays out the pipeline. A group bound past the groups of a pipeline's
+    /// layout, as a maps group stays bound for a shadow caster that reads no maps, is not part of
+    /// its draw. A template whose page decides its layouts is not judged.
     fn check_bound_groups(&self, op: Op) -> Result<(), MockError> {
-        let template = match self.pipeline_is_compute {
-            true => self.compute_pipelines.get(&self.current_pipeline).copied(),
+        let pipeline = match self.pipeline_is_compute {
+            true => self
+                .compute_pipelines
+                .get(&self.current_pipeline)
+                .map(|&template| (template, false, false)),
             false => self
                 .render_pipelines
                 .get(&self.current_pipeline)
-                .map(|pipeline| pipeline.template),
+                .map(|pipeline| {
+                    let maps = binds_material_maps(pipeline.template);
+                    (pipeline.template, pipeline.parallax, maps)
+                }),
         };
-        let Some(template) = template else {
+        let Some((template, parallax, maps)) = pipeline else {
             return Ok(());
         };
         let Some(groups) = groups::of(template) else {
             return Ok(());
         };
-        for (index, &layout) in self.bound.iter().enumerate() {
-            if layout == 0 {
+        // Only WebGPU has the parallax forms: WebGL2 binds a group by its bindings alone. A draw is
+        // WebGPU's when it binds the parallax frame group, which only WebGPU makes, or a maps group
+        // at the index where WebGPU binds the maps, which on WebGL2 holds the draws' group.
+        let webgpu = self
+            .bound
+            .iter()
+            .enumerate()
+            .any(|(index, bound)| match *bound {
+                Some(layout::FRAME_PARALLAX) => true,
+                Some(layout::MATERIAL_MAPS | layout::MATERIAL_MAPS_PARALLAX) => {
+                    index == WEBGPU_MAPS
+                }
+                _ => false,
+            });
+        for (index, bound) in self.bound.iter().enumerate() {
+            let Some(bound) = *bound else {
                 continue;
-            }
-            if !groups
-                .get(index)
-                .is_some_and(|allowed| allowed.contains(&layout))
+            };
+            let (plain, parallax_form) = match bound {
+                layout::FRAME_PARALLAX => (layout::FRAME, true),
+                layout::MATERIAL_MAPS_PARALLAX => (layout::MATERIAL_MAPS, true),
+                _ => (bound, false),
+            };
+            let judged =
+                webgpu && (plain == layout::FRAME || (plain == layout::MATERIAL_MAPS && maps));
+            if (judged && parallax_form != parallax)
+                || !groups
+                    .get(index)
+                    .is_some_and(|allowed| allowed.contains(&plain))
             {
                 return Err(MockError::WrongGroup {
                     op,
                     template,
                     index: index as u32,
-                    layout,
+                    layout: bound,
                 });
             }
         }
@@ -1465,6 +1518,7 @@ impl MockBackend {
                         // depth-only pass of its own, and one build fits both (D-269).
                         ignores_color: o[3] == format::NONE
                             && o[6] & state_flags::NO_COLOR_WRITE != 0,
+                        parallax: o[2] & permutation::PARALLAX != 0,
                     },
                 );
             }
@@ -1553,7 +1607,7 @@ impl MockBackend {
                     return Err(MockError::Unaligned { op, offset });
                 }
                 if let Some(slot) = self.bound.get_mut(o[0] as usize) {
-                    *slot = layout;
+                    *slot = Some(layout);
                 }
                 match &mut self.recording {
                     Some((_, uses)) => uses.push(BundleUse::Group(o[1])),
@@ -3155,14 +3209,39 @@ mod tests {
         index: u32,
         layout: u32,
     ) -> Result<(), MockError> {
+        draw_with_groups(template, 0, id, &[(index, layout)])
+    }
+
+    /// Binds a group of each layout at its index and draws the build of `template` whose
+    /// permutation is `permutation`, under `id`.
+    fn draw_with_groups(
+        template: u32,
+        permutation: u32,
+        id: u32,
+        groups: &[(u32, u32)],
+    ) -> Result<(), MockError> {
         let mut list = DrawList::with_capacity(64);
         list.push(Op::ResizeCanvas, &[256, 256]).unwrap();
         list.push(
             Op::CreateRenderPipeline,
-            &[id, template, 0, format::CANVAS, format::NONE, 1, 0, 0, 0, 0],
+            &[
+                id,
+                template,
+                permutation,
+                format::CANVAS,
+                format::NONE,
+                1,
+                0,
+                0,
+                0,
+                0,
+            ],
         )
         .unwrap();
-        list.push(Op::CreateBindGroup, &[1, layout, 0]).unwrap();
+        for (k, &(_, layout)) in groups.iter().enumerate() {
+            list.push(Op::CreateBindGroup, &[k as u32 + 1, layout, 0])
+                .unwrap();
+        }
         list.push(
             Op::BeginRenderPass,
             &[
@@ -3179,7 +3258,10 @@ mod tests {
         )
         .unwrap();
         list.push(Op::SetPipeline, &[id]).unwrap();
-        list.push(Op::SetBindGroup, &[index, 1, 0]).unwrap();
+        for (k, &(index, _)) in groups.iter().enumerate() {
+            list.push(Op::SetBindGroup, &[index, k as u32 + 1, 0])
+                .unwrap();
+        }
         list.push(Op::Draw, &[3, 1, 0, 0]).unwrap();
         list.push(Op::EndRenderPass, &[]).unwrap();
         MockBackend::default().replay(list.words())
@@ -3216,6 +3298,62 @@ mod tests {
         // A custom material's template takes the layouts its page decides, so the mock judges none.
         assert_eq!(
             draw_with_one_group(template::CUSTOM_FIRST, 1, 3, layout::MATERIAL_MAPS),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_parallax_build_takes_the_parallax_groups_and_no_other_build_does() {
+        use layout::{FRAME, FRAME_PARALLAX, MATERIAL_MAPS, MATERIAL_MAPS_PARALLAX};
+        // WebGPU lays out a build with parallax with the parallax forms of the frame group and the
+        // maps group, and every other build with the plain forms, so either group in the other's
+        // place fails the draw.
+        let parallax = permutation::PARALLAX | permutation::DISPLACEMENT;
+        let standard = template::INSTANCED_STANDARD_MAPS;
+        let draw = |build: u32, groups: &[(u32, u32)]| draw_with_groups(standard, build, 1, groups);
+        let wrong = |index: u32, layout: u32| {
+            Err(MockError::WrongGroup {
+                op: Op::Draw,
+                template: standard,
+                index,
+                layout,
+            })
+        };
+        assert_eq!(draw(0, &[(0, FRAME), (1, MATERIAL_MAPS)]), Ok(()));
+        assert_eq!(
+            draw(
+                parallax,
+                &[(0, FRAME_PARALLAX), (1, MATERIAL_MAPS_PARALLAX)]
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            draw(parallax, &[(0, FRAME), (1, MATERIAL_MAPS_PARALLAX)]),
+            wrong(0, FRAME)
+        );
+        assert_eq!(
+            draw(parallax, &[(0, FRAME_PARALLAX), (1, MATERIAL_MAPS)]),
+            wrong(1, MATERIAL_MAPS)
+        );
+        assert_eq!(
+            draw(0, &[(0, FRAME_PARALLAX), (1, MATERIAL_MAPS)]),
+            wrong(0, FRAME_PARALLAX)
+        );
+        assert_eq!(
+            draw(0, &[(0, FRAME), (1, MATERIAL_MAPS_PARALLAX)]),
+            wrong(1, MATERIAL_MAPS_PARALLAX)
+        );
+        // WebGL2 has no parallax forms, and binds the maps after its draws' and instances' groups.
+        assert_eq!(draw(parallax, &[(0, FRAME), (3, MATERIAL_MAPS)]), Ok(()));
+        // A shadow caster that reads no maps has no maps group, so the parallax maps group that a
+        // caster with parallax left bound before it is not part of its draw.
+        assert_eq!(
+            draw_with_groups(
+                template::SHADOW_DEPTH,
+                0,
+                1,
+                &[(0, layout::DEPTH), (1, MATERIAL_MAPS_PARALLAX)]
+            ),
             Ok(())
         );
     }
