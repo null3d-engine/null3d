@@ -1486,7 +1486,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,532 GLSL builds and 25,796 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 66,676 GLSL builds and 25,814 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1494,6 +1494,10 @@ template adds 50 GLSL and 17 WGSL builds (M2-EX25). The reflections' two full-sc
 pyramid's reduce and the trace, add two more on each target. The reflection probes' template
 (D-149) adds one on each target. It holds one variant for each target and no free bits, because its
 three pipelines differ by entry point rather than by def.
+
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add 144
+GLSL and 18 WGSL builds. The parallax variants of the template that binds a material's maps make 64
+and 8 of them.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.
