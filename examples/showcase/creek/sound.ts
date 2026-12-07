@@ -10,7 +10,7 @@
 // maple hears it swell and fall instead of copies swapping from side to side. The falls each come
 // from the middle of their drop. The wind fills both ears: the garden stands on a cliff above the
 // cloud, open to the air, so it follows the air's speed where the camera stands and grows brighter
-// as the air quickens.
+// as the air quickens. Under the water's surface only the creek is heard, and it sounds muffled.
 import type { Camera, SketchContext } from '@null3d/engine';
 import { createSound } from '@null3d/sound';
 import type { Wind } from '@null3d/wind';
@@ -35,6 +35,11 @@ const RUSTLE_FAR = 30;
 const FULL_WIND = 11;
 /** How long the wind's speed takes to follow the camera's, as a time constant in seconds. */
 const AIR_TIME = 0.28;
+/**
+ * The creek's tone under the surface, where the water keeps its low rumble and loses its splash,
+ * as a filter cutoff of a few hundred hertz.
+ */
+const UNDERWATER_TONE = 0.25;
 
 /** The creek garden's sound, which the sketch updates once a frame after the camera moves. */
 export interface CreekSound {
@@ -119,6 +124,7 @@ export function createCreekSound(ctx: SketchContext, camera: Camera, wind: Wind)
 	// that followed it frame by frame made the whole mix brighten and darken with the walk. It now
 	// follows over about half a second.
 	let airSpeed = Number.NaN;
+	let wasUnderwater = false;
 	return {
 		update(dt, underwater) {
 			camera.getWorldPosition(eye);
@@ -129,9 +135,13 @@ export function createCreekSound(ctx: SketchContext, camera: Camera, wind: Wind)
 			const follow = 1 - Math.exp(-Math.max(0, dt) / AIR_TIME);
 			airSpeed = Number.isNaN(airSpeed) ? sampled : airSpeed + (sampled - airSpeed) * follow;
 			const strength = Math.min(1, airSpeed / FULL_WIND);
-			// Under the surface the creek's own water fills the ears, and the air, the rustle and the
-			// falls have nothing to carry them.
+			// Under the surface the creek's own water fills the ears, muffled, as water carries its lows
+			// and drops its highs. The air, the rustle and the falls have nothing to carry them.
 			const above = underwater ? 0 : 1;
+			if (underwater !== wasUnderwater) {
+				creek.tones.fill(underwater ? UNDERWATER_TONE : 1);
+				wasUnderwater = underwater;
+			}
 			air.setLevel(above * (0.008 + 0.07 * strength * strength) * SOUND_GAIN.wind);
 			air.setTone(0.62 + 0.2 * strength);
 			for (const fall of falls) fall.setLevel(above * SOUND_GAIN.waterfall);
