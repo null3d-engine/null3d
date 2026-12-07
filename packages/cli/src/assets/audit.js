@@ -642,6 +642,17 @@ function lightMapRecord(path, root, text, bytes) {
 }
 
 /**
+ * The text of a light map's metadata file, decoded as the engine's download decodes it: UTF-8, with
+ * a leading byte-order mark dropped. Every read of light-map metadata in the tool goes through it.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function lightMapText(bytes) {
+	return new TextDecoder().decode(bytes);
+}
+
+/**
  * The record of a JSON file that a folder holds, when it is a light map in the engine's
  * baked-light format, or undefined for a file of another kind and for one too large to be a
  * light map's metadata.
@@ -656,7 +667,7 @@ export function lightMapOf(path, root) {
 	try {
 		bytes = statSync(path).size;
 		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
-		text = readFileSync(path, 'utf8');
+		text = lightMapText(readFileSync(path));
 		const json = JSON.parse(text);
 		if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
 	} catch {
@@ -691,7 +702,7 @@ export function namedLightMap(path, root) {
 			},
 		};
 	}
-	return lightMapRecord(path, root, raw.toString('utf8'), raw.byteLength);
+	return lightMapRecord(path, root, lightMapText(raw), raw.byteLength);
 }
 
 /**

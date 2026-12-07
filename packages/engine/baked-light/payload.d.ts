@@ -108,6 +108,16 @@ export interface LightMapMemory {
 	readonly peakBytes: number;
 }
 
+/**
+ * The shape of a light map's load, from its metadata and the load's padding, and whether the load
+ * measures its payloads: what `lightMapMemory` and `lightMapReport` take.
+ */
+export declare function lightMapShape(
+	file: LightMapFile,
+	padding: number,
+	measures: boolean,
+): LightMapShape;
+
 /** The bytes of one direction texel: three signed bytes. */
 export declare const DIRECTION_BYTES: 3;
 

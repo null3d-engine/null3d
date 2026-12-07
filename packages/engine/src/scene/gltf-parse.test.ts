@@ -16,6 +16,7 @@ import {
 	shipBuilder,
 	specularBuilder,
 } from '../../../../tests/pages/lib/gltf-files';
+import { needleLightMap, needlePlacement } from '../../baked-light/placement.js';
 import { FileBudget } from './file-limits';
 import {
 	CLUSTERS_VERSION,
@@ -23,7 +24,6 @@ import {
 	GltfError,
 	MAX_ACCESSOR_BYTES,
 	type MaterialData,
-	needleLightMap,
 	parseGltf,
 	parseNeedleLightMaps,
 	readContainer,
@@ -2292,6 +2292,34 @@ describe('the Needle light maps', () => {
 				}),
 			),
 		).toEqual({ index: 1, scale: [0.5, 0.25], offset: [0.125, 0.75] });
+		// A member that is not a finite number takes its default, and a renderer before the one
+		// with a light map does not stop the search.
+		expect(
+			needleLightMap({
+				builtin_components: [
+					{ name: 'Collider' },
+					{
+						name: 'MeshRenderer',
+						lightmapIndex: 0,
+						lightmapScaleOffset: { x: '2', y: Number.NaN, z: 0.5, w: null },
+					},
+				],
+			}),
+		).toEqual({ index: 0, scale: [1, 1], offset: [0.5, 0] });
+		expect(needleLightMap(node({ lightmapIndex: 1.5 }))).toBeUndefined();
+	});
+
+	test("the material reads a Needle placement's coordinates with the vertical offset from the bottom", () => {
+		// A quarter of the map at its top right in Needle's terms, which count rows from the top, is
+		// the material's quarter at v from 0 to 0.25.
+		expect(needlePlacement({ scale: [0.5, 0.25], offset: [0.5, 0.75] })).toEqual({
+			repeat: [0.5, 0.25],
+			offset: [0.5, 0],
+		});
+		expect(needlePlacement({ scale: [1, 1], offset: [0, 0] })).toEqual({
+			repeat: [1, 1],
+			offset: [0, 0],
+		});
 	});
 });
 

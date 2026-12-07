@@ -13,6 +13,9 @@ import {
 	lightMapReport,
 	lightMapStats,
 	markZeroRadiance,
+	NEAR_BLACK_BYTE,
+	NEAR_BLACK_RADIANCE,
+	nearBlack,
 	type RadiancePayload,
 	radianceDiff,
 	radianceStats,
@@ -117,6 +120,9 @@ test('a radiance texel is zero when its three channels are, in either encoding',
 		zero: 2,
 		zeroShare: 0.5,
 		enclosed: 0,
+		minRadiance: NEAR_BLACK_RADIANCE,
+		nearBlack: 3,
+		nearBlackShare: 0.75,
 	});
 	// A negative zero counts as zero; the smallest positive half float does not, and alpha does not
 	// count.
@@ -128,6 +134,85 @@ test('a radiance texel is zero when its three channels are, in either encoding',
 	]);
 	expect(lightMapStats(float).radiance.zero).toBe(2);
 	expect(lightMapStats(float).direction).toBeUndefined();
+});
+
+test("the near-black line is the module's decode of sRGB byte 8, and the compare is strict", () => {
+	const decode = (byte: number) =>
+		sampleRadiance(new Float64Array(3), rgb8(1, 1, [[byte, byte, byte]]), 0.5, 0.5)[0] ?? 0;
+	expect(NEAR_BLACK_BYTE).toBe(8);
+	expect(NEAR_BLACK_RADIANCE).toBe(decode(8));
+	expect(nearBlack(decode(7), 0, 0)).toBe(true);
+	expect(nearBlack(decode(8), 0, 0)).toBe(false);
+	// The largest channel decides: a texel with one channel on the line is not black, whatever its
+	// luminance.
+	expect(nearBlack(0, 0, NEAR_BLACK_RADIANCE)).toBe(false);
+	expect(nearBlack(0.1, 0.1, 0.1, 0.1)).toBe(false);
+	// At a line of 0 nothing is black, not even a zero texel.
+	expect(nearBlack(0, 0, 0, 0)).toBe(false);
+});
+
+test('a radiance texel is near-black when its largest decoded channel times the scale is below the line', () => {
+	// Bytes 7 and 8 at scale 1, a blue byte 9 whose luminance is below the line, and white.
+	const page = (scale?: number) => ({
+		...rgb8(2, 2, [
+			[7, 7, 7],
+			[8, 8, 8],
+			[0, 0, 9],
+			[255, 255, 255],
+		]),
+		...(scale !== undefined && { scale }),
+	});
+	expect(radianceStats(page())).toMatchObject({ nearBlack: 1, nearBlackShare: 0.25 });
+	// At scale 4, byte 4 is above the line; at scale 0 every texel is black.
+	expect(radianceStats({ ...rgb8(1, 1, [[4, 4, 4]]), scale: 4 }).nearBlack).toBe(0);
+	expect(radianceStats(rgb8(1, 1, [[4, 4, 4]])).nearBlack).toBe(1);
+	expect(radianceStats(page(0)).nearBlack).toBe(4);
+	// A line set to a texel's decoded value leaves that texel out.
+	const eight = NEAR_BLACK_RADIANCE;
+	expect(radianceStats(rgb8(1, 1, [[8, 8, 8]]), eight).nearBlack).toBe(0);
+	expect(radianceStats(page(), 0).nearBlack).toBe(0);
+	expect(radianceStats(page(), 2).nearBlack).toBe(4);
+	// Half floats: the half values on each side of the line.
+	const at = toHalfFloat(NEAR_BLACK_RADIANCE);
+	const below = halfToFloat(halfToFloat(at) < NEAR_BLACK_RADIANCE ? at : at - 1);
+	const above = halfToFloat(halfToFloat(at) < NEAR_BLACK_RADIANCE ? at + 1 : at);
+	expect(below).toBeLessThan(NEAR_BLACK_RADIANCE);
+	expect(above).toBeGreaterThanOrEqual(NEAR_BLACK_RADIANCE);
+	const float = halves(2, 1, [
+		[below, below, below],
+		[0, above, 0],
+	]);
+	expect(radianceStats(float)).toMatchObject({ nearBlack: 1, minRadiance: NEAR_BLACK_RADIANCE });
+	expect(radianceStats({ ...float, scale: 0.5 }).nearBlack).toBe(2);
+	for (const line of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+		expect(() => radianceStats(float, line)).toThrow('the near-black line must be a finite number');
+});
+
+test('a load report counts the near-black texels of the files and of the padded level', () => {
+	const file = {
+		radiance: {
+			...rgb8(3, 1, [
+				[0, 0, 0],
+				[7, 7, 7],
+				[200, 200, 200],
+			]),
+			scale: 1,
+		},
+	};
+	const padded = {
+		radiance: {
+			...rgb8(3, 1, [
+				[7, 7, 7],
+				[7, 7, 7],
+				[200, 200, 200],
+			]),
+			scale: 1,
+		},
+	};
+	const shape = { width: 3, height: 1, encoding: 'rgb8', direction: false, padding: 1 } as const;
+	const report = lightMapReport(shape, file, padded);
+	expect([report.file.radiance.nearBlack, report.loaded.radiance.nearBlack]).toEqual([2, 2]);
+	expect(lightMapReport(shape, file, padded, 0).loaded.radiance.nearBlack).toBe(0);
 });
 
 test('the direction figures count zero, downward and off-unit texels, and each axis', () => {

@@ -702,7 +702,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -1027,6 +1027,61 @@ The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffe
 The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
 The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. A file that requires `KHR_meshopt_compression` cannot be read: save it with `EXT_meshopt_compression` or without mesh compression.
+
+### assets lightmap-report
+
+`assets lightmap-report` reads a light map as `assets.loadLightMap` reads it, and prints the load's figures. With models, it samples the map where each node of each model reads it, as the GPU does. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets lightmap-report --map public/light/hall.json
+bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh public/models/hall.glb --report lightmap.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--map <map.json>` | The light map's metadata file | Required |
+| `--mesh <model>` | A `.glb` or `.gltf` model that the map lights. Give it once for each model | The map's figures alone |
+| `--uv <0\|1>` | The set of texture coordinates that the load's `uvSet` names | 1 |
+| `--threshold <share>` | The largest share of a node's samples, from 0 to 1, that may be exactly zero, near-black or below -0.5 | 0.001 |
+| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | The decode of sRGB byte 8, about 0.0024 |
+| `--padding <texels>` | The load's `padding` | 8 |
+| `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
+| `--root <folder>` | The folder that a page name from the site's root starts at | The map's folder |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+For the map, the report gives these figures:
+
+- The radiance texels that are exactly zero, and those that are near-black, in the files and after the load's padding. A texel is near-black when its largest channel, in linear light after the file's `scale`, is below the line. On the line is not near-black.
+- The holes of W1440: zero texels that lit texels enclose after the padding.
+- The direction's faults, W1441 and W1442.
+- The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
+
+The report lists at most 20 holes, worst first, in print and in the JSON file alike. The holes that a node's samples touch come first, then the largest. It counts the holes that it leaves out, and the JSON file's `cut` says whether it left any out.
+
+The command finds each page as the loader does, from the metadata's address. A page that another site serves cannot be read, so the map fails.
+
+For each model and each of its nodes, the report gives these figures:
+
+- The share of samples that are exactly zero, and the share that are near-black.
+- The least direction length over the near-black samples, as a share of a unit vector. The shader leans a direction shorter than a quarter toward the normal.
+- The share of samples whose stored direction, made unit length, has a negative cosine with the mesh's normal, and the share below -0.5. It also counts the samples that the shader's guard turns.
+- The samples outside 0 to 1, which read the map's edge.
+- The meshes without the set that `--uv` names, as W1443 names them.
+- The holes that the node's samples touch. A texel touches a sample when the filter gives it a weight above zero.
+
+The samples are the centers of the map's texels inside each triangle, and each triangle's centroid. A center on an edge that two triangles share counts once. The radiance is filtered at level 0 after the padding, and the direction is read at the level that the load makes. So the shares count texels of the map, not area on the screen.
+
+The direction is in world space, so the cosines assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it.
+
+The command exits with 1 in these cases:
+
+- The engine refuses the map, or a page cannot be read.
+- The direction has a W1441 or W1442 fault, which `directionCheck: 'error'` refuses.
+- A model cannot be read.
+- A node's mesh lacks the set that `--uv` names (W1443). The node draws the wrong light, and the scene's strict lighting check refuses it. Pass `--uv 0` for a map on the first set.
+- A node's share of exact-zero, near-black or below -0.5 samples is more than `--threshold`. A share equal to it passes.
+
+W1440 and W1444 are warnings, which leave the exit code at 0. The command raises no W1445: it prints the map's memory, and `assets budget` judges it against the page's. It raises no W1446 either, since that needs the scene's lights. The page's lighting check raises it.
 
 ### assets budget
 

@@ -192,11 +192,17 @@ The result keeps the metadata file's JSON as `metadata`, frozen, with the member
 
 Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance.
 
+Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the decode of sRGB byte 8. That line is about 0.0024 for both encodings.
+
+Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the count.
+
 `report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
 
 The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
 
-The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
+The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. Its `lightMapShape` gives the sizes that the memory figures read.
+
+The module's `sampleRadiance` reads the radiance as the GPU's filter does, and `bilinearTexels` gives the four texels and the weights that the filter blends. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding. Its `nearBlack` decides whether one decoded value is near-black, at the line `NEAR_BLACK_RADIANCE` or at one that the caller gives.
 
 The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
 
@@ -284,6 +290,8 @@ The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so 
 
 Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
 
+To find the meshes that sample black, run [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) with each of the scene's models. It samples the map where each node reads it, as the GPU does. For each node it gives the share of samples that are exactly zero and the share that are near-black.
+
 The repository's light-map inspector page shows a map's radiance and its direction as color-coded vectors, marks the zero-length and downward texels, and reports their counts. Run `bun run dev` and open `/tests/pages/lightmap-inspector.html?map=<metadata file>`. The page is in `tests/pages`, so no production engine bundle carries it.
 
 ## What the loader checks
@@ -340,6 +348,7 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - The texture keeps the file's bytes, and the material decodes its RGBM texels: each color is multiplied by the texel's alpha times 8, then the sRGB transfer turns it linear. The texture is read in linear color for that reason.
 - The map reads the second texture coordinates. A mesh without a second set reads its first, as Needle's viewer does.
 - The renderer's `lightmapScaleOffset` places the bake, and Needle's offset counts rows from the top, so the vertical offset flips in the engine.
+- The engine reads the renderer and its placement with `needleLightMap` and `needlePlacement` from `@null3d/engine/light-map-placement`. That module is plain JavaScript that imports nothing, so a Node tool can place the bake as the engine does.
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.

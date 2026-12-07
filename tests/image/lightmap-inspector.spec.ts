@@ -5,13 +5,19 @@
 // texels point down and include zero-length ones, and a direction file shorter than its metadata
 // declares, and checks the counts, the fault marks and the warning codes that the loader's checks
 // raise.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { radianceStats, readLightMap } from '@null3d/engine/light-map-stats';
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { REPO_ROOT } from '../lib/server.ts';
 
 /** What the inspector publishes. */
 interface InspectorResult {
 	radiance: { width: number; height: number; encoding: string; bytes: number };
 	direction?: { width: number; height: number; bytes: number; declaredBytes: number };
+	nearBlack: number;
+	minRadiance: number;
 	texels: number;
 	zero: number;
 	zeroShare: number;
@@ -36,6 +42,19 @@ test('the inspector reports a direction payload that points down and has zero te
 	expect([result.texels, result.zero, result.down]).toEqual([64, 4, 52]);
 	expect(result.zeroShare).toBeCloseTo(4 / 64, 10);
 	expect(result.downShare).toBeCloseTo(52 / 64, 10);
+	// The page counts the near-black texels with the shared module, as the loader's report and the
+	// asset tool do: the same count for the same file.
+	const light = join(REPO_ROOT, 'tests/pages/assets/light');
+	const metadata = readLightMap(readFileSync(join(light, 'bad-direction.json'), 'utf8'));
+	const figures = radianceStats({
+		bytes: new Uint8Array(readFileSync(join(light, metadata.radianceFile))),
+		width: metadata.width,
+		height: metadata.height,
+		encoding: metadata.encoding,
+		scale: metadata.scale,
+	});
+	expect([result.nearBlack, result.minRadiance]).toEqual([figures.nearBlack, figures.minRadiance]);
+	expect(figures.nearBlack).toBeGreaterThan(0);
 	// The four zero texels lie under the fixture's lit island, and every other texel is a unit vector.
 	expect([result.zeroUnderLit, result.offUnit]).toEqual([4, 0]);
 	// Each zero and each down texel is marked on the canvas.

@@ -173,6 +173,18 @@ null3d assets impostor <arguments>
 	--out: string
 	--texels: string
 	--views: string
+null3d assets lightmap-report
+	--help, -h: boolean = false
+	--map: string
+	--mesh: string, repeatable
+	--min-radiance: string
+	--offset: string = "0,0"
+	--padding: string
+	--report: string
+	--root: string
+	--scale: string = "1,1"
+	--threshold: string = "0.001"
+	--uv: string = "1"
 null3d assets normal-from-bump <arguments>
 	--clamp: boolean = false
 	--help, -h: boolean = false

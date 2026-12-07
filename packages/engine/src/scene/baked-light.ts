@@ -24,8 +24,8 @@ import {
 	directionSrgbTable,
 	type LightMapFile,
 	type LightMapLevels,
-	type LightMapShape,
 	lightMapMemory,
+	lightMapShape,
 	readLightMapObject,
 	requireVersion,
 } from '../../baked-light/payload.js';
@@ -46,6 +46,7 @@ export {
 	DEFAULT_LIGHT_MAP_PADDING,
 	directionLevelSize,
 	LIGHT_MAP_VERSION,
+	lightMapShape,
 	payloadAddress,
 	readLightMapPayloads,
 } from '../../baked-light/payload.js';
@@ -107,7 +108,7 @@ export interface LightMapMetadata {
 }
 
 /**
- * The zero texels of a light map's radiance.
+ * The zero and near-black texels of a light map's radiance.
  *
  * @category api/assets
  */
@@ -127,6 +128,19 @@ export interface LightMapRadianceStats {
 	 * each other across and down: holes that lit texels enclose, rather than gutter.
 	 */
 	readonly enclosed: number;
+	/**
+	 * The near-black line, in linear light after the map's scale: the decode of sRGB byte 8 at
+	 * scale 1, the same for both encodings.
+	 */
+	readonly minRadiance: number;
+	/**
+	 * The texels whose largest channel, in linear light after the map's scale, is below
+	 * `minRadiance`. The compare is strict, so at a line above 0 the zero texels count too. A dark
+	 * bake is no fault, so no warning reads this figure.
+	 */
+	readonly nearBlack: number;
+	/** `nearBlack` as a share of `texels`, from 0 to 1. */
+	readonly nearBlackShare: number;
 }
 
 /**
@@ -454,30 +468,6 @@ export function lightMapFileMemory(
 	measures: boolean,
 ): LightMapMemory {
 	return lightMapMemory(lightMapShape(file, padding, measures));
-}
-
-/**
- * The shape of a light map's load, from its metadata and padding, and whether it measures its
- * payloads.
- *
- * @internal
- */
-export function lightMapShape(
-	file: BakedLightMapFile,
-	padding: number,
-	measures: boolean,
-): LightMapShape {
-	return {
-		width: file.width,
-		height: file.height,
-		encoding: file.encoding,
-		scale: file.scale,
-		direction: file.directionFile !== undefined,
-		directionWidth: file.directionWidth,
-		directionHeight: file.directionHeight,
-		padding,
-		measures,
-	};
 }
 
 /**

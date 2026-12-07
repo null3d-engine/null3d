@@ -1063,6 +1063,8 @@ describe('a scene', () => {
 			// The engine reads metadata of any size: the scan's size limit is for folders alone.
 			padded: `${JSON.stringify(metadata)}${' '.repeat(2 ** 20)}`,
 			remote: JSON.stringify({ ...metadata, radianceFile: 'https://cdn.example/page.bin' }),
+			// A byte-order mark, which the engine's download drops.
+			marked: `\uFEFF${JSON.stringify(metadata)}`,
 		};
 		for (const [name, text] of Object.entries(texts))
 			writeFileSync(join(light, `${name}.json`), text);
@@ -1103,6 +1105,7 @@ describe('a scene', () => {
 		).toEqual([
 			['named-light/padded.json', 4, 4],
 			['named-light/remote.json', 4, 4],
+			['named-light/marked.json', 4, 4],
 		]);
 		expect(result.files.map((entry) => entry.path)).toContain('named-light/page.bin');
 	});

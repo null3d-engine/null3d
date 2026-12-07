@@ -778,6 +778,29 @@ function paddingBytes(texels, texelBytes) {
 }
 
 /**
+ * The shape of a light map's load, from its metadata and the load's padding, and whether the load
+ * measures its payloads: what `lightMapMemory` and `lightMapReport` take.
+ *
+ * @param {import('./payload').LightMapFile} file
+ * @param {number} padding
+ * @param {boolean} measures
+ * @returns {import('./payload').LightMapShape}
+ */
+export function lightMapShape(file, padding, measures) {
+	return {
+		width: file.width,
+		height: file.height,
+		encoding: file.encoding,
+		scale: file.scale,
+		direction: file.directionFile !== undefined,
+		directionWidth: file.directionWidth,
+		directionHeight: file.directionHeight,
+		padding,
+		measures,
+	};
+}
+
+/**
  * The memory that a light map takes as the engine's loader builds it. The GPU holds the radiance at
  * level 0 and, for a directional map, the direction at level 1, in the map's texture format: four
  * bytes per texel for `rgb8`, eight for `rgba16float`. The engine's memory holds a copy of those

@@ -83,6 +83,10 @@
 			"types": "./baked-light/stats.d.ts",
 			"default": "./baked-light/stats.js"
 		},
+		"./light-map-placement": {
+			"types": "./baked-light/placement.d.ts",
+			"default": "./baked-light/placement.js"
+		},
 		"./texture-memory": {
 			"types": "./textures/index.d.ts",
 			"default": "./textures/index.js"

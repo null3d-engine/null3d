@@ -562,6 +562,9 @@ test('the report gives the files’ figures, the loaded figures and the memory',
 		zero: 0,
 		zeroShare: 0,
 		enclosed: 0,
+		minRadiance: stats.NEAR_BLACK_RADIANCE,
+		nearBlack: 0,
+		nearBlackShare: 0,
 	});
 	expect(unpadded?.file.direction).toMatchObject({
 		texels: 4,

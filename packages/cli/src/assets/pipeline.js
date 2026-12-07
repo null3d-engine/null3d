@@ -196,6 +196,22 @@ export async function readModel(io, path) {
 }
 
 /**
+ * The parsed JSON of a .gltf or .glb model, or undefined when it does not parse. The model reader
+ * drops the extensions that it does not know, so a command that needs one of them reads it here.
+ *
+ * @param {string} path
+ * @returns {any}
+ */
+export function modelJson(path) {
+	const json = extname(path).toLowerCase() === '.gltf' ? readFileSync(path) : glbJson(path);
+	try {
+		return JSON.parse(json.toString('utf8'));
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Gives a reader Draco's decoder, which loads for the first file that holds Draco data.
  *
  * @param {NodeIO} io

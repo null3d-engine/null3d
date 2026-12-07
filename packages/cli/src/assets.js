@@ -33,6 +33,11 @@ const COMMANDS = {
 			"Measures a model's light map UVs, mesh by mesh: bounds, triangles outside 0 to 1, without area or overlapping",
 		load: () => import('./assets/uv-audit.js'),
 	},
+	'lightmap-report': {
+		summary:
+			'Reads a light map as the engine loads it, and samples it at each node of the models that it lights: zero light, directions below the surface, holes',
+		load: () => import('./assets/lightmap-report.js'),
+	},
 	budget: {
 		summary:
 			"Reports a scene's load by class and for its first view: downloads, texture memory, pipelines, triangles and draws",

@@ -1,0 +1,1097 @@
+import { afterAll, afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { EXTMeshGPUInstancing, KHRNodeVisibility } from '@gltf-transform/extensions';
+import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
+import {
+	directionLevelSize,
+	type LightMapFile,
+	lightMapFindings,
+	lightMapReport,
+	lightMapShape,
+	NEAR_BLACK_RADIANCE,
+	radianceStats,
+	readLightMap,
+	readLightMapPayloads,
+	SHORT_DIRECTION,
+} from '../../../engine/baked-light/stats.js';
+import { run as assets } from '../assets.js';
+import {
+	LISTED_HOLES,
+	type LightmapReport,
+	readMap,
+	triangleSamples,
+	worstHoles,
+} from './lightmap-report.js';
+
+const log = spyOn(console, 'log').mockImplementation(() => {});
+const error = spyOn(console, 'error').mockImplementation(() => {});
+// The model reader warns of the Needle extension that it does not know, which the command reads
+// from the model's JSON.
+const warn = spyOn(console, 'warn').mockImplementation(() => {});
+afterEach(() => {
+	log.mockClear();
+	error.mockClear();
+	warn.mockClear();
+});
+
+const scratch = mkdtempSync(join(tmpdir(), 'null3d-lightmap-report-'));
+afterAll(() => {
+	rmSync(scratch, { recursive: true, force: true });
+	log.mockRestore();
+	error.mockRestore();
+	warn.mockRestore();
+});
+
+interface MapSpec {
+	width: number;
+	height: number;
+	encoding?: 'rgb8' | 'rgba16float';
+	/** The texel's light: three sRGB bytes for rgb8, three linear values for rgba16float; none is zero. */
+	lit: (x: number, y: number) => number[] | null;
+	/** The direction file: its sides and each texel's three signed bytes. */
+	direction?: { width: number; height: number; at: (x: number, y: number) => number[] };
+	/** Members that replace the metadata's own. */
+	metadata?: Record<string, unknown>;
+	/** Bytes that replace the radiance file's. */
+	radianceBytes?: Uint8Array;
+}
+
+/** Writes a light map's metadata and payloads, and returns the metadata's path. */
+function writeMap(name: string, spec: MapSpec): string {
+	const { width, height, encoding = 'rgb8' } = spec;
+	const texelBytes = encoding === 'rgb8' ? 3 : 8;
+	const radiance = new Uint8Array(width * height * texelBytes);
+	const halves = new DataView(radiance.buffer);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const value = spec.lit(x, y);
+			if (!value) continue;
+			const at = (y * width + x) * texelBytes;
+			if (encoding === 'rgb8') radiance.set(value, at);
+			else {
+				for (let c = 0; c < 3; c++) halves.setUint16(at + c * 2, toHalfFloat(value[c] ?? 0), true);
+				halves.setUint16(at + 6, toHalfFloat(1), true);
+			}
+		}
+	writeFileSync(join(scratch, `${name}-radiance.bin`), spec.radianceBytes ?? radiance);
+	const metadata: Record<string, unknown> = {
+		format: 'null3d.baked-light',
+		version: 2,
+		kind: 'light-map',
+		width,
+		height,
+		encoding,
+		scale: 1,
+		radianceFile: `${name}-radiance.bin`,
+	};
+	if (spec.direction) {
+		const { width: dw, height: dh, at } = spec.direction;
+		const bytes = new Int8Array(dw * dh * 3);
+		for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) bytes.set(at(x, y), (y * dw + x) * 3);
+		writeFileSync(join(scratch, `${name}-direction.bin`), bytes);
+		Object.assign(metadata, {
+			directionFile: `${name}-direction.bin`,
+			directionWidth: dw,
+			directionHeight: dh,
+		});
+	}
+	const path = join(scratch, `${name}.json`);
+	writeFileSync(path, JSON.stringify({ ...metadata, ...spec.metadata }));
+	return path;
+}
+
+interface NodeSpec {
+	name: string;
+	/** Each corner's texture coordinates, three corners per triangle. */
+	corners: number[][];
+	/** The set that holds the coordinates, 1 unless named. */
+	set?: 0 | 1;
+	/** Every vertex's normal, [0, 0, 1] unless named; null writes none. */
+	normal?: number[] | null;
+	rotation?: number[];
+	scale?: number[];
+	/** A Needle MeshRenderer's light map index and lightmapScaleOffset. */
+	needle?: { index: number; x?: number; y?: number; z?: number; w?: number };
+	hidden?: boolean;
+	/** The translations of the node's copies, with EXT_mesh_gpu_instancing. */
+	copies?: number[][];
+}
+
+/** Writes a .gltf model with a node and a mesh for each entry, and returns its path. */
+async function writeModel(name: string, nodes: NodeSpec[]): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const scene = doc.createScene();
+	const floats = (type: 'VEC2' | 'VEC3', values: number[]) =>
+		doc.createAccessor().setType(type).setArray(new Float32Array(values)).setBuffer(buffer);
+	const visibility = doc.createExtension(KHRNodeVisibility);
+	const instancing = doc.createExtension(EXTMeshGPUInstancing);
+	for (const spec of nodes) {
+		const primitive = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				floats(
+					'VEC3',
+					spec.corners.flatMap(([u, v]) => [u ?? 0, v ?? 0, 0]),
+				),
+			)
+			.setAttribute(`TEXCOORD_${spec.set ?? 1}`, floats('VEC2', spec.corners.flat()));
+		if (spec.normal !== null)
+			primitive.setAttribute(
+				'NORMAL',
+				floats(
+					'VEC3',
+					spec.corners.flatMap(() => spec.normal ?? [0, 0, 1]),
+				),
+			);
+		const node = doc
+			.createNode(spec.name)
+			.setMesh(doc.createMesh(`${spec.name}-mesh`).addPrimitive(primitive));
+		if (spec.rotation) node.setRotation(spec.rotation as [number, number, number, number]);
+		if (spec.scale) node.setScale(spec.scale as [number, number, number]);
+		if (spec.hidden)
+			node.setExtension('KHR_node_visibility', visibility.createVisibility().setVisible(false));
+		if (spec.copies)
+			node.setExtension(
+				'EXT_mesh_gpu_instancing',
+				instancing
+					.createInstancedMesh()
+					.setAttribute('TRANSLATION', floats('VEC3', spec.copies.flat())),
+			);
+		scene.addChild(node);
+	}
+	const io = new NodeIO().registerExtensions([KHRNodeVisibility, EXTMeshGPUInstancing]);
+	const { json, resources } = await io.writeJSON(doc, { basename: name });
+	nodes.forEach((spec, k) => {
+		if (!spec.needle) return;
+		const { index, x, y, z, w } = spec.needle;
+		const jsonNode = (json.nodes ?? [])[k] as Record<string, unknown>;
+		jsonNode.extensions = {
+			...(jsonNode.extensions as object | undefined),
+			NEEDLE_components: {
+				builtin_components: [
+					{ name: 'MeshRenderer', lightmapIndex: index, lightmapScaleOffset: { x, y, z, w } },
+				],
+			},
+		};
+		json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), 'NEEDLE_components'])];
+	});
+	for (const [uri, bytes] of Object.entries(resources)) writeFileSync(join(scratch, uri), bytes);
+	const path = join(scratch, `${name}.gltf`);
+	writeFileSync(path, JSON.stringify(json));
+	return path;
+}
+
+/** A quad's two triangles from (u0, v0) to (u1, v1), sharing the diagonal from the first corner. */
+const quad = (u0: number, v0: number, u1: number, v1: number) => [
+	[u0, v0],
+	[u1, v0],
+	[u1, v1],
+	[u0, v0],
+	[u1, v1],
+	[u0, v1],
+];
+
+/** A small triangle whose centroid lies at (u, v), and which holds no other texel centre. */
+const dot = (u: number, v: number, size: number) => [
+	[u - size, v - size],
+	[u + size, v - size],
+	[u, v + 2 * size],
+];
+
+/** Runs `assets lightmap-report` with a JSON report, and returns its exit code, text and report. */
+async function report(...args: string[]) {
+	const path = join(scratch, `report-${Math.random().toString(36).slice(2)}.json`);
+	const code = await assets(['lightmap-report', ...args, '--report', path]);
+	const out = log.mock.calls.map((call) => String(call[0])).join('\n');
+	let json: LightmapReport | undefined;
+	try {
+		json = JSON.parse(readFileSync(path, 'utf8'));
+	} catch {
+		json = undefined;
+	}
+	return { code, out, report: json as LightmapReport };
+}
+
+/** The bytes of a file in the scratch folder, as the loader's reader takes them. */
+function bytesOf(name: string): ArrayBuffer {
+	const held = readFileSync(join(scratch, name));
+	return held.buffer.slice(held.byteOffset, held.byteOffset + held.byteLength) as ArrayBuffer;
+}
+
+/**
+ * A map without a direction as the engine's loader reads it, through the shared reader that the
+ * loader calls: the file, and the radiance of the file and of the padded level.
+ */
+function loaderRead(path: string, padding: number) {
+	const file: LightMapFile = readLightMap(readFileSync(path, 'utf8'));
+	const bytes = bytesOf(file.radianceFile);
+	const { width, height, encoding, scale } = file;
+	const levels = readLightMapPayloads(
+		file,
+		bytes,
+		undefined,
+		directionLevelSize(width, height),
+		padding,
+	);
+	return {
+		file,
+		inFile: { bytes: new Uint8Array(bytes), width, height, encoding, scale },
+		loaded: { bytes: levels.radiance, width, height, encoding, scale },
+	};
+}
+
+/** The node of a report's first model with a name. */
+const nodeOf = (result: LightmapReport, name: string, model = 0) => {
+	const node = result.models[model]?.nodes.find((entry) => entry.name === name);
+	if (!node) throw new Error(`no node ${name}`);
+	return node;
+};
+
+const LIT = [200, 150, 100];
+
+describe('the map report', () => {
+	it("prints the loader's figures, lists the holes, and passes a map whose only warning is W1440", async () => {
+		// Lit everywhere but two enclosed texels.
+		const map = writeMap('holes', {
+			width: 8,
+			height: 4,
+			lit: (x, y) => ((x === 2 && y === 1) || (x === 5 && y === 2) ? null : LIT),
+		});
+		const { code, out, report: result } = await report('--map', map, '--padding', '0');
+		expect(code).toBe(0);
+		expect(result.map.faults).toEqual([]);
+		expect(result.map.warnings.map((note) => note.code)).toEqual(['W1440']);
+		expect(result.map.holes.count).toBe(2);
+		expect(result.map.figures?.loaded.radiance).toMatchObject({ zero: 2, enclosed: 2 });
+		expect(out).toContain(
+			'holes.json: rgb8 8 x 4, scale 1, no direction, padding 0, near-black below 0.00243 linear',
+		);
+		expect(out).toContain(
+			'holes, worst first: 2 of 2; give --mesh to find those that a mesh samples',
+		);
+		expect(out).toContain('hole 0: 1 texel, columns 2 to 2, rows 1 to 1');
+		expect(out).toContain('loaded: 6.25% of 32 radiance texels exactly zero, 6.25% near-black');
+	});
+
+	it('names the holes that remain after the padding, as W1440 does', async () => {
+		// A 5 x 5 hole: a padding of one texel fills its rim and leaves the 3 x 3 inside it.
+		const map = writeMap('big-hole', {
+			width: 9,
+			height: 9,
+			lit: (x, y) => (x >= 2 && x <= 6 && y >= 2 && y <= 6 ? null : LIT),
+		});
+		const { report: result } = await report('--map', map, '--padding', '1');
+		expect(result.map.figures?.file.radiance.enclosed).toBe(25);
+		expect(result.map.figures?.loaded.radiance.enclosed).toBe(9);
+		expect(result.map.holes).toMatchObject({
+			count: 1,
+			texels: 9,
+			listed: [{ hole: 0, texels: 9, left: 3, top: 3, right: 5, bottom: 5, samples: 0, nodes: [] }],
+			more: 0,
+			cut: false,
+		});
+	});
+
+	it('reads metadata that starts with a byte-order mark, as the engine does', async () => {
+		const map = writeMap('marked', { width: 2, height: 2, lit: () => LIT });
+		writeFileSync(map, `\uFEFF${readFileSync(map, 'utf8')}`);
+		expect(readFileSync(map).subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+		const { code, report: result } = await report('--map', map);
+		expect(code).toBe(0);
+		expect(result.map.faults).toEqual([]);
+		expect(result.map.file).toMatchObject({ width: 2, height: 2, encoding: 'rgb8' });
+	});
+
+	it("prints the engine's refusals and a payload of the wrong size as faults, and exits with 1", async () => {
+		const later = writeMap('later', {
+			width: 2,
+			height: 2,
+			lit: () => LIT,
+			metadata: { version: 3 },
+		});
+		const refused = await report('--map', later);
+		expect(refused.code).toBe(1);
+		expect(refused.report.map.faults).toEqual([
+			{ code: null, message: 'its version is 3, and a light map takes version 2.' },
+		]);
+		const short = writeMap('short', {
+			width: 2,
+			height: 2,
+			lit: () => LIT,
+			radianceBytes: new Uint8Array(11),
+		});
+		const cut = await report('--map', short);
+		expect(cut.code).toBe(1);
+		expect(cut.report.map.faults[0]?.message).toBe(
+			'its "short-radiance.bin" holds 11 bytes, and 2 x 2 texels of 3 bytes need 12',
+		);
+		expect(cut.out).toContain('fault: its "short-radiance.bin" holds 11 bytes');
+	});
+
+	it('prints an all-zero direction and a direction off unit length as faults, W1441 and W1442', async () => {
+		const flat = writeMap('flat', {
+			width: 4,
+			height: 2,
+			lit: () => LIT,
+			direction: { width: 2, height: 1, at: () => [0, 0, 0] },
+		});
+		const zero = await report('--map', flat);
+		expect(zero.code).toBe(1);
+		expect(zero.report.map.faults).toEqual([
+			{ code: 'W1441', message: 'its direction file holds only zero-length texels' },
+		]);
+		const long = writeMap('long', {
+			width: 4,
+			height: 2,
+			lit: () => LIT,
+			// A length of 85 steps, where a unit vector is 127.
+			direction: { width: 2, height: 1, at: (x) => (x === 0 ? [0, 0, 127] : [0, 60, 60]) },
+		});
+		const off = await report('--map', long);
+		expect(off.code).toBe(1);
+		expect(off.report.map.faults.map((note) => note.code)).toEqual(['W1442']);
+	});
+
+	it("gives the levels that the engine's reader uploads, at an odd size with a full-size direction", () => {
+		const path = writeMap('odd', {
+			width: 5,
+			height: 3,
+			encoding: 'rgba16float',
+			lit: (x, y) => ((x + y) % 3 === 0 ? null : [x / 4, y / 2, 0.5]),
+			direction: {
+				width: 5,
+				height: 3,
+				at: (x, y) => ((x + y) % 3 === 0 ? [0, 0, 0] : x < 2 ? [127, 0, 0] : [0, -127, 0]),
+			},
+		});
+		const tool = readMap(path, 2);
+		const engine = readLightMapPayloads(
+			readLightMap(readFileSync(path, 'utf8')),
+			bytesOf('odd-radiance.bin'),
+			bytesOf('odd-direction.bin'),
+			directionLevelSize(5, 3),
+			2,
+		);
+		expect(tool.radiance?.bytes).toEqual(engine.radiance);
+		expect(tool.direction?.bytes).toEqual(engine.direction as Int8Array);
+		expect([tool.direction?.width, tool.direction?.height]).toEqual([
+			engine.directionWidth,
+			engine.directionHeight,
+		]);
+		expect([engine.directionWidth, engine.directionHeight]).toEqual([2, 1]);
+	});
+});
+
+describe('the samples', () => {
+	it('takes texel centres inside each triangle once, with a shared edge counted once, and each centroid', () => {
+		const samples: number[][] = [];
+		const visit = (x: number, y: number) => samples.push([x, y]);
+		// A quad of 2 x 2 texels whose diagonal runs through two texel centres.
+		triangleSamples(0, 0, 2, 0, 2, 2, 8, 4, visit);
+		triangleSamples(0, 0, 2, 2, 0, 2, 8, 4, visit);
+		const centres = samples.filter(([x, y]) => (x ?? 0) % 1 === 0.5 && (y ?? 0) % 1 === 0.5);
+		expect(centres.map(([x, y]) => `${x},${y}`).sort()).toEqual([
+			'0.5,0.5',
+			'0.5,1.5',
+			'1.5,0.5',
+			'1.5,1.5',
+		]);
+		expect(samples).toHaveLength(6);
+		// The same triangles wound the other way take the same samples.
+		const reversed: number[][] = [];
+		triangleSamples(0, 0, 2, 2, 2, 0, 8, 4, (x, y) => reversed.push([x, y]));
+		triangleSamples(0, 0, 0, 2, 2, 2, 8, 4, (x, y) => reversed.push([x, y]));
+		expect(reversed.map(([x, y]) => `${x},${y}`).sort()).toEqual(
+			samples.map(([x, y]) => `${x},${y}`).sort(),
+		);
+		// The corners' weights sum to 1 and give the sample's place.
+		triangleSamples(0, 0, 4, 0, 0, 4, 8, 4, (x, y, wa, wb, wc) => {
+			expect(wa + wb + wc).toBeCloseTo(1, 12);
+			expect(wb * 4).toBeCloseTo(x, 12);
+			expect(wc * 4).toBeCloseTo(y, 12);
+		});
+	});
+
+	it('reads u across the columns and v down the rows, at texel centres', async () => {
+		// An 8 x 4 map lit at u from 0.5 to 1 and v from 0 to 0.5: columns 4 to 7, rows 0 and 1.
+		const map = writeMap('quadrant', {
+			width: 8,
+			height: 4,
+			lit: (x, y) => (x >= 4 && y <= 1 ? LIT : null),
+		});
+		const model = await writeModel('quadrants', [
+			{ name: 'lit', corners: quad(0.5, 0, 1, 0.5) },
+			{ name: 'flipped', corners: quad(0.5, 0.5, 1, 1) },
+			{ name: 'turned', corners: quad(0, 0, 0.5, 0.5) },
+			// The centre of the zero texel beside the lit columns: a filter half a texel off would
+			// blend in the lit texel.
+			{ name: 'centre', corners: dot(3.5 / 8, 0.5 / 4, 0.01) },
+			// The edge between a zero and a lit texel blends both.
+			{ name: 'edge', corners: dot(4 / 8, 0.5 / 4, 0.01) },
+		]);
+		const { report: result } = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'1',
+		);
+		expect(nodeOf(result, 'lit')).toMatchObject({ samples: 10, zero: 0 });
+		expect(nodeOf(result, 'flipped').zeroShare).toBe(1);
+		expect(nodeOf(result, 'turned').zeroShare).toBe(1);
+		expect(nodeOf(result, 'centre')).toMatchObject({ samples: 2, zero: 2 });
+		expect(nodeOf(result, 'edge')).toMatchObject({ samples: 1, zero: 0 });
+	});
+
+	it('judges an rgba16float map as an rgb8 map of the same light', async () => {
+		const pattern = (x: number, y: number) => (x >= 4 && y <= 1 ? [0.5, 0.25, 0.125] : null);
+		const map = writeMap('quadrant-halves', {
+			width: 8,
+			height: 4,
+			encoding: 'rgba16float',
+			lit: pattern,
+		});
+		const model = await writeModel('quadrant-halves', [
+			{ name: 'lit', corners: quad(0.5, 0, 1, 0.5) },
+			{ name: 'centre', corners: dot(3.5 / 8, 0.5 / 4, 0.01) },
+		]);
+		const { report: result } = await report('--map', map, '--mesh', model, '--padding', '0');
+		expect(nodeOf(result, 'lit').zero).toBe(0);
+		expect(nodeOf(result, 'centre').zeroShare).toBe(1);
+	});
+
+	it('places each node by its Needle MeshRenderer, flipped as the engine does, and the others by the options', async () => {
+		// Lit at u and v from 0.5 to 1.
+		const map = writeMap('corner', {
+			width: 8,
+			height: 4,
+			lit: (x, y) => (x >= 4 && y >= 2 ? LIT : null),
+		});
+		const whole = quad(0, 0, 1, 1);
+		const model = await writeModel('placed', [
+			// Needle's offset counts from the top: z 0.5, w 0 places the node at v from 0.5 to 1.
+			{ name: 'needle-lit', corners: whole, needle: { index: 0, x: 0.5, y: 0.5, z: 0.5, w: 0 } },
+			// z 0, w 0.5 places it at u and v from 0 to 0.5, which the options would not.
+			{ name: 'needle-dark', corners: whole, needle: { index: 2, x: 0.5, y: 0.5, z: 0, w: 0.5 } },
+			{ name: 'options', corners: whole },
+		]);
+		const {
+			code,
+			out,
+			report: result,
+		} = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--scale',
+			'0.5,0.5',
+			'--offset',
+			'0.5,0.5',
+		);
+		expect(nodeOf(result, 'needle-lit')).toMatchObject({
+			zero: 0,
+			placement: { source: 'NEEDLE_components', index: 0, repeat: [0.5, 0.5], offset: [0.5, 0.5] },
+		});
+		expect(nodeOf(result, 'needle-dark')).toMatchObject({
+			zeroShare: 1,
+			placement: { source: 'NEEDLE_components', index: 2, offset: [0, 0] },
+		});
+		expect(nodeOf(result, 'options')).toMatchObject({
+			zero: 0,
+			placement: { source: 'options', index: null, repeat: [0.5, 0.5], offset: [0.5, 0.5] },
+		});
+		expect(code).toBe(1);
+		expect(out).toContain(
+			'needle-lit (mesh needle-lit-mesh): placed by NEEDLE_components light map 0, scale 0.5 0.5, offset 0.5 0.5',
+		);
+		expect(out).toContain(
+			"options (mesh options-mesh): placed by the options' scale 0.5 0.5, offset 0.5 0.5",
+		);
+	});
+
+	it('counts the samples outside 0 to 1, which read the edge texel', async () => {
+		const map = writeMap('edge-read', { width: 4, height: 4, lit: () => LIT });
+		const model = await writeModel('outside', [
+			{ name: 'past', corners: quad(0.75, 0, 1.25, 0.5) },
+		]);
+		const { report: result } = await report('--map', map, '--mesh', model);
+		const node = nodeOf(result, 'past');
+		expect(node.zero).toBe(0);
+		expect(node.outsideTriangles).toBe(2);
+		// Texel centres at u 0.875 and 1.125, rows 0 and 1, and the two centroids: the one at u
+		// 1.08 is outside, and the one at u 0.92 is not.
+		expect([node.samples, node.outside]).toEqual([6, 3]);
+	});
+
+	it('samples a mesh without the second set on its first, and fails it and a mesh without the set as W1443 does', async () => {
+		const map = writeMap('plain', { width: 4, height: 4, lit: () => LIT });
+		const model = await writeModel('sets', [
+			{ name: 'first-only', corners: quad(0, 0, 0.5, 0.5), set: 0 },
+			{ name: 'hidden', corners: quad(0, 0, 0.5, 0.5), hidden: true },
+			{
+				name: 'copies',
+				corners: quad(0, 0, 0.5, 0.5),
+				copies: [
+					[0, 0, 0],
+					[5, 0, 0],
+					[10, 0, 0],
+				],
+			},
+		]);
+		const { code, out, report: result } = await report('--map', map, '--mesh', model);
+		expect(code).toBe(1);
+		expect(result.models[0]?.fallbackMeshes).toEqual(['first-only-mesh']);
+		expect(nodeOf(result, 'first-only')).toMatchObject({ fallback: 1, samples: 6, unplaced: 0 });
+		expect(nodeOf(result, 'hidden')).toMatchObject({ hidden: true, samples: 6, fails: [] });
+		expect(nodeOf(result, 'copies')).toMatchObject({ copies: 3, samples: 18, triangles: 6 });
+		expect(result.failures).toEqual([
+			expect.stringMatching(
+				/first-only: W1443: its mesh has no TEXCOORD_1 and reads TEXCOORD_0 in its place, so the light lands in the wrong place$/,
+			),
+		]);
+		expect(out).toContain(
+			'W1443: first-only-mesh has no TEXCOORD_1 and reads TEXCOORD_0 in its place, as the engine does',
+		);
+		expect(out).toContain('hidden (mesh hidden-mesh, hidden)');
+		expect(out).toContain('copies (mesh copies-mesh, 3 copies)');
+		// With --uv 0, the mesh with only the second set has no coordinates to sample, and the mesh
+		// with only the first set passes.
+		const firstSet = await report('--map', map, '--mesh', model, '--uv', '0');
+		expect(firstSet.code).toBe(1);
+		expect(nodeOf(firstSet.report, 'first-only')).toMatchObject({ fallback: 0, fails: [] });
+		expect(nodeOf(firstSet.report, 'hidden')).toMatchObject({ unplaced: 1, samples: 0 });
+		expect(firstSet.report.models[0]?.missingMeshes).toEqual(['copies-mesh', 'hidden-mesh']);
+		expect(firstSet.report.failures).toEqual([
+			expect.stringMatching(
+				/hidden: W1443: 1 primitive of its mesh has no TEXCOORD_0, so the light map has no place there$/,
+			),
+			expect.stringMatching(/copies: W1443: 1 primitive of its mesh has no TEXCOORD_0, so/),
+		]);
+		// A model whose meshes all hold the set passes.
+		const whole = await writeModel('first-set', [
+			{ name: 'first', corners: quad(0, 0, 0.5, 0.5), set: 0 },
+		]);
+		expect((await report('--map', map, '--mesh', whole, '--uv', '0')).code).toBe(0);
+	});
+
+	it('names the holes that a node samples, and not those that no node samples', async () => {
+		const map = writeMap('two-holes', {
+			width: 8,
+			height: 4,
+			lit: (x, y) => ((x === 2 && y === 1) || (x === 5 && y === 2) ? null : LIT),
+		});
+		const model = await writeModel('one-hole', [
+			// Samples beside the hole at column 2, row 1: the centroid between texel centres touches it.
+			{ name: 'near', corners: quad(1 / 8, 1 / 4, 2.5 / 8, 2 / 4) },
+			// The centre of the lit texel left of the hole touches that texel alone: the filter
+			// reads the hole as its right texel, with a weight of zero.
+			{ name: 'beside', corners: dot(1.5 / 8, 1.5 / 4, 0.01) },
+		]);
+		const { out, report: result } = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'1',
+		);
+		const [sampled, other] = result.map.holes.listed;
+		expect(result.map.holes.count).toBe(2);
+		// The hole that a node samples comes first, though it was found first anyway: the one
+		// that none samples is listed after it with no samples.
+		expect(sampled).toMatchObject({
+			left: 2,
+			top: 1,
+			nodes: [expect.stringMatching(/one-hole\.gltf near$/)],
+		});
+		expect(sampled?.samples).toBeGreaterThan(0);
+		expect(other).toMatchObject({ left: 5, top: 2, samples: 0, nodes: [] });
+		expect(nodeOf(result, 'near')).toMatchObject({
+			holes: [{ hole: sampled?.hole, samples: sampled?.samples }],
+			holesTouched: 1,
+		});
+		expect(nodeOf(result, 'beside')).toMatchObject({ holes: [], holesTouched: 0 });
+		expect(out).toContain(
+			`    hole ${sampled?.hole}: 1 texel, columns 2 to 2, rows 1 to 1; ${sampled?.samples} sample`,
+		);
+		expect(out).toContain(`    hole ${other?.hole}: 1 texel, columns 5 to 5, rows 2 to 2\n`);
+		expect(out).toContain(`    samples 1 hole: hole ${sampled?.hole} (`);
+	});
+});
+
+describe('the direction', () => {
+	/** A map lit everywhere whose direction is one stored vector. */
+	const directed = (name: string, stored: number[], encoding: 'rgb8' | 'rgba16float' = 'rgb8') =>
+		writeMap(name, {
+			width: 4,
+			height: 4,
+			encoding,
+			lit: () => (encoding === 'rgb8' ? LIT : [0.5, 0.5, 0.5]),
+			direction: { width: 2, height: 2, at: () => stored },
+		});
+
+	it('turns normals by the inverse transpose for rotated, stretched and mirrored nodes', async () => {
+		// A direction of (-0.8, 0.6, 0) against a normal of (1, 1, 0) stretched twice across: the
+		// inverse transpose turns it to (0.45, 0.89, 0), above the surface, and the matrix itself
+		// to (0.89, 0.45, 0), below it.
+		const map = directed('slanted', [-102, 76, 0]);
+		const corners = quad(0, 0, 1, 1);
+		const model = await writeModel('frames', [
+			{ name: 'stretched', corners, normal: [Math.SQRT1_2, Math.SQRT1_2, 0], scale: [2, 1, 1] },
+			// Half a turn about z takes the normal (1, 1, 0) to (-1, -1, 0).
+			{ name: 'turned', corners, normal: [Math.SQRT1_2, Math.SQRT1_2, 0], rotation: [0, 0, 1, 0] },
+			// A mirror across x takes the normal (-1, 0, 0) to (1, 0, 0), against the direction.
+			{ name: 'mirrored', corners, normal: [-1, 0, 0], scale: [-1, 1, 1] },
+			{ name: 'without-normals', corners, normal: null },
+		]);
+		const { report: result } = await report('--map', map, '--mesh', model, '--threshold', '1');
+		// A quad over the whole 4 x 4 map takes its 16 texel centres and 2 centroids.
+		expect(nodeOf(result, 'stretched')).toMatchObject({ judged: 18, below: 0, belowHalf: 0 });
+		// (-1, -1, 0) / sqrt 2 against (-0.8, 0.6, 0): a cosine of 0.14.
+		expect(nodeOf(result, 'turned')).toMatchObject({ below: 0 });
+		expect(nodeOf(result, 'mirrored')).toMatchObject({ judged: 18, below: 18, belowHalf: 18 });
+		expect(nodeOf(result, 'without-normals')).toMatchObject({ judged: 0, withoutNormals: 18 });
+	});
+
+	it('takes the cosine of the stored direction made unit length, in both encodings', async () => {
+		// A stored vector half a unit long whose cosine with the normal (0, 0, 1) is -0.6: the dot
+		// with its stored length is -0.3, which would not be below -0.5.
+		for (const encoding of ['rgb8', 'rgba16float'] as const) {
+			const short = await report(
+				'--map',
+				directed(`short-${encoding}`, [51, 0, -38], encoding),
+				'--mesh',
+				await writeModel(`up-${encoding}`, [{ name: 'up', corners: quad(0, 0, 1, 1) }]),
+			);
+			expect(nodeOf(short.report, 'up')).toMatchObject({ judged: 18, below: 18, belowHalf: 18 });
+			expect(short.code).toBe(1);
+		}
+		// Either side of the -0.5 line, as an rgb8 map's shader decodes its sRGB bytes: cosines of
+		// -0.489 and -0.514.
+		const model = await writeModel('up', [{ name: 'up', corners: quad(0, 0, 1, 1) }]);
+		const above = await report('--map', directed('above', [111, 0, -62]), '--mesh', model);
+		expect(nodeOf(above.report, 'up')).toMatchObject({ below: 18, belowHalf: 0 });
+		expect(above.code).toBe(0);
+		const below = await report('--map', directed('below', [109, 0, -65]), '--mesh', model);
+		expect(nodeOf(below.report, 'up')).toMatchObject({ below: 18, belowHalf: 18 });
+		expect(below.code).toBe(1);
+	});
+
+	it('counts a blend of opposing directions as short, which the guard turns', async () => {
+		// The direction level is 2 x 2: +x in its left column and -x in its right. A sample at the
+		// middle of the map blends them to almost nothing: an rgb8 map's texture holds sRGB bytes,
+		// whose -127 decodes a little short of -1.
+		const map = writeMap('opposed', {
+			width: 4,
+			height: 4,
+			lit: () => LIT,
+			direction: { width: 2, height: 2, at: (x) => (x === 0 ? [127, 0, 0] : [-127, 0, 0]) },
+		});
+		const model = await writeModel('middle', [{ name: 'middle', corners: dot(0.5, 0.5, 0.01) }]);
+		const { report: result } = await report('--map', map, '--mesh', model);
+		expect(nodeOf(result, 'middle')).toMatchObject({ judged: 1, short: 1, turned: 1, below: 0 });
+	});
+});
+
+describe('the threshold', () => {
+	// A quad of 2 x 2 texels takes six samples: four texel centres and two centroids. One centre
+	// lies on a zero texel.
+	const map = () =>
+		writeMap('one-zero', { width: 8, height: 4, lit: (x, y) => (x === 1 && y === 0 ? null : LIT) });
+
+	it('passes a share equal to the threshold, and fails one above it', async () => {
+		const model = await writeModel('six', [{ name: 'six', corners: quad(0, 0, 2 / 8, 2 / 4) }]);
+		const equal = await report(
+			'--map',
+			map(),
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			String(1 / 6),
+		);
+		expect(nodeOf(equal.report, 'six')).toMatchObject({ samples: 6, zero: 1 });
+		expect(equal.code).toBe(0);
+		const under = await report(
+			'--map',
+			map(),
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'0.1666',
+		);
+		expect(under.code).toBe(1);
+		// The threshold prints with every digit that it was given; the zero sample is near-black too.
+		expect(under.report.failures).toEqual([
+			expect.stringMatching(
+				/six: 1 of its 6 samples \(16\.7%\) are exactly zero, more than the threshold of 16\.66%$/,
+			),
+			expect.stringMatching(
+				/six: 1 of its 6 samples \(16\.7%\) are near-black, more than the threshold of 16\.66%$/,
+			),
+		]);
+	});
+
+	it('refuses options that it cannot read', async () => {
+		const run = (...args: string[]) => assets(['lightmap-report', ...args]);
+		expect(await run('--mesh', 'a.glb')).toBe(1);
+		expect(error.mock.calls.map((call) => String(call[0])).join('\n')).toContain(
+			"it needs --map <map.json>, the light map's metadata file",
+		);
+		for (const args of [
+			['--map', 'm.json', '--uv', '2'],
+			['--map', 'm.json', '--threshold', '1.5'],
+			['--map', 'm.json', '--padding', '-1'],
+			['--map', 'm.json', '--scale', '1'],
+			['--map', 'm.json', '--mesh', 'model.obj'],
+			['--map', 'm.json', '--min-radiance', '-0.001'],
+			['--map', 'm.json', '--min-radiance', 'NaN'],
+			['--map', 'm.json', '--min-radiance', 'Infinity'],
+			['--map', 'm.json', '--min-radiance', ' '],
+			['--map', 'm.json', '--root', '/somewhere/else'],
+		])
+			expect(await run(...args)).toBe(1);
+	});
+});
+
+describe('near-black', () => {
+	/** The linear light of a small sRGB byte, which lies on the curve's straight part. */
+	const decoded = (byte: number) => byte / 255 / 12.92;
+	/** The least half float at or above a value, so that a half map can hold the line itself. */
+	const halfAtLeast = (value: number) => {
+		const half = toHalfFloat(value);
+		return halfToFloat(half) >= value ? halfToFloat(half) : halfToFloat(half + 1);
+	};
+
+	it('fails a node over texels below the line and passes one on it, in both encodings', async () => {
+		const model = await writeModel('flat', [{ name: 'flat', corners: quad(0, 0, 1, 1) }]);
+		expect(decoded(8)).toBeCloseTo(NEAR_BLACK_RADIANCE, 15);
+		const below = halfToFloat(toHalfFloat(decoded(7)));
+		for (const [encoding, under, on] of [
+			['rgb8', [7, 7, 7], [8, 8, 8]],
+			// Each channel below the line but one, which is on it: the largest channel decides.
+			['rgb8', [7, 7, 7], [0, 8, 3]],
+			['rgba16float', [below, below, below], [0, 0, halfAtLeast(NEAR_BLACK_RADIANCE)]],
+		] as const) {
+			const dark = writeMap(`under-${encoding}`, {
+				width: 4,
+				height: 4,
+				encoding,
+				lit: () => [...under],
+			});
+			const failed = await report('--map', dark, '--mesh', model);
+			expect(failed.code).toBe(1);
+			expect(nodeOf(failed.report, 'flat')).toMatchObject({
+				samples: 18,
+				zero: 0,
+				nearBlack: 18,
+				nearBlackShare: 1,
+			});
+			expect(failed.report.failures).toEqual([
+				expect.stringMatching(
+					/flat: 18 of its 18 samples \(100%\) are near-black, more than the threshold of 0\.1%$/,
+				),
+			]);
+			expect(failed.report.map.figures?.loaded.radiance).toMatchObject({
+				zero: 0,
+				nearBlack: 16,
+				nearBlackShare: 1,
+			});
+			const lit = writeMap(`on-${encoding}`, { width: 4, height: 4, encoding, lit: () => [...on] });
+			const passed = await report('--map', lit, '--mesh', model);
+			expect(passed.code).toBe(0);
+			expect(nodeOf(passed.report, 'flat')).toMatchObject({ nearBlack: 0, leastLength: null });
+			expect(passed.report.map.figures?.loaded.radiance.nearBlack).toBe(0);
+		}
+	});
+
+	it("takes the line after the file's scale, and moves it with --min-radiance", async () => {
+		const model = await writeModel('scaled', [{ name: 'scaled', corners: quad(0, 0, 1, 1) }]);
+		// Byte 4 is below the line, and four times its light is above it.
+		const four = writeMap('scale-four', {
+			width: 4,
+			height: 4,
+			lit: () => [4, 4, 4],
+			metadata: { scale: 4 },
+		});
+		expect(nodeOf((await report('--map', four, '--mesh', model)).report, 'scaled').nearBlack).toBe(
+			0,
+		);
+		const byte8 = writeMap('byte-eight', { width: 4, height: 4, lit: () => [8, 8, 8] });
+		// A line on the decode of byte 9 takes in byte 8; a line on byte 8's value leaves it out.
+		const raised = await report(
+			'--map',
+			byte8,
+			'--mesh',
+			model,
+			'--min-radiance',
+			String(decoded(9)),
+		);
+		expect(raised.code).toBe(1);
+		expect(nodeOf(raised.report, 'scaled').nearBlack).toBe(18);
+		expect(raised.report.map.minRadiance).toBe(decoded(9));
+		expect(raised.out).toContain('near-black below 0.00273 linear');
+		const onIt = await report(
+			'--map',
+			byte8,
+			'--mesh',
+			model,
+			'--min-radiance',
+			String(NEAR_BLACK_RADIANCE),
+		);
+		expect(nodeOf(onIt.report, 'scaled').nearBlack).toBe(0);
+		// At 0 nothing is near-black, and the exact zeros keep their own figure.
+		const black = writeMap('all-zero', { width: 4, height: 4, lit: () => null });
+		const none = await report(
+			'--map',
+			black,
+			'--mesh',
+			model,
+			'--min-radiance',
+			'0',
+			'--threshold',
+			'1',
+		);
+		expect(nodeOf(none.report, 'scaled')).toMatchObject({ zero: 18, nearBlack: 0 });
+		expect(none.report.map.figures?.loaded.radiance).toMatchObject({ zero: 16, nearBlack: 0 });
+	});
+
+	it('judges the filtered sample, so a sample between a near-black and a lit texel is lit', async () => {
+		// Columns 0 to 3 near-black, columns 4 to 7 lit.
+		const map = writeMap('half-dark', {
+			width: 8,
+			height: 4,
+			lit: (x) => (x < 4 ? [7, 7, 7] : LIT),
+		});
+		const model = await writeModel('half-dark', [
+			{ name: 'centre', corners: dot(3.5 / 8, 0.5 / 4, 0.01) },
+			{ name: 'edge', corners: dot(4 / 8, 0.5 / 4, 0.01) },
+		]);
+		const { report: result } = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'1',
+		);
+		expect(nodeOf(result, 'centre')).toMatchObject({ samples: 2, nearBlack: 2 });
+		expect(nodeOf(result, 'edge')).toMatchObject({ samples: 1, nearBlack: 0 });
+	});
+
+	it('gives the least direction length over the near-black samples alone, as a share of a unit vector', async () => {
+		// Rows 0 and 1 near-black, rows 2 and 3 lit. The 4 x 2 direction level holds +x in its
+		// columns 0 and 1 and -x in 2 and 3, so a sample at u 0.5 blends them to almost nothing.
+		const map = writeMap('dark-rows', {
+			width: 8,
+			height: 4,
+			lit: (_x, y) => (y < 2 ? [7, 7, 7] : LIT),
+			direction: { width: 4, height: 2, at: (x) => (x < 2 ? [127, 0, 0] : [-127, 0, 0]) },
+		});
+		const model = await writeModel('lengths', [
+			// A near-black sample of full length, and a lit sample at the seam.
+			{ name: 'both', corners: [...dot(1.5 / 8, 0.5 / 4, 0.01), ...dot(0.5, 3.5 / 4, 0.01)] },
+			{ name: 'dark-seam', corners: dot(0.5, 0.5 / 4, 0.01) },
+			{ name: 'lit-seam', corners: dot(0.5, 3.5 / 4, 0.01) },
+		]);
+		const { out, report: result } = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'1',
+		);
+		expect(result.map.faults).toEqual([]);
+		const both = nodeOf(result, 'both');
+		// The near-black dot sits on a texel centre, so it takes that centre and its centroid.
+		expect(both).toMatchObject({ samples: 3, nearBlack: 2 });
+		expect(both.leastLength).toBeCloseTo(1, 3);
+		const seam = nodeOf(result, 'dark-seam');
+		expect(seam.nearBlack).toBe(1);
+		// An rgb8 map's sRGB bytes blend opposing axes to a little more than nothing.
+		expect(seam.leastLength).toBeGreaterThan(0);
+		expect(seam.leastLength).toBeLessThan(SHORT_DIRECTION / 10);
+		expect(nodeOf(result, 'lit-seam')).toMatchObject({ nearBlack: 0, leastLength: null, short: 1 });
+		expect(out).toContain('66.7% near-black (2), whose least direction length is 1;');
+	});
+
+	it('counts the texels that the engine loader test counts as near-black', async () => {
+		// The four texels of the engine's own test of a load with `report: true`, which counts 2.
+		const texels = [
+			[7, 7, 7],
+			[8, 8, 8],
+			[0, 0, 7],
+			[200, 150, 100],
+		];
+		const path = writeMap('loader-four', {
+			width: 2,
+			height: 2,
+			lit: (x, y) => texels[y * 2 + x] ?? null,
+		});
+		const { code, out, report: result } = await report('--map', path);
+		expect(code).toBe(0);
+		expect(result.map.figures?.file.radiance).toMatchObject({ nearBlack: 2, nearBlackShare: 0.5 });
+		expect(result.map.figures?.loaded.radiance).toMatchObject({
+			nearBlack: 2,
+			nearBlackShare: 0.5,
+		});
+		expect(out).toContain('  file: 0% of 4 radiance texels exactly zero, 50% near-black,');
+	});
+
+	it("gives the near-black count of the loader's report for the map, at the loader's line", () => {
+		const path = writeMap('speckled', {
+			width: 6,
+			height: 5,
+			lit: (x, y) => [[0, 0, 0], [7, 7, 7], [8, 8, 8], [0, 0, 7], LIT][(x + 2 * y) % 5] ?? null,
+		});
+		const tool = readMap(path, 2);
+		// The report that a load with `report: true` builds, from the functions that it calls.
+		const { file, inFile, loaded } = loaderRead(path, 2);
+		const loader = lightMapReport(
+			lightMapShape(file, 2, true),
+			{ radiance: inFile },
+			{ radiance: loaded },
+		);
+		expect(tool.report.figures?.file.radiance).toEqual(loader.file.radiance);
+		expect(tool.report.figures?.loaded.radiance).toEqual(loader.loaded.radiance);
+		// Six texels of each of three dark kinds: the zeros, byte 7, and the texel whose largest
+		// channel is byte 7. Byte 8 is on the line. The padding fills the zeros from their
+		// neighbours, so the padded level holds none.
+		expect(loader.file.radiance).toMatchObject({ zero: 6, nearBlack: 18 });
+		expect(loader.loaded.radiance.zero).toBe(0);
+	});
+});
+
+describe('the holes', () => {
+	/** A map of `count` one-texel holes in a row, each a texel apart, and one hole two texels wide. */
+	const speckled = (name: string, count: number) =>
+		writeMap(name, {
+			width: 2 * count + 6,
+			height: 3,
+			lit: (x, y) =>
+				y === 1 && ((x % 2 === 1 && x < 2 * count) || x === 2 * count + 2 || x === 2 * count + 3)
+					? null
+					: LIT,
+		});
+
+	it("lists the worst holes, capped in print and in JSON alike, and counts all of them as the loader's W1440", async () => {
+		const count = LISTED_HOLES + 5;
+		const path = speckled('many-holes', count);
+		// A node samples the last one-texel hole.
+		const last = 2 * count - 1;
+		const model = await writeModel('last-hole', [
+			{ name: 'last', corners: dot((last + 0.5) / (2 * count + 6), 0.5, 0.01) },
+		]);
+		const { out, report: result } = await report(
+			'--map',
+			path,
+			'--mesh',
+			model,
+			'--padding',
+			'0',
+			'--threshold',
+			'1',
+		);
+		const { holes } = result.map;
+		expect(holes).toMatchObject({
+			count: count + 1,
+			texels: count + 2,
+			more: count + 1 - LISTED_HOLES,
+			cut: true,
+		});
+		expect(holes.listed).toHaveLength(LISTED_HOLES);
+		// The sampled hole first, then the wide one, then the others as found.
+		// The dot sits on the hole's texel centre: it takes that centre and its own centroid.
+		expect(holes.listed[0]).toMatchObject({
+			left: last,
+			texels: 1,
+			samples: 2,
+			nodes: [expect.stringMatching(/ last$/)],
+		});
+		expect(holes.listed[1]).toMatchObject({ left: 2 * count + 2, texels: 2, samples: 0 });
+		expect(holes.listed.slice(2).map((hole) => hole.left)).toEqual(
+			Array.from({ length: LISTED_HOLES - 2 }, (_, k) => 2 * k + 1),
+		);
+		expect(out).toContain(
+			`holes, worst first: ${LISTED_HOLES} of ${count + 1}, and ${count + 1 - LISTED_HOLES} more not listed`,
+		);
+		expect(out.match(/^ {4}hole \d+: /gm)).toHaveLength(LISTED_HOLES);
+		// The loader's W1440, from the functions that it calls, counts the texels of every hole.
+		const { file, loaded } = loaderRead(path, 0);
+		expect(lightMapFindings({ loadedRadiance: radianceStats(loaded) })).toEqual([
+			{ code: 'W1440', texels: count + 2, of: file.width * file.height },
+		]);
+		const read = readMap(path, 0);
+		expect(read.regions.reduce((sum, region) => sum + region.texels, 0)).toBe(count + 2);
+	});
+
+	it('ranks a hole that a sample touches first, then the larger, then the first found', () => {
+		const regions = [1, 5, 2, 5, 1].map((texels) => ({
+			texels,
+			left: 0,
+			top: 0,
+			right: 0,
+			bottom: 0,
+		}));
+		const holes = () => regions.keys();
+		expect(worstHoles(holes(), regions, () => false, 10)).toEqual([1, 3, 2, 0, 4]);
+		expect(worstHoles(holes(), regions, (hole) => hole === 4, 3)).toEqual([4, 1, 3]);
+		expect(worstHoles(holes(), regions, (hole) => hole === 0 || hole === 2, 3)).toEqual([2, 0, 1]);
+		expect(worstHoles(holes(), regions, () => false, 0)).toEqual([]);
+	});
+});
+
+describe('the pages', () => {
+	it("finds the map's pages as the engine does, from the site's root that --root names", async () => {
+		const site = join(scratch, 'site');
+		mkdirSync(join(site, 'maps'), { recursive: true });
+		const made = writeMap('rooted', { width: 2, height: 2, lit: () => LIT });
+		const path = join(site, 'maps', 'rooted.json');
+		writeFileSync(join(site, 'pages.bin'), readFileSync(join(scratch, 'rooted-radiance.bin')));
+		const metadata = JSON.parse(readFileSync(made, 'utf8'));
+		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: '/pages.bin?v=2' }));
+		const rooted = await report('--map', path, '--root', site);
+		expect(rooted.code).toBe(0);
+		expect(rooted.report.map.faults).toEqual([]);
+		// Without --root, the map's folder stands for the site's root.
+		const unrooted = await report('--map', path);
+		expect(unrooted.code).toBe(1);
+		expect(unrooted.report.map.faults[0]?.message).toMatch(
+			/^its radianceFile \/pages\.bin\?v=2 cannot be read: /,
+		);
+		// A page that another site serves cannot be read.
+		writeFileSync(
+			path,
+			JSON.stringify({ ...metadata, radianceFile: 'https://cdn.example/pages.bin' }),
+		);
+		const served = await report('--map', path, '--root', site);
+		expect(served.report.map.faults).toEqual([
+			{
+				code: null,
+				message:
+					'its radianceFile is served from another site, at https://cdn.example/pages.bin, so the command cannot read it',
+			},
+		]);
+	});
+});

@@ -18,6 +18,7 @@ export {
 	directionLevelSize,
 	directionSrgbBytes,
 	lightMapMemory,
+	lightMapShape,
 	markZeroRadiance,
 	payloadAddress,
 	radianceTexelBytes,
@@ -36,7 +37,7 @@ export interface DirectionPayload {
 	readonly height: number;
 }
 
-/** The zero texels of a radiance payload. */
+/** The zero and near-black texels of a radiance payload. */
 export interface RadianceStats {
 	readonly width: number;
 	readonly height: number;
@@ -50,6 +51,39 @@ export interface RadianceStats {
 	 * each other across and down: holes that lit texels enclose, rather than gutter.
 	 */
 	readonly enclosed: number;
+	/**
+	 * The near-black line that `nearBlack` used, in linear light after the map's scale: by default
+	 * `NEAR_BLACK_RADIANCE`.
+	 */
+	readonly minRadiance: number;
+	/**
+	 * The texels whose largest channel, in linear light after the map's scale, is below
+	 * `minRadiance`. The compare is strict. The zero texels count too whenever the line is above 0.
+	 */
+	readonly nearBlack: number;
+	/** `nearBlack` as a share of `texels`, from 0 to 1. */
+	readonly nearBlackShare: number;
+}
+
+/** The figures that `lightMapFindings` judges; it judges a warning only with its figures. */
+export interface LightMapFindingFigures {
+	/** The radiance as the load made it, padded: W1440 reads its enclosed texels. */
+	readonly loadedRadiance?: RadianceStats;
+	/** The direction file: W1441 reads its zero texels, and W1442 its texels off unit length. */
+	readonly fileDirection?: DirectionStats;
+	/** The direction level as the load made it: W1441 reads its zero texels under lit radiance. */
+	readonly loadedDirection?: DirectionStats;
+}
+
+/** A warning that a light map's figures raise, as the engine's loader raises it. */
+export interface LightMapFinding {
+	readonly code: 'W1440' | 'W1441' | 'W1442';
+	/** The texels at fault. */
+	readonly texels: number;
+	/** The texels of the payload that holds them. */
+	readonly of: number;
+	/** For W1441, true when the direction file holds only zero-length texels. */
+	readonly all?: boolean;
 }
 
 /** One enclosed zero region of a radiance payload: a hole that lit texels enclose. */
@@ -157,11 +191,42 @@ export declare const DIRECTION_TOLERANCE: 2;
 /** The length below which a stored direction leans toward the mesh's normal, as a share of one. */
 export declare const SHORT_DIRECTION: 0.25;
 
+/** The sRGB byte whose decode is the default near-black line: the bytes below it are black. */
+export declare const NEAR_BLACK_BYTE: 8;
+
 /**
- * The zero texels of a radiance payload, and those in holes that lit texels enclose. Throws an
- * `Error` when the payload's bytes do not match its size.
+ * The default near-black line, in linear light: the module's own sRGB decode of `NEAR_BLACK_BYTE`
+ * at scale 1, about 0.0024. The same value serves both encodings.
  */
-export declare function radianceStats(radiance: RadiancePayload): RadianceStats;
+export declare const NEAR_BLACK_RADIANCE: number;
+
+/**
+ * True when a decoded radiance is near-black: its largest channel, in linear light after the map's
+ * scale, is below `minRadiance` (by default `NEAR_BLACK_RADIANCE`). The compare is strict, so a
+ * value on the line is not black, and at a line of 0 nothing is.
+ */
+export declare function nearBlack(
+	red: number,
+	green: number,
+	blue: number,
+	minRadiance?: number,
+): boolean;
+
+/**
+ * The zero texels of a radiance payload, those in holes that lit texels enclose, and the texels
+ * below the near-black line `minRadiance`. Throws an `Error` when the payload's bytes do not match
+ * its size, or for a line that is not a finite number of 0 or more.
+ */
+export declare function radianceStats(
+	radiance: RadiancePayload,
+	minRadiance?: number,
+): RadianceStats;
+
+/**
+ * The warnings W1440, W1441 and W1442 that a light map's figures raise, by the rules of the
+ * engine's loader. A warning whose figures are not given is not judged.
+ */
+export declare function lightMapFindings(figures: LightMapFindingFigures): LightMapFinding[];
 
 /**
  * The enclosed zero regions of a radiance payload, which the walk of `radianceStats` counts, with
@@ -188,6 +253,7 @@ export declare function lightMapStats(
 	radiance: RadiancePayload,
 	direction?: DirectionPayload,
 	litRadiance?: RadiancePayload,
+	minRadiance?: number,
 ): LightMapStats;
 
 /**
@@ -199,7 +265,22 @@ export declare function lightMapReport(
 	shape: LightMapShape,
 	file: LightMapPayloads,
 	loaded?: LightMapPayloads,
+	minRadiance?: number,
 ): LightMapReport;
+
+/**
+ * The four texels around a texture coordinate and their weights, as the bilinear filter of
+ * `sampleRadiance` and `sampleDirection` reads them, clamped at the edges: the texels at the top
+ * left, top right, bottom left and bottom right, as indices row by row, then the weights across and
+ * down of the right and bottom texels. A coordinate on a texel's centre gives that texel all the
+ * weight.
+ */
+export declare function bilinearTexels(
+	width: number,
+	height: number,
+	u: number,
+	v: number,
+): [number, number, number, number, number, number];
 
 /**
  * Samples a radiance payload at a texture coordinate with a bilinear filter that clamps at the

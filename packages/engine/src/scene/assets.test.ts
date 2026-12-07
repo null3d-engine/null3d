@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
-import { directionLevelSize, lightMapMemory } from '../../baked-light/stats.js';
+import {
+	directionLevelSize,
+	lightMapMemory,
+	NEAR_BLACK_RADIANCE,
+} from '../../baked-light/stats.js';
 import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
@@ -1124,6 +1128,9 @@ describe('baked light files', () => {
 				zero: 0,
 				zeroShare: 0,
 				enclosed: 0,
+				minRadiance: NEAR_BLACK_RADIANCE,
+				nearBlack: 0,
+				nearBlackShare: 0,
 			});
 			expect(map.report?.loaded.direction).toMatchObject({
 				width: 1,
@@ -1138,6 +1145,33 @@ describe('baked light files', () => {
 				gpuBytes: 20,
 			});
 			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("counts the near-black texels in the report, at the module's line, with no warning", async () => {
+		const answers: Answers = served();
+		// Bytes 7 and 8 on every channel, byte 7 on blue alone, and a lit texel. The asset tool's
+		// lightmap-report test reads the same four texels.
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			7, 7, 7, 8, 8, 8, 0, 0, 7, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({
+					zero: 0,
+					minRadiance: NEAR_BLACK_RADIANCE,
+					nearBlack: 2,
+					nearBlackShare: 0.5,
+				});
+			expect(map.warnings).toEqual([]);
 		} finally {
 			warn.mockRestore();
 		}

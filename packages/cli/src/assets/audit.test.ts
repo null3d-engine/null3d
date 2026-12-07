@@ -681,6 +681,24 @@ describe('the loose files of a folder', () => {
 		]);
 	});
 
+	it('reads a light map whose metadata starts with a byte-order mark, as the engine does', async () => {
+		const marked = join(scratch, 'marked-light');
+		writeLightMap(join(marked, 'room.json'), 8, 4);
+		const text = readFileSync(join(marked, 'room.json'), 'utf8');
+		writeFileSync(join(marked, 'room.json'), `\uFEFF${text}`);
+		expect(readFileSync(join(marked, 'room.json')).subarray(0, 3)).toEqual(
+			Buffer.from([0xef, 0xbb, 0xbf]),
+		);
+		const report = await auditModels(marked);
+		expect(report.loose.map((record) => [record.path, record.kind, record.errors])).toEqual([
+			['room.json', 'light map', []],
+		]);
+		expect(report.loose[0]?.images.map((image) => image.name)).toEqual([
+			'room-radiance.bin',
+			'room-direction.bin',
+		]);
+	});
+
 	it("names each light map that the engine's loader refuses, with the engine's message", async () => {
 		const refused = join(scratch, 'refused-light');
 		writeLightMap(join(refused, 'tall.json'), 8, 4);

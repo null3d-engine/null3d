@@ -16,6 +16,7 @@
 // first file into a file of its own, which every page would then download at its start. So the
 // caller hands it the engine's objects and error class.
 
+import { needlePlacement } from '../../baked-light/placement.js';
 import type { EngineError } from '../errors/engine-error';
 import {
 	FLAG_OCCLUDER,
@@ -1805,14 +1806,15 @@ interface NodeLightMap {
 /**
  * The material options of a node's light map: its texture, the scale and offset that place the
  * bake on the mesh, and Needle's RGBM decode. Needle's offset counts rows from the top, so the
- * vertical one flips here.
+ * shared placement flips the vertical one.
  */
 function lightMapOptions(lightMap: NodeLightMap | undefined): StandardOptions {
 	if (!lightMap) return {};
+	const { repeat, offset } = needlePlacement(lightMap);
 	return {
 		lightMap: lightMap.texture,
-		lightMapRepeat: lightMap.scale,
-		lightMapOffset: [lightMap.offset[0], 1 - lightMap.scale[1] - lightMap.offset[1]],
+		lightMapRepeat: repeat,
+		lightMapOffset: offset,
 		lightMapDecode: 'rgbm',
 	};
 }

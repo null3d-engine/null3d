@@ -30,7 +30,7 @@ test('each module that the engine ships with a declaration file declares what it
 	const folders = declaredModules();
 	expect(Object.fromEntries(folders)).toEqual({
 		'levels/': ['planner', 'pieces'],
-		'baked-light/': ['half-float', 'payload', 'stats'],
+		'baked-light/': ['half-float', 'payload', 'placement', 'stats'],
 		'textures/': ['index', 'ktx2', 'memory'],
 		'quality/': ['settings'],
 	});
@@ -44,8 +44,8 @@ test('the declaration check finds a wrong return type, a wrong constant and an e
 	const returned = check(
 		plant(
 			'stats.d.ts',
-			'radianceStats(radiance: RadiancePayload): RadianceStats;',
-			'radianceStats(radiance: RadiancePayload): string;',
+			'\tminRadiance?: number,\n): RadianceStats;',
+			'\tminRadiance?: number,\n): string;',
 		),
 	);
 	expect(returned).toHaveLength(2);
