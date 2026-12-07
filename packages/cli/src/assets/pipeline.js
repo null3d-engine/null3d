@@ -338,7 +338,7 @@ function inputTextureExtras(inputTextures, images, outputs) {
 	const seen = new Set();
 	for (const [index, entry] of inputTextures.entries()) {
 		if (!entry || typeof entry !== 'object') continue;
-		const source = entry.source;
+		const source = entry.source ?? entry.extensions?.KHR_texture_basisu?.source;
 		const held =
 			entry.extras && typeof entry.extras === 'object' && Object.keys(entry.extras).length > 0
 				? entry.extras
