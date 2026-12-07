@@ -4,8 +4,7 @@
 // the texture padding and the UV checks read meshes here, so each of them reads strips, fans,
 // normalized integers and texture transforms in the same way.
 //
-// Every function reads a glTF-Transform document that `readModel` gave, which refuses a file that
-// requires KHR_meshopt_compression: glTF-Transform cannot decode it.
+// Every function reads a glTF-Transform document that `readModel` or `readModelToInspect` gave.
 //
 // The functions:
 // - `drawnPrimitives(doc)`: each primitive that the model's scene draws, once for each copy, with
@@ -17,7 +16,8 @@
 //   scene's frame.
 // - `slotCoordinates(info)`, `transformOf(transform)`, `vertexUvs(primitive, set, transform)` and
 //   `uvTriangles(primitive, set, transform)`: a set of texture coordinates, by vertex or by
-//   triangle corner, through a slot's texture transform.
+//   triangle corner, through a slot's texture transform, as the file holds them or rounded to the
+//   16-bit integers that the quantize step stores.
 // - `collapsedTriangle(...)` and `collapsedVertices(stored, a, b, c)`: the test that a triangle's
 //   texture coordinates have no area, the second on the values as the file stores them.
 // - `exactValues(accessor)` and `decodedValues(accessor)`: an accessor's values at full precision,
@@ -225,14 +225,20 @@ const AS_STORED = transformOf({ offset: [0, 0], rotation: 0, scale: [1, 1] });
  * @param {Primitive} primitive
  * @param {number} set
  * @param {ReturnType<typeof transformOf>} [transform]
+ * @param {ReadonlySet<Accessor>} [rounded] Streams to read as the 16-bit integers that the
+ *   quantize step would store them in.
  * @returns {Float32Array | null}
  */
-export function vertexUvs(primitive, set, transform = AS_STORED) {
+export function vertexUvs(primitive, set, transform = AS_STORED, rounded) {
 	const uv = primitive.getAttribute(`TEXCOORD_${set}`);
 	if (!uv) return null;
-	if (transform === AS_STORED) return decodedValues(uv);
+	const round = rounded?.has(uv) ?? false;
+	if (transform === AS_STORED && !round) return decodedValues(uv);
 	// The transform reads each value at full precision, before it rounds to a float.
 	const values = exactValues(uv);
+	if (round)
+		for (let i = 0; i < values.length; i++)
+			values[i] = Math.round(/** @type {number} */ (values[i]) * SIXTEEN_BIT_TOP) / SIXTEEN_BIT_TOP;
 	const out = new Float32Array(values.length);
 	for (let at = 0; at + 1 < values.length; at += 2)
 		transform(/** @type {number} */ (values[at]), /** @type {number} */ (values[at + 1]), out, at);
@@ -247,10 +253,11 @@ export function vertexUvs(primitive, set, transform = AS_STORED) {
  * @param {Primitive} primitive
  * @param {number} set
  * @param {ReturnType<typeof transformOf>} [transform]
+ * @param {ReadonlySet<Accessor>} [rounded] As {@link vertexUvs} takes it.
  * @returns {Float32Array}
  */
-export function uvTriangles(primitive, set, transform = AS_STORED) {
-	const uvs = vertexUvs(primitive, set, transform);
+export function uvTriangles(primitive, set, transform = AS_STORED, rounded) {
+	const uvs = vertexUvs(primitive, set, transform, rounded);
 	if (!uvs) return new Float32Array(0);
 	const corners = drawnCorners(primitive);
 	const out = new Float32Array(corners.length * 2);
@@ -262,8 +269,11 @@ export function uvTriangles(primitive, set, transform = AS_STORED) {
 	return out;
 }
 
+/** The 16-bit integer that stands for a texture coordinate of 1. */
+const SIXTEEN_BIT_TOP = 2 ** 16 - 1;
+
 /** One step of a texture coordinate stored in 16 bits: a sixteenth of a texel of a 4096 map. */
-export const SIXTEEN_BIT_STEP = 1 / 65535;
+export const SIXTEEN_BIT_STEP = 1 / SIXTEEN_BIT_TOP;
 
 /**
  * The share of a triangle's longest edge, squared, that the cross product of its edges must pass

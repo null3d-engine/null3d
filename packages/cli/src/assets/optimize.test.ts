@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type GLTF, NodeIO } from '@gltf-transform/core';
+import { Document, type GLTF, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRDracoMeshCompression } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import {
@@ -24,8 +24,10 @@ import {
 	readContainer,
 } from '../../../engine/src/scene/gltf-parse.ts';
 import { main } from '../cli.js';
+import { encodePng } from '../png.js';
 import { buildClusterModel } from './cluster-fixture.js';
 import { encodeOnce, encoderPool } from './encoder-pool.js';
+import { glbBytes, readGltfFile } from './glb-patch.js';
 import { lodOf, MSFTLod } from './lod-extension.js';
 import { findModels, parseOptimizeArgs } from './optimize.js';
 import {
@@ -408,6 +410,51 @@ describe('assets optimize on the test scene', () => {
 		);
 	});
 
+	it('refuses a model that requires KHR_meshopt_compression, and says why', async () => {
+		const path = join(scratch, 'khronos-meshopt.gltf');
+		const name = 'KHR_meshopt_compression';
+		writeFileSync(
+			path,
+			JSON.stringify({
+				asset: { version: '2.0' },
+				extensionsUsed: [name],
+				extensionsRequired: [name],
+			}),
+		);
+		await expect(optimizeModel(path, DEFAULT_OPTIONS, encode)).rejects.toThrow(
+			`khronos-meshopt.gltf requires ${name}, which the tool reads but cannot write back under that name: it would write EXT_meshopt_compression`,
+		);
+	});
+
+	it('names each extension it drops, and keeps the extras of every object that survives', async () => {
+		const file = readGltfFile(at(ASSET_SCENE.source));
+		const json = structuredClone(file.json);
+		json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), 'VENUE_installation'])];
+		json.extras = { root: 1 };
+		json.asset.extras = { asset: 1 };
+		json.scenes[0].extras = { scene: 1 };
+		json.nodes[0].extras = { node: 1 };
+		json.meshes[0].extras = { mesh: 1 };
+		json.materials[0].extras = { material: 1 };
+		json.textures[0].extras = { texture: 1 };
+		json.images[0].extras = { image: 1 };
+		const source = json.textures[0].source;
+		const path = join(scratch, 'extras.glb');
+		writeFileSync(path, glbBytes(JSON.stringify(json), file.bin, file.rest));
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(model.report.droppedExtensions).toEqual(['VENUE_installation']);
+		const out = glbJson(model.glb);
+		expect(out.extras).toEqual({ root: 1 });
+		expect(out.asset.extras).toMatchObject({ asset: 1 });
+		expect(out.scenes[0].extras).toEqual({ scene: 1 });
+		expect(out.nodes.some((node: any) => node.extras?.node === 1)).toBe(true);
+		expect(out.meshes.some((mesh: any) => mesh.extras?.mesh === 1)).toBe(true);
+		expect(out.materials.some((material: any) => material.extras?.material === 1)).toBe(true);
+		// A texture's entry and its image are separate objects in the file, and each keeps its extras.
+		expect(out.textures[source].extras).toEqual({ texture: 1 });
+		expect(out.images[0].extras).toEqual({ image: 1 });
+	});
+
 	it('reads Draco data, and writes the meshes without it', async () => {
 		const require = createRequire(import.meta.url);
 		const draco3d = require('draco3d');
@@ -717,6 +764,73 @@ describe('the command', () => {
 			expect(shared.models).toEqual(['a.glb', 'props/b.glb']);
 		// A second run into the same folder skips the files it wrote.
 		expect(findModels(input, output)).toHaveLength(2);
+	});
+
+	it('warns about a model it did not write that shares an image with black space', async () => {
+		// One image with two bright squares apart, and black between them. The run pads it around
+		// the islands of the model it writes. A second model under the output folder holds its own
+		// copy of the image and its islands on the other square, with black beside them.
+		const side = 64;
+		const data = new Uint8Array(side * side * 4);
+		for (let t = 0; t < side * side; t++) data.set([0, 0, 0, 255], t * 4);
+		const bright = [200, 60, 60, 255];
+		const squares: [number, number][] = [
+			[0, 0],
+			[32, 32],
+		];
+		for (const [x0, y0] of squares)
+			for (let y = y0; y < y0 + 16; y++)
+				for (let x = x0; x < x0 + 16; x++) data.set(bright, (y * side + x) * 4);
+		const image = encodePng({ width: side, height: side, data });
+		const model = (uvs: number[]) => {
+			const doc = new Document();
+			const buffer = doc.createBuffer();
+			const accessor = (type: 'VEC3' | 'VEC2' | 'SCALAR', array: Float32Array | Uint16Array) =>
+				doc
+					.createAccessor()
+					.setType(type)
+					.setArray(array as never)
+					.setBuffer(buffer);
+			const texture = doc.createTexture('tex').setImage(image).setMimeType('image/png');
+			const material = doc.createMaterial('m').setBaseColorTexture(texture);
+			const primitive = doc
+				.createPrimitive()
+				.setAttribute(
+					'POSITION',
+					accessor('VEC3', Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0)),
+				)
+				.setAttribute('TEXCOORD_0', accessor('VEC2', Float32Array.from(uvs)))
+				.setIndices(accessor('SCALAR', Uint16Array.of(0, 1, 2, 2, 1, 3)))
+				.setMaterial(material);
+			doc
+				.createScene()
+				.addChild(doc.createNode('part').setMesh(doc.createMesh('part').addPrimitive(primitive)));
+			return doc;
+		};
+		const square = (x: number, y: number) => [
+			x / side,
+			y / side,
+			(x + 16) / side,
+			y / side,
+			x / side,
+			(y + 16) / side,
+			(x + 16) / side,
+			(y + 16) / side,
+		];
+		const input = join(scratch, 'warn-in');
+		const output = join(input, 'out');
+		mkdirSync(output, { recursive: true });
+		writeFileSync(join(input, 'a.glb'), await new NodeIO().writeBinary(model(square(0, 0))));
+		writeFileSync(
+			join(output, 'variant.glb'),
+			await new NodeIO().writeBinary(model(square(32, 32))),
+		);
+		error.mockClear();
+		expect(await main(['assets', 'optimize', input, output, '--jobs', '1'])).toBe(0);
+		const printed = error.mock.calls.flat().join('\n');
+		expect(printed).toContain('variant.glb');
+		expect(printed).toContain('assets pad');
+		expect(printed).toContain('a.glb');
 	});
 
 	it('names a model it cannot read, and fails', async () => {

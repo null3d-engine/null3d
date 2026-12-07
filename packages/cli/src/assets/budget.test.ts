@@ -21,12 +21,19 @@ import {
 	truncateSync,
 	writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
+import {
+	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
+	KHRDracoMeshCompression,
+	KHRTextureBasisu,
+} from '@gltf-transform/extensions';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import * as gpu from '../../../engine/src/generated/gpu.ts';
 import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
@@ -52,6 +59,7 @@ import {
 import { budgetOf, GPU_PATHS } from './budget-file.js';
 import { encodePixels } from './encoder.js';
 import { lodOf } from './lod-extension.js';
+import { glTFIO } from './pipeline.js';
 import {
 	drawsOf,
 	MORPH_FORMAT_BIT,
@@ -1205,6 +1213,71 @@ describe('a scene', () => {
 		expect(budgetLines(bc7Only)).toContain(
 			`  over  scene, first view, textures in GPU memory on astc: ${shown} over ${shown} by 3 bytes; the budget file leaves astc out`,
 		);
+	});
+
+	/** The budget of a scene of one model of the props folder, with the model's name taken out. */
+	async function budgetOfOne(path: string) {
+		const name = basename(path);
+		const scene = join(folder, `${name}.json`);
+		const json = { models: [{ file: `props/${name}` }] };
+		writeFileSync(scene, JSON.stringify(json));
+		const result = await sceneBudget(scene, sceneOf(json, scene), undefined);
+		return JSON.parse(JSON.stringify(result).replaceAll(name, 'cup.glb'));
+	}
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(join(folder, 'props/cup.glb'));
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(folder, 'props/cup-meshopt'),
+		);
+		const ext = await budgetOfOne(older);
+		expect(ext.errors).toEqual([]);
+		expect(ext.models[0].placed.triangles).toBe(3);
+		expect(await budgetOfOne(newer)).toEqual(ext);
+	});
+
+	it('reads a model with Draco data as it reads the model without it', async () => {
+		const draco3d = createRequire(import.meta.url)('draco3d');
+		const io = new NodeIO()
+			.registerExtensions([KHRTextureBasisu, EXTMeshGPUInstancing, KHRDracoMeshCompression])
+			.registerDependencies({
+				'draco3d.encoder': await draco3d.createEncoderModule(),
+				'draco3d.decoder': await draco3d.createDecoderModule(),
+			});
+		const doc = await io.read(join(folder, 'props/cup.glb'));
+		doc.createExtension(KHRDracoMeshCompression).setRequired(true);
+		const path = join(folder, 'props/cup-draco.glb');
+		writeFileSync(path, await io.writeBinary(doc));
+		const plain = await budgetOfOne(join(folder, 'props/cup.glb'));
+		const draco = await budgetOfOne(path);
+		expect(draco.errors).toEqual([]);
+		expect(draco.models[0].placed).toEqual(plain.models[0].placed);
+		expect(draco.models[0].placed.triangles).toBe(3);
+	});
+
+	it('names a model once when its JSON reads but its data does not', async () => {
+		// The model's JSON reads, and the buffer file that it names is missing.
+		const json = {
+			asset: { version: '2.0' },
+			buffers: [{ byteLength: 36, uri: 'short.bin' }],
+			bufferViews: [{ buffer: 0, byteLength: 36 }],
+			accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+			meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+			nodes: [{ mesh: 0 }],
+			scenes: [{ nodes: [0] }],
+		};
+		writeFileSync(join(folder, 'props/short.gltf'), JSON.stringify(json));
+		const scene = join(folder, 'short.json');
+		writeFileSync(scene, JSON.stringify({ models: [{ file: 'props/short.gltf' }] }));
+		expect(await assets(['budget', scene])).toBe(1);
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		const line =
+			printed.split('\n').find((text) => text.includes('props/short.gltf cannot be read')) ?? '';
+		expect(line).toContain('error: props/short.gltf cannot be read: ');
+		expect(line.split('short.gltf')).toHaveLength(2);
 	});
 
 	it('names a file that cannot be read, and exits with 1', async () => {

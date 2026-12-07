@@ -20,6 +20,7 @@ import { NULL3D_CLUSTERS, Null3dClusters } from './cluster-extension.js';
 import { bandClusters, clusterSummary, planClusters, storeClusters } from './clusters.js';
 import { dedup, dedupAccessors } from './dedup.js';
 import { quantizeMeshes, reorderMeshes } from './geometry.js';
+import { MESHOPT, readGltfFile } from './glb-patch.js';
 import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import {
 	orderLevels,
@@ -42,7 +43,7 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, runImages, TEXTURE_FOLDER, textureCoverage } from './textures.js';
+import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
@@ -167,15 +168,30 @@ export const DRACO = 'KHR_draco_mesh_compression';
 let dracoDecoder;
 
 /**
- * The Khronos mesh compression extension that the tool's glTF library cannot decode. A file that
- * requires it is refused with a message that names it, ahead of the library's own message.
+ * The Khronos name of meshopt's extension, which the tool's glTF library does not know. A model
+ * that a command rewrites is refused when it requires it, with a message that names it, ahead of
+ * the library's own message.
  */
 export const KHR_MESHOPT = 'KHR_meshopt_compression';
 
 /**
- * Reads a model, and turns a reader's failure into a message that names the file. A model with
- * Draco data loads Draco's decoder first, so the tool rewrites it without Draco. A model that
- * requires KHR_meshopt_compression is refused, since the tool cannot read its meshes.
+ * A reader's failure as a message that names the file, with the reader's own error as its cause,
+ * for a caller that names the file its own way.
+ *
+ * @param {string} path
+ * @param {unknown} error
+ */
+const unreadable = (path, error) =>
+	new Error(
+		`${basename(path)} is not a glTF file the tool can read: ${error instanceof Error ? error.message : String(error)}`,
+		{ cause: error },
+	);
+
+/**
+ * Reads a model that a command rewrites, and turns a reader's failure into a message that names
+ * the file. A model with Draco data loads Draco's decoder first, so the tool rewrites it without
+ * Draco. A model that requires KHR_meshopt_compression is refused: the glTF library reads it only
+ * under the older EXT_meshopt_compression name, and would write that name.
  *
  * @param {NodeIO} io
  * @param {string} path
@@ -184,14 +200,59 @@ export async function readModel(io, path) {
 	const json = extname(path).toLowerCase() === '.gltf' ? readFileSync(path) : glbJson(path);
 	if (json.includes(KHR_MESHOPT) && requires(json, KHR_MESHOPT))
 		throw new Error(
-			`${basename(path)} requires ${KHR_MESHOPT}, which the tool cannot decode. Save it with EXT_meshopt_compression or without mesh compression`,
+			`${basename(path)} requires ${KHR_MESHOPT}, which the tool reads but cannot write back under that name: it would write EXT_meshopt_compression. Save it with EXT_meshopt_compression or without mesh compression`,
 		);
 	if (json.includes(DRACO)) await useDraco(io);
 	try {
 		return await io.read(path);
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`${basename(path)} is not a glTF file the tool can read: ${message}`);
+		throw unreadable(path, error);
+	}
+}
+
+/**
+ * Renames meshopt's Khronos extension in a glTF JSON to the older EXT_meshopt_compression, whose
+ * data and fields it shares, since the glTF library knows the older name only. The JSON is the
+ * reader's own copy.
+ *
+ * @param {any} json
+ */
+function asOlderMeshopt(json) {
+	const [newer, older] = MESHOPT;
+	for (const list of [json.extensionsUsed, json.extensionsRequired])
+		list?.forEach((/** @type {string} */ name, /** @type {number} */ i) => {
+			if (name === newer) list[i] = older;
+		});
+	for (const item of [...(json.bufferViews ?? []), ...(json.buffers ?? [])]) {
+		const extension = item.extensions?.[newer];
+		if (!extension) continue;
+		item.extensions[older] = extension;
+		delete item.extensions[newer];
+	}
+}
+
+/**
+ * Reads a model for a command that writes no model from it, such as an audit, a report or the
+ * texture padding, and turns a reader's failure into a message that names the file. A model that
+ * requires KHR_meshopt_compression is read under the older EXT_meshopt_compression name, whose
+ * data and fields it shares. A model with Draco data loads Draco's decoder first.
+ *
+ * @param {NodeIO} io
+ * @param {string} path
+ */
+export async function readModelToInspect(io, path) {
+	let jsonDoc;
+	try {
+		jsonDoc = await io.readAsJSON(path);
+	} catch (error) {
+		throw unreadable(path, error);
+	}
+	if ((jsonDoc.json.extensionsUsed ?? []).includes(DRACO)) await useDraco(io);
+	asOlderMeshopt(jsonDoc.json);
+	try {
+		return await io.readJSON(jsonDoc);
+	} catch (error) {
+		throw unreadable(path, error);
 	}
 }
 
@@ -200,7 +261,7 @@ export async function readModel(io, path) {
  *
  * @param {NodeIO} io
  */
-export async function useDraco(io) {
+async function useDraco(io) {
 	dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
 	io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
 }
@@ -255,14 +316,59 @@ export function tidyBuffers(doc) {
 }
 
 /**
+ * The extras that each output texture takes from the input's texture entries, and the input
+ * entries whose extras the output cannot keep. The reader gives one texture property for each
+ * image, in the images' order, so an entry's extras go on the texture of its source image. Entries
+ * that name one image become one texture, and a further entry's extras have no home. A count that
+ * differs from the output's means the mapping is unknown, and every entry's extras are named as
+ * dropped rather than moved to the wrong texture.
+ *
+ * @param {any[]} inputTextures The input JSON's texture entries.
+ * @param {number} images The count of the input JSON's image entries.
+ * @param {number} outputs The count of the output's texture entries.
+ * @returns {{ extras: (Record<string, unknown> | undefined)[], dropped: number[] }}
+ */
+function inputTextureExtras(inputTextures, images, outputs) {
+	const entries = inputTextures.map((_, index) => index);
+	/** @type {(Record<string, unknown> | undefined)[]} */
+	const extras = new Array(outputs).fill(undefined);
+	/** @type {number[]} */
+	const dropped = [];
+	if (images !== outputs) return { extras, dropped: entries };
+	const seen = new Set();
+	for (const [index, entry] of inputTextures.entries()) {
+		if (!entry || typeof entry !== 'object') continue;
+		const source = entry.source ?? entry.extensions?.KHR_texture_basisu?.source;
+		const held =
+			entry.extras && typeof entry.extras === 'object' && Object.keys(entry.extras).length > 0
+				? entry.extras
+				: undefined;
+		if (!Number.isInteger(source) || source < 0 || source >= outputs) {
+			if (held) dropped.push(index);
+			continue;
+		}
+		if (seen.has(source)) {
+			if (held) dropped.push(index);
+			continue;
+		}
+		seen.add(source);
+		if (held) extras[source] = held;
+	}
+	return { extras, dropped };
+}
+
+/**
  * A binary glTF file from a document, with each encoded texture named by its file's address
- * instead of held in the file, and the file's JSON.
+ * instead of held in the file, and the file's JSON. With the input's texture entries, each output
+ * texture takes its entry's extras, which the reader keeps only from the image entry.
  *
  * @param {NodeIO} io
  * @param {Document} doc
  * @param {Map<import('@gltf-transform/core').Texture, string>} uris
+ * @param {any[]} [inputTextures]
+ * @param {number} [inputImages]
  */
-async function writeGlb(io, doc, uris) {
+async function writeGlb(io, doc, uris, inputTextures, inputImages = 0) {
 	const { json, resources } = await io.writeJSON(doc, { format: Format.GLB });
 	doc
 		.getRoot()
@@ -275,6 +381,13 @@ async function writeGlb(io, doc, uris) {
 				delete image.mimeType;
 			}
 		});
+	const kept = inputTextures
+		? inputTextureExtras(inputTextures, inputImages, json.textures?.length ?? 0)
+		: { extras: [], dropped: [] };
+	json.textures?.forEach((texture, i) => {
+		const extras = kept.extras[i];
+		if (extras) texture.extras = extras;
+	});
 	const text = BufferUtils.pad(BufferUtils.encodeText(JSON.stringify(json)), 32);
 	const bin = Object.values(resources)[0];
 	const chunks = [chunk(text, 0x4e4f534a)];
@@ -285,7 +398,7 @@ async function writeGlb(io, doc, uris) {
 	view.setUint32(0, 0x46546c67, true);
 	view.setUint32(4, 2, true);
 	view.setUint32(8, length, true);
-	return { glb: BufferUtils.concat([header, ...chunks]), json };
+	return { glb: BufferUtils.concat([header, ...chunks]), json, droppedExtras: kept.dropped };
 }
 
 /** Bytes in a mebibyte. */
@@ -416,7 +529,8 @@ function chunk(data, type) {
 
 /**
  * Reads the images of a run's models and the triangles that read them, before any model
- * optimizes. A model that the tool cannot read adds nothing, and its own optimize names the fault.
+ * optimizes, at the texture coordinates that the outputs store. A model that the tool cannot read
+ * adds nothing, and its own optimize names the fault.
  *
  * @param {readonly string[]} paths
  * @param {(png: Uint8Array) => Promise<string>} [pngKey] Gives a PNG file's picture key, such as
@@ -469,6 +583,12 @@ export async function optimizeModel(path, options, encode, images) {
 	const start = performance.now();
 	const io = await glTFIO();
 	const doc = await readModel(io, path);
+	/** The file's own JSON, before the reader keeps only what it knows. */
+	const inputFile = readGltfFile(path);
+	/** The extensions that the file names, before the reader keeps the ones it knows. */
+	const inputExtensions = /** @type {string[]} */ (inputFile.json.extensionsUsed ?? []).filter(
+		(name) => typeof name === 'string',
+	);
 	const inputBytes = [path, ...namedFiles(path)].reduce(
 		(sum, file) => sum + readFileSync(file).byteLength,
 		0,
@@ -492,9 +612,10 @@ export async function optimizeModel(path, options, encode, images) {
 	const merged = dedup(doc);
 	const lightUvCheck = options.lightUvCheck ?? 'off';
 	const marked = lightUvCheck === 'off' ? undefined : markLightUvs(doc, options.lightUvSet ?? 1);
-	// The triangles that mark each texture's UV islands, before simplification and the levels of
-	// detail cut them or move the finest ones to stage files.
-	const coverage = options.texturePadding > 0 ? textureCoverage(doc) : new Map();
+	// The triangles that mark each texture's UV islands, at the texture coordinates that the output
+	// stores, before simplification and the levels of detail cut them or move the finest ones to
+	// stage files.
+	const coverage = options.texturePadding > 0 ? storedCoverage(doc) : new Map();
 	if (options.texturePadding > 0 && images)
 		for (const texture of doc.getRoot().listTextures()) {
 			const image = texture.getImage();
@@ -563,7 +684,13 @@ export async function optimizeModel(path, options, encode, images) {
 			.createExtension(MeshoptWithRotationFilter)
 			.setRequired(true)
 			.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
-	const { glb, json } = await writeGlb(io, doc, uris);
+	const { glb, json, droppedExtras } = await writeGlb(
+		io,
+		doc,
+		uris,
+		/** @type {any[]} */ (inputFile.json.textures ?? []),
+		/** @type {any[]} */ (inputFile.json.images ?? []).length,
+	);
 	refuseWhatTheEngineRefuses(json, glb.byteLength);
 	const report = modelReport(doc, {
 		name: basename(path),
@@ -581,5 +708,18 @@ export async function optimizeModel(path, options, encode, images) {
 		shaders,
 		ms: performance.now() - start,
 	});
-	return { glb, files, stages, report: lightUvs ? { ...report, lightUvs } : report };
+	/** The extensions that the input named and the output does not, which the tool cannot keep. */
+	const used = new Set(/** @type {string[]} */ (json.extensionsUsed ?? []));
+	const droppedExtensions = inputExtensions.filter((name) => !used.has(name));
+	return {
+		glb,
+		files,
+		stages,
+		report: {
+			...report,
+			droppedExtensions,
+			droppedExtras,
+			...(lightUvs && { lightUvs }),
+		},
+	};
 }

@@ -89,6 +89,19 @@ export function optionalValue(args, name, bare, values) {
 }
 
 /**
+ * A share from an option's text: a number from 0 to 1, such as 0.01 for one per cent.
+ *
+ * @param {string} option The option's name, such as `--fail-black-share`.
+ * @param {string} text
+ * @param {string} example
+ */
+export function readShare(option, text, example) {
+	const share = text.trim() === '' ? Number.NaN : Number(text);
+	if (Number.isFinite(share) && share >= 0 && share <= 1) return share;
+	throw new UsageError(`${option} takes a share from 0 to 1, such as ${example}, not "${text}"`);
+}
+
+/**
  * A number of seconds from an option's text: at least 0, or above 0 when `above` is set.
  *
  * @param {string} option The option's name, such as `--time`.
