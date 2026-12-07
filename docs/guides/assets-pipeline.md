@@ -244,7 +244,9 @@ Faces that read one color of a palette often have all three corners on one point
 
 An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands.
 
-The fill copies outward every texel that a triangle touches, with two exceptions. It skips a black texel whose center no triangle covers, and a black edge texel beside a bright inside texel. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill.
+The fill copies outward every texel that a triangle touches, except black texels of two kinds. A black texel whose center no triangle covers first takes the colors of the island's covered texels, and then spreads with them. A black edge texel beside a bright inside texel keeps its value, and does not spread.
+
+Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would otherwise spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill. Each step reads only texels that the fill keeps, so a second fill of its output changes nothing.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
 
