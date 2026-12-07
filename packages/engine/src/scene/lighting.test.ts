@@ -66,6 +66,7 @@ describe('the lighting report', () => {
 					directional: false,
 				},
 				envIntensity: 1,
+				environmentDiffuse: true,
 				probeReflections: true,
 				metalness: 0,
 				roughness: 1,
@@ -148,6 +149,27 @@ describe('the lighting report', () => {
 		expect(meshOf(report.meshes, 'Rail').lights).toEqual([]);
 		expect(codes(report)).toEqual(['W1446']);
 		expect(report.warnings[0]?.message).toContain('"Rail"');
+	});
+
+	test('gives no probe grid path to a material that drops the diffuse light of the sky', () => {
+		const { scene, materials, mesh, probeGrid, lightMap, environment } = lightingScene();
+		const plaster = materials.standard({ environmentDiffuse: false });
+		scene.createMesh({ name: 'Wall', mesh: mesh(true), material: plaster });
+		scene.setLightProbeGrid(probeGrid());
+		let report = scene.lightingReport();
+		expect(report.materials[0]?.environmentDiffuse).toBe(false);
+		expect(meshOf(report.meshes, 'Wall').paths).toEqual([]);
+		expect(codes(report)).toEqual(['W1446']);
+		expect(report.warnings[0]?.message).toContain('environmentDiffuse is false');
+
+		// The light map gives the diffuse light, and the environment keeps its reflection.
+		const baked = materials.standard({ environmentDiffuse: false, lightMap: lightMap('room') });
+		scene.createMesh({ name: 'Floor', mesh: mesh(true), material: baked });
+		scene.setEnvironment(environment());
+		report = scene.lightingReport();
+		expect(meshOf(report.meshes, 'Floor').paths).toEqual(['lightMap', 'environment']);
+		expect(meshOf(report.meshes, 'Wall').paths).toEqual(['environment']);
+		expect(report.warnings).toEqual([]);
 	});
 
 	test('names the envIntensity of 0 that leaves a dielectric black under an environment', () => {

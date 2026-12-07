@@ -69,7 +69,9 @@ The rules for one mesh:
   that lacks the second set of texture coordinates that its light map reads has no light-map path,
   and raises W1443.
 - The environment counts when the scene has one at an intensity above 0, and the material's
-  `envIntensity` is above 0. The probe grid counts on a material with a diffuse color.
+  `envIntensity` is above 0. The probe grid counts on a material with a diffuse color, unless its
+  `environmentDiffuse` is false ([D-450](D-450-light-mapped-surface-shading.md)). That option
+  keeps the reflection of the environment and the probes, so their paths stay.
 - A reflection probe counts when the device draws probes and the material's `envIntensity` is
   above 0. The material's `probeReflections` must not be false.
 - A light reaches a mesh when a camera that draws the mesh shares a layer with the light, as the

@@ -24,6 +24,7 @@ import {
 	MATERIAL_FEATURE_MULTIPLY,
 	MATERIAL_FEATURE_SHADOW_CATCHER,
 	MATERIAL_FEATURE_TRANSMISSION,
+	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_COLOR,
 	MATERIAL_PARAM_EMISSIVE,
@@ -49,7 +50,8 @@ import type { InstanceBatch, Mesh, Object3D, Scene } from './scene';
  * - `'emissive'`: the material's emissive color, at an emissive intensity above 0.
  * - `'environment'`: the scene's environment, from `scene.setEnvironment`, at an intensity above 0
  *   and a material `envIntensity` above 0.
- * - `'probeGrid'`: the scene's light probe grid, on a material with a diffuse color.
+ * - `'probeGrid'`: the scene's light probe grid, on a material with a diffuse color whose
+ *   `environmentDiffuse` is not false.
  * - `'reflectionProbe'`: the scene's reflection probes, on a material that takes their light.
  * - `'directLights'`: a scene light that lights a camera's view in which the mesh draws. An
  *   ambient or hemisphere light counts only on a material with a diffuse color.
@@ -112,6 +114,11 @@ export interface LightingReportMaterial {
 	} | null;
 	/** The factor of the scene environment's light on the material. */
 	readonly envIntensity: number;
+	/**
+	 * True when the material takes the diffuse light of the environment, the reflection probes and
+	 * the probe grid, as `environmentDiffuse` sets it. False keeps their reflection alone.
+	 */
+	readonly environmentDiffuse: boolean;
 	/** True when the material takes the light of the scene's reflection probes. */
 	readonly probeReflections: boolean;
 	/** The metalness factor, from 0 to 1. A metalness map can lower it texel by texel. */
@@ -214,6 +221,8 @@ const UNLIT = 128;
 const CUSTOM = 256;
 /** A shadow catcher, which draws no color of its own. */
 const SHADOWS_ONLY = 512;
+/** The material takes the diffuse light of the environment, the probes and the probe grid. */
+const SKY_DIFFUSE = 1024;
 
 /** Bits of the paths by which light reaches one mesh, in the order of `PATHS`. */
 const PATH_LIGHT_MAP = 1;
@@ -295,9 +304,10 @@ function materialLight(material: Material): number {
 	if (brightest(heap, row + MATERIAL_PARAM_COLOR) > 0 && !metal) bits |= DIFFUSE;
 	const emissive = brightest(heap, row + MATERIAL_PARAM_EMISSIVE);
 	if (emissive * (heap[row + MATERIAL_PARAM_EMISSIVE_INTENSITY] as number) > 0) bits |= EMITS;
+	const flags = heap[row + MATERIAL_ROW_FLAGS] as number;
+	if ((flags & MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE) === 0) bits |= SKY_DIFFUSE;
 	if ((heap[row + MATERIAL_PARAM_ENV_INTENSITY] as number) > 0) {
 		bits |= TAKES_ENVIRONMENT;
-		const flags = heap[row + MATERIAL_ROW_FLAGS] as number;
 		if ((flags & MATERIAL_FLAG_NO_PROBES) === 0) bits |= TAKES_PROBES;
 	}
 	const lightMap = material.drawnLightMap;
@@ -327,7 +337,7 @@ function pathsOf(bits: number, layers: number, light: SceneLight, second: boolea
 	if ((bits & EMITS) !== 0) paths |= PATH_EMISSIVE;
 	if (diffuse && (bits & LIGHT_MAP_LIT) !== 0 && second) paths |= PATH_LIGHT_MAP;
 	if ((bits & TAKES_ENVIRONMENT) !== 0 && light.environment) paths |= PATH_ENVIRONMENT;
-	if (diffuse && light.probeGrid) paths |= PATH_PROBE_GRID;
+	if (diffuse && (bits & SKY_DIFFUSE) !== 0 && light.probeGrid) paths |= PATH_PROBE_GRID;
 	if ((bits & TAKES_PROBES) !== 0 && light.probes) paths |= PATH_REFLECTION_PROBE;
 	if ((layers & light.lit) !== 0 || (diffuse && (layers & light.filled) !== 0))
 		paths |= PATH_DIRECT;
@@ -381,6 +391,8 @@ function noPathReason(bits: number, second: boolean, light: SceneLight): string 
 		return 'Its light map reads the second set of texture coordinates, which the mesh lacks, and no environment, probe or scene light reaches it.';
 	if (light.environment && (bits & TAKES_ENVIRONMENT) === 0)
 		return "Its material's envIntensity is 0, so the environment gives it nothing, and no probe or scene light reaches it.";
+	if (light.probeGrid && (bits & DIFFUSE) !== 0 && (bits & SKY_DIFFUSE) === 0)
+		return "Its material's environmentDiffuse is false, so the probe grid gives it nothing, and no environment, reflection probe or scene light reaches it.";
 	return 'No environment, probe or scene light reaches it, and its material has no light map, emissive color or unlit shading.';
 }
 
@@ -736,6 +748,7 @@ function materialEntry(
 						directional: material.drawnLightMapDirection,
 					},
 		envIntensity: value(MATERIAL_PARAM_ENV_INTENSITY),
+		environmentDiffuse: (bits & SKY_DIFFUSE) !== 0,
 		probeReflections: (value(MATERIAL_ROW_FLAGS) & MATERIAL_FLAG_NO_PROBES) === 0,
 		metalness: value(MATERIAL_PARAM_METALNESS),
 		roughness: value(MATERIAL_PARAM_ROUGHNESS),

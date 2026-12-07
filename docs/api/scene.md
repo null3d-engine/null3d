@@ -195,7 +195,7 @@ Every build gives the whole report, from the state that the sketch set. The call
 - `environment`: whether the scene has an environment, and its intensity.
 - `reflectionProbes`: the number of reflection probes that light the scene.
 - `probeGrid`: whether the scene has a light probe grid, and its intensity.
-- `materials`: each material that draws a listed mesh. An entry gives the material's name, its kind, its meshes and its light map, with the map's address, `uvSet`, intensity, bake scale and direction. It also gives `envIntensity`, `probeReflections`, the metalness, the roughness, the emissive strength and the transparency.
+- `materials`: each material that draws a listed mesh. An entry gives the material's name, its kind, its meshes and its light map, with the map's address, `uvSet`, intensity, bake scale and direction. It also gives `envIntensity`, `environmentDiffuse`, `probeReflections`, the metalness, the roughness, the emissive strength and the transparency.
 - `meshes`: each mesh object and each part of an instance batch, hidden or not. An entry gives the mesh's name, its material, whether it is visible, its light paths, its light map's address and the lights that reach it.
 - `warnings`: W1443 and W1446 for each visible mesh that raises them, each with a message that names the mesh and its material.
 
@@ -208,13 +208,13 @@ A material from a model file has the file's name for it, and another material sh
 | `lightMap` | The material's light map. It counts only on a material with a diffuse color, and on a mesh that has the set of texture coordinates that the map reads. |
 | `emissive` | The material's emissive color, at an emissive intensity above 0. |
 | `environment` | The scene's environment, at an intensity above 0, on a material whose `envIntensity` is above 0. |
-| `probeGrid` | The scene's light probe grid, on a material with a diffuse color. |
+| `probeGrid` | The scene's light probe grid, on a material with a diffuse color whose `environmentDiffuse` is not false. |
 | `reflectionProbe` | A reflection probe, on a material whose `envIntensity` is above 0 and whose `probeReflections` is not false. |
 | `directLights` | A scene light that lights a camera's view in which the mesh draws. An ambient or hemisphere light counts only on a material with a diffuse color. |
 | `unlit` | An unlit material, which draws its color as it is. |
 | `custom` | A custom material, whose own WGSL decides its light. |
 
-A material has a diffuse color when its color is above black, and its metalness is below 1 or a metalness map can lower it. A metal takes no light from a light map, a probe grid or an ambient light. So a metal under a light map alone draws black: give it an environment or a reflection probe.
+A material has a diffuse color when its color is above black, and its metalness is below 1 or a metalness map can lower it. A metal takes no light from a light map, a probe grid or an ambient light. So a metal under a light map alone draws black: give it an environment or a reflection probe. A material with `environmentDiffuse: false` keeps the reflection of the environment and the reflection probes, so those paths stay.
 
 The rules read flags, layers and values. They do not read places, so a point light's range, a spot light's cone and a probe's box do not limit a path. A light reaches a mesh when a camera that draws the mesh shares a layer with the light, as [Render layers](../concepts/render-layers.md) explains. A shadow catcher draws no color of its own, so it raises no W1446.
 

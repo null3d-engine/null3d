@@ -1416,6 +1416,7 @@ export interface LightingReport {
 export interface LightingReportMaterial {
 	readonly emissiveStrength: number;
 	readonly envIntensity: number;
+	readonly environmentDiffuse: boolean;
 	readonly kind: 'custom' | 'shadowCatcher' | 'standard' | 'unlit';
 	readonly lightMap: null | {
 		readonly address: null | string;
