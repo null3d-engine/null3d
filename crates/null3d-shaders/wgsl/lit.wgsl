@@ -357,7 +357,7 @@ var<private> debug_weight: f32 = 1.0;
 /// True when the material's directional light map weights the surface at the current fragment.
 var<private> debug_has_direction: bool = false;
 /// The light that the environment and the reflection probes give the current surface, and the
-/// light that every source gives it, which the `environment-share` lit channel compares.
+/// light that the channel's own shading drew, which the `environment-share` lit channel compares.
 var<private> debug_environment_light: vec3f = vec3f(0.0);
 var<private> debug_total_light: vec3f = vec3f(0.0);
 /// The weight view's mark for a surface with no directional light map, as sRGB.
@@ -2700,8 +2700,8 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     let layered = outgoing;
 #endif
 #ifdef DEBUG_CHANNEL
-    // The frame's light from every source: the reflected and transmitted light, with the coat's
-    // and sheen's layers, and without the surface's own emissive light.
+    // The light that the channel's own build drew: the reflected and transmitted light of the
+    // sources its bits carry, without the surface's own emissive light.
     debug_total_light = layered - s.emissive * engine_frame.output.exposure;
 #endif
     // The test comes last, after every derivative, which a discarded fragment still helps compute.
@@ -2811,8 +2811,8 @@ fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if channel == 3.0 {
         return finish(srgb_to_linear(normalize(s.normal) * 0.5 + 0.5), pixel.xy);
     }
-    // The share takes the frame's own light: drawing the surface's shading writes the light that
-    // the environment and the probes give it beside the light of every source.
+    // The share takes the channel's own light: drawing the surface's shading writes the light that
+    // the environment and the probes give it beside the light that the channel's build drew.
     let environment = dot(debug_environment_light, vec3f(0.2126, 0.7152, 0.0722));
     let total = dot(debug_total_light, vec3f(0.2126, 0.7152, 0.0722));
     let share = select(0.0, saturate(environment / total), total > 1e-6);

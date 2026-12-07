@@ -181,7 +181,8 @@ builds it with the `DEBUG_CHANNEL` definition:
   it.
 - `environment-share` draws the share of the light that the environment and the reflection probes
   give the surface, diffuse and reflection together. It is the luminance of their light, over the
-  luminance from every source. The share is clamped to 0 to 1. `light_surface` records both sums
+  luminance of the light that the channel's own build drew. The share is clamped to 0 to 1.
+  `light_surface` records both sums
   after it adds the environment's light and before any exposure or tone mapping.
 
 The frame's clock carries the channel in its spare fourth value, as a number. The value is 1 for
@@ -252,9 +253,10 @@ material's skin, morph, index-read instance, tangent frame, displacement, parall
 received shadows only. A pair with a feature the channel does not carry (an area light, a coat
 and sheen, a vertex colour, light through it, weighted blending, row values, an alpha test or a
 light probe grid) draws the shading without that feature's light, so its share is of the shading
-the channel drew, not of the frame's. The probe names every such feature of the picked pair in the
-answer's `limits` list, so a reader does not take the share for the frame's pixel. The skin pass's
-subsurface scatter is not part of it either. The docs, the probe's TSDoc and this record say which
+the channel drew, not of the frame's. The probe names every such feature of the picked pair that it
+checks in the answer's `limits` list, so a reader does not take the share for the frame's pixel. It
+does not check iridescence, anisotropy or an instance batch's row colours, which the channel also
+leaves out. The skin pass's subsurface scatter is not part of it either. The docs, the probe's TSDoc and this record say which
 light each side counts.
 
 Covering every lit bit was measured and rejected for now. Copying the lit and standard-maps

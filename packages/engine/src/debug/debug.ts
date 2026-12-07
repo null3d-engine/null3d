@@ -127,12 +127,14 @@ export interface PixelProbe {
 	 */
 	environmentShare: number | null;
 	/**
-	 * The features that the pair uses and the channels' builds leave out, in this order: `'an area
-	 * light'`, `'a coat'`, `'a sheen'`, `'vertex colours'`, `'light through the surface'`,
-	 * `'weighted blending'`, `'row values'`, `'an alpha test'` and `'a light probe grid'`. Each one
-	 * changes the frame's light without changing the light that the channel drew, so it makes the
-	 * environment share a share of the channel's shading rather than of the final pixel. Empty when
-	 * the pair uses none of them.
+	 * The features that the pair uses, the channels' builds leave out and the probe checks, in
+	 * this order: `'an area light'`, `'a coat'`, `'a sheen'`, `'vertex colours'`, `'light through
+	 * the surface'`, `'weighted blending'`, `'row values'`, `'an alpha test'` and `'a light probe
+	 * grid'`. Each one changes the frame's light without changing the light that the channel drew,
+	 * so it makes the environment share a share of the channel's shading rather than of the final
+	 * pixel. The channel also leaves out iridescence, anisotropy and an instance batch's row
+	 * colours, which the probe does not check, so an empty list does not by itself prove that the
+	 * share is of the frame's pixel. Empty when the pair uses none of the checked features.
 	 */
 	limits: string[];
 	/** The light around the point. */
@@ -208,10 +210,11 @@ export interface Debug {
 	 * mesh that lacks the light map's texture coordinates, or no light regime.
 	 *
 	 * The channel builds leave out some light that a frame draws. The answer's `limits` names each
-	 * such feature that the pair uses: an area light, a coat, a sheen, vertex colours, light through
-	 * the surface, weighted blending, row values, an alpha test or a light probe grid. While that
-	 * list is not empty, `environmentShare` is the environment's share of the light that the channel
-	 * drew, not of the frame's pixel.
+	 * such feature that the pair uses and the probe checks: an area light, a coat, a sheen, vertex
+	 * colours, light through the surface, weighted blending, row values, an alpha test or a light
+	 * probe grid. It does not check iridescence, anisotropy or an instance batch's row colours,
+	 * which the channel also leaves out. While that list is not empty, `environmentShare` is the
+	 * environment's share of the light that the channel drew, not of the frame's pixel.
 	 */
 	probePixel(x: number, y: number): Promise<PixelProbe>;
 	/**
