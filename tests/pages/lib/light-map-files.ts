@@ -65,3 +65,24 @@ export function halfRadiance(srgb: Uint8Array, scale = 1): Uint8Array {
 	}
 	return new Uint8Array(halves.buffer);
 }
+
+/**
+ * An `rgba16float` radiance payload with a square block of its texels set to one linear color, alpha
+ * 1: a value that an 8-bit map cannot hold, such as a texel a bake leaves slightly negative.
+ */
+export function withHalfBlock(
+	payload: Uint8Array,
+	width: number,
+	[first, top, side]: readonly [number, number, number],
+	rgb: readonly [number, number, number],
+): Uint8Array {
+	const out = new Uint8Array(payload);
+	const halves = new Uint16Array(out.buffer);
+	for (let y = top; y < top + side; y++)
+		for (let x = first; x < first + side; x++) {
+			const at = (y * width + x) * 4;
+			for (let c = 0; c < 3; c++) halves[at + c] = toHalfFloat(rgb[c] as number);
+			halves[at + 3] = toHalfFloat(1);
+		}
+	return out;
+}

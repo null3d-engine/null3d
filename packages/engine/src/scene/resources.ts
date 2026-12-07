@@ -1941,7 +1941,7 @@ export interface StandardValues extends MaterialOptions {
 	 * The least light that a light map's texels draw, in the units of the file's decoded light:
 	 * linear, 0 or more, and 0 by default. Every texel below it draws this value, before
 	 * `lightMapIntensity` and the direction's weight. A bake should lift its own darkest texels;
-	 * this is the renderer's guarantee for a map that cannot be run again. It applies only above
+	 * this is the renderer's guarantee for a map that cannot be baked again. It applies only above
 	 * 0, so a half-float map's small negative texels draw as they do without it.
 	 */
 	lightMapMinRadiance?: number;

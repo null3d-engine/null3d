@@ -97,6 +97,19 @@ describe('the lighting report', () => {
 		expect(report.warnings).toEqual([]);
 	});
 
+	test("reports a material's least radiance under its light map", async () => {
+		const { scene, materials, mesh, lightMap } = lightingScene();
+		const plaster = materials.standard({
+			name: 'Plaster',
+			color: '#ffffff',
+			lightMap: lightMap('room'),
+			lightMapMinRadiance: 0.25,
+		});
+		scene.createMesh({ name: 'Wall', mesh: mesh(2), material: plaster });
+		const report = await scene.lightingReport();
+		expect(report.materials[0]?.lightMap?.minRadiance).toBe(0.25);
+	});
+
 	test('gives a metal under a light map no path until an environment or a probe reaches it', async () => {
 		const { scene, materials, mesh, lightMap, environment, reach } = lightingScene();
 		const brass = materials.standard({

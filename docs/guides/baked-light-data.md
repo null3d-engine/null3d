@@ -293,9 +293,12 @@ An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back
 A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels draw black, and the patch looks like a missing light map rather than a dark corner. The material option `lightMapMinRadiance` gives every texel a least radiance:
 
 ```ts
-for (const file of hall.materialValues)
+for (const file of hall.materialValues) {
+  // An unlit material takes no light map, and neither does one with a coat or a sheen.
+  if (file.unlit || file.values.clearcoat !== undefined) continue;
   for (const material of file.materials)
     material.set({ lightMapMinRadiance: 0.05 });
+}
 ```
 
 - The value is linear and in the units of the file's decoded radiance. The floor applies to each channel after the file's `scale`, and before `lightMapIntensity` and the direction's weight. A map of another scale therefore keeps the same least radiance.

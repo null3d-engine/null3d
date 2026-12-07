@@ -9,8 +9,10 @@
 // first two bands under a tilted normal map, it returns the largest step between each half of the
 // second band and the first band's half beside it, pixel by pixel, and the mean of each first half.
 // Over each relief quad and the map quad it returns how much the grid changes the light, and how
-// evenly. It also returns the map's zero and near-black blocks under a material's least radiance,
-// on each route that a sketch can give it.
+// evenly. The floored relief quad shows a floor above the band's light with the direction, so its
+// halves say whether the weight shades the floored light. It also returns the map's zero and
+// near-black blocks under a material's least radiance, on each route that a sketch can give it, and
+// the half-float map's small negative block without the option and with it.
 import { color, createEngine } from '@null3d/engine';
 import type { Frame } from './lib/frame-difference';
 import { run } from './lib/result';
@@ -25,6 +27,8 @@ const MAP = { x0: -0.64, y0: 0.76, x1: 0.64, y1: 1.4, width: 128, height: 64 } a
  * `band` in the world.
  */
 const RELIEF = { rgb8: -1.28, half: 0.64, y1: 0.4, band: 0.32 } as const;
+/** The left edge of the relief quad whose material carries a floor above the band's light. */
+const ORDER_RELIEF = 1.36;
 
 /** The quads whose light from the probe grid the page compares, by their corners in the world. */
 const GRID_QUADS = {
@@ -64,6 +68,8 @@ const TEXELS = {
 	zeroRadiance: [112, 32],
 	/** The near-black radiance in the fourth band, below the zero block. */
 	nearBlack: [101, 49],
+	/** The small negative radiance that only the half-float map holds. */
+	negative: [113, 53],
 } as const;
 const POINTS = {
 	metal: [-1.5, -0.9],
@@ -276,6 +282,9 @@ run('lightmap-regression', async () => {
 				shown[`plain:${encoding}`] as Frame,
 			);
 			reliefs[`${light}${encoding}`] = relief(shown['plain:rgb8'] as Frame, RELIEF[encoding]);
+			// The floored relief quad carries the same map with the direction, so its light is the
+			// floor's, shaded by the weight.
+			reliefs[`${light}order`] = relief(shown['plain:rgb8'] as Frame, ORDER_RELIEF);
 		}
 		return shown;
 	};
@@ -285,6 +294,11 @@ run('lightmap-regression', async () => {
 	const floors: Record<string, Record<string, Block>> = {};
 	for (const name of ['floor:set', 'floor:uniform', 'floor:scale4', 'floor:half4'])
 		floors[name] = blocks(await show(name));
+	// A block of small negative radiance in the half-float map: without the option it draws as it does
+	// without a least radiance, and with it the floor lifts it.
+	const negatives: Record<string, Block> = {};
+	for (const name of ['negative:plain', 'negative:floor'])
+		negatives[name] = blocks(await show(name)).negative as Block;
 	// The map quad goes back to the map with its direction, which the grid's comparison reads.
 	await show('directional:half');
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
@@ -314,6 +328,7 @@ run('lightmap-regression', async () => {
 		reliefs,
 		gridLights,
 		floors,
+		negatives,
 		failures,
 	};
 });

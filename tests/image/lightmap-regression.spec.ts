@@ -16,7 +16,8 @@
 // which lit texels enclose, and W1441 for the zero-length directions under lit radiance. A
 // material's `lightMapMinRadiance` lifts the zero and near-black blocks to one level, given at
 // creation, with `set` and with `setUniform`, and through a map of another scale and its
-// half-float copy.
+// half-float copy. A small negative texel in the half-float map draws as it does without the
+// option, which must leave it alone, and the floor above 0 lifts it.
 // The map with its direction must draw every pixel of the quad as the plain map does, since the
 // quad has no normal map: a mean over a block would hide a line one pixel wide.
 // Under a normal map tilted 45 degrees, the weight differs from 1, and the relief quads show the
@@ -67,6 +68,8 @@ interface LightmapRegressionResult {
 	reliefs: Record<string, { top: ReliefHalf; bottom: ReliefHalf }>;
 	gridLights: Record<string, { spread: number; change: number }>;
 	floors: Record<string, Record<string, Block>>;
+	/** The half-float map's small negative block without the option and with it. */
+	negatives: Record<string, Block>;
 	failures: string[];
 	error?: string;
 }
@@ -135,6 +138,11 @@ const LEAST_GRID_CHANGE = 0.1;
  * and the output encodes sRGB, as the lit band's own figures show.
  */
 const FLOOR = 0.05;
+/**
+ * The least lift that the floored relief quad draws over the plain one: its floor is above the
+ * band's light, so every texel rises to it.
+ */
+const LEAST_ORDER_LIFT = 8;
 /** The engine's sRGB encoding of linear color from 0 to 1. */
 const encode = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 const FLOORED = Math.round(encode(FLOOR / Math.PI) * 255);
@@ -196,6 +204,11 @@ for (const { gpu, tier } of PATHS)
 				)
 				.join(', ')}`,
 		);
+		console.log(
+			`LIGHTMAPREGRESSION ${tier} negative: ${Object.entries(result.negatives)
+				.map(([route, block]) => `${route} ${block.rgb.map((c) => c.toFixed(1)).join('/')}`)
+				.join(', ')}`,
+		);
 
 		// Both maps reach the shader with every zero direction of the file.
 		expect(result.ready.formats).toEqual(['rgba8unorm', 'rgba16float']);
@@ -255,6 +268,20 @@ for (const { gpu, tier } of PATHS)
 		}
 		// The half-float copy holds the same light.
 		expectNear(frames['plain:half']?.lit, frames['plain:rgb8']?.lit, SAME, 'the half-float map');
+		// The floored relief quad carries the floor with the direction: the floor lifts the band's
+		// light, and the weight shades the lifted light, which a floor after the weight would draw flat.
+		const order = result.reliefs.order;
+		const plainRelief = result.reliefs.rgb8;
+		expect(order, 'the floored relief quad').toBeDefined();
+		expect(
+			Math.abs((order?.bottom.mean ?? 0) - (order?.top.mean ?? 0)),
+			'the floored relief quad halves',
+		).toBeGreaterThan(LEAST_RELIEF);
+		const orderMean = ((order?.top.mean ?? 0) + (order?.bottom.mean ?? 0)) / 2;
+		const plainMean = ((plainRelief?.top.mean ?? 0) + (plainRelief?.bottom.mean ?? 0)) / 2;
+		expect(orderMean - plainMean, 'the floor lift over the relief').toBeGreaterThan(
+			LEAST_ORDER_LIFT,
+		);
 
 		const plain = frames['plain:rgb8'] ?? {};
 		const probe = frames.probe ?? {};
@@ -309,4 +336,17 @@ for (const { gpu, tier } of PATHS)
 						`${route}: the ${place} block, channel ${c}`,
 					).toBeLessThanOrEqual(TWO_PLACES);
 			}
+		// A small negative texel in the half-float map draws as it does without the least radiance,
+		// which must leave it alone, and the floor above 0 lifts it.
+		expect(
+			result.negatives['negative:plain']?.max,
+			'the negative block without the option',
+		).toBeLessThanOrEqual(BLACK);
+		const flooredNegative = result.negatives['negative:floor'];
+		expect(flooredNegative, 'the negative block under the floor').toBeDefined();
+		for (let c = 0; c < 3; c++)
+			expect(
+				Math.abs((flooredNegative?.rgb[c] ?? 0) - FLOORED),
+				`the negative block, channel ${c}`,
+			).toBeLessThanOrEqual(TWO_PLACES);
 	});

@@ -73,7 +73,10 @@ weight with no guard, with a floor of a quarter on the bake's term and a cap of 
 | A 60/40 blend of the same pair | 0.263 | 1.172 | 1.172 |
 
 A zero direction leans to the mesh's normal. Under a normal map it then weights `(1 + s·n) / 2`,
-and the relief shades as under light from straight above the surface.
+and the relief shades as under light from straight above the surface. The lean uses the mesh's
+normal, not the shaded normal: against the shaded normal the weight's denominator becomes `1 + n·s`
+after normalization, which gives `2 / (1 + n·s)`. That brightens every relief valley and inverts the
+relief.
 
 The rows from the back face down are bakes that a renderer makes on purpose:
 
