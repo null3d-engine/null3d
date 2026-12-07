@@ -417,11 +417,13 @@ padding does and not a formula.
 The audit's gutter, pure black and near black shares equal the before figures of the pad's report
 for the same file. That holds in PNG, JPEG, ETC1S and UASTC.
 
-The pad decides by its own test whether to write an image again. It writes a KTX2 file that
-`assets optimize` padded with a ring of 1 or 2, since its ring of 8 copies the islands' edges
-there. Past the narrow ring, the optimizer's fill left averages of farther islands, which levels 2
-and 3 blend in. So the audit at the default ring names the islands beside them, and at the file's
-own ring it names none.
+The pad decides by its own test whether to write an image again. A KTX2 file that `assets optimize`
+padded with a ring of 1 or 2 keeps its bytes. Past the narrow ring, the optimizer's fill left bright
+averages of farther islands, which levels 2 and 3 blend in.
+
+A second encode would move that color no closer. So the audit at the default ring names the islands
+beside them, and at the file's own ring it names none. The pad writes only an image whose space still
+holds dark texels within reach, as an image that the optimizer left with no ring does.
 
 The encode noise of each type comes from a sweep of the audit at noise figures from 8 to 48. The
 correctly padded textures are the outputs of `assets optimize` with its ring of 8, and of

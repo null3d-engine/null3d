@@ -1086,7 +1086,9 @@ For each texture, the report gives these facts:
 
 The report of `assets pad` gives the same shares of the space between islands, as `gutter`, `gutterBlack.before` and `gutterNearBlack.before`.
 
-Take an image that `assets optimize` padded with a ring of 1 or 2. Past that ring it holds averages of farther islands, which mip levels 2 and 3 blend in. So the audit at the default ring names the islands beside them, and `assets pad` writes the image again. At the image's own ring, such as `--texture-padding 2`, the audit names none.
+Take an image that `assets optimize` padded with a ring of 1 or 2. Past that ring it holds averages of farther islands. Mip levels 2 and 3 blend those averages in. So the audit at the default ring names the islands beside them.
+
+Those texels are bright, so `assets pad` keeps the image: a second encode would move that color no closer. It writes an image only when dark texels lie within reach, as in one the optimizer left with no ring. At the image's own ring, such as `--texture-padding 2`, the audit names none.
 
 The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them. Last, it gives its nearest stray texel of another color within the audit's reach, with the first mip level that reads it. The report also names the limit that `--fail-dark-share` set, or null.
 
