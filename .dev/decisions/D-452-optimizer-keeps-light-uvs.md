@@ -74,10 +74,11 @@ a source model and an optimized one, and say how much the padding would cover.
 - Every command that reads a model without rewriting it reads every model that `assets pad`
   reads. A file that requires `KHR_meshopt_compression` gives the same result as its copy under
   `EXT_meshopt_compression`.
-- The pad and the optimizer write a lossy page again only when a fill would change a texel that
-  a mip level shows beside an island. That is the texture audit's stray rule. A page with no such
-  texel keeps its bytes, since a second encode loses detail. A KTX2 file's padding mark records
-  the ring that a tool wrote. The mark never decides.
+- The pad and the optimizer write a lossy page again only when a fill would move a dark texel that
+  a mip level shows beside an island, and that is not the islands' own dark. A bright texel of
+  another color is a seam to the audit, but not one that a second encode repairs, so it does not
+  trigger the encode. A page with no such dark texel keeps its bytes, since a second encode loses
+  detail. A KTX2 file's padding mark records the ring that a tool wrote. The mark never decides.
 - The black gate counts the gutter texels that are dark, within the padding's reach, and not the
   islands' own dark. It is a share of the gutter. `assets pad --fail-black-share` fails an image
   that the pad keeps above the limit. `assets audit --fail-black-share` fails any image above it.
@@ -223,11 +224,11 @@ from center-covered island texels. The other 42 take up to a third of it from pa
 texels at 17 to 209 of 255, which can only lift them. None takes any weight from a texel of the
 space between islands.
 
-A second trace takes each dark ring texel's nearest island texel by the distance transform. 128
-are nearest a texel of the island around them, and 88 another island's texel. Both definitions
+A second trace takes each dark ring texel's nearest island texel by the distance transform. 125
+are nearest a texel of the island around them, and 91 another island's texel. Both definitions
 agree on the color's source: it is an island's own, never the gap's black. The ring average can
 reach a neighbour island when two lie within two texels, which is why the second trace counts
-another island's texel for 88.
+another island's texel for 91.
 
 A probe counts the texels whose centers only one of the float and the rounded outlines covers.
 Of those, it counts the ones that end dark beside a bright island, at the fill's own dark limit.
@@ -452,10 +453,12 @@ The gate's figure is checked against the reviewer's standard. `assets pad` wrote
 of 29 pages, and the audit passes every one of them, with the islands' own black left out.
 
 A raw export fails it. The reviewer's edge atlas holds 91.2 per cent of its gutter black in a PNG,
-and 84.6 in a JPEG. SheenChair's occlusion map holds 24.8, and TextureTransformMultiTest's test
-map 22.3. A second encode may leave figures such as the dragon's 0.0005 per cent of ETC1S block
-error. They lie below the 1 per cent that a marked image allows. A dark material's painted-in
-shading passes the 0.2 note. It fails only the option's own limit.
+and 84.6 in a JPEG. SheenChair's occlusion map holds 24.8. TextureTransformMultiTest's test map
+passes: its gate figure is 0.006 per cent (0.00 printed), so `--fail-black-share 0.01` exits 0. Its
+22.3 per cent is whole-gutter black, which the rule leaves out as the islands' own; 21.8 per cent
+of its island texels are dark. A second encode may leave figures such as the dragon's 0.0005 per
+cent of ETC1S block error. They lie below the 1 per cent that a marked image allows. A dark
+material's painted-in shading passes the 0.2 note. It fails only the option's own limit.
 
 A PNG keeps its texels, but one image of TextureTransformMultiTest serves color and data slots.
 The pad fills it once, in linear light, and the audit fills the copy that the data slots read as

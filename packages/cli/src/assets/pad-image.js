@@ -240,8 +240,10 @@ function fill(pixels, source, masks, job, format, levels, lossy) {
 				: 'padding changes none of it',
 			seam,
 		};
+	// Only dark texels that a fill would move are a seam this command repairs. A bright texel of
+	// another color shows too, but a second encode would move it no closer to the island.
 	return {
-		kept: seam.stray > 0 ? undefined : 'no texel between its islands needs a second encode',
+		kept: seam.dark > 0 ? undefined : 'no dark texel between its islands needs a second encode',
 		seam,
 	};
 }

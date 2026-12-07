@@ -595,6 +595,7 @@ describe('assets pad', () => {
 		expect(run.code).toBe(1);
 		expect(run.err).toContain('over the black share limit');
 		expect(reportImage(report, 'base').gutterSeam).toBeGreaterThan(0.01);
+		expect(JSON.parse(readFileSync(report, 'utf8')).failBlackShare).toBe(0.01);
 		// Without the gate, the same run keeps the image and exits 0.
 		expect((await pad(input, join(scratch, 'gate-kept-free.glb'))).code).toBe(0);
 		// A padded output keeps no such black, so the gate passes on a second run of pad.

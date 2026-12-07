@@ -19,6 +19,7 @@ import { imageOf, readGltfFile } from './glb-patch.js';
 import { imageType } from './image-files.js';
 import { inputFiles, MODEL_FILE } from './optimize.js';
 import { readIslands } from './pad.js';
+import { fullLevels } from './pad-image.js';
 import { DEFAULT_TEXTURE_PADDING, KIND_ORDER, PAINTED_DARK } from './padding.js';
 import { glTFIO } from './pipeline.js';
 import { shownBytes } from './report.js';
@@ -264,6 +265,9 @@ export function parseAuditArgs(args) {
  * @property {Failure[]} failures
  * @property {Failure[]} waived
  * @property {string} blackRule What the black share counts.
+ * @property {number | null} failBlackShare The limit that `--fail-black-share` set, or null.
+ * @property {number | null} failDarkShare The limit that `--fail-dark-share` set, or null.
+ * @property {number} markedBlackShare The limit above which a marked KTX2 image fails by default.
  */
 
 /** The texels that the black share counts, as the report states it. */
@@ -483,7 +487,7 @@ async function readModel(path, base, measures, reader, padding) {
 					mimeType,
 					width: entry.width,
 					height: entry.height,
-					levels: entry.levels,
+					levels: mimeType === 'image/ktx2' ? entry.levels : fullLevels(entry.width, entry.height),
 					kind: kinds[index] ?? 'data',
 					padding,
 					coverages: [],
@@ -1109,6 +1113,9 @@ export async function auditModels(input, budget, root, gates = {}) {
 		totals: figuresOf(models, loose),
 		...outcome,
 		blackRule: BLACK_RULE,
+		failBlackShare: gates.failBlackShare ?? null,
+		failDarkShare: gates.failDarkShare ?? null,
+		markedBlackShare: MARKED_BLACK_GATE,
 	};
 }
 

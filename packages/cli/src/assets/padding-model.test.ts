@@ -696,16 +696,11 @@ describe('texture padding', () => {
 	});
 
 	it('keeps the format of a KTX2 input that it encodes again', async () => {
-		const path = await writeModel('etc1s-normal', ISLANDS, {
-			base: islandPng(ISLANDS),
-			normal: await islandKtx2(ISLANDS, 'normal', 'etc1s', NORMAL),
+		const path = await writeModel('etc1s-color', ISLANDS, {
+			base: await islandKtx2(ISLANDS, 'color', 'etc1s'),
 		});
 		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, textureQuality: 'high' }, encode);
-		expect(textureFile(model, 'normal').record).toMatchObject({
-			kind: 'normal',
-			codec: 'etc1s',
-			padding: 8,
-		});
+		expect(textureFile(model, 'base').record).toMatchObject({ codec: 'etc1s', padding: 8 });
 	});
 
 	it('names a material whose KTX2 metal-rough map it keeps without the roughness bake', async () => {

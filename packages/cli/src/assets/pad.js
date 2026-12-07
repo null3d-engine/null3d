@@ -40,11 +40,13 @@ With a folder, the output is a folder, and each model keeps its place in it. The
 model names, such as .bin buffers and image files, are written beside it.
 
 A ring of texels next to each island copies the island's edge, and the rest of the space takes
-the averages of the islands nearby. An image whose space the fill changes is written again in
-its own format and at its own size: a PNG as a lossless PNG with its bit depth and channels, a
-JPEG as a JPEG of quality 95, and a KTX2 file of Basis Universal data in its own format with its
-own level count. Every other image keeps its bytes. The report gives, for each image, the share
-of its texels between islands and the share of pure black texels before and after.
+the averages of the islands nearby. A PNG whose space the fill changes is written again as a
+lossless PNG with its bit depth and channels. A JPEG is written as a JPEG of quality 95, and a
+KTX2 file in its own format, but only when the fill would move a dark texel between islands that
+a mip level would show beside an island; a bright texel of another color is left as it is. Each
+image keeps its size and level count. Every other image keeps its bytes. The report gives, for
+each image, the share of its texels between islands and the share of pure black texels before and
+after.
 
 Options:
   --texture-padding <texels>   The ring of texels around each UV island that copies its edge,
@@ -503,7 +505,7 @@ export async function run(args) {
 		mkdirSync(dirname(report), { recursive: true });
 		writeFileSync(
 			report,
-			`${JSON.stringify({ texturePadding: padding, ...(failBlackShare !== undefined && { failBlackShare }), models }, null, '\t')}\n`,
+			`${JSON.stringify({ texturePadding: padding, failBlackShare: failBlackShare ?? null, models }, null, '\t')}\n`,
 		);
 	}
 	if (failed > 0) console.error(`${counted(failed, 'model')} failed`);

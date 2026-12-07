@@ -169,6 +169,7 @@ export function parseTextureAuditArgs(args) {
  * @property {number} unread The textures that triangles read but whose pixels the tool did not
  *   read, so that it cannot say whether their islands are at risk.
  * @property {boolean} pass False when an island is at risk, or a texture is unread.
+ * @property {number | null} [failDarkShare] The limit that `--fail-dark-share` set, or null.
  */
 
 /**
@@ -485,6 +486,7 @@ export async function run(args) {
 	try {
 		const doc = await readModelToInspect(await glTFIO(), input);
 		result = await auditTextures(doc, input, padding, (job) => pool.encode(job));
+		result.failDarkShare = failDarkShare ?? null;
 	} catch (error) {
 		console.error(`${shownPath(input)}: ${error instanceof Error ? error.message : String(error)}`);
 		return 1;

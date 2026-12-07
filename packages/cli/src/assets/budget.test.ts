@@ -1259,10 +1259,10 @@ describe('a scene', () => {
 	});
 
 	it('names a model once when its JSON reads but its data does not', async () => {
-		// The buffer holds 4 bytes, and its view asks for 36.
+		// The model's JSON reads, and the buffer file that it names is missing.
 		const json = {
 			asset: { version: '2.0' },
-			buffers: [{ byteLength: 4, uri: 'data:application/octet-stream;base64,AAAAAA==' }],
+			buffers: [{ byteLength: 36, uri: 'short.bin' }],
 			bufferViews: [{ buffer: 0, byteLength: 36 }],
 			accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
 			meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
@@ -1274,7 +1274,8 @@ describe('a scene', () => {
 		writeFileSync(scene, JSON.stringify({ models: [{ file: 'props/short.gltf' }] }));
 		expect(await assets(['budget', scene])).toBe(1);
 		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
-		const line = printed.split('\n').find((text) => text.includes('cannot be read')) ?? '';
+		const line =
+			printed.split('\n').find((text) => text.includes('props/short.gltf cannot be read')) ?? '';
 		expect(line).toContain('error: props/short.gltf cannot be read: ');
 		expect(line.split('short.gltf')).toHaveLength(2);
 	});

@@ -648,9 +648,8 @@ describe('assets texture-audit', () => {
 
 	/**
 	 * Pads a model's one image with `assets pad`, and checks that the pad's report gives the
-	 * audit's figures for the image before its fill, and that the pad writes the image again when
-	 * the audit says the padding would raise its covered share. Returns the padded model's path,
-	 * and whether the pad wrote the image again.
+	 * audit's figures for the image before its fill. Returns the padded model's path, and whether
+	 * the pad wrote the image again.
 	 */
 	async function padAgrees(input: string) {
 		const texture = (await audit(input)).json?.textures[0];
@@ -666,18 +665,16 @@ describe('assets texture-audit', () => {
 		expect(image?.gutter).toBe(texture?.gutter ?? -1);
 		expect(image?.gutterBlack?.before).toBe(texture?.gutterBlack ?? -1);
 		expect(image?.gutterNearBlack?.before).toBe(texture?.gutterNearBlack ?? -1);
-		if ((texture?.covered?.padded ?? 0) > (texture?.covered?.now ?? 0))
-			expect(image?.padded).toBe(true);
 		return { output, padded: image?.padded };
 	}
 
 	it('reads the KTX2 files of assets optimize, and finds nothing at risk once it pads them', async () => {
 		const path = await writeModel('chair-source', chair(chairPng()));
 		// Each image padded with a ring has nothing at risk through the levels that its ring keeps
-		// a texel wide. Whether `assets pad`, with its ring of 8, writes each image again: it keeps
-		// an image that the tool padded with a ring as wide. It writes one padded with a narrower
-		// ring again, though no black lies in it, since its ring copies the islands' edges where
-		// the narrower pad left averages of farther islands.
+		// a texel wide. Whether `assets pad`, with its ring of 8, writes each image again: it fills an
+		// image whose space still holds dark texels within reach. It keeps an image that an earlier
+		// fill left bright, even where the audit names its islands at risk of another color: a
+		// second encode moves that color no closer.
 		const runs = [
 			{ folder: 'etc1s-bare', args: ['--texture-padding', '0'], ring: 0, repad: true },
 			{
@@ -688,8 +685,8 @@ describe('assets texture-audit', () => {
 			},
 			{ folder: 'etc1s-8', args: [], ring: 8, repad: false },
 			{ folder: 'uastc-8', args: ['--texture-quality', 'high'], ring: 8, repad: false },
-			{ folder: 'etc1s-1', args: ['--texture-padding', '1'], ring: 1, repad: true },
-			{ folder: 'etc1s-2', args: ['--texture-padding', '2'], ring: 2, repad: true },
+			{ folder: 'etc1s-1', args: ['--texture-padding', '1'], ring: 1, repad: false },
+			{ folder: 'etc1s-2', args: ['--texture-padding', '2'], ring: 2, repad: false },
 		];
 		for (const { folder, args, ring, repad } of runs) {
 			const out = join(scratch, folder);
@@ -1289,8 +1286,7 @@ describe('assets texture-audit', () => {
 		const dark = await painted('painted');
 		expect(dark.json?.textures[0]?.dark).toBeGreaterThan(0.9);
 		expect(dark.out).toContain('shading may be painted into the color map');
-		const gated = await run(
-			'texture-audit',
+		const gated = await audit(
 			await writeModel(
 				'painted-gate',
 				squares(SQUARES, () => [50, 40, 30, 255], { space: [50, 40, 30, 255] }),
@@ -1300,6 +1296,7 @@ describe('assets texture-audit', () => {
 		);
 		expect(gated.code).toBe(1);
 		expect(gated.err).toContain('over the dark share limit');
+		expect(gated.json?.failDarkShare).toBe(0.5);
 		const loose = await painted('painted-jpeg', 90);
 		expect(loose.json?.textures[0]?.dark).toBeGreaterThan(0.2);
 		// A mask cuts the island's texels out, so their dark paint is not shown and does not count.

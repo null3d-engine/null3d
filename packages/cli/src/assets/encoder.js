@@ -362,7 +362,7 @@ async function ktx2Texture(job) {
 		wrapOf(/** @type {CoverageGroup[]} */ (job.coverage)),
 		job.kind,
 	);
-	return seam.stray > 0 ? texture : 'no texel between its islands needs a second encode';
+	return seam.dark > 0 ? texture : 'no dark texel between its islands needs a second encode';
 }
 
 /**

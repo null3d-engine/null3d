@@ -3,6 +3,7 @@
 // between UV islands and the share of pure black texels, from its decoded pixels.
 import { decodeKtx2, ktx2Size, paddingMark } from './encoder.js';
 import { decodeImage, JPEG_FRAMES } from './images.js';
+import { fullLevels } from './pad-image.js';
 import {
 	centerMask,
 	DEFAULT_TEXTURE_PADDING,
@@ -243,7 +244,9 @@ export function imageHeader(bytes, mimeType) {
 export async function measureImage(job) {
 	const { width, height } = job;
 	const padding = job.padding ?? DEFAULT_TEXTURE_PADDING;
-	const levels = job.levels ?? 1;
+	// The engine makes every level down to one texel for a PNG or JPEG, as `assets pad` and the
+	// texture audit read them; a KTX2 file stores its own count.
+	const levels = job.mimeType === 'image/ktx2' ? (job.levels ?? 1) : fullLevels(width, height);
 	const kind = job.kind ?? 'data';
 	const rules = job.alpha ?? job.coverages.map(() => null);
 	const gutters = job.coverages.map((coverage) =>

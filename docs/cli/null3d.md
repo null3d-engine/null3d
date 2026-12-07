@@ -901,7 +901,7 @@ It writes an image again at its own size, and only when the fill changes its spa
 - A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own color space and level count. It takes the padding mark, which records its ring.
 - A later run decides by the pixels. It fills a KTX2 file again when the space still holds black that a mip level would show beside an island. Otherwise it keeps the bytes. The mark never blocks a repair.
 
-A second encode of a JPEG or KTX2 file loses a little detail. Such a file is written again only when the fill leaves a texel between its islands that a mip level would show as another color. That is the rule of [assets texture-audit](#assets-texture-audit). A file with no such texel keeps its bytes.
+A second encode of a JPEG or KTX2 file loses a little detail. Such a file is written again only when the fill would move a dark texel between its islands that a mip level would show beside an island, and that is not the islands' own dark. That is the black gate's figure. A bright texel of another color is a seam to [assets texture-audit](#assets-texture-audit), but a second encode moves it no closer to the island, so it does not trigger the encode. A file with no such dark texel keeps its bytes.
 
 Every other image keeps its bytes. That covers an image that no triangle reads, and one that the fill barely changes. It also covers a WebP image, or another type that the tool cannot read. The report names each one and the reason.
 
@@ -911,7 +911,7 @@ The report has one line for each image. It gives the image's kind and size and t
 
 Last, it gives the share of the space between islands that is dark black a fill would show beside an island. That is the figure that `--fail-black-share` gates. A filled image leaves no such texel. An image that the command keeps with such black fails the gate when the share passes the limit.
 
-Pure black means red, green and blue all 0. Near black means each of them at most the format's dark limit. The JSON file holds the same figures for each image.
+Pure black means red, green and blue all 0. Near black means each of them at most the format's dark limit. The JSON file holds the same figures for each image, and the limit that `--fail-black-share` set, or null.
 
 The command copies the buffers and images that a `.gltf` or `.glb` file names, beside the output. An image file that several models of a folder name takes the islands of every model that reads it.
 
@@ -1017,7 +1017,7 @@ Each exception waives one limit of an image for the models that its globs match.
 
 The same file can hold the load limits that [`assets budget`](#assets-budget) checks. This command passes over them.
 
-The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
+The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read. It also names the limits: `failBlackShare` and `failDarkShare` hold what the options set, or null, and `markedBlackShare` holds the share above which a marked KTX2 image fails by default.
 
 The command exits with 1 when a limit fails, an image passes the black or dark share gate, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
 
@@ -1088,7 +1088,7 @@ The report of `assets pad` gives the same shares of the space between islands, a
 
 Take an image that `assets optimize` padded with a ring of 1 or 2. Past that ring it holds averages of farther islands, which mip levels 2 and 3 blend in. So the audit at the default ring names the islands beside them, and `assets pad` writes the image again. At the image's own ring, such as `--texture-padding 2`, the audit names none.
 
-The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them. Last, it gives its nearest stray texel of another color within the audit's reach, with the first mip level that reads it.
+The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them. Last, it gives its nearest stray texel of another color within the audit's reach, with the first mip level that reads it. The report also names the limit that `--fail-dark-share` set, or null.
 
 This is the report of a chair whose atlas packs its islands close, with pure black between them. The leg's author painted its color 15 texels out by hand:
 
