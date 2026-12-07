@@ -255,6 +255,14 @@ fill covers the whole ring, so after padding the share is the islands and the ri
 The difference is what `--texture-padding` would add. The fill runs on a copy of the decoded
 pixels, through `padIslands`, so the figure is what the padding does and not a formula.
 
+The audit's gutter, pure black and near black shares equal the before figures of the pad's
+report for the same file. That holds in PNG, JPEG, ETC1S and UASTC. When the covered share would rise,
+`assets pad` writes the image again.
+
+The converse does not hold. Take a KTX2 file that `assets optimize` padded with a ring of 1 or 2.
+The pad writes it again, since its ring of 8 copies the islands' edges where the narrower pad left
+averages. No black lies there, so the audit's share does not rise, and no island is at risk.
+
 The islands are the runs of texels, joined by sides or corners, whose centers the triangles
 cover. These are the texels that the padding keeps.
 

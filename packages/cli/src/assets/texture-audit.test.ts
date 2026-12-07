@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Document, type TextureInfo } from '@gltf-transform/core';
 import {
 	EXTMeshoptCompression,
@@ -13,6 +13,7 @@ import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { webpHeader } from '../../../../tests/pages/lib/image-headers.ts';
 import { run as assets } from '../assets.js';
 import { encodePng } from '../png.js';
+import type { PadImageRecord } from './pad.js';
 import { glTFIO } from './pipeline.js';
 import type { TextureAuditReport } from './texture-audit.js';
 import { auditReach, firstLevel } from './texture-audit-image.js';
@@ -486,21 +487,51 @@ describe('assets texture-audit', () => {
 		return texture;
 	}
 
+	/**
+	 * Pads a model's one image with `assets pad`, and checks that the pad's report gives the
+	 * audit's figures for the image before its fill, and that the pad writes the image again when
+	 * the audit says the padding would raise its covered share. Returns the padded model's path,
+	 * and whether the pad wrote the image again.
+	 */
+	async function padAgrees(input: string) {
+		const texture = (await audit(input)).json?.textures[0];
+		const output = join(dirname(input), 'padded', basename(input));
+		const report = `${output}.json`;
+		expect((await run('pad', input, output, '--report', report)).code).toBe(0);
+		log.mockClear();
+		error.mockClear();
+		const pad: { models: { images: PadImageRecord[] }[] } = JSON.parse(
+			readFileSync(report, 'utf8'),
+		);
+		const image = pad.models[0]?.images[0];
+		expect(image?.gutter).toBe(texture?.gutter ?? -1);
+		expect(image?.gutterBlack?.before).toBe(texture?.gutterBlack ?? -1);
+		expect(image?.gutterNearBlack?.before).toBe(texture?.gutterNearBlack ?? -1);
+		if ((texture?.covered?.padded ?? 0) > (texture?.covered?.now ?? 0))
+			expect(image?.padded).toBe(true);
+		return { output, padded: image?.padded };
+	}
+
 	it('reads the KTX2 files of assets optimize, and finds nothing at risk once it pads them', async () => {
 		const path = await writeModel('chair-source', chair(chairPng()));
+		// Whether `assets pad`, with its ring of 8, writes each image again. It keeps an image that
+		// the tool padded with a ring as wide. It writes one padded with a narrower ring again,
+		// though no black lies in it, since its ring copies the islands' edges where the narrower
+		// pad left averages of nearby islands.
 		const runs = [
-			{ folder: 'etc1s-bare', args: ['--texture-padding', '0'], padded: false },
+			{ folder: 'etc1s-bare', args: ['--texture-padding', '0'], padded: false, repad: true },
 			{
 				folder: 'uastc-bare',
 				args: ['--texture-padding', '0', '--texture-quality', 'high'],
 				padded: false,
+				repad: true,
 			},
-			{ folder: 'etc1s-8', args: [], padded: true },
-			{ folder: 'uastc-8', args: ['--texture-quality', 'high'], padded: true },
-			{ folder: 'etc1s-1', args: ['--texture-padding', '1'], padded: true },
-			{ folder: 'etc1s-2', args: ['--texture-padding', '2'], padded: true },
+			{ folder: 'etc1s-8', args: [], padded: true, repad: false },
+			{ folder: 'uastc-8', args: ['--texture-quality', 'high'], padded: true, repad: false },
+			{ folder: 'etc1s-1', args: ['--texture-padding', '1'], padded: true, repad: true },
+			{ folder: 'etc1s-2', args: ['--texture-padding', '2'], padded: true, repad: true },
 		];
-		for (const { folder, args, padded } of runs) {
+		for (const { folder, args, padded, repad } of runs) {
 			const out = join(scratch, folder);
 			expect((await run('optimize', path, out, ...args)).code).toBe(0);
 			log.mockClear();
@@ -509,6 +540,7 @@ describe('assets texture-audit', () => {
 			const model = join(out, 'chair-source.glb');
 			const texture = await (padded ? expectPadded(model) : expectBare(model));
 			expect(texture?.mimeType).toBe('image/ktx2');
+			expect((await padAgrees(model)).padded).toBe(repad);
 		}
 	});
 
@@ -524,11 +556,10 @@ describe('assets texture-audit', () => {
 		// The JPEG's encode leaves its black near black, which the fill of a lossy file replaces.
 		expect((await expectBare(jpegPath))?.mimeType).toBe('image/jpeg');
 		for (const input of [pngPath, jpegPath]) {
-			const output = input.replace(/\.glb$/, '-padded.glb');
-			expect((await run('pad', input, output)).code).toBe(0);
-			log.mockClear();
-			error.mockClear();
+			const { output } = await padAgrees(input);
 			await expectPadded(output);
+			// The pad's own output needs no second pad.
+			expect((await padAgrees(output)).padded).toBe(false);
 		}
 	});
 

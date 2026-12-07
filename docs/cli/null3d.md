@@ -1044,10 +1044,12 @@ For each texture, the report gives these facts:
 
 - Its kind, type, size and mip levels.
 - The material slots that read it, each with its set of texture coordinates, and whether a texture transform moves the set.
-- The share of its texels between islands, and the share of those that are pure black and near black. `assets pad --report` gives the same shares as `gutter` and `gutterBlack.before`.
+- The share of its texels between islands, and the share of those that are pure black and near black.
 - The share of the texture that the islands' colors cover now, and after the padding's fill. They cover the island texels, and the texels of the padding's ring that hold no black that the fill would replace. The difference is what `--texture-padding` would add.
 - The islands at risk of dark seams, the earliest mip level first. Each line gives the island's texels, its bounds in u and v, its nearest black and its nearest other island.
 - The three closest pairs of islands, with the texels between them.
+
+The report of `assets pad` gives the same shares of the space between islands, as `gutter`, `gutterBlack.before` and `gutterNearBlack.before`. When the covered share would rise, `assets pad` writes the image again. It may also write an image whose share would not rise, such as one padded with a narrower ring. Its fill changes colors other than black too.
 
 The JSON file holds the same figures, with a record for each island. That record gives the island's texels, its bounds in texels, and the meshes whose triangles draw it. It also gives its nearest other island and the texels between them, and its nearest black with the first mip level that reads it.
 
