@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import {
 	BAKED_LIGHT_FORMAT,
 	type BakedLightMapFile,
-	checkLightMapPayloads,
 	LIGHT_MAP_VERSION,
 	type LightMapChecks,
 	type LightMapMetadata,
 	lightMapFileMemory,
+	lightMapTextures,
+	measuresPayloads,
 	metadataWarnings,
 	readBakedLight,
 	readLightMapPayloads,
@@ -16,10 +17,11 @@ import {
 } from './baked-light';
 import { Environment } from './environment';
 import { toHalfFloat } from './half-float';
+import { checkLightMapPayloads } from './light-map-checks';
 import { bakeProbes, LightProbeGridData } from './light-probes';
 import type { RaycastBatchHits } from './queries';
 import type { Scene } from './scene';
-import type { Texture } from './textures';
+import type { Texture, Textures } from './textures';
 
 const LIGHT = join(import.meta.dir, '../../../../tests/pages/assets/light');
 
@@ -370,7 +372,7 @@ test('a metadata member named __proto__ stays a member and changes no prototype'
 	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 	expect(Object.isFrozen(Object.getOwnPropertyDescriptor(metadata, '__proto__')?.value)).toBe(true);
 	// The member's proofOnly is not the metadata's own, so it raises no W1444.
-	const memory = lightMapFileMemory(file, 0);
+	const memory = lightMapFileMemory(file, 0, false);
 	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
 	expect(metadataWarnings(file, ADDRESS, memory, room, 0)).toEqual([]);
 });
@@ -563,7 +565,13 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	const room = { engineRoomBytes: -1, textureBudgetBytes: 0 };
 	/** The warnings of a map's metadata, with `inFlight` bytes of other loads. */
 	const warn = (file: BakedLightMapFile, given: Partial<typeof room>, inFlight = 0) =>
-		metadataWarnings(file, ADDRESS, lightMapFileMemory(file, 8), { ...room, ...given }, inFlight);
+		metadataWarnings(
+			file,
+			ADDRESS,
+			lightMapFileMemory(file, 8, false),
+			{ ...room, ...given },
+			inFlight,
+		);
 	const file = mapFile(4, 4);
 	expect(warn(file, {})).toEqual([]);
 	const [warning] = warn({ ...file, metadata: { ...file.metadata, proofOnly: true } }, {});
@@ -579,6 +587,11 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 	expect(engine.map((each) => each.code)).toEqual(['W1445']);
 	expect(engine[0]?.message).toContain(
 		`light map ${ADDRESS}: its two levels need 160.0 MiB of engine memory, past the 150.0 MiB that the memory has left under its maximum`,
+	);
+	// The heap figure: the two files, 140 MiB; the padding's masks, copies and lists, 240 MiB; and
+	// the buffer of both levels, 160 MiB.
+	expect(engine[0]?.message).toContain(
+		"The load also makes up to 540.0 MiB of arrays on the page's JavaScript heap",
 	);
 	// The budget weighs the map's own levels, since the budget drops other textures' levels.
 	const budget = warn(big, { textureBudgetBytes: 128 * MiB });
@@ -601,6 +614,72 @@ test('a proof-only map raises W1444, and a map past a memory limit raises W1445'
 		'under its maximum, so the load can fail for lack of memory; its levels take',
 	);
 });
+
+test('the memory estimate counts every array that the load makes, and the most each can take', () => {
+	// One lit radiance texel and one lit direction texel leave every other texel to the padding,
+	// whose ring of 1 leaves zero texels for the loaded figures. The direction file is not at its
+	// level's size, so the load resamples it.
+	const file = mapFile(8, 6, 'rgba16float', true, 5, 7);
+	const radiance = new Uint8Array(8 * 6 * 8);
+	radiance.set([0, 60, 0, 60, 0, 60, 0, 60], 9 * 8);
+	const direction = new Int8Array(5 * 7 * 3);
+	direction.set([0, 127, 0], 12 * 3);
+	const checks: LightMapChecks = { report: true, dev: false, directionCheck: 'warn', padding: 1 };
+	const textures = {
+		fromData: () => ({}),
+		fromDataLevels: () => ({}),
+	} as unknown as Textures;
+	const load = () => {
+		const map = readLightMapPayloads(file, radiance.buffer, direction.buffer, [4, 3], 1);
+		checkLightMapPayloads(file, radiance.buffer, direction.buffer, map, ADDRESS, checks);
+		lightMapTextures(textures, map, 4, 3, 0, 'test');
+	};
+	// The first load makes the module's tables, which later loads share.
+	load();
+	const made = madeBytes(load);
+	const memory = lightMapFileMemory(file, 1, measuresPayloads(file, checks));
+	expect(made + radiance.length + direction.length).toBe(memory.hostBytes);
+	// A load with more lit texels makes shorter lists of unlit texels, within the figure.
+	radiance.fill(60);
+	radiance.fill(0, 0, 8);
+	expect(madeBytes(load) + radiance.length + direction.length).toBeLessThan(memory.hostBytes);
+});
+
+/**
+ * The bytes of the arrays of numbers that `run` makes, read by wrapping the constructors of each
+ * kind. A view of a buffer that exists makes no bytes.
+ */
+function madeBytes(run: () => void): number {
+	const kinds = [
+		'Uint8Array',
+		'Int8Array',
+		'Uint16Array',
+		'Int32Array',
+		'Uint32Array',
+		'Float32Array',
+		'Float64Array',
+	] as const;
+	const global = globalThis as unknown as Record<string, unknown>;
+	const kept = kinds.map((kind) => global[kind]);
+	let bytes = 0;
+	for (const kind of kinds) {
+		const made = global[kind] as Float64ArrayConstructor;
+		global[kind] = new Proxy(made, {
+			construct(target, args, newTarget) {
+				if (typeof args[0] === 'number') bytes += args[0] * target.BYTES_PER_ELEMENT;
+				return Reflect.construct(target, args, newTarget);
+			},
+		});
+	}
+	try {
+		run();
+	} finally {
+		kinds.forEach((kind, at) => {
+			global[kind] = kept[at];
+		});
+	}
+	return bytes;
+}
 
 test('a direction of another size blends its axes at the direction level’s texels', () => {
 	const text = JSON.stringify({

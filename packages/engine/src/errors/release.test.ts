@@ -4,7 +4,7 @@
 // the asset loader as a shipped game does and loads a light map with it, for the warnings that every
 // build keeps.
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import null3d from '@null3d/vite-plugin';
@@ -89,6 +89,10 @@ describe('release builds', () => {
 						},
 					},
 				});
+				// A load that measures nothing never imports the checks' file, so it loads without it.
+				const checksFile = readdirSync(folder).find((name) => name.startsWith('light-map-checks'));
+				if (checksFile === undefined) throw new Error('the build wrote no file of checks');
+				renameSync(join(folder, checksFile), join(folder, `${checksFile}.away`));
 				const { Assets } = (await import(join(folder, 'assets.js'))) as {
 					Assets: typeof import('../scene/assets').Assets;
 				};
@@ -132,6 +136,7 @@ describe('release builds', () => {
 				const shipped = await new Assets(textures, 'https://game.example/', makers).loadLightMap(
 					'/map.json',
 				);
+				renameSync(join(folder, `${checksFile}.away`), join(folder, checksFile));
 				// A release build drops the payload checks, but not the proof and the memory ones.
 				expect(shipped.warnings.map((warning) => warning.code)).toEqual(['W1444', 'W1445']);
 				expect(printed[0]).toStartWith(

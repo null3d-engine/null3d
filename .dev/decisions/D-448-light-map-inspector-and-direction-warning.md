@@ -50,9 +50,10 @@ texel with a red ring, and colors each arrow by its axes. The legend names the c
 
 ## Decision
 
-- `lightMapStats` in the shared module `@null3d/engine/light-map-stats` counts a direction
-  payload's texels, its zero-length texels and its texels whose y axis is below zero. The load's
-  checks and the inspector read it.
+- The shared module `@null3d/engine/light-map-stats` counts a direction payload's texels, its
+  zero-length texels and its texels whose y axis is below zero. The inspector reads its
+  `lightMapStats`, and the load's checks its `directionStats`, which count each direction in one
+  function.
 - The load raises W1441 once for each load, so a second bad map in the same page still reports.
   D-449 gives the rule and the builds that raise it.
 - The size mismatch needs no new check: the reader already refuses a payload whose bytes do not

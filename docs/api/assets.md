@@ -390,13 +390,13 @@ The parts of a light map download together through `assets`, so each one counts 
 
 The loaded map keeps the metadata file's JSON as `metadata`, frozen, with the members that the engine does not read. A bake tool can keep its record of the scene it baked there. `warnings` lists the warnings that the load raised, as `{ code, message }`. The console prints each as `null3D <code>: <message>`.
 
-Every build raises W1444 for a map whose metadata sets `proofOnly: true`; any other value raises nothing. Every build also raises W1445 when the map's levels, with those of other light-map loads in progress, need more engine memory than is left under the memory maximum, or when the map's own levels take more GPU memory than the texture memory budget. A development build adds three checks of the payloads, and `report: true` runs them in any build:
+Every build raises W1444 for a map whose metadata sets `proofOnly: true`; any other value raises nothing. Every build also raises W1445 when the map's levels, with those of other light-map loads in progress, need more engine memory than is left under the memory maximum, or when the map's own levels take more GPU memory than the texture memory budget. Its message also gives the most that the load's arrays take on the JavaScript heap. A development build adds three checks of the payloads, and `report: true` runs them in any build. Their code downloads with the first load that runs them:
 
 - W1440: zero radiance texels in holes that the padding could not fill.
 - W1441: zero-length directions where the radiance is lit.
 - W1442: directions that are not unit vectors.
 
-`report: true` also gives the map's figures and memory as `report`. `directionCheck: 'error'` refuses a map with a direction fault, with E1434 in every build, for an asset test. `'off'` skips the direction checks. [What the loader checks](../guides/baked-light-data.md#what-the-loader-checks) describes each code.
+`report: true` also gives the map's figures and memory as `report`. `directionCheck: 'error'` refuses a map with a W1441 or W1442 fault, with E1434 in every build, for an asset test. `'off'` skips the direction checks. [What the loader checks](../guides/baked-light-data.md#what-the-loader-checks) describes each code.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -417,7 +417,7 @@ export default defineSketch(async ({ scene, assets, materials, page }) => {
 });
 ```
 
-The first load of either kind loads the reader, about 6.8 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
+The first load of either kind loads the reader, about 5.4 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
 
 The radiance and direction levels take GPU memory together and pass through the engine's shared memory, which has [a maximum](engine.md#memory). [Baked light data](../guides/baked-light-data.md#large-baked-maps) gives the figures, the memory limits and the choices for a very large venue.
 

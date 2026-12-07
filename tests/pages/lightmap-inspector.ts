@@ -9,12 +9,12 @@
 import { directionLevelSize, lightMapStats } from '@null3d/engine/light-map-stats';
 import type { EngineWarning } from '../../packages/engine/src/errors/warnings';
 import {
-	checkLightMapPayloads,
 	type LightMapEncoding,
 	readBakedLight,
 	readLightMapPayloads,
 } from '../../packages/engine/src/scene/baked-light';
 import { halfToFloat } from '../../packages/engine/src/scene/half-float';
+import { checkLightMapPayloads } from '../../packages/engine/src/scene/light-map-checks';
 import { run } from './lib/result';
 
 /** The result that the test reads. */

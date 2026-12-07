@@ -15,9 +15,21 @@ import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-f
 import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
 import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
 import {
-	checkLightMapPayloads,
+	directionDiff,
+	directionStats,
+	directionWeight,
+	lightMapStats,
+	markZeroRadiance,
+	radianceDiff,
+	radianceStats,
+	sampleDirection,
+	sampleRadiance,
+} from '../../../packages/engine/baked-light/stats.js';
+import {
 	directionLevelSize,
+	type LightMapChecks,
 	lightMapFileMemory,
+	measuresPayloads,
 	metadataWarnings,
 	readBakedLight,
 	readLightMapPayloads,
@@ -38,6 +50,7 @@ import {
 	readKtx2Header,
 	transcodedBytes,
 } from '../../../packages/engine/src/scene/ktx2-file.ts';
+import { checkLightMapPayloads } from '../../../packages/engine/src/scene/light-map-checks.ts';
 import { LutFileError, parseLut } from '../../../packages/engine/src/scene/lut-files.ts';
 import { readPanorama } from '../../../packages/engine/src/scene/panorama-files.ts';
 import { decodeRecording, RecordingError } from '../../../packages/engine/src/shared/recording.ts';
@@ -52,7 +65,14 @@ import { decodeSpz } from '../../../packages/splats/src/spz.ts';
 import { parseStreamIndex } from '../../../packages/splats/src/stream.ts';
 import { shippedDecoder } from '../../../tests/lib/meshopt-checks.ts';
 import { imageAllowance } from './guard.ts';
-import { BYTE_MUTATORS, type Mutator, type Random, TEXT_MUTATORS } from './mutate.ts';
+import {
+	BYTE_MUTATORS,
+	hashOf,
+	type Mutator,
+	type Random,
+	seeded,
+	TEXT_MUTATORS,
+} from './mutate.ts';
 
 /** The repository. */
 const ROOT = join(import.meta.dirname, '../../..');
@@ -107,6 +127,19 @@ const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 /** The largest light map payload that the harness makes for a case. */
 const PAYLOAD_MOST = 4 * 1024 * 1024;
+
+/**
+ * A light map payload of `length` bytes in texels of `size` bytes, made from `bytes`: about a third
+ * of the texels are zero, so the padding and the figures meet lit and dark texels, and the rest hold
+ * any bytes, so they meet half floats that are not finite and directions that are not unit length.
+ */
+function payloadOf(bytes: Uint8Array, length: number, size: number): ArrayBuffer {
+	const random = seeded(hashOf(text(bytes), length));
+	const out = new Uint8Array(length);
+	for (let at = 0; at + size <= length; at += size)
+		if (random(3) > 0) for (let k = 0; k < size; k++) out[at + k] = random(256);
+	return out.buffer;
+}
 
 /** A copy of `bytes` in an `ArrayBuffer` of its own, as a download gives it. */
 const ownBuffer = (bytes: Uint8Array) => bytes.slice().buffer;
@@ -485,7 +518,7 @@ export const TARGETS: readonly Target[] = [
 	{
 		name: 'baked-light',
 		reads:
-			"baked light files, probe grids and light maps (`readBakedLight`), a light map's payloads at the sizes its metadata gives (`readLightMapPayloads`), and the load's warnings and report of them (`metadataWarnings`, `checkLightMapPayloads`)",
+			"baked light files, probe grids and light maps (`readBakedLight`), a light map's payloads at the sizes its metadata gives (`readLightMapPayloads`), the load's decisions, warnings and report of them (`measuresPayloads`, `metadataWarnings`, `checkLightMapPayloads`), and the shared light-map figures of the same payloads",
 		mutators: TEXT,
 		read(bytes) {
 			const file = readBakedLight(text(bytes));
@@ -497,10 +530,16 @@ export const TARGETS: readonly Target[] = [
 			const direction = file.directionWidth * file.directionHeight * 3;
 			if (!(radiance <= PAYLOAD_MOST && direction <= PAYLOAD_MOST))
 				throw new Error("the payloads are past the harness's size");
-			const radianceBytes = new ArrayBuffer(radiance);
+			const radianceBytes = payloadOf(bytes, radiance, file.encoding === 'rgb8' ? 3 : 8);
 			const directionBytes =
-				file.directionFile === undefined ? undefined : new ArrayBuffer(direction);
-			const memory = lightMapFileMemory(file, 8);
+				file.directionFile === undefined ? undefined : payloadOf(bytes, direction, 3);
+			const checks: LightMapChecks = {
+				report: true,
+				dev: true,
+				directionCheck: 'warn',
+				padding: 8,
+			};
+			const memory = lightMapFileMemory(file, 8, measuresPayloads(file, checks));
 			// Little room and a small budget, so every map passes them and the warning's text is made.
 			const room = { engineRoomBytes: 0, textureBudgetBytes: 1 };
 			metadataWarnings(file, 'fuzz/light-map.json', memory, room, 1);
@@ -510,12 +549,63 @@ export const TARGETS: readonly Target[] = [
 				directionBytes,
 				directionLevelSize(file.width, file.height),
 			);
-			checkLightMapPayloads(file, radianceBytes, directionBytes, map, 'fuzz/light-map.json', {
-				report: true,
-				dev: true,
-				directionCheck: 'warn',
-				padding: 8,
-			});
+			const address = 'fuzz/light-map.json';
+			const { warnings } = checkLightMapPayloads(
+				file,
+				radianceBytes,
+				directionBytes,
+				map,
+				address,
+				checks,
+			);
+			// The shared figures, as the asset tool calls them on the files and on the loaded payloads.
+			const { width, height, encoding, scale } = file;
+			const fileRadiance = { bytes: new Uint8Array(radianceBytes), width, height, encoding, scale };
+			const loadedRadiance = { ...fileRadiance, bytes: map.radiance };
+			markZeroRadiance(fileRadiance, new Uint8Array(width * height));
+			radianceStats(loadedRadiance);
+			radianceDiff(fileRadiance, loadedRadiance, 0.001);
+			const out = [0, 0, 0];
+			sampleRadiance(out, loadedRadiance, 0.3, 0.7);
+			if (directionBytes && map.direction) {
+				const fileDirection = {
+					bytes: new Int8Array(directionBytes),
+					width: file.directionWidth,
+					height: file.directionHeight,
+				};
+				const loadedDirection = {
+					bytes: map.direction,
+					width: map.directionWidth,
+					height: map.directionHeight,
+				};
+				lightMapStats(fileRadiance, fileDirection);
+				directionStats(loadedDirection, fileRadiance);
+				directionDiff(fileDirection, fileDirection, 1);
+				for (const read of ['rgb8', 'rgba16float', undefined] as const) {
+					const stored = sampleDirection(out, loadedDirection, 0.6, 0.2, read);
+					directionWeight([0, 0, 0], stored, [0, 0, 1], [0.6, 0, 0.8]);
+				}
+			}
+			// A strict load refuses exactly the maps whose checks raise a direction fault. Its refusal is
+			// the answer that the map asks for, so the case still counts as read, and a disagreement
+			// between the two loads is a fault of the harness's own kind.
+			const faulted = warnings.some(({ code }) => code === 'W1441' || code === 'W1442');
+			let refused = false;
+			try {
+				checkLightMapPayloads(file, radianceBytes, directionBytes, map, address, {
+					...checks,
+					report: false,
+					dev: false,
+					directionCheck: 'error',
+				});
+			} catch (error) {
+				if (!plainError(error)) throw error;
+				refused = true;
+			}
+			if (refused !== faulted)
+				throw new TypeError(
+					`a strict load ${refused ? 'refused' : 'kept'} a map whose checks raised ${faulted ? 'a' : 'no'} direction fault`,
+				);
 		},
 		refuses: plainError,
 	},

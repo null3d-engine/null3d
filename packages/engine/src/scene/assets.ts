@@ -860,10 +860,11 @@ export class Assets {
 	 * values times the scale. The texture reads the set of
 	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. Each lit
 	 * island extends into the unlit space by the ring that `padding` gives, 8 texels unless the
-	 * options set another number, in memory alone. The first light map loads the reader, about 6.8 KB
-	 * after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light
-	 * map that this engine reads or when `directionCheck: 'error'` refuses its direction, and E1406
-	 * when the reader does not load.
+	 * options set another number, in memory alone. The first light map loads the reader, about 5.4 KB
+	 * after Brotli, and the first load that checks its payloads loads the checks, about 2.4 KB more.
+	 * Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light map that this
+	 * engine reads or when `directionCheck: 'error'` refuses its direction, and E1406 when the reader
+	 * or the checks do not load.
 	 *
 	 * The result keeps the metadata file's JSON with every member that the engine does not read, and
 	 * lists the warnings that the load raised. Every build raises W1444 for a map whose metadata
@@ -903,9 +904,6 @@ export class Assets {
 		}
 	}
 
-	/** The level bytes of the light maps whose loads have not uploaded them yet. */
-	private lightMapBytesInFlight = 0;
-
 	/** The light map of `loadLightMap`, as one load of a residency group. */
 	private async lightMap(
 		address: URL,
@@ -919,14 +917,18 @@ export class Assets {
 		const later = load.group !== 0;
 		const text = await (await this.downloads.load(address, call, later)).text();
 		const file = await bakedLightFile(text, address, call, 'light-map');
-		const files = await bakedLightReader(`${call}() of ${address}`);
+		const what = `${call}() of ${address}`;
+		const files = await bakedLightReader(what);
 		const ring = padding ?? files.DEFAULT_LIGHT_MAP_PADDING;
+		const checks = { report, dev: DEV, directionCheck, padding: ring };
+		const measures = files.measuresPayloads(file, checks);
 		// A proof map, or a map past the page's memory, is a fault in a release build too, so these
 		// two warnings come from the metadata alone, before the payloads download.
-		const memory = files.lightMapFileMemory(file, ring);
+		const memory = files.lightMapFileMemory(file, ring, measures);
 		const warnings: EngineWarning[] = [];
+		const core = this.makers?.core;
 		const room = {
-			engineRoomBytes: this.makers?.core.glue.heapRoom() ?? -1,
+			engineRoomBytes: core?.glue.heapRoom() ?? -1,
 			textureBudgetBytes: this.textures.memory.budgetBytes,
 		};
 		for (const warning of files.metadataWarnings(
@@ -934,7 +936,7 @@ export class Assets {
 			address.href,
 			memory,
 			room,
-			this.lightMapBytesInFlight,
+			lightMapBytesInFlight(core),
 		))
 			raiseWarning(warning.code, warning.message, warnings);
 		const radianceUrl = partAddress(file.radianceFile, address, call);
@@ -955,17 +957,19 @@ export class Assets {
 			expected = 2;
 		}
 		let decoded = 0;
-		// The levels count against the memory that later loads project, until their upload ends.
-		this.lightMapBytesInFlight += memory.engineBytes;
+		// The levels count against the memory that later loads on the same engine memory project,
+		// until their upload ends.
+		reserveLightMapBytes(core, memory.engineBytes);
 		try {
-			const [radiance, direction] = await Promise.all([
+			const [radiance, direction, checker] = await Promise.all([
 				this.downloads.load(radianceUrl, call, later).then((blob) => blob.arrayBuffer()),
 				directionUrl === undefined
 					? undefined
 					: this.downloads.load(directionUrl, call, later).then((blob) => blob.arrayBuffer()),
+				measures ? lightMapChecker(what) : undefined,
 			]);
 			let map: BakedLightMapData;
-			let measured: ReturnType<typeof files.checkLightMapPayloads>;
+			let measured: ReturnType<LightMapChecker['checkLightMapPayloads']>;
 			try {
 				map = files.readLightMapPayloads(
 					file,
@@ -974,12 +978,9 @@ export class Assets {
 					[directionWidth, directionHeight],
 					ring,
 				);
-				measured = files.checkLightMapPayloads(file, radiance, direction, map, address.href, {
-					report,
-					dev: DEV,
-					directionCheck,
-					padding: ring,
-				});
+				measured = checker
+					? checker.checkLightMapPayloads(file, radiance, direction, map, address.href, checks)
+					: { report: undefined, warnings: [] };
 			} catch (error) {
 				throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
 			}
@@ -1016,7 +1017,7 @@ export class Assets {
 			for (let k = decoded; k < expected; k++) load.failedTexture(loadAddresses[k]!);
 			throw error;
 		} finally {
-			this.lightMapBytesInFlight -= memory.engineBytes;
+			reserveLightMapBytes(core, -memory.engineBytes);
 		}
 	}
 
@@ -1024,7 +1025,7 @@ export class Assets {
 	 * Makes the file of a probe grid that `bakeProbes` made, in the [baked light
 	 * file](../../guides/baked-light-data.md) format, as bytes to save or send. The file holds the
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
-	 * tool give one format. The first call loads the writer, about 6.8 KB after Brotli. Throws E1108
+	 * tool give one format. The first call loads the writer, about 5.4 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
 	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
 	 */
@@ -1252,6 +1253,37 @@ async function bakedLightReader(what: string): Promise<typeof import('./baked-li
 			`the baked light file reader did not download for ${what}: ${reasonOf(error)}.`,
 		);
 	}
+}
+
+/** The module of a light map's payload checks. */
+type LightMapChecker = typeof import('./light-map-checks');
+
+/** The checks of a light map's payloads, which load on the first load that measures its payloads. */
+async function lightMapChecker(what: string): Promise<LightMapChecker> {
+	try {
+		return await import('./light-map-checks');
+	} catch (error) {
+		throw new EngineError(
+			'E1406',
+			`the light map checks did not download for ${what}: ${reasonOf(error)}.`,
+		);
+	}
+}
+
+/**
+ * The level bytes of the light maps whose loads have not uploaded them yet, for each engine memory,
+ * so the loads of every loader on one memory count against each other.
+ */
+const lightMapBytes = new WeakMap<CoreMemory, number>();
+
+/** The level bytes that the light-map loads on `core` hold until their uploads end. */
+function lightMapBytesInFlight(core: CoreMemory | undefined): number {
+	return core ? (lightMapBytes.get(core) ?? 0) : 0;
+}
+
+/** Adds `bytes`, below 0 to release them, to the level bytes in flight on `core`. */
+function reserveLightMapBytes(core: CoreMemory | undefined, bytes: number): void {
+	if (core) lightMapBytes.set(core, lightMapBytesInFlight(core) + bytes);
 }
 
 /** The address of a payload that a light map's metadata names, or E1434 for a name that is not one. */

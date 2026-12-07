@@ -43,15 +43,15 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 	W1440: {
 		title: 'Zero radiance texels',
 		cause:
-			"A light map's radiance holds texels whose three channels are exactly zero in holes that lit texels enclose, after the load's padding. A surface whose light map coordinates land on them draws no baked light. Zero texels joined to the page's edge are gutter between charts, which is normal and raises nothing.",
-		fix: 'Find where the zero texels lie. Re-bake the charts that hold them, or raise the padding when they lie just outside a chart. Leave zero texels between charts as they are.',
+			"A light map's radiance holds texels whose three channels are exactly zero in holes that lit texels enclose, after the load's padding. A surface whose light map coordinates land on them draws no baked light. A hole that no mesh samples, such as gutter that charts close off, does no harm. Zero texels joined to the page's edge are gutter between charts, which is normal and raises nothing.",
+		fix: "Run `bunx @null3d/cli assets lightmap-report` with a `--mesh` for each of the scene's models: it names the holes that a mesh samples. Re-bake the charts that hold them, or raise the padding when they lie just outside a chart. Leave zero texels between charts as they are.",
 		raisedBy: 'assets.loadLightMap(), in development builds and for a load with `report: true`.',
 	},
 	W1441: {
 		title: 'Missing light map direction',
 		cause:
-			"A directional light map's direction has zero-length texels under lit radiance, at the direction level that the shader reads, or its direction file holds only zero-length texels. The count includes zero texels that the load's resample makes from opposing directions. A zero-length direction under unlit radiance is normal and does not count.",
-		fix: "Re-bake the direction for every lit texel. Write the direction file at half the radiance's sides, so the load does not resample it. Pass `directionCheck: 'error'` in an asset test to refuse such a map.",
+			"A directional light map's direction has zero-length texels under lit radiance, at the direction level that the shader reads, or its direction file holds only zero-length texels. A surface on such texels lights as if the light fell straight onto it, and loses the normal map's relief. The count includes zero texels that the load's resample makes from opposing directions. A zero-length direction under unlit radiance is normal and does not count.",
+		fix: "Check that the bake wrote the direction for every lit texel. Write the direction file at half the radiance's sides, so the load does not resample it. Pass `directionCheck: 'error'` in an asset test to refuse such a map.",
 		raisedBy:
 			"assets.loadLightMap(), in development builds and for a load with `report: true`, unless `directionCheck` is 'off'. `directionCheck: 'error'` refuses the map with E1434 in every build.",
 	},
@@ -68,7 +68,8 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 		cause:
 			'A mesh draws with a material whose light map reads the second set of texture coordinates, and the mesh has only one set. The mesh reads its first set in place of the second, so the light map lands in the wrong place.',
 		fix: 'Give the mesh a second set of texture coordinates for the light map, or load the light map with `uvSet: 0` when the first set is the one that the bake used.',
-		raisedBy: 'The scene, where a mesh and a material with such a light map join.',
+		raisedBy:
+			"The scene's lighting check, for each visible mesh whose light map reads a set of texture coordinates that the mesh lacks.",
 	},
 	W1444: {
 		title: 'Proof-only light map',
@@ -80,7 +81,7 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 	W1445: {
 		title: 'Light map past a memory limit',
 		cause:
-			"A light map would not fit in the page's memory. Its two levels, with those of other light-map loads in progress, need more engine memory than the engine core has left under the memory maximum; or its own levels take more GPU memory than the whole texture memory budget. An engine without a memory maximum checks the budget alone. The message names the map, the bytes it needs and the limit.",
+			"A light map would not fit in the page's memory. Its two levels, with those of other light-map loads in progress, need more engine memory than the engine core has left under the memory maximum; or its own levels take more GPU memory than the whole texture memory budget. An engine without a memory maximum checks the budget alone. The message names the map, the bytes it needs and the limit, and the most that the load's own arrays take on the page's JavaScript heap. These are the engine's figures: they leave out what the browser and the device hold besides, such as a driver's copy of an upload.",
 		fix: 'Use a smaller map, the `rgb8` encoding, or a tile of the map for each part of the scene. Raise the memory maximum or `textureMemoryMiB` only after a measurement on the device.',
 		raisedBy: 'assets.loadLightMap(), in every build.',
 	},

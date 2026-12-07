@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
 import type * as stats from '../../baked-light/stats.js';
 import {
 	DIRECTION_UNIT,
@@ -58,12 +60,21 @@ test('a tool imports the module by its package name', async () => {
 	expect(published.lightMapStats).toBe(lightMapStats);
 });
 
-test('the module imports nothing, so Node runs it as the asset tool loads it', async () => {
-	const text = await Bun.file(new URL('../../baked-light/stats.js', import.meta.url)).text();
-	// The type annotations name the declaration file in comments, which load nothing.
-	const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-	expect(code).not.toMatch(/\bimport\b/);
-	expect(code).not.toMatch(/\brequire\(/);
+test('the figures import only the core, which imports nothing, so Node runs both as they stand', async () => {
+	/** The modules that a shared module's code imports, without the type comments. */
+	const imports = async (name: string) => {
+		const text = await Bun.file(new URL(`../../baked-light/${name}`, import.meta.url)).text();
+		// The type annotations name the declaration files in comments, which load nothing.
+		const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+		expect(code).not.toMatch(/\brequire\(|\bimport\s*\(/);
+		return [...code.matchAll(/\bfrom\s+'([^']+)'/g)].map((found) => found[1]);
+	};
+	expect(await imports('payload.js')).toEqual([]);
+	expect(await imports('stats.js')).toEqual(['./payload.js', './payload.js']);
+});
+
+test('each declaration file declares what its module exports, with the same types both ways', () => {
+	expect(declarationFaults(['payload', 'stats'])).toEqual([]);
 });
 
 test('the shared module’s figures fit the public report types both ways', () => {
@@ -252,7 +263,7 @@ test('a report gives the files’ figures, the loaded ones judged by the file’
 	};
 	const kept = lightMapReport(shape, file);
 	expect(kept.loaded).toBe(kept.file);
-	expect(kept.memory).toEqual(lightMapMemory(shape));
+	expect(kept.memory).toEqual(lightMapMemory({ ...shape, measures: true }));
 	// The padding lit the second texel, but the bake left it dark, so its zero direction is not a
 	// fault.
 	const padded = {
@@ -420,27 +431,36 @@ test('the direction level is half the radiance’s sides, and at least 1', () =>
 	expect(directionLevelSize(1, 1)).toEqual([1, 1]);
 });
 
-test('the memory estimate counts both levels, the copies and the peak', () => {
+test('the memory estimate counts both levels, every array of the load and the peak', () => {
 	// A 4096 x 4096 rgb8 map with a 2048 x 2048 direction file and the default padding.
 	const texels = 4096 * 4096;
 	const level = 2048 * 2048;
-	const map = lightMapMemory({
+	const shape = {
 		width: 4096,
 		height: 4096,
 		encoding: 'rgb8',
 		direction: true,
 		directionWidth: 2048,
 		directionHeight: 2048,
-	});
-	expect(map).toEqual({
+	} as const;
+	// For each payload: its download, and the padding's mask, copy and list of unlit texels.
+	const padded = (count: number, size: number) =>
+		count * size + count + count * size + (count - 1) * 4;
+	const host = padded(texels, 3) + padded(level, 3) + (texels + level) * 4;
+	expect(lightMapMemory(shape)).toEqual({
 		radianceLevelBytes: texels * 4,
 		directionLevelBytes: level * 4,
 		gpuBytes: (texels + level) * 4,
 		engineBytes: (texels + level) * 4,
-		// The payloads and their padded copies, and the buffer of both levels.
-		hostBytes: texels * 3 * 2 + level * 3 * 2 + (texels + level) * 4,
-		peakBytes: (texels + level) * 4 * 2 + texels * 3 * 2 + level * 3 * 2,
+		hostBytes: host,
+		peakBytes: (texels + level) * 4 + host,
 	});
+	// A load that measures adds a mask of zero texels for the file and for the load, the count of
+	// enclosed holes for each, a lit mask for each direction, and the pairs that match the grids.
+	const holes = Math.ceil(4096 / 2) * 67;
+	expect(lightMapMemory({ ...shape, measures: true }).hostBytes).toBe(
+		host + 2 * (texels + holes) + level * 2 + 8 * 8192 + 8 * 8192,
+	);
 	// A direction file at the radiance's size takes a resampled copy at the level's size, and no
 	// padding takes no padded copies.
 	const full = lightMapMemory({
@@ -457,10 +477,14 @@ test('the memory estimate counts both levels, the copies and the peak', () => {
 	expect(lightMapMemory({ ...plain, encoding: 'rgb8' }).hostBytes).toBe(48);
 	expect(lightMapMemory({ ...plain, encoding: 'rgba16float' }).hostBytes).toBe(128);
 	expect(lightMapMemory({ ...plain, encoding: 'rgba16float', scale: 2 }).hostBytes).toBe(256);
-	// A 1 x 1 map keeps its direction in a texture of its own.
+	// A 1 x 1 map keeps its direction in a texture of its own, and its padding makes only masks,
+	// since a single texel is lit or unlit as a whole.
 	expect(
 		lightMapMemory({ width: 1, height: 1, encoding: 'rgb8', direction: true, padding: 0 }),
 	).toMatchObject({ gpuBytes: 8, hostBytes: 3 + 3 + 4 });
+	expect(lightMapMemory({ width: 1, height: 1, encoding: 'rgb8', direction: true }).hostBytes).toBe(
+		3 + 3 + 4 + 2,
+	);
 });
 
 test('a radiance sample blends four texels in linear light, and clamps at the edges', () => {
@@ -651,3 +675,76 @@ test('the direction diff measures angles and counts texels that became or stoppe
 		maxAngle: 0,
 	});
 });
+
+/**
+ * The faults between each shared module of `names` and its declaration file: a value that one
+ * exports and the other does not, or a type of the module that the declaration's does not match in
+ * both directions. The check reads the module under another name beside its declaration file, so
+ * the module's own annotations still name the declaration files' types, and TypeScript gives the
+ * module's types rather than the declaration's.
+ */
+function declarationFaults(names: readonly string[]): string[] {
+	const folder = new URL('../../baked-light/', import.meta.url).pathname;
+	const options: ts.CompilerOptions = {
+		allowJs: true,
+		strict: true,
+		noEmit: true,
+		skipLibCheck: true,
+		target: ts.ScriptTarget.ES2023,
+		module: ts.ModuleKind.ESNext,
+		moduleResolution: ts.ModuleResolutionKind.Bundler,
+		lib: ['lib.es2024.d.ts'],
+		types: [],
+	};
+	const written = (name: string) => join(folder, `${name}.written.js`);
+	const check = (name: string) => join(folder, `${name}.check.ts`);
+	const files = new Map<string, string>();
+	for (const name of names) {
+		// A module's imports of its neighbors read the neighbors' modules too.
+		const code = ts.sys.readFile(join(folder, `${name}.js`)) ?? '';
+		files.set(written(name), code.replaceAll(/from '\.\/([\w-]+)\.js'/g, "from './$1.written.js'"));
+		files.set(
+			check(name),
+			`import * as written from './${name}.written.js';\nimport type * as declared from './${name}';\nexport const forward: typeof declared = written;\nexport const back: typeof written = {} as typeof declared;\n`,
+		);
+	}
+	const host = ts.createCompilerHost(options);
+	const { fileExists, getSourceFile, readFile } = host;
+	host.fileExists = (name) => files.has(name) || fileExists.call(host, name);
+	host.readFile = (name) => files.get(name) ?? readFile.call(host, name);
+	host.getSourceFile = (name, version, onError, fresh) => {
+		const text = files.get(name);
+		if (text === undefined) return getSourceFile.call(host, name, version, onError, fresh);
+		return ts.createSourceFile(name, text, version, true);
+	};
+	const program = ts.createProgram({ rootNames: names.map(check), options, host });
+	const checker = program.getTypeChecker();
+	const faults = names.flatMap((name) =>
+		program
+			.getSemanticDiagnostics(program.getSourceFile(check(name)))
+			.map((found) => `${name}: ${ts.flattenDiagnosticMessageText(found.messageText, ' ')}`),
+	);
+	/** The values that a module exports, by name. */
+	const values = (path: string) => {
+		const file = program.getSourceFile(path);
+		const symbol = file && checker.getSymbolAtLocation(file);
+		if (!symbol) return [];
+		return checker
+			.getExportsOfModule(symbol)
+			.filter((found) => {
+				const target = found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
+				return (target.flags & ts.SymbolFlags.Value) !== 0;
+			})
+			.map((found) => found.name)
+			.sort();
+	};
+	for (const name of names) {
+		const module = values(written(name));
+		const declared = values(join(folder, `${name}.d.ts`));
+		for (const value of declared)
+			if (!module.includes(value)) faults.push(`${name}: the module does not export ${value}`);
+		for (const value of module)
+			if (!declared.includes(value)) faults.push(`${name}: the declarations leave out ${value}`);
+	}
+	return faults;
+}

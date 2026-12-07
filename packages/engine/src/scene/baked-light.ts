@@ -16,17 +16,13 @@
 // This module loads on first use, so a page that reads no baked light file downloads none of it.
 
 import {
-	DIRECTION_TOLERANCE,
-	DIRECTION_UNIT,
-	type DirectionStats,
+	DIRECTION_BYTES,
 	directionSrgbBytes,
-	directionStats,
 	type LightMapShape,
 	lightMapMemory,
-	lightMapReport,
 	markZeroRadiance,
-	radianceStats,
-} from '../../baked-light/stats.js';
+	radianceTexelBytes,
+} from '../../baked-light/payload.js';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
@@ -39,7 +35,7 @@ import {
 } from './light-probes';
 import type { Texture, Textures } from './textures';
 
-export { directionLevelSize } from '../../baked-light/stats.js';
+export { directionLevelSize } from '../../baked-light/payload.js';
 
 /** The marker that every baked light file carries. */
 export const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
@@ -242,10 +238,11 @@ export interface LightMapMemory {
 	/** The bytes of the engine's memory that hold both levels until their upload ends. */
 	readonly engineBytes: number;
 	/**
-	 * The bytes of the copies of the payloads and levels that the load makes on the page's
-	 * JavaScript heap: the downloaded payloads, a padded copy of each while padding is on, the
-	 * direction resampled to its level when the file holds another size, and the buffer of both
-	 * levels. The padding's and the measure's working arrays come on top.
+	 * The bytes of every array that the load makes on the page's JavaScript heap, at the most that
+	 * each can take: the downloaded payloads; while padding is on, the padding's mask, padded copy
+	 * and list of unlit texels for each payload; the direction resampled to its level when the file
+	 * holds another size; the buffer of both levels; and, for a load that measures its payloads, the
+	 * measure's masks and working arrays. A map with fewer unlit texels takes less.
 	 */
 	readonly hostBytes: number;
 	/** `engineBytes` and `hostBytes` together. */
@@ -313,12 +310,6 @@ export interface LightMapData {
 	/** The warnings that the load raised, which the console shows too. */
 	readonly warnings: readonly EngineWarning[];
 }
-
-/** The bytes of each texel of a light map's radiance, by encoding. */
-const RADIANCE_BYTES: Record<LightMapEncoding, number> = { rgb8: 3, rgba16float: 8 };
-
-/** The bytes of each texel of a light map's direction: three signed bytes. */
-const DIRECTION_BYTES = 3;
 
 /**
  * The ring of texels that a light map's padding extends each lit island by, at the radiance's
@@ -540,10 +531,11 @@ export function readLightMapPayloads(
 ): BakedLightMapData {
 	const { width, height, encoding, scale } = file;
 	const texels = width * height;
-	const expected = texels * (RADIANCE_BYTES[encoding] as number);
+	const texelBytes = radianceTexelBytes(encoding);
+	const expected = texels * texelBytes;
 	if (radiance.byteLength !== expected)
 		throw new Error(
-			`its ${quote(file.radianceFile)} holds ${radiance.byteLength} bytes, and ${width} x ${height} texels of ${RADIANCE_BYTES[encoding]} bytes need ${expected}`,
+			`its ${quote(file.radianceFile)} holds ${radiance.byteLength} bytes, and ${width} x ${height} texels of ${texelBytes} bytes need ${expected}`,
 		);
 	const bytes = new Uint8Array(radiance);
 	let signed: Int8Array | undefined;
@@ -611,16 +603,45 @@ export interface LightMapChecks {
 }
 
 /**
- * The memory that a light map's load takes, from its metadata and padding.
+ * Whether a light map's load measures its payloads: for a report, in a development build, or for a
+ * direction check that refuses a fault in a map with a direction. Only such a load loads the
+ * checks.
  *
  * @internal
  */
-export function lightMapFileMemory(file: BakedLightMapFile, padding: number): LightMapMemory {
-	return lightMapMemory(lightMapShape(file, padding));
+export function measuresPayloads(file: BakedLightMapFile, checks: LightMapChecks): boolean {
+	return (
+		checks.report ||
+		checks.dev ||
+		(checks.directionCheck === 'error' && file.directionFile !== undefined)
+	);
 }
 
-/** The shape of a light map's load, from its metadata and padding. */
-function lightMapShape(file: BakedLightMapFile, padding: number): LightMapShape {
+/**
+ * The memory that a light map's load takes, from its metadata and padding, and whether it
+ * measures its payloads.
+ *
+ * @internal
+ */
+export function lightMapFileMemory(
+	file: BakedLightMapFile,
+	padding: number,
+	measures: boolean,
+): LightMapMemory {
+	return lightMapMemory(lightMapShape(file, padding, measures));
+}
+
+/**
+ * The shape of a light map's load, from its metadata and padding, and whether it measures its
+ * payloads.
+ *
+ * @internal
+ */
+export function lightMapShape(
+	file: BakedLightMapFile,
+	padding: number,
+	measures: boolean,
+): LightMapShape {
 	return {
 		width: file.width,
 		height: file.height,
@@ -630,6 +651,7 @@ function lightMapShape(file: BakedLightMapFile, padding: number): LightMapShape 
 		directionWidth: file.directionWidth,
 		directionHeight: file.directionHeight,
 		padding,
+		measures,
 	};
 }
 
@@ -686,134 +708,19 @@ export function metadataWarnings(
 			mapWarning(
 				'W1445',
 				address,
-				`${passes.join('; ')}. Use a smaller map, the rgb8 encoding or a map for each part of the scene, or raise the limit after a measurement on the device`,
+				`${passes.join('; ')}. The load also makes up to ${amount(memory.hostBytes)} of arrays on the page's JavaScript heap: the downloaded files, the padding's copies and working arrays, the levels' buffer, and the checks' masks for a load that measures its payloads. Use a smaller map, the rgb8 encoding or a map for each part of the scene, or raise the limit after a measurement on the device`,
 			),
 		);
 	return warnings;
 }
 
 /**
- * Measures a light map's payloads, and gives the report that the load asked for and the warnings
- * that the payloads raise. `radiance` and `direction` are the downloaded files, and `map` is what
- * `readLightMapPayloads` made of them. W1440 counts the zero radiance texels that lit texels
- * enclose after the padding: holes that the padding could not fill, while zero texels joined to the
- * page's edge are gutter. W1441 counts the zero-length direction texels at the direction level,
- * after the padding and the resample, which can blend opposing directions to zero, whose radiance
- * in the file is lit; an all-zero direction file raises it too. W1442 counts the texels of the
- * direction file that are not unit vectors, before the resample shortens blended ones. With
- * `directionCheck: 'error'`, a W1441 or W1442 fault throws an `Error` that names it.
+ * A warning about the light map at `address`, as the load raises it.
  *
  * @internal
  */
-export function checkLightMapPayloads(
-	file: BakedLightMapFile,
-	radiance: ArrayBuffer,
-	direction: ArrayBuffer | undefined,
-	map: BakedLightMapData,
-	address: string,
-	checks: LightMapChecks,
-): { report: LightMapReport | undefined; warnings: EngineWarning[] } {
-	const warnings: EngineWarning[] = [];
-	const hasDirection = file.directionFile !== undefined && direction !== undefined;
-	const raise = checks.report || checks.dev;
-	const directionChecks =
-		hasDirection && checks.directionCheck !== 'off' && (raise || checks.directionCheck === 'error');
-	if (!raise && !directionChecks) return { report: undefined, warnings };
-	const { width, height, encoding, scale } = file;
-	const fileRadiance = { bytes: new Uint8Array(radiance), width, height, encoding, scale };
-	const fileDirection = hasDirection
-		? { bytes: new Int8Array(direction), width: file.directionWidth, height: file.directionHeight }
-		: undefined;
-	const loadedRadiance = { bytes: map.radiance, width, height, encoding, scale };
-	const loadedDirection = map.direction && {
-		bytes: map.direction,
-		width: map.directionWidth,
-		height: map.directionHeight,
-	};
-	// A load that neither padded nor resampled keeps the files' own bytes, so their figures serve.
-	const unchanged =
-		map.radiance.buffer === radiance &&
-		(map.direction === undefined ||
-			(map.direction.buffer === direction &&
-				map.directionWidth === file.directionWidth &&
-				map.directionHeight === file.directionHeight));
-	const report = checks.report
-		? lightMapReport(
-				lightMapShape(file, checks.padding),
-				{ radiance: fileRadiance, direction: fileDirection },
-				unchanged ? undefined : { radiance: loadedRadiance, direction: loadedDirection },
-			)
-		: undefined;
-	// Without a report, each check measures only what its warning needs.
-	const loaded = report
-		? report.loaded.radiance
-		: raise
-			? radianceStats(loadedRadiance)
-			: undefined;
-	if (loaded && loaded.enclosed > 0)
-		warnings.push(
-			mapWarning(
-				'W1440',
-				address,
-				`${count(loaded.enclosed, loaded.texels)} radiance texels are exactly zero in holes that lit texels enclose after the load's padding, so a surface whose light map coordinates land on them draws no baked light. Re-bake the charts that hold them. Zero texels joined to the page's edge are gutter, which raises nothing`,
-			),
-		);
-	if (directionChecks && fileDirection && loadedDirection) {
-		const faults = directionFaults(
-			report?.file.direction ?? directionStats(fileDirection),
-			report?.loaded.direction ?? directionStats(loadedDirection, fileRadiance),
-			address,
-		);
-		const first = faults[0];
-		if (checks.directionCheck === 'error' && first)
-			throw new Error(`directionCheck 'error' refused it for ${first.code}: ${first.detail}`);
-		if (raise) for (const fault of faults) warnings.push(fault.warning);
-	}
-	return { report, warnings };
-}
-
-/** The W1441 and W1442 faults of a light map's direction, each as a warning and as its detail. */
-function directionFaults(
-	inFile: DirectionStats,
-	loaded: DirectionStats,
-	address: string,
-): { code: WarningCode; detail: string; warning: EngineWarning }[] {
-	const faults: { code: WarningCode; detail: string }[] = [];
-	if (inFile.zero === inFile.texels)
-		faults.push({
-			code: 'W1441',
-			detail:
-				'its direction file holds only zero-length texels, so no surface gets a direction. Re-bake the direction, or leave directionFile out of the metadata for a map without one',
-		});
-	else if (loaded.zeroUnderLit > 0)
-		faults.push({
-			code: 'W1441',
-			detail: `${count(loaded.zeroUnderLit, loaded.texels)} texels of its ${loaded.width} x ${loaded.height} direction level have zero length after the load's padding and resample, where the file's radiance is lit. Re-bake the direction for every lit texel, and write the direction file at half the radiance's sides so the load does not resample it`,
-		});
-	if (inFile.offUnit > 0)
-		faults.push({
-			code: 'W1442',
-			detail: `${count(inFile.offUnit, inFile.texels)} texels of its direction file are not unit vectors: their lengths run from ${steps(inFile.lengthMin)} to ${steps(inFile.lengthMax)} steps, and a unit vector is ${DIRECTION_UNIT} within ${DIRECTION_TOLERANCE}. Write each direction as its unit vector times ${DIRECTION_UNIT}`,
-		});
-	return faults.map((fault) => ({
-		...fault,
-		warning: mapWarning(fault.code, address, fault.detail),
-	}));
-}
-
-/** A warning about the light map at `address`, as the load raises it. */
-function mapWarning(code: WarningCode, address: string, detail: string): EngineWarning {
+export function mapWarning(code: WarningCode, address: string, detail: string): EngineWarning {
 	return { code, message: `light map ${address}: ${detail}.` };
-}
-
-/** `part` of `whole`, as a message gives it. */
-function count(part: number, whole: number): string {
-	return `${part.toLocaleString('en-US')} of ${whole.toLocaleString('en-US')}`;
-}
-
-/** A length in a direction payload's steps, to one decimal. */
-function steps(length: number): string {
-	return length.toFixed(1);
 }
 
 /** Bytes in MiB or KiB to one decimal, or in bytes below a KiB. */
@@ -842,8 +749,8 @@ function freezeAll<T>(value: T): T {
 /**
  * The radiance bytes with each lit island extended by `rings` rings into the unlit space. A texel
  * is unlit when the shared figures count it as zero, so the padding fills the texels that the
- * figures count. A texel of a ring takes the rounded average of
- * its eight filled neighbors, in the payload's own storage. The pass reads only the bytes and
+ * figures count. A texel of a ring takes the rounded average of its eight filled neighbors, in
+ * the payload's own storage. The pass reads only the bytes and
  * writes only the unlit texels, so the same payload and setting give the same bytes on every
  * machine. A map with no unlit texel, or with no lit one, comes back as it was.
  */
@@ -855,7 +762,7 @@ function padRadiance(
 	rings: number,
 ): Uint8Array {
 	const texels = width * height;
-	const size = RADIANCE_BYTES[encoding] as number;
+	const size = radianceTexelBytes(encoding);
 	const empty = new Uint8Array(texels);
 	const emptyCount = markZeroRadiance({ bytes, width, height, encoding }, empty);
 	if (emptyCount === 0 || emptyCount === texels) return bytes;
@@ -897,7 +804,7 @@ function padDirection(raw: Int8Array, width: number, height: number, rings: numb
 				const ny = y + dy;
 				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
 				const neighbor = ny * width + nx;
-				if (empty[neighbor] === 1) continue;
+				if (empty[neighbor] !== 0) continue;
 				const from = neighbor * DIRECTION_BYTES;
 				out[to] = out[from] as number;
 				out[to + 1] = out[from + 1] as number;
@@ -910,11 +817,13 @@ function padDirection(raw: Int8Array, width: number, height: number, rings: numb
 
 /**
  * Fills the unlit texels that lie within `rings` rings of a lit one, one ring at a time. `mask` is
- * 1 for each unlit texel, and `unlit` counts them. `fill` writes one ring texel from the texels
- * that are lit now, and the walk clears its mark after its whole ring is written. So the order of
- * the texels inside a ring changes nothing, and every ring sees the ring before it. The walk
- * starts from the smaller side of the mask, so a map with few lit texels pays for them rather than
- * for the unlit ones.
+ * 0 for each lit texel and 1 for each unlit one, `unlit` of them; the walk marks a queued texel 2,
+ * and `fill` reads only the texels that `mask` holds at 0. `fill` writes one ring texel from the
+ * texels that are lit now, and the walk marks the ring's texels lit after the whole ring is written.
+ * So the order of the texels inside a ring changes nothing, and every ring sees the ring before it.
+ * A texel joins a ring once at most, so one list with a slot for each unlit texel holds every ring
+ * in turn. The walk starts from the smaller side of the mask, so a map with few lit texels pays for
+ * them rather than for the unlit ones.
  */
 function growRings(
 	mask: Uint8Array,
@@ -925,8 +834,8 @@ function growRings(
 	fill: (texel: number) => void,
 ): void {
 	const texels = width * height;
-	const queued = new Uint8Array(texels);
-	let ring: number[] = [];
+	const queue = new Uint32Array(unlit);
+	let tail = 0;
 	const touch = (texel: number) => {
 		const x = texel % width;
 		const y = (texel - x) / width;
@@ -936,9 +845,9 @@ function growRings(
 				const ny = y + dy;
 				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
 				const neighbor = ny * width + nx;
-				if (mask[neighbor] === 1 && queued[neighbor] === 0) {
-					queued[neighbor] = 1;
-					ring.push(neighbor);
+				if (mask[neighbor] === 1) {
+					mask[neighbor] = 2;
+					queue[tail++] = neighbor;
 				}
 			}
 	};
@@ -959,8 +868,8 @@ function growRings(
 					}
 				}
 				if (edge) {
-					queued[texel] = 1;
-					ring.push(texel);
+					mask[texel] = 2;
+					queue[tail++] = texel;
 					break;
 				}
 			}
@@ -969,12 +878,13 @@ function growRings(
 		// The lit texels are the smaller side: each one queues the unlit texels beside it.
 		for (let texel = 0; texel < texels; texel++) if (mask[texel] === 0) touch(texel);
 	}
-	for (let r = 0; r < rings && ring.length > 0; r++) {
-		const done = ring;
-		ring = [];
-		for (const texel of done) fill(texel);
-		for (const texel of done) mask[texel] = 0;
-		for (const texel of done) touch(texel);
+	let head = 0;
+	for (let r = 0; r < rings && head < tail; r++) {
+		const end = tail;
+		for (let at = head; at < end; at++) fill(queue[at] as number);
+		for (let at = head; at < end; at++) mask[queue[at] as number] = 0;
+		if (r + 1 < rings) for (let at = head; at < end; at++) touch(queue[at] as number);
+		head = end;
 	}
 }
 
@@ -1011,7 +921,7 @@ function averageRadiance(
 				const ny = y + dy;
 				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
 				const neighbor = ny * width + nx;
-				if (empty[neighbor] === 1) continue;
+				if (empty[neighbor] !== 0) continue;
 				const from = neighbor * size;
 				r += out[from] as number;
 				g += out[from + 1] as number;
@@ -1023,24 +933,35 @@ function averageRadiance(
 		out[to + 2] = Math.floor((b + (count >> 1)) / count);
 		return;
 	}
-	const sums = [0, 0, 0, 0];
+	let r = 0;
+	let g = 0;
+	let b = 0;
+	let a = 0;
 	for (let dy = -1; dy <= 1; dy++)
 		for (let dx = -1; dx <= 1; dx++) {
 			const nx = x + dx;
 			const ny = y + dy;
 			if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
 			const neighbor = ny * width + nx;
-			if (empty[neighbor] === 1) continue;
+			if (empty[neighbor] !== 0) continue;
 			const from = neighbor * size;
-			for (let c = 0; c < 4; c++)
-				sums[c] = (sums[c] as number) + halfToFloat(halfWord(out, from + c * 2));
+			r += halfToFloat(halfWord(out, from));
+			g += halfToFloat(halfWord(out, from + 2));
+			b += halfToFloat(halfWord(out, from + 4));
+			a += halfToFloat(halfWord(out, from + 6));
 			count++;
 		}
-	for (let c = 0; c < 4; c++) {
-		const half = toHalfFloat((sums[c] as number) / count);
-		out[to + c * 2] = half & 0xff;
-		out[to + c * 2 + 1] = half >> 8;
-	}
+	writeHalf(out, to, r / count);
+	writeHalf(out, to + 2, g / count);
+	writeHalf(out, to + 4, b / count);
+	writeHalf(out, to + 6, a / count);
+}
+
+/** Writes the half float nearest to `value` at a byte index of little-endian data. */
+function writeHalf(out: Uint8Array, at: number, value: number): void {
+	const half = toHalfFloat(value);
+	out[at] = half & 0xff;
+	out[at + 1] = half >> 8;
 }
 
 /**

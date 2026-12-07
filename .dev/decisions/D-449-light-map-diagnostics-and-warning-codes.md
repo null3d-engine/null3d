@@ -6,9 +6,10 @@ raises all but W1443 and W1446, whose raiser, the scene's lighting check, is pen
 
 Summary: Engine warnings print as `null3D W14xx: <message>`, and a light map's load also returns
 each as `{ code, message }`, so tests assert codes. The load keeps its metadata and gives a report
-on request, from one module without imports, `@null3d/engine/light-map-stats`. Every build raises
-the proof-only and memory warnings; the payload checks cost about 0.2 s on a 4096 x 4096 map in a
-development build, and a production load without `report` skips them.
+on request, from the shared light-map modules that `@null3d/engine/light-map-stats` exports. Every
+build raises the proof-only and memory warnings. The payload checks cost about 0.1 s on a
+4096 x 4096 map in a development build, and a production load without `report` neither downloads
+nor runs them.
 
 ## Question
 
@@ -26,33 +27,41 @@ figures that agree? And what does a production build report?
 - A proof bake or a page past its memory is a fault that a shipped build must show, so those
   warnings stay in every build.
 - A zero-length direction in unlit space stays valid, as D-448 says.
+- A figure that a message states counts everything that the message names.
 
 ## Data
 
 | Measure | Figure | Run |
 | --- | --- | --- |
-| The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 665 ms median, 521 ms least | A |
-| The development checks of that load, without `report` | 241 ms median, 193 ms least | A |
-| The checks with `report: true` | 352 ms median, 216 ms least | A |
-| The first-use reader file after Brotli | 3,470 bytes at the base, 6,769 bytes here | B |
-| The assets file after Brotli | 8,847 bytes at the base, 8,432 bytes here | B |
+| The reader's padding and resample, 4096 x 4096 `rgb8` with a 2048 x 2048 direction | 266 ms median, 252 ms least | A |
+| The development checks of that load, without `report` | 90 ms median, 83 ms least | A |
+| The checks with `report: true` | 121 ms median, 117 ms least | A |
+| The first-use reader file after Brotli | 3,470 bytes at the base, 5,411 bytes here | B |
+| The checks file after Brotli, new | 2,375 bytes | B |
+| The assets file after Brotli | 8,847 bytes at the base, 8,546 bytes here | B |
 | The threaded engine core after Brotli | 623,989 bytes at the base, 623,871 bytes here | B |
 
 Run A: a Bun script outside the repository made the bench map and timed `readLightMapPayloads`
 and `checkLightMapPayloads` seven times each, after the first run warmed them. It ran on one thread
 in Bun 1.4.4 on a 14-core Apple M-series Mac, through the machine's job queue. Other jobs held the
-load average between 34 and 41.
+load average between 16 and 21.
 
-A second run just after it gave medians of 867, 234 and 375 ms. The padding's time stays far above
-the 180 ms of D-447, which read a map with less gutter on a quiet machine. So the ratios between
-the three rows say more than the times: the development checks take about a third of the padding's
-time, and the report about half.
+The same script timed the code before the padding's list and the row-by-row count of holes, from
+an export of the commit before, in turns with this code, two rounds each. The old code gave
+medians of 268, 86 and 130 ms, then 266, 87 and 128 ms. This code gave the table's figures, then
+272, 82 and 114 ms. So the counted arrays cost no time that the run can tell apart.
+
+An earlier run, on a machine whose load average stood between 34 and 41, gave medians of 665, 241
+and 352 ms. The padding's time then stayed far above the 180 ms of D-447, which read a map with
+less gutter on a quiet machine. So the ratios between the three rows say more than the times: the
+development checks take about a third of the padding's time, and the report about half.
 
 Run B: `bun run build` at the base commit e98468131 and at this branch, from the size report of
-each. The page file and the sketch worker file each grew by 44 bytes. The reader file grew by
-the figures, the checks and their messages, and by the level writers that left the assets file.
-With the core's count of its heap's bytes in use, the threaded core came out 118 bytes smaller and
-the single-threaded core 249 bytes larger.
+each. The reader file grew by the level writers that left the assets file, the memory figure, the
+dark-texel test, the direction's sRGB table and the metadata warnings' messages. The checks, the
+figures and their messages make up the new checks file. Other files moved by a few bytes as the
+hashed names in them changed. With the core's count of its heap's bytes in use, the threaded core
+came out 118 bytes smaller and the single-threaded core 249 bytes larger.
 
 The bench map holds square charts of 200 texels with gutters of 56. That leaves 29% of its
 radiance texels zero, all joined to the page's edge, and one zero texel inside each chart that the
@@ -64,44 +73,69 @@ No picture changes. The warnings print to the console and the report is data.
 
 ## Decision
 
-- `packages/engine/baked-light/stats.js`, with a hand-written `stats.d.ts`, is the shared module.
-  It is exported as `@null3d/engine/light-map-stats` and shipped like the level planner, and it
-  imports nothing. It gives these figures and functions:
+- `packages/engine/baked-light/` holds the shared modules, each with a hand-written declaration
+  file. They ship like the level planner, and `@null3d/engine/light-map-stats` exports
+  `stats.js`. `payload.js` imports nothing and holds what every load needs: the sizes of texels
+  and levels, the dark-texel test, the memory of a load and the direction's sRGB table.
+  `stats.js` imports `payload.js` alone, gives its public parts too, and holds the figures:
   - the zero radiance texels, and those in holes that lit texels enclose;
   - the direction's zero texels, its zero texels under lit radiance, its downward texels, its
     lengths, its texels off unit length by more than 2 steps, and each axis's range and mean;
   - the diff of two maps;
-  - the memory of a load, with the engine memory's part and the JavaScript copies;
+  - the report of a load, with the memory that it takes;
   - bilinear samples of either payload;
   - a JS copy of the shader's guarded direction weight.
+- A test checks each declaration file against its module both ways: the values that each
+  exports, and the types of each value.
+- The memory's `hostBytes` counts every array that the load makes on the JavaScript heap, each at
+  the most it can take. It counts the payloads, the padding's mask, copy and list of unlit texels
+  for each payload, the resampled direction and the level buffer. A load that measures adds its
+  masks of zero and lit texels, its pairs of texels and its count of holes. A test wraps the
+  constructors of the arrays and finds the bytes that a load makes equal to the figure, for a map
+  with one lit texel. W1445's message states the figure.
+- The map's sizes alone set the most that each array of a load takes. The padding keeps one list
+  with a slot for each unlit texel, at most one fewer than the texels, which holds every ring in
+  turn. The count of enclosed holes walks the rows in order
+  and keeps the runs of zero texels of two rows, so its memory grows with the page's width alone.
 - `errors/warnings.ts` holds the codes with their title, cause and fix, as `codes.ts` holds the
   errors, and no runtime file imports it. `errors/warn.ts` prints a warning and collects it.
 - A radiance texel is zero when its three color channels are, a negative zero included, and its
   alpha does not count. The padding and the figures share that one test, so the padding fills
   exactly the texels that the figures count.
 - W1440 counts zero radiance texels in holes that lit texels enclose after the padding. Gutter
-  joined to the page's edge does not count. Zero texels join through the texels beside them across
-  and down, not through corners. A chart's rim drawn with diagonal steps seals the space inside it,
-  so a corner between two rim texels does not make a hole into gutter.
+  joined to the page's edge does not count. A hole that no mesh samples does no harm, so the message
+  names the asset tool's report with meshes as the exact check. Zero texels join through the texels
+  beside them across and down, not through corners. A chart's rim drawn with diagonal steps seals
+  the space inside it, so a corner between two rim texels does not make a hole into gutter.
 - W1441 counts zero-length direction texels at the direction level, after the padding and the
-  resample, where the file's own radiance is lit. An all-zero direction file raises it too. A
+  resample, where the file's own radiance is lit. An all-zero direction file raises it too. The
+  message says what such a texel draws under the shader's guard: light as if it fell straight onto
+  the surface, without the normal map's relief. A
   direction texel lies under lit radiance when, on each side, it holds a lit radiance texel's
   center. Where the direction is finer than the radiance, its own center falls on that texel
   instead, so a finer direction file has no texel that misses the light under it. A direction of
   any size then maps onto the radiance with no rounding rule of its own.
 - W1442 counts direction file texels whose length lies more than 2 steps from 127.
 - A development build raises those three, and so does any build for a load with `report: true`.
+- The checks, the figures and their messages load as a file of their own, on the first load that
+  measures its payloads: one with `report: true`, any load in a development build, and a load with
+  `directionCheck: 'error'` of a map with a direction. The reader keeps the metadata, the W1444
+  and W1445 checks and the memory figure. So a production page that loads a light map without a
+  report downloads none of the figures.
 - W1444 marks `proofOnly: true`, and any other value raises nothing. W1445 marks levels that would
   not fit. Every build raises both from the metadata, before the payloads download.
 - The engine core counts the bytes that its heap's live allocations hold. From that it gives the
   room that a large request can still take. The room is the memory maximum, less the heap's start,
   the pages it keeps for small requests, its held block and the bytes in use. W1445 fires when the
-  map's levels and those of other light-map loads in flight pass that room. An engine without a maximum has no
-  room figure, and the check is skipped.
+  map's levels and those of other light-map loads in flight pass that room. An engine without a
+  maximum has no room figure, and the check is skipped. The levels in flight sit in one table for
+  each engine memory, so every loader on one memory counts the loads of the others.
 - W1445 also fires when the map's own GPU bytes pass the texture memory budget. The budget keeps
   every level of a light map, whose texels no file could load again, and drops the largest levels
   of textures from files to make room. So a map is a fault only when its own levels pass the whole
   budget.
+- W1445's figures are the engine's own. The docs say that they leave out what the browser and the
+  device hold besides, such as a driver's copy of an upload.
 - Warning codes take numbers that no error code holds, so a number names one fault. A test checks
   both tables.
 - `sampleDirection` takes the map's encoding and gives the value that the shader reads from the
@@ -110,7 +144,7 @@ No picture changes. The warnings print to the console and the report is data.
 - The writers of the light map's levels and textures live in the first-use reader, so the assets
   file that every page loads holds none of them.
 - `directionCheck` mirrors `lightMapUvCheck`: `'error'` refuses a W1441 or W1442 fault with E1434
-  in every build, and `'off'` skips the direction checks.
+  in every build, and nothing else, and `'off'` skips the direction checks.
 - `LightMapData` gains `metadata`, the file's JSON frozen with every member kept, `report` and
   `warnings`.
 - The two levels of a directional map are written straight into the one buffer that the upload
@@ -132,11 +166,14 @@ Rejected:
   direction there is not a fault.
 - A public figures API inside the engine's main entry. The module without imports serves a Node
   tool and a page alike, and a page that loads no baked light file downloads none of it.
-- A second first-use file for the checks alone. The padding's zero test, the memory figure and the
-  direction table that writes the levels come from the same module in every build, so the reader
-  holds it anyway. The checks and their messages ride in the reader's file, and a production page
-  that loads a light map downloads them once without running them. A file of their own would cost a
-  development page another request, and the size report a new file.
+- The checks in the reader's own file. A production page that loads a light map would download
+  the figures and the messages without running them. The bundler keeps a whole module in one
+  file, so the figures that only the checks read moved to `stats.js`, and the reader imports
+  `payload.js` alone. A development page makes one more request.
+- A figure of the copies alone, with the working arrays left out. W1445 would state a part of the
+  heap's use as the whole.
+- Lists of numbers that grow as the padding's walk and the hole count need them. Their size
+  depends on the texels' values and on the browser, so no figure could count them.
 
 ## Consequences
 
@@ -145,10 +182,12 @@ Rejected:
 - The develop skill's quick reference names `report`, `directionCheck`, `metadata`, `warnings` and
   the codes.
 - `baked-light.test.ts`, `assets.test.ts`, `light-map-stats.test.ts` and `errors/release.test.ts`
-  cover each function, option and code, the last on a production build of the loader.
+  cover each function, option and code, the last on a production build of the loader, whose strict
+  load fetches the checks file.
   `errors.test.ts` checks that no warning takes an error's number, and the core's heap tests check
   its count of the bytes in use and the room.
 - `tests/image/lightmap-inspector.spec.ts` asserts W1441, and the inspector page reads the shared
-  module. The baked-light fuzz target runs the warnings and the report, with a seed whose metadata
-  holds provenance members.
+  module. The baked-light fuzz target runs the warnings, the report, a strict load and the shared
+  figures on payloads that it makes from each case, with a seed whose metadata holds provenance
+  members.
 - [D-448](D-448-light-map-inspector-and-direction-warning.md) no longer rejects a public stats API.

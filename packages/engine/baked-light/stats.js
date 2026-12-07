@@ -1,18 +1,42 @@
 // The light-map figures that the engine and the asset tool share: the zero texels of a radiance
 // payload, the lengths and axes of a direction payload and its zero texels under lit radiance, the
-// change between two maps, the memory that a map takes as it loads, a bilinear sample of a payload
-// at a texture coordinate, and the weight that the lit shader gives a directional map. The engine's
-// light-map loader raises its warnings from these figures, and the asset tool prints them, so the
-// numbers that a page warns about and the numbers that the tool prints come from one code.
+// change between two maps, a bilinear sample of a payload at a texture coordinate, and the weight
+// that the lit shader gives a directional map. The engine's light-map loader raises its warnings
+// from these figures, and the asset tool prints them, so the numbers that a page warns about and the
+// numbers that the tool prints come from one code. The parts that every load needs, such as the
+// memory that a load takes and the test of a dark texel, sit in payload.js, and this module gives
+// them too, so a tool imports one module.
 //
 // A radiance payload is `rgb8`, three sRGB bytes per texel, or `rgba16float`, four little-endian
 // half floats per texel. A direction payload is three signed bytes per texel: each axis of the unit
 // direction from the surface toward the light, times 127. Row 0 is the row that a mesh samples where
 // its v = 0, in both payloads.
 //
-// The module imports nothing and runs no code at its load, so Node runs it as it stands in the asset
-// tool, and a bundle that does not call it drops it. A size that does not match its payload throws a
-// plain `Error` that names it, so a reader of a user's file refuses it rather than failing.
+// The module imports payload.js alone and runs no code at its load, so Node runs it as it stands in
+// the asset tool, and a bundle that does not call it drops it. A size that does not match its
+// payload throws a plain `Error` that names it, so a reader of a user's file refuses it rather than
+// failing.
+
+import {
+	DIRECTION_BYTES,
+	directionSrgbBytes,
+	lightMapMemory,
+	markZeroRadiance,
+	number,
+	radianceTexelBytes,
+	requireSize,
+	runsInRow,
+	srgbLinearTable,
+	u8,
+} from './payload.js';
+
+export {
+	directionLevelSize,
+	directionSrgbBytes,
+	lightMapMemory,
+	markZeroRadiance,
+	radianceTexelBytes,
+} from './payload.js';
 
 /** The length of a unit direction in a direction payload's steps. */
 export const DIRECTION_UNIT = 127;
@@ -25,36 +49,6 @@ export const DIRECTION_TOLERANCE = 2;
  * share of a unit vector. A zero texel, or opposing texels that a filter blends, gives such a vector.
  */
 export const SHORT_DIRECTION = 0.25;
-
-/** The bytes of one direction texel: three signed bytes. */
-const DIRECTION_BYTES = 3;
-
-/** The ring of texels that the engine's loader pads each lit island by when a load names none. */
-const DEFAULT_PADDING = 8;
-
-/**
- * The bytes of one radiance texel of a payload in `encoding`.
- *
- * @param {import('./stats').LightMapEncoding} encoding
- * @returns {3 | 8}
- */
-export function radianceTexelBytes(encoding) {
-	if (encoding === 'rgb8') return 3;
-	if (encoding === 'rgba16float') return 8;
-	throw new Error(`the encoding ${String(encoding)} is not "rgb8" or "rgba16float"`);
-}
-
-/**
- * The texels across and down of a light map's direction level: half the radiance's sides, or 1
- * where a side is 1, as the texture's second mip level holds it.
- *
- * @param {number} width
- * @param {number} height
- * @returns {[number, number]}
- */
-export function directionLevelSize(width, height) {
-	return [Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))];
-}
 
 /**
  * The zero texels of a radiance payload, as `markZeroRadiance` finds them. A zero texel is enclosed
@@ -104,9 +98,10 @@ export function lightMapStats(radiance, direction, litRadiance) {
 
 /**
  * The report of a light map's load: the figures of its files, those of what the load made of them,
- * and the memory that the load takes. Without `loaded`, the load kept the files' own bytes. The
- * loaded direction lies under lit radiance where the file's radiance is lit, since the padding's
- * ring is not the bake's light, so the file's mask of zero texels serves both figures.
+ * and the memory that a load of `shape` takes as it measures its payloads. Without `loaded`, the
+ * load kept the files' own bytes. The loaded direction lies under lit radiance where the file's
+ * radiance is lit, since the padding's ring is not the bake's light, so the file's mask of zero
+ * texels serves both figures.
  *
  * @param {import('./stats').LightMapShape} shape
  * @param {import('./stats').LightMapPayloads} file
@@ -124,14 +119,13 @@ export function lightMapReport(shape, file, loaded) {
 		const loadedZero = markZeroRadiance(loaded.radiance, loadedZeros);
 		made = measure(loaded.radiance, loadedZeros, loadedZero, loaded.direction, zeros, radiance);
 	}
-	return { file: files, loaded: made, memory: lightMapMemory(shape) };
+	return { file: files, loaded: made, memory: lightMapMemory({ ...shape, measures: true }) };
 }
 
 /**
  * The figures of a radiance payload whose zero texels `zeros` marks, `zero` of them, and of a
- * direction payload judged by the lit texels of `litRadiance`, which `litZeros` marks. The fill of
- * enclosed holes marks the zero texels that it reaches in `zeros` and leaves the lit ones as they
- * are, so a mask still serves as `litZeros` after its own fill.
+ * direction payload judged by the lit texels of `litRadiance`, which `litZeros` marks. No count
+ * writes to a mask, so one mask serves as both.
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @param {Uint8Array} zeros
@@ -151,7 +145,7 @@ function measure(radiance, zeros, zero, direction, litZeros, litRadiance) {
 			texels: width * height,
 			zero,
 			zeroShare: zero / (width * height),
-			enclosed: zero === 0 ? 0 : zero - edgeZero(zeros, width, height),
+			enclosed: zero === 0 ? 0 : enclosedZero(zeros, width, height),
 		},
 		direction: figures,
 	};
@@ -168,50 +162,10 @@ function measure(radiance, zeros, zero, direction, litZeros, litRadiance) {
  */
 function directionUnder(direction, litZeros, litRadiance) {
 	requireSize(direction.bytes, direction.width, direction.height, DIRECTION_BYTES, 'direction');
+	if (!litZeros || !litRadiance) return directionFigures(direction);
 	const lit = new Uint8Array(direction.width * direction.height);
-	if (litZeros && litRadiance) markLit(litZeros, litRadiance, direction, lit);
+	markLit(litZeros, litRadiance, direction, lit);
 	return directionFigures(direction, lit);
-}
-
-/**
- * Marks each zero texel of a radiance payload with 1 in `zeros`, a byte for each texel, and gives
- * their count; it leaves the other bytes as they are. A texel is zero when its three color
- * channels are. A half float is zero when its bits without the sign are, so a negative zero
- * counts, and alpha does not. The engine's padding fills exactly these texels, and every figure
- * here counts them, so the two agree on which texels are lit.
- *
- * @param {import('./stats').RadiancePayload} radiance
- * @param {Uint8Array} zeros
- * @returns {number}
- */
-export function markZeroRadiance(radiance, zeros) {
-	const { width, height, encoding, bytes } = radiance;
-	const size = radianceTexelBytes(encoding);
-	requireSize(bytes, width, height, size, 'radiance');
-	const texels = width * height;
-	if (zeros.length !== texels)
-		throw new Error(
-			`the mask holds ${zeros.length} bytes, and ${width} x ${height} texels need ${texels}`,
-		);
-	let zero = 0;
-	if (size === 3) {
-		for (let texel = 0, at = 0; texel < texels; texel++, at += 3)
-			if ((u8(bytes, at) | u8(bytes, at + 1) | u8(bytes, at + 2)) === 0) {
-				zeros[texel] = 1;
-				zero++;
-			}
-		return zero;
-	}
-	// Each channel's low byte comes first, and the sign is the top bit of its high byte.
-	for (let texel = 0, at = 0; texel < texels; texel++, at += 8)
-		if (
-			(u8(bytes, at) | u8(bytes, at + 2) | u8(bytes, at + 4)) === 0 &&
-			((u8(bytes, at + 1) | u8(bytes, at + 3) | u8(bytes, at + 5)) & 0x7f) === 0
-		) {
-			zeros[texel] = 1;
-			zero++;
-		}
-	return zero;
 }
 
 /**
@@ -271,75 +225,116 @@ function axisPairs(radiance, direction) {
 }
 
 /**
- * The zero texels whose zero region touches an edge of the page, through the texels beside each
- * other across and down. `zeros` marks each zero texel with 1, and the fill marks each texel it
- * reaches with 2. The fill runs along each row's span and seeds the spans above and below it, so
- * its stack holds spans rather than texels.
+ * The zero texels whose zero region touches no edge of the page, joined through the texels beside
+ * each other across and down: holes that lit texels enclose. `zeros` marks each zero texel with 1.
+ * The walk reads the rows in order and keeps the runs of zero texels of two rows, with the region
+ * that each run belongs to, so its memory grows with the page's width alone. A run joins each run
+ * of the row before that shares a column with it. A region that no run of the next row joins is
+ * closed, and counts when none of its runs touched an edge; every region left at the last row
+ * touches the bottom edge.
  *
  * @param {Uint8Array} zeros
  * @param {number} width
  * @param {number} height
  * @returns {number}
  */
-function edgeZero(zeros, width, height) {
-	/** @type {number[]} */
-	const stack = [];
-	let count = 0;
-	/**
-	 * Seeds each run of unreached zero texels in the row that starts at `row`, from column `left`
-	 * to column `right`.
-	 *
-	 * @param {number} row
-	 * @param {number} left
-	 * @param {number} right
-	 */
-	const seedRow = (row, left, right) => {
-		let inRun = false;
-		for (let at = row + left; at <= row + right; at++) {
-			const open = zeros[at] === 1;
-			if (open && !inRun) stack.push(at);
-			inRun = open;
+function enclosedZero(zeros, width, height) {
+	const most = runsInRow(width);
+	let lastStart = new Uint32Array(most);
+	let lastEnd = new Uint32Array(most);
+	let lastRegion = new Uint32Array(most);
+	let start = new Uint32Array(most);
+	let end = new Uint32Array(most);
+	let region = new Uint32Array(most);
+	// The open regions come first, then a node for each run of the row at hand.
+	const parent = new Uint32Array(most * 2);
+	const size = new Float64Array(most * 2);
+	const edge = new Uint8Array(most * 2);
+	const label = new Int32Array(most * 2);
+	const nextSize = new Float64Array(most);
+	const nextEdge = new Uint8Array(most);
+	/** @param {number} node */
+	const root = (node) => {
+		let at = node;
+		while (u32(parent, at) !== at) {
+			const up = u32(parent, u32(parent, at));
+			parent[at] = up;
+			at = up;
 		}
+		return at;
 	};
-	/** @param {number} seed */
-	const fill = (seed) => {
-		if (zeros[seed] !== 1) return;
-		stack.push(seed);
-		while (stack.length > 0) {
-			const texel = /** @type {number} */ (stack.pop());
-			if (zeros[texel] !== 1) continue;
-			const row = texel - (texel % width);
-			let left = texel;
-			let right = texel;
-			while (left > row && zeros[left - 1] === 1) left--;
-			while (right < row + width - 1 && zeros[right + 1] === 1) right++;
-			zeros.fill(2, left, right + 1);
-			count += right - left + 1;
-			if (row > 0) seedRow(row - width, left - row, right - row);
-			if (row < (height - 1) * width) seedRow(row + width, left - row, right - row);
-		}
-	};
-	for (let x = 0; x < width; x++) {
-		fill(x);
-		fill((height - 1) * width + x);
-	}
+	let lastCount = 0;
+	let regions = 0;
+	let enclosed = 0;
 	for (let y = 0; y < height; y++) {
-		fill(y * width);
-		fill(y * width + width - 1);
+		const row = y * width;
+		let count = 0;
+		for (let x = 0; x < width; x++) {
+			if (zeros[row + x] !== 1) continue;
+			start[count] = x;
+			while (x + 1 < width && zeros[row + x + 1] === 1) x++;
+			end[count] = x;
+			count++;
+		}
+		const nodes = regions + count;
+		for (let node = 0; node < regions; node++) parent[node] = node;
+		for (let k = 0; k < count; k++) {
+			const node = regions + k;
+			const first = u32(start, k);
+			const last = u32(end, k);
+			parent[node] = node;
+			size[node] = last - first + 1;
+			edge[node] = y === 0 || y === height - 1 || first === 0 || last === width - 1 ? 1 : 0;
+		}
+		for (let a = 0, b = 0; a < lastCount && b < count; ) {
+			if (u32(lastEnd, a) < u32(start, b)) a++;
+			else if (u32(end, b) < u32(lastStart, a)) b++;
+			else {
+				const into = root(u32(lastRegion, a));
+				const from = root(regions + b);
+				if (into !== from) {
+					parent[from] = into;
+					size[into] = number(size, into) + number(size, from);
+					edge[into] = u8(edge, into) | u8(edge, from);
+				}
+				if (u32(lastEnd, a) < u32(end, b)) a++;
+				else b++;
+			}
+		}
+		label.fill(-1, 0, nodes);
+		let next = 0;
+		for (let k = 0; k < count; k++) {
+			const top = root(regions + k);
+			if (number(label, top) < 0) {
+				nextSize[next] = number(size, top);
+				nextEdge[next] = u8(edge, top);
+				label[top] = next++;
+			}
+			region[k] = number(label, top);
+		}
+		for (let node = 0; node < regions; node++) {
+			const top = root(node);
+			if (number(label, top) !== -1) continue;
+			label[top] = -2;
+			if (u8(edge, top) === 0) enclosed += number(size, top);
+		}
+		for (let k = 0; k < next; k++) {
+			size[k] = number(nextSize, k);
+			edge[k] = u8(nextEdge, k);
+		}
+		regions = next;
+		const starts = lastStart;
+		lastStart = start;
+		start = starts;
+		const ends = lastEnd;
+		lastEnd = end;
+		end = ends;
+		const regionsOf = lastRegion;
+		lastRegion = region;
+		region = regionsOf;
+		lastCount = count;
 	}
-	return count;
-}
-
-/**
- * The value at `at` of an array of bytes whose length the caller has checked. Each kind of array
- * has its own reader, so each read stays specialized to its array's kind.
- *
- * @param {Uint8Array} values
- * @param {number} at
- * @returns {number}
- */
-function u8(values, at) {
-	return /** @type {number} */ (values[at]);
+	return enclosed;
 }
 
 /**
@@ -365,22 +360,11 @@ function u32(values, at) {
 }
 
 /**
- * The value at `at` of an array of numbers whose length the caller has checked.
- *
- * @param {ArrayLike<number>} values
- * @param {number} at
- * @returns {number}
- */
-function number(values, at) {
-	return /** @type {number} */ (values[at]);
-}
-
-/**
  * The figures of a direction payload. `lit` marks each direction texel that lies under lit
- * radiance.
+ * radiance; without it, none does.
  *
  * @param {import('./stats').DirectionPayload} direction
- * @param {Uint8Array} lit
+ * @param {Uint8Array} [lit]
  * @returns {import('./stats').DirectionStats}
  */
 function directionFigures(direction, lit) {
@@ -408,7 +392,7 @@ function directionFigures(direction, lit) {
 		if (y < 0) down++;
 		if (x === 0 && y === 0 && z === 0) {
 			zero++;
-			if (lit[texel] === 1) zeroUnderLit++;
+			if (lit !== undefined && u8(lit, texel) === 1) zeroUnderLit++;
 			continue;
 		}
 		const length = Math.sqrt(x * x + y * y + z * z);
@@ -446,79 +430,6 @@ function directionFigures(direction, lit) {
 }
 
 /**
- * The memory that a light map takes as the engine's loader builds it. The GPU holds the radiance at
- * level 0 and, for a directional map, the direction at level 1, in the map's texture format: four
- * bytes per texel for `rgb8`, eight for `rgba16float`. The engine's memory holds a copy of those
- * levels until their upload ends. The page's JavaScript heap holds the downloaded payloads, a padded
- * copy of each while padding is on, the direction resampled to its level when the file holds
- * another size, and the buffer of both levels. `hostBytes` adds those copies. The padding's and the
- * measure's working arrays come on top, and a map with no unlit texel or no lit one, which the
- * padding leaves as it is, takes less.
- *
- * @param {import('./stats').LightMapShape} map
- * @returns {import('./stats').LightMapMemory}
- */
-export function lightMapMemory(map) {
-	const { width, height, encoding } = map;
-	const scale = map.scale ?? 1;
-	const padding = map.padding ?? DEFAULT_PADDING;
-	const texel = encoding === 'rgb8' ? 4 : 8;
-	const payloadBytes = width * height * radianceTexelBytes(encoding);
-	const radianceLevelBytes = width * height * texel;
-	let directionLevelBytes = 0;
-	let hostBytes = payloadBytes;
-	if (padding > 0) hostBytes += payloadBytes;
-	if (map.direction) {
-		const [levelWidth, levelHeight] = directionLevelSize(width, height);
-		const fileWidth = map.directionWidth ?? width;
-		const fileHeight = map.directionHeight ?? height;
-		const fileBytes = fileWidth * fileHeight * DIRECTION_BYTES;
-		directionLevelBytes = levelWidth * levelHeight * texel;
-		hostBytes += fileBytes;
-		if (padding > 0) hostBytes += fileBytes;
-		if (fileWidth !== levelWidth || fileHeight !== levelHeight)
-			hostBytes += levelWidth * levelHeight * DIRECTION_BYTES;
-	}
-	if (map.direction && (width > 1 || height > 1)) {
-		// Both levels go into one buffer for the upload.
-		hostBytes += radianceLevelBytes + directionLevelBytes;
-	} else {
-		// A radiance texture of its own uploads an `rgb8` payload, which the engine expands, or an
-		// unscaled half-float payload in place, so only a scaled half-float map makes a level. A
-		// 1 x 1 map's direction is a texture of its own, with a level of its own.
-		if (encoding === 'rgba16float' && scale !== 1) hostBytes += radianceLevelBytes;
-		hostBytes += directionLevelBytes;
-	}
-	const gpuBytes = radianceLevelBytes + directionLevelBytes;
-	return {
-		radianceLevelBytes,
-		directionLevelBytes,
-		gpuBytes,
-		engineBytes: gpuBytes,
-		hostBytes,
-		peakBytes: gpuBytes + hostBytes,
-	};
-}
-
-/**
- * The linear value of each sRGB byte, made at the first sample of an `rgb8` payload.
- *
- * @type {Float64Array | undefined}
- */
-let srgbLinear;
-
-/** @returns {Float64Array} */
-function srgbTable() {
-	if (srgbLinear) return srgbLinear;
-	srgbLinear = new Float64Array(256);
-	for (let byte = 0; byte < 256; byte++) {
-		const c = byte / 255;
-		srgbLinear[byte] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-	}
-	return srgbLinear;
-}
-
-/**
  * The float that a half float's bits give.
  *
  * @param {number} bits
@@ -544,7 +455,7 @@ function halfValue(bits) {
 function radianceValue(radiance, texel, channel) {
 	const { bytes, encoding } = radiance;
 	const scale = radiance.scale ?? 1;
-	if (encoding === 'rgb8') return number(srgbTable(), u8(bytes, texel * 3 + channel)) * scale;
+	if (encoding === 'rgb8') return number(srgbLinearTable(), u8(bytes, texel * 3 + channel)) * scale;
 	const at = texel * 8 + channel * 2;
 	return halfValue(u8(bytes, at) | (u8(bytes, at + 1) << 8)) * scale;
 }
@@ -612,41 +523,6 @@ export function sampleRadiance(out, radiance, u, v) {
 }
 
 /**
- * The sRGB byte that an `rgb8` map's texture holds for each value of a direction axis: the byte
- * whose decoded value comes closest to the axis's place in the range from -1 to 1. Index it with
- * the file's signed byte plus 127; the one signed byte below -127 takes the first entry. The
- * engine writes a direction level with it.
- *
- * @returns {Uint8Array}
- */
-export function directionSrgbBytes() {
-	if (srgbBytes) return srgbBytes;
-	const linear = srgbTable();
-	srgbBytes = new Uint8Array(255);
-	for (let entry = 0; entry < 255; entry++) {
-		const target = entry / 254;
-		let best = 0;
-		let error = Math.abs(number(linear, 0) - target);
-		for (let byte = 1; byte < 256; byte++) {
-			const next = Math.abs(number(linear, byte) - target);
-			if (next < error) {
-				error = next;
-				best = byte;
-			}
-		}
-		srgbBytes[entry] = best;
-	}
-	return srgbBytes;
-}
-
-/**
- * The closest sRGB byte for each direction value, made at its first use.
- *
- * @type {Uint8Array | undefined}
- */
-let srgbBytes;
-
-/**
  * The value that a shader reads for each signed byte of a direction axis, as a share of a unit
  * vector, indexed by the byte plus 128. An `rgb8` map's texture holds the sRGB byte of
  * `directionSrgbBytes`, and an `rgba16float` map's the nearest half float, each at the axis's
@@ -671,7 +547,7 @@ function axisTable(encoding) {
 		const place = byte / DIRECTION_UNIT / 2 + 0.5;
 		table[byte + 128] =
 			encoding === 'rgb8'
-				? number(srgbTable(), u8(directionSrgbBytes(), clamp(byte + 127, 0, 254))) * 2 - 1
+				? number(srgbLinearTable(), u8(directionSrgbBytes(), clamp(byte + 127, 0, 254))) * 2 - 1
 				: encoding === 'rgba16float'
 					? halfPrecision(place) * 2 - 1
 					: byte / DIRECTION_UNIT;
@@ -882,28 +758,6 @@ function requireSameSize(a, b, name) {
 	if (a.width !== b.width || a.height !== b.height)
 		throw new Error(
 			`the two ${name} payloads are ${a.width} x ${a.height} and ${b.width} x ${b.height} texels, and a comparison needs one size`,
-		);
-}
-
-/**
- * Throws when the size is not two whole numbers of 1 or more, or when `bytes` does not hold
- * `width` x `height` texels of `size` bytes.
- *
- * @param {ArrayLike<number>} bytes
- * @param {number} width
- * @param {number} height
- * @param {number} size
- * @param {string} name
- */
-function requireSize(bytes, width, height, size, name) {
-	if (!(Number.isInteger(width) && width >= 1 && Number.isInteger(height) && height >= 1))
-		throw new Error(
-			`the ${name} payload's size ${width} x ${height} is not two whole numbers of 1 or more`,
-		);
-	const wanted = width * height * size;
-	if (bytes.length !== wanted)
-		throw new Error(
-			`the ${name} payload holds ${bytes.length} bytes, and ${width} x ${height} texels of ${size} bytes need ${wanted}`,
 		);
 }
 

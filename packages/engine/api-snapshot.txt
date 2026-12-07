@@ -3519,6 +3519,7 @@ export interface LightMapShape {
 	readonly directionWidth?: number;
 	readonly encoding: LightMapEncoding;
 	readonly height: number;
+	readonly measures?: boolean;
 	readonly padding?: number;
 	readonly scale?: number;
 	readonly width: number;
