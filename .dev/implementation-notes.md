@@ -1453,6 +1453,11 @@ glass's paragraphs and one file at 2.1%.
   constant's line differs.
 - No library module gains a module constant that every build would carry. A constant of an imported
   module lands in every build, whether it reads it or not, while unused functions do not.
+- A library function that a template's code calls takes and returns no struct. A build writes an
+  imported module's functions first, and a WebGL2 build passes a struct as numbered values named
+  `param_` and `local_`. Such a function then renumbers every later function in the builds that hold
+  it. With struct arguments, the parallax march of `lib/material_maps.wgsl` grew the WebGL2
+  displacement tables by 38% after Brotli.
 
 Check a shader change's cost with `bun tools/build-wasm.ts --check-size --base <commit before it>`.
 To see why a file grew, load one build's text from the old module and from the new one, from each
@@ -1550,8 +1555,12 @@ templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL bu
 builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds.
 
 Half of the maps template's builds are its parallax variants. They hold the `DISPLACEMENT` and
-`PARALLAX` bits and differ only in the maps group's layout, as the standard material's parallax
-caster builds do. Those variants grow the development module `shaders.ts` by about 150 KB.
+`PARALLAX` bits and bind the maps group of the parallax layout, as the standard material's parallax
+caster builds do.
+
+The parallax variants also run the standard material's parallax march, so they share no source
+with the plain builds. They grow the development module `shaders.ts` by about 670 KB, or 38 KB
+after gzip.
 
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.

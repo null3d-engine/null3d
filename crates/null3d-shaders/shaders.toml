@@ -1001,7 +1001,8 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP",
 # the view: none for the radiance times the intensity, the low bit for the stored direction, the
 # high bit for each texel's radiance as a gray with exact zero marked, and both for the mark of a
 # mesh whose light map fell back from the second texture coordinates. The parallax variants
-# differ only in the maps group's layout, which materials with parallax bind; they hold the
+# bind the maps group of the layout that materials with parallax bind, and move the texture
+# coordinates by the standard material's parallax march (null3d::material_maps); they hold the
 # DISPLACEMENT bit that PARALLAX needs, and move no vertex. The marker build binds no maps and
 # draws one color in every view, for a material that draws no light map. Both stay in shaders.ts,
 # where only development builds import them.

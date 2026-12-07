@@ -93,6 +93,15 @@ Their builds move no vertex: the views draw a displaced mesh without its displac
 debug views do. So such a pair casts its shadow through the shadow depth template, as a pair in the
 other debug views does.
 
+The parallax builds move the texture coordinates as the standard material does. They run its march
+from the surface that they draw, through one shared WGSL module, `null3d::material_maps`, which the
+lit shader calls too. So a light map on the set that the displacement map reads shows its texels
+where the lit view shows them.
+
+On a slanted quad with a raised height map, the march moves the zero block's dark hole in the lit
+view by about 2 texels. The zero view's magenta moves with it, and the two centers lie less than 1
+pixel apart on all three GPU paths.
+
 The marker template binds no map. It draws dark blue for a material without a light map, or a mesh
 without texture coordinates. While a light-map view shows, the renderer picks the template for each
 draw from the material's light slot and the mesh's vertex format.
@@ -122,21 +131,31 @@ Options rejected:
   sketch's own values, miss a light map that loads later, and need a list of every material. The
   upload's copy reaches all of them, and costs nothing while every switch is off.
 - **Parallax builds on WebGPU alone.** The core picks the same pipeline on both GPU paths, so
-  WebGL2 needs the builds too, as it does the standard material's parallax caster builds. They grow
-  the development shader module by about 150 KB, and a release page loads none of them.
+  WebGL2 needs the builds too, as it does the standard material's parallax caster builds. With the
+  march, they grow the development shader module by about 670 KB, or 38 KB after gzip. A release
+  page loads none of them.
 - **The marker for a material with parallax.** It would hide that material's light map, which is
   what the views exist to show.
+- **A copy of the march in the views.** Two copies drift apart. The shared module holds the march,
+  the maps' transform and the bindings that the march reads, so both shaders run the same code.
 
 ## Consequences
 
 - `crates/null3d-render/src/debug_view.rs` gains the three views, the template choice and the row
   switches, and `frame.rs` applies the switches at upload. `debug_view.wgsl` gains the light-map
   views, and `shaders.toml` their two templates. A production build holds neither template.
-- The mock GPU of the core's tests takes the parallax layouts of the frame group and the maps
-  group on WebGPU exactly where a pipeline's permutation has parallax, as the page lays the
-  pipeline out, and the plain layouts everywhere else. It also judges the plain frame group, whose
-  layout id it used to read as no group. Before, no core test drew a material with parallax, and
-  the mock refused the groups that WebGPU binds for one.
+- On WebGPU, the core tests' mock GPU takes the parallax layouts of the frame and maps groups
+  exactly where a pipeline's permutation has parallax. Elsewhere it takes the plain layouts, as the
+  page lays each pipeline out. It also judges the plain frame group, whose layout id it used to
+  read as no group. Before, no core test drew a material with parallax, and the mock refused the
+  groups that WebGPU binds for one.
+- `lit.wgsl`'s parallax march moves to `lib/material_maps.wgsl`, with the maps' transform, the
+  shared units of WebGL2 and their switch, and the displacement map's bindings and heights. The lit
+  shader and the light-map views import it. Its functions take and return plain values with names
+  of their own, so each lit build keeps the text that it shares with the others.
+- With the shared march, the release shader files shrink by 2.7% after Brotli in all. 184 of them
+  grow by 2% or more, as the shared tables keep other numbered copies of their paragraphs. The
+  displacement tables grow by up to 2.0 KB, and every other file by up to 0.6 KB.
 - A first material with parallax now makes each camera view's frame group of the parallax builds
   on WebGPU, even after the view first drew. Before, the renderer made that group only with the
   view. So a later material with parallax drew with a group that did not exist, and the frame loop

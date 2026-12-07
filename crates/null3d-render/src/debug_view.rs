@@ -519,15 +519,16 @@ mod tests {
     }
 
     /// The light-map views read the material row's flags and the direction's level where the core
-    /// writes them, and the shared units at the bindings where the maps group holds them.
+    /// writes them, and the light map at the binding where the maps group holds it. The shared
+    /// units of WebGL2 come from the standard material's maps code.
     #[test]
     fn the_light_map_views_read_the_rows_values_at_the_cores_places() {
         use crate::materials::{LIGHT_MAP_DIRECTION_SAME, MAP_SLOTS, MapSlot, flag};
-        use null3d_gpu::drawlist::sizes;
         let shader = include_str!("../../null3d-shaders/wgsl/debug_view.wgsl");
-        let mut lines = vec![
+        let lines = [
             format!("const SECOND_UV: u32 = {}u;", flag::SECOND_UV),
             format!("const LIGHT_MAP_RGBM: u32 = {}u;", flag::LIGHT_MAP_RGBM),
+            format!("const FLAT_SHADING: u32 = {}u;", flag::FLAT_SHADING),
             format!("const LIGHT_SLOT: u32 = {}u;", MapSlot::Light as u32),
             format!("const LIGHT_MAP_DIRECTION_SAME: f32 = {LIGHT_MAP_DIRECTION_SAME:?};"),
             format!(
@@ -539,18 +540,10 @@ mod tests {
                 MAP_SLOTS as u32 + MapSlot::Light as u32
             ),
         ];
-        for k in 0..sizes::SHARED_MAP_UNITS {
-            lines.push(format!(
-                "@group(3) @binding({k}) var unit_{k}_map: texture_2d_array<f32>;"
-            ));
-            lines.push(format!(
-                "@group(3) @binding({}) var unit_{k}_sampler: sampler;",
-                MAP_SLOTS as u32 + k
-            ));
-        }
         for line in lines {
             assert!(shader.contains(&line), "debug_view.wgsl lacks {line}");
         }
+        assert!(shader.contains("#import null3d::material_maps::{unit_0_map"));
     }
 
     /// A material with parallax binds a maps group of the parallax shape, so its maps pipeline

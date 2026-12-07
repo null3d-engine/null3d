@@ -37,6 +37,11 @@ enable draw_index;
 // that draws no light map, and the MAPS builds for a light map that is not ready, or in the
 // direction view for a light map without a direction.
 //
+// The PARALLAX builds draw a material with parallax. They draw the mesh where it lies, without the
+// displacement map's move of its vertices, and move the texture coordinates by parallax's march
+// from that surface, as the standard material moves them (null3d::material_maps). So the views
+// read the light map where the lit surface reads it.
+//
 // The engine draws debug views without tone mapping or exposure, so each color reaches the canvas
 // as an sRGB color here gives it. null3d::mesh finds each instance on both GPU paths.
 #import null3d::color::{srgb_to_linear}
@@ -48,9 +53,17 @@ enable draw_index;
 #import null3d::globals::{Material}
 #import null3d::mesh::{map_layer, map_ready, material_light_map_direction, material_light_map_uv}
 #import null3d::mesh::{material_map_uv}
+#import null3d::material_maps::{map_place}
 #import null3d::vertex::{mesh_second_uv, mesh_uv}
 #ifdef WEBGL2
 #import null3d::mesh::{map_unit}
+#import null3d::material_maps::{unit_0_map, unit_1_map, unit_2_map, unit_3_map, unit_4_map}
+#import null3d::material_maps::{unit_5_map, unit_0_sampler, unit_1_sampler, unit_2_sampler}
+#import null3d::material_maps::{unit_3_sampler, unit_4_sampler, unit_5_sampler}
+#endif
+#ifdef PARALLAX
+#import null3d::material_maps::{NORMAL_SLOT, parallax_moves, relief_heights}
+#import null3d::mesh::{custom_value, world_direction}
 #endif
 #endif
 #ifdef SKIN
@@ -102,24 +115,10 @@ const FELL_BACK: vec3f = vec3f(1.0, 0.5, 0.0);
 #endif
 
 #ifdef MAPS
-// The maps' bind group comes after the frame's group, and on WebGL2 after the groups of the draw
-// records and the data textures, as the standard material's maps template binds it. On WebGPU the
-// light map has a binding of its own. On WebGL2 the maps share units, and the light map's layer,
-// as the row holds it, names its unit.
-#ifdef WEBGL2
-@group(3) @binding(0) var unit_0_map: texture_2d_array<f32>;
-@group(3) @binding(1) var unit_1_map: texture_2d_array<f32>;
-@group(3) @binding(2) var unit_2_map: texture_2d_array<f32>;
-@group(3) @binding(3) var unit_3_map: texture_2d_array<f32>;
-@group(3) @binding(4) var unit_4_map: texture_2d_array<f32>;
-@group(3) @binding(5) var unit_5_map: texture_2d_array<f32>;
-@group(3) @binding(8) var unit_0_sampler: sampler;
-@group(3) @binding(9) var unit_1_sampler: sampler;
-@group(3) @binding(10) var unit_2_sampler: sampler;
-@group(3) @binding(11) var unit_3_sampler: sampler;
-@group(3) @binding(12) var unit_4_sampler: sampler;
-@group(3) @binding(13) var unit_5_sampler: sampler;
-#else
+// The maps' bind group comes after the frame's group, as the standard material's maps template
+// binds it. On WebGPU the light map has a binding of its own. On WebGL2 the maps share the units
+// of null3d::material_maps, and the light map's layer, as the row holds it, names its unit.
+#ifndef WEBGL2
 @group(1) @binding(5) var light_map: texture_2d_array<f32>;
 @group(1) @binding(13) var light_sampler: sampler;
 #endif
@@ -134,6 +133,10 @@ const LIGHT_MAP_RGBM: u32 = 65536u;
 /// The value from which a light map's direction, as the row holds it, names a mip level of the
 /// light map's own layer: the level is the value less this.
 const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
+#ifdef PARALLAX
+/// The bit of a material's flags for flat shading.
+const FLAT_SHADING: u32 = 1u;
+#endif
 
 /// The texel of the texture that holds a map whose layer, as the row holds it, is `layer`, at
 /// `uv`, from mip `level`.
@@ -176,9 +179,8 @@ fn map_size(layer: f32) -> vec2f {
 /// through the light map's scale and offset, as the standard material reads it.
 fn light_map_place(m: Material, id: u32, uv: vec4f) -> vec2f {
     let second = (u32(m.strengths.z) & (SECOND_UV << LIGHT_SLOT)) != 0u;
-    let raw = vec3f(select(uv.xy, uv.zw, second), 1.0);
     let rows = material_map_uv(id, LIGHT_SLOT);
-    let at = vec2f(dot(rows.u.xyz, raw), dot(rows.v.xyz, raw));
+    let at = map_place(rows.u, rows.v, select(uv.xy, uv.zw, second));
     let place = material_light_map_uv(id);
     return at * place.xy + place.zw;
 }
@@ -192,14 +194,40 @@ fn radiance_of(m: Material, texel: vec4f) -> vec3f {
     return texel.rgb;
 }
 
-/// The light-map view's linear color at the fragment `in` of a material that draws its light map.
-fn light_map_color(in: VertexOut) -> vec3f {
+#ifdef PARALLAX
+/// The texture coordinates of the fragment `in`, first then second, with the set that the
+/// displacement map reads moved by parallax's march, as the standard material moves them. The
+/// march runs along the normal that the standard material shades with: the face's for flat
+/// shading, else the interpolated one, turned to the side that the pixel shows by `front`. The
+/// march reads derivatives, so the caller runs it in uniform control flow.
+fn parallax_uv(in: VertexOut, front: bool) -> vec4f {
+    let eye = frame.camera_eye;
+    let to_view = normalize(eye.xyz - in.relative * eye.w);
+    let along_x = dpdx(in.relative);
+    let along_y = dpdy(in.relative);
+    let face = normalize(cross(along_x, along_y));
+    let face_normal = select(-face, face, dot(face, to_view) >= 0.0);
+    let smooth_normal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let flat_shading = (u32(material_of(in.material).strengths.z) & FLAT_SHADING) != 0u;
+    let normal = select(smooth_normal, face_normal, flat_shading);
+    let rows = material_map_uv(in.material, NORMAL_SLOT);
+    let moves = parallax_moves(
+        in.material, rows.u, rows.v, in.uv.xy, dpdx(in.uv.xy), dpdy(in.uv.xy), in.uv.zw,
+        dpdx(in.uv.zw), dpdy(in.uv.zw), normal, to_view, along_x, along_y, in.heights,
+    );
+    return in.uv + moves;
+}
+#endif
+
+/// The light-map view's linear color at the fragment `in` of a material that draws its light map,
+/// whose first and second texture coordinates are `uv`.
+fn light_map_color(in: VertexOut, uv: vec4f) -> vec3f {
     let m = material_of(in.material);
     let layer = m.more_maps.y;
     if !map_ready(layer) {
         return srgb_to_linear(NOTHING_SHOWN);
     }
-    let at = light_map_place(m, in.material, in.uv);
+    let at = light_map_place(m, in.material, uv);
 #ifdef DEBUG_VIEW_LOW
     let direction = material_light_map_direction(in.material);
     if direction < 0.0 {
@@ -287,6 +315,11 @@ struct VertexOut {
     /// The first texture coordinates, then the second, which the light-map views read.
     @location(6) uv: vec4f,
 #endif
+#ifdef PARALLAX
+    /// The displacement map's scale, and the height up its relief at which the drawn surface lies,
+    /// in world units, which parallax's march starts from.
+    @location(7) heights: vec2f,
+#endif
 }
 
 @vertex
@@ -303,11 +336,18 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 #endif
 #ifdef SKIN
     let skin = skin_of(found, v.joints, v.weights);
-    out.relative = relative_position(found, skinned_point(skin, rest_position));
-    out.normal = world_normal(found, skinned_direction(skin, rest_normal));
+    let position = skinned_point(skin, rest_position);
+    let normal = skinned_direction(skin, rest_normal);
 #else
-    out.relative = relative_position(found, rest_position);
-    out.normal = world_normal(found, rest_normal);
+    let position = rest_position;
+    let normal = rest_normal;
+#endif
+    out.relative = relative_position(found, position);
+    out.normal = world_normal(found, normal);
+#ifdef PARALLAX
+    // The view draws the mesh where it lies, which the displacement map moves by nothing.
+    let direction = world_direction(found, normalize(normal));
+    out.heights = relief_heights(direction, custom_value(found.material, 0u), 0.0);
 #endif
     out.clip = clip_of(found, out.relative);
     out.depth = out.clip.zw;
@@ -348,17 +388,26 @@ fn tint(level: u32, hidden: bool, pixel: vec2f) -> vec3f {
 }
 
 @fragment
+#ifdef PARALLAX
+fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+#else
 fn fs(in: VertexOut) -> @location(0) vec4f {
+#endif
 #ifdef LIGHT_MAP_VIEW
 #ifdef MAPS
+#ifdef PARALLAX
+    let uv = parallax_uv(in, front);
+#else
+    let uv = in.uv;
+#endif
 #ifdef DEBUG_VIEW_LOW
 #ifdef DEBUG_VIEW_HIGH
     let linear = srgb_to_linear(FELL_BACK);
 #else
-    let linear = light_map_color(in);
+    let linear = light_map_color(in, uv);
 #endif
 #else
-    let linear = light_map_color(in);
+    let linear = light_map_color(in, uv);
 #endif
 #else
     let linear = srgb_to_linear(NOTHING_SHOWN);

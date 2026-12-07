@@ -3456,7 +3456,7 @@ mod tests {
         use null3d_gpu::drawlist::sizes;
         let mesh = include_str!("../../null3d-shaders/wgsl/lib/mesh.wgsl");
         assert!(mesh.contains(&format!("const UNIT_LAYERS: u32 = {UNIT_LAYERS}u;")));
-        let lit = include_str!("../../null3d-shaders/wgsl/lit.wgsl");
+        let maps = include_str!("../../null3d-shaders/wgsl/lib/material_maps.wgsl");
         let units = sizes::SHARED_MAP_UNITS;
         for k in 0..units {
             let texture =
@@ -3465,10 +3465,16 @@ mod tests {
                 "@group(3) @binding({}) var unit_{k}_sampler: sampler;",
                 MAP_SLOTS as u32 + k
             );
-            assert!(lit.contains(&texture), "lit.wgsl lacks {texture}");
-            assert!(lit.contains(&sampler), "lit.wgsl lacks {sampler}");
+            assert!(
+                maps.contains(&texture),
+                "material_maps.wgsl lacks {texture}"
+            );
+            assert!(
+                maps.contains(&sampler),
+                "material_maps.wgsl lacks {sampler}"
+            );
         }
-        assert!(!lit.contains(&format!("unit_{units}_map")));
+        assert!(!maps.contains(&format!("unit_{units}_map")));
         assert!(units as usize <= MAP_SLOTS);
     }
 
