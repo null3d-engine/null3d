@@ -19,6 +19,7 @@ import {
 	NEAR_BLACK_BYTE,
 	NEAR_BLACK_RADIANCE,
 	nearBlack,
+	payloadAddress,
 	readLightMap,
 	readLightMapPayloads,
 	SHORT_DIRECTION,
@@ -122,8 +123,8 @@ Options:
   --padding <texels>      The load's padding, as assets.loadLightMap takes it (${DEFAULT_LIGHT_MAP_PADDING})
   --scale <u,v>           The coordinates' scale for nodes without a Needle placement (1,1)
   --offset <u,v>          The coordinates' offset for nodes without a Needle placement (0,0)
-  --root <folder>         The folder that a page name from the site's root starts at (the map's
-                          folder)
+  --root <folder>         The folder that stands for the site's root; it must hold the map (without
+                          it, a page named from the root or from above the map's folder fails)
   --report <file.json>    Also write the report as a JSON file`;
 
 /**
@@ -136,7 +137,7 @@ Options:
  * @property {number} padding
  * @property {[number, number]} scale
  * @property {[number, number]} offset
- * @property {string} root
+ * @property {string} [root] The folder that stands for the site's root, when the user names it.
  * @property {string} [report]
  * @property {boolean} help
  */
@@ -173,7 +174,6 @@ export function parseLightmapReportArgs(args) {
 		padding: DEFAULT_LIGHT_MAP_PADDING,
 		scale: /** @type {[number, number]} */ ([1, 1]),
 		offset: /** @type {[number, number]} */ ([0, 0]),
-		root: '',
 		help: values.help,
 	};
 	if (values.help) return parsed;
@@ -206,8 +206,8 @@ export function parseLightmapReportArgs(args) {
 	if (values.report !== undefined && !/\.json$/i.test(values.report))
 		throw new UsageError(`--report must name a .json file, not "${values.report}"`);
 	const map = resolve(values.map);
-	const root = values.root === undefined ? dirname(map) : resolve(values.root);
-	const fromRoot = relative(root, map);
+	const root = values.root === undefined ? undefined : resolve(values.root);
+	const fromRoot = root === undefined ? '' : relative(root, map);
 	if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot))
 		throw new UsageError(`--root must name a folder that holds the map, not "${values.root}"`);
 	return {
@@ -220,7 +220,7 @@ export function parseLightmapReportArgs(args) {
 		padding,
 		scale: pair(values.scale, '--scale'),
 		offset: pair(values.offset, '--offset'),
-		root,
+		...(root !== undefined && { root }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 	};
 }
@@ -349,16 +349,36 @@ export function parseLightmapReportArgs(args) {
 const reasonOf = (error) => (error instanceof Error ? error.message : String(error));
 
 /**
+ * True when a page's name reaches outside the metadata's folder on its own site: a name from the
+ * site's root, or one that climbs above the folder. Where such a name lands depends on the site's
+ * root. The name is read from two folders of different names, so a name that climbs out and back
+ * into a folder of the same name counts too.
+ *
+ * @param {string} name
+ */
+function leavesFolder(name) {
+	return ['one', 'two'].some((folder) => {
+		const metadata = new URL(`https://root.invalid/${folder}/map.json`);
+		const address = payloadAddress(name, metadata);
+		return address.origin === metadata.origin && !address.pathname.startsWith(`/${folder}/`);
+	});
+}
+
+/**
  * The bytes of a light map's page, found by the engine's rule from the metadata's address.
  *
  * @param {string} name
  * @param {string} path The metadata file.
- * @param {string} root The folder that stands for the site's root.
+ * @param {string | undefined} root The folder that stands for the site's root, when known.
  * @param {string} key The metadata member that names it.
  * @returns {ArrayBuffer}
  */
 function pageBytes(name, path, root, key) {
-	const place = pagePlace(name, path, root);
+	if (root === undefined && leavesFolder(name))
+		throw new Error(
+			`its ${key} ${name} is named from the site's root or from above the map's folder; give --root, the folder that stands for the site's root`,
+		);
+	const place = pagePlace(name, path, root ?? dirname(path));
 	if ('address' in place)
 		throw new Error(
 			`its ${key} is served from another site, at ${place.address}, so the command cannot read it`,
@@ -381,10 +401,11 @@ function pageBytes(name, path, root, key) {
  * @param {string} path
  * @param {number} padding
  * @param {number} [minRadiance]
- * @param {string} [root] The folder that stands for the site's root; the map's folder by default.
+ * @param {string} [root] The folder that stands for the site's root. Without it, a page named from
+ *   the root or from above the map's folder is a fault.
  * @returns {ReadMap}
  */
-export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root = dirname(path)) {
+export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root = undefined) {
 	/** @type {MapReport} */
 	const report = {
 		path,

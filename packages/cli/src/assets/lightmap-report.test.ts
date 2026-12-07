@@ -1071,15 +1071,31 @@ describe('the pages', () => {
 		writeFileSync(join(site, 'pages.bin'), readFileSync(join(scratch, 'rooted-radiance.bin')));
 		const metadata = JSON.parse(readFileSync(made, 'utf8'));
 		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: '/pages.bin?v=2' }));
+		// A page of the same name in the map's folder is the wrong file: it is all zero.
+		writeFileSync(join(site, 'maps', 'pages.bin'), new Uint8Array(2 * 2 * 3));
 		const rooted = await report('--map', path, '--root', site);
 		expect(rooted.code).toBe(0);
 		expect(rooted.report.map.faults).toEqual([]);
-		// Without --root, the map's folder stands for the site's root.
-		const unrooted = await report('--map', path);
-		expect(unrooted.code).toBe(1);
-		expect(unrooted.report.map.faults[0]?.message).toMatch(
-			/^its radianceFile \/pages\.bin\?v=2 cannot be read: /,
-		);
+		expect(rooted.report.map.figures?.file.radiance.zero).toBe(0);
+		// Without --root, a name that leaves the map's folder fails and names --root. A name that
+		// climbs out and back into a folder of the map's folder's name counts as leaving it.
+		for (const name of ['/pages.bin?v=2', '../pages.bin', '../maps/pages.bin']) {
+			writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: name }));
+			const unrooted = await report('--map', path);
+			expect(unrooted.code).toBe(1);
+			expect(unrooted.report.map.faults).toEqual([
+				{
+					code: null,
+					message: `its radianceFile ${name} is named from the site's root or from above the map's folder; give --root, the folder that stands for the site's root`,
+				},
+			]);
+			expect((await report('--map', path, '--root', site)).code).toBe(0);
+		}
+		// A name from the map's folder needs no root.
+		writeFileSync(path, JSON.stringify({ ...metadata, radianceFile: 'pages.bin?v=2' }));
+		const local = await report('--map', path);
+		expect(local.report.map.faults).toEqual([]);
+		expect(local.report.map.figures?.file.radiance.zero).toBe(4);
 		// A page that another site serves cannot be read.
 		writeFileSync(
 			path,
