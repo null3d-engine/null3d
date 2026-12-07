@@ -2424,7 +2424,7 @@ export class Light extends Object3D {
 		return (shine & LIGHT_SHINE_INTENSITY) !== 0 && (shine & this.shineColors) !== 0;
 	}
 
-	/** The `LIGHT_SHINE_*` bits of the colors that the light gives. */
+	/** @internal The `LIGHT_SHINE_*` bits of the colors that the light gives. */
 	protected get shineColors(): number {
 		return LIGHT_SHINE_COLOR;
 	}
@@ -2851,6 +2851,7 @@ export class HemisphereLight extends Light {
 		this.paint('setGroundColor', C.LIGHT_COLOR_GROUND, color);
 	}
 
+	/** @internal */
 	protected override get shineColors(): number {
 		return LIGHT_SHINE_COLOR | LIGHT_SHINE_GROUND;
 	}

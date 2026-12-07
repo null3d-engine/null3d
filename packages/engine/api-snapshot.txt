@@ -1081,7 +1081,6 @@ export interface HeldFrame {
 
 declare class HemisphereLight extends Light {
 	setGroundColor(color: ColorInput): void;
-	protected get shineColors(): number;
 }
 export type { HemisphereLight };
 
@@ -1280,7 +1279,6 @@ declare class Light extends Object3D {
 	protected get looksDownMinusZ(): boolean;
 	setColor(color: ColorInput): void;
 	setIntensity(intensity: number): void;
-	protected get shineColors(): number;
 }
 export type { Light };
 
