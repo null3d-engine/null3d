@@ -692,7 +692,7 @@ describe('the lighting check', () => {
 		expect(codes(await scene.lightingReport())).toEqual(['W1446']);
 	});
 
-	test('gives W1447 for a shadow-casting light close to a large receiving mesh', async () => {
+	test('gives W1447 for a shadow-casting light close to a large receiving mesh, once per light', async () => {
 		const { scene, materials, mesh, gaps } = lightingScene();
 		await checking(scene, 'warn');
 		const lamp = scene.createSpotLight({
@@ -711,6 +711,13 @@ describe('the lighting check', () => {
 			material: materials.standard({ color: '#ffffff' }),
 			receiveShadows: true,
 		});
+		// A second receiving mesh: the light warns for it no more than once.
+		scene.createMesh({
+			name: 'Step',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
 		// The fake core gives the gap that the test sets, measured from the light to the mesh's
 		// bounds.
 		gaps.set(lamp.id, 0.4);
@@ -718,14 +725,14 @@ describe('the lighting check', () => {
 		expect(warned).toHaveLength(1);
 		expect(warned[0]).toStartWith('null3D W1447: the shadow-casting light "Lamp"');
 		expect(warned[0]).toContain('stands 0.40 m from the mesh "Wall"');
-		expect(codes(await scene.lightingReport())).toContain('W1447');
-		// One warning for the light, however many checks run.
-		scene.createMesh({ name: 'Step', mesh: mesh(2), material: materials.standard() });
+		// The report names it once too, and a later check adds no second warning.
+		expect(codes(await scene.lightingReport()).filter((code) => code === 'W1447')).toHaveLength(1);
+		scene.createMesh({ name: 'Rail', mesh: mesh(2), material: materials.standard() });
 		scene.checkLighting();
 		expect(warned.filter((text) => text.includes('W1447'))).toHaveLength(1);
 	});
 
-	test('gives no W1447 beyond the stated distance, or for a mesh that receives no shadows', async () => {
+	test('gives no W1447 beyond the stated distance, for a light that casts no shadows, or for a mesh that receives none', async () => {
 		const { scene, materials, mesh, gaps } = lightingScene();
 		await checking(scene, 'warn');
 		const lamp = scene.createSpotLight({
@@ -748,10 +755,90 @@ describe('the lighting check', () => {
 		gaps.set(lamp.id, 2);
 		expect(scene.checkLighting()).toBeUndefined();
 		expect(warned).toEqual([]);
-		// A light that casts no shadows raises nothing either.
+		// A light that casts no shadows raises nothing, however close it stands.
 		gaps.set(lamp.id, 0.2);
 		lamp.setCastShadows(false);
-		scene.createMesh({ name: 'Step', mesh: mesh(2), material: materials.standard() });
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
+	test('gives no W1447 for a mesh that receives no shadows', async () => {
+		const { scene, materials, mesh, gaps } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: false,
+		});
+		gaps.set(lamp.id, 0.4);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
+	test('gives no W1447 when the mesh is smaller than the gap', async () => {
+		const { scene, materials, mesh, gaps, radii } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		const wall = scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// The light stands 0.4 m from a surface whose bounds reach 0.2 m: it is not a large one.
+		gaps.set(lamp.id, 0.4);
+		radii.set(wall.handle, 0.2);
+		expect(scene.checkLighting()).toBeUndefined();
+		expect(warned).toEqual([]);
+	});
+
+	test('gives no W1447 where no camera that draws the mesh shares a layer with the light', async () => {
+		const { scene, materials, mesh, gaps, camera } = lightingScene();
+		await checking(scene, 'warn');
+		const lamp = scene.createSpotLight({
+			name: 'Lamp',
+			position: [0, 2, 0],
+			target: [0, 0, 0],
+			range: 10,
+			intensity: 1,
+			angle: 0.5,
+			castShadows: true,
+		});
+		scene.createAmbientLight({ intensity: 1 });
+		const wall = scene.createMesh({
+			name: 'Wall',
+			mesh: mesh(2),
+			material: materials.standard({ color: '#ffffff' }),
+			receiveShadows: true,
+		});
+		// The active camera draws layer 1; a view draws layer 2. The light is on layer 2, so the
+		// view keeps it alive, but no camera that draws the wall shares a layer with it.
+		camera.setLayers(1);
+		wall.setLayers(1);
+		lamp.setLayers(2);
+		const view = scene.createPerspectiveCamera({ layers: 2 });
+		scene.createView({ camera: view, rect: [0, 0, 0.5, 0.5] });
+		gaps.set(lamp.id, 0.4);
 		expect(scene.checkLighting()).toBeUndefined();
 		expect(warned).toEqual([]);
 	});

@@ -1569,6 +1569,11 @@ export class Object3D implements Described {
 	protected setFlag(call: string, flag: number, on: boolean): void {
 		if (DEV) checkLive(call, this);
 		this.scene.command(C.COMMAND_SET_FLAGS, this.handle, flag, on ? flag : 0, call);
+		if (
+			((this.flags & flag) !== 0) !== on &&
+			(flag === C.FLAG_CAST_SHADOWS || flag === C.FLAG_RECEIVE_SHADOWS)
+		)
+			this.scene.lightingEdits++;
 		this.keepFlag(flag, on);
 	}
 

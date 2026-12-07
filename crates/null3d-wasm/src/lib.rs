@@ -3283,18 +3283,29 @@ pub fn light_reaches(light: u32, handle: u32) -> u32 {
 
 /// The gap in meters from the point or spot light `light` to the world bounding sphere of the
 /// object `handle`, as the last transform update placed both, and 0 when the light lies inside it.
-/// Answers -1 when the light is of another kind, the object is gone, or the surface is smaller than
-/// the gap: the lighting check asks only about a light that stands within a large surface's own
-/// scale, where its tile's texels are too coarse for the surface's curvature.
+/// Answers -1 when the light is of another kind or the object is gone. The lighting check decides
+/// whether the surface is large enough for the gap to matter.
 #[wasm_bindgen(js_name = shadowGap)]
 pub fn shadow_gap(light: u32, handle: u32) -> f32 {
     float_with_engine(|e| {
         Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
-            Ok((center, radius)) => match e.lights.surface_gap(&e.scene, light, center, radius) {
-                Some(gap) if f64::from(radius) >= gap => gap as f32,
-                _ => -1.0,
-            },
+            Ok((center, radius)) => e
+                .lights
+                .surface_gap(&e.scene, light, center, radius)
+                .map_or(-1.0, |gap| gap as f32),
             Err(_) => -1.0,
+        })
+    })
+}
+
+/// The radius in meters of the world bounding sphere of the object `handle`, as the last transform
+/// update placed it, or 0 when the object is gone.
+#[wasm_bindgen(js_name = worldRadius)]
+pub fn world_radius(handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((_, radius)) => radius,
+            Err(_) => 0.0,
         })
     })
 }

@@ -413,6 +413,11 @@ fn local_shadow(relative: vec3f, normal: vec3f) -> f32 {
         if dot(normal, to_light) <= 0.0 {
             continue;
         }
+        // A spot light's tile covers the square around its cone, so its corners hold surfaces that
+        // the cone does not light. A point light's cone cosine lies below every direction's.
+        if dot(-to_light, light.direction_cone.xyz) < light.direction_cone.w {
+            continue;
+        }
         least = min(least, light_shadow(u32(tile) - 1u, seen, normal, to_light, gap));
     }
     return least;

@@ -22,6 +22,8 @@ const normalBias = number('normalBias', 0.02);
 const intensity = number('intensity', 6);
 const filter = params.get('filter') === '5' ? 5 : 3;
 const doubleSided = params.get('side') !== 'single';
+/** True when the sketch puts a small caster between the light and the sphere, from ?caster=on. */
+const caster = params.get('caster') === 'on';
 
 /** The sphere's radius. */
 const RADIUS = 1;
@@ -82,6 +84,23 @@ export default defineSketch(({ scene, materials, geometry, quality, page, debug 
 		castShadows: true,
 		receiveShadows: true,
 	});
+	if (caster) {
+		// A small box between the light and the sphere, off the light's axis, so its shadow lands
+		// where the camera sees the lit surface. The view must darken it.
+		const along = direction.map((value) => (value / length) * (RADIUS + distance * 0.4)) as [
+			number,
+			number,
+			number,
+		];
+		const across: [number, number, number] = [0.18, 0.12, 0];
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.08, height: 0.08, depth: 0.08 }),
+			material: shell,
+			position: [along[0] + across[0], along[1] + across[1], along[2] + across[2]],
+			castShadows: true,
+			receiveShadows: true,
+		});
+	}
 	// The page names a debug view, and the sketch answers once the view's pipelines are built.
 	page.onMessage((message) => {
 		if (typeof message !== 'string' || !message.startsWith('view:')) return;

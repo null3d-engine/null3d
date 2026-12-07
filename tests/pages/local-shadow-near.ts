@@ -24,6 +24,7 @@ const forward = {
 	intensity: params.get('intensity') ?? '6',
 	filter: params.get('filter') ?? '3',
 	side: params.get('side') ?? 'double',
+	caster: params.get('caster') ?? 'off',
 };
 
 /** The radius of the box around each pixel whose mean the lit-frame test reads. */

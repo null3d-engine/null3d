@@ -231,7 +231,7 @@ A view draws the first four directional lights that share a layer with it, in th
 
 The rules judge places as the last transform update left them. They do not judge shadows, a spot light's cone or an area light's face. So a path is the least that a lit mesh needs, and a mesh with a path can still draw dark. A material whose color is black carries no color, and a shadow catcher draws none of its own, so neither raises W1446.
 
-The check also names a spot or point light that casts shadows within 1 m of a large mesh that receives shadows (W1447). The mesh's bounds must reach at least as far as the light stands from them. The light's tile then covers that surface at a scale where the surface can shadow itself, and `?view=shadows-local` shows the result. Raising the light's `bias` and `normalBias`, or moving it further away, clears it. Moving a light or a mesh does not run the check; the report judges places again when it is called.
+The check also names a spot or point light that casts shadows within 1 m of a large mesh that receives shadows (W1447). The mesh's bounds must reach at least as far as the light stands from them. A camera that draws the mesh must share a layer with the light, as the engine asks before it lights the mesh. The light's tile then covers that surface at a scale where the surface can shadow itself, and `?view=shadows-local` shows the result. Raising the light's `bias` and `normalBias`, or moving it further away, clears it. The check judges mesh objects, not the rows of an instance batch, which have no bounds of their own. Moving a light or a mesh does not run the check; the report judges places again when it is called.
 
 A test can assert the rules of its own scene from the report. This one checks a light-mapped page. The page keeps an environment, each metal takes its light, each dielectric has an `envIntensity` of 0, and no visible mesh draws black:
 
@@ -263,7 +263,7 @@ Moving a mesh or a light does not run the check. The check judges places when it
 
 | Value | What the check does |
 | --- | --- |
-| `'warn'`, the default | A development build warns once for each mesh and cause. A release build checks nothing, and downloads none of the rules. |
+| `'warn'`, the default | A development build warns once for each mesh or light, and for each cause. A release build checks nothing, and downloads none of the rules. |
 | `'error'` | Every build throws E1439, which names the mesh, its material and the cause. A fault when the setup ends fails the start, and a later fault reaches `onSketchError`. |
 | `'off'` | The check does nothing. The report still works. |
 

@@ -618,16 +618,26 @@ export class SceneLighting {
 						code: WARNING_CODES[cause] as WarningCode,
 						message: this.warningText(cause, who(owner, part, material), bits, coords, pair),
 					});
-			if (visible && place !== 0 && 'flags' in owner && (owner.flags & FLAG_RECEIVE_SHADOWS) !== 0)
-				this.eachNearLight(place, (lamp, gap) => {
-					if (near.has(lamp)) return false;
+			if (
+				visible &&
+				place !== 0 &&
+				'flags' in owner &&
+				(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0
+			) {
+				const surface = who(owner, part, material);
+				const { glue } = scene.core;
+				let radius = -1;
+				for (let c = 0; c < this.castingCount; c++) {
+					const lamp = this.casting[c] as Light;
+					if (near.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
+					const gap = glue.shadowGap(lamp.id, place);
+					if (gap < 0 || gap > NEAR_SHADOW) continue;
+					if (radius < 0) radius = glue.worldRadius(place);
+					if (radius < gap) continue;
 					near.add(lamp);
-					warnings.push({
-						code: 'W1447',
-						message: this.nearText(lamp, who(owner, part, material), gap),
-					});
-					return false;
-				});
+					warnings.push({ code: 'W1447', message: this.nearText(lamp, surface, gap) });
+				}
+			}
 			return false;
 		});
 		const environment = scene.lightingEnvironment;
@@ -803,9 +813,17 @@ export class SceneLighting {
 		// A light that stands within a large surface's own scale can show the surface's self-shadow,
 		// whether or not the material's paths would warn for anything else.
 		if (place !== 0 && 'flags' in owner && (owner.flags & FLAG_RECEIVE_SHADOWS) !== 0) {
-			const surface = who(owner, part, material);
-			this.eachNearLight(place, (lamp, gap) => {
-				if (this.nearWarned.has(lamp)) return false;
+			const { glue } = this.scene.core;
+			let radius = -1;
+			let surface = '';
+			for (let c = 0; c < this.castingCount; c++) {
+				const lamp = this.casting[c] as Light;
+				if (this.nearWarned.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
+				const gap = glue.shadowGap(lamp.id, place);
+				if (gap < 0 || gap > NEAR_SHADOW) continue;
+				if (radius < 0) radius = glue.worldRadius(place);
+				if (radius < gap) continue;
+				surface = surface || who(owner, part, material);
 				this.nearWarned.add(lamp);
 				const text = this.nearText(lamp, surface, gap);
 				if (this.mode === 'error') {
@@ -813,9 +831,7 @@ export class SceneLighting {
 					return true;
 				}
 				this.host.warn('W1447', text);
-				return false;
-			});
-			if (this.found !== undefined) return true;
+			}
 		}
 		let bits = material.lightingBits;
 		// A light map whose texture went since the last read draws no more.
@@ -928,20 +944,16 @@ export class SceneLighting {
 	}
 
 	/**
-	 * Calls `visit` for each shown shadow-casting point or spot light that stands within
-	 * [`NEAR_SHADOW`] meters of the world bounds of the object `place`, with the gap in meters.
-	 * Stops when `visit` gives true. `place` is a mesh object's core handle, or 0 for a batch,
-	 * whose rows have no bounds of their own.
+	 * True when a camera that draws a mesh on `layers` shares a layer with `lamp`, so the light
+	 * lights the mesh. A light's layers decide the views that give its light, as the core does, not
+	 * the mesh's own mask.
 	 */
-	private eachNearLight(place: number, visit: (lamp: Light, gap: number) => boolean): void {
-		if (place === 0) return;
-		const { glue } = this.scene.core;
-		for (let k = 0; k < this.castingCount; k++) {
-			const lamp = this.casting[k] as Light;
-			const gap = glue.shadowGap(lamp.id, place);
-			if (gap < 0 || gap > NEAR_SHADOW) continue;
-			if (visit(lamp, gap)) return;
+	private lightsMesh(lamp: Light, layers: number): boolean {
+		for (let k = 0; k < this.cameras; k++) {
+			const camera = this.cameraLayers[k] as number;
+			if ((camera & layers) !== 0 && (camera & lamp.layerMask) !== 0) return true;
 		}
+		return false;
 	}
 
 	/** The text of W1447 for the light `lamp`, the surface `surface` that it stands near and `gap`. */

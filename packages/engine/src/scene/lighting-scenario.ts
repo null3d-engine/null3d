@@ -64,6 +64,8 @@ export function lightingScene(capacity = 31) {
 	};
 	/** The gap from a shadow-casting light to a mesh's bounds, by light id, where a test sets one. */
 	const gaps = new Map<number, number>();
+	/** The world bounds radius of a mesh, by its core handle, where a test sets one. */
+	const radii = new Map<number, number>();
 	const formats = new Map<number, number>();
 	const rowAt = (material: number) => materialsAt + (material - 1) * SIZE_MATERIAL_BYTES;
 	const row = (material: number) => core.f32(rowAt(material), ROW_FLOATS);
@@ -122,6 +124,7 @@ export function lightingScene(capacity = 31) {
 		},
 		lightReaches: (light: number, object: number) => (reach.light(light, object) ? 1 : 0),
 		shadowGap: (light: number, _object: number) => gaps.get(light) ?? -1,
+		worldRadius: (object: number) => radii.get(object) ?? 1,
 		probesReach: (object: number) => (reach.probes(object) ? 1 : 0),
 	};
 	// Every other call succeeds and does nothing.
@@ -190,6 +193,7 @@ export function lightingScene(capacity = 31) {
 		pairs,
 		reach,
 		gaps,
+		radii,
 	};
 }
 

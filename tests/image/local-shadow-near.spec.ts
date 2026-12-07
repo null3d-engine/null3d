@@ -45,22 +45,40 @@ const PATHS = [
 	{ gpu: 'webgl2', tier: 'webgl2' },
 ] as const;
 
+/** A case: what to draw, and a least share when a known caster must darken the surface. */
+interface Case {
+	name: string;
+	kind: string;
+	distance: string;
+	switches?: Record<string, string>;
+	/** The least share of the surface that must show in half shadow, for a known caster. */
+	leastDeep?: number;
+}
+
 /**
  * The cases that must show full light, and the cases that show the fault if the test's own scene
  * is wrong: a single-sided sphere cannot cast onto its lit side, and a light far enough away is
  * not close. Each case names the query it needs.
  */
-const CLEAN: { name: string; kind: string; distance: string; switches?: Record<string, string> }[] =
-	[
-		{ name: 'front 0.5', kind: 'point', distance: '0.5' },
-		{ name: 'z 0.5', kind: 'point', distance: '0.5', switches: { placement: 'z' } },
-		{ name: 'front 0.5 spot', kind: 'spot', distance: '0.5' },
-		{ name: 'front 0.5 filter 5', kind: 'point', distance: '0.5', switches: { filter: '5' } },
-		{ name: 'edge 0.1', kind: 'point', distance: '0.1', switches: { placement: 'edge' } },
-		{ name: 'edge 3', kind: 'point', distance: '3', switches: { placement: 'edge' } },
-	];
+const CLEAN: Case[] = [
+	{ name: 'front 0.5', kind: 'point', distance: '0.5' },
+	{ name: 'z 0.5', kind: 'point', distance: '0.5', switches: { placement: 'z' } },
+	{ name: 'front 0.5 spot', kind: 'spot', distance: '0.5' },
+	{ name: 'front 0.5 filter 5', kind: 'point', distance: '0.5', switches: { filter: '5' } },
+	{ name: 'edge 0.1', kind: 'point', distance: '0.1', switches: { placement: 'edge' } },
+	{ name: 'edge 3', kind: 'point', distance: '3', switches: { placement: 'edge' } },
+	// A known caster between the light and the sphere: the view must draw its shadow, so a view
+	// that always shows full light fails here.
+	{
+		name: 'caster on',
+		kind: 'point',
+		distance: '0.5',
+		switches: { caster: 'on' },
+		leastDeep: 0.005,
+	},
+];
 /** The controls: each must be clean, and one is clean because its material casts one face only. */
-const CONTROLS: typeof CLEAN = [
+const CONTROLS: Case[] = [
 	{
 		name: 'edge 0.1 single side',
 		kind: 'point',
@@ -70,7 +88,7 @@ const CONTROLS: typeof CLEAN = [
 ];
 
 /** Runs one case and returns its result. */
-async function run(page: import('@playwright/test').Page, gpu: string, c: (typeof CLEAN)[number]) {
+async function run(page: import('@playwright/test').Page, gpu: string, c: Case) {
 	const query = new URLSearchParams({ gpu, preset: 'high', kind: c.kind, distance: c.distance });
 	for (const [name, value] of Object.entries(c.switches ?? {})) query.set(name, value);
 	await page.goto(`local-shadow-near.html?${query}`);
@@ -92,14 +110,16 @@ for (const { gpu, tier } of PATHS) {
 			expect([result.width, result.height], c.name).toEqual([800, 600]);
 			// The sphere fills much of the frame, so a mask of it proves the view drew it.
 			expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(100_000);
-			expect(
-				result.localShadow.deepShare,
-				`${c.name}: the share in half shadow or darker`,
-			).toBeLessThanOrEqual(MOST_DEEP);
+			const deep = result.localShadow.deepShare;
+			if (c.leastDeep === undefined)
+				expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(
+					MOST_DEEP,
+				);
+			else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
 			const share = (value: number) => `${(value * 100).toFixed(2)}%`;
 			console.log(
 				`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
-					`${share(result.localShadow.deepShare)} half or darker of ${result.localShadow.pixels} px`,
+					`${share(deep)} half or darker of ${result.localShadow.pixels} px`,
 			);
 		}
 	});

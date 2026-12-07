@@ -42,16 +42,26 @@ sphere's pixels whose factor is below half, so a pixel that no other geometry sh
 | Point light 0.5 m, facing it | not measured | 0.00% | WebGL2 |
 
 The after rows also held 0.10% at the middle of a point light's cube face and 0.04% with the 5 x 5
-filter on WebGPU. The before figures are WebGPU's. The view's first run read WebGPU, and the machine's queue held
-the same run on the other two paths past its slot. The three paths share the shader code, and the
-after figures below cover all three.
+filter on WebGPU. The before figures are WebGPU's, and the before state is not a commit. To reproduce them, build
+`2ab681357`'s shadow arithmetic with the view from `c68a98671`: copy
+`crates/null3d-shaders/wgsl/lib/shadows.wgsl` from `2ab681357`, keep the rest of `c68a98671`, and
+run the page's cases at preset High on an 800 x 600 canvas with the default biases and the 3 x 3
+filter. The before figures could not be run on the other two paths: the machine's queue held that
+run past its slot. The three paths share the shader code, and the after figures cover all three.
 
-The tile size names the cause. With the bias capped at the filter's reach instead of one texel,
-the same case read 0.00% at 256 texels a side, 3.25% at 1,024 and 16.58% at 2,048. A finer tile
-left less bias, so the cap, not the near plane or the map's precision, caused the acne.
+Two causes made the headline case dark, and the record names both.
 
-Raising `bias` or `normalBias` to 1 m under the one-texel cap changed nothing: the same 21.95%
-below half and 50.94% below full light. That is the cap clamping them.
+1. A surface that faces the light has no angle to scale: the shader gives it a zero `bias` and a
+   zero `normalBias`, whatever the cap and the setting. Raising either to 1 m changed nothing
+   there. The half-texel floor is what clears that case; the cap played no part in it.
+2. Away from that angle, the one-texel cap clamped the configured biases. This is the cause the
+   tile-size experiment shows. With the cap at the filter's reach instead of one texel, the same
+   page read 0.00% at 256 texels a side, 3.25% at 1,024 and 16.58% at 2,048: a finer tile left less
+   bias. That experiment ran on WebGPU, at preset High, on the commit before this one, with the view
+   built and the reach cap in place.
+
+The fix removes the cap for spot and point lights and adds the floor. The facing case reads 0.04%
+below half after it, and the beside cases read 0.00%.
 
 How the data was produced: `tests/pages/local-shadow-near.ts` and its sketch, run through
 `bun run test:browser -- local-shadow-near.spec.ts` on this Mac's Chrome, on each path, at head
@@ -74,13 +84,15 @@ sun and its hero keep the one-texel cap.
 
 Rejected:
 
-- The cap at one tile texel, the engine's old rule. It left 21.95% of the lit pixels in half shadow
-  at 0.5 m and 16.58% with a 2,048-texel tile.
-- The cap at the filter's reach, two texels for the 3 x 3 square and three for the 5 x 5. It left
-  3.29% at 0.5 m and 16.58% with the finer tile, so the fine-tile fault remained.
+- The cap at one tile texel, the engine's old rule. It clamped the configured biases wherever the
+  surface left normal incidence and the tile was fine: the beside cases stayed at 1.02% to 5.43%
+  below half, and the finer tile made the facing case worse.
+- The cap at the filter's reach, two texels for the 3 x 3 square and three for the 5 x 5. The
+  tile-size sweep showed that it still clamped a fine tile: 3.25% at 1,024 texels and 16.58% at
+  2,048.
 - A receiver plane for the tiles, as the sun uses. The tiles' perspective views make a world plane
   a curve in their depth, so it costs a per-texel reconstruction the fault does not need once the
-  configured bias applies.
+  configured biases apply.
 
 ## Consequences
 
@@ -90,7 +102,9 @@ Rejected:
 - `debug.view('shadows-local')` and `?view=shadows-local` show the local lights' shadow coverage in
   development builds, on all three paths. `docs/api/debug.md` and the develop skill list it.
 - W1447 names a shadow-casting spot or point light within 1 m of a large receiving mesh, where the
-  risk is highest, raised by the scene's lighting check and listed by `scene.lightingReport()`. A
-  new core call, `shadowGap(light, handle)`, measures the gap.
+  risk is highest, raised by the scene's lighting check and listed by `scene.lightingReport()`. Two
+  core calls measure it: `shadowGap(light, handle)` gives the distance and `worldRadius(handle)`
+  the bounds that make the surface large. The check asks a camera that draws the mesh to share a
+  layer with the light, and covers mesh objects, not instance batches.
 - The 144 picture tests that draw local shadows, the sun's shadows view and the debug views pass
   against their references on this Mac's GPU, so no reference moved.
