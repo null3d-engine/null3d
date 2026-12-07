@@ -41,7 +41,7 @@ The render graph declares one fullscreen pass, `Transmission`, after the camera'
 
 The shader follows three.js's `getIBLVolumeRefraction` (`lib/refraction.wgsl`). The view ray refracts at the surface by `1 / ior`. It travels the thickness, in the mesh's own units times the object's scale on each axis, and the exit point projects onto the screen. The copy is sampled there at the level `log2(width) × roughness × clamp(2 ior - 2, 0, 1)`, with three.js's bicubic B-spline filter across the two nearest levels. Beer's law absorbs the volume's color over the ray's length. The result, times the diffuse color and less the specular share, replaces that share of the surface's diffuse light. The reflections stay.
 
-On the 8-bit path the copy holds display color. Its target is an sRGB texture, so the copy writes the decoded color and the levels average linear color. The TONE_MAP builds add the light from behind after the tone curve, as far as the fog lets it.
+On the 8-bit path the copy holds display color. Its target is an sRGB texture, so the copy writes the decoded color and the levels average linear color. The `TONE_MAP` builds add the light from behind after the tone curve, as far as the fog lets it.
 
 ### The material API
 

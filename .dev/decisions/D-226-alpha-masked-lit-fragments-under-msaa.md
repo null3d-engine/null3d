@@ -12,7 +12,7 @@ figure does not reproduce on this engine, so the pattern stays and no change lan
 
 The engine study measured a fragment shader that reads a runtime-sized storage array and then
 discards at +22.5 ms under MSAA 4x against 1x on an Apple M4, and a fixed-size array at +2.9 ms
-(chapter 03 of the study, kept outside the repository). null3D's ALPHA_MASK lit build does exactly
+(chapter 03 of the study, kept outside the repository). null3D's `ALPHA_MASK` lit build does exactly
 that: its fragment shader reads its material from a runtime-sized storage array, tests the alpha
 last, after the lighting, and then discards. Does that pattern cost null3D the same on a Mac, in
 Chrome and in Safari, and does a change have to land?
