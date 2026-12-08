@@ -603,7 +603,9 @@ return {
 };
 ```
 
-Move the sun in every frame, with the exact hour. A sketch that rounds the hour, or sets the sun only when the hour has moved on a few minutes, makes the sun's shadows and the light shafts in the fog stand still and then jump in one frame: a step of two minutes is half a degree of sun, which moves a low sun's shadows a long way. `timeOfDay(hours, {}, day)` writes into one object, so the cycle allocates nothing. After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
+Move the sun in every frame, with the exact hour. Do not round the hour, or set the sun only when the hour has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump in one frame. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that. `timeOfDay(hours, {}, day)` writes into one object, so the cycle allocates nothing.
+
+After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
 
 An ambient or hemisphere light that stands for the sky follows the hour too. A fixed one lights sand, walls and roads as brightly under a starry sky as at noon. Scale it and cool it at night, and keep a faint share so shadows keep their shape. Choose exposure at the hour the scene shows longest. A demo stage gives the share of a town's lamps as `stage.lamps`. Docs: `concepts/lighting` ("A scene that shows a time of day").
 
