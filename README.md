@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Faster than three.js. One code base runs in the browser on computers, tablets and phones, with WebGPU or WebGL2.
+  Faster than three.js. Runs well in the browser on a wide range of devices, from desktops to phones, with WebGPU or WebGL2.
 </p>
 
 <div align="center">
@@ -38,7 +38,7 @@
 ## Why null3D
 
 - **Faster than three.js.** In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers. null3D draws 10,000 at 30 fps on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
-- **Runs in every current browser.** The same scene runs in the browser on computers, tablets and phones. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs).
+- **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs).
 - **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine. Every error has a page that says how to fix it. The command line tool lets an agent see and change the live scene.
 
 The core is Rust compiled to WebAssembly, and it runs on worker threads. The page's main thread stays free for the page. You write scenes in TypeScript.
