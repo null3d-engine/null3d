@@ -207,7 +207,7 @@ Before `core`, `memory-wait` comes when the browser has refused the engine's mem
 
 A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
 
-An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason.
+An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason. It also ends a start that waits for the engine on its canvas to stop. That stop goes on.
 
 ### Start errors
 

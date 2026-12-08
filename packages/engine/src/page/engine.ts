@@ -483,7 +483,8 @@ export interface EngineOptions {
 	onWorkerRetry?: (worker: string, script: string) => void;
 	/**
 	 * Cancels a start in progress, for example when the user leaves the page. `createEngine` then
-	 * stops the engine's threads and rejects with the signal's reason.
+	 * stops the engine's threads and rejects with the signal's reason. It also ends the wait for an
+	 * engine that holds the canvas and is stopping, whose stop goes on.
 	 */
 	signal?: AbortSignal;
 	/**
@@ -2344,6 +2345,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 						'E1415',
 						'createEngine() found another engine that runs its sketch on this page, which has not stopped.',
 					),
+				options.signal,
 			);
 		await takeWhenFree(
 			() => canvas.holder,
@@ -2355,6 +2357,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 					'E1419',
 					'createEngine() got a canvas that another engine draws on, which has not stopped.',
 				),
+			options.signal,
 		);
 		if (canvas.dead)
 			throw new EngineError(
