@@ -34,6 +34,10 @@
 //   than one engine has. Once the canvas leaves the page, no worker stays, and in the modes where a
 //   worker drew, a later engine on the canvas fails with E1419.
 // - two-live: a second engine on the canvas of a running one fails with E1419.
+// - slow-stop: the test rewrites the render worker's script so that its thread is busy for longer
+//   than the other workers' stop limit before it answers the stop, as a WebGL2 context's release
+//   is while a slow GPU finishes its frames. The page destroys an engine and starts another on the
+//   same canvas, which must draw. It reports how long the destroy took.
 // - after-destroy: a sketch on the page's thread calls the engine after destroy(), and again once
 //   a second engine runs: both calls fail with E1420.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -427,6 +431,16 @@ run('failures', async () => {
 		const frames = await framesDrawn(first);
 		await first.destroy();
 		return { code, frames };
+	}
+	if (which === 'slow-stop') {
+		const first = await started();
+		const stopping = performance.now();
+		await first.destroy();
+		const stopMs = performance.now() - stopping;
+		const second = await started();
+		const frames = await framesDrawn(second);
+		await second.destroy();
+		return { stopMs, frames };
 	}
 	if (which === 'after-destroy') {
 		const first = await started();

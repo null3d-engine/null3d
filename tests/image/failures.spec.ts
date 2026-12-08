@@ -2,6 +2,7 @@
 // thread that runs the sketch on the page never hangs the page. Engines follow one another on one
 // canvas, as React's StrictMode starts them, and code that outlives an engine never reaches the next.
 import { expect, type Page, test } from '@playwright/test';
+import { STOP_TIMEOUT_MS } from '../../packages/engine/src/page/stop-jobs.ts';
 import {
 	ENGINE_MODES,
 	type SameCanvasResult,
@@ -173,6 +174,52 @@ test('a second engine on the canvas of a running one fails with E1419', async ({
 	expect(result.code).toBe('E1419');
 	expect(result.frames).toBeGreaterThan(0);
 });
+
+/** How long the rewritten render worker keeps its thread busy before it answers the stop. */
+const SLOW_STOP_MS = STOP_TIMEOUT_MS + 1_000;
+
+/**
+ * Rewrites the render worker's script so that its thread is busy for `SLOW_STOP_MS` before it
+ * answers the engine's stop. A WebGL2 context's release holds the thread so while a slow GPU, such
+ * as CI's SwiftShader, finishes the frames that it was given.
+ */
+async function slowRenderStop(page: Page): Promise<void> {
+	await page.context().route(/\/render-worker\.ts/, async (route) => {
+		const response = await route.fetch();
+		const body = await response.text();
+		const slow = `{
+			const original = self.postMessage.bind(self);
+			self.postMessage = (message, transfer) => {
+				if (message && message.type === 'stopped') {
+					const until = performance.now() + ${SLOW_STOP_MS};
+					while (performance.now() < until);
+				}
+				return original(message, transfer);
+			};
+		}\n`;
+		await route.fulfill({ response, body: slow + body });
+	});
+}
+
+// A render worker that answers its stop after the other workers' limit still keeps the canvas for
+// the next engine: the stop waits for it, and the next start on the canvas draws. A canvas whose
+// worker missed its answer would fail that start with E1419.
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`a render worker that is slow to stop keeps the canvas for the next engine on ${gpu}`, async ({
+		page,
+	}) => {
+		await slowRenderStop(page);
+		await page.goto(`failures.html?case=slow-stop&gpu=${gpu}`);
+		const result = await pageResult<{ stopMs: number; frames: number; error?: string }>(
+			page,
+			60_000,
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.stopMs, 'the destroy waited for the render worker').toBeGreaterThanOrEqual(
+			SLOW_STOP_MS,
+		);
+		expect(result.frames).toBeGreaterThan(0);
+	});
 
 for (const query of ['threads=off', 'sketch-thread=main'])
 	test(`sketch code that outlives its engine fails with E1420, ${query}`, async ({ page }) => {

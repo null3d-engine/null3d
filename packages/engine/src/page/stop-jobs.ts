@@ -16,11 +16,27 @@ import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 
 /**
- * How long stopping the engine waits for its job workers and the worker that draws to stop. A
- * thread that has not answered by then could still run in the engine's memory, so the page keeps
- * no memory for the next engine after such a stop (D-98).
+ * How long stopping the engine waits for its job workers and the sketch worker to stop. A thread
+ * that has not answered by then could still run in the engine's memory, so the page keeps no memory
+ * for the next engine after such a stop (D-98). The worker that keeps the canvas has a limit of its
+ * own, as the engine's stop says.
  */
 export const STOP_TIMEOUT_MS = 2_000;
+
+/** Resolves once `work` settles, or after `ms`, whichever comes first. */
+export async function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([
+		work.then(
+			() => undefined,
+			() => undefined,
+		),
+		new Promise((resolve) => {
+			timer = setTimeout(resolve, ms);
+		}),
+	]);
+	clearTimeout(timer);
+}
 
 /**
  * Sets the job system's stop flag, then wakes every job worker that waits for work, as the core's

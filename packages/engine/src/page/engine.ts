@@ -166,6 +166,7 @@ import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
 	STOP_TIMEOUT_MS,
+	settleWithin,
 	stopJobWorkers,
 	waitForJobWorkersToLeave,
 	yieldJobWorkers,
@@ -1953,14 +1954,7 @@ async function stopWorkers(
 	waitFor: readonly Promise<void>[],
 	keep?: EngineWorker,
 ) {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	await Promise.race([
-		Promise.all(waitFor),
-		new Promise((resolve) => {
-			timer = setTimeout(resolve, STOP_TIMEOUT_MS);
-		}),
-	]);
-	clearTimeout(timer);
+	await settleWithin(Promise.all(waitFor), STOP_TIMEOUT_MS);
 	for (const w of workers) if (w !== keep) w.terminate();
 }
 
@@ -3161,10 +3155,22 @@ async function startEngine(
 			if (markerSet) marker?.end();
 			const waitFor = jobsWithCore.map((job) => job.stopped());
 			// The sketch worker runs the sketch's onDestroy, and the worker that draws destroys its GPU
-			// objects and its device, before each answers.
-			for (const worker of withCore)
-				if (!jobsWithCore.includes(worker)) waitFor.push(worker.stopDrawing());
-			await stopWorkers(allWorkers(threads), waitFor, canvasWorker);
+			// objects and its device, before each answers. The worker that keeps the canvas answers
+			// once its GPU has finished the frames that it was given: on WebGL2 the context's release
+			// waits for them. A slow GPU takes longer for those than the other workers' timeout, and a
+			// canvas whose worker missed its answer is lost for good, so it waits as long as any
+			// request to a worker does.
+			let canvasAnswer: Promise<void> | undefined;
+			for (const worker of withCore) {
+				if (jobsWithCore.includes(worker)) continue;
+				const answer = worker.stopDrawing();
+				if (worker === canvasWorker) canvasAnswer = answer;
+				else waitFor.push(answer);
+			}
+			await Promise.all([
+				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
+				canvasAnswer && settleWithin(canvasAnswer, WORKER_REPLY_LIMIT_MS),
+			]);
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
 			// close both ends and let go of the channels.
