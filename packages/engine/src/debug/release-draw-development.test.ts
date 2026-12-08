@@ -10,6 +10,8 @@ import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 const LINES_SHADER = /srgb: vec4<f32>|vec4 srgb;/;
 /** Text that only the debug views' shader holds: the function of the depth view's gray. */
 const VIEWS_SHADER = 'depth_gray';
+/** Text that only the light-map views' shader holds: the function that places the light map. */
+const LIGHT_MAP_VIEWS_SHADER = 'light_map_place';
 
 describe('the development build of the renderer', () => {
 	it(
@@ -18,6 +20,7 @@ describe('the development build of the renderer', () => {
 			const development = await bundleOne('render/draw.ts', 'development');
 			expect(holds(development, LINES_SHADER)).toBe(true);
 			expect(holds(development, VIEWS_SHADER)).toBe(true);
+			expect(holds(development, LIGHT_MAP_VIEWS_SHADER)).toBe(true);
 			console.log(`renderer, minified: ${sizeOf(development)} bytes with debug views`);
 		},
 		scaledBudget(120_000),

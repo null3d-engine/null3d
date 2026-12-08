@@ -33,9 +33,7 @@ fn probe_grid_irradiance(
     normal: vec3f,
     environment: vec3f,
 ) -> vec3f {
-    if (!has_probe_grid(grid)) {
-        return vec3f(0.0);
-    }
+    // The caller checks the grid is set, so this runs only where its light applies.
     let counts = grid.counts.xyz;
     // An axis one probe deep has an inverse spacing of 0, and its probe alone is what the clamp
     // keeps. Dividing by that 0 gives an infinity, which a normal component of 0 turns into NaN, so
@@ -45,52 +43,33 @@ fn probe_grid_irradiance(
     let spacing = 1.0 / divisor;
     // The sample point moves half a spacing along the normal, then clamps into the grid.
     let at = clamp(
-        (world + normal * (spacing * 0.5) - grid.origin.xyz) * grid.inverse_spacing.xyz,
+        (world + normal * (spacing * 0.5) - grid.origin.xyz) * inverse,
         vec3f(0.0),
         counts - 1.0,
     );
     // Each sub-volume holds the grid's z plus one padding slice at either end.
     let stride = grid.counts.w;
     let depth = 4.0 * stride;
-    let u = (at.x + 0.5) / counts.x;
-    let v = (at.y + 0.5) / counts.y;
-    let w = (at.z + 1.5) / depth;
+    let uv = vec3f((at.x + 0.5) / counts.x, (at.y + 0.5) / counts.y, (at.z + 1.5) / depth);
     let step = vec3f(0.0, 0.0, stride / depth);
     // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
     // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
     // visibility.
-    let stage0 = textureSampleLevel(probe_grid_map, environment_sampler, vec3f(u, v, w), 0.0);
-    let stage1 = textureSampleLevel(probe_grid_map, environment_sampler, vec3f(u, v, w) + step, 0.0);
-    let stage2 = textureSampleLevel(
-        probe_grid_map,
-        environment_sampler,
-        vec3f(u, v, w) + step * 2.0,
-        0.0,
-    );
-    let mask = textureSampleLevel(
-        probe_grid_map,
-        environment_sampler,
-        vec3f(u, v, w) + step * 3.0,
-        0.0,
-    );
-    let c0 = stage0.xyz;
-    let c1 = vec3f(stage0.w, stage1.x, stage1.y);
-    let c2 = vec3f(stage1.z, stage1.w, stage2.x);
-    let c3 = vec3f(stage2.y, stage2.z, stage2.w);
-    var bounce = c0 * 0.886227;
-    bounce += c1 * (2.0 * 0.511664 * normal.y);
-    bounce += c2 * (2.0 * 0.511664 * normal.z);
-    bounce += c3 * (2.0 * 0.511664 * normal.x);
-    // The live environment's light, times the sky that the probes see. The environment already
-    // carries the frame's exposure, so the sky takes the grid's intensity alone, where the baked
-    // bounce takes the intensity times the exposure. The visibility counts the share of the whole
-    // sphere that reaches the sky, and the environment's irradiance covers the hemisphere around
-    // the surface; a sky above the horizon fills half the sphere, so the share is weighted by the
-    // surface's own tilt toward it. The weight fades as the sky wraps around the probe, where
-    // every normal takes the environment's own light.
+    let s0 = textureSampleLevel(probe_grid_map, environment_sampler, uv, 0.0);
+    let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
+    let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
+    let mask = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 3.0, 0.0);
+    let c1 = vec3f(s0.w, s1.x, s1.y);
+    let c2 = vec3f(s1.z, s1.w, s2.x);
+    let c3 = vec3f(s2.y, s2.z, s2.w);
+    var bounce = s0.xyz * 0.886227;
+    bounce += c1 * (1.023328 * normal.y);
+    bounce += c2 * (1.023328 * normal.z);
+    bounce += c3 * (1.023328 * normal.x);
+    // The live environment's light, times the sky that the probes see: the baked bounce takes the
+    // grid's intensity and the sky its own, and the tilt fades the sky's share as it wraps around
+    // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
     let tilt = min(1.0, 2.0 * (1.0 - mask.y));
     let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));
-    let light = bounce * grid.params.x + sky * grid.params.z;
-    // A probe that geometry encloses lends no light, so the walls around it do not leak.
-    return light * saturate(mask.x);
+    return saturate(mask.x) * (bounce * grid.params.x + sky * grid.params.z);
 }

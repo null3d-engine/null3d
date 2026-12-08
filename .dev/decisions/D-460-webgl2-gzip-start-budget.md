@@ -1,0 +1,42 @@
+# D-460: The WebGL2 start's gzip figure rises to 454 KB
+
+Status: decided. Task: the baked-light diagnostics branch.
+
+Summary: The probe grid's sampling in every lit build and the scene color's dither push the two
+WebGL2 starts past the 448 KB gzip figure. They measure 462,905 and 461,909 bytes. The owner
+approved raising the figure to 454 KB, leaving about 2 KB for another machine's build.
+
+## Question
+
+Does the start's gzip budget rise to hold the probe grid's sampling, which production now needs in
+every lit build, and the scene color's dither?
+
+## Rule
+
+Only the owner raises a start budget ([D-14](D-14-js-budget.md)). The figure must hold the
+measured start plus a little room for another machine's build, and the trims that pay it back
+land first.
+
+## Data
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Pipelined WebGL2 start, gzip | 462,905 bytes | 462,905 bytes |
+| Drawing on the main thread, WebGL2, gzip | 461,909 bytes | 461,909 bytes |
+| The figure | 448 KB (458,752) | 454 KB (464,896) |
+
+How the data was produced: `bun run build` on the joined branch at main 50217f6af with the two
+reductions below, reading the size report's start table.
+
+The two reductions shrank the starts first. Compacting the grid sampling's generated code saved
+545 and 587 bytes. Loading the development-only pixel probe on its first call took the
+sketch-worker part from 108,046 to 107,456 bytes gzip. The remaining growth is the grid's sampling
+in every lit build, about 600 bytes gzip per grid-carrying program, and the scene color's dither.
+
+## Options
+
+- Raise the figure by 6 KB: holds both starts with about 2 KB of room. Chosen.
+- Split the lit shader family by grid presence for a first-use load: repeats the family per state
+  and passes the shader manifest's build budget.
+- Trim another feature out of the start: the lighting report is already loaded on first use. The
+  post pipeline cannot move without an API change.

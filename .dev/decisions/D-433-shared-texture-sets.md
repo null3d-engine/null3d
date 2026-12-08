@@ -49,6 +49,7 @@ How the data was produced:
 - A whole run of `bunx @null3d/cli assets optimize` with the decodes on one thread took 64.0 s, at a load of 22 to 24.
 - Two whole runs with the decodes on the threads took 90.4 s and 113.8 s, at loads of 20 to 32 and 30 to 71.
 - Other builds ran beside every whole run, so the load decides a whole run's time here. The first pass is the figure to compare. Both ways wrote the same bytes.
+- Since [D-452](D-452-optimizer-keeps-light-uvs.md), the padding reads the texture coordinates that the output stores, after the 16-bit rounding. The test model's base color map then takes 17,007 bytes, and the set 18,454. The GPU figures do not change.
 
 ## Look
 

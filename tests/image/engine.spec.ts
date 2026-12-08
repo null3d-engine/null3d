@@ -332,6 +332,11 @@ const FIRST_CALL_PATTERNS: readonly RegExp[] = partPatterns(
 	LATER_PARTS.filter(({ onFirstCall }) => onFirstCall).map(({ module }) => module),
 );
 
+/** The address of the first-call parts that a development build loads before its first frame. */
+const DEVELOPMENT_START_PATTERNS: readonly RegExp[] = partPatterns(
+	LATER_PARTS.filter(({ developmentStart }) => developmentStart).map(({ module }) => module),
+);
+
 /** The address of the frame figures that `measure()` reads. */
 const FRAME_FIGURES = partPatterns(['page/frame-stats.ts']);
 
@@ -401,20 +406,31 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 
 // The frame figures behind measure() and the fixes of the errors' messages are large and read
 // rarely, so each loads at the first call that reads it. A page that neither measures nor throws
-// downloads neither file: ?nomeasure skips the engine test page's measurement.
+// downloads neither file: ?nomeasure skips the engine test page's measurement. The lighting rules
+// load at the first report too, and a development build's default lighting check reads them before
+// the first frame, so only a production build leaves them out.
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const mode of ENGINE_MODES)
 		test(`a page that measures nothing and throws nothing downloads neither file, ${mode.name} on ${gpu}`, async ({
 			page,
-		}) => {
+		}, testInfo) => {
+			const production = testInfo.project.name === 'production build';
 			const requests: string[] = [];
 			page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
 			await page.goto(`engine.html?gpu=${gpu}&seconds=1&nomeasure&${mode.query}`);
 			const result = await pageResult<{ error?: string }>(page, 30_000);
 			expect(result.error).toBeUndefined();
+			const checked = (path: string) =>
+				production || !DEVELOPMENT_START_PATTERNS.some((file) => file.test(path));
 			expect(
-				requests.filter((path) => FIRST_CALL_PATTERNS.some((file) => file.test(path))),
+				requests.filter(
+					(path) => FIRST_CALL_PATTERNS.some((file) => file.test(path)) && checked(path),
+				),
 			).toEqual([]);
+			if (!production)
+				expect(
+					requests.some((path) => DEVELOPMENT_START_PATTERNS.some((file) => file.test(path))),
+				).toBe(true);
 		});
 
 // The engine test page, whose start the startup benchmark times, loads no glTF file.

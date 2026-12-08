@@ -53,7 +53,7 @@ On `cbdd718e4` every frame after the step to Low failed with E1502. So a first v
 Low's pipelines, and its check timed frames that drew nothing: Low read 34 to 54 frames a second.
 With the frames drawn, Low reads 1.1 frames a second, and the first visit meets the refusal too.
 
-The driver's message is "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN", for the
+The driver's message is "CreateGraphicsPipelines failed with `VK_ERROR_UNKNOWN`", for the
 render pipeline "custom material 135", from `CheckVkSuccessImpl`. It comes 1.5 to 14 s after the
 first frame, after the quality update that steps the preset down. Custom material 135 is the
 impostor add-on's card material. Creek's 133 is the water add-on's material. The numbers come from

@@ -2,7 +2,6 @@
 // which the engine also runs on meshes made in code: this file reads a glTF file's meshes into its
 // plain arrays, poses a skinned mesh at rest, and writes the planned levels into the file, as
 // MSFT_lod gives them or as separate downloads.
-import { MathUtils } from '@gltf-transform/core';
 import {
 	LOD_FLOOR_TRIANGLES,
 	LOD_MAX_LEVELS,
@@ -23,6 +22,7 @@ import {
 	triangleLists,
 } from './geometry.js';
 import { lodOf, MSFT_LOD, MSFTLod } from './lod-extension.js';
+import { decodedValues, multiplyMatrices } from './mesh-reader.js';
 
 /** @import { Accessor, Buffer, Document, Mesh, Node, Primitive, Skin } from '@gltf-transform/core' */
 /** @import { Meshopt, PlannedLevel, PlanningList as ListPlan, SimplifierFlag } from '@null3d/engine/levels-planner' */
@@ -64,40 +64,6 @@ export const simplifyTries = (list, indices, share, limit, flags, locks) =>
 	planTries(MESHOPT, list, indices, share, limit, flags, locks);
 
 /**
- * An accessor's values in the mesh's units: normalized integers become the fractions they
- * stand for.
- *
- * @param {Accessor} accessor
- */
-function floats(accessor) {
-	const out = Float32Array.from(/** @type {ArrayLike<number>} */ (accessor.getArray()));
-	if (accessor.getNormalized()) {
-		const type = accessor.getComponentType();
-		for (let i = 0; i < out.length; i++)
-			out[i] = MathUtils.decodeNormalizedInt(/** @type {number} */ (out[i]), type);
-	}
-	return out;
-}
-
-/**
- * The product of two column-major 4 x 4 matrices.
- *
- * @param {ArrayLike<number>} a
- * @param {ArrayLike<number>} b
- */
-function multiply(a, b) {
-	const out = new Float64Array(16);
-	for (let c = 0; c < 4; c++)
-		for (let r = 0; r < 4; r++) {
-			let sum = 0;
-			for (let k = 0; k < 4; k++)
-				sum += /** @type {number} */ (a[k * 4 + r]) * /** @type {number} */ (b[c * 4 + k]);
-			out[c * 4 + r] = sum;
-		}
-	return out;
-}
-
-/**
  * The positions of a skinned triangle list in its skeleton's rest pose: each vertex moved by its
  * joints as the file places them, through their inverse bind matrices. A vertex with no weight
  * keeps its place.
@@ -111,7 +77,7 @@ function restPose(prim, positions, skin) {
 	const matrices = skin
 		.listJoints()
 		.map((joint, j) =>
-			multiply(
+			multiplyMatrices(
 				joint.getWorldMatrix(),
 				bind ? bind.getElement(j, []) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
 			),
@@ -122,7 +88,7 @@ function restPose(prim, positions, skin) {
 			joints: /** @type {ArrayLike<number>} */ (
 				/** @type {Accessor} */ (prim.getAttribute(`JOINTS_${k}`)).getArray()
 			),
-			weights: floats(/** @type {Accessor} */ (prim.getAttribute(`WEIGHTS_${k}`))),
+			weights: decodedValues(/** @type {Accessor} */ (prim.getAttribute(`WEIGHTS_${k}`))),
 		});
 	const out = new Float32Array(positions.length);
 	for (let v = 0; v < positions.length / 3; v++) {
@@ -170,7 +136,7 @@ function restPose(prim, positions, skin) {
 export function weld(prim, positions, posed = false, side = 0) {
 	const stream = (/** @type {string} */ semantic) => {
 		const accessor = prim.getAttribute(semantic);
-		return accessor ? { values: floats(accessor), size: accessor.getElementSize() } : null;
+		return accessor ? { values: decodedValues(accessor), size: accessor.getElementSize() } : null;
 	};
 	const list = weldList(
 		{
@@ -212,7 +178,7 @@ function planningLists(mesh, prims) {
 	const skin = skinOf(mesh);
 	let side = 0;
 	const placed = prims.map((prim) => {
-		const own = floats(/** @type {Accessor} */ (prim.getAttribute('POSITION')));
+		const own = decodedValues(/** @type {Accessor} */ (prim.getAttribute('POSITION')));
 		const posed =
 			skin && prim.getAttribute('JOINTS_0') && prim.getAttribute('WEIGHTS_0')
 				? restPose(prim, own, skin)

@@ -34,7 +34,7 @@ The copy's alpha has no other reader. Screen-space reflections share the copy ([
 
 ### The code
 
-The copy pass reads the scene depth as the opaque pass and the debug lines leave it. That depth holds the masked surfaces, such as the Creek's flowers, which the depth prepass leaves out. On WebGPU a multisampled depth gives its sample 0, through the copy's DEPTH_MULTISAMPLED builds and a layout of their own. WebGL2's backend binds a copy of one sample, as it does for every multisampled depth that a shader reads.
+The copy pass reads the scene depth as the opaque pass and the debug lines leave it. That depth holds the masked surfaces, such as the Creek's flowers, which the depth prepass leaves out. On WebGPU a multisampled depth gives its sample 0, through the copy's `DEPTH_MULTISAMPLED` builds and a layout of their own. WebGL2's backend binds a copy of one sample, as it does for every multisampled depth that a shader reads.
 
 The code is `saturate(-log2(depth) / 16)` (`distance_code` in `lib/depth.wgsl`). The engine's reversed depth halves as the distance doubles. So the code gives the same share of its steps to every distance, up to 65,536 times the near plane's. One 8-bit step is about 4% of the distance. The code needs no camera values, so the copy pass reads only the depth. The surface works out the same code from its own fragment depth.
 

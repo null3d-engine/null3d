@@ -190,8 +190,9 @@ export class ChunkRowWriter implements ViewHolder {
 			true,
 		);
 		const packed = Math.min(core.glue.splatPackedCount(), this.batch.count);
-		// The development check of unmarked writes reads the rows that draw from here.
-		this.batch.activeRows = packed;
+		// The development check of unmarked writes and the lighting check read the rows that draw
+		// from here.
+		this.batch.noteActiveRows(packed);
 		return packed;
 	}
 
