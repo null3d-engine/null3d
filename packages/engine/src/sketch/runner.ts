@@ -918,6 +918,11 @@ export class SketchRunner {
 	 * effect or the subsurface blur moved a device that started on the 8-bit path.
 	 */
 	private canvasSceneColor = FORMAT_CANVAS;
+	/**
+	 * True when the scene color is the packed small float format and the device writes it by
+	 * rounding toward zero, so the scene shaders dither their writes into it.
+	 */
+	private canvasSceneColorTruncates = false;
 	/** The anti-aliasing mode that the device draws with now, which is at most the start's. */
 	private canvasAntialias = 0;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
@@ -1027,6 +1032,7 @@ export class SketchRunner {
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
+		this.canvasSceneColorTruncates = device.sceneColorTruncates;
 		this.canvasAntialias = device.antialias;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
@@ -1039,6 +1045,7 @@ export class SketchRunner {
 			device.capabilities,
 			device.maxTextureSize,
 			device.sceneColor,
+			device.sceneColorTruncates,
 			device.antialias,
 			device.transparent,
 			device.cellCulling,
@@ -2519,7 +2526,7 @@ export class SketchRunner {
 		const { glue } = this.sketch;
 		this.canvasAntialias = wanted;
 		this.preloads.setUsable('coverage', false);
-		if (glue.setCanvasOutput(this.canvasSceneColor, wanted) !== 0)
+		if (glue.setCanvasOutput(this.canvasSceneColor, wanted, this.canvasSceneColorTruncates) !== 0)
 			this.report(coreFailure(glue, 'quality.set'));
 	}
 
@@ -2715,9 +2722,16 @@ export class SketchRunner {
 		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
 		if (device.effectsSceneColor === FORMAT_CANVAS) return false;
 		this.canvasSceneColor = device.effectsSceneColor;
+		this.canvasSceneColorTruncates = device.effectsSceneColorTruncates;
 		this.canvasAntialias = device.effectsAntialias;
 		this.preloads.setUsable('coverage', device.effectsAntialias === ANTIALIAS_MSAA);
-		if (glue.setCanvasOutput(device.effectsSceneColor, device.effectsAntialias) !== 0)
+		if (
+			glue.setCanvasOutput(
+				device.effectsSceneColor,
+				device.effectsAntialias,
+				device.effectsSceneColorTruncates,
+			) !== 0
+		)
 			this.report(coreFailure(glue, 'post.set'));
 		return true;
 	}

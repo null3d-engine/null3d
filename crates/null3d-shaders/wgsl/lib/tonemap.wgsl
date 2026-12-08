@@ -6,7 +6,7 @@
 #import null3d::color::{linear_to_srgb, tone_map_aces, tone_map_agx, tone_map_agx_punchy}
 #import null3d::color::{tone_map_neutral}
 #endif
-#import null3d::color::{limit_hdr}
+#import null3d::color::{HDR_LIMIT, limit_hdr}
 #import null3d::noise
 
 // The output transform: tone mapping, sRGB encoding and dithering. The final pass applies it to
@@ -32,15 +32,24 @@ const NONE: u32 = 3u;
 const AGX_PUNCHY: u32 = 4u;
 
 /// How the output maps scene color to the display: the exposure, which scene shaders multiply into
-/// the colors of materials and textures, and the tone mapping, by code. Only the final pass reads
-/// the last two words: its flags, and the size the scene drew at in pixels, the width in the low
-/// 16 bits and the height in the high 16. The final pass's exposure is 1, and it reads none.
+/// the colors of materials and textures, and the tone mapping, by code. The final pass reads the
+/// last two words: its flags, and the size the scene drew at in pixels, the width in the low 16
+/// bits and the height in the high 16. The final pass's exposure is 1, and it reads none. Scene
+/// shaders read the flag that says that they write the packed small float format, and the flag that
+/// says how the device converts into it.
 struct Output {
     exposure: f32,
     tone_mapping: u32,
     flags: u32,
     render_size: u32,
 }
+
+/// The flag that tells the scene shaders that they write the packed small float format, whose
+/// steps are coarser than the scene's light.
+const SMALL_SCENE_COLOR: u32 = 1024u;
+/// The flag that tells the scene shaders that the device writes the packed small float format by
+/// rounding toward zero, so the dither adds the half step that the conversion takes away.
+const SCENE_COLOR_TRUNCATES: u32 = 2048u;
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
 /// mapping, the exposed color is clipped at 1.
@@ -108,6 +117,43 @@ fn vignette_place(pixel: vec2f, target_height: f32) -> vec2f {
 #endif
 }
 
+/// The color that a scene shader writes into the HDR scene color: `limited` with the packed small
+/// float format's dither where the target is that format. The format keeps 6 mantissa bits in red
+/// and green and 5 in blue, so one step is a fixed share of the float's least bits, and the dither
+/// is added there for the write's own conversion to round. A device that truncates takes a share
+/// from zero to that step, which restores the half step its conversion removes; a device that
+/// rounds takes it either side of the value. The dither comes from the pixel's bits, so it holds
+/// still from frame to frame, and the mean is `limited` either way. The 16-bit format and the 8-bit
+/// path read neither flag and take `limited`.
+fn scene_color_write(limited: vec3f, pixel: vec2f, settings: Output) -> vec3f {
+#ifndef TONE_MAP
+    let flags = settings.flags;
+    if (flags & SMALL_SCENE_COLOR) == 0u {
+        return limited;
+    }
+    // One hash of the pixel's bits gives each pixel its share of the step: 17 bits for red and
+    // green and 18 for blue.
+    let q = bitcast<vec2u>(pixel);
+    var h = q.x * 0x9e3779b1u ^ q.y * 0x85ebca77u;
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    let red_green = h >> 15u;
+    let blue = (h >> 13u) & 0x3ffffu;
+    let offsets = vec3u(red_green, red_green, blue);
+    let bits = bitcast<vec3u>(limited);
+    if (flags & SCENE_COLOR_TRUNCATES) != 0u {
+        return min(bitcast<vec3f>(bits + offsets), vec3f(HDR_LIMIT));
+    }
+    // A device that rounds takes the noise either side of the value, which is half a step down.
+    let half = vec3u(0x10000u, 0x10000u, 0x20000u);
+    let base = max(bits, half) - half;
+    return min(bitcast<vec3f>(base + offsets), vec3f(HDR_LIMIT));
+#else
+    return limited;
+#endif
+}
+
 /// The color that a scene shader writes for exposed linear color `c` at framebuffer position
 /// `pixel` of a target of `size` pixels and `target_height` rows: `c` itself into the HDR scene
 /// color, which the final pass tone maps, or on the 8-bit path (the TONE_MAP builds), `c` darkened
@@ -127,7 +173,7 @@ fn finish(
     let shaded = limited * vignette(vignette_place(pixel, target_height), size, shape);
     return vec4f(encode(tone_map(shaded, settings), pixel), 1.0);
 #else
-    return vec4f(limited, 1.0);
+    return vec4f(scene_color_write(limited, pixel, settings), 1.0);
 #endif
 }
 

@@ -66,6 +66,8 @@ export interface DeviceReport {
 		transientAttachments: boolean;
 		directDraws: boolean;
 		drawPath: DrawPathReason;
+		/** How the device writes the packed small float scene color, or null when unmeasured. */
+		sceneColorRounding: 'toward-zero' | 'nearest' | null;
 		/** The adapter's reported names, which tell a software renderer (D-174, D-237). */
 		adapterInfo?: {
 			vendor: string;
@@ -134,6 +136,11 @@ export interface CoreDevice {
 	 */
 	sceneColor: number;
 	/**
+	 * True when `sceneColor` is the packed small float format and the device writes it by rounding
+	 * toward zero, as the start-up probe measured: the scene shaders then dither their writes.
+	 */
+	sceneColorTruncates: boolean;
+	/**
 	 * True when the core culls on the CPU and draws each WebGPU bucket directly: where the start-up
 	 * probe measured an Apple GPU in WebKit to draw that way clearly faster, or where `?direct=on`
 	 * forces it.
@@ -154,6 +161,8 @@ export interface CoreDevice {
 	 */
 	effectsSceneColor: number;
 	effectsAntialias: number;
+	/** True when `effectsSceneColor` is the packed small float format and the device truncates it. */
+	effectsSceneColorTruncates: boolean;
 	/**
 	 * True when the device draws into the float targets of ambient occlusion's steps: always on
 	 * WebGPU, and on WebGL2 where the 32-bit and the 16-bit float targets pass the device check.
@@ -340,6 +349,8 @@ interface FloatTarget {
 	complete: boolean;
 	readsBack: boolean;
 	samples: number;
+	/** The packed small float format alone: whether the device writes it by truncation. */
+	roundsTowardZero?: boolean | null;
 }
 
 /**
@@ -424,6 +435,19 @@ export function sceneColorFormat(
 }
 
 /**
+ * True when the scene color is the packed small float format and the device writes it by rounding
+ * toward zero, as the start-up probe measured. The scene shaders then dither their writes into the
+ * format, and add the half step that the conversion takes away. False for the 16-bit format, the
+ * 8-bit path, and a device whose conversion was not measured.
+ */
+export function sceneColorTruncates(tier: Tier, report: DeviceReport, format: number): boolean {
+	if (format !== FORMAT_RG11B10_UFLOAT) return false;
+	return tier === 'webgl2'
+		? report.webgl2.floatRenderTargets?.r11fG11fB10f?.roundsTowardZero === true
+		: report.webgpu.sceneColorRounding === 'toward-zero';
+}
+
+/**
  * The scene color's format and the anti-aliasing mode once an effect that needs HDR color turns
  * on: the start's on the HDR path, and HDR color with FXAA where only MSAA keeps the device on the
  * 8-bit path. Where no anti-aliasing mode gives HDR color, the format stays the canvas's.
@@ -495,10 +519,12 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		parallelCompile: options.parallelCompile,
 		freshShaders: options.freshShaders,
 		sceneColor,
+		sceneColorTruncates: sceneColorTruncates(tier, report, sceneColor),
 		directDraws: drawPath(tier, report, options.direct).directDraws,
 		softwareRenderer: softwareRenderer(report),
 		antialias: ANTIALIAS_CODES[antialias],
 		effectsSceneColor: effects.sceneColor,
+		effectsSceneColorTruncates: sceneColorTruncates(tier, report, effects.sceneColor),
 		effectsAntialias: ANTIALIAS_CODES[effects.antialias],
 		occlusionTargets: tier !== 'webgl2' || webgl2DrawsOcclusion(report.webgl2),
 		motionTargets: motionTargets(tier, report),

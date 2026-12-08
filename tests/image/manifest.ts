@@ -87,6 +87,14 @@ const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
  */
 const FULL_PRECISION = 'half=off';
 
+/**
+ * The switch that pins the scene color to 16-bit floats, so a page draws one image on every path.
+ * The tests that compare pages which must draw a scene's image take it: the packed small float
+ * format's dither turns the tiny numeric differences those pages allow into a step on many pixels,
+ * which the image comparison then counts.
+ */
+const HDR_SCENE_COLOR = 'scene-format=rgba16f';
+
 /** The sketch of the tone mapping tests: tiles whose linear colors run from about 0.2 to 16. */
 export const BRIGHT_SKETCH = 'tests/pages/sketches/bright-sketch.ts';
 
@@ -1288,6 +1296,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/asset-scene-sketch.ts?file=lod',
 		size: [MODELS_IMAGE.width, MODELS_IMAGE.height],
 		hold: 0,
+		switches: [HDR_SCENE_COLOR],
 	},
 	// A lightmap scene made for Needle's viewer, reduced from a real export: its `NEEDLE_lightmaps`
 	// extension registers an RGBM light map in linear color, and each node's Needle MeshRenderer
@@ -1321,6 +1330,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [MODELS_IMAGE.width, MODELS_IMAGE.height],
 		hold: 0,
 		reference: 'asset-scene-lod',
+		switches: [HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0 },
 		swiftShaderTolerance: LEVEL_ROUNDING_TOLERANCE,
 	},
@@ -1818,7 +1828,12 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['occlusion=off', 'antialias=fxaa'],
 	},
 	// A scene that spans grid cells, with a turned tree and a camera on a turned rig.
-	{ name: 'cells', sketch: 'tests/pages/sketches/cells-sketch.ts', hold: 1 },
+	{
+		name: 'cells',
+		sketch: 'tests/pages/sketches/cells-sketch.ts',
+		hold: 1,
+		switches: [HDR_SCENE_COLOR],
+	},
 	// The same scene 100 km out, away from a cell's center, and about 1,000 km out at the center of a
 	// cell, 977 cells of 1,024 m along x. Each must draw the scene's image. 100 km out, the tree's
 	// children and the camera round below a hundredth of a millimeter, which changes a pixel or so;
@@ -1831,7 +1846,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/cells-sketch.ts?x=100000',
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0.0003 },
 	},
 	{
@@ -1839,7 +1854,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: `tests/pages/sketches/cells-sketch.ts?x=${977 * 1024}`,
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 	},
 	// The same scene at the Earth's radius, 0.3 m past a whole meter, in large-world mode: root
@@ -1851,7 +1866,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/cells-sketch.ts?x=6378137.3&origin',
 		hold: 1,
 		reference: 'cells',
-		switches: [FULL_PRECISION, 'largeWorld'],
+		switches: [FULL_PRECISION, 'largeWorld', HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0.0003 },
 	},
 	// Debug drawing: every shape of ctx.debug over a small scene, the axes of a spinning box and the
@@ -1869,7 +1884,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [400, 225],
 		modes: ['pipelined', 'single-threaded'],
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: { threshold: 0, maxDiffRatio: 0 },
 		swiftShaderTolerance: { maxDiffRatio: 1 / (400 * 225) },
 		deviceTolerance: LINE_EDGE_TOLERANCE,
@@ -1884,7 +1899,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [400, 225],
 		reference: 'debug',
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 		deviceTolerance: LINE_EDGE_TOLERANCE,
 	},
@@ -2302,13 +2317,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The orthographic camera: towers seen from above at an angle, with the near plane cutting the
 	// slab's front corner and the far plane cutting the bar at the back. The parity test compares
 	// the image with three.js's OrthographicCamera.
-	{ name: 'ortho-camera', ...ORTHO },
+	{ name: 'ortho-camera', ...ORTHO, switches: [HDR_SCENE_COLOR] },
 	// The same view from four edges that setOrthoHeight then halves.
 	{
 		name: 'ortho-camera-edges',
 		...ORTHO,
 		sketch: `${ORTHO.sketch}?edges`,
 		reference: 'ortho-camera',
+		switches: [HDR_SCENE_COLOR],
 	},
 	// The same scene 1,000 km out, at the center of a cell, where each cell's offset moves the
 	// view's box. It must draw exactly the scene's image, as the cells test does there.
@@ -2317,7 +2333,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		...ORTHO,
 		sketch: `${ORTHO.sketch}?x=${977 * 1024}`,
 		reference: 'ortho-camera',
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 	},
 	// Each depth mode that ?depth= forces on WebGL2 must cut the scene at the same near and far
@@ -2357,13 +2373,13 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'vertex-types-float',
 		...VERTEX_TYPES,
 		sketch: `${VERTEX_TYPES.sketch}?float`,
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 	},
 	{
 		name: 'vertex-types',
 		...VERTEX_TYPES,
 		reference: 'vertex-types-float',
-		switches: [FULL_PRECISION],
+		switches: [FULL_PRECISION, HDR_SCENE_COLOR],
 		tolerance: ONE_STEP,
 	},
 	// The nine geometry generators, each lit and with its texture coordinates shown as colors.
