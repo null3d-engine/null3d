@@ -364,6 +364,48 @@ On the owner's iPad Pro 11-inch (Safari 26.6.2), S4 at Low on WebGPU with the go
 
 Main with the cheaper form takes 1.42 ms (15%) more than the older commit. The plane takes about 1.1 ms of that, and #359's far layers about 0.3 ms. S4 at Low holds 60 fps, with about a third of the frame spare. [D-169](D-169-anti-acne-plane-cost.md) looked for why the plane costs this much on Apple GPUs, and for a cheaper method. It found no cheaper form that keeps the images.
 
+### A triangle that faces away from a spot or point light
+
+A coarse smooth-shaded closed mesh near a point light that casts shadows showed a cell of light or dark on each face. It showed most on the side that the light shines through, on a material with `diffuseTransmission`. The subsurface demo's jade knot showed it while the tea light passed a few centimeters from it, from 9.0 to 9.8 s. With the light's shadows off, the cells went. A finer knot made them smaller, not fewer. They did not flicker.
+
+The cause is a receiver that compares with itself. Casters draw only their faces that point away from the light, and the shadow pass moves those faces toward the light by up to one texel ([Lit lines at the base](#lit-lines-at-the-base)). The side of a closed mesh that the light shines through is made of exactly those faces. So the tile holds the receiver itself, one texel nearer the light. `light_shadow` moved each receiver by `bias_offset` alone: each bias capped at one texel, and scaled by the angle between the light and the mesh's smooth normal. Where the surface faced straight away from the light, that move was zero, so the receiver lay a texel behind its own copy and came out dark. Elsewhere the 5 x 5 filter reads 3 texels past the point, where the face's stored depth rises toward the light, and the move did not cover that rise. How much of each filter came out dark then followed the flat face's slope against the smooth normal, so each face got a cell of its own. The same comparison shades the band at the edge of a smooth-shaded mesh's light, where the flat faces turn away from the light before the smooth normals do.
+
+The options:
+
+1. Where the mesh's triangle faces away from the light, ignore the biases and move the receiver along the triangle's own normal, turned toward the light, until it clears its own stored face over the whole filter. The tile stores depth along its view, not along each ray. So a face rises toward the light across the filter by its tilt across the tile's image, and a face square to the light has that tilt too, away from the tile's center.
+2. The same move, with the face's tilt measured against the ray to the light, as `bias_offset` measures it.
+3. The receiver's plane in the filter, as the sun has it ([Acne on flat casters](#acne-on-flat-casters)): each of the filter's samples compares at the triangle's plane, plus the casters' move and the sampler's own 2 x 2 reach.
+4. A larger move along the smooth normal, by the filter's whole reach, with no triangle normal.
+
+The `coarse-shadows` image test draws two rings of 12 by 24 faces with a point light each, 2 cm away, at 640 by 360 with the 5 x 5 filter and tiles of 1,024 texels. The first ring is jade, lit through from behind, with a 3 mm cube between the light and the ring whose shadow shows through. The second is opaque and lit from the front, beside a box on the floor. The figures read the upper half of the lit-through ring against the same frame with the shadows off. "Dark" is the share of its pixels below 90% of that frame's light. "Cells" is the spread of the ratio's fine pattern, after a blur of about 9 pixels is taken away. `?dense` draws both rings with 8 times the faces each way. Chrome on a Mac (Apple M-series GPU), WebGPU, compatibility mode and WebGL2, with 12 tiles so that both lights get theirs on every tier:
+
+| Form | Dark, coarse | Cells, coarse | Dark, dense | Cells, dense |
+| --- | --- | --- | --- | --- |
+| Before | 26.9%, 27.0%, 27.1% | 0.034, 0.037, 0.033 | 14.8% on all three | 0.121, 0.122, 0.121 |
+| Option 2 | 0.0% on all three | 0.005 on all three | 1.4% on all three | 0.036 on all three |
+| Option 1, half-texel margin | 0.0% on all three | 0.005 on all three | 0.8% to 0.9% | 0.026 to 0.027 |
+| Option 1, one-texel margin | 0.0% on all three | 0.003 to 0.004 | 0.2% on all three | 0.010 to 0.011 |
+| Option 3 (WebGPU) | 1.3% | 0.018 | | |
+
+The tiers are in the order WebGPU, compatibility mode, WebGL2 where they differ. The cube's shadow through the ring keeps 0.14, 0.32 and 0.25 of the shadowless light on the three tiers with every form of option 1 and 2, against 0.11, 0.30 and 0.20 before: the filter reaches the shadow's middle from beyond the cube's edges, so a few percent more light reaches it. The box's contact on the floor stays at 0.002 to 0.004 of the light, as before.
+
+Option 3 follows each face exactly, but not the fold to the next face, which on the side that the light shines through rises toward the light. It left a thin dark line along every face's edge, and it needs two more projections per light and pixel. Option 2 left thin dark slivers on the dense ring, where the faces lay off the tile's center: the tilt there against the tile's axis is about 11 degrees, and the filter's reach of 3 texels turns that into more than half a texel. Option 4 moves surfaces that face the light squarely by 4.5 texels where they need 1.5, and it misses the band at the edge of the light, whose smooth normal still faces the light.
+
+The subsurface demo, recorded at 1,920 by 1,080 in Chrome on a Mac's GPU (WebGPU, High), from 9.0 to 9.47 s in 15 frames, on one build. The figures read the knot's pixels above the flame, less a border of 5 pixels, against the same frames with the tea light's shadows off, in levels of 255 of the green channel. "Cells" is the spread of the fine pattern of the difference, after a blur of about 6 pixels is taken away. "Steadiness" is the mean change of each pixel's change from frame to frame:
+
+| Form | Cells | Mean darkening | Steadiness |
+| --- | --- | --- | --- |
+| No shadows | 0 | 0 | 0.69 |
+| Before | 3.14 | 18.0 | 1.48 |
+| Option 1, half-texel margin | 1.66 | 0.7 | 0.75 |
+| Option 1, one-texel margin | 1.65 | 0.7 | 0.74 |
+
+What remains of the cells is the knot's real shadow on itself, where one loop hides the light from another.
+
+The sun has the same flaw. A ring that a shadowed sun shines through came out about 30% darker than with the sun's shadows off, with the receiver plane too. The sun's cascades are orthographic and much coarser than a point light's tile at a few centimeters, so it shows as an even darkening rather than cells. This fix leaves the sun as it is.
+
+The front-lit ring keeps the jagged line along the edge of its light that a coarse mesh's flat faces give to every engine's shadows ("the shadow terminator problem"). The fix does not make it worse.
+
 ## Decision
 
 Moving casters: option (b) holds on every preset. A far cascade draws in every frame while a moving caster touches its box, or touched the box its layer holds. The `followMovingCasters` quality setting holds the choice: on for every preset, and live, so a sketch can turn it off. While it is off, the governor takes no far cascade step. Option (b) is the only option that adds no memory, no pass and no shader read. It costs a cascade's draw only where a moving caster needs it. At Low it costs about 0.1 ms of GPU time per frame on the cloud iPad. On the owner's iPad it costs about 0.3 ms, which the owner accepted. Surfaces that face away from the sun skip the shadow lookup.
@@ -376,11 +418,13 @@ Flat casters: option 4 of the flat caster options applies, on every preset. The 
 
 WebGL2 reads every comparison sampler at level 0 with `texture()`, at the texture's own level, where naga writes `textureGrad` with zero gradients. That covers the sun's shadow map and the atlas of spot and point lights. Each shadow map has one level, so the reads give the same result. The filter keeps its 4 comparisons per block of 2 x 2 texels on WebGL2.
 
+Spot and point lights: where the mesh's triangle faces away from the light, the receiver moves along the triangle's normal, turned toward the light, by option 1 of [A triangle that faces away from a spot or point light](#a-triangle-that-faces-away-from-a-spot-or-point-light). The move is one texel of the tile times the cosine of the angle off the tile's axis, times the filter's reach (1, 2 or 3 texels) times the face's tilt across the tile's image, plus the casters' move, plus a margin of one texel. That is one to about five texels. The biases do not apply there. The margin is one texel, not half, as it leaves fewer slivers on a finer mesh and no light in the cube's shadow.
+
 ### The receiver's plane comes from the mesh's triangle
 
 The filter compares each stored depth with the receiver's plane, so that plane must be the plane of the triangles that the shadow map holds. A material's normal map bends the shading normal, and a plane built from that bent normal tilts off the triangle. Within the filter's square, the plane's depth then rises by more than the distance between a near caster and the ground. A texel that the triangle's own plane shadows then compares as lit. The picture shows that as ground lit inside the shadow, most of all along the shadow's edge nearest the light.
 
-The shader builds the plane from the triangle's own normal, turned toward the sun. It reads that normal from the change of the position between pixels. The receiver moves off its surface along the mesh's own normal, before a normal map bends it. three.js offsets a receiver along its vertex normal too. A decal takes the same plane from the normal that its depths make. `sun_shadow` takes both normals, the mesh's and the triangle's. `sun_layer` and `receiver_plane` build the comparison from the triangle's. Point and spot lights take the mesh's own normal for their offset alone. Their tiles compare every read with one depth.
+The shader builds the plane from the triangle's own normal, turned toward the sun. It reads that normal from the change of the position between pixels. The receiver moves off its surface along the mesh's own normal, before a normal map bends it. three.js offsets a receiver along its vertex normal too. A decal takes the same plane from the normal that its depths make. `sun_shadow` takes both normals, the mesh's and the triangle's. `sun_layer` and `receiver_plane` build the comparison from the triangle's. Point and spot lights take the mesh's own normal for their offset, and the triangle's normal turned toward the camera for the move off their own face. Their tiles compare every read with one depth.
 
 `tests/image/normal-map-shadow.spec.ts` draws a box standing on a normal-mapped ground under a low sun, on WebGPU, compatibility mode and WebGL2. It reads the shadow of the ground's own plane from the shadows debug view, which reads the vertex normal. Every texel there must keep the ambient light that the frame shows with the sun off. With the shading normal, the test lights 29, 34 and 33 texels of the true shadow, by up to 13, 14 and 14 of 255. It fails on all three tiers. With the triangle's normal it lights none, and it passes on all three. A comparison of the scene's 960 by 540 frames, before and after, differs in 4,115 pixels by more than 2 of 255. The change lies within the shadow below and to the right of the box.
 
@@ -400,6 +444,10 @@ The GPU check against the build before the change reads four times. S4 at Medium
 - A larger map or another cascade on Low. It costs memory and a pass on phones, and stripes return with a lower sun or a thinner caster.
 - The three.js twin's split of 50%. It moves the stripes further out, and it undoes D-15's choice for cameras at eye height.
 - The `fetch` reads on WebGL2. They need the shader to know WebGL2's `standard` depth mode, where the map holds depths the other way round. They were also slower on the iPad than `implicit`.
+
+- The receiver's plane for spot and point lights (option 3 of the faces turned away). It leaves a dark line along every face's edge and costs two more projections per light and pixel.
+- The face's tilt against the ray to the light (option 2). It misses the tilt of faces off the tile's center, so slivers remain on a finer mesh.
+- A larger move along the smooth normal (option 4). It moves lit surfaces three times as far as they need, and misses the band at the edge of the light.
 
 ## Consequences
 
@@ -425,3 +473,5 @@ The GPU check against the build before the change reads four times. S4 at Medium
 - WebGL2's slower pixels on Apple GPUs remain. The [implementation notes](../implementation-notes.md#safaris-webgl2-path) keep the figures.
 - `concepts/shadows` describes the design and the reads, with their cost on WebGL2, and the API notes give the biases in meters and their defaults.
 - The owner approved the moving shadows on the iPad (WebGPU, Medium) by eye. The cars' shadows stay on the cars, and the shadows at the edges of the screen are soft and hold still. Not done yet: an iPad check of S4 at Medium on WebGPU with the casters' offset.
+- `own_face_offset` in `crates/null3d-shaders/wgsl/lib/shadows.wgsl` gives the move off a receiver's own face, with `OWN_FACE_MARGIN`, and takes the casters' move from `CASTER_OFFSET_TEXELS` in `crates/null3d-shaders/wgsl/lib/mesh.wgsl`. `light_shadow` takes the triangle's normal turned toward the camera, which `light_surface` in `crates/null3d-shaders/wgsl/lit.wgsl` gives it.
+- `tests/image/coarse-shadows.spec.ts` holds the lit-through ring's dark share and cells under limits, the cube's shadow through the ring, and the box's contact, on every tier. The image page takes `?shadowTiles=` so that WebGL2 and compatibility mode, which cap at 8 tiles, give both of its lights their tiles.

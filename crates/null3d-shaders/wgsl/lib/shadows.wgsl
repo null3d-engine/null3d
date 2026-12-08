@@ -1,5 +1,7 @@
 #define_import_path null3d::shadows
 
+#import null3d::mesh::{CASTER_OFFSET_TEXELS}
+
 // The shadows of the main directional light, which lit templates read where a surface receives
 // shadows. Each frame the core fits up to four cascades to the camera's view, near ones small and
 // far ones large, and draws the depth of the light's shadow casters into one layer of a depth
@@ -147,6 +149,41 @@ fn bias_offset(normal: vec3f, to_light: vec3f, biases: vec2f, texel: f32) -> vec
     let slope = min(sine, MAX_SLOPE * cosine) / max(cosine, 1e-4);
     let capped = min(biases, vec2f(texel));
     return to_light * (capped.x * slope) + normal * (capped.y * sine);
+}
+
+/// The texels by which a receiver's own face clears the tile's stored copy of that face, beyond the
+/// casters' move and the filter's reach. It covers the stored depths' rounding, and the fold
+/// between two faces of a coarse mesh within the filter's reach.
+const OWN_FACE_MARGIN: f32 = 1.0;
+
+/// How far a receiver whose triangle faces away from a point or spot light moves before its
+/// lookup, relative to its position. Casters draw their faces that point away from the light, so
+/// the tile holds that triangle itself, moved toward the light by the casters' move. Such a
+/// receiver is the side of a closed mesh that the light shines through, or the band at the edge of
+/// a smooth-shaded mesh's light where its flat faces turn away from the light first. It moves along
+/// its triangle's normal, turned toward the light, until it clears its own stored face over the
+/// whole filter. The tile stores depth along its view, so a face's stored depth rises toward the
+/// light across the texels that the filter reads by the face's tilt across the tile's image, which
+/// a face square to the light has too, away from the tile's center. The move covers that rise over
+/// the filter's reach, the casters' move and a margin. `face_normal` is the triangle's unit normal,
+/// facing away from the light, `texel` the tile's texel at the point, and `view_proj` the tile's
+/// matrix. A smooth normal would give each flat face of a coarse mesh another share of the rise, so
+/// each face would come out lit or shadowed in a cell of its own.
+fn own_face_offset(face_normal: vec3f, to_light: vec3f, texel: f32, view_proj: mat4x4f) -> vec3f {
+    let up = -face_normal;
+    // The tile's axes across its image and along its view, from the rows of its matrix.
+    let across = normalize(vec3f(view_proj[0].x, view_proj[1].x, view_proj[2].x));
+    let down = normalize(vec3f(view_proj[0].y, view_proj[1].y, view_proj[2].y));
+    let along = normalize(vec3f(view_proj[0].w, view_proj[1].w, view_proj[2].w));
+    let axis_cosine = max(dot(along, -to_light), 0.0);
+    let tilt = abs(dot(across, up)) + abs(dot(down, up));
+    let cosine = clamp(dot(up, to_light), 0.0, 1.0);
+    // The texels that the filter reads past the point along each axis: the comparison sampler's
+    // 2 x 2 texels reach 1, the square of 3 reads 4 x 4 texels, and the square of 5 reads 6 x 6.
+    let taps = shadows.tiles.kernel.z;
+    let reach = select(0.5 * (taps + 1.0), 1.0, taps < 3.0);
+    let texels = axis_cosine * (reach * tilt + CASTER_OFFSET_TEXELS * cosine) + OWN_FACE_MARGIN;
+    return up * (texel * texels);
 }
 
 /// The plane of a receiver at `relative`, with unit normal `plane_normal` and unit direction `to_light`
@@ -519,16 +556,33 @@ fn cube_face(direction: vec3f) -> u32 {
 /// toward full light by the share of its shadow that the light draws. `first`
 /// is the light's first tile. `relative` is the point's position relative to the main camera, as
 /// `sun_shadow` takes it, `mesh_normal` the surface's unit normal before a normal map bends it,
-/// which moves the sample off its own surface, `to_light` the unit direction toward the light, and
-/// `gap` the distance to it.
+/// which moves the sample off its own surface, `face_normal` the unit normal of the mesh's
+/// triangle, turned toward the camera, `to_light` the unit direction toward the light, and `gap`
+/// the distance to it.
 /// The light's biases are in meters, up to one texel of the tile at the point's distance from the
-/// light (`bias_offset`). A point outside its tile's view is lit.
-fn light_shadow(first: u32, relative: vec3f, mesh_normal: vec3f, to_light: vec3f, gap: f32) -> f32 {
+/// light (`bias_offset`). A triangle that faces away from the light moves off its own stored face
+/// instead (`own_face_offset`). A point outside its tile's view is lit.
+fn light_shadow(
+    first: u32,
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    gap: f32,
+) -> f32 {
     let params = shadows.tiles.params[first];
-    let moved = relative + bias_offset(mesh_normal, to_light, params.yz, params.x * gap);
-    var tile = first;
-    if params.w > 1.5 {
-        tile += cube_face(moved - (relative + to_light * gap));
+    let texel = params.x * gap;
+    let point_light = params.w > 1.5;
+    // A point light's tile is the face of its cube that the direction from the light points
+    // through.
+    var tile = first + select(0u, cube_face(-to_light), point_light);
+    var offset = bias_offset(mesh_normal, to_light, params.yz, texel);
+    if dot(face_normal, to_light) < 0.0 {
+        offset = own_face_offset(face_normal, to_light, texel, shadows.tiles.view_proj[tile]);
+    }
+    let moved = relative + offset;
+    if point_light {
+        tile = first + cube_face(moved - (relative + to_light * gap));
     }
     let clip = shadows.tiles.view_proj[tile] * vec4f(moved, 1.0);
     if clip.w <= 0.0 {

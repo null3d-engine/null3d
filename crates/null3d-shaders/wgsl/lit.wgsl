@@ -2205,6 +2205,7 @@ fn clustered_lobed_light(
     relative: vec3f,
     normal: vec3f,
     mesh_normal: vec3f,
+    face_normal: vec3f,
     to_view: vec3f,
     compensation: vec3f,
     lobe_values: vec4f,
@@ -2235,7 +2236,7 @@ fn clustered_lobed_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
         var reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
         // The material's own lobe adds its specular beside the base lobe's for this light. It
         // knows the light, the view and the half vector, which a surface function cannot see.
@@ -2268,8 +2269,9 @@ fn clustered_lobed_light(
 /// its specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
 /// light also fades where the shading `normal` reflects the view below the mesh's own
 /// `vertex_normal`. The sun and the clustered lights move their shadow lookups off the surface by
-/// the mesh's own normal, `vertex_normal`, before a normal map bends it, and the sun compares each
-/// stored depth with the plane of the mesh's triangle, `face_normal`, turned toward the sun.
+/// the mesh's own normal, `vertex_normal`, before a normal map bends it. The sun compares each
+/// stored depth with the plane of the mesh's triangle, `face_normal`, turned toward the sun, and a
+/// point or spot light's lookup moves off that triangle where it faces away from the light.
 /// `contact` is the share of the sun's light that the sun's contact shadows let through. `relative`
 /// is the surface's position relative to the camera, and `shadow_offset` a distance from it that
 /// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `to_view`
@@ -2388,12 +2390,15 @@ fn light_surface(
     gather_back_light(normal, to_sun, sun_color);
     back_indirect = ambient_light(-normal) * occlusion;
 #endif
+    // The point and spot lights lie on either side of the triangle, so they take its normal turned
+    // toward the camera, which faces away from a light that the camera sees the triangle lit through.
+    let seen_face = select(-face_normal, face_normal, dot(face_normal, to_view) >= 0.0);
 #ifdef CUSTOM_LOBE
     // The material's own lobe answers each light, so the cluster's point and spot lights run
     // through the loop of this file.
-    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, to_view, compensation, lobe_values);
+    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, seen_face, to_view, compensation, lobe_values);
 #else
-    let clustered = clustered_light(m, relative, normal, vertex_normal, to_view, compensation);
+    let clustered = clustered_light(m, relative, normal, vertex_normal, seen_face, to_view, compensation);
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
     // Screen-space bounce light adds to the ambient and hemisphere lights. It takes the place of

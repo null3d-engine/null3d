@@ -256,7 +256,9 @@ fn spot_map(
 /// surface toward the light, and the light's color after its distance and cone attenuation, its
 /// shadow, its spot map and the layers. `relative` is the surface's position relative to the
 /// camera, `normal` its unit normal, `mesh_normal` that normal before a normal map bends it, which
-/// moves a shadow lookup off the surface, and `to_view` the unit direction toward the camera.
+/// moves a shadow lookup off the surface, `face_normal` the unit normal of the mesh's triangle,
+/// turned toward the camera, which moves the lookup off the triangle where it faces away from the
+/// light, and `to_view` the unit direction toward the camera.
 struct ClusterSample {
     /// The unit direction from the surface toward the light.
     to_light: vec3f,
@@ -274,6 +276,7 @@ fn cluster_sample(
     relative: vec3f,
     normal: vec3f,
     mesh_normal: vec3f,
+    face_normal: vec3f,
     to_view: vec3f,
 ) -> ClusterSample {
     let offset = light.position_range.xyz - relative;
@@ -292,9 +295,9 @@ fn cluster_sample(
         let seen = relative + frame.shadow_origin.xyz;
 #ifdef TRANSLUCENCY
         let side = lit_side(mesh_normal, to_light);
-        strength *= light_shadow(u32(tile) - 1u, seen, side, to_light, gap);
+        strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
 #else
-        strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, to_light, gap);
+        strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
 #endif
     }
 #endif
@@ -316,7 +319,8 @@ fn cluster_sample(
 /// its cluster, as `direct_light` gives it for each point and spot light, and `area_light` for each
 /// area light. `relative` is the surface's position relative to the camera, `normal` its unit
 /// normal, `mesh_normal` that normal before a normal map bends it, which moves a shadow lookup off
-/// the surface, and `to_view` the unit direction toward the camera. `compensation` comes from
+/// the surface, `face_normal` the unit normal of the mesh's triangle, turned toward the camera,
+/// and `to_view` the unit direction toward the camera. `compensation` comes from
 /// `multiscatter_compensation`. In the TRANSLUCENCY builds each light also adds the light that
 /// reaches the surface's back, shadowed from the side that it falls on (null3d::translucency).
 /// COAT_SHEEN builds each light lights the surface's clear coat and sheen too (null3d::coat_sheen).
@@ -328,6 +332,7 @@ fn clustered_light(
     relative: vec3f,
     normal: vec3f,
     mesh_normal: vec3f,
+    face_normal: vec3f,
     to_view: vec3f,
     compensation: vec3f,
 ) -> Reflected {
@@ -361,7 +366,7 @@ fn clustered_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
         let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
 
         sum.diffuse += reflected.diffuse;
