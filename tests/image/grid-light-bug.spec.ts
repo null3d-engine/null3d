@@ -51,7 +51,8 @@ for (const { query, tier } of PATHS) {
 		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`grid-light-bug.html?${query}&preset=high`);
-		const result = await pageResult<GridLightBugResult>(page, 240_000);
+		const result = await pageResult<GridLightBugResult & { error?: string }>(page, 240_000);
+		expect(result.error, 'the page started').toBeUndefined();
 		expect(result.tier, 'the tier').toBe(tier);
 		expect([result.width, result.height], 'the frame').toEqual([800, 600]);
 		const find = (material: string, grid: boolean, area: boolean) => {
