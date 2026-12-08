@@ -4,8 +4,8 @@
 // High and Ultra presets, from each material's scatter radius and color. Each flame's light also
 // enters the pool of wax under it: a small light inside the candle stands for it, and shows through
 // the wall as light through a thin surface does, brightest just under the flame. The unlit candle
-// glows only from the others' light. A tea light follows the pointer across the table, and slides
-// round the candles, the jade and the soap rather than pass into them.
+// glows only from the others' light. A tea light follows the pointer. Its light finds a way round
+// the candles, the jade and the soap and never enters them, but its cup can cut into jade and soap.
 import { defineSketch, type Mesh, type PointLight, vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {

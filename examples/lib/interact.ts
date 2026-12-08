@@ -32,16 +32,48 @@ import {
 
 /** Seconds with no pointer movement before the steered object eases back to its scripted path. */
 export const IDLE = 3;
-/** How fast steering eases in and out, and how fast the point follows the pointer, for math.damp. */
-export const EASE = 3;
-export const FOLLOW = 12;
+/** How fast steering eases in and out, for math.damp. */
+const EASE = 3;
+/** How fast the eased point follows the pointer, for the same share of the gap as math.damp. */
+const FOLLOW = 12;
 /** How far a press may move, in CSS pixels, and still point: the engine's own limits for a click. */
 const MOUSE_SLOP = 2;
 const FINGER_SLOP = 10;
-/** Places in the array of numbers that change every frame. */
-const STEERING = 0;
-const IDLE_TIME = 1;
-const TRAVEL = 2;
+
+/**
+ * The pointer's easing: a point that glides after the pointer, and how much the pointer steers. A
+ * demo's `Interaction` steps it in each frame, and a test can step it the same way without input.
+ */
+export class PointerEase {
+	/** Where the pointer last pointed, eased so that the steered object glides. */
+	readonly point = vec3.create();
+	/** How much the pointer steers, from 0 (the scripted path) to 1 (the pointed point). */
+	steering = 0;
+	/** Seconds since the pointer last pointed. */
+	idle = IDLE;
+
+	/**
+	 * Moves the easing on by a frame of `dt` seconds. `hit` is the place that the pointer last
+	 * pointed at, and `pointed` is true when it pointed there in this frame.
+	 */
+	step(hit: Vec3Like, pointed: boolean, dt: number): void {
+		if (pointed) {
+			// The first point of a new steer takes the pointer's place at once; later ones glide.
+			if (this.steering < 0.01) vec3.copy(this.point, hit);
+			this.idle = 0;
+		} else this.idle += dt;
+		// Close a share of the gap that suits the frame's step, as math.damp does for one number.
+		vec3.lerp(this.point, this.point, hit, 1 - Math.exp(-FOLLOW * dt));
+		const goal = this.idle < IDLE ? 1 : 0;
+		const steering = math.damp(this.steering, goal, EASE, dt);
+		this.steering = goal === 0 && steering < 0.001 ? 0 : steering;
+	}
+
+	/** Moves `scripted` in place toward the eased point, by how much the pointer steers. */
+	steer<T extends Vec3Like>(scripted: T): T {
+		return vec3.lerp(scripted, scripted, this.point, this.steering);
+	}
+}
 
 /** Options for `interact`: the orbit controls' options, with what the pointer steers. */
 export interface InteractOptions extends OrbitControlsOptions {
@@ -67,9 +99,9 @@ export interface InteractOptions extends OrbitControlsOptions {
 export class Interaction {
 	/** The orbit controls, which turn the camera from the user's first gesture. */
 	readonly controls: OrbitControls;
-	/** Where the pointer last pointed, eased so that the steered object glides. */
-	readonly point = vec3.create();
-	private readonly values: [number, number, number] = [0, IDLE, 0];
+	private readonly ease = new PointerEase();
+	/** How far, in CSS pixels, the pointer has moved since its last press. */
+	private travel = 0;
 	/** The corners of the box that keeps the pointed point. */
 	private readonly low = vec3.create();
 	private readonly high = vec3.create();
@@ -117,9 +149,14 @@ export class Interaction {
 		return this.handedOver;
 	}
 
+	/** Where the pointer last pointed, eased so that the steered object glides. */
+	get point() {
+		return this.ease.point;
+	}
+
 	/** How much the pointer steers, from 0 (the scripted path) to 1 (the pointed point). */
 	get steering(): number {
-		return this.values[STEERING];
+		return this.ease.steering;
 	}
 
 	/**
@@ -129,14 +166,14 @@ export class Interaction {
 	update(dt: number): void {
 		const { input } = this.ctx;
 		const { pointer } = input;
-		const { values, controls } = this;
+		const { controls } = this;
 		if (input.wasPressed('Mouse0') || input.wasPressed('Mouse1') || input.wasPressed('Mouse2'))
-			values[TRAVEL] = 0;
-		values[TRAVEL] += Math.abs(pointer.dragDx) + Math.abs(pointer.dragDy);
+			this.travel = 0;
+		this.travel += Math.abs(pointer.dragDx) + Math.abs(pointer.dragDy);
 		const slop = pointer.isTouch ? FINGER_SLOP : MOUSE_SLOP;
 		if (!this.handedOver) {
 			vec3.copy(controls.target, this.options.target);
-			if (values[TRAVEL] > slop || pointer.wheel !== 0 || input.touches.length > 1) {
+			if (this.travel > slop || pointer.wheel !== 0 || input.touches.length > 1) {
 				this.handedOver = true;
 				controls.autoRotate = false;
 			}
@@ -146,22 +183,13 @@ export class Interaction {
 
 		const hovered =
 			!pointer.isTouch && pointer.buttons === 0 && (pointer.dx !== 0 || pointer.dy !== 0);
-		const tapped = input.wasReleased('Mouse0') && values[TRAVEL] <= slop;
-		if ((hovered || tapped) && this.aim(pointer.x, pointer.y)) {
-			// The first point of a new steer takes the pointer's place at once; later ones glide.
-			if (values[STEERING] < 0.01) vec3.copy(this.point, this.hit.point);
-			values[IDLE_TIME] = 0;
-		} else values[IDLE_TIME] += dt;
-		// Close a share of the gap that suits the frame's step, as math.damp does for one number.
-		vec3.lerp(this.point, this.point, this.hit.point, 1 - Math.exp(-FOLLOW * dt));
-		const goal = values[IDLE_TIME] < IDLE ? 1 : 0;
-		const steering = math.damp(values[STEERING], goal, EASE, dt);
-		values[STEERING] = goal === 0 && steering < 0.001 ? 0 : steering;
+		const tapped = input.wasReleased('Mouse0') && this.travel <= slop;
+		this.ease.step(this.hit.point, (hovered || tapped) && this.aim(pointer.x, pointer.y), dt);
 	}
 
 	/** Moves `scripted` in place toward the pointed point, by how much the pointer steers. */
 	steer<T extends Vec3Like>(scripted: T): T {
-		return vec3.lerp(scripted, scripted, this.point, this.values[STEERING]);
+		return this.ease.steer(scripted);
 	}
 
 	/**

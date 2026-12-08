@@ -1271,14 +1271,23 @@ The subsurface demo shows light under the surface of wax candles, a jade knot an
 - The first loop put the light inside the tube twice and inside the soap egg once in each 25 s. The whole room went dark and bright again in single frames.
 - The gap is narrow: the light keeps about 5 mm from the tube, at a height of 5.5 cm. A change of a few millimeters in that height, the loop or the knot's place takes the light into the jade again.
 - The pointer can lead the tea light anywhere on the table. A guard (`TeaLightGuard` in `candles.ts`) keeps the light out of the jade, the soap and the candles in every frame.
-- Each solid is a set of tubes around segments: the knot's center line, the egg's axis and each candle's axis. The light moves toward its goal in 2 mm steps and slides along any tube that it meets.
+- Each solid is a set of tubes around segments: the knot's center line, the egg's axis and each candle's axis. The light moves in 2 mm steps and slides along any tube that it meets.
 - A push straight out of a solid would jump the light to the far side as the pointer crossed the solid's middle. So the guard keeps the light's place from frame to frame.
+- The light heads straight for its goal while nothing stands between them. A straight slide alone can stop in the knot's hole, or in a hollow of the knot's slice at the light's height. The goal then lies beyond the wall.
+- So when a solid stands in the way, the light follows a route over a grid of 2 mm cells. A route passes only through cells whose centers keep half a cell's diagonal from every solid. A straight move between two such cells that touch then stays clear.
+- The light heads for the furthest cell of its route in sight, up to 32 cells ahead, and so rounds a solid smoothly.
+- A goal inside a solid gives way to the nearest place outside it, which a route also reaches. The grid covers the pointer area and every solid's whole place on the table, because that place can lie just outside the area.
+- A route counts cells outward from its end and stops a few cells past the light. It counts again only when its end moves more than 8 cells, or when it stops leading the light nearer.
+- In Bun on an M3 Max at a load average of 58, the guard takes under 0.1 ms in 99 of 100 frames. It takes up to about 1.4 ms in 999 of 1,000. A count across the whole table takes the longest frames.
 - In a frame the light travels as far as its goal moved, plus 0.5 m/s to catch up. So it glides after a solid held it back.
-- The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax.
+- The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax. The cup itself can still cut into the jade and the soap, as on the loop.
 - With no pointer, as in hold mode and the picture tests, the guard leaves the scripted loop as it is. A jump in scene time starts the light again from the loop.
 - `examples/subsurface/path.test.ts` checks the loop: the light keeps 4 mm from the tube and the egg, and passes through the knot.
-- The test also leads the tea light with the demo's own pointer easing. It points at places 2 cm apart over the whole pointer area, and sweeps the pointer across the table in rows 1 cm apart.
-- In every frame the light must keep its margin and move at most 1 cm more than its goal. It must end back on its loop.
+- The tests step the pointer's easing with the shared helper's own step, `PointerEase` in `examples/lib/interact.ts`, as the demo does.
+- Three tests hold the pointer for 3 s over each place of a 2 cm grid over the pointer area. They run at 24, 60 and 144 frames a second. The light must end within 2 mm of the place, or of the nearest place outside the solids.
+- With straight slides alone, 573 of those 6,348 runs ended more than 1 cm short, the worst 55 cm. With the routes, the worst ends 0.8 mm short.
+- Other tests point once and let the pointer rest, and sweep the pointer across the table in rows 1 cm apart.
+- In every frame the light must keep its margin, and move at most 0.6 m/s faster than its goal. It must end back on its loop.
 - Without the guard, the pointer takes the light 14 mm into the jade, to the middle of its tube. It takes it 41 mm into the soap and 58 mm into a candle.
 - The 4 mm margin keeps a small change to the loop, the light's height or the knot's place from taking the light inside.
 - The near clip of the shadow views does not matter for these solids. It is a thousandth of the range, 3 mm here. The solids draw one side, so their shadows hold only their far sides.

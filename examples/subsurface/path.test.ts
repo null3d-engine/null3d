@@ -3,10 +3,12 @@
 // lights again in the frame it leaves. These tests keep the light out of the jade knot, the soap
 // egg and the candles: on the scripted loop, which still passes through the knot, and while the
 // pointer leads the tea light anywhere over its area and the light glides back to its loop. The
-// pointer's easing is the demo's own, from the shared pointer helper.
+// light must also reach every place that the pointer holds, or the nearest place outside the
+// solids, at slow and fast frame rates. The pointer's easing runs through the shared helper's own
+// step, as in the demo.
 import { expect, test } from 'bun:test';
 import { math, type Vec3Like, vec3 } from '@null3d/engine';
-import { EASE, FOLLOW, IDLE } from '../lib/interact';
+import { IDLE, PointerEase } from '../lib/interact';
 import {
 	CANDLES,
 	CLEARANCE,
@@ -26,17 +28,30 @@ const LOOP = 8 * Math.PI;
 const THROUGH = 0.02;
 /** The demo's frame step, in seconds. */
 const FRAME = 1 / 60;
+/** Frame steps from a slow display to a fast one, in seconds. */
+const FRAMES = [1 / 24, 1 / 60, 1 / 144];
 /** The scene times at which the pointer takes the tea light: just before the knot, and the egg. */
 const STARTS = [8.6, 14.6];
 /** The spacing of the pointed places over the pointer's area, in meters. */
 const SPACING = 0.02;
-/** The most that a frame may move the light beyond its goal's own move, in meters: its catch-up. */
-const GLIDE = 0.01;
+/**
+ * The fastest that the light may move beyond its goal's own move, in meters per second: its
+ * catch-up after a solid held it.
+ */
+const GLIDE = 0.6;
+/** How long the pointer holds a place, in seconds, and how near the light must then be, in meters. */
+const HOLD = 3;
+const REACH = 0.002;
+/** The spacing of the places that find the free place nearest to a pointed place, in meters. */
+const FINE = 0.001;
 
 const LINE = knotCenterLine();
+/** One guard for every run: a jump in scene time starts it again from the loop, as in the demo. */
+const GUARD = new TeaLightGuard();
 
 const U = vec3.create();
 const V = vec3.create();
+const P = vec3.create();
 
 /** The distance from a point to the segment from `a` to `b`. */
 function segmentDistance(p: Vec3Like, a: Vec3Like, b: Vec3Like): number {
@@ -47,11 +62,9 @@ function segmentDistance(p: Vec3Like, a: Vec3Like, b: Vec3Like): number {
 }
 
 /**
- * How far the light at `x`, `z` is outside the jade, the soap and the candles: the least of the
- * three, each less its own margin, so that a negative number breaks a margin.
+ * How far the light at `x`, `z` is outside the jade, the soap and the candles, each less its own
+ * margin, so that a negative number breaks a margin.
  */
-const P = vec3.create();
-
 function room(x: number, z: number): { knot: number; egg: number; candle: number } {
 	const p = vec3.set(P, x, TEA_LIGHT_HEIGHT, z);
 	let knot = Number.POSITIVE_INFINITY;
@@ -74,6 +87,12 @@ function room(x: number, z: number): { knot: number; egg: number; candle: number
 	};
 }
 
+/** The least of the three margins at `x`, `z`. */
+function margin(x: number, z: number): number {
+	const { knot, egg, candle } = room(x, z);
+	return Math.min(knot, egg, candle);
+}
+
 test("the tea light's loop threads the jade knot and passes the soap egg without its light entering either", () => {
 	const [kx, ky, kz] = KNOT.position;
 	const at = vec3.create();
@@ -93,46 +112,41 @@ test("the tea light's loop threads the jade knot and passes the soap egg without
 });
 
 /**
- * Runs the demo's pointer steering from scene time `t0` for `seconds`, the pointer at `pointed(i)`
- * in frame `i`, or still when that gives nothing. Returns the worst margin, the largest move of the
- * light beyond its goal's own move, and how far the light ends from its loop.
+ * Runs the demo's pointer steering from scene time `t0` for `seconds` in frames of `frame` seconds,
+ * the pointer at `pointed(i)` in frame `i`, or still when that gives nothing. Returns the worst
+ * margin, the fastest move of the light beyond its goal's own move, how far the light ends from its
+ * loop, and where it ends.
  */
-function lead(t0: number, seconds: number, pointed: (frame: number) => [number, number] | null) {
-	const guard = new TeaLightGuard();
+function lead(
+	t0: number,
+	seconds: number,
+	frame: number,
+	pointed: (i: number) => readonly [number, number] | null,
+) {
+	const ease = new PointerEase();
 	const scripted = vec3.create();
 	const goal = vec3.create();
-	const point = vec3.create();
 	const hit = vec3.create();
 	const light = vec3.create();
 	const before = vec3.create();
 	const goalBefore = vec3.create();
-	let steering = 0;
-	let idle = IDLE;
 	let worst = Number.POSITIVE_INFINITY;
 	let jump = 0;
-	const frames = Math.round(seconds / FRAME);
+	const frames = Math.round(seconds / frame);
 	for (let i = 0; i < frames; i++) {
-		const t = t0 + i * FRAME;
+		const t = t0 + i * frame;
 		const at = pointed(i);
-		if (at) {
-			vec3.set(hit, at[0], 0, at[1]);
-			if (steering < 0.01) vec3.copy(point, hit);
-			idle = 0;
-		} else idle += FRAME;
-		vec3.lerp(point, point, hit, 1 - Math.exp(-FOLLOW * FRAME));
-		const target = idle < IDLE ? 1 : 0;
-		steering = math.damp(steering, target, EASE, FRAME);
-		if (target === 0 && steering < 0.001) steering = 0;
-		vec3.lerp(goal, teaLightPath(t, scripted), point, steering);
+		if (at) vec3.set(hit, at[0], 0, at[1]);
+		ease.step(hit, at !== null, frame);
+		ease.steer(vec3.copy(goal, teaLightPath(t, scripted)));
 		vec3.copy(before, light);
-		guard.follow(vec3.copy(light, goal), scripted, t);
-		const gaps = room(light[0], light[2]);
-		worst = Math.min(worst, gaps.knot, gaps.egg, gaps.candle);
+		GUARD.follow(vec3.copy(light, goal), scripted, t);
+		worst = Math.min(worst, margin(light[0], light[2]));
 		if (i > 0)
 			jump = Math.max(jump, vec3.distance(light, before) - vec3.distance(goal, goalBefore));
 		vec3.copy(goalBefore, goal);
 	}
-	return { worst, jump, off: vec3.distance(light, scripted) };
+	return { worst, jump: jump / frame, off: vec3.distance(light, scripted), light };
 }
 
 /** The pointed places over the pointer's whole area, `SPACING` apart. */
@@ -144,7 +158,50 @@ function pointerArea(): [number, number][] {
 	return places;
 }
 
-test('the pointer cannot lead the tea light into the jade, the soap or a candle, and it glides back to its loop', () => {
+/**
+ * For each pointed place, how far the nearest place outside the solids lies from it: 0 for a free
+ * place. It searches places `FINE` apart, in rings of growing size.
+ */
+function freeDistances(places: [number, number][]): number[] {
+	return places.map(([x, z]) => {
+		if (margin(x, z) >= 0) return 0;
+		let nearest = Number.POSITIVE_INFINITY;
+		for (let r = 1; r * FINE < nearest + FINE; r++)
+			for (let j = -r; j <= r; j++)
+				for (let i = -r; i <= r; i += Math.abs(j) === r ? 1 : 2 * r) {
+					const distance = Math.hypot(i, j) * FINE;
+					if (distance < nearest && margin(x + i * FINE, z + j * FINE) >= 0) nearest = distance;
+				}
+		return nearest;
+	});
+}
+
+/** The pointed places over the pointer's area, and how far each lies from the nearest free place. */
+const PLACES = pointerArea();
+const FREE = freeDistances(PLACES);
+
+for (const frame of FRAMES)
+	test(`the pointer leads the tea light to every place over the table, or as near as the solids allow, at ${Math.round(1 / frame)} frames a second`, () => {
+		let worst = Number.POSITIVE_INFINITY;
+		let jump = 0;
+		const short: string[] = [];
+		for (const t0 of STARTS)
+			PLACES.forEach((place, k) => {
+				// The pointer hovers over the place for the whole run.
+				const run = lead(t0, HOLD, frame, () => place);
+				worst = Math.min(worst, run.worst);
+				jump = Math.max(jump, run.jump);
+				const gap =
+					Math.hypot(run.light[0] - place[0], run.light[2] - place[1]) - (FREE[k] as number);
+				if (gap > REACH)
+					short.push(`${place[0].toFixed(2)}, ${place[1].toFixed(2)} from ${t0} s: ${gap}`);
+			});
+		expect(short).toEqual([]);
+		expect(worst).toBeGreaterThan(-1e-6);
+		expect(jump).toBeLessThan(GLIDE);
+	});
+
+test('the tea light glides back to its loop when the pointer rests, and never enters a solid on the way', () => {
 	let worst = Number.POSITIVE_INFINITY;
 	let jump = 0;
 	let off = 0;
@@ -152,7 +209,7 @@ test('the pointer cannot lead the tea light into the jade, the soap or a candle,
 		for (const place of pointerArea()) {
 			// One hover, then the pointer rests: the light glides to the place and, once the pointer
 			// has rested for the idle time, back to its loop.
-			const run = lead(t0, IDLE + 4, (frame) => (frame === 0 ? place : null));
+			const run = lead(t0, IDLE + 4, FRAME, (i) => (i === 0 ? place : null));
 			worst = Math.min(worst, run.worst);
 			jump = Math.max(jump, run.jump);
 			off = Math.max(off, run.off);
@@ -178,9 +235,9 @@ test('a pointer that sweeps across the table never takes the light into a solid,
 				// The pointer rests at one side for a second, sweeps across, then rests until the light
 				// is back on its loop.
 				const settle = Math.round(1 / FRAME);
-				const run = lead(t0, 1 + sweep + IDLE + 4, (frame) => {
-					const k = math.clamp((frame - settle) / frames, 0, 1);
-					return frame <= settle + frames ? [from + (to - from) * k, z] : null;
+				const run = lead(t0, 1 + sweep + IDLE + 4, FRAME, (i) => {
+					const k = math.clamp((i - settle) / frames, 0, 1);
+					return i <= settle + frames ? [from + (to - from) * k, z] : null;
 				});
 				worst = Math.min(worst, run.worst);
 				jump = Math.max(jump, run.jump);
