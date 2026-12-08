@@ -334,7 +334,7 @@ export default defineSketch(async ({ scene, assets }) => {
 - The first HDR file loads its reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
 - `builtinEnvironment` resolves once the code and the shaders that make the room are ready. The GPU then makes the whole map in the next frame, before that frame draws. Ask for the room while the scene loads. During play, the call makes one long frame.
 - `skyEnvironment` loads the same code and shaders as the room, and resolves once they are ready. The next frame makes the whole map. Until the scene's first sky background, the map shows the sky's defaults.
-- The sky's map follows the sky: a small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage, and the map leaves out the sun's disc, whose light the scene's directional light gives.
+- The sky's map follows the sky: a small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage. The map then blends into the new one over as many frames as the refresh took. It leaves out the sun's disc, whose light the scene's directional light gives.
 - `environment.destroy()` frees the cube map's GPU memory. The scene then draws without it.
 - Other KTX2 files, such as `loadTexture`'s, fail with E1412. So do supercompressed files.
 - An HDR or EXR file always makes a map whose faces are 256 texels, and an image wider than 2,048 texels is averaged down first. For a sharper map, make a KTX2 file with `bunx @null3d/cli assets env --size` ([The asset pipeline](../guides/assets-pipeline.md#environment-maps)). The HDR reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
@@ -348,7 +348,7 @@ The first environment file loads the file reader, under 1 KB after Brotli. An un
 
 The OpenEXR reader reads single-part files of scanlines with R, G and B channels, as half floats, floats or whole numbers. It reads every compression but DWAA and DWAB: none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A.
 
-The room's map takes about 20 ms of GPU time on a MacBook Pro, and 50 to 110 ms on recent phones. The sky's map takes about 10 ms on a MacBook Pro. The sky refreshes in 20 stages, each about 1 ms of GPU time on a MacBook Pro; a sun that turns less than half a degree leaves the map as it is, and so does a color value that drifts by less than 2%.
+The room's map takes about 20 ms of GPU time on a MacBook Pro, and 50 to 110 ms on recent phones. The sky's map takes about 10 ms on a MacBook Pro. The sky refreshes in 20 stages, each about 1 ms of GPU time on a MacBook Pro. It then blends the new map in over 20 frames, about 0.05 ms each. A sun that turns less than half a degree leaves the map as it is, and so does a color value that drifts by less than 2%.
 
 After Brotli, Venice Sunset's 2K Radiance file takes 3.8 MB and its map 1.4 MB. A 1K OpenEXR file and its map take about 1.3 MB each. [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) gives the detail.
 

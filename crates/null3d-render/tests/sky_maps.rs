@@ -1,7 +1,8 @@
 //! Sky maps on both frame builders: environment maps of the scene's sky, which fill whole in the
 //! frame after their generator arrived and then refresh one stage a frame whenever the sky
-//! changes. Frames take the new diffuse light in the frame of the last stage, with the new levels.
-//! Checked through the mock backend and by decoding the lists the builders record.
+//! changes. A refresh's last stage hands its levels over to a blend, which moves the map's levels
+//! and its diffuse light one even share of the way a frame. Checked through the mock backend and by
+//! decoding the lists the builders record.
 
 mod common;
 
@@ -13,6 +14,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::environment::{Environment, EnvironmentUniform};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
+use null3d_render::sky_maps::blend_stage;
 use null3d_render::view::{ViewFrame, ViewId};
 
 /// The width of the cube's largest faces, and its mip levels.
@@ -27,12 +29,34 @@ const SKY_STAGES: u32 = 20;
 /// it, so that the read lands before the levels that the copy publishes.
 const CAPTURE: u32 = STAGES - 3;
 
-/// The stages that a frame records, each with its texture, its generator and its sun's position.
-fn stages(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32, [f32; 3])> {
+/// True for the command of a blend's step, which names no sky: every word after its stage is 0. A
+/// fill's stages, its hand-over included, name the sky that they draw.
+fn is_blend(words: &[u32]) -> bool {
+    words[3..].iter().all(|word| *word == 0)
+}
+
+/// The commands of a fill's stages that a frame records, without the blend's steps.
+fn fill_commands(commands: &[(Op, Vec<u32>)]) -> impl Iterator<Item = &Vec<u32>> {
     commands
         .iter()
-        .filter(|(op, _)| *op == Op::SkyMapStep)
-        .map(|(_, o)| {
+        .filter(|(op, o)| *op == Op::SkyMapStep && !is_blend(o))
+        .map(|(_, o)| o)
+}
+
+/// The stage numbers of the blend's steps that a frame records.
+fn blend_steps(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    commands
+        .iter()
+        .filter(|(op, o)| *op == Op::SkyMapStep && is_blend(o))
+        .map(|(_, o)| o[2])
+        .collect()
+}
+
+/// The fill's stages that a frame records, each with its texture, its generator and its sun's
+/// position.
+fn stages(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32, u32, [f32; 3])> {
+    fill_commands(commands)
+        .map(|o| {
             assert_eq!(o.len(), 31, "a stage takes 31 words");
             assert_eq!(o[3], 0, "the analytic sky names no panorama");
             let sun = [4, 5, 6].map(|k| f32::from_bits(o[k]));
@@ -121,11 +145,16 @@ fn check_sky_maps<B: FrameBuilder>(
         "the frame takes the sky's diffuse light"
     );
 
-    // A steady sky records no stage.
-    assert!(stages(&world.step(&mut mock, false)).is_empty());
+    // A steady sky records no stage, and the first fill leaves no blend behind.
+    let commands = world.step(&mut mock, false);
+    assert!(stages(&commands).is_empty());
+    assert!(
+        blend_steps(&commands).is_empty(),
+        "the first fill lands whole"
+    );
 
-    // A sun that moves refreshes the map one stage a frame. Frames draw with the old diffuse
-    // light until the frame of the last stage, which starts to ease towards the new one.
+    // A sun that moves refreshes the map one stage a frame. Frames draw with the old levels and the
+    // old diffuse light through the fill's last stage, which hands the new levels over to a blend.
     let low = [0.0, 0.1, -1.0];
     world
         .renderer
@@ -140,37 +169,65 @@ fn check_sky_maps<B: FrameBuilder>(
                 .set_background_source(Some(sky(noon)));
         }
         let commands = world.step(&mut mock, false);
-        assert_eq!(stages(&commands), [(id, generator, stage, low)]);
+        let number = match stage == STAGES - 1 {
+            true => blend_stage(STAGES, 0),
+            false => stage,
+        };
+        assert_eq!(stages(&commands), [(id, generator, number, low)]);
+        assert!(blend_steps(&commands).is_empty(), "stage {stage}");
         let light = frame_of(&world.renderer).unwrap().sh;
-        if stage < STAGES - 1 {
-            assert_eq!(light, noon_light, "stage {stage} keeps the old light");
-        } else {
-            assert_ne!(light, noon_light, "the last stage starts on the new light");
-        }
+        assert_eq!(light, noon_light, "stage {stage} keeps the old light");
     }
-    // The frame of the last stage takes one share of the way to the low sun's light, and each
-    // frame after it one more, so no frame jumps. The change that came during the refresh started
-    // the next fill in the frame after, and the ease ends in the frame before that fill swaps in.
-    let share = frame_of(&world.renderer).unwrap().sh[0][2] - noon_light[0][2];
+    // Each frame after the hand-over lands one step of the blend, and the diffuse light moves the
+    // same share of the way to the low sun's light in that frame, so neither jumps. The change that
+    // came during the refresh started the next fill in the frame after the hand-over, so its stages
+    // run beside the blend. Its own hand-over comes in the frame of the blend's last step, after it.
+    let mut moves = Vec::new();
+    for step in 1..=STAGES {
+        let before = frame_of(&world.renderer).unwrap().sh[0][2];
+        let commands = world.step(&mut mock, false);
+        assert_eq!(blend_steps(&commands), [blend_stage(STAGES, step)]);
+        let fill = match step < STAGES {
+            true => step - 1,
+            false => blend_stage(STAGES, 0),
+        };
+        assert_eq!(
+            stages(&commands),
+            [(id, generator, fill, noon)],
+            "step {step}"
+        );
+        let order: Vec<u32> = commands
+            .iter()
+            .filter(|(op, _)| *op == Op::SkyMapStep)
+            .map(|(_, o)| o[2])
+            .collect();
+        assert_eq!(
+            order,
+            [blend_stage(STAGES, step), fill],
+            "the blend's step records first"
+        );
+        moves.push(frame_of(&world.renderer).unwrap().sh[0][2] - before);
+    }
+    let share = moves[0];
     assert!(share.abs() > 0.0, "the low sun lights the scene otherwise");
-    let steps: Vec<f32> = (0..STAGES - 1)
-        .map(|_| {
-            let before = frame_of(&world.renderer).unwrap().sh[0][2];
-            world.step(&mut mock, false);
-            frame_of(&world.renderer).unwrap().sh[0][2] - before
-        })
-        .collect();
-    for (frame, step) in steps.iter().enumerate() {
+    for (frame, step) in moves.iter().enumerate() {
         assert!(
             (step - share).abs() <= share.abs() * 1e-3,
-            "frame {frame} of the ease moves {step}, not {share}"
+            "step {} of the blend moves {step}, not {share}",
+            frame + 1
         );
     }
-    for _ in 0..STAGES {
-        world.step(&mut mock, false);
+    // The second blend lands the noon sky's levels and light again, a step a frame, and then the
+    // map rests.
+    for step in 1..=STAGES {
+        let commands = world.step(&mut mock, false);
+        assert_eq!(blend_steps(&commands), [blend_stage(STAGES, step)]);
+        assert!(stages(&commands).is_empty());
     }
     assert_eq!(frame_of(&world.renderer).unwrap().sh, noon_light);
-    assert!(stages(&world.step(&mut mock, false)).is_empty());
+    let commands = world.step(&mut mock, false);
+    assert!(stages(&commands).is_empty());
+    assert!(blend_steps(&commands).is_empty());
 
     // A new GPU device fills the map whole again in its first frame.
     world.renderer.reset_gpu();
@@ -447,13 +504,9 @@ fn a_day_cycle_draws_the_sky_map_only_for_the_frames_its_sun_steps() {
     println!("sky map fills, at 60 frames a second:\n{report}");
 }
 
-/// The words of each stage that a frame recorded.
+/// The words of each fill's stage that a frame recorded.
 fn stage_words(commands: &[(Op, Vec<u32>)]) -> Vec<Vec<u32>> {
-    commands
-        .iter()
-        .filter(|(op, _)| *op == Op::SkyMapStep)
-        .map(|(_, o)| o.clone())
-        .collect()
+    fill_commands(commands).cloned().collect()
 }
 
 /// The stages that `count` frames record between them.
@@ -469,13 +522,9 @@ fn step(world: &mut World, mock: &mut MockBackend) -> Vec<(Op, Vec<u32>)> {
     commands
 }
 
-/// The stages of each recorded frame, by the stage that each command names.
+/// The fill's stages of each recorded frame, by the stage that each command names.
 fn stage_number(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
-    commands
-        .iter()
-        .filter(|(op, _)| *op == Op::SkyMapStep)
-        .map(|(_, o)| o[2])
-        .collect()
+    fill_commands(commands).map(|o| o[2]).collect()
 }
 
 /// Runs frames until the map starts no fill for longer than a layer's grace, which spends the
@@ -625,7 +674,7 @@ fn a_sky_layer_fills_the_map_with_itself_and_captures_its_light() {
     }
     assert_eq!(
         stage_number(&step(&mut world, &mut mock)),
-        vec![STAGES - 1],
+        vec![blend_stage(STAGES, 0)],
         "the copy publishes without a light that never landed"
     );
 
@@ -708,7 +757,7 @@ fn the_copy_waits_for_the_capture_that_explains_its_light() {
     }
     assert_eq!(
         stage_number(&step(&mut world, &mut mock)),
-        vec![STAGES - 1],
+        vec![blend_stage(STAGES, 0)],
         "the copy publishes after the wait"
     );
 }

@@ -2305,6 +2305,7 @@ export class WebGL2Backend {
 				layer,
 				readback,
 				noise,
+				this.canvasTarget !== undefined,
 			);
 		} else code.run(this.programHost, target, width, mips, this.images.generator(id)[0]);
 		this.afterGenerator();
