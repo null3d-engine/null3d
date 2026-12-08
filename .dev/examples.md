@@ -103,7 +103,7 @@ In hold mode the engine runs no check, and the preset follows the device's kind.
 
 ## The examples' shader list
 
-The repository records the list of its examples with its own script, which runs the same recorder over every demo:
+The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A depth prepass build that the list lacks draws nothing, and the color pass after it, which draws only at the depth that the prepass wrote, then draws nothing either: the meshes vanish and their shadows stay. The comparisons run live at each preset on both GPU paths, because the higher presets turn on the screen-space effects that need the prepass. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
 
 ```sh
 NULL3D_SHADER_PERMUTATIONS= bun run examples:build
