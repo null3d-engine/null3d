@@ -144,10 +144,11 @@ impl Output {
 pub struct OutputUniform {
     pub exposure: f32,
     pub tone_mapping: u32,
-    /// Flags that only the final pass reads: [`OutputUniform::DISPLAY_COLOR`],
-    /// [`OutputUniform::VIGNETTE`], [`OutputUniform::LUT`], [`OutputUniform::GRADE`],
-    /// [`OutputUniform::OUTLINE`], [`OutputUniform::AUTO_EXPOSURE`], [`OutputUniform::SHARPEN`]
-    /// and [`OutputUniform::UNMAPPED`].
+    /// Flags: [`OutputUniform::DISPLAY_COLOR`], [`OutputUniform::VIGNETTE`], [`OutputUniform::LUT`],
+    /// [`OutputUniform::GRADE`], [`OutputUniform::OUTLINE`], [`OutputUniform::AUTO_EXPOSURE`],
+    /// [`OutputUniform::SHARPEN`] and [`OutputUniform::UNMAPPED`], which the final pass reads, and
+    /// [`OutputUniform::SMALL_SCENE_COLOR`] and [`OutputUniform::SCENE_COLOR_TRUNCATES`], which the
+    /// scene shaders read.
     pub flags: u32,
     /// The part of the scene color that the scene drew, from its top-left corner: the width in
     /// pixels in the low 16 bits, and the height in the high 16 bits.
@@ -184,6 +185,12 @@ impl OutputUniform {
     /// The flag that makes the pass leave the tone curve off each pixel whose surface keeps its
     /// display color, which the mask's blue channel marks.
     pub const UNMAPPED: u32 = 512;
+    /// The flag that tells the scene shaders that they write the packed small float format, whose
+    /// steps a dithered write hides. A value cleared or written by the final pass ignores it.
+    pub const SMALL_SCENE_COLOR: u32 = 1 << 10;
+    /// The flag that tells the scene shaders that the device writes the packed small float format
+    /// by rounding toward zero. The dither then adds the half step that the conversion takes away.
+    pub const SCENE_COLOR_TRUNCATES: u32 = 1 << 11;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.
@@ -244,21 +251,34 @@ impl Antialias {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneColor {
     format: u32,
+    /// True when the device converts a value written to the packed small float format by rounding
+    /// toward zero, as the start-up probe measured, and false otherwise or when it was unmeasured.
+    truncates: bool,
 }
 
 impl SceneColor {
     /// The 8-bit path: a target of the canvas's format, which the scene shaders tone map into.
     pub const EIGHT_BIT: Self = Self {
         format: format::CANVAS,
+        truncates: false,
     };
 
     /// The scene color in a format: `RGBA16_FLOAT` or `RG11B10_UFLOAT` for HDR color, and the
     /// 8-bit path for any other.
     pub const fn from_format(code: u32) -> Self {
         match code {
-            format::RGBA16_FLOAT | format::RG11B10_UFLOAT => Self { format: code },
+            format::RGBA16_FLOAT | format::RG11B10_UFLOAT => Self {
+                format: code,
+                truncates: false,
+            },
             _ => Self::EIGHT_BIT,
         }
+    }
+
+    /// The color with the device's conversion into the packed small float format, as measured.
+    pub const fn rounding(mut self, truncates: bool) -> Self {
+        self.truncates = truncates;
+        self
     }
 
     /// The target's format.
@@ -269,6 +289,12 @@ impl SceneColor {
     /// True for HDR color, which the final pass tone maps.
     pub const fn is_hdr(self) -> bool {
         self.format != format::CANVAS
+    }
+
+    /// True when the scene color is the packed small float format and the device writes it by
+    /// rounding toward zero, so the scene shaders dither their writes into it.
+    pub const fn rounds_toward_zero(self) -> bool {
+        self.truncates && self.format == format::RG11B10_UFLOAT
     }
 
     /// The permutation bits of the scene pipelines: the 8-bit path's shaders tone map themselves.

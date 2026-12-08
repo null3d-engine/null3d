@@ -24,6 +24,7 @@ import {
 	portableMaxInstances,
 	rowLimitWarning,
 	sceneColorFormat,
+	sceneColorTruncates,
 	storageBindingBytes,
 	WEBGL2_SMALL_SCENE_COLOR,
 	webgl2Depth,
@@ -44,8 +45,10 @@ const webgpu = (storageBindingBytes: number): CoreDevice => ({
 	parallelCompile: true,
 	freshShaders: false,
 	sceneColor: FORMAT_RGBA16_FLOAT,
+	sceneColorTruncates: false,
 	antialias: C.ANTIALIAS_MSAA,
 	effectsSceneColor: FORMAT_RGBA16_FLOAT,
+	effectsSceneColorTruncates: false,
 	effectsAntialias: C.ANTIALIAS_MSAA,
 	occlusionTargets: true,
 	motionTargets: [true, true],
@@ -87,6 +90,7 @@ function report(webgl2: Partial<DeviceReport['webgl2']>, features: string[] = []
 			transientAttachments: false,
 			directDraws: false,
 			drawPath: 'not-apple-gpu-in-webkit',
+			sceneColorRounding: null,
 		},
 		webgl2: {
 			extensions: {},
@@ -592,6 +596,49 @@ describe('background compiles', () => {
 		expect(coreDevice('webgl2', report({}), PLAIN).parallelCompile).toBe(true);
 		const wait: DeviceOptions = { ...PLAIN, parallelCompile: false };
 		expect(coreDevice('webgl2', report({}), wait).parallelCompile).toBe(false);
+	});
+});
+
+describe('sceneColorTruncates', () => {
+	it('reads the probe answer for the packed small float format alone', () => {
+		const webgpu = (rounding: 'toward-zero' | 'nearest' | null) => {
+			const device = report({});
+			device.webgpu.sceneColorRounding = rounding;
+			return device;
+		};
+		expect(sceneColorTruncates('webgpu', webgpu('toward-zero'), FORMAT_RG11B10_UFLOAT)).toBe(true);
+		expect(sceneColorTruncates('webgpu', webgpu('nearest'), FORMAT_RG11B10_UFLOAT)).toBe(false);
+		expect(sceneColorTruncates('webgpu', webgpu(null), FORMAT_RG11B10_UFLOAT)).toBe(false);
+		// A device that writes 16-bit floats or the canvas takes no dither, whatever it measured.
+		expect(sceneColorTruncates('webgpu', webgpu('toward-zero'), FORMAT_RGBA16_FLOAT)).toBe(false);
+		expect(sceneColorTruncates('webgpu', webgpu('toward-zero'), FORMAT_CANVAS)).toBe(false);
+		const packed = { complete: true, readsBack: true, samples: 0 };
+		const webgl2 = (roundsTowardZero: boolean | null) =>
+			report({
+				floatRenderTargets: { ...HDR_TARGETS, r11fG11fB10f: { ...packed, roundsTowardZero } },
+			});
+		expect(sceneColorTruncates('webgl2', webgl2(true), FORMAT_RG11B10_UFLOAT)).toBe(true);
+		expect(sceneColorTruncates('webgl2', webgl2(false), FORMAT_RG11B10_UFLOAT)).toBe(false);
+		expect(sceneColorTruncates('webgl2', webgl2(null), FORMAT_RG11B10_UFLOAT)).toBe(false);
+		expect(sceneColorTruncates('webgl2', webgl2(true), FORMAT_RGBA16_FLOAT)).toBe(false);
+	});
+
+	it('puts the answer on the device for the start and for the effects format', () => {
+		const device = report({}, ['rg11b10ufloat-renderable']);
+		device.webgpu.sceneColorRounding = 'toward-zero';
+		const start = coreDevice('webgpu', device, PLAIN);
+		expect([start.sceneColorTruncates, start.effectsSceneColorTruncates]).toEqual([true, true]);
+		// Compatibility mode with MSAA starts on the 8-bit path, so only its effects format dithers.
+		const compat = coreDevice(
+			'webgpu-compat',
+			{ ...device, webgpu: { ...device.webgpu, sceneColorRounding: 'nearest' } },
+			PLAIN,
+		);
+		expect([compat.sceneColor, compat.sceneColorTruncates]).toEqual([FORMAT_CANVAS, false]);
+		expect([compat.effectsSceneColor, compat.effectsSceneColorTruncates]).toEqual([
+			FORMAT_RG11B10_UFLOAT,
+			false,
+		]);
 	});
 });
 

@@ -21,6 +21,7 @@ describe('the GPU path for a worker that draws', () => {
 			offscreenWebGPU: false,
 			directDraws: false,
 			drawPath: 'no-probe',
+			sceneColorRounding: null,
 			transientAttachments: false,
 			webgpuError: 'requestDevice() failed',
 		});
@@ -45,6 +46,7 @@ describe('a build that ships one GPU path', () => {
 		offscreenWebGPU: false,
 		directDraws: false,
 		drawPath: 'no-probe',
+		sceneColorRounding: null,
 		transientAttachments: false,
 		webgpuError: undefined,
 	} as const;

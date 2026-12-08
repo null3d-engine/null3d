@@ -574,6 +574,7 @@ export interface EngineCapabilities {
 	maxCanvasSize: number;
 	maxInstances: number;
 	maxMaterials: number;
+	sceneColorRounding: 'nearest' | 'toward-zero' | null;
 	threaded: boolean;
 	tier: Tier;
 }
@@ -3334,6 +3335,7 @@ export interface WebGL2Report {
 		r11fG11fB10f: {
 			complete: boolean;
 			readsBack: boolean;
+			roundsTowardZero: boolean | null;
 			samples: number;
 		};
 		rg16f?: {
@@ -3381,6 +3383,7 @@ export interface WebGPUReport {
 	features: string[];
 	limits: Record<string, null | number>;
 	preferredCanvasFormat: null | string;
+	sceneColorRounding: 'nearest' | 'toward-zero' | null;
 	transientAttachments: boolean;
 	wgslLanguageFeatures: string[];
 }
@@ -3399,6 +3402,7 @@ export interface WorkerProbe {
 	offscreenWebGL2: boolean;
 	offscreenWebGPU: boolean;
 	requestAnimationFrame: boolean;
+	sceneColorRounding: 'nearest' | 'toward-zero' | null;
 	transientAttachments: boolean;
 	webgpuError?: string;
 }

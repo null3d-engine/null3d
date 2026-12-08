@@ -225,7 +225,7 @@ A path counts only where it reaches a part of the material that carries its colo
 
 A metal takes no light from a light map, a probe grid or an ambient light. So a metal under a light map alone draws black: give it an environment or a reflection probe. A material with `environmentDiffuse: false` drops the diffuse light of the environment, the reflection probes and the probe grid. A dielectric with that option and no other path draws black.
 
-The probe grid's `environmentWeight` is the share of the environment's diffuse light that the grid takes. At 1, the environment gives a diffuse part no light. No mesh reads the grid in a scene with a rectangle or tube light, shown or not. Nor does a material with a clear coat or sheen, transmission, weighted blending, or a bump, displacement or parallax map.
+The probe grid's `environmentWeight` is the share of the environment's diffuse light that the grid takes. At 1, the environment gives a diffuse part no light. Every lit standard material reads the grid, whatever else its surface draws: a rectangle or tube light in the scene, transmission, weighted blending, a clear coat or sheen, or a bump, displacement or parallax map.
 
 A view draws the first four directional lights that share a layer with it, in the order of their creation. A dark light still takes its place among the four. A point, spot, rectangle or tube light counts where its range meets the mesh's bounds, and on every row of an instance batch. A light reaches a mesh only when a camera that draws the mesh shares a layer with the light, as [Render layers](../concepts/render-layers.md) explains.
 

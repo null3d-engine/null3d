@@ -678,6 +678,12 @@ export interface SceneSwapOptions {
 export interface EngineCapabilities {
 	/** The GPU path the engine draws with. */
 	tier: Tier;
+	/**
+	 * How the device writes the packed small float scene color, where it draws HDR color into it:
+	 * `toward-zero` where it truncates, or `nearest`. Null where the format is not drawn into, or
+	 * the start-up probe could not tell. The scene shaders dither each write by this answer.
+	 */
+	sceneColorRounding: 'toward-zero' | 'nearest' | null;
 	/** True when the engine runs the threaded build. */
 	threaded: boolean;
 	/** The optional features of the GPU path: WebGPU features, or the WebGL2 extensions present. */
@@ -3518,6 +3524,14 @@ async function startEngine(
 		wasmMemory = core.memory;
 		const capabilities: EngineCapabilities = {
 			tier,
+			sceneColorRounding:
+				tier === 'webgl2'
+					? report.webgl2.floatRenderTargets?.r11fG11fB10f?.roundsTowardZero === true
+						? 'toward-zero'
+						: report.webgl2.floatRenderTargets?.r11fG11fB10f?.roundsTowardZero === false
+							? 'nearest'
+							: null
+					: report.webgpu.sceneColorRounding,
 			threaded,
 			features:
 				tier === 'webgl2'

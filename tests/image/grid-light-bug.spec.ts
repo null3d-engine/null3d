@@ -48,10 +48,12 @@ for (const { query, tier } of PATHS) {
 	test(`the probe grid lights every surface past an area light and a material feature on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(300_000);
+		// The page starts twelve engines in turn, one per material and grid state, and a loaded
+		// shard's SwiftShader can take much longer over that, so the limits hold a slow run.
+		test.setTimeout(600_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`grid-light-bug.html?${query}&preset=high`);
-		const result = await pageResult<GridLightBugResult & { error?: string }>(page, 240_000);
+		const result = await pageResult<GridLightBugResult & { error?: string }>(page, 420_000);
 		expect(result.error, 'the page started').toBeUndefined();
 		expect(result.tier, 'the tier').toBe(tier);
 		expect([result.width, result.height], 'the frame').toEqual([800, 600]);

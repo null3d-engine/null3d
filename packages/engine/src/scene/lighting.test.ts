@@ -4,7 +4,7 @@ import { DebugChannel, type DebugChannelHost } from '../debug/channel';
 import type { EngineError } from '../errors/engine-error';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
-import { PAIR_LIGHT_DRAWN, PAIR_LIGHT_GRID, PAIR_LIGHT_GRID_BESIDE_AREA } from '../generated/core';
+import { PAIR_LIGHT_DRAWN, PAIR_LIGHT_GRID } from '../generated/core';
 import { VERTEX_UV0, VERTEX_UV1 } from '../generated/gpu';
 import { mapCoordinates } from '../gpu/vertex-format';
 import type { LightingCheck, LightingReportMesh } from './lighting';
@@ -262,31 +262,27 @@ describe('the lighting report', () => {
 		expect(await pathsOf(scene, 'Door')).toEqual(['environment']);
 	});
 
-	test('gives no probe grid path beside an area light, or to a build that reads no grid', async () => {
+	test('gives no probe grid path to a build that reads no grid, and keeps it beside an area light', async () => {
 		const { scene, materials, mesh, probeGrid, pairs } = lightingScene();
 		const paint = materials.standard();
 		const coated = materials.standard();
 		scene.createMesh({ name: 'Door', mesh: mesh(1), material: paint });
 		scene.createMesh({ name: 'Car', mesh: mesh(1), material: coated });
 		scene.setLightProbeGrid(probeGrid());
-		// The engine core draws the coat with a build that reads no probe grid.
+		// The engine core draws the Car with a build that reads no probe grid.
 		pairs.set(coated.id, PAIR_LIGHT_DRAWN);
 		let report = await scene.lightingReport();
 		expect(meshOf(report.meshes, 'Door').paths).toEqual(['probeGrid']);
 		expect(meshOf(report.meshes, 'Car').paths).toEqual([]);
 		expect(report.warnings[0]?.message).toContain('build that reads no probe grid');
-		// A rectangle light in the scene, even a hidden one, has every mesh drawn without the grid.
+		// A rectangle light in the scene does not take the grid from a build that reads it.
 		const panel = scene.createRectAreaLight({ name: 'Panel', range: 4 });
 		panel.setVisible(false);
 		report = await scene.lightingReport();
-		expect(meshOf(report.meshes, 'Door').paths).toEqual([]);
-		expect(report.warnings.map((w) => w.message.includes('rectangle or tube light'))).toEqual([
-			true,
-			false,
-		]);
-		// A build that reads the grid beside area lights keeps its light there.
-		pairs.set(paint.id, PAIR_LIGHT_DRAWN | PAIR_LIGHT_GRID | PAIR_LIGHT_GRID_BESIDE_AREA);
-		expect(await pathsOf(scene, 'Door')).toEqual(['probeGrid']);
+		expect(meshOf(report.meshes, 'Door').paths).toEqual(['probeGrid']);
+		expect(
+			report.warnings.map((w) => w.message.includes('build that reads no probe grid')),
+		).toEqual([true]);
 		// A mesh that its material does not draw is not visible, and raises nothing.
 		pairs.set(coated.id, 0);
 		report = await scene.lightingReport();

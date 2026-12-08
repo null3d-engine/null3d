@@ -231,7 +231,6 @@ export const MATERIAL_ROW_FLAGS = 14;
 
 export const PAIR_LIGHT_DRAWN = 1;
 export const PAIR_LIGHT_GRID = 2;
-export const PAIR_LIGHT_GRID_BESIDE_AREA = 4;
 
 export const MATERIAL_FEATURE_DOUBLE_SIDED = 1;
 export const MATERIAL_FEATURE_VERTEX_COLORS = 2;

@@ -42,14 +42,12 @@ import {
 	MATERIAL_ROW_FLAGS,
 	PAIR_LIGHT_DRAWN,
 	PAIR_LIGHT_GRID,
-	PAIR_LIGHT_GRID_BESIDE_AREA,
 	SHADING_CUSTOM_FIRST,
 	SHADING_LINE_LIT,
 	SHADING_LIT,
 } from '../generated/core';
 import { VERTEX_UV0, VERTEX_UV1 } from '../generated/gpu';
 import {
-	LIGHTING_AREA,
 	LIGHTING_DIRECTIONAL,
 	LIGHTING_FILL,
 	LIGHTING_MESH,
@@ -77,9 +75,9 @@ import type { Texture } from './textures';
  *   light at an `environmentWeight` of 1.
  * - `'probeGrid'`: the scene's light probe grid, at an intensity and an `environmentWeight` above
  *   0, on a diffuse part whose `environmentDiffuse` is not false. The material's `envIntensity`
- *   does not scale it. No mesh takes it in a scene with a rectangle or tube light, and a material
- *   with a clear coat or sheen, transmission, weighted blending, or a bump, displacement or
- *   parallax map takes none.
+ *   does not scale it. Every lit standard material takes it, whatever else its surface draws: a
+ *   rectangle or tube light in the scene, transmission, weighted blending, a clear coat or sheen,
+ *   or a bump, displacement or parallax map.
  * - `'reflectionProbe'`: a reflection probe whose box, grown by its blend, meets the mesh's bounds,
  *   at an intensity above 0. It lights as the environment does, on a material whose
  *   `probeReflections` is not false. A decal takes none, and every probe reaches an instance batch.
@@ -323,7 +321,7 @@ const SLOT_MASK = (1 << HANDLE_SLOT_BITS) - 1;
  * The engine core's answer for a pair that draws with a build that reads the probe grid, which the
  * check takes while the scene has no grid: the grid's bits then move no path.
  */
-const PAIR_ANY_BUILD = PAIR_LIGHT_DRAWN | PAIR_LIGHT_GRID | PAIR_LIGHT_GRID_BESIDE_AREA;
+const PAIR_ANY_BUILD = PAIR_LIGHT_DRAWN | PAIR_LIGHT_GRID;
 
 /**
  * What the rules take from the engine, which the scene hands them. The module imports no engine
@@ -366,11 +364,6 @@ interface SceneLight {
 	grid: boolean;
 	/** True while the probe grid's light takes the whole place of the environment's diffuse light. */
 	gridReplaces: boolean;
-	/**
-	 * True while the scene holds a rectangle or tube light, shown or not: the engine core then draws
-	 * every mesh with the builds that light by them, which read no probe grid.
-	 */
-	areaLights: boolean;
 	/** True while a reflection probe lights the scene. */
 	probes: boolean;
 	/** The layers of every camera that draws. */
@@ -535,7 +528,6 @@ export class SceneLighting {
 		gridOn: false,
 		grid: false,
 		gridReplaces: false,
-		areaLights: false,
 		probes: false,
 		drawn: 0,
 	};
@@ -683,7 +675,7 @@ export class SceneLighting {
 		const { light } = this;
 		const diffuse = (bits & DIFFUSE) !== 0;
 		const reflection = (bits & REFLECTION) !== 0;
-		const grid = (pair & (light.areaLights ? PAIR_LIGHT_GRID_BESIDE_AREA : PAIR_LIGHT_GRID)) !== 0;
+		const grid = (pair & PAIR_LIGHT_GRID) !== 0;
 		const sky = diffuse && (bits & SKY_DIFFUSE) !== 0;
 		// The light around the surface reaches a colored reflection, and a diffuse part that takes it
 		// where the probe grid does not take its place.
@@ -910,14 +902,12 @@ export class SceneLighting {
 		let fills = 0;
 		let ranged = 0;
 		let casting = 0;
-		let area = false;
 		const objects = scene.lightingObjects;
 		for (let slot = 0; slot < objects.length; slot++) {
 			const object = objects[slot];
 			if (object === undefined || object.destroyedFrame !== -1) continue;
 			const role = object.lightingRole;
 			if (role < LIGHTING_DIRECTIONAL) continue;
-			if (role === LIGHTING_AREA) area = true;
 			if ((object.layerMask & drawn) === 0 || !shown(object)) continue;
 			const lamp = object as Light;
 			// A dark directional light still takes a place among the ones that a view keeps.
@@ -934,7 +924,6 @@ export class SceneLighting {
 		this.fillCount = fills;
 		this.rangedCount = ranged;
 		this.castingCount = casting;
-		light.areaLights = area;
 		for (let k = 0; k < cameras; k++) {
 			const layers = cameraLayers[k] as number;
 			let lit = 0;
@@ -1006,12 +995,9 @@ export class SceneLighting {
 			return "Its material's environmentDiffuse is false, so the environment, the probes and the probe grid give its diffuse color nothing, and no scene light reaches it.";
 		if ((light.environment || light.probes) && (bits & ENVIRONMENT) === 0)
 			return "Its material's envIntensity is 0, so the environment and the reflection probes give it nothing, and no probe grid or scene light reaches it.";
-		if (light.grid && (bits & DIFFUSE) !== 0) {
-			if ((pair & (PAIR_LIGHT_GRID | PAIR_LIGHT_GRID_BESIDE_AREA)) === 0)
-				return 'Its material draws with a build that reads no probe grid, such as one with a clear coat, transmission or weighted blending, and no environment or scene light reaches it.';
-			if (light.areaLights)
-				return 'The scene holds a rectangle or tube light, so no mesh reads the probe grid, and no environment or scene light reaches it.';
-		}
+		if (light.grid && (bits & DIFFUSE) !== 0 && (pair & PAIR_LIGHT_GRID) === 0)
+			return 'Its material draws with a build that reads no probe grid, and no environment or scene light reaches it.';
+
 		return 'No environment, probe or scene light reaches it, and its material has no light map, emissive color or unlit shading.';
 	}
 }
