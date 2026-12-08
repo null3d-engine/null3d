@@ -1,4 +1,4 @@
-# D-454: The asset tool's light-map commands
+# D-459: The asset tool's light-map commands
 
 Status: decided and built. `assets lightmap-report`, `assets lightmap-diff` and the light maps'
 share of `assets budget` are in the command-line tool. They share the reader, figures and memory
