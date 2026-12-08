@@ -404,30 +404,70 @@ export function probeFloatTarget(
 }
 
 /**
- * The color whose clear tells how the device converts into the packed small float format: a quarter
- * of a step above a representable value, with different mantissa widths in the channels.
+ * The color that tells how the device converts into the packed small float format: a quarter of a
+ * step above a representable value, with different mantissa widths in the channels.
  */
 const ROUNDING_COLOR = [1.008, 1.008, 1.33, 1] as const;
-/** What a clear to `ROUNDING_COLOR` reads back as after truncation and after rounding to nearest. */
+/** What a write of `ROUNDING_COLOR` reads back as after truncation and after rounding to nearest. */
 const TRUNCATED_COLOR = [1, 1, 1.3125] as const;
 const ROUNDED_COLOR = [1.015625, 1.015625, 1.34375] as const;
 
+/** A full-screen triangle, so one draw covers the 1 x 1 probe target. */
+const PROBE_VERTEX_GLSL = `#version 300 es
+void main() {
+	const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+	gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
+}
+`;
+
+/** The probe color through a fragment write, which is how the scene shaders write the format. */
+const PROBE_FRAGMENT_GLSL = `#version 300 es
+precision highp float;
+out vec4 color;
+void main() {
+	color = vec4(${ROUNDING_COLOR.map((channel) => channel.toFixed(6)).join(', ')});
+}
+`;
+
 /**
- * Whether a WebGL2 device writes the packed small float format by rounding toward zero, from a clear
- * to a value between two of its steps and a readback. Null where the format cannot be drawn into, or
- * where the readback matches neither conversion.
+ * Whether a WebGL2 device writes the packed small float format by rounding toward zero, from a
+ * fragment shader's write of a value between two of its steps and a readback. A clear converts by
+ * another path than a write, so the probe draws, as the scene shaders draw. Null where the format
+ * cannot be drawn into, or where the readback matches neither conversion.
  */
 export function probePackedRounding(gl: WebGL2RenderingContext): boolean | null {
 	const texture = gl.createTexture();
 	const framebuffer = gl.createFramebuffer();
+	let program: WebGLProgram | null = null;
+	let vertex: WebGLShader | null = null;
+	let fragment: WebGLShader | null = null;
 	try {
 		gl.bindTexture(gl.TEXTURE_2D, texture);
 		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R11F_G11F_B10F, 1, 1);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
 		if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
-		gl.clearColor(...ROUNDING_COLOR);
-		gl.clear(gl.COLOR_BUFFER_BIT);
+		vertex = gl.createShader(gl.VERTEX_SHADER);
+		fragment = gl.createShader(gl.FRAGMENT_SHADER);
+		if (!vertex || !fragment) return null;
+		gl.shaderSource(vertex, PROBE_VERTEX_GLSL);
+		gl.shaderSource(fragment, PROBE_FRAGMENT_GLSL);
+		gl.compileShader(vertex);
+		gl.compileShader(fragment);
+		if (
+			!gl.getShaderParameter(vertex, gl.COMPILE_STATUS) ||
+			!gl.getShaderParameter(fragment, gl.COMPILE_STATUS)
+		)
+			return null;
+		program = gl.createProgram();
+		if (!program) return null;
+		gl.attachShader(program, vertex);
+		gl.attachShader(program, fragment);
+		gl.linkProgram(program);
+		if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+		gl.useProgram(program);
+		gl.viewport(0, 0, 1, 1);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		const pixel = new Float32Array(4);
 		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
 		const matches = (want: readonly number[]) =>
@@ -439,6 +479,9 @@ export function probePackedRounding(gl: WebGL2RenderingContext): boolean | null 
 		return null;
 	} finally {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		if (program) gl.deleteProgram(program);
+		if (vertex) gl.deleteShader(vertex);
+		if (fragment) gl.deleteShader(fragment);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteTexture(texture);
 		clearErrors(gl);
