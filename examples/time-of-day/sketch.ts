@@ -1,16 +1,9 @@
 // Time of day: a day passes over a lighthouse in 40 seconds. timeOfDay(hour) gives each hour's sky,
 // sun or moon, fog, sky intensity and exposure. The sky's environment follows the sky, so every
 // surface takes the hour's light. At dusk the windows and lamp light up and its beams sweep the sea.
-// The sun moves in every frame, so its shadows sweep smoothly, and each frame's settings are written
-// into one object, so the day allocates nothing.
-import {
-	defineSketch,
-	emptyTimeOfDay,
-	type Material,
-	type MeshOptions,
-	math,
-	timeOfDay,
-} from '@null3d/engine';
+// The sun moves in every frame, and each frame's settings fill one object that the day reuses.
+import type { Material, MeshOptions } from '@null3d/engine';
+import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 
 // Seconds per day, the share of the day at time 0 (about 15:00), and how much dawn and dusk slow the
@@ -127,7 +120,6 @@ export default defineSketch(async (ctx) => {
 	}
 
 	const day = emptyTimeOfDay();
-	let shown = -1;
 	return {
 		onUpdate(dt) {
 			view.update(dt);
@@ -138,20 +130,17 @@ export default defineSketch(async (ctx) => {
 			windows.set({ emissiveIntensity: 6 * night });
 			light.set({ strength: 0.35 * night });
 			beams.setRotationEuler(0, time.now * 0.9, 0);
-			if (hour !== shown) {
-				shown = hour;
-				timeOfDay(hour, PATH, day);
-				Object.assign(sky, day.sky);
-				sun.setDirection(...day.light.direction);
-				sun.setColor(day.light.color);
-				sun.setIntensity(day.light.intensity);
-				fill.setColor(day.fog.color);
-				fill.setIntensity(day.skyIntensity + Math.min(0.75, 1.5 * (day.exposure - 1)));
-				scene.setEnvironment(environment, { intensity: day.skyIntensity });
-				scene.setFog({ ...day.fog, density: 0.003, height: 0, heightFalloff: 0.1 });
-				post.set({ exposure: day.exposure });
-				scene.setBackground({ sky }, { intensity: day.skyIntensity });
-			}
+			timeOfDay(hour, PATH, day);
+			Object.assign(sky, day.sky);
+			sun.setDirection(...day.light.direction);
+			sun.setColor(day.light.color);
+			sun.setIntensity(day.light.intensity);
+			fill.setColor(day.fog.color);
+			fill.setIntensity(day.skyIntensity + Math.min(0.75, 1.5 * (day.exposure - 1)));
+			scene.setEnvironment(environment, { intensity: day.skyIntensity });
+			scene.setFog({ ...day.fog, density: 0.003, height: 0, heightFalloff: 0.1 });
+			post.set({ exposure: day.exposure });
+			scene.setBackground({ sky }, { intensity: day.skyIntensity });
 		},
 	};
 });

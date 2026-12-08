@@ -98,7 +98,6 @@ export default defineSketch(async (ctx) => {
 	// The sun moves in every frame, so its shadows and rays sweep smoothly. Each frame's settings
 	// are written into one object, so the day cycle allocates nothing.
 	const day = emptyTimeOfDay();
-	let shown = -1;
 	return {
 		onUpdate(dt) {
 			trees.update();
@@ -117,8 +116,6 @@ export default defineSketch(async (ctx) => {
 			const dusk = math.smoothstep(hour, 17.6, 18.4);
 			glow.set({ emissiveIntensity: 0.2 + 14 * dusk });
 			for (const lamp of lamps) lamp.setIntensity(26 * dusk);
-			if (hour === shown) return;
-			shown = hour;
 			timeOfDay(hour, path, day);
 			Object.assign(sky, day.sky);
 			sun.setDirection(...day.light.direction);
