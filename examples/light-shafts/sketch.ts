@@ -6,6 +6,7 @@
 // wood itself, its floor, pines and rocks, is in wood.ts.
 import {
 	defineSketch,
+	emptyTimeOfDay,
 	type Material,
 	math,
 	type SpotLight,
@@ -15,9 +16,8 @@ import {
 import { interact } from '../lib/interact';
 import { createWood } from './wood';
 
-// Seconds of each sunset and dusk, the hours that they span, and the hours between calls of
-// timeOfDay, which makes a new object each time.
-const [CYCLE, GOLDEN, BLUE, STEP] = [36, 17.1, 18.7, 1 / 30];
+/** Seconds of each sunset and dusk, and the hours that they span. */
+const [CYCLE, GOLDEN, BLUE] = [36, 17.1, 18.7];
 /** The share of the sky's color that the haze keeps in shade, so the sunlit air stands out. */
 const SHADE = 0.3;
 // The wood stands in the sky's light, so its floor never falls to black. The sun's own light in the
@@ -38,8 +38,8 @@ export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time } = ctx;
 	// The sun's path turned about +Y so that it sets ahead of the camera, a little to the left.
 	const ahead = timeOfDay(GOLDEN, { heading: -Math.PI / 2 }).light.direction[2] > 0;
-	const heading = (ahead ? -Math.PI / 2 : Math.PI / 2) + 0.3;
-	const sky = { ...timeOfDay(GOLDEN, { heading }).sky, cloudCoverage: 0.15 };
+	const path = { heading: (ahead ? -Math.PI / 2 : Math.PI / 2) + 0.3 };
+	const sky = { ...timeOfDay(GOLDEN, path).sky, cloudCoverage: 0.15 };
 	post.set({ bloom: { intensity: 0.2, threshold: 1 }, ao: { radius: 0.6 }, vignette: {} });
 	// The sun's light through the crowns falls on the floor as bands. A coarse map blurs each edge
 	// over the penumbra that the low sun gives it, where a fine map draws the band as a hard cut that
@@ -95,6 +95,9 @@ export default defineSketch(async (ctx) => {
 		);
 	}
 
+	// The sun moves in every frame, so its shadows and rays sweep smoothly. Each frame's settings
+	// are written into one object, so the day cycle allocates nothing.
+	const day = emptyTimeOfDay();
 	let shown = -1;
 	return {
 		onUpdate(dt) {
@@ -114,10 +117,9 @@ export default defineSketch(async (ctx) => {
 			const dusk = math.smoothstep(hour, 17.6, 18.4);
 			glow.set({ emissiveIntensity: 0.2 + 14 * dusk });
 			for (const lamp of lamps) lamp.setIntensity(26 * dusk);
-			const step = Math.round(hour / STEP);
-			if (step === shown) return;
-			shown = step;
-			const day = timeOfDay(step * STEP, { heading });
+			if (hour === shown) return;
+			shown = hour;
+			timeOfDay(hour, path, day);
 			Object.assign(sky, day.sky);
 			sun.setDirection(...day.light.direction);
 			sun.setColor(day.light.color);

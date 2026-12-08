@@ -580,20 +580,19 @@ UI libraries need the DOM, so they live on the page. Each change sends one messa
 ## 10. Day and night: sun, sky and environment
 
 ```ts
-import { timeOfDay } from '@null3d/engine';
+import { emptyTimeOfDay, timeOfDay } from '@null3d/engine';
 
 const skyLight = await assets.skyEnvironment();     // the sky's light; it follows setBackground({ sky })
 const sun = scene.createDirectionalLight({ castShadows: true });
+const day = emptyTimeOfDay();                       // filled in place by every call below
+const sky = { ...timeOfDay(15).sky, cloudCoverage: 0.3 };
 let hours = 15;
-let shown = -1;
 return {
   onUpdate(dt) {
     hours = (hours + dt / 10) % 24;                  // a 4-minute day
-    const step = Math.floor(hours * 20);              // a new time of day 2 times a second
-    if (step === shown) return;
-    shown = step;
-    const day = timeOfDay(hours);                     // sun or moon, sky, fog and exposure of the hour
-    scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.3 } }, { intensity: day.skyIntensity });
+    timeOfDay(hours, {}, day);                        // sun or moon, sky, fog and exposure of the hour
+    Object.assign(sky, day.sky);
+    scene.setBackground({ sky }, { intensity: day.skyIntensity });
     scene.setEnvironment(skyLight, { intensity: day.skyIntensity });
     sun.setDirection(...day.light.direction);
     sun.setColor(day.light.color);
@@ -604,7 +603,7 @@ return {
 };
 ```
 
-`timeOfDay` returns a new object, so this updates a few times a second, not in every frame. The sky's environment takes about 20 frames to follow a change anyway. After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
+Move the sun in every frame, with the exact hour. A sketch that rounds the hour, or sets the sun only when the hour has moved on a few minutes, makes the sun's shadows and the light shafts in the fog stand still and then jump in one frame: a step of two minutes is half a degree of sun, which moves a low sun's shadows a long way. `timeOfDay(hours, {}, day)` writes into one object, so the cycle allocates nothing. After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
 
 An ambient or hemisphere light that stands for the sky follows the hour too. A fixed one lights sand, walls and roads as brightly under a starry sky as at noon. Scale it and cool it at night, and keep a faint share so shadows keep their shape. Choose exposure at the hour the scene shows longest. A demo stage gives the share of a town's lamps as `stage.lamps`. Docs: `concepts/lighting` ("A scene that shows a time of day").
 

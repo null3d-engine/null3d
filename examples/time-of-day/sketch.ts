@@ -1,15 +1,23 @@
 // Time of day: a day passes over a lighthouse in 40 seconds. timeOfDay(hour) gives each hour's sky,
 // sun or moon, fog, sky intensity and exposure. The sky's environment follows the sky, so every
 // surface takes the hour's light. At dusk the windows and lamp light up and its beams sweep the sea.
-// timeOfDay makes a new object, so the sketch calls it only when the hour moves on a few minutes.
-import { defineSketch, type Material, type MeshOptions, math, timeOfDay } from '@null3d/engine';
+// The sun moves in every frame, so its shadows sweep smoothly, and each frame's settings are written
+// into one object, so the day allocates nothing.
+import {
+	defineSketch,
+	emptyTimeOfDay,
+	type Material,
+	type MeshOptions,
+	math,
+	timeOfDay,
+} from '@null3d/engine';
 import { interact } from '../lib/interact';
 
-// Seconds per day, the share of the day at time 0 (about 15:00), how much dawn and dusk slow the
-// clock (0 for an even clock), and the hours between calls of timeOfDay.
-const [DAY, START, LINGER, STEP] = [40, 14 / 24, 0.7, 1 / 20];
+// Seconds per day, the share of the day at time 0 (about 15:00), and how much dawn and dusk slow the
+// clock (0 for an even clock).
+const [DAY, START, LINGER] = [40, 14 / 24, 0.7];
 /** The sun's path turned about +Y, so that it sets ahead of the camera, well right of the island. */
-const HEADING = -1.45;
+const PATH = { heading: -1.45 };
 /** The lighthouse's place, each cottage's place and turn, and each pine's place. */
 const TOWER = [1.5, 0, -1] as const;
 const HOUSES = [-3.2, 1.2, 0.3, -1.2, 3.6, -0.2];
@@ -118,6 +126,7 @@ export default defineSketch(async (ctx) => {
 		part(needles, { mesh: high, position: [PINES[p], 5.1, PINES[p + 1]], scale: [1, 1.25, 1] });
 	}
 
+	const day = emptyTimeOfDay();
 	let shown = -1;
 	return {
 		onUpdate(dt) {
@@ -129,10 +138,9 @@ export default defineSketch(async (ctx) => {
 			windows.set({ emissiveIntensity: 6 * night });
 			light.set({ strength: 0.35 * night });
 			beams.setRotationEuler(0, time.now * 0.9, 0);
-			const step = Math.round(hour / STEP);
-			if (step !== shown) {
-				shown = step;
-				const day = timeOfDay(step * STEP, { heading: HEADING });
+			if (hour !== shown) {
+				shown = hour;
+				timeOfDay(hour, PATH, day);
 				Object.assign(sky, day.sky);
 				sun.setDirection(...day.light.direction);
 				sun.setColor(day.light.color);
