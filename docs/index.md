@@ -6,14 +6,15 @@ summary: "What null3D is and how the docs are organized."
 
 # null3D
 
-null3D is a high-performance browser 3D engine for coding agents and the developers who work with them. It is built for two things: high performance, and scenes that work in every major browser on every current device.
+null3D is a high-performance browser 3D engine for coding agents and the developers who work with them. It aims at three things: speed, wide device compatibility and coding with agents.
 
 ![A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.](images/index/showcase-island.webp)
 
 The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island).
 
 - **Performance.** null3D is built for fast frames, a quick start and low memory use. Its Rust core works through the scene in flat arrays, and optional code loads only when a sketch needs it. In the S2 benchmark, a scene graph of 5,096 objects, null3D takes 0.35 ms of CPU time per frame and three.js takes 3.18 ms. Both figures come from Chrome on a MacBook Pro. [What gets faster](porting/threejs-overview.md#what-gets-faster) lists every benchmark scene, and the [performance guide](guides/performance.md) shows how to keep your own scene fast.
-- **Wide device compatibility.** One sketch runs on current computers, tablets and phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code. [GPU tiers and backends](concepts/backends.md) lists the browsers, and [Quality presets](concepts/quality-presets.md) says how the engine fits its work to each device.
+- **Wide device compatibility.** One sketch runs well in the browser on a wide range of devices, from desktops to phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code. [GPU tiers and backends](concepts/backends.md) lists the browsers, and [Quality presets](concepts/quality-presets.md) says how the engine fits its work to each device.
+- **Coding with agents.** Two agent skills come with the engine, and each new project comes with rules for its agent. Every error has a code and a page that says how to fix it. The command line tool connects an agent to the running scene, so it can see and check its own work ([Working with AI agents](guides/agents.md)).
 
 Its core is Rust compiled to WebAssembly. It runs on worker threads when the page sends the two headers that make it cross-origin isolated ([Hosting and cross-origin isolation](getting-started/hosting.md)). The page's main thread then stays free.
 

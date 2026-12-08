@@ -3,7 +3,7 @@
 The engine package of [null3D](https://github.com/null3d-engine/null3d), a high-performance browser 3D engine for agents.
 
 - **Faster than three.js.** null3D beats three.js in five of its six benchmark scenes. The [performance table](https://github.com/null3d-engine/null3d#performance) has the figures.
-- **Wide device compatibility.** One scene runs on current computers, tablets and phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code.
+- **Wide device compatibility.** One scene runs well in the browser on a wide range of devices, from desktops to phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code.
 
 The engine's core is Rust compiled to WebAssembly. It runs on worker threads, so the page's main thread stays free for the page. You write your scenes in TypeScript.
 
