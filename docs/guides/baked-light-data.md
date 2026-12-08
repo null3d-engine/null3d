@@ -194,7 +194,7 @@ Each gives the radiance's zero texels and, for a directional map, the direction'
 
 Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the line. The line lies midway between the decodes of sRGB bytes 7 and 8, about 0.0023, for both encodings. So byte 7 is near-black and byte 8 is not, in an `rgb8` page and as the nearest half float alike.
 
-Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count.
+Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count. A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the same decoded units.
 
 Each also counts the radiance's texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float page can hold one. Such a texel is neither zero nor near-black, and no warning reads it; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) fails the map for it.
 
@@ -310,6 +310,14 @@ An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back
 
 </details>
 
+## The bake's contract
+
+A bake meets this page's contract in brightness, not in exact zeros. Every texel that a visible surface can sample encodes light above the black line. The line is about 0.0023 linear, midway between the decodes of sRGB bytes 7 and 8. A texel below it draws black at the venue's light.
+
+A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the file's decoded units.
+
+The direction is a unit vector over the whole page that a face can sample. A shorter vector leans toward the mesh's normal, and one below the surface is mirrored into it. A broken direction then shades the relief from another side instead of turning the baked light off. [What the loader checks](#what-the-loader-checks) names the faults that break the contract.
+
 ## The least light a map draws
 
 A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels draw black, and the patch looks like a missing light map rather than a dark corner. The material option `lightMapMinRadiance` gives every texel a least radiance:
@@ -399,6 +407,19 @@ export default defineSketch(async ({ scene, assets }) => {
 ## When a light map draws black patches
 
 A black patch that survives a change of scene light, probe grid and direction comes from the light map's texels, not from the scene. Replace the radiance payload with a uniform white map to test this early. When the patch disappears, the engine samples dark texels, and the model's light map coordinates do not agree with the atlas.
+
+Start with [`scene.lightingReport()`](../api/scene.md#the-lighting-report). It names each visible mesh that draws black (W1446) and the light paths that reach it. [Light paths](../api/scene.md#light-paths) lists the categories.
+
+Then a black mesh with no path comes from the scene. A black patch on a mesh with a path comes from its light map, its direction or its color.
+
+| What you see | Cause | Code or figure | Isolate it |
+| --- | --- | --- | --- |
+| A patch stays black as the scene light changes | Radiance below the black line, or coordinates that sample the unlit space | W1440 for a zero hole; the load report's near-black share | `?view=lightmap` and `?view=lightmap-zero`; `?lightmaps=off`; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) |
+| Relief lit from the wrong side, or flat where the relief should show | The stored direction is zero, too short, or not a unit vector; a direction below the surface is mirrored and is no fault | W1441, W1442 | `?view=lightmap-direction`; `?lightmap-direction=off` |
+| A whole mesh draws black on every surface | No light path reaches it | W1446, with the report's `paths` | `scene.lightingReport()`; `lightingCheck: 'error'` in tests |
+| A metal draws black indoors | A light map lights the diffuse lobe alone, and no environment or probe light reaches the metal | W1446 | `?metal-env=on`; a reflection probe at `envIntensity: 1` |
+| A light map lands in the wrong place on one mesh | The mesh lacks the map's second set of texture coordinates | W1443 | `scene.lightingReport()`; load the map with `uvSet: 0` when the bake used the first set |
+| A lit surface darkens twice under baked light | Shading is painted into the base color map | The texture audit's dark share; no warning code | [`assets texture-audit`](../cli/null3d.md#assets-texture-audit), and its `--fail-dark-share` |
 
 The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
 

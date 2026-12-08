@@ -1199,6 +1199,8 @@ For the map, the report gives these figures:
 - The direction's faults, W1441 and W1442.
 - The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
 
+`lightMapMinRadiance` on the material lifts a texel below the floor to it, in the same decoded units. A floor at the near-black line therefore lifts exactly the texels that the share counts, and a higher floor lifts more. [The least light a map draws](../guides/baked-light-data.md#the-least-light-a-map-draws) gives the order it applies in.
+
 The report lists at most 20 holes, worst first, in print and in the JSON file alike. The holes that a node's samples touch come first, then the largest. It counts the holes that it leaves out, and the JSON file's `cut` says whether it left any out.
 
 The command finds each page as the loader does, from the metadata's address. A page named from the site's root, such as `/light/page.bin`, lands where the root is, so without `--root` it fails, and the message names `--root`. Any other name, one that climbs above the map's folder too, is read from the map's folder on disk. A page's address stops at the site's root, so with `--root` a climb above it stops there too.
