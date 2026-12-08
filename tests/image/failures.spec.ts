@@ -2,7 +2,10 @@
 // thread that runs the sketch on the page never hangs the page. Engines follow one another on one
 // canvas, as React's StrictMode starts them, and code that outlives an engine never reaches the next.
 import { expect, type Page, test } from '@playwright/test';
-import { STOP_TIMEOUT_MS } from '../../packages/engine/src/page/stop-jobs.ts';
+import {
+	DRAWING_STOP_LIMIT_MS,
+	STOP_TIMEOUT_MS,
+} from '../../packages/engine/src/page/stop-jobs.ts';
 import {
 	ENGINE_MODES,
 	type SameCanvasResult,
@@ -179,25 +182,30 @@ test('a second engine on the canvas of a running one fails with E1419', async ({
 const SLOW_STOP_MS = STOP_TIMEOUT_MS + 1_000;
 
 /**
- * Rewrites the render worker's script so that its thread is busy for `SLOW_STOP_MS` before it
- * answers the engine's stop. A WebGL2 context's release holds the thread so while a slow GPU, such
- * as CI's SwiftShader, finishes the frames that it was given.
+ * Rewrites what the render worker does as it answers the engine's stop. `slow` keeps its thread
+ * busy for `SLOW_STOP_MS` first, as a WebGL2 context's release does while a slow GPU, such as CI's
+ * SwiftShader, finishes the frames that it was given. `silent` never answers, as a worker whose GPU
+ * hangs.
  */
-async function slowRenderStop(page: Page): Promise<void> {
+async function rewriteRenderStop(page: Page, how: 'slow' | 'silent'): Promise<void> {
+	const answer =
+		how === 'slow'
+			? `const until = performance.now() + ${SLOW_STOP_MS};
+				while (performance.now() < until);`
+			: 'return;';
 	await page.context().route(/\/render-worker\.ts/, async (route) => {
 		const response = await route.fetch();
 		const body = await response.text();
-		const slow = `{
+		const rewrite = `{
 			const original = self.postMessage.bind(self);
 			self.postMessage = (message, transfer) => {
 				if (message && message.type === 'stopped') {
-					const until = performance.now() + ${SLOW_STOP_MS};
-					while (performance.now() < until);
+					${answer}
 				}
 				return original(message, transfer);
 			};
 		}\n`;
-		await route.fulfill({ response, body: slow + body });
+		await route.fulfill({ response, body: rewrite + body });
 	});
 }
 
@@ -208,7 +216,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a render worker that is slow to stop keeps the canvas for the next engine on ${gpu}`, async ({
 		page,
 	}) => {
-		await slowRenderStop(page);
+		await rewriteRenderStop(page, 'slow');
 		await page.goto(`failures.html?case=slow-stop&gpu=${gpu}`);
 		const result = await pageResult<{ stopMs: number; frames: number; error?: string }>(
 			page,
@@ -220,6 +228,47 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		);
 		expect(result.frames).toBeGreaterThan(0);
 	});
+
+// A render worker that never answers its stop ends at the drawing worker's limit. destroy()
+// resolves then, with a warning, and a start that waited for the stop fails with E1419, which names
+// the limit, as does a start after it.
+test('a render worker that never answers its stop ends at the limit, and the canvas fails with E1419', async ({
+	page,
+}) => {
+	test.setTimeout(DRAWING_STOP_LIMIT_MS + 90_000);
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.type() === 'warning' && message.text().includes('did not answer the stop'))
+			warnings.push(message.text());
+	});
+	await rewriteRenderStop(page, 'silent');
+	await page.goto('failures.html?case=silent-stop&gpu=webgl2');
+	const result = await pageResult<{
+		stopMs: number;
+		waitedMs: number;
+		waiting: string;
+		later: string;
+		error?: string;
+	}>(page, DRAWING_STOP_LIMIT_MS + 60_000);
+	expect(result.error).toBeUndefined();
+	const limit = DRAWING_STOP_LIMIT_MS / 1000;
+	const named = `E1419: createEngine() got a canvas that no engine can draw on again: its render worker did not answer the stop within ${limit} s.`;
+	expect(result.stopMs, 'the destroy ended at the limit').toBeGreaterThanOrEqual(
+		DRAWING_STOP_LIMIT_MS,
+	);
+	expect(result.stopMs, 'the destroy ended at the limit').toBeLessThan(
+		DRAWING_STOP_LIMIT_MS + 15_000,
+	);
+	expect(
+		result.waiting.startsWith(named),
+		`the start that waited for the stop: ${result.waiting}`,
+	).toBe(true);
+	expect(result.waitedMs, 'the waiting start ended with the stop').toBeGreaterThanOrEqual(
+		DRAWING_STOP_LIMIT_MS,
+	);
+	expect(result.later.startsWith(named), `a start after the stop: ${result.later}`).toBe(true);
+	expect(warnings).toHaveLength(1);
+});
 
 for (const query of ['threads=off', 'sketch-thread=main'])
 	test(`sketch code that outlives its engine fails with E1420, ${query}`, async ({ page }) => {

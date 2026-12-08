@@ -38,6 +38,10 @@
 //   than the other workers' stop limit before it answers the stop, as a WebGL2 context's release
 //   is while a slow GPU finishes its frames. The page destroys an engine and starts another on the
 //   same canvas, which must draw. It reports how long the destroy took.
+// - silent-stop: the test rewrites the render worker's script so that it never answers the stop, as
+//   a worker whose GPU hangs. The page destroys an engine and, without waiting, starts another on
+//   the same canvas, then one more after the destroy resolves. It reports how long the destroy and
+//   the waiting start took, and how each start ended.
 // - after-destroy: a sketch on the page's thread calls the engine after destroy(), and again once
 //   a second engine runs: both calls fail with E1420.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -441,6 +445,27 @@ run('failures', async () => {
 		const frames = await framesDrawn(second);
 		await second.destroy();
 		return { stopMs, frames };
+	}
+	if (which === 'silent-stop') {
+		const first = await started();
+		const startedAt = performance.now();
+		const outcome = (engine: Promise<Engine>) =>
+			engine.then(
+				async (engine) => {
+					await engine.destroy();
+					return 'started';
+				},
+				(error: EngineError) => error.message,
+			);
+		const stopping = first.destroy().then(() => performance.now() - startedAt);
+		const waiting = outcome(createEngine({ canvas, sketch })).then((message) => ({
+			message,
+			ms: performance.now() - startedAt,
+		}));
+		const stopMs = await stopping;
+		const waited = await waiting;
+		const later = await outcome(createEngine({ canvas, sketch }));
+		return { stopMs, waitedMs: waited.ms, waiting: waited.message, later };
 	}
 	if (which === 'after-destroy') {
 		const first = await started();

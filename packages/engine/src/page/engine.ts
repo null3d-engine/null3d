@@ -165,6 +165,7 @@ import { ReadinessMarks } from './readiness-marks';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
+	DRAWING_STOP_LIMIT_MS,
 	STOP_TIMEOUT_MS,
 	settleWithin,
 	stopJobWorkers,
@@ -3154,8 +3155,7 @@ async function startEngine(
 			// objects and its device, before each answers. The worker that keeps the canvas answers
 			// once its GPU has finished the frames that it was given: on WebGL2 the context's release
 			// waits for them. A slow GPU takes longer for those than the other workers' timeout, and a
-			// canvas whose worker missed its answer is lost for good, so it waits as long as any
-			// request to a worker does.
+			// canvas whose worker missed its answer is lost for good, so it has a longer limit.
 			let canvasAnswer: Promise<void> | undefined;
 			for (const worker of withCore) {
 				if (jobsWithCore.includes(worker)) continue;
@@ -3163,9 +3163,9 @@ async function startEngine(
 				if (worker === canvasWorker) canvasAnswer = answer;
 				else waitFor.push(answer);
 			}
-			await Promise.all([
+			const [, canvasAnswered] = await Promise.all([
 				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
-				canvasAnswer && settleWithin(canvasAnswer, WORKER_REPLY_LIMIT_MS),
+				canvasAnswer ? settleWithin(canvasAnswer, DRAWING_STOP_LIMIT_MS) : true,
 			]);
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
@@ -3175,7 +3175,7 @@ async function startEngine(
 				port2.close();
 			}
 			channels.length = 0;
-			leaveCanvas();
+			leaveCanvas(canvasAnswered);
 			// The render worker may have been inside a frame when the engine stopped, replaying a draw
 			// list that the page's engine holds, so the engine stays until that worker has stopped.
 			localCore?.destroyEngine();
@@ -3209,13 +3209,23 @@ async function startEngine(
 	};
 	/**
 	 * Leaves the canvas to the next engine. A worker that holds it and answered the stop, or never
-	 * got this engine's core, stays with it; one that failed ends, and the canvas with it.
+	 * got this engine's core, stays with it; one that failed, or did not answer within its limit,
+	 * ends, and the canvas with it. `answered` is false when the stop's wait for it ran out.
 	 */
-	const leaveCanvas = () => {
+	const leaveCanvas = (answered: boolean) => {
 		if (!canvasWorker || !canvasHold.movedTo) return;
 		if (withCore.has(canvasWorker) && !canvasWorker.cleanStop) {
 			canvasWorker.terminate();
-			canvasHold.dead = `its ${canvasHold.movedTo} worker did not stop cleanly`;
+			const role = canvasHold.movedTo;
+			if (answered) canvasHold.dead = `its ${role} worker did not stop cleanly`;
+			else {
+				canvasHold.dead = `its ${role} worker did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s`;
+				// Nothing else reports this: the engine has stopped, and its failure handlers have
+				// heard nothing, since the worker only stopped answering.
+				console.warn(
+					`null3D: destroy() ended the ${role} worker, which did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s, as on a GPU that hangs. No engine can draw on this canvas again: put a new canvas element in its place.`,
+				);
+			}
 			return;
 		}
 		canvasWorker.send({ type: 'park' } satisfies RendererRequest);
