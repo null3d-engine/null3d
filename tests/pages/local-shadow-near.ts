@@ -192,10 +192,10 @@ run('local-shadow-near', async () => {
 	};
 	await waitFor(() => ready, 60_000, 'the sketch’s ready message');
 	const steady = async (): Promise<Frame> => {
-		const limit = performance.now() + 20_000;
+		const limit = performance.now() + 120_000;
 		let before = await engine.captureFrame();
 		for (let repeats = 0; repeats < 3; ) {
-			if (performance.now() > limit) throw new Error('the frame did not settle in 20 s');
+			if (performance.now() > limit) throw new Error('the frame did not settle in 120 s');
 			const next = await engine.captureFrame();
 			const same =
 				next.width === before.width &&

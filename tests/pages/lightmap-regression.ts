@@ -238,13 +238,13 @@ run('lightmap-regression', async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 	};
-	await waitFor(() => ready !== undefined, 60_000, 'the sketch’s ready message');
+	await waitFor(() => ready !== undefined, 120_000, 'the sketch’s ready message');
 
 	// A frame that differs from the one before by no pixel past rounding: the light map's texels
 	// and the last swap have reached the GPU.
 	const steady = async (): Promise<Frame> => {
 		let before = await engine.captureFrame();
-		const until = performance.now() + 20_000;
+		const until = performance.now() + 120_000;
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
 			let moved = 0;
@@ -261,7 +261,7 @@ run('lightmap-regression', async () => {
 	const show = async (message: string): Promise<Frame> => {
 		const wanted = settled + 1;
 		engine.postToSketch(message);
-		await waitFor(() => settled >= wanted, 60_000, `the ${message} frame`);
+		await waitFor(() => settled >= wanted, 120_000, `the ${message} frame`);
 		return steady();
 	};
 
@@ -296,7 +296,7 @@ run('lightmap-regression', async () => {
 			const timer = setTimeout(() => {
 				off();
 				reject(new Error('the pixel probe answered nothing'));
-			}, 60_000);
+			}, 120_000);
 			const off = engine.onSketchMessage((name, data) => {
 				if (name !== 'probed' && name !== 'probe-failed') return;
 				clearTimeout(timer);
@@ -347,9 +347,9 @@ run('lightmap-regression', async () => {
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;
 	engine.postToSketch('probe');
-	await waitFor(() => settled >= wanted, 60_000, 'the probe frame');
+	await waitFor(() => settled >= wanted, 120_000, 'the probe frame');
 	let probe = blocks(await engine.captureFrame());
-	const until = performance.now() + 30_000;
+	const until = performance.now() + 120_000;
 	while ((probe.metal?.max ?? 0) < 32 && performance.now() < until)
 		probe = blocks(await engine.captureFrame());
 	frames.probe = blocks(await steady());

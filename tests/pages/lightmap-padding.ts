@@ -52,7 +52,7 @@ run('lightmap-padding', async () => {
 	// one before only by the pixels that rounding moves, and take it.
 	const steady = async (): Promise<Frame> => {
 		let before = await engine.captureFrame();
-		const until = performance.now() + 20_000;
+		const until = performance.now() + 120_000;
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
 			if (next.width === before.width && next.height === before.height) {

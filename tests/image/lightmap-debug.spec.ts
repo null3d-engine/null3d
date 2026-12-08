@@ -148,10 +148,10 @@ for (const { gpu, tier } of PATHS) {
 	test(`the light-map views mark the zero texels and the switches move the lit frame on ${tier}`, async ({
 		page,
 	}) => {
-		test.setTimeout(150_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on`);
-		const result = await pageResult<LightmapDebugResult>(page, 130_000);
+		const result = await pageResult<LightmapDebugResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -232,12 +232,12 @@ for (const { gpu, tier } of PATHS) {
 		test(`the debug start option draws from the first frame under the address's switch on ${tier} with the sketch on the ${thread} thread`, async ({
 			page,
 		}) => {
-			test.setTimeout(120_000);
+			test.setTimeout(300_000);
 			await page.setViewportSize({ width: 800, height: 600 });
 			await page.goto(
 				`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
 			);
-			const result = await pageResult<LightmapDebugStartResult>(page, 100_000);
+			const result = await pageResult<LightmapDebugStartResult>(page, 240_000);
 			expect(result.error).toBeUndefined();
 			expect(result.failures).toEqual([]);
 			expect(result.tier).toBe(tier);

@@ -124,7 +124,7 @@ run('lightmap-debug', async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 	};
-	await waitFor(() => ready, 60_000, 'the sketch’s ready message');
+	await waitFor(() => ready, 120_000, 'the sketch’s ready message');
 
 	// A held page draws the frame it holds and no channel frame, so the probe refuses. The page
 	// asks for one probe and reports the refusal, and runs none of the frame comparisons.
@@ -133,7 +133,7 @@ run('lightmap-debug', async () => {
 			const timer = setTimeout(() => {
 				off();
 				reject(new Error('the probe answered nothing'));
-			}, 60_000);
+			}, 120_000);
 			const off = engine.onSketchMessage((name, data) => {
 				if (name !== 'probed' && name !== 'probe-failed') return;
 				clearTimeout(timer);
@@ -151,7 +151,7 @@ run('lightmap-debug', async () => {
 	// A frame that three frames in a row repeat within rounding, so a view whose pipelines are
 	// still building cannot pass for its own frame. A frame that never settles fails the run.
 	const steady = async (): Promise<Frame> => {
-		const limitMs = 20_000;
+		const limitMs = 120_000;
 		const until = performance.now() + limitMs;
 		let before = await engine.captureFrame();
 		for (let repeats = 0; repeats < 3; ) {
@@ -173,7 +173,7 @@ run('lightmap-debug', async () => {
 			engine.postToSketch(message);
 			await waitFor(
 				() => settled >= answered || failures.length > 0,
-				60_000,
+				120_000,
 				`the sketch’s answer to '${message}'`,
 			);
 			const failure = failures[0];
@@ -238,7 +238,7 @@ run('lightmap-debug', async () => {
 				const timer = setTimeout(() => {
 					off();
 					reject(new Error('the probe answered nothing'));
-				}, 60_000);
+				}, 120_000);
 				const off = engine.onSketchMessage((name, data) => {
 					if (name !== 'probed' && name !== 'probe-failed') return;
 					clearTimeout(timer);

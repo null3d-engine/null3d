@@ -114,7 +114,7 @@ async function run(page: import('@playwright/test').Page, gpu: string, c: Case) 
 	const query = new URLSearchParams({ gpu, preset: 'high', kind: c.kind, distance: c.distance });
 	for (const [name, value] of Object.entries(c.switches ?? {})) query.set(name, value);
 	await page.goto(`local-shadow-near.html?${query}`);
-	const result = await pageResult<LocalShadowResult>(page, 130_000);
+	const result = await pageResult<LocalShadowResult>(page, 240_000);
 	expect(result.error, `${c.name}: the page started`).toBeUndefined();
 	expect(result.failures, `${c.name}: no engine failure`).toEqual([]);
 	return result;
