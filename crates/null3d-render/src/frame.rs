@@ -66,7 +66,6 @@ use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, analytic_stand_in};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
 use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
-use crate::probe_shading::ProbeShading;
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -1305,8 +1304,6 @@ pub struct SceneSettings {
     environment: Option<Environment>,
     /// The scene's light probe grid while the sketch sets one.
     probe_grid: Option<ProbeGrid>,
-    /// Whether lit meshes draw through the grid's templates.
-    probe_shading: ProbeShading,
     /// The environment maps of the scene's sky.
     sky_maps: SkyMaps,
     /// The scene's reflection probes.
@@ -1508,7 +1505,6 @@ impl SceneSettings {
             sharpen: None,
             environment: None,
             probe_grid: None,
-            probe_shading: ProbeShading::default(),
             sky_maps: SkyMaps::default(),
             probes: Probes::default(),
             probe_views: None,
@@ -3881,7 +3877,6 @@ impl SceneSettings {
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
         self.area_shading.forget_gpu();
-        self.probe_shading.forget_gpu();
     }
 
     /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
@@ -3900,26 +3895,7 @@ impl SceneSettings {
     /// The key that a pair draws with in the scene's passes, from its shading key: with the bit
     /// that shades area lights while area shading is on (see [`AreaShading::key`]).
     pub fn area_key(&self, pipeline: DrawKey) -> DrawKey {
-        self.probe_shading.key(self.area_shading.key(pipeline))
-    }
-
-    /// Turns probe shading on or off for the frame (see [`ProbeShading::update`]): on once the
-    /// scene sets a grid that the texture store holds and the lit pipelines in use have their grid
-    /// builds. Returns true when it changes, so the layouts take their keys again.
-    pub(crate) fn update_probe_shading(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        pipelines_built: u32,
-    ) -> bool {
-        // A live 3D texture is enough here, not one whose texels are up already: this frame's own
-        // texture work uploads them and then writes the frame's grid values, which name no grid
-        // until they are up. So the frame that uploads a grid's texels draws with it, which is what
-        // a held frame and `engine.captureFrame` read.
-        let wanted = self
-            .probe_grid
-            .is_some_and(|grid| self.textures.is_volume(grid.texture));
-        self.probe_shading
-            .update(wanted, pipelines, pipelines_built)
+        self.area_shading.key(pipeline)
     }
 
     /// The main directional light's shadows in the next frame, whose targets have the canvas's
@@ -4874,7 +4850,6 @@ impl MeshBuffers {
 /// materials' own templates.
 pub(crate) const fn reads_material_maps(template: u32) -> bool {
     template == template::INSTANCED_STANDARD_MAPS
-        || template == template::PROBE_GRID_MAPS
         || template == template::DECAL_MAPS
         || template >= template::CUSTOM_FIRST
 }
@@ -5263,7 +5238,6 @@ mod tests {
     fn the_maps_group_reaches_every_template_that_reads_a_material_s_map() {
         for maps in [
             template::INSTANCED_STANDARD_MAPS,
-            template::PROBE_GRID_MAPS,
             template::DECAL_MAPS,
             template::CUSTOM_FIRST,
         ] {
@@ -5271,7 +5245,6 @@ mod tests {
         }
         for plain in [
             template::INSTANCED_LIT,
-            template::PROBE_GRID,
             template::DECAL,
             template::INSTANCED_UNLIT,
         ] {

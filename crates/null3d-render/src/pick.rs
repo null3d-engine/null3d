@@ -50,20 +50,17 @@ pub const NO_HIT: u32 = 0;
 
 /// The engine's templates that draw a mesh as its vertices give it, which the pick template can
 /// place as they do. A sprite, a line and a particle expand a quad in their own vertex shaders.
-const MESH_TEMPLATES: [u32; 7] = [
+const MESH_TEMPLATES: [u32; 5] = [
     template::INSTANCED_LIT,
     template::INSTANCED_UNLIT,
     template::INSTANCED_TEXCOORDS,
     template::INSTANCED_UNLIT_MAP,
     template::INSTANCED_STANDARD_MAPS,
-    template::PROBE_GRID,
-    template::PROBE_GRID_MAPS,
 ];
 
 /// The templates of those above that bind every map slot, which a masked material's pick reads to
 /// test the same texels that its shading tests.
-const MATERIAL_MAP_TEMPLATES: [u32; 2] =
-    [template::INSTANCED_STANDARD_MAPS, template::PROBE_GRID_MAPS];
+const MATERIAL_MAP_TEMPLATES: [u32; 1] = [template::INSTANCED_STANDARD_MAPS];
 
 /// The mask modes whose pixels the pick template can cut as the shading cuts them: the cutoff
 /// alone. Coverage depends on the sample, and the hash on the pixel's pattern, which an id target

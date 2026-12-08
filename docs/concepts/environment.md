@@ -180,7 +180,7 @@ Each probe's map takes 0.7 MB of GPU memory at 256 x 256, the size from Medium u
 
 An environment map lights every surface the same way. A light probe grid varies the light by place. Its probes hold the light that arrives at each point, so light bounced from a red wall or blocked by a corner reaches the surfaces near it. `scene.setLightProbeGrid` sets one.
 
-The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and [`probe_shading.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_shading.rs) picks which meshes read it. [Sky, environment and fog](../api/environment.md#the-light-probe-grid) gives its options, and the calls that make a grid.
+The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and the lit shader samples it. [Sky, environment and fog](../api/environment.md#the-light-probe-grid) gives its options, and the calls that make a grid.
 
 Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light, and the environment keeps its reflections. `environmentWeight` sets the share of the diffuse light that the grid takes over.
 
@@ -203,22 +203,12 @@ The sky itself never bakes. The shader weights each probe's sky visibility by ho
 
 ### What takes the grid's light
 
-A mesh draws with the grid's light unless it uses one of these features, which the grid's shaders leave out to keep the download small:
-
-- a custom material
-- area lights
-- transmission
-- weighted blending
-- clear coat, sheen, iridescence or anisotropy
-- a bump map, a displacement map or parallax
-- level-of-detail fades
-
-Such a mesh keeps the environment's diffuse light, and takes no light from the grid.
+Every lit mesh of a standard material takes the grid's light, whatever else its surface draws: a rectangle or tube light in the scene, transmission, weighted blending, a clear coat, a sheen, iridescence, anisotropy, a bump or displacement map, parallax, or a level-of-detail fade. The grid changes nothing about how those features draw.
 
 ### Limits and cost
 
 - Each lit pixel of a standard material reads the grid four times.
-- The grid's shaders load on first use, so a page that sets no grid downloads none of it. To load them before the first frame, list `'probe_grid'` in `createEngine`'s `preload` option: [Loading screens](../guides/loading-screens.md#loading-everything-up-front).
+- The grid's sampling is part of every lit build, so a page downloads it with its lit meshes whether or not it sets a grid. A grid set later costs no download.
 - A grid holds at most 256 probes along x, 256 along y and 62 along z.
 - `counts` takes whole numbers of 2 or more, and `spacing` must be above 0. Development builds throw [E1108](../errors/E1108.md) for a grid too large for the texture, and the error names the limit. Use a larger spacing, or a smaller box.
 

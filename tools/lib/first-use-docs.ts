@@ -90,10 +90,6 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			'with the first frame that draws a tree of cluster patches (`setMeshPatches`), which builds the pass that picks a tree of patches. A scene without a tree downloads none of it, and WebGL2 never builds that pass',
 	},
-	probe_grid: {
-		group: 'Lights and shadows',
-		downloads: 'when the sketch first sets a light probe grid (`scene.setLightProbeGrid`)',
-	},
 	transmission: {
 		group: 'Transparency',
 		downloads: 'with the first material that lets light through (`transmission`)',

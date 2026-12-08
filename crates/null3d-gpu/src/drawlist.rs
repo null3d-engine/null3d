@@ -2180,12 +2180,6 @@ pub mod template {
     pub const DECAL: u32 = 61;
     /// [`DECAL`] with the standard material's maps, whose group comes before the depth's.
     pub const DECAL_MAPS: u32 = 62;
-    /// The lit material with the scene's light probe grid (D-146): the standard material with the
-    /// grid's sampling in the light's loop, in a template of its own so a page that sets no grid
-    /// loads none of it. The engine draws lit meshes through it while the scene sets a grid.
-    pub const PROBE_GRID: u32 = 71;
-    /// The same with the material's texture maps.
-    pub const PROBE_GRID_MAPS: u32 = 72;
     /// Particles of a particle system: six vertices for each 32-byte record of a vertex buffer of
     /// the instance's step, which the vertex shader moves to the particle's age, with no mesh. The
     /// bind group of index 0 is the frame's, 1 the system's of layout
@@ -2364,7 +2358,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 105] = [
+    pub const NAMES: [(&str, u32); 103] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2416,8 +2410,6 @@ pub mod template {
         ("WEIGHTED_DEPTH", WEIGHTED_DEPTH),
         ("DECAL", DECAL),
         ("DECAL_MAPS", DECAL_MAPS),
-        ("PROBE_GRID", PROBE_GRID),
-        ("PROBE_GRID_MAPS", PROBE_GRID_MAPS),
         ("PARTICLE", PARTICLE),
         ("PARTICLE_MAP", PARTICLE_MAP),
         ("PARTICLE_DEPTH", PARTICLE_DEPTH),
@@ -2725,8 +2717,6 @@ pub mod groups {
         (template::PICK_RESOLVE, own!(layout::VIEW_COPY)),
         (template::PICK_MAPS, MESH),
         (template::PICK_TEXTURE_MAPS, MESH),
-        (template::PROBE_GRID, MESH),
-        (template::PROBE_GRID_MAPS, MESH),
         (
             // A WebGL2 build reads the draw table at group 1 and the instances at 2, as every
             // mesh template does, then its maps at 3. A WebGPU build has no draw table and binds
