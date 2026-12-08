@@ -296,6 +296,20 @@ run('lightmap-debug', async () => {
 		const litArea = await after('view:lit', 'light:area');
 		const areaFrame = await after('view:environment-share');
 		const areaShare = await probeAt(shareX, shareRow);
+		// A hidden light, one on another layer and one too short to reach the point give the pair
+		// no light, so the probe does not name them.
+		const hiddenShare = await (async () => {
+			await after('view:lit', 'light:hidden');
+			return probeAt(shareX, shareRow);
+		})();
+		const elsewhereShare = await (async () => {
+			await after('view:lit', 'light:elsewhere');
+			return probeAt(shareX, shareRow);
+		})();
+		const shortShare = await (async () => {
+			await after('view:lit', 'light:short');
+			return probeAt(shareX, shareRow);
+		})();
 		await after('view:lit', 'light:off');
 		channels.share = {
 			environment: envShare.environmentShare,
@@ -304,6 +318,9 @@ run('lightmap-debug', async () => {
 			withArea: areaShare.environmentShare,
 			withAreaByte: framePixel(areaFrame, shareX, shareRow)[0],
 			withAreaLimits: areaShare.limits,
+			hiddenLimits: hiddenShare.limits,
+			elsewhereLimits: elsewhereShare.limits,
+			shortLimits: shortShare.limits,
 			litEnvironment: framePixel(litEnvironment, shareX, shareRow),
 			litArea: framePixel(litArea, shareX, shareRow),
 		};
@@ -314,7 +331,12 @@ run('lightmap-debug', async () => {
 		await after('view:lit');
 		const gridRoom = await after('environment:room', 'view:environment-share');
 		const gridRoomShare = await probeAt(shareX, shareRow);
-		await after('view:lit', 'grid:off', 'environment:off');
+		// A metal takes no grid diffuse light, so the probe does not name the grid for it.
+		const metalGrid = await (async () => {
+			await after('material:metal', 'view:environment-share');
+			return probeAt(shareX, shareRow);
+		})();
+		await after('view:lit', 'grid:off', 'environment:off', 'material:mapped');
 		channels.grid = {
 			only: gridOnly.environmentShare,
 			onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
@@ -322,6 +344,7 @@ run('lightmap-debug', async () => {
 			withEnvironment: gridRoomShare.environmentShare,
 			withEnvironmentByte: framePixel(gridRoom, shareX, shareRow)[0],
 			withEnvironmentLimits: gridRoomShare.limits,
+			metalLimits: metalGrid.limits,
 		};
 
 		// The frame cuts the mask's hole; the channel's build carries no alpha test, so it draws the
@@ -361,6 +384,23 @@ run('lightmap-debug', async () => {
 			byte: framePixel(vertexFrame, shareX, shareRow)[0],
 			limits: vertexProbe.limits,
 		};
+
+		// A sheen, light through the surface and weighted blending each name their limit.
+		const limitProbe = async (message: string) => {
+			await after(message, 'environment:room', 'view:environment-share');
+			const probe = await probeAt(shareX, shareRow);
+			await after('view:lit');
+			return probe;
+		};
+		channels.sheen = { limits: (await limitProbe('material:sheen')).limits };
+		channels.lightThrough = { limits: (await limitProbe('material:lightThrough')).limits };
+		channels.weighted = { limits: (await limitProbe('material:weighted')).limits };
+
+		// A batch row with values of its own, which the channel's build leaves out.
+		await after('material:mapped', 'environment:off', 'view:lightmap-weight', 'batch:on');
+		const rowProbe = await probeAt(shareX, shareRow);
+		await after('batch:off', 'view:lit');
+		channels.rowValues = { limits: rowProbe.limits };
 
 		// A parallax pair draws its channel and reports a weight.
 		const parallaxFrame = await after('material:parallax', 'view:lightmap-weight');

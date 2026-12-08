@@ -18,6 +18,9 @@ interface Channels {
 		withArea: number;
 		withAreaByte: number;
 		withAreaLimits: string[];
+		hiddenLimits: string[];
+		elsewhereLimits: string[];
+		shortLimits: string[];
 		litEnvironment: number[];
 		litArea: number[];
 	};
@@ -28,10 +31,15 @@ interface Channels {
 		withEnvironment: number;
 		withEnvironmentByte: number;
 		withEnvironmentLimits: string[];
+		metalLimits: string[];
 	};
 	mask: { litHole: number[]; hole: number[]; solid: number[]; limits: string[] };
 	coat: { share: number; byte: number; limits: string[] };
 	vertex: { share: number; byte: number; limits: string[] };
+	sheen: { limits: string[] };
+	lightThrough: { limits: string[] };
+	weighted: { limits: string[] };
+	rowValues: { limits: string[] };
 	parallax: { weight: number | null; byte: number };
 	placed: { placed: Vec3; mappedAtShifted: Vec3; mappedAtPlace: Vec3 };
 	scaled: { redInPatch: number; radiance: Vec3 | null; verdict: string | null };
@@ -126,6 +134,13 @@ for (const { gpu, tier } of PATHS)
 		expect(channels.share.withAreaLimits, 'the share beside the area light').toContain(
 			'an area light',
 		);
+		// A hidden light, a light on another layer and a light too short to reach the point give
+		// the pair no light, so the probe does not name them.
+		expect(channels.share.hiddenLimits, 'the hidden area light').not.toContain('an area light');
+		expect(channels.share.elsewhereLimits, 'the area light elsewhere').not.toContain(
+			'an area light',
+		);
+		expect(channels.share.shortLimits, 'the short area light').not.toContain('an area light');
 
 		// A grid is in neither side of the channel's build: with no environment the share is 0,
 		// and with one it is the environment's, as without the grid.
@@ -141,6 +156,9 @@ for (const { gpu, tier } of PATHS)
 		).toBeLessThanOrEqual(CHANNEL_STEP);
 		expect(channels.grid.onlyLimits, 'the grid alone').toContain('a light probe grid');
 		expect(channels.grid.withEnvironmentLimits, 'the grid beside the environment').toContain(
+			'a light probe grid',
+		);
+		expect(channels.grid.metalLimits, 'the metal beside the grid').not.toContain(
 			'a light probe grid',
 		);
 
@@ -165,6 +183,12 @@ for (const { gpu, tier } of PATHS)
 			'the vertex-colour share byte',
 		).toBeLessThanOrEqual(CHANNEL_STEP);
 		expect(channels.vertex.limits, 'the vertex-colour pair').toContain('vertex colours');
+		expect(channels.sheen.limits, 'the sheen pair').toContain('a sheen');
+		expect(channels.lightThrough.limits, 'the light-through pair').toContain(
+			'light through the surface',
+		);
+		expect(channels.weighted.limits, 'the weighted pair').toContain('weighted blending');
+		expect(channels.rowValues.limits, 'the row-values pair').toContain('row values');
 
 		// The parallax pair draws its channel and reports its weight.
 		expect(channels.parallax.weight, 'the parallax weight').not.toBeNull();

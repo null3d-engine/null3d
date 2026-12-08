@@ -305,6 +305,26 @@ export default defineSketch(
 			scaled: () => materials.standard({ ...base, lightMap: scaledMap.texture }),
 			// The quad with a vertex colour, which the channel's build leaves out.
 			vertex: () => materials.standard({ ...look, color: '#ffffff', vertexColors: true }),
+			// A sheen above a plain surface, which the channel's build leaves out.
+			sheen: () =>
+				materials.standard({
+					color: '#ffffff',
+					roughness: 0.6,
+					sheenColor: '#ffffff',
+					sheenRoughness: 0.5,
+				}),
+			// A surface that passes light through to its other side, which the build leaves out.
+			lightThrough: () =>
+				materials.standard({ color: '#ffffff', roughness: 0.6, diffuseTransmission: 0.5 }),
+			// A blended surface in the weighted layer, which the build leaves out.
+			weighted: () =>
+				materials.standard({
+					color: '#ffffff',
+					roughness: 0.6,
+					alphaMode: 'blend',
+					blending: 'weighted',
+					opacity: 0.6,
+				}),
 		};
 		const shape = quad();
 		const mesh = scene.createMesh({ mesh: geometry.fromArrays(shape), material: mapped() });
@@ -319,6 +339,12 @@ export default defineSketch(
 			material: mapped(),
 		});
 		withColours.setVisible(false);
+		// One row with values of its own, which the channel's build leaves out.
+		const withRows = scene.createInstances(geometry.fromArrays(shape), 1, {
+			material: mapped(),
+			values: true,
+		});
+		withRows.setActiveCount(0);
 		// A light that adds to the frame's light, and a grid, so the share's total can be seen.
 		const area = scene.createRectAreaLight({
 			position: [0, 0, 2],
@@ -354,11 +380,21 @@ export default defineSketch(
 					mesh.setVisible(!second && !coloured);
 					withSecondSet.setVisible(second);
 					withColours.setVisible(coloured);
+					withRows.setActiveCount(0);
 					scene.setEnvironment(value === 'metal' ? room : null);
 				} else if (what === 'environment') {
 					scene.setEnvironment(value === 'room' ? room : null);
 				} else if (what === 'light') {
-					area.setIntensity(value === 'area' ? 8 : 0);
+					area.setVisible(value !== 'hidden');
+					area.setLayers(value === 'elsewhere' ? 2 : 1);
+					area.setRange(value === 'short' ? 1 : 10);
+					area.setIntensity(value === 'off' ? 0 : 8);
+				} else if (what === 'batch') {
+					const on = value === 'on';
+					withRows.setActiveCount(on ? 1 : 0);
+					mesh.setVisible(!on);
+					withSecondSet.setVisible(false);
+					withColours.setVisible(false);
 				} else if (what === 'grid') {
 					if (value === 'on')
 						scene.setLightProbeGrid({

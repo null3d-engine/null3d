@@ -9,6 +9,8 @@ import {
 	DEBUG_VIEW_ENVIRONMENT_SHARE,
 	DEBUG_VIEW_LIGHT_MAP_WEIGHT,
 	DEBUG_VIEW_SHADING_NORMAL,
+	FLAG_VISIBLE,
+	LAYERS_DEFAULT,
 	SHADING_LIT,
 } from '../generated/core';
 import type { Vec2Like } from '../math/types';
@@ -100,11 +102,6 @@ function materialOf(target: QueryTarget): Material | undefined {
 	if (mesh.material !== undefined) return mesh.material;
 	const batch = target as { uses?: { materials?: readonly Material[] } };
 	return batch.uses?.materials?.[0];
-}
-
-/** The layer mask of the object or batch that a probe target names. */
-function layersOf(target: QueryTarget): number {
-	return (target as { layerMask?: number }).layerMask ?? 1;
 }
 
 /** The description of the object or batch that a probe target names, for the answer's JSON. */
@@ -227,10 +224,16 @@ function emitsLight(values: Readonly<Record<string, unknown>>): boolean {
 	return emissive !== '#000000' && (typeof intensity === 'number' ? intensity : 1) > 0;
 }
 
-/** True when a light sits on the target's layers. A light is the object with both light arrays. */
-function litByADirectLight(scene: Scene, layers: number): boolean {
+/** True when a visible light shares a layer with the camera, as the frame gathers its lights. */
+function lightsTheCamera(scene: Scene, object: Object3D): boolean {
+	const layers = scene.shownCamera?.layers ?? LAYERS_DEFAULT;
+	return (object.flags & FLAG_VISIBLE) !== 0 && (object.layerMask & layers) !== 0;
+}
+
+/** True when a light that the camera draws lights any surface. A light is the object with both arrays. */
+function litByADirectLight(scene: Scene): boolean {
 	for (const object of scene.listObjects())
-		if (isLight(object) && object.destroyedFrame === -1 && (object.layerMask & layers) !== 0)
+		if (isLight(object) && object.destroyedFrame === -1 && lightsTheCamera(scene, object))
 			return true;
 	return false;
 }
@@ -244,16 +247,20 @@ function isLight(object: Object3D): boolean {
 /**
  * The features that the pair uses and the channels' builds leave out. Each one changes the frame's
  * light without changing the light that the channel drew, so the share is not of the frame's pixel
- * while the list is not empty.
+ * while the list is not empty. The area-light and grid checks are scene-level: an area light must
+ * be visible, share a layer with the camera and reach the point, and the grid is named for a lit
+ * pair that takes diffuse light, not for a metal or a layered pair.
  */
 function limitsOf(
 	scene: Scene,
 	target: QueryTarget | null,
+	material: Material | undefined,
 	values: Readonly<Record<string, unknown>>,
+	point: readonly number[],
 ): string[] {
 	if (target === null) return [];
 	const limits: string[] = [];
-	if (lightsAnArea(scene, layersOf(target))) limits.push('an area light');
+	if (lightsAnArea(scene, point)) limits.push('an area light');
 	if (values.clearcoat !== undefined && (values.clearcoat as number) > 0) limits.push('a coat');
 	const sheen = values.sheenColor;
 	if (typeof sheen === 'string' && sheen !== '#000000') limits.push('a sheen');
@@ -263,25 +270,42 @@ function limitsOf(
 	if (values.blending === 'weighted') limits.push('weighted blending');
 	if (hasRowValues(target)) limits.push('row values');
 	if (values.alphaMode === 'mask' || values.alphaMode === 'hash') limits.push('an alpha test');
-	if (scene.probeGridOn) limits.push('a light probe grid');
+	if (scene.probeGridOn && takesTheGrid(material, values)) limits.push('a light probe grid');
 	return limits;
 }
 
-/** True when an area light that lights the target's layers gives light. */
-function lightsAnArea(scene: Scene, layers: number): boolean {
+/** True when a visible area light that the camera draws reaches the point. */
+function lightsAnArea(scene: Scene, point: readonly number[]): boolean {
+	const at: [number, number, number] = [0, 0, 0];
 	for (const object of scene.listObjects()) {
 		if (!isLight(object) || object.destroyedFrame !== -1) continue;
-		if ((object.layerMask & layers) === 0) continue;
 		const light = object as {
 			setSize?: unknown;
 			intensityIn?: Float64Array;
 			unitScale?: Float64Array;
+			rangeIn?: Float64Array;
 		};
-		if (typeof light.setSize !== 'function') continue;
+		if (typeof light.setSize !== 'function' || !lightsTheCamera(scene, object)) continue;
 		const intensity = (light.intensityIn?.[0] ?? 0) * (light.unitScale?.[0] ?? 1);
-		if (intensity > 0) return true;
+		if (!(intensity > 0)) continue;
+		object.getWorldPosition(at);
+		const dx = (at[0] as number) - (point[0] as number);
+		const dy = (at[1] as number) - (point[1] as number);
+		const dz = (at[2] as number) - (point[2] as number);
+		if (Math.sqrt(dx * dx + dy * dy + dz * dz) <= (light.rangeIn?.[0] ?? 0)) return true;
 	}
 	return false;
+}
+
+/** True when the pair draws the grid's irradiance: a lit surface that takes diffuse light. */
+function takesTheGrid(
+	material: Material | undefined,
+	values: Readonly<Record<string, unknown>>,
+): boolean {
+	if (material?.shading !== SHADING_LIT || metalnessOf(values) >= 1) return false;
+	if (values.clearcoat !== undefined && (values.clearcoat as number) > 0) return false;
+	const sheen = values.sheenColor;
+	return typeof sheen !== 'string' || sheen === '#000000';
 }
 
 /** True when a light share lets light through the surface. */
@@ -395,7 +419,7 @@ export async function probePixel(
 	const normalPixel = await reader.channel(CHANNEL_SHADING_NORMAL);
 	const weight = isMarked(weightPixel) ? null : share(weightPixel[0]) * 2;
 	const environmentShare = isMarked(sharePixel) ? null : share(sharePixel[0]);
-	const limits = limitsOf(scene, target, values);
+	const limits = limitsOf(scene, target, material, values, point);
 	const shadingNormal: [number, number, number] | null = isMarked(normalPixel)
 		? null
 		: [share(normalPixel[0]) * 2 - 1, share(normalPixel[1]) * 2 - 1, share(normalPixel[2]) * 2 - 1];
@@ -458,7 +482,6 @@ function verdictOf(input: {
 		target &&
 		!hasALightPath({
 			material,
-			target,
 			scene: input.scene,
 			surroundingEnvironment: input.surroundingEnvironment,
 			lightMapTexture: input.lightMapTexture,
@@ -474,7 +497,6 @@ function verdictOf(input: {
 /** True when the material and the scene give the surface a path to light. */
 function hasALightPath(input: {
 	material: Material;
-	target: QueryTarget;
 	scene: Scene;
 	surroundingEnvironment: boolean;
 	lightMapTexture: { uvSet: 0 | 1 } | undefined;
@@ -482,14 +504,14 @@ function hasALightPath(input: {
 	emits: boolean;
 	metalness: number;
 }): boolean {
-	const { material, target, scene, metalness } = input;
+	const { material, scene, metalness } = input;
 	if (material.shading !== SHADING_LIT) return true;
 	if (input.emits) return true;
 	// A light map lights a diffuse surface: a metal takes none of it.
 	if (input.lightMapTexture && input.hasSet && metalness < 1) return true;
 	if (input.surroundingEnvironment) return true;
 	if (scene.probeGridOn) return true;
-	return litByADirectLight(scene, layersOf(target));
+	return litByADirectLight(scene);
 }
 
 /** The direction level's texels across and down. */

@@ -134,7 +134,10 @@ export interface PixelProbe {
 	 * so it makes the environment share a share of the channel's shading rather than of the final
 	 * pixel. The channel also leaves out iridescence, anisotropy and an instance batch's row
 	 * colours, which the probe does not check, so an empty list does not by itself prove that the
-	 * share is of the frame's pixel. Empty when the pair uses none of the checked features.
+	 * share is of the frame's pixel. The area-light and grid checks are scene-level: an area light
+	 * must be visible, share a layer with the camera and reach the point, and the grid is named
+	 * only for a lit pair that takes diffuse light, not for a metal or a layered pair. Empty when
+	 * the pair uses none of the checked features.
 	 */
 	limits: string[];
 	/** The light around the point. */

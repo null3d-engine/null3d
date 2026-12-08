@@ -2358,6 +2358,11 @@ export class Light extends Object3D {
 	 */
 	readonly intensityIn = new Float64Array(1);
 	/**
+	 * @internal The distance in meters past which the light gives no light, from its creation and
+	 * kept current by `setRange`. Only the lights that fade with distance read it.
+	 */
+	readonly rangeIn = new Float64Array(1);
+	/**
 	 * @internal The picture that `setImage` or `setMap` set and that is not written yet, if any, so
 	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
 	 * can write it too.
@@ -2614,6 +2619,7 @@ export class DirectionalLight extends Light {
 export class PointLight extends Light {
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2653,6 +2659,7 @@ export class SpotLight extends Light {
 
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2786,6 +2793,7 @@ export class AmbientLight extends Light {}
 export class RectAreaLight extends Light {
 	/** Sets the distance in meters from the light's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2926,6 +2934,7 @@ function checkMapTexture(call: string, texture: Texture, light: Light): void {
 export class TubeLight extends Light {
 	/** Sets the distance in meters from the tube's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -5864,6 +5873,7 @@ export class Scene implements ViewHolder {
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;
+		if (ranged) light.rangeIn[0] = options.range ?? 0;
 		if (area) this.loadAreaTables();
 		for (const [key, which] of LIGHT_NUMBERS) {
 			const value = options[key];

@@ -8,8 +8,10 @@
 //! into a `Material`. Only the builds that let light through read the next two, the transmission's
 //! values; only the builds of layered materials read the next two, the clear coat's and the
 //! sheen's; only the builds that let light through a thin surface read the one after, the diffuse
-//! transmission's values; and only the skin pass's builds read the one after that, the scatter
-//! distances of the subsurface blur. The vec4f after them holds a light map's transform, and the
+//! transmission's values; only the skin pass's builds read the one after that, the scatter
+//! distances of the subsurface blur; only the iridescence builds read the one after that, the
+//! film's values; and only the anisotropy builds read the one after it. The vec4f after them
+//! holds a light map's transform, and the
 //! spare float of the transmission's vec4f holds the direction map's layer. The next vec4f holds
 //! the layers of the transmission and thickness maps, which sample the specular slots' arrays. The
 //! vec4f after it holds the file's scale of the light map's light in its first float. The
