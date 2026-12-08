@@ -37,7 +37,7 @@
 
 ## Why null3D
 
-- **Faster than three.js.** In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers. null3D draws 10,000 at 30 fps on the same Mac. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
+- **Faster than three.js.** In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers. null3D draws 10,000 at 30 fps on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
 - **Runs on every current device.** The same scene runs on computers, tablets and phones. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs).
 - **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine. Every error has a page that says how to fix it. The command line tool lets an agent see and change the live scene.
 
@@ -160,7 +160,7 @@ A null3D scene runs in every current browser on computers, tablets and phones, a
 | Android phones without WebGPU, such as those with Samsung Xclipse GPUs | WebGL2 |
 | Firefox on Android and Linux | WebGL2 |
 
-On a Galaxy S24+ in Chrome, which has no WebGPU, the engine picks WebGL2 and its Low preset. There the Ocean, Wet street, Galaxy and Character demos run at 60 fps at full resolution.
+On a high-end Android phone in Chrome without WebGPU, the engine picks WebGL2 and its Low preset. There the Ocean, Wet street, Galaxy and Character demos run at 60 fps at full resolution.
 
 The engine's test pages run on real devices, not only on emulators:
 
