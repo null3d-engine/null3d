@@ -30,9 +30,15 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/s1.gif" alt="A cloud of 100,000 blue boxes that bob and turn, seen from a camera circling it" width="480" />
+  <a href="https://null3d.dev/demos/">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-still.png" />
+      <source type="image/avif" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-720.avif" />
+      <img src="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-960.webp" alt="A looping video of null3D demos. In a speed test on one laptop, three.js draws 14 fps and null3D 120 fps. The same scene then runs on a laptop, a tablet and a phone. The video ends on an island at sunset under the null3D logo." width="880" />
+    </picture>
+  </a>
   <br />
-  <sub>100,000 boxes that the scene's code moves every frame, drawn by null3D with WebGPU.</sub>
+  <sub>Demos from null3d.dev, recorded in the browser. The speed test ran both engines in Chrome on the same laptop.</sub>
 </p>
 
 ## Why null3D
