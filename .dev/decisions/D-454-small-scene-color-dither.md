@@ -24,7 +24,7 @@ The bug's evidence measured the fault on an Apple M3 Max in Chrome for Testing, 
 - The `rgb8` relief quad showed a patch about one level darker in red and green and 1.5 in blue, with the three channels on one contour. Rounding to nearest keeps the values either side of that boundary apart; only truncation joins them.
 - The fixture's even-grid check read the grid's added light spreading 1.24 levels at the small format and 0.27 at 16-bit. Its share of the light was 2.1% against a limit of 0.5% on WebGPU at `rg11b10`, and 0.16 to 0.26% at 16-bit on every path. WebGL2 asked for the same format truncated too, so the rounding belongs to the GPU.
 
-The conversion is told by a color a quarter of a step above a representable value. A fragment shader writes it, as the scene shaders write. For 1.008 and 1.33 it reads back as 1.0 and 1.3125 after truncation, and as 1.015625 and 1.34375 after rounding to nearest. A texture clear converts by another path on this Mac, so the probe writes rather than clears.
+The conversion is told by a color a quarter of a step above a representable value. A fragment shader writes it, as the scene shaders write. For 1.008 and 1.33 it reads back as 1.0 and 1.3125 after truncation, and as 1.015625 and 1.34375 after rounding to nearest. A texture clear converts by another path on the computer that measured it, so the probe writes rather than clears.
 
 ## Look
 
