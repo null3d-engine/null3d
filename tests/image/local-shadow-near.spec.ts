@@ -142,9 +142,7 @@ for (const { gpu, tier } of PATHS) {
 			expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(100_000);
 			const deep = result.localShadow.deepShare;
 			if (c.leastDeep === undefined)
-				expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(
-					mostDeep,
-				);
+				expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(mostDeep);
 			else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
 			// The lit frame shows the same surface: it must not show the acne that the view would.
 			if (c.lit !== false)
