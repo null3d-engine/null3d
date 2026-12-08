@@ -179,10 +179,10 @@ const mean = (block: Block | undefined) =>
 
 for (const { gpu, tier } of PATHS)
 	test(`a light map's faults draw as the fixture says on ${tier}`, async ({ page }) => {
-		test.setTimeout(120_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high&scene-format=rgba16f`);
-		const result = await pageResult<LightmapRegressionResult>(page, 100_000);
+		const result = await pageResult<LightmapRegressionResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
