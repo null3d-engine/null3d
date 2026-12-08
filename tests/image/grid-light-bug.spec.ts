@@ -51,6 +51,9 @@ for (const { query, tier } of PATHS) {
 		// The page starts twelve engines in turn, one per material and grid state, and a loaded
 		// shard's SwiftShader can take much longer over that, so the limits hold a slow run.
 		test.setTimeout(600_000);
+		page.on('console', (m) => {
+			if (m.text().includes('GRIDDBG')) console.log(m.text());
+		});
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`grid-light-bug.html?${query}&preset=high`);
 		const result = await pageResult<GridLightBugResult & { error?: string }>(page, 420_000);

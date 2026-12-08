@@ -121,8 +121,14 @@ startWorker(
 			if (message.cached) host.drawing?.enterPageCache();
 			else await host.drawing?.leavePageCache();
 		} else if (message.type === 'stop-drawing') {
+			console.log(
+				`GRIDDBG render heard stop at ${Math.round(performance.timeOrigin + performance.now())} (epoch ms)`,
+			);
 			releaseEarly();
 			await host.stop('render');
+			console.log(
+				`GRIDDBG render answered stop at ${Math.round(performance.timeOrigin + performance.now())} (epoch ms)`,
+			);
 		} else if (message.type === 'park') {
 			releaseEarly();
 			imagePort?.close();
