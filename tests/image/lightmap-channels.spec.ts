@@ -75,10 +75,16 @@ const WEIGHT_STEP = 0.03;
 const PLACEMENT_STEP = 0.02;
 
 for (const { gpu, tier } of PATHS)
-	test(`the lit channels and the probe agree on ${tier}`, async ({ page }) => {
+	test(`the lit channels and the probe agree on ${tier}`, async ({ page }, testInfo) => {
 		test.setTimeout(540_000);
+		// The channels compare light-map views, which the preset does not change, and a software
+		// GPU draws the high preset's shadows slowly.
+		const software = testInfo.project.name === 'chromium-swiftshader';
+		const preset = software ? 'medium' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on&channels`);
+		await page.goto(
+			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&channels`,
+		);
 		const result = await pageResult<ChannelResult>(page, 480_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
@@ -235,10 +241,14 @@ for (const { gpu, tier } of PATHS)
 	});
 
 for (const { gpu, tier } of PATHS)
-	test(`a held page refuses the probe on ${tier}`, async ({ page }) => {
+	test(`a held page refuses the probe on ${tier}`, async ({ page }, testInfo) => {
 		test.setTimeout(360_000);
+		const software = testInfo.project.name === 'chromium-swiftshader';
+		const preset = software ? 'medium' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on&hold=0.1`);
+		await page.goto(
+			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&hold=0.1`,
+		);
 		const result = await pageResult<HoldResult>(page, 300_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
