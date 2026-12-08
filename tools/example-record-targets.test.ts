@@ -29,7 +29,7 @@ test('the recording holds every demo at each preset on both GPU paths, and live'
 });
 
 // A website ships the comparisons from the examples' list too, so a word that only a comparison asks
-// for must reach it: a depth prepass build that the list lacks leaves its meshes undrawn.
+// for must reach it: a material whose word the list lacks draws nothing.
 test("the recording runs every comparison's null3D half at each preset on both GPU paths", () => {
 	for (const comparison of COMPARISONS)
 		for (const gpu of RECORD_GPUS)

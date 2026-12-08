@@ -21,8 +21,8 @@ const RECORD_QUERY: Readonly<Record<string, string>> = { island: '&walkers=18' }
 /**
  * Every demo of the examples page, held at each preset and live, on both GPU paths; then the null3D
  * half of every comparison, live at each preset on both paths. A comparison runs without its
- * walkthrough at its held frame's count. The preset matters there: the higher presets turn on the
- * screen-space effects whose depth prepass asks for words of their own.
+ * walkthrough at its held frame's count. The preset matters there: it changes the bits that a
+ * material asks for, such as the shadows that it receives.
  */
 export function exampleTargets(pageRoot: string): RecordTarget[] {
 	const targets: RecordTarget[] = [];
