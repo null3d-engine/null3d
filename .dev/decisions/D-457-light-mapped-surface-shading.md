@@ -154,7 +154,7 @@ brighter light, so every quad darkens under it. The map quad darkens by 0.76 to 
 under the grid, and each relief quad by 0.22.
 
 The test reads every path with 16-bit floats of scene color. WebGPU's default scene color,
-`rg11b10ufloat`, is written by rounding toward zero on this Mac's GPU. A smooth light then bands by
+`rg11b10ufloat`, is written by rounding toward zero on this computer's GPU. A smooth light then bands by
 one step of that format: at `?scene-format=rg11b10`, the `rgb8` relief quad's squares differ by
 2.1%. The fixture's figures above were drawn at that default, and 16-bit floats move WebGPU's by at
 most 0.6 levels.
