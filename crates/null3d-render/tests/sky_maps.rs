@@ -125,7 +125,7 @@ fn check_sky_maps<B: FrameBuilder>(
     assert!(stages(&world.step(&mut mock, false)).is_empty());
 
     // A sun that moves refreshes the map one stage a frame. Frames draw with the old diffuse
-    // light until the frame of the last stage, which takes the new one with the new levels.
+    // light until the frame of the last stage, which starts to ease towards the new one.
     let low = [0.0, 0.1, -1.0];
     world
         .renderer
@@ -145,13 +145,28 @@ fn check_sky_maps<B: FrameBuilder>(
         if stage < STAGES - 1 {
             assert_eq!(light, noon_light, "stage {stage} keeps the old light");
         } else {
-            assert_ne!(light, noon_light, "the last stage takes the new light");
+            assert_ne!(light, noon_light, "the last stage starts on the new light");
         }
     }
-    // The change that came during the refresh starts the next one.
-    let commands = world.step(&mut mock, false);
-    assert_eq!(stages(&commands), [(id, generator, 0, noon)]);
-    for _ in 1..STAGES {
+    // The frame of the last stage takes one share of the way to the low sun's light, and each
+    // frame after it one more, so no frame jumps. The change that came during the refresh started
+    // the next fill in the frame after, and the ease ends in the frame before that fill swaps in.
+    let share = frame_of(&world.renderer).unwrap().sh[0][2] - noon_light[0][2];
+    assert!(share.abs() > 0.0, "the low sun lights the scene otherwise");
+    let steps: Vec<f32> = (0..STAGES - 1)
+        .map(|_| {
+            let before = frame_of(&world.renderer).unwrap().sh[0][2];
+            world.step(&mut mock, false);
+            frame_of(&world.renderer).unwrap().sh[0][2] - before
+        })
+        .collect();
+    for (frame, step) in steps.iter().enumerate() {
+        assert!(
+            (step - share).abs() <= share.abs() * 1e-3,
+            "frame {frame} of the ease moves {step}, not {share}"
+        );
+    }
+    for _ in 0..STAGES {
         world.step(&mut mock, false);
     }
     assert_eq!(frame_of(&world.renderer).unwrap().sh, noon_light);

@@ -20,8 +20,10 @@
 //! never keeps a sun that stopped short of a step.
 //!
 //! The map's diffuse light comes from the CPU ([`crate::sky_light`]), worked out when a fill
-//! starts. Frames take it in the frame of the last stage, with the map's new levels, so the diffuse
-//! light and the reflections change together.
+//! starts. From the frame of the last stage, frames ease from the light that they drew with to the
+//! new one over as many frames as a fill has stages, so a sun that moves in every frame lights the
+//! scene without a step each time a map swaps in. The next fill cannot end sooner, so each ease
+//! ends before the next begins. The reflections take the new levels at once.
 //!
 //! A sky layer that an add-on draws over the background reaches a map too: its WGSL is built into
 //! the shader that draws the sky into the map's cube faces, so the map's texels hold the layer that
@@ -393,10 +395,42 @@ struct SkyMap {
     light: usize,
     /// The frame's clock when the shown fill started, which a layer's refresh counts from.
     filled_at: f32,
+    /// The diffuse light and its factor that frames drew with when the shown fill ended, and the
+    /// frames since: frames ease from it to the shown fill's light over the map's stages.
+    ease: Option<(Sh, f32, u32)>,
     /// The fills that a layer's light has not yet answered since it last landed, up to
     /// [`LAYER_RETRIES`], and the frames since the shown fill ended, up to [`LAYER_GRACE`].
     retries: u8,
     since: u8,
+}
+
+impl SkyMap {
+    /// The shown fill's diffuse light and the factor of its light. A map that a sky layer drew takes
+    /// the light that its own texels gave, once `capture` landed.
+    fn target(&self, capture: Option<&LightCapture>) -> Option<(Sh, f32)> {
+        self.shown.map(|(sky, layer, sh)| {
+            let light = match layer {
+                Some(_) => capture.and_then(LightCapture::light).unwrap_or(sh),
+                None => sh,
+            };
+            (light, sky.gain())
+        })
+    }
+
+    /// The diffuse light and the factor that frames draw with: the shown fill's, reached by
+    /// straight steps from the light of the fill before over the map's stages.
+    fn eased(&self, capture: Option<&LightCapture>) -> Option<(Sh, f32)> {
+        let (light, gain) = self.target(capture)?;
+        let Some((from, from_gain, frames)) = self.ease else {
+            return Some((light, gain));
+        };
+        let t = ((frames + 1) as f32 / self.stages as f32).min(1.0);
+        let mut mixed = from;
+        for (m, l) in mixed.iter_mut().flatten().zip(light.iter().flatten()) {
+            *m += (l - *m) * t;
+        }
+        Some((mixed, from_gain + (gain - from_gain) * t))
+    }
 }
 
 /// The coefficients of the light that a map's fills capture on the GPU, when an add-on draws a sky
@@ -618,6 +652,7 @@ impl SkyMaps {
                 fill: None,
                 light: self.lights.len(),
                 filled_at: 0.0,
+                ease: None,
                 retries: 0,
                 since: 0,
             });
@@ -637,17 +672,7 @@ impl SkyMaps {
     /// part of the map, so the light and the reflections hold the same sky.
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
-        map.shown.map(|(sky, layer, sh)| {
-            let light = match layer {
-                Some(_) => self
-                    .lights
-                    .get(map.light)
-                    .and_then(LightCapture::light)
-                    .unwrap_or(sh),
-                None => sh,
-            };
-            (light, sky.gain())
-        })
+        map.eased(self.lights.get(map.light))
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -656,6 +681,7 @@ impl SkyMaps {
         for map in &mut self.maps {
             map.shown = None;
             map.fill = None;
+            map.ease = None;
         }
         for light in &mut self.lights {
             light.reset_gpu();
@@ -753,9 +779,16 @@ impl SkyMaps {
             if light.valid {
                 map.retries = 0;
             }
+            if let Some((_, _, frames)) = &mut map.ease {
+                *frames += 1;
+                if *frames + 1 >= map.stages {
+                    map.ease = None;
+                }
+            }
             let Some((id, _, generator)) = textures.generated_cube(map.texture) else {
                 map.shown = None;
                 map.fill = None;
+                map.ease = None;
                 continue;
             };
             let due = map.shown.is_none_or(|(shown, shown_layer, _)| {
@@ -832,7 +865,9 @@ impl SkyMaps {
                 )?;
             }
             map.fill = if last == copy {
+                let drawn = map.eased(Some(light));
                 map.shown = Some((sky, layer, sh));
+                map.ease = drawn.map(|(from, gain)| (from, gain, 0));
                 map.filled_at = clock;
                 None
             } else {
