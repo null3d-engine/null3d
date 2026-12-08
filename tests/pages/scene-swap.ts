@@ -150,6 +150,9 @@ run('scene-swap', async () => {
 		'the file textures to upload',
 	);
 	const green = await center(engine);
+	// A software GPU builds the swapped scene's pipelines over its first frames, so a warm-up
+	// measure absorbs them before the rate that the test reads.
+	await engine.measure(0.5);
 	const afterSwapMeasure = await engine.measure(0.5);
 	const secondNames = await objectNames(engine);
 	const workersAfterSwap = liveWorkers();
