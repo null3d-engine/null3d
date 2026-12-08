@@ -97,6 +97,8 @@ function redder(picture: Picture, off: Picture, box: typeof LEFT): number {
 // bounce light. The test below checks that it draws none.
 for (const tier of ['webgpu', 'webgl2'] as const)
 	test(`the bounce light shows each wall's color on the floor, ${tier}`, async ({ page }) => {
+		// Three loads of the room, each of which a software GPU may take a minute to draw.
+		test.setTimeout(300_000);
 		const off = await draw(page, tier, 'off');
 		const bounce = await draw(page, tier, 'bounce');
 		const grid = await draw(page, tier, 'grid');
