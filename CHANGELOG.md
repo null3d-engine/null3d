@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.7 - 2026-12-08
+
+### Bug fixes
+
+#### Examples
+
+- Record the comparisons' shader words, so Battle draws its soldiers ([c9e165b47](https://github.com/null3d-engine/null3d/commit/c9e165b475656303aeaf3b03832bf4c659c76330))
+
+#### Repository and tooling
+
+- Run the scene swap's frame-rate tests alone ([c043cec31](https://github.com/null3d-engine/null3d/commit/c043cec31eef9f252908af1444d5650605afa39e))
+
+### Documentation
+
+#### Examples
+
+- Say why a word that the list lacks hides a material ([9678f5ae5](https://github.com/null3d-engine/null3d/commit/9678f5ae573452d06b0cd574ff27726cf0c523d9))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.6...0.2.7
+
 ## 0.2.6 - 2026-12-07
 
 ### Bug fixes
