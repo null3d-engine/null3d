@@ -39,26 +39,17 @@ function shown(): Promise<void> {
 export async function releaseCanvas(holder: CanvasHolder): Promise<void> {
 	const { canvas } = holder;
 	const { width, height } = canvas;
-	const t0 = performance.now();
 	canvas.width = 1;
 	canvas.height = 1;
-	const t1 = performance.now();
-	let t2 = t1;
 	try {
 		holder.drawBlank();
-		t2 = performance.now();
 		await shown();
 	} catch {
 		// A canvas whose GPU is lost shows no blank frame. The release still frees the rest.
 	}
-	const t3 = performance.now();
 	holder.destroy();
-	const t4 = performance.now();
 	canvas.width = width;
 	canvas.height = height;
-	console.log(
-		`GRIDDBG release: resize ${Math.round(t1 - t0)} blank ${Math.round(t2 - t1)} shown ${Math.round(t3 - t2)} destroy ${Math.round(t4 - t3)} restore ${Math.round(performance.now() - t4)} ms`,
-	);
 }
 
 /** Clears a WebGPU canvas to transparent black. */

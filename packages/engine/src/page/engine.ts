@@ -1671,9 +1671,6 @@ export class EngineWorker {
 						if (reply.step === 'loaded') this.scriptRan();
 						return;
 					case 'stopped':
-						console.log(
-							`GRIDDBG page heard stopped from ${this.role} at ${Math.round(performance.timeOrigin + performance.now())}`,
-						);
 						this.stoppedCleanly = true;
 						markStopped();
 						this.answerStop?.();
@@ -1823,9 +1820,6 @@ export class EngineWorker {
 	 * where it draws. Settles once it answers or fails.
 	 */
 	stopDrawing(): Promise<void> {
-		console.log(
-			`GRIDDBG page asks ${this.role} to stop at ${Math.round(performance.timeOrigin + performance.now())}`,
-		);
 		this.stoppedCleanly = false;
 		const answered = new Promise<void>((resolve) => {
 			this.answerStop = resolve;

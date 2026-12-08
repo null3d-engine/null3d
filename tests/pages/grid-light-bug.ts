@@ -9,9 +9,6 @@ import { changedShare, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';
 import type { GridLightBugData } from './sketches/grid-light-bug-sketch';
 
-const dbg = (step: string) =>
-	console.log(`GRIDDBG ${Math.round(performance.timeOrigin + performance.now())} ${step}`);
-
 /** The materials that the page draws in turn: the plain surface, then one feature above it. */
 const MATERIALS = ['plain', 'coat', 'glass', 'bump', 'parallax'] as const;
 
@@ -60,8 +57,6 @@ run('grid-light-bug', async () => {
 	let tier = '';
 	let [width, height] = [0, 0];
 	for (const data of CASES) {
-		const name = `${data.material} grid=${data.grid} area=${data.area}`;
-		dbg(`${name}: create`);
 		const engine = await createEngine({
 			canvas,
 			sketch: new URL('./sketches/grid-light-bug-sketch.ts', import.meta.url),
@@ -70,22 +65,14 @@ run('grid-light-bug', async () => {
 			antialias: 'none',
 		});
 		tier = engine.capabilities.tier;
-		dbg(`${name}: created`);
 		await engine.firstFrame;
-		dbg(`${name}: first frame`);
 		await engine.presetChecked;
-		dbg(`${name}: preset checked`);
 		await engine.texturesResident;
-		dbg(`${name}: textures resident`);
-		void engine.settled.then(() => dbg(`${name}: settled`));
 		const limit = performance.now() + 30_000;
 		let before = await engine.captureFrame();
 		for (let repeats = 0; repeats < 3; ) {
 			if (performance.now() > limit) throw new Error('the frame did not settle in 30 s');
 			const next = await engine.captureFrame();
-			dbg(
-				`${name}: capture frame ${(next as { frame?: number }).frame} changed ${changedShare(next, before).toFixed(5)}`,
-			);
 			const same =
 				next.width === before.width &&
 				next.height === before.height &&
@@ -95,9 +82,7 @@ run('grid-light-bug', async () => {
 		}
 		[width, height] = [before.width, before.height];
 		cases.push({ ...data, ...blockMeans(before) });
-		dbg(`${name}: destroy`);
 		await engine.destroy();
-		dbg(`${name}: destroyed`);
 	}
 	return { tier, width, height, cases };
 });
