@@ -130,9 +130,10 @@ export interface PixelProbe {
 	 * The features that the pair uses, the channels' builds leave out and the probe checks, in
 	 * this order: `'an area light'`, `'a coat'`, `'a sheen'`, `'vertex colours'`, `'light through
 	 * the surface'`, `'weighted blending'`, `'row values'`, `'an alpha test'` and `'a light probe
-	 * grid'`. Each one changes the frame's light without changing the light that the channel drew,
-	 * so it makes the environment share a share of the channel's shading rather than of the final
-	 * pixel. The channel also leaves out iridescence, anisotropy and an instance batch's row
+	 * grid'`. Each one is a feature that the channel's build does not carry, so it can change the
+	 * frame's light without changing the light that the channel drew, and it makes the environment
+	 * share a share of the channel's shading rather than of the final pixel. The channel also
+	 * leaves out iridescence, anisotropy and an instance batch's row
 	 * colours, which the probe does not check, so an empty list does not by itself prove that the
 	 * share is of the frame's pixel. The area-light and grid checks are scene-level: an area light
 	 * must be visible, share a layer with the camera and reach the point, and the grid is named

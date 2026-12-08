@@ -310,7 +310,14 @@ run('lightmap-debug', async () => {
 			await after('view:lit', 'light:short');
 			return probeAt(shareX, shareRow);
 		})();
-		await after('view:lit', 'light:off');
+		// The case the camera-layer check exists for: the camera draws two layers, the object sits
+		// on one and the light on the other, so the frame takes the light and the pair does too.
+		const cameraLayerShare = await (async () => {
+			await after('view:lit', 'camera:two', 'light:other');
+			const probe = await probeAt(shareX, shareRow);
+			await after('camera:one', 'light:off', 'view:lit');
+			return probe;
+		})();
 		channels.share = {
 			environment: envShare.environmentShare,
 			environmentByte: framePixel(shareFrame, shareX, shareRow)[0],
@@ -321,6 +328,7 @@ run('lightmap-debug', async () => {
 			hiddenLimits: hiddenShare.limits,
 			elsewhereLimits: elsewhereShare.limits,
 			shortLimits: shortShare.limits,
+			cameraLayerLimits: cameraLayerShare.limits,
 			litEnvironment: framePixel(litEnvironment, shareX, shareRow),
 			litArea: framePixel(litArea, shareX, shareRow),
 		};

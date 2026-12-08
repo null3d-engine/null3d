@@ -21,6 +21,7 @@ interface Channels {
 		hiddenLimits: string[];
 		elsewhereLimits: string[];
 		shortLimits: string[];
+		cameraLayerLimits: string[];
 		litEnvironment: number[];
 		litArea: number[];
 	};
@@ -141,6 +142,11 @@ for (const { gpu, tier } of PATHS)
 			'an area light',
 		);
 		expect(channels.share.shortLimits, 'the short area light').not.toContain('an area light');
+		// The camera draws two layers, the object sits on one and the light on the other: the
+		// frame takes the light, so the probe names it.
+		expect(channels.share.cameraLayerLimits, 'the area light on the camera layer').toContain(
+			'an area light',
+		);
 
 		// A grid is in neither side of the channel's build: with no environment the share is 0,
 		// and with one it is the environment's, as without the grid.

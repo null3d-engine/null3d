@@ -201,15 +201,14 @@ export default defineSketch(
 	async ({ scene, materials, geometry, textures, assets, quality, page, debug }) => {
 		quality.set({ governor: false });
 		scene.setBackground('#000000');
-		scene.setActiveCamera(
-			scene.createOrthographicCamera({
-				height: 2,
-				near: 0.1,
-				far: 20,
-				position: [0, 0, 5],
-				target: [0, 0, 0],
-			}),
-		);
+		const camera = scene.createOrthographicCamera({
+			height: 2,
+			near: 0.1,
+			far: 20,
+			position: [0, 0, 5],
+			target: [0, 0, 0],
+		});
+		scene.setActiveCamera(camera);
 		const room = await assets.builtinEnvironment('room');
 
 		const radiance = radianceBytes();
@@ -386,9 +385,11 @@ export default defineSketch(
 					scene.setEnvironment(value === 'room' ? room : null);
 				} else if (what === 'light') {
 					area.setVisible(value !== 'hidden');
-					area.setLayers(value === 'elsewhere' ? 2 : 1);
+					area.setLayers(value === 'elsewhere' ? 2 : value === 'other' ? 4 : 1);
 					area.setRange(value === 'short' ? 1 : 10);
 					area.setIntensity(value === 'off' ? 0 : 8);
+				} else if (what === 'camera') {
+					camera.setLayers(value === 'two' ? 1 | 4 : 1);
 				} else if (what === 'batch') {
 					const on = value === 'on';
 					withRows.setActiveCount(on ? 1 : 0);

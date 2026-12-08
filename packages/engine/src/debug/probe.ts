@@ -224,17 +224,31 @@ function emitsLight(values: Readonly<Record<string, unknown>>): boolean {
 	return emissive !== '#000000' && (typeof intensity === 'number' ? intensity : 1) > 0;
 }
 
-/** True when a visible light shares a layer with the camera, as the frame gathers its lights. */
+/** True when a light is visible with its parents and shares a layer with the camera. */
 function lightsTheCamera(scene: Scene, object: Object3D): boolean {
 	const layers = scene.shownCamera?.layers ?? LAYERS_DEFAULT;
-	return (object.flags & FLAG_VISIBLE) !== 0 && (object.layerMask & layers) !== 0;
+	if ((object.layerMask & layers) === 0) return false;
+	// A hidden parent hides its children in the core's world, through the inherited radius.
+	for (let node: Object3D | null = object; node !== null; node = node.getParent())
+		if ((node.flags & FLAG_VISIBLE) === 0) return false;
+	return true;
 }
 
-/** True when a light that the camera draws lights any surface. A light is the object with both arrays. */
-function litByADirectLight(scene: Scene): boolean {
-	for (const object of scene.listObjects())
-		if (isLight(object) && object.destroyedFrame === -1 && lightsTheCamera(scene, object))
-			return true;
+/** True when a light that the camera draws reaches the point. A light is the object with both arrays. */
+function litByADirectLight(scene: Scene, point: readonly number[]): boolean {
+	const at: [number, number, number] = [0, 0, 0];
+	for (const object of scene.listObjects()) {
+		if (!isLight(object) || object.destroyedFrame !== -1 || !lightsTheCamera(scene, object))
+			continue;
+		// A directional, ambient or hemisphere light has no range and reaches every surface.
+		const light = object as { setRange?: unknown; rangeIn?: Float64Array };
+		if (typeof light.setRange !== 'function') return true;
+		object.getWorldPosition(at);
+		const dx = (at[0] as number) - (point[0] as number);
+		const dy = (at[1] as number) - (point[1] as number);
+		const dz = (at[2] as number) - (point[2] as number);
+		if (Math.sqrt(dx * dx + dy * dy + dz * dz) <= (light.rangeIn?.[0] ?? 0)) return true;
+	}
 	return false;
 }
 
@@ -434,6 +448,7 @@ export async function probePixel(
 		material,
 		scene,
 		target,
+		point,
 		emits: emitsLight(values),
 	});
 	return {
@@ -469,6 +484,7 @@ function verdictOf(input: {
 	material: Material | undefined;
 	scene: Scene;
 	target: QueryTarget | null;
+	point: readonly number[];
 	emits: boolean;
 }): PixelProbeVerdict {
 	const { radiance, direction, meshNormal, material, target } = input;
@@ -483,6 +499,7 @@ function verdictOf(input: {
 		!hasALightPath({
 			material,
 			scene: input.scene,
+			point: input.point,
 			surroundingEnvironment: input.surroundingEnvironment,
 			lightMapTexture: input.lightMapTexture,
 			hasSet: input.hasSet,
@@ -498,6 +515,7 @@ function verdictOf(input: {
 function hasALightPath(input: {
 	material: Material;
 	scene: Scene;
+	point: readonly number[];
 	surroundingEnvironment: boolean;
 	lightMapTexture: { uvSet: 0 | 1 } | undefined;
 	hasSet: boolean;
@@ -511,7 +529,7 @@ function hasALightPath(input: {
 	if (input.lightMapTexture && input.hasSet && metalness < 1) return true;
 	if (input.surroundingEnvironment) return true;
 	if (scene.probeGridOn) return true;
-	return litByADirectLight(scene);
+	return litByADirectLight(scene, input.point);
 }
 
 /** The direction level's texels across and down. */
