@@ -1477,6 +1477,12 @@ export class EngineWorker {
 	private nextInspect = 1;
 	private readyPromise: Promise<WorkerReply>;
 	private readonly stoppedPromise: Promise<void>;
+	/**
+	 * Settles once the worker's thread has ended or will never speak: its error event fired, or a
+	 * copy that replaced it never answered. A worker that replied with an error still runs, and
+	 * answers a stop.
+	 */
+	private readonly endedPromise: Promise<void>;
 	private worker: Worker;
 	/**
 	 * The recording that gathers the words of each thread that draws, when the page records them.
@@ -1532,6 +1538,10 @@ export class EngineWorker {
 		let markStopped = () => {};
 		this.stoppedPromise = new Promise((resolve) => {
 			markStopped = resolve;
+		});
+		let markEnded = () => {};
+		this.endedPromise = new Promise((resolve) => {
+			markEnded = resolve;
 		});
 		/**
 		 * A failure that ends the worker's loop: it fails the request that waits, such as the start's,
@@ -1721,8 +1731,8 @@ export class EngineWorker {
 						this.retryTimer = setTimeout(() => {
 							this.retryTimer = undefined;
 							markStopped();
+							markEnded();
 							failed(this.stalledFailure());
-							this.answerStop?.();
 						}, RETRY_REPLY_MS);
 						events.workerRestart?.(this.role, this.script === undefined ? '' : String(this.script));
 						worker.terminate();
@@ -1732,10 +1742,10 @@ export class EngineWorker {
 					}
 				}
 				markStopped();
+				markEnded();
 				// A worker that ran its script fails with its own message; one that never ran names
 				// its script, which a wrong path or a host that does not serve it makes wrong.
 				failed(this.scriptLoaded ? message || 'its script failed' : this.startFailure(message));
-				this.answerStop?.();
 			});
 		};
 		listen(worker);
@@ -1820,8 +1830,9 @@ export class EngineWorker {
 
 	/**
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
-	 * where it draws. Settles once it answers or fails, or at once when it failed before the call: a
-	 * worker that failed never answers.
+	 * where it draws. Settles once it answers or its thread ends, also when that thread ended before
+	 * the call. A worker whose start or frame loop failed still runs, so the stop waits for its
+	 * answer.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
@@ -1829,7 +1840,7 @@ export class EngineWorker {
 			this.answerStop = resolve;
 		});
 		this.send({ type: 'stop-drawing' } satisfies RendererRequest);
-		return Promise.race([answered, this.stoppedPromise]);
+		return Promise.race([answered, this.endedPromise]);
 	}
 
 	/** True when the worker answered the page's stop, so it is in a state to start again. */

@@ -26,8 +26,8 @@ export const STOP_TIMEOUT_MS = 2_000;
 /**
  * How long stopping the engine waits for the worker that keeps the canvas. On WebGL2 its answer
  * waits for the GPU to finish the frames that it was given, which took up to 2.8 s on CI's
- * SwiftShader, so this leaves ten times that. A worker that has not answered by then, as on a hung
- * GPU, ends, and no engine can draw on its canvas again.
+ * SwiftShader. This limit is more than ten times that. A worker that has not answered by then, as on
+ * a hung GPU, ends, and no engine can draw on its canvas again.
  */
 export const DRAWING_STOP_LIMIT_MS = 30_000;
 

@@ -270,6 +270,22 @@ test('a render worker that never answers its stop ends at the limit, and the can
 	expect(warnings).toHaveLength(1);
 });
 
+// A start whose sketch's setup throws leaves its canvas to a retry in every mode: the worker that
+// holds the canvas still runs and answers the stop, so the stop keeps it clean.
+for (const query of ['latency=low', '', 'threads=off', 'sketch-thread=main'])
+	test(`a retry after a start whose setup throws draws on the same canvas, ${query || 'pipelined'}`, async ({
+		page,
+	}) => {
+		await page.goto(`failures.html?case=setup-retry&gpu=webgpu&${query}`);
+		const result = await pageResult<{ firstError: string; frames: number; error?: string }>(
+			page,
+			90_000,
+		);
+		expect(result.error).toBeUndefined();
+		expect(result.firstError.startsWith('E1204:'), result.firstError).toBe(true);
+		expect(result.frames).toBeGreaterThan(0);
+	});
+
 for (const query of ['threads=off', 'sketch-thread=main'])
 	test(`sketch code that outlives its engine fails with E1420, ${query}`, async ({ page }) => {
 		await page.goto(`failures.html?case=after-destroy&${query}`);

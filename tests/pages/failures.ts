@@ -42,6 +42,9 @@
 //   a worker whose GPU hangs. The page destroys an engine and, without waiting, starts another on
 //   the same canvas, then one more after the destroy resolves. It reports how long the destroy and
 //   the waiting start took, and how each start ended.
+// - setup-retry: an engine whose sketch's setup throws fails its start, and the page retries at
+//   once on the same canvas with a sketch that works, which must draw. The worker that held the
+//   canvas still runs after such a failure and answers the stop, so the canvas stays usable.
 // - after-destroy: a sketch on the page's thread calls the engine after destroy(), and again once
 //   a second engine runs: both calls fail with E1420.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -435,6 +438,20 @@ run('failures', async () => {
 		const frames = await framesDrawn(first);
 		await first.destroy();
 		return { code, frames };
+	}
+	if (which === 'setup-retry') {
+		const failing = new URL('./sketches/failing-setup-sketch.ts', import.meta.url);
+		const firstError = await createEngine({ canvas, sketch: failing }).then(
+			async (engine) => {
+				await engine.destroy();
+				return 'the start whose setup throws resolved';
+			},
+			(error: EngineError) => error.message,
+		);
+		const retry = await started();
+		const frames = await framesDrawn(retry);
+		await retry.destroy();
+		return { firstError, frames };
 	}
 	if (which === 'slow-stop') {
 		const first = await started();

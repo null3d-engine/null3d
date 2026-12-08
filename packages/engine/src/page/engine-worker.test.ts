@@ -287,6 +287,38 @@ test('a stop of a worker that failed before it settles at once, and is not clean
 	expect(engineWorker.cleanStop).toBe(false);
 });
 
+/** True once `work` settled, after the promise jobs that are queued now have run. */
+async function settledYet(work: Promise<unknown>): Promise<boolean> {
+	let settled = false;
+	void work.then(() => {
+		settled = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	return settled;
+}
+
+test('a stop of a worker whose start replied with an error waits for its answer, which is clean', async () => {
+	const { reply, engineWorker } = unstarted('render');
+	reply({ type: 'error', role: 'render', message: 'the shaders did not download' });
+	await expect(engineWorker.ready()).rejects.toThrow('the shaders did not download');
+	const answered = engineWorker.stopDrawing();
+	expect(await settledYet(answered)).toBe(false);
+	reply({ type: 'stopped', role: 'render' });
+	await answered;
+	expect(engineWorker.cleanStop).toBe(true);
+});
+
+test('a stop of a worker whose frame loop failed waits for its answer, which is clean', async () => {
+	const { reply, engineWorker, failures } = await started('sketch');
+	reply({ type: 'fault', role: 'sketch', message: 'setup threw' });
+	expect(failures).toHaveLength(1);
+	const answered = engineWorker.stopDrawing();
+	expect(await settledYet(answered)).toBe(false);
+	reply({ type: 'stopped', role: 'sketch' });
+	await answered;
+	expect(engineWorker.cleanStop).toBe(true);
+});
+
 test('a request that the worker never answers fails once its wait has passed the limit', async () => {
 	const { engineWorker, sent } = await started('render');
 	const timers = heldTimers();
