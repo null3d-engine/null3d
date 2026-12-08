@@ -6,7 +6,7 @@
 #import null3d::color::{linear_to_srgb, tone_map_aces, tone_map_agx, tone_map_agx_punchy}
 #import null3d::color::{tone_map_neutral}
 #endif
-#import null3d::color::{limit_hdr}
+#import null3d::color::{HDR_LIMIT, limit_hdr}
 #import null3d::noise
 
 // The output transform: tone mapping, sRGB encoding and dithering. The final pass applies it to
@@ -117,29 +117,38 @@ fn vignette_place(pixel: vec2f, target_height: f32) -> vec2f {
 #endif
 }
 
-/// The least step of the packed small float format at `c`, for each channel: 6 mantissa bits for red
-/// and green and 5 for blue, so a value from `2^e` up to the next power of two steps by `2^(e-6)` or
-/// `2^(e-5)`. A zero or subnormal value takes the smallest exponent that keeps the shift in range.
-fn small_color_step(c: vec3f) -> vec3f {
-    let exponent = max((bitcast<vec3u>(max(c, vec3f(0.0))) >> vec3u(23u)) & vec3u(255u), vec3u(7u));
-    let red_green = bitcast<f32>((exponent.x - 6u) << 23u);
-    let blue = bitcast<f32>((exponent.z - 5u) << 23u);
-    return vec3f(red_green, red_green, blue);
-}
-
-/// The color that a scene shader writes into the HDR scene color: `limited` with one step of the
-/// packed small float format's dither where the target is that format. A device that truncates
-/// takes the half step that its conversion removes, so the jitter runs from 0 to one step there; a
-/// device that rounds to nearest takes it either side of the value. The mean is the value either
-/// way, and the format's steps show as dither rather than as bands.
+/// The color that a scene shader writes into the HDR scene color: `limited` with the packed small
+/// float format's dither where the target is that format. The format keeps 6 mantissa bits in red
+/// and green and 5 in blue, so one step is a fixed share of the float's least bits, and the dither
+/// is added there for the write's own conversion to round. A device that truncates takes a share
+/// from zero to that step, which restores the half step its conversion removes; a device that
+/// rounds takes it either side of the value. The dither comes from the pixel's bits, so it holds
+/// still from frame to frame, and the mean is `limited` either way. The 16-bit format and the 8-bit
+/// path read neither flag and take `limited`.
 fn scene_color_write(limited: vec3f, pixel: vec2f, settings: Output) -> vec3f {
 #ifndef TONE_MAP
-    if (settings.flags & SMALL_SCENE_COLOR) == 0u {
+    let flags = settings.flags;
+    if (flags & SMALL_SCENE_COLOR) == 0u {
         return limited;
     }
-    let jitter = null3d::noise::random2(pixel);
-    let share = select(jitter, jitter - 0.5, (settings.flags & SCENE_COLOR_TRUNCATES) == 0u);
-    return limit_hdr(limited + share * small_color_step(limited));
+    // One hash of the pixel's bits gives each pixel its share of the step: 17 bits for red and
+    // green and 18 for blue.
+    let q = bitcast<vec2u>(pixel);
+    var h = q.x * 0x9e3779b1u ^ q.y * 0x85ebca77u;
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    let red_green = h >> 15u;
+    let blue = (h >> 13u) & 0x3ffffu;
+    let offsets = vec3u(red_green, red_green, blue);
+    let bits = bitcast<vec3u>(limited);
+    if (flags & SCENE_COLOR_TRUNCATES) != 0u {
+        return min(bitcast<vec3f>(bits + offsets), vec3f(HDR_LIMIT));
+    }
+    // A device that rounds takes the noise either side of the value, which is half a step down.
+    let half = vec3u(0x10000u, 0x10000u, 0x20000u);
+    let base = max(bits, half) - half;
+    return min(bitcast<vec3f>(base + offsets), vec3f(HDR_LIMIT));
 #else
     return limited;
 #endif
