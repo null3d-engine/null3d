@@ -1270,4 +1270,15 @@ The subsurface demo shows light under the surface of wax candles, a jade knot an
 - The loop passes through the jade knot, one of the demo's best moments (the owner's ruling). Its light threads a gap of the knot and never enters the tube. A shadowed point light inside a closed caster lights nothing outside it ([Shadows](../docs/concepts/shadows.md#which-objects-cast-and-receive)).
 - The first loop put the light inside the tube twice and inside the soap egg once in each 25 s. The whole room went dark and bright again in single frames.
 - The gap is narrow: the light keeps about 5 mm from the tube, at a height of 5.5 cm. A change of a few millimeters in that height, the loop or the knot's place takes the light into the jade again.
-- `examples/subsurface/path.test.ts` samples the loop. It fails when the light comes within 4 mm of the tube or the egg, or when the loop no longer passes through the knot. The shadow views' near clip is 3 mm.
+- The pointer can lead the tea light anywhere on the table. A guard (`TeaLightGuard` in `candles.ts`) keeps the light out of the jade, the soap and the candles in every frame.
+- Each solid is a set of tubes around segments: the knot's center line, the egg's axis and each candle's axis. The light moves toward its goal in 2 mm steps and slides along any tube that it meets.
+- A push straight out of a solid would jump the light to the far side as the pointer crossed the solid's middle. So the guard keeps the light's place from frame to frame.
+- In a frame the light travels as far as its goal moved, plus 0.5 m/s to catch up. So it glides after a solid held it back.
+- The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax.
+- With no pointer, as in hold mode and the picture tests, the guard leaves the scripted loop as it is. A jump in scene time starts the light again from the loop.
+- `examples/subsurface/path.test.ts` checks the loop: the light keeps 4 mm from the tube and the egg, and passes through the knot.
+- The test also leads the tea light with the demo's own pointer easing. It points at places 2 cm apart over the whole pointer area, and sweeps the pointer across the table in rows 1 cm apart.
+- In every frame the light must keep its margin and move at most 1 cm more than its goal. It must end back on its loop.
+- Without the guard, the pointer takes the light 14 mm into the jade, to the middle of its tube. It takes it 41 mm into the soap and 58 mm into a candle.
+- The 4 mm margin keeps a small change to the loop, the light's height or the knot's place from taking the light inside.
+- The near clip of the shadow views does not matter for these solids. It is a thousandth of the range, 3 mm here. The solids draw one side, so their shadows hold only their far sides.

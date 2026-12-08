@@ -31,10 +31,10 @@ import {
 } from '@null3d/engine';
 
 /** Seconds with no pointer movement before the steered object eases back to its scripted path. */
-const IDLE = 3;
+export const IDLE = 3;
 /** How fast steering eases in and out, and how fast the point follows the pointer, for math.damp. */
-const EASE = 3;
-const FOLLOW = 12;
+export const EASE = 3;
+export const FOLLOW = 12;
 /** How far a press may move, in CSS pixels, and still point: the engine's own limits for a click. */
 const MOUSE_SLOP = 2;
 const FINGER_SLOP = 10;
