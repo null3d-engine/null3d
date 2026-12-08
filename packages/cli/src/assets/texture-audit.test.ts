@@ -723,18 +723,23 @@ describe('assets texture-audit', () => {
 		async () => {
 			// SheenChair's occlusion page encodes as ETC1S, whose dark limit is 40. A fill with the PNG
 			// limit leaves islands at risk on it. ToyCar's maps include a UASTC normal map.
-			for (const [folder, name] of [
-				['sources/khronos/SheenChair/glTF-Binary', 'SheenChair.glb'],
-				['sources/khronos/ToyCar/glTF-Binary', 'ToyCar.glb'],
-			] as const) {
+			const optimizeAndAudit = async (name: string, sample: string) => {
 				const out = join(scratch, name.replace('.glb', '').toLowerCase());
-				expect((await run('optimize', samplePath(`${folder}/${name}`), out)).code).toBe(0);
+				expect((await run('optimize', sample, out)).code).toBe(0);
 				log.mockClear();
 				error.mockClear();
 				const { code, json } = await audit(join(out, name));
 				expect([name, json?.atRisk]).toEqual([name, 0]);
 				expect(code).toBe(0);
-			}
+			};
+			await optimizeAndAudit(
+				'SheenChair.glb',
+				samplePath('sources/khronos/SheenChair/glTF-Binary/SheenChair.glb'),
+			);
+			await optimizeAndAudit(
+				'ToyCar.glb',
+				samplePath('sources/khronos/ToyCar/glTF-Binary/ToyCar.glb'),
+			);
 		},
 		scaledBudget(180_000),
 	);

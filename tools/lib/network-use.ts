@@ -133,6 +133,12 @@ export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'example.com', why: 'example addresses in error messages, never fetched' },
 	{ host: 'www.w3.org', why: 'the SVG namespace name, which makes no request' },
 	{ host: 'null3d.invalid', why: 'a reserved name that builds a cache key and never resolves' },
+	{ host: 'root.invalid', why: 'a stand-in root in address checks, which never resolves' },
+	{
+		host: 'other-root.invalid',
+		why: 'a second stand-in root, so a check can read a name from another root',
+	},
+	{ host: 'cdn.example', why: 'a stand-in host in help text, which never resolves' },
 	{ host: 'github.com', why: 'a link in a message or the help text' },
 	{ host: 'www.google.com', why: 'a link to install Chrome, printed when it is missing' },
 	{
