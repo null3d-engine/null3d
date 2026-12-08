@@ -4648,7 +4648,14 @@ impl SceneSettings {
                 fog
             },
             aerial: self.aerial(y, output.exposure),
-            clock: self.clock,
+            // The lit channel's shader reads the view's channel from the clock's spare, so a frame
+            // draws one value in place of every lit color while that view shows.
+            clock: [
+                self.clock[0],
+                self.clock[1],
+                self.clock[2],
+                self.debug_view.lit_channel(),
+            ],
             camera_world: [x, y, z, 0.0],
             target_size: [width, height, 1.0 / width, 1.0 / height],
             camera_range: [
@@ -5006,6 +5013,7 @@ pub(crate) const fn reads_material_maps(template: u32) -> bool {
         || template == template::PROBE_GRID_MAPS
         || template == template::DECAL_MAPS
         || template == template::LIGHT_MAP_VIEW_MAPS
+        || template == template::DEBUG_LIT_CHANNEL_MAPS
         || template >= template::CUSTOM_FIRST
 }
 

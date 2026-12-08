@@ -103,6 +103,10 @@ export class SceneEnvironment implements ViewHolder {
 	private coefficientsOf: Environment | null = null;
 	/** True while the scene has an environment. */
 	on = false;
+	/** @internal The environment that the scene shows, or null. */
+	private current: Environment | null = null;
+	/** @internal The turn of the environment about the scene. */
+	private readonly rotation: [number, number, number] = [0, 0, 0];
 
 	constructor(private readonly core: CoreMemory) {
 		core.holdViews(this);
@@ -128,6 +132,11 @@ export class SceneEnvironment implements ViewHolder {
 			values.set(environment.sh, ENVIRONMENT_VALUE_SH);
 			this.coefficientsOf = environment;
 		}
+		this.current = environment;
+		const rotation = options?.rotation;
+		this.rotation[0] = rotation?.[0] ?? 0;
+		this.rotation[1] = rotation?.[1] ?? 0;
+		this.rotation[2] = rotation?.[2] ?? 0;
 		const status = this.core.glue.setEnvironment(environment ? environment.texture.handle : 0);
 		this.core.check(status, CALL, 'an environment', true);
 		this.on = environment !== null;
@@ -141,6 +150,15 @@ export class SceneEnvironment implements ViewHolder {
 	/** True while the scene has an environment whose intensity is above 0, which lights surfaces. */
 	get lights(): boolean {
 		return this.on && this.intensity > 0;
+	}
+
+	/** @internal The environment and the values that the scene lights with, for the pixel probe. */
+	state(): {
+		environment: Environment | null;
+		intensity: number;
+		rotation: readonly [number, number, number];
+	} {
+		return { environment: this.current, intensity: this.intensity, rotation: this.rotation };
 	}
 
 	/**

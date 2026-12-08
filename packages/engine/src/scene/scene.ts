@@ -2385,11 +2385,12 @@ export class Light extends Object3D {
 	 */
 	readonly unitScale = new Float64Array(1).fill(1);
 	/**
-	 * @internal The intensity that `setIntensity` hands to its helper. The setter stores it in the
-	 * light's own typed array rather than in the core's call values, whose view takes calls to
-	 * reach, so its bytecode stays within the size that the browser's middle tier inlines at any
-	 * depth: a sketch's step that the browser inlines into a larger callback then still inlines
-	 * the setter, and the fraction never becomes a number object of its own.
+	 * @internal The light's intensity in its own unit, from its creation and kept current by
+	 * `setIntensity`. The setter stores it in the light's own typed array rather than in the core's
+	 * call values, whose view takes calls to reach, so its bytecode stays within the size that the
+	 * browser's middle tier inlines at any depth: a sketch's step that the browser inlines into a
+	 * larger callback then still inlines the setter, and the fraction never becomes a number
+	 * object of its own.
 	 */
 	readonly intensityIn = new Float64Array(1);
 	/**
@@ -2402,6 +2403,11 @@ export class Light extends Object3D {
 	 * and its color and its ground color are above black. A new light is white at intensity 1.
 	 */
 	shine = LIGHT_SHINE_INTENSITY | LIGHT_SHINE_COLOR | LIGHT_SHINE_GROUND;
+	/**
+	 * @internal The distance in meters past which the light gives no light, from its creation and
+	 * kept current by `setRange`. Only the lights that fade with distance read it.
+	 */
+	readonly rangeIn = new Float64Array(1);
 	/**
 	 * @internal The picture that `setImage` or `setMap` set and that is not written yet, if any, so
 	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
@@ -2698,6 +2704,7 @@ export class DirectionalLight extends Light {
 export class PointLight extends Light {
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2737,6 +2744,7 @@ export class SpotLight extends Light {
 
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2890,6 +2898,7 @@ export class RectAreaLight extends Light {
 
 	/** Sets the distance in meters from the light's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -3035,6 +3044,7 @@ export class TubeLight extends Light {
 
 	/** Sets the distance in meters from the tube's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -6039,9 +6049,12 @@ export class Scene implements ViewHolder {
 			throw error;
 		}
 		light.unitScale[0] = intensityScale(type, intensityUnit);
+		// The creation intensity in the light's own unit, which `setIntensity` keeps current.
+		light.intensityIn[0] = options.intensity ?? 1;
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;
+		if (ranged) light.rangeIn[0] = options.range ?? 0;
 		if (area) this.loadAreaTables();
 		for (const [key, which] of LIGHT_NUMBERS) {
 			const value = options[key];
@@ -6286,6 +6299,23 @@ export class Scene implements ViewHolder {
 			},
 		);
 		return this.reflectionProbes.create(options, 'scene.createReflectionProbe');
+	}
+
+	/** @internal The scene's environment and its values, for the pixel probe. */
+	probeEnvironment(): ReturnType<SceneEnvironment['state']> {
+		return (
+			this.sceneEnvironment?.state() ?? { environment: null, intensity: 0, rotation: [0, 0, 0] }
+		);
+	}
+
+	/** @internal The live reflection probe whose box holds `point`, or null. */
+	probeReflectionProbeAt(point: readonly number[]): ReflectionProbe | null {
+		return this.reflectionProbes?.at(point) ?? null;
+	}
+
+	/** @internal True while the scene sets a light probe grid. */
+	get probeGridOn(): boolean {
+		return this.sceneProbeGrid?.on === true;
 	}
 
 	/**
@@ -6537,6 +6567,32 @@ export class Scene implements ViewHolder {
 	 * GPU pass cannot draw, and finds the texture coordinates of a pixel that it did pick.
 	 */
 	private pickByRay(x: number, y: number, frame: number): PickHit | null {
+		const hit = this.rayHitAt(x, y, frame);
+		if (hit === null) return null;
+		const uv = hit.uv;
+		return {
+			object: hit.object as PickHit['object'],
+			instance: hit.instance,
+			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
+			hasUv: hit.hasUv === true,
+		};
+	}
+
+	/**
+	 * @internal The full ray hit at a point of the canvas, from the camera of `frame`, or of the
+	 * camera as it stands for a frame below 0. The pixel probe reads the triangle, the point and the
+	 * mesh's own normal and texture coordinates from it. The hit object is reused, so a caller copies
+	 * what it keeps before another raycast.
+	 */
+	probeRayHit(x: number, y: number): RaycastHit | null {
+		return this.rayHitAt(x, y, this.core.glue.pickFrame());
+	}
+
+	/**
+	 * Casts the ray of a canvas point, as [`Self::pickByRay`] describes, and returns the hit object
+	 * itself, which each call reuses.
+	 */
+	private rayHitAt(x: number, y: number, frame: number): RaycastHit | null {
 		const active = this.activeCamera;
 		const live = active !== undefined && active.destroyedFrame === -1 ? active : undefined;
 		// The ray and hit are made once, when the first pick needs them.
@@ -6549,6 +6605,9 @@ export class Scene implements ViewHolder {
 				normal: [0, 0, 0],
 				uv: [0, 0],
 				hasUv: false,
+				uv1: [0, 0],
+				hasUv1: false,
+				meshNormal: [0, 0, 0],
 				distance: 0,
 				triangle: -1,
 			};
@@ -6578,13 +6637,7 @@ export class Scene implements ViewHolder {
 		if (!this.raycast(ray.origin, ray.direction, { layers }, hit) || hit.object === null) {
 			return null;
 		}
-		const uv = hit.uv;
-		return {
-			object: hit.object,
-			instance: hit.instance,
-			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
-			hasUv: hit.hasUv === true,
-		};
+		return hit;
 	}
 
 	/**

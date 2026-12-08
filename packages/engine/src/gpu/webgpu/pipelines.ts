@@ -125,6 +125,8 @@ import {
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
 	TEMPLATE_DEBUG_LINES,
+	TEMPLATE_DEBUG_LIT_CHANNEL,
+	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
 	TEMPLATE_DEBUG_VIEW,
 	TEMPLATE_DECAL,
 	TEMPLATE_DECAL_MAPS,
@@ -227,6 +229,8 @@ import {
 } from '../../generated/gpu';
 import {
 	DEBUG_LINES_SHADER,
+	DEBUG_LIT_CHANNEL_MAPS_SHADER,
+	DEBUG_LIT_CHANNEL_SHADER,
 	DEBUG_VIEW_SHADER,
 	type DeviceShaders,
 	LIGHT_MAP_VIEW_MAPS_SHADER,
@@ -1892,6 +1896,25 @@ export class Pipelines {
 			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW_MAPS, {
 				label: 'light map view',
 				shader: LIGHT_MAP_VIEW_MAPS_SHADER,
+				pipeline: 'main',
+				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
+				meshLocations: [0, 1, 2, 3],
+				vertexBuffers: INSTANCE_BUFFERS,
+			});
+			// The lit channels: the standard material's own shading, with the frame's channel drawn
+			// in place of the color. The maps build binds the material's maps as the standard
+			// material's maps template does.
+			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL, {
+				label: 'lit channel',
+				shader: DEBUG_LIT_CHANNEL_SHADER,
+				pipeline: 'main',
+				layouts: [LAYOUT_FRAME],
+				meshLocations: [0, 1],
+				vertexBuffers: INSTANCE_BUFFERS,
+			});
+			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL_MAPS, {
+				label: 'lit channel maps',
+				shader: DEBUG_LIT_CHANNEL_MAPS_SHADER,
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 				meshLocations: [0, 1, 2, 3],

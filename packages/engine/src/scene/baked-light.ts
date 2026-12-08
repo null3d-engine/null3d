@@ -298,6 +298,14 @@ export interface LightMapData {
 	readonly report: LightMapReport | undefined;
 	/** The warnings that the load raised, which the console shows too. */
 	readonly warnings: readonly EngineWarning[];
+	/** @internal How the radiance file encodes its texels, which the pixel probe reads. */
+	readonly encoding?: 'rgb8' | 'rgba16float';
+	/**
+	 * @internal The radiance payload as the load's padding left it, which the pixel probe samples.
+	 * A development build keeps it: a texel takes three bytes in an `rgb8` map and eight in an
+	 * `rgba16float` one.
+	 */
+	readonly radiance?: Uint8Array;
 }
 
 /** The characters of base64, with the one or two padding characters at its end. */

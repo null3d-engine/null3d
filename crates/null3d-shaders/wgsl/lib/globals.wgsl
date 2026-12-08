@@ -238,6 +238,9 @@ struct MaterialRow {
     /// then the thickness map's, each a negative value where the map draws nothing. The third is
     /// the least radiance that a light map texel draws, divided by the bake's scale, or 0 for none.
     volume: vec4f,
+    /// The scale that a light map's file carries its light at, apart from the material's intensity:
+    /// the first float. The debug views compare a texel with the black threshold at this scale.
+    light_map_bake: vec4f,
     /// The transforms of the maps of the row slots from the second up, two `vec4f`s each: the 2 x 3
     /// matrix's row that gives u, then the row that gives v. The base color map's two rows are
     /// `Material::uv_u` and `Material::uv_v`, in the values that every shader reads. A map whose

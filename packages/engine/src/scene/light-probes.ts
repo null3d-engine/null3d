@@ -282,7 +282,6 @@ const CALL = 'setLightProbeGrid';
 export class SceneLightProbeGrid implements ViewHolder {
 	private values: Float32Array | undefined;
 	private generation = -1;
-
 	constructor(private readonly core: CoreMemory) {
 		core.holdViews(this);
 	}

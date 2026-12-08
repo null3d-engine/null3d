@@ -14,7 +14,7 @@
 // its alpha. The page names the material, the view and the switches by
 // message, and the sketch answers each with 'settled' once the scene's pipelines are built. The
 // page builds nothing else, so the test keeps no reference image.
-import { defineSketch, type Material, type Textures } from '@null3d/engine';
+import { defineSketch, LightProbeGridData, type Material, type Textures } from '@null3d/engine';
 import { halfRadiance, lightMapUrl } from '../lib/light-map-files';
 import { LIGHT_MAP } from '../lib/lightmap-debug-layout';
 
@@ -144,6 +144,47 @@ function normalBytes(): Uint8Array {
 }
 
 /**
+ * The radiance for a map whose file scale is 2: the patch holds sRGB byte 6, which the scale lifts
+ * to a lit radiance, and the rest is lit, so the zero view must not mark the patch.
+ */
+function scaledRadianceBytes(): Uint8Array {
+	const bytes = radianceBytes();
+	for (let y = patch.y; y < patch.y + patch.h; y++)
+		for (let x = patch.x; x < patch.x + patch.w; x++) {
+			const at = (y * width + x) * 3;
+			bytes.set([6, 6, 6], at);
+		}
+	return bytes;
+}
+
+/** A base color map with no alpha in its lower half, so a masked material cuts that half. */
+function holeBytes(): Uint8Array {
+	const side = 4;
+	const bytes = new Uint8Array(side * side * 4);
+	for (let y = 0; y < side; y++)
+		for (let x = 0; x < side; x++) {
+			const at = (y * side + x) * 4;
+			bytes.set([255, 255, 255, y < side / 2 ? 255 : 0], at);
+		}
+	return bytes;
+}
+
+/** A light probe grid of one level everywhere over the quad, as the lights around it would bake. */
+function evenGrid(level: number): LightProbeGridData {
+	const probes = 8;
+	const baked = new Float32Array(probes * 12);
+	for (let probe = 0; probe < probes; probe++) baked.fill(level, probe * 12, probe * 12 + 3);
+	return new LightProbeGridData(
+		new Float32Array([-3, -2, -1]),
+		new Float32Array([6, 4, 2]),
+		[2, 2, 2],
+		baked,
+		new Float32Array(probes).fill(1),
+		new Float32Array(probes),
+	);
+}
+
+/**
  * A quad that fills the orthographic view of a 4:3 canvas, whose first texture coordinates run
  * from the top left, so the light map's first row lies along the canvas's top edge.
  */
@@ -160,15 +201,14 @@ export default defineSketch(
 	async ({ scene, materials, geometry, textures, assets, quality, page, debug }) => {
 		quality.set({ governor: false });
 		scene.setBackground('#000000');
-		scene.setActiveCamera(
-			scene.createOrthographicCamera({
-				height: 2,
-				near: 0.1,
-				far: 20,
-				position: [0, 0, 5],
-				target: [0, 0, 0],
-			}),
-		);
+		const camera = scene.createOrthographicCamera({
+			height: 2,
+			near: 0.1,
+			far: 20,
+			position: [0, 0, 5],
+			target: [0, 0, 0],
+		});
+		scene.setActiveCamera(camera);
 		const room = await assets.builtinEnvironment('room');
 
 		const radiance = radianceBytes();
@@ -215,6 +255,11 @@ export default defineSketch(
 			}),
 		};
 		const flat = solid(textures, 2, [0, 0, 0, 255], 'linear');
+		const hole = textures.fromData({ width: 4, height: 4, colorSpace: 'srgb', data: holeBytes() });
+		const scaledMap = await assets.loadLightMap(
+			lightMapUrl({ width, height, scale: 2, radiance: scaledRadianceBytes() }),
+			{ padding: 0 },
+		);
 		const rgbm = textures.fromData({ width, height, colorSpace: 'linear', data: rgbmBytes() });
 		const byName: Record<string, () => Material> = {
 			// The light-mapped quad, made again on each message, so a switch must reach a new material.
@@ -243,6 +288,45 @@ export default defineSketch(
 			// The same light map under a least radiance, which the plain view shows in dark texels.
 			floor: () =>
 				materials.standard({ ...look, lightMapMinRadiance: LIGHT_MAP.lightMapMinRadiance }),
+			// The map placed at half its width and a quarter of its width along u, so a pixel reads
+			// a texel to its left.
+			placed: () =>
+				materials.standard({ ...look, lightMapRepeat: [0.5, 1], lightMapOffset: [0.25, 0] }),
+			// A coat over the light-mapped surface, which the environment lights.
+			// A layered material takes no light map, so the coat draws a plain surface under the environment.
+			coat: () =>
+				materials.standard({
+					color: '#ffffff',
+					roughness: 0.4,
+					clearcoat: 1,
+					clearcoatRoughness: 0.2,
+				}),
+			// A layer under the light map whose alpha cuts the canvas's lower half.
+			mask: () => materials.standard({ ...look, map: hole, alphaMode: 'mask', alphaCutoff: 0.5 }),
+			// The map whose file scale is 2, with a byte-6 patch that the scale makes lit.
+			scaled: () => materials.standard({ ...base, lightMap: scaledMap.texture }),
+			// The quad with a vertex colour, which the channel's build leaves out.
+			vertex: () => materials.standard({ ...look, color: '#ffffff', vertexColors: true }),
+			// A sheen above a plain surface, which the channel's build leaves out.
+			sheen: () =>
+				materials.standard({
+					color: '#ffffff',
+					roughness: 0.6,
+					sheenColor: '#ffffff',
+					sheenRoughness: 0.5,
+				}),
+			// A surface that passes light through to its other side, which the build leaves out.
+			lightThrough: () =>
+				materials.standard({ color: '#ffffff', roughness: 0.6, diffuseTransmission: 0.5 }),
+			// A blended surface in the weighted layer, which the build leaves out.
+			weighted: () =>
+				materials.standard({
+					color: '#ffffff',
+					roughness: 0.6,
+					alphaMode: 'blend',
+					blending: 'weighted',
+					opacity: 0.6,
+				}),
 		};
 		const shape = quad();
 		const mesh = scene.createMesh({ mesh: geometry.fromArrays(shape), material: mapped() });
@@ -251,26 +335,89 @@ export default defineSketch(
 			material: mapped(),
 		});
 		withSecondSet.setVisible(false);
+		const colours = new Float32Array([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1]);
+		const withColours = scene.createMesh({
+			mesh: geometry.fromArrays({ ...shape, colors: colours }),
+			material: mapped(),
+		});
+		withColours.setVisible(false);
+		// One row with values of its own, which the channel's build leaves out.
+		const withRows = scene.createInstances(geometry.fromArrays(shape), 1, {
+			material: mapped(),
+			values: true,
+		});
+		withRows.setActiveCount(0);
+		// A light that adds to the frame's light, and a grid, so the share's total can be seen.
+		const area = scene.createRectAreaLight({
+			position: [0, 0, 2],
+			target: [0, 0, 0],
+			width: 2,
+			height: 2,
+			range: 10,
+			intensity: 0,
+		});
+		const grid = evenGrid(1);
 
 		// Each message names a material as 'material:<name>', a view as 'view:<name>', or a switch as
 		// 'lightMaps:on|off', 'lightMapDirections:on|off' or 'metalEnvironment:<mode>'.
-		page.onMessage((message) => {
-			if (typeof message !== 'string') return;
-			const [what = '', value = ''] = message.split(':');
-			if (what === 'material') {
-				const make = byName[value];
-				if (!make) throw new Error(`the sketch has no material '${value}'`);
-				const second = value === 'secondSet';
-				(second ? withSecondSet : mesh).setMaterial(make());
-				mesh.setVisible(!second);
-				withSecondSet.setVisible(second);
-				scene.setEnvironment(value === 'metal' ? room : null);
-			} else if (what === 'view') debug.view(value);
-			else if (what === 'lightMaps') debug.lightMaps(value === 'on');
-			else if (what === 'lightMapDirections') debug.lightMapDirections(value === 'on');
-			else if (what === 'metalEnvironment')
-				debug.metalEnvironment(value as 'material' | 'off' | 'on');
-			else throw new Error(`the sketch reads no message '${message}'`);
+		page.onMessage((message, data) => {
+			try {
+				if (message === 'pixel-probe') {
+					const { x, y } = data as { x: number; y: number };
+					void debug.probePixel(x, y).then(
+						(probe) => page.post('probed', probe),
+						(error) => page.post('probe-failed', String(error)),
+					);
+					return;
+				}
+				if (typeof message !== 'string') return;
+				const [what = '', value = ''] = message.split(':');
+				if (what === 'material') {
+					const make = byName[value];
+					if (!make) throw new Error(`the sketch has no material '${value}'`);
+					const second = value === 'secondSet';
+					const coloured = value === 'vertex';
+					const target = second ? withSecondSet : coloured ? withColours : mesh;
+					target.setMaterial(make());
+					mesh.setVisible(!second && !coloured);
+					withSecondSet.setVisible(second);
+					withColours.setVisible(coloured);
+					withRows.setActiveCount(0);
+					scene.setEnvironment(value === 'metal' ? room : null);
+				} else if (what === 'environment') {
+					scene.setEnvironment(value === 'room' ? room : null);
+				} else if (what === 'light') {
+					area.setVisible(value !== 'hidden');
+					area.setLayers(value === 'elsewhere' ? 2 : value === 'other' ? 4 : 1);
+					area.setRange(value === 'short' ? 1 : 10);
+					area.setIntensity(value === 'off' ? 0 : 8);
+				} else if (what === 'camera') {
+					camera.setLayers(value === 'two' ? 1 | 4 : 1);
+				} else if (what === 'batch') {
+					const on = value === 'on';
+					withRows.setActiveCount(on ? 1 : 0);
+					mesh.setVisible(!on);
+					withSecondSet.setVisible(false);
+					withColours.setVisible(false);
+				} else if (what === 'grid') {
+					if (value === 'on')
+						scene.setLightProbeGrid({
+							texture: grid.toTexture(textures),
+							origin: grid.origin,
+							spacing: grid.spacing,
+							counts: grid.counts,
+						});
+					else scene.setLightProbeGrid(null);
+				} else if (what === 'view') debug.view(value);
+				else if (what === 'lightMaps') debug.lightMaps(value === 'on');
+				else if (what === 'lightMapDirections') debug.lightMapDirections(value === 'on');
+				else if (what === 'metalEnvironment')
+					debug.metalEnvironment(value as 'material' | 'off' | 'on');
+				else throw new Error(`the sketch reads no message '${message}'`);
+			} catch (error) {
+				page.post('sketch-error', String(error));
+				throw error;
+			}
 			void scene.warmUp().then(() => page.post('settled'));
 		});
 		page.post('ready');

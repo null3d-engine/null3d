@@ -1002,7 +1002,7 @@ export class Assets {
 				decoded++;
 				load.decodedTexture(directionTexture, loadAddresses[1] ?? loadAddresses[0]!);
 			}
-			return {
+			const data: LightMapData = {
 				width: map.width,
 				height: map.height,
 				scale: map.scale,
@@ -1012,7 +1012,12 @@ export class Assets {
 				metadata: file.metadata,
 				report: measured.report,
 				warnings,
+				...(DEV ? { encoding: map.encoding, radiance: map.radiance } : {}),
 			};
+			// The pixel probe samples the payloads of the map that a material draws, in a
+			// development build. A release build keeps none of them.
+			if (DEV) data.texture.lightMapData = data;
+			return data;
 		} catch (error) {
 			for (let k = decoded; k < expected; k++) load.failedTexture(loadAddresses[k]!);
 			throw error;

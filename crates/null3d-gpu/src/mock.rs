@@ -137,6 +137,7 @@ const fn binds_material_maps(template: u32) -> bool {
             | template::MOMENT_STANDARD_MAPS
             | template::DECAL_MAPS
             | template::LIGHT_MAP_VIEW_MAPS
+            | template::DEBUG_LIT_CHANNEL_MAPS
     )
 }
 

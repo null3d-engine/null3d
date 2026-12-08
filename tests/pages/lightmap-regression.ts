@@ -179,6 +179,39 @@ interface GridLight {
  * How `grid` changes the light of `before` over the quad from `x0, y0` to `x1, y1`, in linear light,
  * over the squares inside the quad's edge. Each figure is a share of a channel's light in `grid`.
  */
+/**
+ * How evenly `grid` adds light to `before` over the quad from `x0, y0` to `x1, y1`: the light added
+ * in each square inside the quad's edge, in linear light, gives the largest gap between two squares
+ * of one channel, as a share of that channel's mean light in `grid`.
+ */
+function gridSpread(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): number {
+	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
+	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
+	let spread = 0;
+	for (let c = 0; c < 3; c++) {
+		let least = Number.POSITIVE_INFINITY;
+		let most = Number.NEGATIVE_INFINITY;
+		let light = 0;
+		let count = 0;
+		for (let y = top + EDGE; y + SQUARE <= bottom - EDGE; y += SQUARE)
+			for (let x = left + EDGE; x + SQUARE <= right - EDGE; x += SQUARE) {
+				let added = 0;
+				for (let row = y; row < y + SQUARE; row++)
+					for (let column = x; column < x + SQUARE; column++) {
+						const at = 4 * (row * grid.width + column) + c;
+						const shown = LINEAR[grid.pixels[at] as number] as number;
+						added += shown - (LINEAR[before.pixels[at] as number] as number);
+						light += shown;
+						count++;
+					}
+				least = Math.min(least, added / (SQUARE * SQUARE));
+				most = Math.max(most, added / (SQUARE * SQUARE));
+			}
+		spread = Math.max(spread, (most - least) / (light / count));
+	}
+	return spread;
+}
+
 function gridLight(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): GridLight {
 	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
 	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
@@ -288,6 +321,40 @@ run('lightmap-regression', async () => {
 		}
 		return shown;
 	};
+	// The pixel probe: the page asks the sketch what the frame gives at a world point, and the
+	// sketch answers with the values that the lit channels and the light map's payloads give.
+	const probes: Record<string, unknown> = {};
+	const probeAt = (point: readonly [number, number]): Promise<unknown> =>
+		new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				off();
+				reject(new Error('the pixel probe answered nothing'));
+			}, 60_000);
+			const off = engine.onSketchMessage((name, data) => {
+				if (name !== 'probed' && name !== 'probe-failed') return;
+				clearTimeout(timer);
+				off();
+				if (name === 'probed') resolve(data);
+				else reject(new Error(String(data)));
+			});
+			const [x, y] = cssAt(point);
+			engine.postToSketch('pixel-probe', { x, y });
+		});
+	const texelPoint = (texel: readonly [number, number]): [number, number] => [
+		MAP.x0 + ((texel[0] + 0.5) / MAP.width) * (MAP.x1 - MAP.x0),
+		MAP.y1 - ((texel[1] + 0.5) / MAP.height) * (MAP.y1 - MAP.y0),
+	];
+	/** A world point in CSS pixels from the canvas's top-left corner, as the probe takes them. */
+	function cssAt([x, y]: readonly [number, number]): [number, number] {
+		if (canvas === null) throw new Error('the page has no canvas');
+		const width = canvas.clientWidth;
+		const height = canvas.clientHeight;
+		const viewWidth = (VIEW_HEIGHT * width) / height;
+		return [
+			((x + viewWidth / 2) / viewWidth) * width,
+			((VIEW_HEIGHT / 2 - y) / VIEW_HEIGHT) * height,
+		];
+	}
 	await swaps('');
 	// The least radiance lifts the map's zero and near-black blocks on each route that a sketch
 	// can give it. It runs before the probe and the grid add light of their own.
@@ -301,6 +368,15 @@ run('lightmap-regression', async () => {
 		negatives[name] = blocks(await show(name)).negative as Block;
 	// The map quad goes back to the map with its direction, which the grid's comparison reads.
 	await show('directional:half');
+	// The pixel probe draws the lit channels for a few frames, so only the page that asks for it
+	// runs it. The fixture still draws the half-float map with its direction and lights its metals
+	// with no environment, so the probe names each of the three faults before the room's probe
+	// arrives.
+	if (new URLSearchParams(location.search).has('probe')) {
+		probes.zeroRadiance = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		probes.opposed = await probeAt(texelPoint(TEXELS.opposed));
+		probes.metal = await probeAt(POINTS.metal);
+	}
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;
 	engine.postToSketch('probe');
@@ -319,6 +395,9 @@ run('lightmap-regression', async () => {
 	const gridLights: Record<string, GridLight> = {};
 	for (const [quad, corners] of Object.entries(GRID_QUADS))
 		gridLights[quad] = gridLight(underGrid['directional:half'] as Frame, probeOnly, corners);
+	const gridSpreads: Record<string, number> = {};
+	for (const [quad, corners] of Object.entries(GRID_QUADS))
+		gridSpreads[quad] = gridSpread(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
@@ -327,8 +406,10 @@ run('lightmap-regression', async () => {
 		steps,
 		reliefs,
 		gridLights,
+		gridSpreads,
 		floors,
 		negatives,
+		probes,
 		failures,
 	};
 });

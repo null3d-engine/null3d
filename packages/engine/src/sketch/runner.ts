@@ -262,6 +262,8 @@ export interface SketchCore {
 	threads: readonly (readonly [string, readonly number[]])[];
 	/** Asks the page to show or hide its stats overlay, or to change its options. */
 	showStats(show: StatsRequest): void;
+	/** Reads a pixel of the next drawn frame, for the development build's pixel probe. */
+	probePixel?(x: number, y: number): Promise<[number, number, number, number]>;
 	/**
 	 * Asks the page for at least `count` job workers, which it starts as the work grows, and
 	 * returns how many it has been asked for.
@@ -1206,6 +1208,7 @@ export class SketchRunner {
 		this.readViewport();
 		const host: DebugHost = {
 			showStats: sketch.showStats,
+			probePixel: sketch.probePixel,
 			metrics,
 			threads: sketch.threads,
 			sources: {

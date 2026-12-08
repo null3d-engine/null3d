@@ -1,14 +1,16 @@
 # D-451: Light-map debug views, switches and the pixel probe
 
-Status: decided. The three light-map views, the three switches and the debug start option are
-built, in development builds only. The pixel probe and the lit channels are pending.
+Status: decided. The three light-map views, the two lit channels, the three switches, the debug
+start option and the pixel probe are built, in development builds only.
 Task: none.
 
 Summary: Three development views, `lightmap`, `lightmap-direction` and `lightmap-zero`, draw with
 two templates of their own that share the debug view's shader. One template binds the material
 maps, and one marks a draw that has no light map. The light-map switches force values in the
 material rows that the core uploads, never in the core's own rows. So they reach materials made
-later, and a production page never calls them.
+later, and a production page never calls them. Two more views draw the lit shader's own shading
+with one value in place of the color, and `debug.probePixel` reads those channels and the frame's
+pixel back to name why a surface draws dark.
 
 ## Question
 
@@ -165,3 +167,117 @@ Options rejected:
   `createEngine` sets the same switches, and the address wins over it. The pages
   `docs/api/debug.md` and `docs/guides/debugging.md` and the develop skill describe them.
 - The pixel probe and the lit channels, which read the lit shader's own values, extend this record.
+
+## Extension: the lit channels and the pixel probe
+
+The debug view template binds no texture map, no environment and no reflection probe. So it cannot
+draw the light map's weight or the environment's share. Those values come from the lit shader's own
+shading. Two more views therefore draw with a development-only build of the lit shader. `lit.wgsl`
+builds it with the `DEBUG_CHANNEL` definition:
+
+- `lightmap-weight` draws the weight that the directional light map gives the surface, after the
+  normal map and the guard, as the weight over two. The shader records the weight that
+  `with_maps` computes. Mid-gray is a weight of 1, black removes the baked light and white doubles
+  it.
+- `environment-share` draws the share of the light that the environment and the reflection probes
+  give the surface, diffuse and reflection together. It is the luminance of their light, over the
+  luminance of the light that the channel's own build drew. The share is clamped to 0 to 1.
+  `light_surface` records both sums
+  after it adds the environment's light and before any exposure or tone mapping.
+
+The frame's clock carries the channel in its spare fourth value, as a number. The value is 1 for
+the weight, 2 for the environment's share and 3 for the shading normal. The probe sets the third
+while it reads the shading normal, which is not a public view.
+
+The shader branches on that value and writes the channel through `finish`, which applies the
+output's encoding. A display value of the weight over two therefore reads as that value in the
+frame's bytes.
+
+The channels draw two templates, one that binds the material's maps and one that binds none. Both
+are built from `lit.wgsl` in `shaders.ts`: only development builds import them, and a release page
+loads neither. A pair that the standard material does not draw, such as an unlit, sprite, particle,
+decal or custom pair, draws the light-map views' marker. It has no lit shading for the channel.
+
+`debug.probePixel(x, y)` runs on the sketch thread in a development build. It picks the surface at
+the point with the engine's pixel-exact pick. It casts the pick's ray for the hit triangle, the
+point, and the mesh's own normal and texture coordinates. It samples the light map's payloads and
+reads the lit channels' frames and the final frame back through the page's frame readback.
+
+The probe names the first cause of a dark surface, in this order:
+
+- near-black radiance, the decode of sRGB byte 8 at scale 1 (about 0.0024 linear), not only an
+  exact zero;
+- a stored direction that points below the mesh's normal;
+- a metal with no environment or probe that reaches it;
+- a light map on the second set of a mesh without one;
+- no light regime.
+
+A development build keeps each loaded light map's radiance payload beside the direction payload
+that it keeps anyway. The figure is width times height texels, of three bytes for an `rgb8` map and
+eight for an `rgba16float` one, on top of the GPU texture. A release build keeps none of it, and
+the probe refuses with [E1213].
+
+Options rejected:
+
+- **A debug template that reads the light map and the environment itself.** It would copy the lit
+  shader's guard, its normal map's frame, its environment and its probes. Two copies drift apart,
+  and the probe must report what the GPU drew, not a second implementation.
+- **A permutation bit for each channel.** Every one of the 32 bits names a feature already, and
+  the channels differ only in the value that the shader writes. The frame's clock spare names the
+  value with no pipeline of its own.
+- **A public `shading-normal` view.** It reports an internal value that the probe reads, and the
+  plan names five channels, not six.
+- **The probe sampling the normal map itself.** The shading normal depends on the tangent frame
+  that the GPU derives from the pixel's derivatives, which the sketch thread does not have. The
+  probe reads the shading normal from a lit channel instead.
+
+### Round 2: the placement, the scale, the share's coverage and the split
+
+The probe reads the texel that the frame draws. After the material's map transform it applies the
+map's own `lightMapRepeat` and `lightMapOffset`, as the lit shader's `light_map_at` does, and then
+the file's scale. A placed map therefore reports the radiance and direction that the lit surface
+shows.
+
+The near-black mark of the zero view and the probe's verdict share one unit: the decoded radiance
+after the file's scale and before `lightMapIntensity`. The strength in a material's row is the
+intensity times the scale, so the row now carries the scale alone in the float beside the map
+transforms (`LIGHT_MAP_BAKE_SCALE`). The view multiplies the stored texel by it before the
+threshold. The float grew the uploaded material row from 592 bytes to 608, which the material docs
+record; the size and start budgets still pass.
+
+The environment share counts the environment's and the reflection probes' light alone: their
+diffuse irradiance and their reflection, with its multiple scattering. It leaves out the bounce
+light and any screen-space or planar reflection. The total is the light that the channel's own
+shading drew, without the surface's own emissive light. The channel carries the standard
+material's skin, morph, index-read instance, tangent frame, displacement, parallax, bump and
+received shadows only. A pair with a feature the channel does not carry (an area light, a coat
+and sheen, a vertex colour, light through it, weighted blending, row values, an alpha test or a
+light probe grid) draws the shading without that feature's light, so its share is of the shading
+the channel drew, not of the frame's. The probe names every such feature of the picked pair that it
+checks in the answer's `limits` list, so a reader does not take the share for the frame's pixel. It
+does not check iridescence, anisotropy or an instance batch's row colours, which the channel also
+leaves out. The skin pass's subsurface scatter is not part of it either. The docs, the probe's TSDoc and this record say which
+light each side counts.
+
+Covering every lit bit was measured and rejected for now. Copying the lit and standard-maps
+permutation lists into the two channel entries, with two more entries for the probe grid, raises
+the manifest from 66,996 GLSL and 25,906 WGSL builds to 136,436 and 52,966. Because the channels
+must stay out of the device modules that a release page downloads, every build's composed text
+lands in the one development module, about 4.3 GB, which no typecheck or page build can read. The
+build count alone would be affordable; the module size is not. Lifting the limit needs the channel
+builds to be a first-use shader family, loaded by the renderer before the first channel pipeline,
+as the probe grid's and coat's families are. That is the next change after this work, with no
+promise of when; it keeps the release start unchanged. The split also writes the baked-light
+payload and the core constants that the channel's shading reads to files of their own in the
+development build; the size report names them as parts.
+
+A readback reads up to eight frames: the lit frame twice, the pick, and each channel twice. A
+scene that moves during the call can mix frames, and the docs say to probe a still frame. A held or
+paused page draws no new frame, so the probe refuses with E1213 rather than answer a channel that
+it never drew.
+
+The channels and the probe are development-only code, and the release bundles keep none of them.
+The release runner test builds the sketch runner both ways and checks that the development build
+holds the probe's verdict text and the release build does not. The release renderer test does the
+same for the debug views' and the lit channels' shader text, so a future change cannot pull the
+channels into a page that a release build serves.

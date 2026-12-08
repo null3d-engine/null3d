@@ -401,6 +401,7 @@ export interface Debug {
 	lightMaps(on?: boolean): void;
 	line(from: Vec3Like, to: Vec3Like, color?: ColorInput): void;
 	metalEnvironment(mode: DebugMetalEnvironment): void;
+	probePixel(x: number, y: number): Promise<PixelProbe>;
 	shadowCamera(camera?: Camera): void;
 	skeleton(object: Object3D, color?: ColorInput): void;
 	sphere(center: Vec3Like, radius: number, color?: ColorInput): void;
@@ -2031,6 +2032,46 @@ export interface PickHit {
 	object: QueryTarget;
 	uv?: Vec2Like;
 }
+
+export interface PixelProbe {
+	direction: [number, number, number] | null;
+	environment: PixelProbeEnvironment;
+	environmentShare: null | number;
+	guardedDirection: [number, number, number] | null;
+	instance: number;
+	limits: string[];
+	maps: PixelProbeMap[];
+	meshNormal: [number, number, number] | null;
+	object: null | string;
+	pixel: [number, number, number, number] | null;
+	point: [number, number, number];
+	radiance: [number, number, number] | null;
+	shadingNormal: [number, number, number] | null;
+	triangle: number;
+	uv: [number, number] | null;
+	verdict: PixelProbeVerdict;
+	weight: null | number;
+}
+
+export interface PixelProbeEnvironment {
+	environmentDiffuse: boolean;
+	intensity: number;
+	irradiance: [number, number, number] | null;
+	materialIntensity: number;
+	probe: null | number;
+	probeReflections: boolean;
+}
+
+export interface PixelProbeMap {
+	format: string;
+	height: number;
+	map: string;
+	slot: number;
+	uvSet: 0 | 1;
+	width: number;
+}
+
+export type PixelProbeVerdict = 'direction opposes the normal' | 'mesh lacks the light map UV set' | 'metal with no environment' | 'near-black radiance' | 'no light regime' | null;
 
 export interface PlaneOptions extends ShapeLevels {
 	height?: number;
@@ -4190,7 +4231,9 @@ declare const ENGINE_DEBUG_VIEWS: readonly [
 	"levels",
 	"lightmap",
 	"lightmap-direction",
-	"lightmap-zero"
+	"lightmap-zero",
+	"lightmap-weight",
+	"environment-share"
 ];
 
 declare const ERROR_FIXES: {

@@ -528,6 +528,11 @@ export class Texture {
 	 * map's repeat, which stretches its texture coordinates.
 	 */
 	bakeScale = 1;
+	/**
+	 * @internal The loaded light map that this texture draws, which the pixel probe samples in a
+	 * development build. A release build keeps none.
+	 */
+	lightMapData?: unknown;
 	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
 	residency = 0;
 	/**

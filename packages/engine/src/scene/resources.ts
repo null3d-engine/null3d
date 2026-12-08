@@ -100,6 +100,7 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
+	MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
 	MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
@@ -3344,6 +3345,8 @@ function writeValues(
 			if (DEV) warnLightMapStrength(strength, id, call);
 			numbers[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			numbers[0] = scaled.bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
 		}
 	}
 	if ('lightMapMinRadiance' in values) {
@@ -3732,6 +3735,10 @@ function sendOneNumber(
 		numbers[0] = scaled.bakeScale > 0 ? (numbers[0] as number) / scaled.bakeScale : 0;
 	}
 	sendValue(core, id, param, call);
+	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
+		core.callValues()[0] = scaled.bakeScale;
+		sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
+	}
 }
 
 /**
@@ -3865,10 +3872,13 @@ const INSPECTOR_NUMBERS = [
 	'ior',
 	'specularIntensity',
 	'envIntensity',
+	'clearcoat',
+	'transmission',
+	'diffuseTransmission',
 ] as const;
 
 /** The value of each of those numbers where a material's options leave it out. */
-const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1] as const;
+const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1, 0, 0, 0] as const;
 
 /**
  * The linear value of a specular color option in `out`, or none when it is not set. Its three
@@ -4509,6 +4519,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** The name that errors from `setUniform` give the call, made once. */
 	protected readonly oneCall: string;
 
+	/** @internal True while the material takes the environment's diffuse light, for the pixel probe. */
+	environmentDiffuse = true;
+	/** @internal True while the material reflects a reflection probe's light, for the pixel probe. */
+	probeReflections = true;
+
 	/**
 	 * @internal How far the material's displacement moves vertices at most, in the mesh's units,
 	 * which grows the bounds of objects with it: the farthest it has moved them, or 0.
@@ -4597,6 +4612,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal The alpha mode and the blending that the inspector shows. */
 	declare private inspectorAlphaMode: string;
 	declare private inspectorBlending: string;
+	/** @internal The sheen colour as linear RGB, where a call gave it. */
+	declare private inspectorSheen: Float64Array | undefined;
+	declare private inspectorSheenGiven: boolean;
+	/** @internal True when the material reads the mesh's vertex colours. */
+	declare private inspectorVertexColors: boolean;
+	/** @internal The light map's own repeat and offset, as the inspector read them. */
+	declare private inspectorMapPlacement: [number, number, number, number];
 
 	/**
 	 * Where each map sits on the texture coordinates, as `set` last gave them: for every slot, the
@@ -4684,6 +4706,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				out[INSPECTOR_NUMBERS[k] as string] = numbers[k] as number;
 		out.alphaMode = this.inspectorAlphaMode ?? 'opaque';
 		out.blending = this.inspectorBlending ?? 'normal';
+		if (this.inspectorSheenGiven) out.sheenColor = hexOf(this.inspectorSheen as Float64Array);
+		if (this.inspectorVertexColors) out.vertexColors = true;
+		const placement = this.inspectorMapPlacement;
+		if (placement !== undefined) {
+			out.lightMapRepeat = [placement[0], placement[1]];
+			out.lightMapOffset = [placement[2], placement[3]];
+		}
 		return out;
 	}
 
@@ -4731,6 +4760,40 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorAlphaMode = 'opaque';
 		if (creation.blending !== undefined) this.inspectorBlending = creation.blending;
 		else if (defaults) this.inspectorBlending = 'normal';
+		const sheenColor = (values as StandardValues).sheenColor;
+		if (sheenColor !== undefined) {
+			if (this.inspectorSheen === undefined) this.inspectorSheen = new Float64Array(3);
+			writeLinearColor(this.inspectorSheen, sheenColor, 'a material');
+			this.inspectorSheenGiven = true;
+		} else if (defaults) {
+			this.inspectorSheen = new Float64Array(3);
+			this.inspectorSheenGiven = true;
+		}
+		const vertexColors = (values as MaterialFeatures).vertexColors;
+		if (vertexColors !== undefined) this.inspectorVertexColors = vertexColors;
+		else if (defaults) this.inspectorVertexColors = false;
+		const repeat = values.lightMapRepeat;
+		const offset = values.lightMapOffset;
+		if (repeat !== undefined || offset !== undefined) {
+			const placement = this.inspectorMapPlacement ?? [1, 1, 0, 0];
+			if (repeat !== undefined) {
+				placement[0] = repeat[0];
+				placement[1] = repeat[1];
+			}
+			if (offset !== undefined) {
+				placement[2] = offset[0];
+				placement[3] = offset[1];
+			}
+			this.inspectorMapPlacement = placement;
+		} else if (defaults) this.inspectorMapPlacement ??= [1, 1, 0, 0];
+		// The pixel probe reads the two switches that say what the material takes from the light
+		// around it, which no number holds.
+		const environmentDiffuse = (values as StandardValues).environmentDiffuse;
+		if (environmentDiffuse !== undefined) this.environmentDiffuse = environmentDiffuse;
+		else if (defaults) this.environmentDiffuse = true;
+		const probeReflections = (values as StandardValues).probeReflections;
+		if (probeReflections !== undefined) this.probeReflections = probeReflections;
+		else if (defaults) this.probeReflections = true;
 	}
 
 	/** @internal The engine core's id. Throws E1101 once the material is destroyed or a swap freed it. */
@@ -4894,6 +4957,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			core.callValues()[0] =
 				bakeScale > 0 ? (this.lightMapMinRadiance[0] as number) / bakeScale : 0;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
+			core.callValues()[0] = bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
 		}
 		state.options = next;
 		this.noteLighting();

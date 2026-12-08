@@ -172,7 +172,7 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 A mesh without a second set gives its first set to such a map.
 
-A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates.
+A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, which grew the row from 592 bytes to 608.
 
 A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
 

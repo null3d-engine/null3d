@@ -79,6 +79,12 @@ const OPTIONS = [
 export class ReflectionProbe {
 	/** @internal The frame in which the probe was destroyed, or -1 while it lives. */
 	destroyedFrame = -1;
+	/** @internal The box that the probe lights, which the pixel probe tests. */
+	box: { min: readonly number[]; max: readonly number[] } = { min: [0, 0, 0], max: [0, 0, 0] };
+	/** @internal The probe's intensity, which its light takes. */
+	intensity = 1;
+	/** @internal The probe's priority where boxes overlap, which the pixel probe reports. */
+	priority = 0;
 
 	/** @internal */
 	constructor(
@@ -197,6 +203,9 @@ export class ReflectionProbes {
 			layers = 1,
 			priority = 0,
 		} = options;
+		probe.box = { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+		probe.intensity = intensity;
+		probe.priority = priority;
 		const flags =
 			(boxProjection ? C.REFLECTION_PROBE_BOX_PROJECTION : 0) |
 			(refresh === 'always' ? C.REFLECTION_PROBE_ALWAYS : 0);
@@ -223,6 +232,43 @@ export class ReflectionProbes {
 				'E1430',
 				`${call}() needs ${C.REFLECTION_PROBE_VIEWS} views of the scene for its captures, and the scene's passes leave fewer. Remove a scene pass or a reflection pass first.`,
 			);
+	}
+
+	/**
+	 * @internal The live probe whose box holds `point`: of two probes, the one with the higher
+	 * priority, and of two of the same priority, the one with the smaller box. Null for none.
+	 */
+	at(point: readonly number[]): ReflectionProbe | null {
+		let best: ReflectionProbe | undefined;
+		let bestPriority = Number.NEGATIVE_INFINITY;
+		let bestSize = Number.POSITIVE_INFINITY;
+		for (const probe of this.slots) {
+			if (probe === undefined || probe.destroyedFrame >= 0) continue;
+			const { min, max } = probe.box;
+			if (
+				(point[0] as number) < (min[0] as number) ||
+				(point[0] as number) > (max[0] as number) ||
+				(point[1] as number) < (min[1] as number) ||
+				(point[1] as number) > (max[1] as number) ||
+				(point[2] as number) < (min[2] as number) ||
+				(point[2] as number) > (max[2] as number)
+			)
+				continue;
+			const size =
+				((max[0] as number) - (min[0] as number)) *
+				((max[1] as number) - (min[1] as number)) *
+				((max[2] as number) - (min[2] as number));
+			if (
+				best === undefined ||
+				probe.priority > bestPriority ||
+				(probe.priority === bestPriority && size < bestSize)
+			) {
+				best = probe;
+				bestPriority = probe.priority;
+				bestSize = size;
+			}
+		}
+		return best ?? null;
 	}
 
 	/** @internal Removes every probe that still lives, as a scene's teardown does. */

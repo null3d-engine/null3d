@@ -12,6 +12,8 @@ import { INPUT_OFF_NOTES } from '../sketch/input-off';
 const DRAWING_CODE = 'debug lines. This frame left out';
 /** Text that only the light-map switches hold: the refusal of a metal environment mode. */
 const SWITCH_CODE = 'debug.metalEnvironment() got';
+/** Text that only the pixel probe holds: its verdict for a light map under the black threshold. */
+const PROBE_CODE = 'near-black radiance';
 /** Text that only the reading of `createEngine`'s `debug` option holds: its refusal. */
 const START_OPTION_CODE = 'true or false as lightMaps and lightMapDirections';
 /** Text that only the reading of the light-map address switches holds: the metal switch's name. */
@@ -33,6 +35,11 @@ describe('the release build of the sketch runner', () => {
 		expect(holds(release, DRAWING_CODE)).toBe(false);
 		expect(holds(development, SWITCH_CODE)).toBe(true);
 		expect(holds(release, SWITCH_CODE)).toBe(false);
+	});
+
+	it('holds none of the pixel probe', () => {
+		expect(holds(development, PROBE_CODE)).toBe(true);
+		expect(holds(release, PROBE_CODE)).toBe(false);
 	});
 
 	it('holds none of the notes of input that the page does not write', () => {

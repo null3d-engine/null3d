@@ -1894,13 +1894,14 @@ pub mod sizes {
     pub const MULTI_DRAW_RECORDS: u32 = 256;
     /// Materials in the material table.
     pub const MAX_MATERIALS: u32 = 1024;
-    /// Bytes of one material's row in the material table: thirty-seven `vec4f`s. The row holds the
+    /// Bytes of one material's row in the material table: thirty-eight `vec4f`s. The row holds the
     /// base values, the transmission's values, the attenuation's, the clear coat's, the sheen's,
     /// the diffuse transmission's, the subsurface scatter's, the iridescence's, the anisotropy's,
-    /// the light map's transform, the layers of the transmission and thickness maps, and the
-    /// transforms of the maps of the row's slots from the second up. On WebGL2 each row is a row
-    /// of thirty-seven `RGBA32_FLOAT` texels of a data texture.
-    pub const MATERIAL_BYTES: u32 = 592;
+    /// the light map's transform, the layers of the transmission and thickness maps, the file's
+    /// scale of the light map's light, and the transforms of the maps of the row's slots from the
+    /// second up. On WebGL2 each row is a row of thirty-eight `RGBA32_FLOAT` texels of a data
+    /// texture.
+    pub const MATERIAL_BYTES: u32 = 608;
     /// The map slots of a material: the textures of the [`super::layout::MATERIAL_MAPS`] layout,
     /// at bindings from 0, with each one's sampler at the bindings after every texture.
     pub const MAP_SLOTS: u32 = 8;
@@ -2366,6 +2367,13 @@ pub mod template {
     /// group after the frame's, as [`INSTANCED_STANDARD_MAPS`] does. Only development builds of
     /// the engine have it.
     pub const LIGHT_MAP_VIEW_MAPS: u32 = 107;
+    /// The lit channel views of instanced meshes whose material draws no map: the standard
+    /// material's own shading, with the frame's debug channel drawn in place of the color. Only
+    /// development builds of the engine have it.
+    pub const DEBUG_LIT_CHANNEL: u32 = 108;
+    /// [`DEBUG_LIT_CHANNEL`] for a material that draws maps, which it binds at the group after the
+    /// frame's, as [`INSTANCED_STANDARD_MAPS`] does. Only development builds of the engine have it.
+    pub const DEBUG_LIT_CHANNEL_MAPS: u32 = 109;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
@@ -2374,7 +2382,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 107] = [
+    pub const NAMES: [(&str, u32); 109] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2481,6 +2489,8 @@ pub mod template {
         ("SINGLE_DEPTH", SINGLE_DEPTH),
         ("LIGHT_MAP_VIEW", LIGHT_MAP_VIEW),
         ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
+        ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
+        ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2619,6 +2629,8 @@ pub mod groups {
         (template::DEBUG_VIEW, MESH),
         (template::LIGHT_MAP_VIEW, MESH),
         (template::LIGHT_MAP_VIEW_MAPS, MESH),
+        (template::DEBUG_LIT_CHANNEL, MESH),
+        (template::DEBUG_LIT_CHANNEL_MAPS, MESH),
         (template::BLOOM, own!(layout::BLOOM)),
         (template::FINAL_BLOOM, own!(layout::FINAL_BLOOM)),
         (template::EXPOSURE_LUMINANCE, own!(layout::EFFECT)),

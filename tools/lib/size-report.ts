@@ -431,6 +431,23 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
+	{
+		// The payload figures and the error type are shared modules: the bundler writes them to files
+		// of their own, which the baked-light part loads beside its own.
+		name: 'page-baked-light-payload.js',
+		module: 'baked-light/payload.js',
+		loadedBy: 'page-baked-light.js',
+	},
+	{
+		name: 'page-baked-light-engine-error.js',
+		module: 'errors/engine-error.ts',
+		loadedBy: 'page-baked-light.js',
+	},
+	{
+		name: 'page-baked-light-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'page-baked-light.js',
+	},
 	// The checks of a light map's payloads load only for a load that measures them.
 	{
 		name: 'page-light-map-checks.js',
@@ -450,6 +467,7 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
+	{ name: 'sketch-worker-core.js', module: 'generated/core.ts', loadedBy: 'sketch-worker.js' },
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
 	{
 		// The worker bootstrap's page copy. The page's start and its file loader both reach the
@@ -557,6 +575,21 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'sketch-worker-baked-light.js',
 		module: 'scene/baked-light.ts',
 		loadedBy: 'sketch-worker-assets.js',
+	},
+	{
+		name: 'sketch-worker-baked-light-payload.js',
+		module: 'baked-light/payload.js',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-baked-light-engine-error.js',
+		module: 'errors/engine-error.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-baked-light-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'sketch-worker.js',
 	},
 	{
 		name: 'sketch-worker-light-map-checks.js',
@@ -946,8 +979,11 @@ export function findEngineParts(
 	shaderParts: readonly string[] = SHADER_PARTS,
 ): Map<string, BuiltFile> {
 	const found = new Map<string, BuiltFile>();
+	// A part's module is relative to the engine's source, or to the package for one of the
+	// package's vendored scripts, such as the baked-light figures that the asset tool shares.
 	const holds = (file: BuiltFile, module: string) =>
-		file.sources.includes(posix.join(ENGINE_SOURCE, module));
+		file.sources.includes(posix.join(ENGINE_SOURCE, module)) ||
+		file.sources.includes(posix.join(ENGINE_PACKAGE, module));
 	for (const part of parts) {
 		if (part.loadedBy) continue;
 		const matches = files.filter((file) => holds(file, part.module));

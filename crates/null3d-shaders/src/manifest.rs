@@ -261,15 +261,16 @@ pub struct BuildCounts {
 /// transmission words. They also hold the relief materials of M2-J4, whose three bits make the
 /// standard material's maps builds 3.33 times as many. The shader build's shared tables are split
 /// (D-190), which keeps that growth out of every page's start. The count also holds the
-/// translucency bit and the two subsurface templates of M2-EX36, and the two templates of the
-/// light-map debug views (D-451). The implementation notes give the measurement and the reason to
+/// translucency bit and the two subsurface templates of M2-EX36, the two templates of the
+/// light-map debug views (D-451), and the two lit-channel templates of the pixel probe (D-451).
+/// The implementation notes give the measurement and the reason to
 /// raise a figure ([the count the manifest may not
 /// pass](../../../.dev/implementation-notes.md#the-count-the-manifest-may-not-pass)). A commit
 /// that adds builds on purpose raises the figure it passes and records why there. The test
 /// `the_manifests_builds_stay_within_the_recorded_figure` refuses a count past it.
 pub const BUILD_BUDGET: BuildCounts = BuildCounts {
-    glsl: 66_676,
-    wgsl: 25_814,
+    glsl: 66_996,
+    wgsl: 25_906,
 };
 
 impl Manifest {

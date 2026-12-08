@@ -1623,8 +1623,8 @@
       "category": "Helpers and debugging",
       "three": "three.js's Inspector add-on or developer tools extension, or code that walks scene.children to find an object while debugging",
       "status": "changed",
-      "target": "?inspect on the page in a development build; engine.inspect(call, args) from page code; bunx @null3d/cli mcp for a coding agent",
-      "notes": "The `?inspect` panel lists the scene as a tree and outlines the object that you select. It shows and changes the object's transform, and a mesh's base color, roughness, metalness and opacity. A change lasts until the page reloads, so copy the final values into the sketch. All three work in a development build only, because a production build leaves the channel out.",
+      "target": "?inspect on the page in a development build; engine.inspect(call, args) from page code; debug.probePixel(x, y) in a sketch; bunx @null3d/cli mcp for a coding agent",
+      "notes": "The `?inspect` panel lists the scene as a tree and outlines the object that you select. It shows and changes the object's transform, and a mesh's base color, roughness, metalness and opacity. A change lasts until the page reloads, so copy the final values into the sketch. `debug.probePixel` reports what one pixel draws: the light map's radiance and direction, the weight and the environment's share, and the light path, with a verdict that names why a surface is dark. All three work in a development build only, because a production build leaves the channel out.",
       "details": "`engine.inspect` runs the same calls from code, and the page answers capture itself with `{ png, bytes }`. The MCP server gives a coding agent the same calls, frame captures and the frame figures. A held page or a replay opens no panel.",
       "docs": "guides/debugging",
       "detect": "__THREE_DEVTOOLS__|from\\s+['\"][^'\"]*/inspector/Inspector(\\.js)?['\"]"

@@ -21,6 +21,8 @@ export const ENGINE_DEBUG_VIEWS = [
 	'lightmap',
 	'lightmap-direction',
 	'lightmap-zero',
+	'lightmap-weight',
+	'environment-share',
 ] as const;
 
 /**

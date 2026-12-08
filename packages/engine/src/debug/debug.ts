@@ -17,6 +17,141 @@ export type {
 } from './view-names';
 
 /**
+ * A texture map that the probed material draws, by its slot in the material's row.
+ *
+ * @category api/debug
+ */
+export interface PixelProbeMap {
+	/** The texture array slot that the map fills, from 0 to 7: base color, metal-rough, normal, occlusion, emissive, light, specular intensity and specular color. */
+	slot: number;
+	/** The material option that fills the slot, such as `lightMap`, `normalMap` or `map`. */
+	map: string;
+	/** The texels across of the texture. */
+	width: number;
+	/** The texels down of the texture. */
+	height: number;
+	/** How the texture stores its texels. */
+	format: string;
+	/** The texture coordinate set that the slot reads. */
+	uvSet: 0 | 1;
+}
+
+/**
+ * The light around the probed point: the scene's environment and the material's switches for it.
+ *
+ * @category api/debug
+ */
+export interface PixelProbeEnvironment {
+	/** The scene's environment intensity, or 0 without an environment. */
+	intensity: number;
+	/** The material's `envIntensity`. */
+	materialIntensity: number;
+	/** The material's `environmentDiffuse`. */
+	environmentDiffuse: boolean;
+	/** The material's `probeReflections`. */
+	probeReflections: boolean;
+	/** The slot of the reflection probe whose box holds the point, or null for none. */
+	probe: number | null;
+	/**
+	 * The environment's irradiance at the point's mesh normal, in linear light, or null without an
+	 * environment. The value comes from the environment's spherical harmonics, which the sketch
+	 * thread reads.
+	 */
+	irradiance: [number, number, number] | null;
+}
+
+/**
+ * The first cause that the pixel probe found for a dark surface, or null when it found none.
+ *
+ * @category api/debug
+ */
+export type PixelProbeVerdict =
+	| 'near-black radiance'
+	| 'direction opposes the normal'
+	| 'metal with no environment'
+	| 'mesh lacks the light map UV set'
+	| 'no light regime'
+	| null;
+
+/**
+ * What `debug.probePixel` reports at a point of the canvas: what the light map gives the surface
+ * there, the guarded direction and its weight, the light around the surface, and the pixel that the
+ * frame drew. Development builds only.
+ *
+ * @category api/debug
+ */
+export interface PixelProbe {
+	/** The object or batch that the pixel shows, as its description, or null where it shows nothing. */
+	object: string | null;
+	/** The row of a batch, or -1 for an object of the scene. */
+	instance: number;
+	/** The index of the hit triangle in its mesh, or -1. */
+	triangle: number;
+	/** Where on the surface the pixel landed, in world space. */
+	point: [number, number, number];
+	/**
+	 * Where on the surface, as the light map's texture coordinates at the hit: the second set where
+	 * the map reads it, else the first. Null when the mesh has neither.
+	 */
+	uv: [number, number] | null;
+	/**
+	 * The light map's radiance at the point, in linear light, after the engine's padding, the
+	 * material's map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's
+	 * scale, before `lightMapIntensity` and before any least-radiance floor, or null without a
+	 * light map.
+	 */
+	radiance: [number, number, number] | null;
+	/**
+	 * The direction that the light map stores at the point, as the GPU reads it, or null without a
+	 * directional map.
+	 */
+	direction: [number, number, number] | null;
+	/** The mesh's interpolated vertex normal at the point, or null. */
+	meshNormal: [number, number, number] | null;
+	/** The shading normal that the frame drew, read back from the lit channel, or null. */
+	shadingNormal: [number, number, number] | null;
+	/** The stored direction after the guard: mirrored into the hemisphere and leaned. */
+	guardedDirection: [number, number, number] | null;
+	/** The direction weight that the frame drew, read back from the lit channel, or null. */
+	weight: number | null;
+	/**
+	 * The share of the light that the environment and the reflection probes give: their diffuse
+	 * light and their reflection, with the reflection's multiple scattering, over the light that
+	 * the channel's shading drew. The numerator leaves out the bounce light, the grid's light and
+	 * any screen-space or planar reflection, and the total leaves out the surface's own emissive
+	 * light. The channel carries the standard material's skin, morph, instance, tangent,
+	 * displacement, parallax, bump and shadow features. It leaves out an area light, a coat and
+	 * sheen, a vertex colour, light through the surface, weighted blending, row values, an alpha
+	 * test and a light probe grid, so while `limits` is not empty the share is of the light that
+	 * the channel drew, not of the frame's pixel. 0 to 1, or null.
+	 */
+	environmentShare: number | null;
+	/**
+	 * The features that the pair uses, the channels' builds leave out and the probe checks, in
+	 * this order: `'an area light'`, `'a coat'`, `'a sheen'`, `'vertex colours'`, `'light through
+	 * the surface'`, `'weighted blending'`, `'row values'`, `'an alpha test'` and `'a light probe
+	 * grid'`. Each one is a feature that the channel's build does not carry, so it can change the
+	 * frame's light without changing the light that the channel drew, and it makes the environment
+	 * share a share of the channel's shading rather than of the final pixel. The channel also
+	 * leaves out iridescence, anisotropy and an instance batch's row
+	 * colours, which the probe does not check, so an empty list does not by itself prove that the
+	 * share is of the frame's pixel. The area-light and grid checks are scene-level: an area light
+	 * must be visible, share a layer with the camera and reach the point, and the grid is named
+	 * only for a lit pair that takes diffuse light, not for a metal or a layered pair. Empty when
+	 * the pair uses none of the checked features.
+	 */
+	limits: string[];
+	/** The light around the point. */
+	environment: PixelProbeEnvironment;
+	/** The maps that the material draws, by slot. */
+	maps: PixelProbeMap[];
+	/** The final pixel's red, green, blue and alpha, from 0 to 255, or null when unread. */
+	pixel: [number, number, number, number] | null;
+	/** The first cause of a dark surface, or null. */
+	verdict: PixelProbeVerdict;
+}
+
+/**
  * Options for `debug.grid`.
  *
  * @category api/debug
@@ -64,6 +199,28 @@ export interface DebugLightOptions {
  * @category api/debug
  */
 export interface Debug {
+	/**
+	 * Reads what the frame shows at a point of the canvas, which the development build only draws:
+	 * the object and triangle under the point, the light map's radiance and direction there, the
+	 * guarded direction and its weight, the light around the surface, the material's maps, and the
+	 * pixel that the frame drew. `x` and `y` are CSS pixels from the canvas's top-left corner, as
+	 * `scene.pick` takes them. The probe draws the lit channels for a few frames while it reads
+	 * them, so the view flickers; it reads up to eight frames, so probe a scene that holds still.
+	 * A development build keeps each light map's radiance payload in memory for it. A release
+	 * build, and a held or paused page, refuses the call with E1213.
+	 *
+	 * The answer's `verdict` names the first cause that the probe found for a dark surface: near
+	 * black radiance, a direction that opposes the normal, a metal that takes no light around it, a
+	 * mesh that lacks the light map's texture coordinates, or no light regime.
+	 *
+	 * The channel builds leave out some light that a frame draws. The answer's `limits` names each
+	 * such feature that the pair uses and the probe checks: an area light, a coat, a sheen, vertex
+	 * colours, light through the surface, weighted blending, row values, an alpha test or a light
+	 * probe grid. It does not check iridescence, anisotropy or an instance batch's row colours,
+	 * which the channel also leaves out. While that list is not empty, `environmentShare` is the
+	 * environment's share of the light that the channel drew, not of the frame's pixel.
+	 */
+	probePixel(x: number, y: number): Promise<PixelProbe>;
 	/**
 	 * Shows an overlay of frame figures over a right-hand corner of the canvas, or hides it with
 	 * `false`: the GPU path, the quality preset, the render scale, the frame rates, CPU time per

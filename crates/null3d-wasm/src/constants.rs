@@ -764,7 +764,7 @@ pub mod query {
     pub const RAY_FLOATS: u32 = 6;
 
     /// Numbers per hit record.
-    pub const HIT_FLOATS: u32 = 15;
+    pub const HIT_FLOATS: u32 = 21;
     /// The object's slot, or 0 for a batch row.
     pub const HIT_SLOT: u32 = 0;
     /// The batch's id, or 0 for an object.
@@ -786,6 +786,13 @@ pub mod query {
     /// 1 when the ray met the back of the triangle, whose own normal points along the ray, and 0
     /// when it met the front.
     pub const HIT_BACK_FACING: u32 = 14;
+    /// The second texture coordinates at the hit, two numbers: NaN when the hit has none.
+    pub const HIT_UV1: u32 = 15;
+    /// 1 when the hit carries second texture coordinates, 0 when it does not.
+    pub const HIT_HAS_UV1: u32 = 17;
+    /// The mesh's interpolated vertex normal at the hit, in the world, three numbers: NaN when the
+    /// hit has none.
+    pub const HIT_MESH_NORMAL: u32 = 18;
 
     /// The closest hit.
     pub const CLOSEST: u32 = 0;
@@ -969,6 +976,9 @@ pub fn typescript() -> String {
                 ("HIT_UV", query::HIT_UV),
                 ("HIT_HAS_UV", query::HIT_HAS_UV),
                 ("HIT_BACK_FACING", query::HIT_BACK_FACING),
+                ("HIT_UV1", query::HIT_UV1),
+                ("HIT_HAS_UV1", query::HIT_HAS_UV1),
+                ("HIT_MESH_NORMAL", query::HIT_MESH_NORMAL),
                 ("CLOSEST", query::CLOSEST),
                 ("ANY", query::ANY),
                 ("ALL", query::ALL),
@@ -1220,6 +1230,9 @@ pub fn typescript() -> String {
                 ("LIGHT_MAP", debug_view::code::LIGHT_MAP),
                 ("LIGHT_MAP_DIRECTION", debug_view::code::LIGHT_MAP_DIRECTION),
                 ("LIGHT_MAP_ZERO", debug_view::code::LIGHT_MAP_ZERO),
+                ("LIGHT_MAP_WEIGHT", debug_view::code::LIGHT_MAP_WEIGHT),
+                ("ENVIRONMENT_SHARE", debug_view::code::ENVIRONMENT_SHARE),
+                ("SHADING_NORMAL", debug_view::code::SHADING_NORMAL),
             ],
         ),
         // The bits of the debug switches that `setDebugRows` takes.
@@ -1319,6 +1332,7 @@ pub fn typescript() -> String {
                     "LIGHT_MAP_MIN_RADIANCE",
                     param::LIGHT_MAP_MIN_RADIANCE as u32,
                 ),
+                ("LIGHT_MAP_BAKE_SCALE", param::LIGHT_MAP_BAKE_SCALE as u32),
                 ("ENV_INTENSITY", param::ENV_INTENSITY as u32),
                 ("UV_U", param::UV_U as u32),
                 ("UV_V", param::UV_V as u32),

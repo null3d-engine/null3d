@@ -31,6 +31,18 @@ pub trait Triangles {
     fn triangle_uv(&self, _i: u32) -> Option<[[f32; 2]; 3]> {
         None
     }
+    /// The second texture coordinates of triangle `i`'s three corners, in the order that
+    /// [`Triangles::triangle`] gives them, or `None` for a mesh with no second texture coordinate
+    /// set. A query blends them across the triangle for a hit's `uv1`.
+    fn triangle_uv1(&self, _i: u32) -> Option<[[f32; 2]; 3]> {
+        None
+    }
+    /// The vertex normals of triangle `i`'s three corners, in the order that
+    /// [`Triangles::triangle`] gives them, or `None` for a mesh without them. A query blends and
+    /// normalizes them for a hit's interpolated normal.
+    fn triangle_normal(&self, _i: u32) -> Option<[[f32; 3]; 3]> {
+        None
+    }
 }
 
 /// The corner at `index` of a position array with three floats per vertex, or NaN when the index

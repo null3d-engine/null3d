@@ -3,17 +3,20 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-seven `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
 //! into a `Material`, with the light map's least radiance beside them. Only the builds that let
 //! light through read the next two, the transmission's
 //! values; only the builds of layered materials read the next two, the clear coat's and the
 //! sheen's; only the builds that let light through a thin surface read the one after, the diffuse
-//! transmission's values; and only the skin pass's builds read the one after that, the scatter
-//! distances of the subsurface blur. The vec4f after them holds a light map's transform, and the
+//! transmission's values; only the skin pass's builds read the one after that, the scatter
+//! distances of the subsurface blur; only the iridescence builds read the one after that, the
+//! film's values; and only the anisotropy builds read the one after it. The vec4f after them
+//! holds a light map's transform, and the
 //! spare float of the transmission's vec4f holds the direction map's layer. The next vec4f holds
 //! the layers of the transmission and thickness maps, which sample the specular slots' arrays, and
-//! the light map's least radiance divided by the bake's scale. The
+//! the light map's least radiance divided by the bake's scale. The vec4f after it holds the file's
+//! scale of the light map's light in its first float. The
 //! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
 //! second up, two for each: the base color map's two rows sit with the values that every shader
 //! reads. The [`param`] module names where each value sits. A row also holds the texture array
@@ -743,16 +746,20 @@ pub mod param {
     /// the material's `lightMapMinRadiance` divided by the bake's scale, or 0 for no floor. It
     /// shares the volume's vec4f with the two map layers.
     pub const LIGHT_MAP_MIN_RADIANCE: usize = 74;
+    /// The scale of the light map's light that its file carries, apart from the material's
+    /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
+    /// texel with the black threshold at this scale, as the pixel probe does.
+    pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
     /// up. A map's own transform lets a file place each of its maps differently, as three.js keeps
     /// one transform for each texture.
-    pub const MAP_UV: usize = 76;
+    pub const MAP_UV: usize = 80;
     /// Floats that each map's transform takes in the row: its two rows and their spares.
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
-    pub const MAP_UV_TEXEL: u32 = 19;
+    pub const MAP_UV_TEXEL: u32 = 20;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -805,6 +812,7 @@ pub mod param {
             | ATTENUATION_DISTANCE
             | CLEARCOAT
             | CLEARCOAT_ROUGHNESS
+            | LIGHT_MAP_BAKE_SCALE
             | SHEEN_ROUGHNESS
             | DIFFUSE_TRANSMISSION
             | SUBSURFACE_RADIUS
@@ -1171,6 +1179,7 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::NORMAL_SCALE + 1] = 1.0;
     row[param::OCCLUSION_STRENGTH] = 1.0;
     row[param::LIGHT_MAP_INTENSITY] = 1.0;
+    row[param::LIGHT_MAP_BAKE_SCALE] = 1.0;
     row[param::EMISSIVE_INTENSITY] = 1.0;
     row[param::ENV_INTENSITY] = 1.0;
     row[param::UV_U] = 1.0;
