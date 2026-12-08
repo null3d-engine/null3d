@@ -3,6 +3,7 @@
 // red for the first sketch, green for the second, white for the first sketch's other start data,
 // and black for a failed setup, which leaves no half-built scene.
 import { expect, test } from '@playwright/test';
+import { ALONE } from '../lib/alone.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface Center {
@@ -96,8 +97,10 @@ const isGreen = (center: Center) => center.g > 160 && center.r < 90 && center.b 
 const isWhite = (center: Center) => center.r > 160 && center.g > 160 && center.b > 160;
 const isBlack = (center: Center) => center.r < 50 && center.g < 50 && center.b < 50;
 
+// The frame rate after the swap is a timing check, so these tests run alone: beside another test
+// on CI's shared cores, the measured frames are starved whatever the engine does.
 for (const gpu of ['webgpu', 'webgl2'] as const)
-	test(`a running engine swaps its scene in place, on ${gpu}`, async ({ page }) => {
+	test(`a running engine swaps its scene in place, on ${gpu}`, ALONE, async ({ page }) => {
 		test.setTimeout(240_000);
 		await page.goto(`scene-swap.html?gpu=${gpu}`);
 		const result = await pageResult<SwapResult>(page, 200_000);
