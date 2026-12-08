@@ -317,10 +317,16 @@ class WebGL2SceneRenderer implements Renderer {
 	}
 
 	destroy(): void {
+		const t0 = performance.now();
 		this.frames.abandon();
 		this.release.abort();
 		if (!this.gl.isContextLost()) this.timer?.destroy();
+		const t1 = performance.now();
 		this.backend.destroy();
+		const t2 = performance.now();
 		releaseContext(this.gl);
+		console.log(
+			`GRIDDBG webgl2 destroy: frames+timer ${Math.round(t1 - t0)} backend ${Math.round(t2 - t1)} lose ${Math.round(performance.now() - t2)} ms`,
+		);
 	}
 }
