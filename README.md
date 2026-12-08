@@ -38,7 +38,7 @@
     </picture>
   </a>
   <br />
-  <sub>Demos from null3d.dev, recorded in the browser. The speed test ran both engines in Chrome on the same laptop.</sub>
+  <sub>Demos from <a href="https://null3d.dev/demos/">null3d.dev</a></sub>
 </p>
 
 ## Why null3D
