@@ -126,36 +126,48 @@ async function run(page: import('@playwright/test').Page, gpu: string, c: Case) 
 	return result;
 }
 
-for (const { gpu, tier } of PATHS) {
-	test(`a local light close to a curved surface shadows only itself on ${tier}`, async ({
-		page,
-	}, testInfo) => {
-		test.setTimeout(600_000);
-		const software = testInfo.project.name === 'chromium-swiftshader';
-		const mostDeep = software ? MOST_DEEP_SOFTWARE : MOST_DEEP;
-		await page.setViewportSize({ width: 800, height: 600 });
-		for (const c of [...CLEAN, ...CONTROLS]) {
-			const result = await run(page, gpu, c);
-			expect(result.tier, c.name).toBe(tier);
-			expect([result.width, result.height], c.name).toEqual([800, 600]);
-			// The sphere fills much of the frame, so a mask of it proves the view drew it.
-			expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(100_000);
-			const deep = result.localShadow.deepShare;
-			if (c.leastDeep === undefined)
-				expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(mostDeep);
-			else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
-			// The lit frame shows the same surface: it must not show the acne that the view would.
-			if (c.lit !== false)
-				expect(
-					result.acne.darkShare,
-					`${c.name}: the lit frame's dark patches`,
-				).toBeLessThanOrEqual(MOST_LIT_DARK);
-			const share = (value: number) => `${(value * 100).toFixed(2)}%`;
-			console.log(
-				`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
-					`${share(deep)} half or darker of ${result.localShadow.pixels} px, ` +
-					`${share(result.acne.darkShare)} dark in the lit frame`,
-			);
-		}
-	});
-}
+// A software GPU may take a couple of minutes for each case, so the cases run in parts that each
+// fit the test's own limit.
+const PARTS: readonly (readonly [string, readonly Case[]])[] = [
+	['the front cases', CLEAN.slice(0, 4)],
+	['the other cases', CLEAN.slice(4)],
+	['the known shadows', CONTROLS],
+];
+
+for (const { gpu, tier } of PATHS)
+	for (const [part, cases] of PARTS)
+		test(`a local light close to a curved surface shadows only itself, ${part}, on ${tier}`, async ({
+			page,
+		}, testInfo) => {
+			test.setTimeout(600_000);
+			const software = testInfo.project.name === 'chromium-swiftshader';
+			const mostDeep = software ? MOST_DEEP_SOFTWARE : MOST_DEEP;
+			await page.setViewportSize({ width: 800, height: 600 });
+			for (const c of cases) {
+				const result = await run(page, gpu, c);
+				expect(result.tier, c.name).toBe(tier);
+				expect([result.width, result.height], c.name).toEqual([800, 600]);
+				// The sphere fills much of the frame, so a mask of it proves the view drew it.
+				expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(
+					100_000,
+				);
+				const deep = result.localShadow.deepShare;
+				if (c.leastDeep === undefined)
+					expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(
+						mostDeep,
+					);
+				else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
+				// The lit frame shows the same surface: it must not show the acne that the view would.
+				if (c.lit !== false)
+					expect(
+						result.acne.darkShare,
+						`${c.name}: the lit frame's dark patches`,
+					).toBeLessThanOrEqual(MOST_LIT_DARK);
+				const share = (value: number) => `${(value * 100).toFixed(2)}%`;
+				console.log(
+					`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
+						`${share(deep)} half or darker of ${result.localShadow.pixels} px, ` +
+						`${share(result.acne.darkShare)} dark in the lit frame`,
+				);
+			}
+		});
