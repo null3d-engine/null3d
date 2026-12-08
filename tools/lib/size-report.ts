@@ -442,11 +442,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'page-baked-light-engine-error.js',
 		module: 'errors/engine-error.ts',
 		loadedBy: 'page-baked-light.js',
+		alsoInStart: true,
 	},
 	{
 		name: 'page-baked-light-half-float.js',
 		module: 'scene/half-float.ts',
 		loadedBy: 'page-baked-light.js',
+		alsoInStart: true,
 	},
 	// The checks of a light map's payloads load only for a load that measures them.
 	{
@@ -467,7 +469,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
-	{ name: 'sketch-worker-core.js', module: 'generated/core.ts', loadedBy: 'sketch-worker.js' },
+	{
+		name: 'sketch-worker-core.js',
+		module: 'generated/core.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
 	{
 		// The worker bootstrap's page copy. The page's start and its file loader both reach the
@@ -585,11 +592,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'sketch-worker-baked-light-engine-error.js',
 		module: 'errors/engine-error.ts',
 		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
 	},
 	{
 		name: 'sketch-worker-baked-light-half-float.js',
 		module: 'scene/half-float.ts',
 		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
 	},
 	{
 		name: 'sketch-worker-light-map-checks.js',
@@ -606,7 +615,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'shared/images.ts',
 		loadedBy: 'sketch-worker.js',
 	},
-	{ name: 'sketch-worker-gpu.js', module: 'generated/gpu.ts', loadedBy: 'sketch-worker.js' },
+	{
+		name: 'sketch-worker-gpu.js',
+		module: 'generated/gpu.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
 	{ name: 'sketch-worker-tasks.js', module: 'shared/tasks.ts', loadedBy: 'sketch-worker-ktx2.js' },
 	// The worker bootstrap, which the first feature of a worker that starts one of its own loads.
 	{
