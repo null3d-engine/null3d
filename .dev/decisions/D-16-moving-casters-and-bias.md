@@ -402,6 +402,10 @@ The subsurface demo, recorded at 1,920 by 1,080 in Chrome on a Mac's GPU (WebGPU
 
 What remains of the cells is the knot's real shadow on itself, where one loop hides the light from another.
 
+The new move runs only for pixels whose triangle faces away from a spot or point light that casts shadows, in place of the biases. `bun run bench:gpu-check` ran three times on a Mac (Chrome, WebGPU) against main. In each run Chrome gave no GPU time on one or two of the four pages, so each run reports "not measured", but every page was measured in at least one run and none changed. S4 at Medium went from 2.04 to 2.01, 2.03 to 2.03 and 2.02 to 2.02 ms. S4 at High went from 3.49 to 3.45 ms. S6 at Medium went from 4.62 to 4.60 and 4.59 to 4.42 ms, and S6 at High from 4.90 to 4.98 and 5.02 to 4.83 ms. Every change is within its noise. The shader files grow by up to 100 bytes after Brotli.
+
+On a Mac's GPU, the 183 pictures of every scene with a spot or point light that casts shadows were drawn with main's shaders and with the fix. Only the new test and the subsurface demo on WebGPU moved by more than 2 of 255. The demo moved 0.066% of its pixels by more than 8 of 255, as single pixels at its silhouettes, and still matches its reference. A fresh reviewer judged the test's pictures, the demo's picture and frames of its video on par or better, with no acne, peter-panning or light let into a shadow.
+
 The sun has the same flaw. A ring that a shadowed sun shines through came out about 30% darker than with the sun's shadows off, with the receiver plane too. The sun's cascades are orthographic and much coarser than a point light's tile at a few centimeters, so it shows as an even darkening rather than cells. This fix leaves the sun as it is.
 
 The front-lit ring keeps the jagged line along the edge of its light that a coarse mesh's flat faces give to every engine's shadows ("the shadow terminator problem"). The fix does not make it worse.
