@@ -1,7 +1,7 @@
 // The still life of the subsurface demo, made in code: pillar candles with a sunken pool of wax,
 // teardrop flames, a dark room's walnut table and plaster wall, and a jade knot and a soap egg
 // beside the candles. The sketch gives the candles their materials and lights.
-import type { Geometry, SketchContext, Textures } from '@null3d/engine';
+import type { Geometry, SketchContext, Textures, Vec3Like } from '@null3d/engine';
 import { lathe, torusKnot } from '@null3d/geometry';
 
 /** Each candle's place on the table, its height and its radius in metres, and whether it burns. */
@@ -11,6 +11,34 @@ export const CANDLES = [
 	[0.2, -0.02, 0.22, 0.055, true],
 	[0.03, 0.02, 0.15, 0.05, false],
 ] as const;
+
+/** The jade knot: its curve's radius and its tube's, in metres, and its place and turn on the table. */
+export const KNOT = {
+	radius: 0.045,
+	tube: 0.014,
+	position: [0.2, 0.062, 0.14],
+	rotation: [0.38, 0.1, 0.05, 0.92],
+} as const;
+
+/** The soap egg: its radius in metres, how much taller than wide it is, and its place. */
+export const EGG = { radius: 0.042, stretch: 1.3, position: [-0.22, 0.054, 0.105] } as const;
+
+/** The height of the tea light's light above the table, inside its flame. */
+export const TEA_LIGHT_HEIGHT = 0.055;
+
+/**
+ * The tea light's place on the table at scene time `t`, into `out`: a slow loop past the candles
+ * that threads a gap in the jade knot and passes in front of the soap egg. The tea light's light
+ * casts shadows, and a light inside a closed mesh that casts them lights nothing outside it, so the
+ * room would go dark in the frame the light entered the jade or the soap. Its path keeps clear of
+ * both only within a few millimetres of the light's height.
+ */
+export function teaLightPath(t: number, out: Vec3Like): Vec3Like {
+	out[0] = 0.32 * Math.sin(t * 0.25);
+	out[1] = 0;
+	out[2] = 0.2 + 0.06 * Math.cos(t * 0.25);
+	return out;
+}
 
 /** A pillar candle of `height` and `radius`: a rounded lip around a pool of melted wax. */
 export function candleMesh(geometry: Geometry, height: number, radius: number) {
@@ -117,14 +145,18 @@ export function room({ scene, geometry, materials, textures }: SketchContext) {
 	});
 }
 
+/** The jade knot's mesh arrays. */
+export function knotArrays() {
+	const { radius, tube } = KNOT;
+	return torusKnot({ radius, tube, tubularSegments: 200, radialSegments: 28 });
+}
+
 /** A jade knot and a soap egg in front of the candles, whose light spreads under their surfaces. */
 export function ornaments({ scene, geometry, materials }: SketchContext) {
 	const shadows = { castShadows: true, receiveShadows: true };
 	// Jade: deep green, and its thin tube lets the flames' light through. Green spreads furthest.
 	scene.createMesh({
-		mesh: geometry.fromArrays(
-			torusKnot({ radius: 0.045, tube: 0.014, tubularSegments: 200, radialSegments: 28 }),
-		),
+		mesh: geometry.fromArrays(knotArrays()),
 		material: materials.standard({
 			color: '#0f4a2a',
 			roughness: 0.12,
@@ -133,13 +165,13 @@ export function ornaments({ scene, geometry, materials }: SketchContext) {
 			diffuseTransmission: 0.5,
 			diffuseTransmissionColor: '#2f9a5a',
 		}),
-		position: [0.2, 0.062, 0.14],
-		rotation: [0.38, 0.1, 0.05, 0.92],
+		position: KNOT.position,
+		rotation: KNOT.rotation,
 		...shadows,
 	});
 	// Soap: a pale egg whose light spreads warm and wide, and wraps a little round to its dark side.
 	scene.createMesh({
-		mesh: geometry.sphere({ radius: 0.042, widthSegments: 48, heightSegments: 32 }),
+		mesh: geometry.sphere({ radius: EGG.radius, widthSegments: 48, heightSegments: 32 }),
 		material: materials.standard({
 			color: '#f6eee4',
 			roughness: 0.35,
@@ -148,8 +180,8 @@ export function ornaments({ scene, geometry, materials }: SketchContext) {
 			diffuseTransmission: 0.35,
 			diffuseTransmissionColor: '#ffc89a',
 		}),
-		position: [-0.22, 0.054, 0.13],
-		scale: [1, 1.3, 1],
+		position: EGG.position,
+		scale: [1, EGG.stretch, 1],
 		...shadows,
 	});
 }

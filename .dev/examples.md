@@ -1262,3 +1262,10 @@ These points set the look:
 - One leaf texture serves three slots: its color as the base color map, its alpha as the diffuse transmission map, which lets less light through the veins, and so the veins show dark against the sun.
 - The lantern's lamp has an intensity of 0.4. Inside a sphere of 0.2 m, a brighter lamp turns the paper white.
 - The tulips' petals lean out at most 0.6 radians, so they open as cups. With the leaves' lean, up to 1.05 radians, they lie flat like umbrellas.
+
+## The subsurface demo (M2-EX36)
+
+The subsurface demo shows light under the surface of wax candles, a jade knot and a soap egg by candlelight ([D-153](decisions/D-153-subsurface-and-translucency.md)). A tea light that casts shadows moves on a scripted loop, and the pointer can lead it.
+
+- The loop passes through the jade knot, one of the demo's best moments (the owner's ruling), but its light threads a gap of the knot and never enters the tube. A shadowed point light inside a closed caster lights nothing outside it. The first loop put the light inside the tube twice and inside the soap egg once in each 25 s, and the whole room went dark and bright again in single frames ([Shadows](../docs/concepts/shadows.md#which-objects-cast-and-receive)).
+- The gap is narrow: the light keeps about 5 mm from the tube, at its height of 5.5 cm. A change of a few millimetres in that height, the loop or the knot's place takes the light into the jade again. `examples/subsurface/path.test.ts` samples the loop. It fails when the light comes within 4 mm of the tube or the egg, which is more than the shadow views' near clip of 3 mm, or when the loop no longer passes through the knot.

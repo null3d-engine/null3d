@@ -7,7 +7,16 @@
 // glows only from the others' light. A tea light follows the pointer across the table.
 import { defineSketch, type Mesh, type PointLight, vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
-import { CANDLES, candleMesh, flameMesh, ornaments, room, wickMesh } from './candles';
+import {
+	CANDLES,
+	candleMesh,
+	flameMesh,
+	ornaments,
+	room,
+	TEA_LIGHT_HEIGHT,
+	teaLightPath,
+	wickMesh,
+} from './candles';
 
 /** The point that the camera looks at, among the candles. */
 const TARGET = [0, 0.16, -0.04] as const;
@@ -126,11 +135,10 @@ export default defineSketch(async (ctx) => {
 				lamp.setIntensity(FLAME_LIGHT * flicker);
 				inner.setIntensity(FLAME_LIGHT * INNER_SHARE * flicker);
 			});
-			vec3.set(scripted, 0.3 * Math.sin(t * 0.25), 0, 0.2 + 0.08 * Math.cos(t * 0.25));
-			view.steer(vec3.copy(at, scripted));
+			view.steer(vec3.copy(at, teaLightPath(t, scripted)));
 			tea.setPosition(at[0], 0, at[2]);
 			teaFlame.setPosition(at[0], 0.023, at[2]);
-			teaLight.setPosition(at[0], 0.06, at[2]);
+			teaLight.setPosition(at[0], TEA_LIGHT_HEIGHT, at[2]);
 		},
 	};
 });
