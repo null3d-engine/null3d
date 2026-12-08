@@ -38,6 +38,12 @@ interface LocalShadowResult {
 
 /** The most of the lit surface's pixels that the view may show in half shadow or darker. */
 const MOST_DEEP = 0.005;
+/**
+ * The same bound on a software GPU, which compares depths less exactly: more of the terminator
+ * where the light meets the sphere at a steep angle lands in half shadow. The fault that this case
+ * catches hid the whole lit face, many times either bound.
+ */
+const MOST_DEEP_SOFTWARE = 0.02;
 /** The most of the lit surface's pixels that the lit frame may show much darker than its neighbours. */
 const MOST_LIT_DARK = 0.02;
 
@@ -123,8 +129,10 @@ async function run(page: import('@playwright/test').Page, gpu: string, c: Case) 
 for (const { gpu, tier } of PATHS) {
 	test(`a local light close to a curved surface shadows only itself on ${tier}`, async ({
 		page,
-	}) => {
+	}, testInfo) => {
 		test.setTimeout(600_000);
+		const software = testInfo.project.name === 'chromium-swiftshader';
+		const mostDeep = software ? MOST_DEEP_SOFTWARE : MOST_DEEP;
 		await page.setViewportSize({ width: 800, height: 600 });
 		for (const c of [...CLEAN, ...CONTROLS]) {
 			const result = await run(page, gpu, c);
@@ -135,7 +143,7 @@ for (const { gpu, tier } of PATHS) {
 			const deep = result.localShadow.deepShare;
 			if (c.leastDeep === undefined)
 				expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(
-					MOST_DEEP,
+					mostDeep,
 				);
 			else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
 			// The lit frame shows the same surface: it must not show the acne that the view would.
