@@ -1678,7 +1678,7 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     feature_allocations(
         &mut world,
         "the probe grid",
-        &[template::PROBE_GRID, template::PROBE_GRID_MAPS],
+        &[template::INSTANCED_LIT],
         move |world, frame| {
             world
                 .renderer

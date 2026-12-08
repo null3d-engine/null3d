@@ -190,8 +190,6 @@ import {
 	TEMPLATE_PICK_MAPS,
 	TEMPLATE_PICK_RESOLVE,
 	TEMPLATE_PICK_TEXTURE_MAPS,
-	TEMPLATE_PROBE_GRID,
-	TEMPLATE_PROBE_GRID_MAPS,
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
 	TEMPLATE_SHADOW_DEPTH,
@@ -1446,14 +1444,6 @@ export class Pipelines {
 		}
 		for (const [id, label, shader, meshLocations, layouts] of [
 			[TEMPLATE_INSTANCED_LIT, 'lit', shaders.lit, [0, 1], [LAYOUT_FRAME]],
-			[TEMPLATE_PROBE_GRID, 'probe grid', shaders.probe_grid, [0, 1], [LAYOUT_FRAME]],
-			[
-				TEMPLATE_PROBE_GRID_MAPS,
-				'probe grid maps',
-				shaders.probe_grid_maps,
-				[0, 1, 2, 3],
-				[LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
-			],
 			[TEMPLATE_INSTANCED_UNLIT, 'unlit', shaders.unlit, [0], [LAYOUT_FRAME]],
 			[TEMPLATE_INSTANCED_TEXCOORDS, 'texcoords', shaders.texcoords, [0, 2], [LAYOUT_FRAME]],
 			[

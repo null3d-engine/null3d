@@ -3195,10 +3195,6 @@ impl FrameBuilder for CpuCulledRenderer {
         let area_switched = self
             .settings
             .update_area_shading(&mut self.pipelines, input.pipelines_built);
-        // Lit meshes switch to or from the light probe grid's templates.
-        let probe_switched = self
-            .settings
-            .update_probe_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
         let wanted = LayoutWanted {
             outlines,
@@ -3210,7 +3206,6 @@ impl FrameBuilder for CpuCulledRenderer {
             || input.structure_changed
             || !self.layout.built
             || area_switched
-            || probe_switched
             || shadows != self.layouts_shadowed
             || wanted.outlines != self.layouts_outlined
             || wanted.scatters != self.layouts_scattered

@@ -119,7 +119,6 @@ pub mod piece_check;
 pub mod pieces;
 pub mod pipelines;
 pub mod probe_grid;
-pub mod probe_shading;
 pub mod probes;
 pub mod queries;
 pub mod readback;

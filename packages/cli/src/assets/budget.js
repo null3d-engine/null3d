@@ -1229,7 +1229,6 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			for (const api of API_NAMES) {
 				const own = pipelineKeysOf(draw, {
 					receiveShadows,
-					probeGrid: scene.probeGrid,
 					materials: kept.has(draw.material?.getName() ?? '') ? 'file' : entry.materials,
 					prepass: apis[api].causes.length > 0 ? apis[api].prepass : 'off',
 					surfaceMask: apis[api].causes.includes('bounce light'),
