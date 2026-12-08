@@ -4,7 +4,7 @@
 import type { Geometry, SketchContext, Textures, Vec3Like } from '@null3d/engine';
 import { lathe, torusKnot } from '@null3d/geometry';
 
-/** Each candle's place on the table, its height and its radius in metres, and whether it burns. */
+/** Each candle's place on the table, its height and its radius in meters, and whether it burns. */
 export const CANDLES = [
 	[-0.16, -0.05, 0.3, 0.06, true],
 	[0.02, -0.16, 0.42, 0.07, true],
@@ -12,7 +12,7 @@ export const CANDLES = [
 	[0.03, 0.02, 0.15, 0.05, false],
 ] as const;
 
-/** The jade knot: its curve's radius and its tube's, in metres, and its place and turn on the table. */
+/** The jade knot: its curve's radius and its tube's, in meters, and its place and turn on the table. */
 export const KNOT = {
 	radius: 0.045,
 	tube: 0.014,
@@ -20,7 +20,7 @@ export const KNOT = {
 	rotation: [0.38, 0.1, 0.05, 0.92],
 } as const;
 
-/** The soap egg: its radius in metres, how much taller than wide it is, and its place. */
+/** The soap egg: its radius in meters, how much taller than wide it is, and its place. */
 export const EGG = { radius: 0.042, stretch: 1.3, position: [-0.22, 0.054, 0.105] } as const;
 
 /** The height of the tea light's light above the table, inside its flame. */
@@ -31,7 +31,7 @@ export const TEA_LIGHT_HEIGHT = 0.055;
  * that threads a gap in the jade knot and passes in front of the soap egg. The tea light's light
  * casts shadows, and a light inside a closed mesh that casts them lights nothing outside it, so the
  * room would go dark in the frame the light entered the jade or the soap. Its path keeps clear of
- * both only within a few millimetres of the light's height.
+ * both only within a few millimeters of the light's height.
  */
 export function teaLightPath(t: number, out: Vec3Like): Vec3Like {
 	out[0] = 0.32 * Math.sin(t * 0.25);

@@ -13,16 +13,16 @@ const STEP = 1 / 120;
 /** The loop's length in seconds. */
 const LOOP = 8 * Math.PI;
 /**
- * How far the light keeps from either surface, in metres. A point light's shadow views clip what
+ * How far the light keeps from either surface, in meters. A point light's shadow views clip what
  * lies nearer than a thousandth of its range, 3 mm for the tea light, so a wall that close would
  * vanish from its shadows.
  */
 const CLEARANCE = 0.004;
-/** How close to the knot's centre the loop passes, in metres, so that it goes through the knot. */
+/** How close to the knot's center the loop passes, in meters, so that it goes through the knot. */
 const THROUGH = 0.02;
 
-/** The points of the knot's tube's centre line, in world space. */
-function knotCentreLine(): Float32Array {
+/** The points of the knot's tube's center line, in world space. */
+function knotCenterLine(): Float32Array {
 	const { positions, normals } = knotArrays();
 	const world = mat4.compose(mat4.create(), KNOT.position, KNOT.rotation, [1, 1, 1]);
 	const out = new Float32Array(positions.length);
@@ -41,7 +41,7 @@ function knotCentreLine(): Float32Array {
 }
 
 test("the tea light's loop threads the jade knot and passes the soap egg without its light entering either", () => {
-	const line = knotCentreLine();
+	const line = knotCenterLine();
 	const [kx, ky, kz] = KNOT.position;
 	const [ex, ey, ez] = EGG.position;
 	const at = vec3.create();
@@ -52,9 +52,9 @@ test("the tea light's loop threads the jade knot and passes the soap egg without
 		teaLightPath(t, at);
 		const [x, , z] = at as unknown as [number, number, number];
 		const y = TEA_LIGHT_HEIGHT;
-		const centre = Math.hypot(x - kx, y - ky, z - kz);
-		nearest = Math.min(nearest, centre);
-		if (centre < 0.15)
+		const center = Math.hypot(x - kx, y - ky, z - kz);
+		nearest = Math.min(nearest, center);
+		if (center < 0.15)
 			for (let i = 0; i < line.length; i += 3) {
 				const gap =
 					Math.hypot(
