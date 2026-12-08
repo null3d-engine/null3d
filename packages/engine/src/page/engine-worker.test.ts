@@ -280,6 +280,13 @@ test('a worker that ends with an error event is reported once it had started', a
 	expect(failures.map(([error]) => error.code)).toEqual(['E1404']);
 });
 
+test('a stop of a worker that failed before it settles at once, and is not clean', async () => {
+	const { threw, engineWorker } = await started('render');
+	threw('boom');
+	await engineWorker.stopDrawing();
+	expect(engineWorker.cleanStop).toBe(false);
+});
+
 test('a request that the worker never answers fails once its wait has passed the limit', async () => {
 	const { engineWorker, sent } = await started('render');
 	const timers = heldTimers();
@@ -445,6 +452,9 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		);
 		expect(error?.code).toBe('E1405');
 		expect(failures).toEqual([]);
+		// The copy that never ran never answers a stop either, so the stop settles at once.
+		await engineWorker.stopDrawing();
+		expect(engineWorker.cleanStop).toBe(false);
 	} finally {
 		timers.restore();
 	}

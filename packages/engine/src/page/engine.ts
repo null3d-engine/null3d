@@ -1718,6 +1718,7 @@ export class EngineWorker {
 						// the page to wait for a worker that may never answer.
 						this.retryTimer = setTimeout(() => {
 							this.retryTimer = undefined;
+							markStopped();
 							failed(this.stalledFailure());
 							this.answerStop?.();
 						}, RETRY_REPLY_MS);
@@ -1817,7 +1818,8 @@ export class EngineWorker {
 
 	/**
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
-	 * where it draws. Settles once it answers or fails.
+	 * where it draws. Settles once it answers or fails, or at once when it failed before the call: a
+	 * worker that failed never answers.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
@@ -1825,7 +1827,7 @@ export class EngineWorker {
 			this.answerStop = resolve;
 		});
 		this.send({ type: 'stop-drawing' } satisfies RendererRequest);
-		return answered;
+		return Promise.race([answered, this.stoppedPromise]);
 	}
 
 	/** True when the worker answered the page's stop, so it is in a state to start again. */
