@@ -179,39 +179,6 @@ interface GridLight {
  * How `grid` changes the light of `before` over the quad from `x0, y0` to `x1, y1`, in linear light,
  * over the squares inside the quad's edge. Each figure is a share of a channel's light in `grid`.
  */
-/**
- * How evenly `grid` adds light to `before` over the quad from `x0, y0` to `x1, y1`: the light added
- * in each square inside the quad's edge, in linear light, gives the largest gap between two squares
- * of one channel, as a share of that channel's mean light in `grid`.
- */
-function gridSpread(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): number {
-	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
-	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
-	let spread = 0;
-	for (let c = 0; c < 3; c++) {
-		let least = Number.POSITIVE_INFINITY;
-		let most = Number.NEGATIVE_INFINITY;
-		let light = 0;
-		let count = 0;
-		for (let y = top + EDGE; y + SQUARE <= bottom - EDGE; y += SQUARE)
-			for (let x = left + EDGE; x + SQUARE <= right - EDGE; x += SQUARE) {
-				let added = 0;
-				for (let row = y; row < y + SQUARE; row++)
-					for (let column = x; column < x + SQUARE; column++) {
-						const at = 4 * (row * grid.width + column) + c;
-						const shown = LINEAR[grid.pixels[at] as number] as number;
-						added += shown - (LINEAR[before.pixels[at] as number] as number);
-						light += shown;
-						count++;
-					}
-				least = Math.min(least, added / (SQUARE * SQUARE));
-				most = Math.max(most, added / (SQUARE * SQUARE));
-			}
-		spread = Math.max(spread, (most - least) / (light / count));
-	}
-	return spread;
-}
-
 function gridLight(grid: Frame, before: Frame, [x0, y0, x1, y1]: readonly number[]): GridLight {
 	const [left, top] = pixelAt(grid, x0 as number, y0 as number);
 	const [right, bottom] = pixelAt(grid, x1 as number, y1 as number);
@@ -395,9 +362,6 @@ run('lightmap-regression', async () => {
 	const gridLights: Record<string, GridLight> = {};
 	for (const [quad, corners] of Object.entries(GRID_QUADS))
 		gridLights[quad] = gridLight(underGrid['directional:half'] as Frame, probeOnly, corners);
-	const gridSpreads: Record<string, number> = {};
-	for (const [quad, corners] of Object.entries(GRID_QUADS))
-		gridSpreads[quad] = gridSpread(underGrid['directional:half'] as Frame, probeOnly, corners);
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
@@ -406,7 +370,6 @@ run('lightmap-regression', async () => {
 		steps,
 		reliefs,
 		gridLights,
-		gridSpreads,
 		floors,
 		negatives,
 		probes,

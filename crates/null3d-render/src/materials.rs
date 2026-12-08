@@ -2685,6 +2685,7 @@ mod tests {
             (param::ANISOTROPY_ROTATION, 1),
             (param::DISPERSION, 1),
             (param::LIGHT_MAP_MIN_RADIANCE, 1),
+            (param::LIGHT_MAP_BAKE_SCALE, 1),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.
