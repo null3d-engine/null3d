@@ -4,10 +4,11 @@
 // egg and the candles: on the scripted loop, which still passes through the knot, and while the
 // pointer leads the tea light anywhere over its area and the light glides back to its loop. The
 // light must also reach every place that the pointer holds, or the nearest place outside the
-// solids, at slow and fast frame rates. The pointer's easing runs through the shared helper's own
-// step, as in the demo.
+// solids, at slow and fast frame rates, and a goal a hair inside a solid must not stall the frame.
+// The pointer's easing runs through the shared helper's own step, as in the demo.
 import { expect, test } from 'bun:test';
 import { math, type Vec3Like, vec3 } from '@null3d/engine';
+import { scaledBudget } from '../../tests/lib/run-budget';
 import { IDLE, PointerEase } from '../lib/interact';
 import {
 	CANDLES,
@@ -44,6 +45,11 @@ const HOLD = 3;
 const REACH = 0.002;
 /** The spacing of the places that find the free place nearest to a pointed place, in meters. */
 const FINE = 0.001;
+/**
+ * The budget of a test that leads the light from every place of the grid, in milliseconds: a few
+ * seconds on a loaded machine, more than Bun's default allows.
+ */
+const GRID_MS = scaledBudget(20_000);
 
 const LINE = knotCenterLine();
 /** One guard for every run: a jump in scene time starts it again from the loop, as in the demo. */
@@ -181,43 +187,51 @@ const PLACES = pointerArea();
 const FREE = freeDistances(PLACES);
 
 for (const frame of FRAMES)
-	test(`the pointer leads the tea light to every place over the table, or as near as the solids allow, at ${Math.round(1 / frame)} frames a second`, () => {
+	test(
+		`the pointer leads the tea light to every place over the table, or as near as the solids allow, at ${Math.round(1 / frame)} frames a second`,
+		() => {
+			let worst = Number.POSITIVE_INFINITY;
+			let jump = 0;
+			const short: string[] = [];
+			for (const t0 of STARTS)
+				PLACES.forEach((place, k) => {
+					// The pointer hovers over the place for the whole run.
+					const run = lead(t0, HOLD, frame, () => place);
+					worst = Math.min(worst, run.worst);
+					jump = Math.max(jump, run.jump);
+					const gap =
+						Math.hypot(run.light[0] - place[0], run.light[2] - place[1]) - (FREE[k] as number);
+					if (gap > REACH)
+						short.push(`${place[0].toFixed(2)}, ${place[1].toFixed(2)} from ${t0} s: ${gap}`);
+				});
+			expect(short).toEqual([]);
+			expect(worst).toBeGreaterThan(-1e-6);
+			expect(jump).toBeLessThan(GLIDE);
+		},
+		GRID_MS,
+	);
+
+test(
+	'the tea light glides back to its loop when the pointer rests, and never enters a solid on the way',
+	() => {
 		let worst = Number.POSITIVE_INFINITY;
 		let jump = 0;
-		const short: string[] = [];
+		let off = 0;
 		for (const t0 of STARTS)
-			PLACES.forEach((place, k) => {
-				// The pointer hovers over the place for the whole run.
-				const run = lead(t0, HOLD, frame, () => place);
+			for (const place of pointerArea()) {
+				// One hover, then the pointer rests: the light glides to the place and, once the pointer
+				// has rested for the idle time, back to its loop.
+				const run = lead(t0, IDLE + 4, FRAME, (i) => (i === 0 ? place : null));
 				worst = Math.min(worst, run.worst);
 				jump = Math.max(jump, run.jump);
-				const gap =
-					Math.hypot(run.light[0] - place[0], run.light[2] - place[1]) - (FREE[k] as number);
-				if (gap > REACH)
-					short.push(`${place[0].toFixed(2)}, ${place[1].toFixed(2)} from ${t0} s: ${gap}`);
-			});
-		expect(short).toEqual([]);
+				off = Math.max(off, run.off);
+			}
 		expect(worst).toBeGreaterThan(-1e-6);
 		expect(jump).toBeLessThan(GLIDE);
-	});
-
-test('the tea light glides back to its loop when the pointer rests, and never enters a solid on the way', () => {
-	let worst = Number.POSITIVE_INFINITY;
-	let jump = 0;
-	let off = 0;
-	for (const t0 of STARTS)
-		for (const place of pointerArea()) {
-			// One hover, then the pointer rests: the light glides to the place and, once the pointer
-			// has rested for the idle time, back to its loop.
-			const run = lead(t0, IDLE + 4, FRAME, (i) => (i === 0 ? place : null));
-			worst = Math.min(worst, run.worst);
-			jump = Math.max(jump, run.jump);
-			off = Math.max(off, run.off);
-		}
-	expect(worst).toBeGreaterThan(-1e-6);
-	expect(jump).toBeLessThan(GLIDE);
-	expect(off).toBeLessThan(1e-6);
-});
+		expect(off).toBeLessThan(1e-6);
+	},
+	GRID_MS,
+);
 
 test('a pointer that sweeps across the table never takes the light into a solid, nor makes it jump', () => {
 	const [x0, , z0, x1, , z1] = POINTER_AREA;
@@ -246,4 +260,69 @@ test('a pointer that sweeps across the table never takes the light into a solid,
 	expect(worst).toBeGreaterThan(-1e-6);
 	expect(jump).toBeLessThan(GLIDE);
 	expect(off).toBeLessThan(1e-6);
+});
+
+/** How far inside a solid's surface the goals of the next test lie, in meters. */
+const HAIR = 1e-9;
+/** The longest that one frame of the guard may take, in milliseconds, at an idle machine's load. */
+const FRAME_MS = 50;
+
+/**
+ * The place `HAIR` inside a solid, on the line from the loop's start toward `tx`, `tz`: where `gap`,
+ * the place's distance outside the solid, first falls to minus `HAIR`. It walks the line in short
+ * steps to the surface, then halves the last step.
+ */
+function hairInside(gap: (x: number, z: number) => number, tx: number, tz: number): Vec3Like {
+	const start = teaLightPath(0, vec3.create());
+	const sx = start[0];
+	const sz = start[2];
+	const length = Math.hypot(tx - sx, tz - sz);
+	const dx = (tx - sx) / length;
+	const dz = (tz - sz) / length;
+	const beyond = (s: number) => gap(sx + dx * s, sz + dz * s) + HAIR;
+	let near = 0;
+	let far = 0;
+	while (beyond(far) > 0) {
+		near = far;
+		far += 1e-4;
+	}
+	for (let k = 0; k < 100; k++) {
+		const half = (near + far) / 2;
+		if (beyond(half) > 0) near = half;
+		else far = half;
+	}
+	return vec3.set(vec3.create(), sx + dx * far, 0, sz + dz * far);
+}
+
+test('a goal a hair inside a solid takes the guard a moment, not seconds of creeping along its surface', () => {
+	const [ex, , ez] = EGG.position;
+	const goals: [string, Vec3Like][] = [
+		// The guard holds the egg in an upright tube of its radius and the margin.
+		['the soap', hairInside((x, z) => Math.hypot(x - ex, z - ez) - EGG.radius - CLEARANCE, ex, ez)],
+		['the jade', hairInside((x, z) => room(x, z).knot, KNOT.position[0], KNOT.position[2])],
+		...CANDLES.map(([cx, cz, , radius], k): [string, Vec3Like] => [
+			`candle ${k}`,
+			hairInside((x, z) => Math.hypot(x - cx, z - cz) - radius - TEA_LIGHT_RADIUS, cx, cz),
+		]),
+	];
+	const limit = scaledBudget(FRAME_MS);
+	const slow: string[] = [];
+	for (const [name, goal] of goals) {
+		// No other solid holds the goal deeper.
+		expect(margin(goal[0], goal[2])).toBeGreaterThan(-2 * HAIR);
+		const scripted = teaLightPath(0, vec3.create());
+		// The fastest of a few tries, each with a guard of its own, so that a pause of the process
+		// counts only when every try meets one.
+		let fastest = Number.POSITIVE_INFINITY;
+		for (let attempt = 0; attempt < 3 && fastest > limit; attempt++) {
+			const guard = new TeaLightGuard();
+			const light = vec3.copy(vec3.create(), goal);
+			const start = performance.now();
+			guard.follow(light, scripted, 0);
+			fastest = Math.min(fastest, performance.now() - start);
+			expect(margin(light[0], light[2])).toBeGreaterThan(-1e-6);
+		}
+		if (fastest > limit) slow.push(`${name}: ${fastest.toFixed(1)} ms`);
+	}
+	expect(slow).toEqual([]);
 });

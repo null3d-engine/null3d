@@ -1279,6 +1279,9 @@ The subsurface demo shows light under the surface of wax candles, a jade knot an
 - A goal inside a solid gives way to the nearest place outside it, which a route also reaches. The grid covers the pointer area and every solid's whole place on the table, because that place can lie just outside the area.
 - A route counts cells outward from its end and stops a few cells past the light. It counts again only when its end moves more than 8 cells, or when it stops leading the light nearer.
 - In Bun on an M3 Max at a load average of 58, the guard takes under 0.1 ms in 99 of 100 frames. It takes up to about 1.4 ms in 999 of 1,000. A count across the whole table takes the longest frames.
+- A slide ends with the step that reaches its goal. When a solid holds the goal, the push puts that step back on the surface. Each further step would land there again and gain only the goal's depth in the solid.
+- Before this rule, a goal 1e-9 m inside a solid stalled one call of the guard. The call took 1.4 s (a candle) to 9.8 s (the jade). That was in Bun 1.4.3 on the M3 Max at a load average of about 75. The demo's eased pointer reaches such depths now and then.
+- With the rule, the same calls take at most 8 ms. A test in `path.test.ts` times a goal a hair inside the soap, the jade and each candle.
 - In a frame the light travels as far as its goal moved, plus 0.5 m/s to catch up. So it glides after a solid held it back.
 - The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax. The cup itself can still cut into the jade and the soap, as on the loop.
 - With no pointer, as in hold mode and the picture tests, the guard leaves the scripted loop as it is. A jump in scene time starts the light again from the loop.

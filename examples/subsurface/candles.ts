@@ -490,6 +490,9 @@ export class TeaLightGuard {
 	/**
 	 * Moves `place` toward `x`, `z` in steps, for at most `budget`, sliding along any solid that a
 	 * step meets. A step that the pushes leave inside a solid, as in a narrow corner, is not taken.
+	 * The slide ends with the step that reaches `x`, `z`: when a solid holds that place, each further
+	 * step would land there and be pushed back to the same place, gaining only the goal's depth in
+	 * the solid, so a goal a hair inside a surface would take millions of steps.
 	 * Returns how far the steps tried to go.
 	 */
 	private slide(place: [number, number], x: number, z: number, budget: number): number {
@@ -508,6 +511,7 @@ export class TeaLightGuard {
 				place[0] = NEXT[0];
 				place[1] = NEXT[1];
 			}
+			if (move === left) break;
 		}
 		return used;
 	}
