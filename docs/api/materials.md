@@ -182,7 +182,13 @@ The option keeps the [screen-space bounce light](../concepts/post-processing.md#
 
 A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
 
-A direction below the surface or of zero length does not darken the light. [The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the formula. The direction sits in the texture's second mip level, at half the radiance's sides. The engine reads the radiance at level 0 alone.
+A direction below the surface or of zero length does not darken the light. The weight is `(1 + s·u) / (1 + n·u)`. Here `n` is the mesh's unit normal.
+
+With flat shading it is the triangle's face normal, and on a double-sided back face it is turned toward the camera. The shaded normal after the normal map is `s`.
+
+The stored direction is `d`. Its mirror into the mesh's hemisphere is `m`. The lean of `m` toward `n`, when `d` is shorter than a quarter of unit length, is `v`. The unit vector `u` is `v` divided by its length.
+
+[The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the steps. The direction sits in the texture's second mip level, at half the radiance's sides, and the engine reads the radiance at level 0 alone.
 
 `assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
 
