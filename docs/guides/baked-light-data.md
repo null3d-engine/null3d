@@ -280,6 +280,8 @@ A well-formed bake stores a unit direction in world space. It points from the su
 - A vector shorter than a quarter of unit length leans toward the mesh's normal. A zero texel gives one, and so do two opposing texels that the filter blends. A zero direction therefore lights the surface as light that falls straight onto it.
 - Without a normal map, the weight is exactly 1 for every stored value. With a normal map, it lies from 0 to 2. It reaches 0 only where the normal map bends the shaded normal past the surface's plane, away from the light.
 
+The lean uses the mesh's normal, not the shading normal. The shading normal would give `2 / (1 + n·s)`, which brightens every relief valley and inverts the relief.
+
 So a fault in the direction payload does not draw black. It draws relief lit from the wrong side, or flat light where the relief should show. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
 
 The guard leaves a unit direction in the surface's hemisphere exactly as it is. Three well-formed bakes still reach its other steps:
@@ -291,7 +293,7 @@ The guard leaves a unit direction in the surface's hemisphere exactly as it is. 
 <details>
 <summary>Technical details: the weight, step by step</summary>
 
-The shader reads the direction texel `t` at level 1. `n` is the mesh's interpolated unit normal. On the back faces of a double-sided material, it faces the camera. `s` is the shaded normal after the normal map. `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
+The shader reads the direction texel `t` at level 1. `n` is the mesh's unit normal: the triangle's face normal with flat shading. On the back faces of a double-sided material, it faces the camera. `s` is the shaded normal after the normal map. `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
 
 ```text
 d = 2t - 1                      the stored vector, from -1 to 1 on each axis
@@ -406,16 +408,16 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## When a light map draws black patches
 
-A black patch that survives a change of scene light, probe grid and direction comes from the light map's texels, not from the scene. Replace the radiance payload with a uniform white map to test this early. When the patch disappears, the engine samples dark texels, and the model's light map coordinates do not agree with the atlas.
-
 Start with [`scene.lightingReport()`](../api/scene.md#the-lighting-report). It names each visible mesh that draws black (W1446) and the light paths that reach it. [Light paths](../api/scene.md#light-paths) lists the categories.
 
 Then a black mesh with no path comes from the scene. A black patch on a mesh with a path comes from its light map, its direction or its color.
 
+A black patch that survives a change of scene light, probe grid and direction comes from the light map's texels, not from the scene. Replace the radiance payload with a uniform white map to test this early. When the patch disappears, the engine samples dark texels, and the model's light map coordinates do not agree with the atlas.
+
 | What you see | Cause | Code or figure | Isolate it |
 | --- | --- | --- | --- |
 | A patch stays black as the scene light changes | Radiance below the black line, or coordinates that sample the unlit space | W1440 for a zero hole; the load report's near-black share | `?view=lightmap` and `?view=lightmap-zero`; `?lightmaps=off`; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) |
-| Relief lit from the wrong side, or flat where the relief should show | The stored direction is zero, too short, or not a unit vector; a direction below the surface is mirrored and is no fault | W1441, W1442 | `?view=lightmap-direction`; `?lightmap-direction=off` |
+| Relief lit from the wrong side, or flat where the relief should show | The stored direction is zero or not a unit vector; a direction below a quarter of unit length leans to the normal and flattens the relief, and one below the surface is mirrored | W1441 for a zero-length direction, W1442 for one that is not a unit vector | `?view=lightmap-direction`; `?lightmap-direction=off` |
 | A whole mesh draws black on every surface | No light path reaches it | W1446, with the report's `paths` | `scene.lightingReport()`; `lightingCheck: 'error'` in tests |
 | A metal draws black indoors | A light map lights the diffuse lobe alone, and no environment or probe light reaches the metal | W1446 | `?metal-env=on`; a reflection probe at `envIntensity: 1` |
 | A light map lands in the wrong place on one mesh | The mesh lacks the map's second set of texture coordinates | W1443 | `scene.lightingReport()`; load the map with `uvSet: 0` when the bake used the first set |
