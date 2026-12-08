@@ -73,6 +73,10 @@ function noFigures(tier: Tier, preset: QualityPreset): FrameStats {
 	};
 }
 
+/** The refusal of a probe in a release build, which draws no channel frame and reads no frame back. */
+export const RELEASE_PROBE_MESSAGE =
+	'debug.probePixel() needs a development build. Run the Vite dev server, not a production build.';
+
 export class SketchDebug implements Debug {
 	private window: FrameStatsWindow | undefined;
 	private empty: FrameStats | undefined;
@@ -104,10 +108,7 @@ export class SketchDebug implements Debug {
 	 * than answer values it never read.
 	 */
 	async probePixel(_x: number, _y: number): Promise<PixelProbe> {
-		throw new EngineError(
-			'E1213',
-			'debug.probePixel() needs a development build. Run the Vite dev server, not a production build.',
-		);
+		throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
 	}
 
 	stats(show: StatsRequest = true): void {

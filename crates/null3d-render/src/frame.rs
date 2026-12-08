@@ -4366,9 +4366,9 @@ impl SceneSettings {
 
     /// What the pair of `mesh` and `material` takes light from in the camera's view, whatever
     /// debug view draws, for the scene's lighting report and check: [`pair_light::DRAWN`] when a
-    /// pipeline draws the pair, and [`pair_light::GRID`] when its build reads the light probe
-    /// grid. The lit, standard-maps and subsurface builds read it in a scene with rectangle or
-    /// tube lights as without them.
+    /// pipeline draws the pair, and [`pair_light::GRID`] when its build samples the light probe
+    /// grid, with or without a rectangle or tube light in the scene. The lit, standard-maps and
+    /// subsurface builds read it, whatever else the surface draws.
     pub fn pair_light(&self, mesh: u32, material: u32) -> u32 {
         let Some((key, decal, _)) = self.shading_key(mesh, material, false) else {
             return 0;
@@ -4376,14 +4376,14 @@ impl SceneSettings {
         if decal {
             return pair_light::DRAWN;
         }
-        let reads_grid = matches!(
+        let reads = matches!(
             key.template,
             template::INSTANCED_LIT
                 | template::INSTANCED_STANDARD_MAPS
                 | template::SUBSURFACE
                 | template::SUBSURFACE_MAPS
         );
-        pair_light::DRAWN | if reads_grid { pair_light::GRID } else { 0 }
+        pair_light::DRAWN | if reads { pair_light::GRID } else { 0 }
     }
 
     /// What the pair of `mesh` and `material` asks of its pipeline before a debug view changes it,

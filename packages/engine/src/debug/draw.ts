@@ -37,9 +37,17 @@ import type {
 	DebugViewName,
 	PixelProbe,
 } from './debug';
-import { probePixel as runProbe } from './probe';
-import { type DebugHost, SketchDebug } from './sketch-debug';
+import { type DebugHost, RELEASE_PROBE_MESSAGE, SketchDebug } from './sketch-debug';
 import { ENGINE_DEBUG_VIEWS, METAL_ENVIRONMENT_LIST } from './view-names';
+
+declare const __NULL3D_DEV__: boolean | undefined;
+
+/**
+ * Whether this is a development build. The build's constant gates the probe's import itself, so a
+ * release build's graph holds no file to load. A module that reads a shared constant folds it away
+ * only after the import is seen, which leaves the file in the graph.
+ */
+const DEV_BUILD: boolean = typeof __NULL3D_DEV__ === 'undefined' || __NULL3D_DEV__;
 
 /** The points that the arrays first make room for: 2,048 lines. */
 const FIRST_POINTS = 4096;
@@ -274,11 +282,13 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 				`debug.probePixel() got ${x} and ${y}, which take finite numbers.`,
 			);
 		const read = this.host.probePixel;
-		if (read === undefined)
-			throw new EngineError(
-				'E1213',
-				'debug.probePixel() needs a development build. Run the Vite dev server, not a production build.',
-			);
+		if (read === undefined) throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
+		// The probe's statistics load with its first call, so a release build and a page that never
+		// probes download neither. The development constant stays in the condition, so a release
+		// build leaves the import and the file it would load out.
+		const probe = DEV_BUILD ? await import('./probe') : undefined;
+		if (probe === undefined) throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
+		const runProbe = probe.probePixel;
 		const saved = this.activeView;
 		try {
 			return await runProbe(this.scene, x, y, {

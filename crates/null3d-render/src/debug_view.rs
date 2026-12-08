@@ -305,7 +305,7 @@ const fn lit_channel_key(material: u32, source: u32, faces: u32) -> (u32, u32, u
     if !lit {
         return (template::LIGHT_MAP_VIEW, 0, faces);
     }
-    let maps = matches!(source, template::INSTANCED_STANDARD_MAPS);
+    let maps = source == template::INSTANCED_STANDARD_MAPS;
     if maps {
         let bits = material
             & (permutation::SKIN
