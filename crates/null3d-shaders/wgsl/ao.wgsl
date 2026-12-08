@@ -173,20 +173,31 @@ fn rebuilt_normal(texel: vec2i, center: vec3f) -> vec3f {
     return normalize(cross(across, up));
 }
 
-/// The view-space position of the surface under the sample at `view`, as three.js finds it: at the
-/// sample's own place on the screen, with the depth of the texel under it. A flat surface then
-/// keeps its samples on the search's line, and does not hide itself.
-fn surface_under(view: vec3f) -> vec3f {
+/// The view-space position of the surface under the sample at `view`, at the sample's own place on
+/// the screen, so a flat surface keeps its samples on the search's line. The copy holds each
+/// texel's depth at one point of its area. From there to the sample's place, the depth follows
+/// `slope`, the change of the searching texel's depth per unit of texture coordinates
+/// (`depth_slope`). Depth values change linearly across the screen over a flat surface, so the
+/// surface's own samples land on it, and it does not hide itself. A surface at a grazing angle,
+/// such as a level sea far from the camera, changes depth by a meter or more across one texel:
+/// read at the texel's one depth, half its samples would lie off it toward the camera and occlude
+/// it, by an amount that changes with the texels' size and so with the render scale. A sample on
+/// another surface moves by at most one texel's worth of the searching surface's slope.
+fn surface_under(view: vec3f, slope: vec2f) -> vec3f {
     let clip = settings.projection * vec4f(view, 1.0);
     let ndc = clip.xy / clip.w;
     let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let texel = vec2i(floor(uv * settings.corners.zw));
-    return view_position(uv, depth_at(texel), settings.inverse_projection);
+    let held = depth_at(texel);
+    // The far plane holds no surface, so its depth stays as the copy holds it.
+    let depth = select(held + dot(slope, uv - texel_uv(texel)), held, held <= 0.0);
+    return view_position(uv, depth, settings.inverse_projection);
 }
 
 /// How far one side's horizon rises with the sample at `offset` from the surface, three.js's step.
-fn raise(horizon: f32, center: vec3f, to_view: vec3f, offset: vec3f, falloff: f32) -> f32 {
-    let delta = surface_under(center + offset) - center;
+/// `slope` is the searching texel's depth slope (`surface_under`).
+fn raise(horizon: f32, center: vec3f, to_view: vec3f, offset: vec3f, falloff: f32, slope: vec2f) -> f32 {
+    let delta = surface_under(center + offset, slope) - center;
     if abs(delta.z) >= settings.horizon.y {
         return horizon;
     }
@@ -204,7 +215,8 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     let center = position_at(texel);
     let normal = rebuilt_normal(texel, center);
-    let contact = contact_light(texel, depth);
+    let slope = depth_slope(texel, depth);
+    let contact = contact_light(texel, depth, slope);
     if settings.march.z <= 0.0 {
         return vec4f(1.0, normal.xy, contact);
     }
@@ -232,8 +244,8 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
             let reach = radius * pow(f32(step + 1) / f32(steps), exponent);
             let offset = direction * reach;
             let fall = mix(1.0, 2.0 / f32(step + 2), falloff);
-            horizons.x = raise(horizons.x, center, to_view, offset, fall);
-            horizons.y = raise(horizons.y, center, to_view, -offset, fall);
+            horizons.x = raise(horizons.x, center, to_view, offset, fall, slope);
+            horizons.y = raise(horizons.y, center, to_view, -offset, fall, slope);
         }
         let sines = sqrt(1.0 - horizons * horizons);
         let nx = dot(normal_in_slice, slice_tangent);
@@ -359,9 +371,10 @@ fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
     return vec2f(across, along) / (texel_uv(texel + x + y) - texel_uv(texel));
 }
 
-/// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth`, past
-/// its contact shadows: 1 for all of it, and 1 where contact shadows do not draw.
-fn contact_light(texel: vec2i, depth: f32) -> f32 {
+/// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth` and
+/// whose depth slope is `slope` (`depth_slope`), past its contact shadows: 1 for all of it, and 1
+/// where contact shadows do not draw.
+fn contact_light(texel: vec2i, depth: f32, slope: vec2f) -> f32 {
     let steps = u32(settings.march.x);
     if steps == 0u || depth <= 0.0 {
         return 1.0;
@@ -381,7 +394,6 @@ fn contact_light(texel: vec2i, depth: f32) -> f32 {
     let depths = vec2f(near.z / near.w, far.z / far.w);
     let thickness = settings.march.y;
     let bias = CONTACT_BIAS * -start.z;
-    let slope = depth_slope(texel, depth);
     let jitter = gradient_noise(texel);
     // Every texel runs the same steps, as the step count comes from the settings: a loop whose
     // count differs between the pixels of a work group runs wrongly on Adreno 830's driver.
