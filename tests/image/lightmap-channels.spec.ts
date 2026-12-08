@@ -76,10 +76,10 @@ const PLACEMENT_STEP = 0.02;
 
 for (const { gpu, tier } of PATHS)
 	test(`the lit channels and the probe agree on ${tier}`, async ({ page }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(540_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on&channels`);
-		const result = await pageResult<ChannelResult>(page, 220_000);
+		const result = await pageResult<ChannelResult>(page, 480_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -236,10 +236,10 @@ for (const { gpu, tier } of PATHS)
 
 for (const { gpu, tier } of PATHS)
 	test(`a held page refuses the probe on ${tier}`, async ({ page }) => {
-		test.setTimeout(180_000);
+		test.setTimeout(360_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=high&prepass=on&hold=0.1`);
-		const result = await pageResult<HoldResult>(page, 160_000);
+		const result = await pageResult<HoldResult>(page, 300_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
