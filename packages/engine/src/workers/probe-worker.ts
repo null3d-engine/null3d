@@ -6,6 +6,7 @@
 import { messageOf } from '../errors/message';
 import { type DrawPathReason, probeDrawPath } from '../gpu/webgpu/draw-path-probe';
 import { needsOwnArguments } from '../gpu/webgpu/indirect-arguments';
+import { probeSceneColorRounding } from '../gpu/webgpu/scene-color-rounding';
 import { probeTransientAttachments } from '../gpu/webgpu/transient';
 import type { PowerPreference } from '../page/capabilities';
 
@@ -29,6 +30,11 @@ export interface WorkerProbe {
 	directDraws: boolean;
 	/** Why the worker chose that draw path, or why it did not measure. */
 	drawPath: DrawPathReason;
+	/**
+	 * How the device writes the packed small float scene color: `'toward-zero'` where it truncates,
+	 * or `'nearest'`. Null where the format cannot be drawn into, or the probe could not tell.
+	 */
+	sceneColorRounding: 'toward-zero' | 'nearest' | null;
 	/** True when the worker's device accepts the transient attachment usage. */
 	transientAttachments: boolean;
 	/** Why the WebGPU check failed, when it threw. The WebGL2 check's answer still holds. */
@@ -61,6 +67,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 		offscreenWebGPU: false,
 		directDraws: false,
 		drawPath: 'no-probe',
+		sceneColorRounding: null,
 		transientAttachments: false,
 	};
 	// The adapter request runs while the WebGL2 test, which blocks this thread, does.
@@ -77,7 +84,12 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 	try {
 		const adapter = await adapterRequest;
 		if (adapter) {
-			const device = await adapter.requestDevice();
+			// The small scene color's probe draws into the packed format, which a device offers
+			// only when it names the feature.
+			const small = adapter.features.has('rg11b10ufloat-renderable' as GPUFeatureName);
+			const device = await adapter.requestDevice(
+				small ? { requiredFeatures: ['rg11b10ufloat-renderable' as GPUFeatureName] } : {},
+			);
 			result.transientAttachments = await probeTransientAttachments(device);
 			const context = new OffscreenCanvas(1, 1).getContext('webgpu');
 			if (context) {
@@ -92,6 +104,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 				);
 				result.directDraws = choice.directDraws;
 				result.drawPath = choice.reason;
+				result.sceneColorRounding = await probeSceneColorRounding(device);
 			}
 			device.destroy();
 		}

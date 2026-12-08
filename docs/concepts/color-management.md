@@ -63,6 +63,10 @@ A strong light can make a surface many times brighter than white. The scene keep
 - `rgba16float` on WebGPU. Where the device can draw into `rg11b10ufloat` and the canvas is opaque, the scene color takes that format instead, which needs half the memory.
 - `RGBA16F` on WebGL2, where the device can draw float targets in the anti-aliasing mode.
 
+The packed small float format's steps are coarser than a 16-bit float's. Some GPUs write them by rounding toward zero, and others round to nearest.
+
+The scene shaders therefore dither each write into it: one step of the format's dither, with the half step that truncation removes. The final pass's dither comes after that quantization, so it cannot hide the steps alone. A ramp across the screen keeps its mean level, and its steps draw as dither rather than as bands.
+
 The final pass reads each pixel of the scene color, and runs these steps in order:
 
 1. Multiply the color by the adapted exposure, when automatic exposure is on.

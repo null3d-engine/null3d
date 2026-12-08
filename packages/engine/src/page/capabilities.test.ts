@@ -131,6 +131,7 @@ const ANSWER: WorkerProbe = {
 	offscreenWebGPU: false,
 	directDraws: false,
 	drawPath: 'no-probe',
+	sceneColorRounding: null,
 	transientAttachments: false,
 };
 
