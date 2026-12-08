@@ -3929,7 +3929,6 @@ declare const SHADER_FEATURES: readonly [
 	"particles",
 	"physical_sky",
 	"picking",
-	"probe_grid",
 	"row_values",
 	"single_layer",
 	"skinning",

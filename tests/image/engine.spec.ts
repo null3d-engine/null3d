@@ -459,7 +459,6 @@ const FIRST_USE_SKETCHES: Partial<Record<ShaderFeature, string>> = {
 	// The motion pass draws only while a pass reads the motion, and the debug view reads it, so
 	// the motion vectors sketch asks for that view.
 	motion: 'tests/pages/sketches/motion-vectors-sketch.ts?case=slide',
-	probe_grid: 'tests/pages/sketches/probe-grid-sketch.ts',
 	// The moment layer draws the sketch's blended panes once the page's switch turns it on, and its
 	// steps and the panes' moment builds load with them.
 	moment: 'tests/pages/sketches/moment-sketch.ts?mode=moment',

@@ -481,14 +481,15 @@ describe('the pipeline keys of a draw', () => {
 		expect(mapped?.main).toEqual(['instanced_standard_maps 0x00000000 0x00000000 1']);
 	});
 
-	it('takes the probe grid, the shadows that fall on a draw, and a light map', () => {
+	it('keys a lit draw with the grid as the lit template, with shadows and a light map', () => {
 		const [plain] = scene([{}]);
 		const draw = plain as Parameters<typeof pipelineKeysOf>[0];
-		expect(pipelineKeysOf(draw, { probeGrid: true, receiveShadows: true }).main).toEqual([
-			'probe_grid 0x00000020 0x00000000 1',
+		// The grid samples in the lit build, so it names no template of its own.
+		expect(pipelineKeysOf(draw, { receiveShadows: true }).main).toEqual([
+			'instanced_lit 0x00000020 0x00000000 1',
 		]);
-		expect(pipelineKeysOf(draw, { materials: 'light-mapped', probeGrid: true }).main).toEqual([
-			'probe_grid_maps 0x00000000 0x00000000 1',
+		expect(pipelineKeysOf(draw, { materials: 'light-mapped' }).main).toEqual([
+			'instanced_standard_maps 0x00000000 0x00000000 1',
 		]);
 	});
 
@@ -503,7 +504,7 @@ describe('the pipeline keys of a draw', () => {
 			'instanced_standard_maps 0x00000000 0x00000020 1',
 		]);
 		// A plain unlit material is opaque and one-sided, with the base color map.
-		expect(pipelineKeysOf(masked!, { materials: 'unlit', probeGrid: true }).main).toEqual([
+		expect(pipelineKeysOf(masked!, { materials: 'unlit' }).main).toEqual([
 			'instanced_unlit_map 0x00000000 0x00000000 1',
 		]);
 	});
