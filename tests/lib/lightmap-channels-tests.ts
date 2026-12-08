@@ -80,7 +80,7 @@ export async function channelsChecks(
 	const preset = software ? 'low' : 'high';
 	await page.setViewportSize({ width: 800, height: 600 });
 	await page.goto(
-		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&channels`,
+		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels`,
 	);
 	const result = await pageResult<ChannelResult>(page, 780_000);
 	expect(result.error).toBeUndefined();
@@ -244,7 +244,7 @@ export async function holdRefusalChecks(
 	const preset = software ? 'low' : 'high';
 	await page.setViewportSize({ width: 800, height: 600 });
 	await page.goto(
-		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&hold=0.1`,
+		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&hold=0.1`,
 	);
 	const result = await pageResult<HoldResult>(page, 300_000);
 	expect(result.error).toBeUndefined();
