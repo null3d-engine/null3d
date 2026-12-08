@@ -131,7 +131,6 @@ const fn binds_material_maps(template: u32) -> bool {
     matches!(
         template,
         template::INSTANCED_STANDARD_MAPS
-            | template::PROBE_GRID_MAPS
             | template::SUBSURFACE_MAPS
             | template::PICK_MAPS
             | template::MOMENT_STANDARD_MAPS

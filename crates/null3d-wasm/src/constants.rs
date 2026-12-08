@@ -1172,11 +1172,7 @@ pub fn typescript() -> String {
         // What a mesh and material pair takes light from, as `pairLight` gives it.
         (
             "PAIR_LIGHT",
-            &[
-                ("DRAWN", pair_light::DRAWN),
-                ("GRID", pair_light::GRID),
-                ("GRID_BESIDE_AREA", pair_light::GRID_BESIDE_AREA),
-            ],
+            &[("DRAWN", pair_light::DRAWN), ("GRID", pair_light::GRID)],
         ),
         // The features that `createMaterial` takes, fixed from then on.
         (

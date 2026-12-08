@@ -1,7 +1,7 @@
 //! What a mesh and material pair takes light from, as the scene's lighting report asks it: whether
-//! a pipeline draws the pair, and whether its build reads the light probe grid in a scene without
-//! and with rectangle or tube lights. The answer comes from the choice of each frame's builds, so
-//! a build that leaves the grid out leaves it out here too.
+//! a pipeline draws the pair, and whether its build reads the light probe grid. The lit,
+//! standard-maps and subsurface builds read it in a scene with rectangle or tube lights as
+//! without them.
 
 mod common;
 
@@ -24,29 +24,24 @@ fn answer(mesh: &Geometry, shading: Shading, features: u32) -> u32 {
 }
 
 #[test]
-fn a_plain_lit_pair_reads_the_grid_unless_the_scene_holds_an_area_light() {
-    assert_eq!(
-        answer(&base_box(), Shading::Lit, 0),
-        pair_light::DRAWN | pair_light::GRID
-    );
+fn a_lit_pair_reads_the_grid_with_or_without_area_lights() {
+    let lit = pair_light::DRAWN | pair_light::GRID;
+    assert_eq!(answer(&base_box(), Shading::Lit, 0), lit);
     assert_eq!(
         answer(&grid(1, 1), Shading::Lit, feature::DOUBLE_SIDED),
-        pair_light::DRAWN | pair_light::GRID
+        lit
     );
 }
 
 #[test]
-fn builds_that_leave_the_grid_out_draw_the_pair_without_it() {
+fn every_lit_build_reads_the_grid_whatever_its_features() {
+    let lit = pair_light::DRAWN | pair_light::GRID;
     for (features, what) in [
         (feature::COAT_SHEEN, "a clear coat or sheen"),
         (feature::TRANSMISSION, "transmission"),
         (feature::WEIGHTED | feature::BLEND, "weighted blending"),
     ] {
-        assert_eq!(
-            answer(&base_box(), Shading::Lit, features),
-            pair_light::DRAWN,
-            "{what}"
-        );
+        assert_eq!(answer(&base_box(), Shading::Lit, features), lit, "{what}");
     }
 }
 

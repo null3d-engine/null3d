@@ -447,19 +447,6 @@ export function vertexFormatOf(prim) {
 const NO_FADE = PERMUTATION_BITS.SKIN | PERMUTATION_BITS.MORPH | PERMUTATION_BITS.TRANSMISSION;
 
 /**
- * The permutation bits that the probe grid's templates have no builds of: a draw with one keeps
- * its plain template while a grid lights the scene.
- */
-const NO_PROBE_BUILD =
-	PERMUTATION_BITS.TRANSMISSION | PERMUTATION_BITS.LOD_FADE | PERMUTATION_BITS.COAT_SHEEN;
-
-/** The probe grid's template of each lit template. */
-const PROBE_TEMPLATES = /** @type {Record<string, string>} */ ({
-	lit: 'probe_grid',
-	standard_maps: 'probe_grid_maps',
-});
-
-/**
  * A pipeline key as the engine's pipeline list prints it: the template's name, then the
  * permutation and the draw state as eight hex digits each, then the vertex format.
  *
@@ -480,7 +467,6 @@ const keyText = (template, permutation, state, format) =>
  *
  * @typedef {object} DrawScene
  * @property {boolean} [receiveShadows] The scene's shadow lights cast onto the draw.
- * @property {boolean} [probeGrid] A light probe grid lights the scene.
  * @property {SceneMaterials} [materials] The materials that the draw takes: the
  *   file's own, as the engine's glTF loader makes them; standard materials that the page builds
  *   with the file's maps and values and a baked light map; or plain unlit materials that the page
@@ -513,7 +499,7 @@ const BUILT_BITS =
 /**
  * The pipelines that a draw needs, as the engine's core keys them, in each pass: the camera's
  * main pass (`rows_pipeline_of` and `receiving` in `crates/null3d-render/src/frame.rs`, with
- * `probe_template` in `probe_shading.rs`), the shadow pass of a caster (`caster_of`), the depth
+ * the shadow pass of a caster (`caster_of`), the depth
  * prepass (`DrawKey::prepass` and `opaque_with` in `pipelines.rs`), and the occluders of WebGPU's
  * occlusion culling (`occluder` in `pipelines.rs`). The occluders draw the depth template's key of
  * the prepass in a pass of depth alone and one sample, so their pipelines are others than the
@@ -530,7 +516,6 @@ export function pipelineKeysOf(
 	{ prim, material, skinned, fades },
 	{
 		receiveShadows = false,
-		probeGrid = false,
 		materials = 'file',
 		prepass: drawnPrepass = 'off',
 		surfaceMask = false,
@@ -561,7 +546,7 @@ export function pipelineKeysOf(
 		permutation &= BUILT_BITS;
 		depthWrite = true;
 	}
-	const lights = template in PROBE_TEMPLATES;
+	const lights = template === 'lit' || template === 'standard_maps';
 	if (receiveShadows && lights) permutation |= PERMUTATION_BITS.RECEIVE_SHADOWS;
 	const format = vertexFormatOf(prim);
 	const masked = permutation & PERMUTATION_BITS.ALPHA_MASK;
@@ -576,11 +561,7 @@ export function pipelineKeysOf(
 		blends && doubleSided
 			? [(state & ~STATE_BITS.CULL_NONE) | STATE_BITS.CULL_FRONT, state & ~STATE_BITS.CULL_NONE]
 			: [state];
-	/** @param {number} bitsOf */
-	const drawnTemplate = (bitsOf) =>
-		probeGrid && lights && (bitsOf & NO_PROBE_BUILD) === 0
-			? /** @type {string} */ (PROBE_TEMPLATES[template])
-			: `instanced_${template}`;
+	const drawnTemplate = `instanced_${template}`;
 	const fading = fades && (permutation & NO_FADE) === 0;
 	const variants = fading ? [permutation, permutation | PERMUTATION_BITS.LOD_FADE] : [permutation];
 	// The prepass draws the depth of an opaque draw that writes it, without a mask, transmission
@@ -593,7 +574,7 @@ export function pipelineKeysOf(
 	const main = faces.flatMap((own) =>
 		variants.map((bitsOf) =>
 			keyText(
-				drawnTemplate(bitsOf),
+				drawnTemplate,
 				bitsOf,
 				drawnPrepass !== 'off' && prepassFits(bitsOf) ? own | afterPrepass : own,
 				format,
@@ -625,14 +606,7 @@ export function pipelineKeysOf(
 	const prepass = !fits
 		? []
 		: drawnPrepass === 'own-vertex-shader'
-			? [
-					keyText(
-						drawnTemplate(permutation),
-						permutation | PERMUTATION_BITS.PREPASS,
-						prepassState,
-						format,
-					),
-				]
+			? [keyText(drawnTemplate, permutation | PERMUTATION_BITS.PREPASS, prepassState, format)]
 			: [depthTemplate(prepassState)];
 	// The occluders write depth alone, whichever prepass the frame draws.
 	const occluders = fits ? [depthTemplate(cull | STATE_BITS.NO_COLOR_WRITE)] : [];

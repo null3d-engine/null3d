@@ -124,10 +124,10 @@ fn camera_grid(frame: Option<&ViewFrame>) -> Option<ProbeGridUniform> {
     frame.map(|frame| frame.uniform.probe_grid)
 }
 
-/// A grid that the sketch sets before the page's first frame draws that frame through the grid's
-/// templates, with the grid's values: hold mode and `engine.captureFrame` read a first frame, so a
-/// grid that waited for its texels to reach the GPU before its builds could show would never appear
-/// there.
+/// A grid that the sketch sets before the page's first frame draws that frame with it, and the
+/// frame's values name the grid: hold mode and `engine.captureFrame` read a first frame, so a grid
+/// that waited for its texels to reach the GPU could never appear there. The lit builds carry the
+/// grid's sampling, so the first frame creates them.
 fn check_first_frame<B: FrameBuilder>(
     mut world: World<B>,
     frame_of: impl Fn(&B) -> Option<ProbeGridUniform>,
@@ -153,8 +153,8 @@ fn check_first_frame<B: FrameBuilder>(
         .map(|o| o[1])
         .collect();
     assert!(
-        templates.contains(&template::PROBE_GRID),
-        "the first frame creates the grid's builds, which its draws use: {templates:?}"
+        templates.contains(&template::INSTANCED_LIT),
+        "the first frame creates the lit builds, which sample the grid: {templates:?}"
     );
     let made = operands(&commands, Op::CreateTexture);
     let map = made

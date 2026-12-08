@@ -76,8 +76,6 @@ import {
 	TEMPLATE_PICK_MAPS,
 	TEMPLATE_PICK_RESOLVE,
 	TEMPLATE_PICK_TEXTURE_MAPS,
-	TEMPLATE_PROBE_GRID,
-	TEMPLATE_PROBE_GRID_MAPS,
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
 	TEMPLATE_SHADOW_DEPTH,
@@ -341,8 +339,6 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		meshPrepass: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
-	templates[TEMPLATE_PROBE_GRID] = mesh(shaders.probe_grid);
-	templates[TEMPLATE_PROBE_GRID_MAPS] = mesh(shaders.probe_grid_maps);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
 	templates[TEMPLATE_INSTANCED_TEXCOORDS] = mesh(shaders.texcoords);
 	templates[TEMPLATE_INSTANCED_UNLIT_MAP] = mesh(shaders.unlit_map);

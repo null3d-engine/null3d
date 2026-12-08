@@ -1,7 +1,7 @@
 // The WebGL2 texture-unit allocator, through the engine's public API: a page builds a lit material
-// with six textures of its own and draws it. Its fragment stage reads twelve texture units, which a
-// WebGL2 device promises at least sixteen of, so the page's context reports ten, as a reduced
-// driver would. The engine must throw E1209 with both counts, and the device's own count must show
+// with six textures of its own and draws it. Its fragment stage reads thirteen texture units: six
+// of the engine's lighting, the light probe grid's, and six of its own. A WebGL2 device promises at
+// least sixteen units, so the page's context reports ten, as a reduced driver would. The engine must throw E1209 with both counts, and the device's own count must show
 // that its hardware had room for the shader. A unit test holds that the count runs before the link
 // result.
 import { expect, test } from '@playwright/test';
@@ -17,8 +17,8 @@ interface ProgramUnitsResult {
 	message: string | null;
 }
 
-/** The texture units that the material's fragment stage reads: six of the engine's lighting, six of its own. */
-const MATERIAL_UNITS = 12;
+/** The units that the material's fragment stage reads: six of the engine's lighting, the grid's, and six of its own. */
+const MATERIAL_UNITS = 13;
 /** The fragment units that the page's context reports. */
 const REPORTED_UNITS = 10;
 
