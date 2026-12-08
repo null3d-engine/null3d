@@ -548,6 +548,20 @@ fn value_with_engine(f: impl FnOnce(&mut Engine) -> Result<u32, u32>) -> u32 {
     if status == 0 { value } else { 0 }
 }
 
+/// The answer of `f` as a float, where it gave one, or -1 where it failed, which no gap or length
+/// is.
+fn float_with_engine(f: impl FnOnce(&mut Engine) -> Result<f32, u32>) -> f32 {
+    let mut value = -1.0;
+    let status = with_engine(|engine| match f(engine) {
+        Ok(v) => {
+            value = v;
+            0
+        }
+        Err(code) => code,
+    });
+    if status == 0 { value } else { -1.0 }
+}
+
 fn address<T>(slice: &[T]) -> u32 {
     slice.as_ptr() as usize as u32
 }
@@ -3276,6 +3290,35 @@ pub fn light_reaches(light: u32, handle: u32) -> u32 {
                 u32::from(e.lights.range_meets(&e.scene, light, center, radius))
             }
             Err(_) => 0,
+        })
+    })
+}
+
+/// The gap in meters from the point or spot light `light` to the world bounding sphere of the
+/// object `handle`, as the last transform update placed both, and 0 when the light lies inside it.
+/// Answers -1 when the light is of another kind or the object is gone. The lighting check decides
+/// whether the surface is large enough for the gap to matter.
+#[wasm_bindgen(js_name = shadowGap)]
+pub fn shadow_gap(light: u32, handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => e
+                .lights
+                .surface_gap(&e.scene, light, center, radius)
+                .map_or(-1.0, |gap| gap as f32),
+            Err(_) => -1.0,
+        })
+    })
+}
+
+/// The radius in meters of the world bounding sphere of the object `handle`, as the last transform
+/// update placed it, or 0 when the object is gone.
+#[wasm_bindgen(js_name = worldRadius)]
+pub fn world_radius(handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((_, radius)) => radius,
+            Err(_) => 0.0,
         })
     })
 }

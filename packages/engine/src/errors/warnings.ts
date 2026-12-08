@@ -11,7 +11,15 @@
  *
  * @category api/engine
  */
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
+export type WarningCode =
+	| 'W1440'
+	| 'W1441'
+	| 'W1442'
+	| 'W1443'
+	| 'W1444'
+	| 'W1445'
+	| 'W1446'
+	| 'W1447';
 
 /**
  * A warning that a call raised: its code, and the message that the console shows after
@@ -92,5 +100,13 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 		fix: 'Give the mesh a light path: an environment and a material `envIntensity` above 0, a probe grid or reflection probe, a scene light whose layers share a camera with the mesh, a light map on a material with a diffuse color, or an emissive or unlit material. `await scene.lightingReport()` lists the paths of every mesh.',
 		raisedBy:
 			"The scene's lighting check, once for each visible mesh with no light path. It runs when the setup ends and before the next frame after a change. A development build warns by default, a release build checks only with `lightingCheck: 'error'` in the options of `defineSketch()`, which throws E1439 instead, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning and each mesh's paths in every build. A shadow catcher draws no color of its own, and a material whose color is black carries none, so neither raises it.",
+	},
+	W1447: {
+		title: 'Shadow-casting light close to a large surface',
+		cause:
+			"A spot or point light that casts shadows stands within 1 m of a large mesh that receives shadows, and the mesh's bounds reach at least as far as the light stands from them. The gap is measured to the mesh's world bounding sphere, so a light that lies inside those bounds has no measured gap and is not named. The light's shadow tile then covers the surface at a scale where the surface's own shadow can show as rings or speckles, which is called shadow acne. A surface that no other geometry shadows, such as a double-sided or concave one, shows them most plainly.",
+		fix: "Raise the light's `bias` and `normalBias`, or move the light further from the surface. `?view=shadows-local` and `debug.view('shadows-local')` show the surface's shadow coverage.",
+		raisedBy:
+			"The scene's lighting check, once for each shadow-casting spot or point light that stands within 1 m of a large mesh that receives shadows. It runs when the setup ends and before the next frame after a change. A development build warns by default, `lightingCheck: 'error'` throws E1439 in every build, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning in every build.",
 	},
 };

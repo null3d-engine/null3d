@@ -646,7 +646,7 @@ const DOCS = {
 	E1439: {
 		title: 'Lighting check failed',
 		cause:
-			"The scene's lighting check, which `lightingCheck: 'error'` in the options of `defineSketch()` sets, found a visible mesh with a lighting fault. Either no light path reaches the mesh, so it draws black (W1446), or its light map reads texture coordinates that the mesh lacks (W1443). A fault that the check finds when the setup ends fails the start. A later fault, after a change, reaches `onSketchError`. The message names the mesh, its material, the warning code and the cause.",
+			"The scene's lighting check, which `lightingCheck: 'error'` in the options of `defineSketch()` sets, found a lighting fault. Either no light path reaches a visible mesh, so it draws black (W1446), or a mesh's light map reads texture coordinates that the mesh lacks (W1443), or a shadow-casting spot or point light stands within 1 m of a large surface that receives shadows (W1447). A fault that the check finds when the setup ends fails the start. A later fault, after a change, reaches `onSketchError`. The message names the mesh or the light, the warning code and the cause.",
 		example:
 			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal, so it takes nothing from its light map, and no environment, probe or scene light reaches it. Give it an environment or a probe with an envIntensity above 0, a scene light that reaches it, a light map on a material with a diffuse color, or an emissive or unlit material.',
 		see: ['api/scene', 'api/sketch'],

@@ -794,15 +794,15 @@ export interface PointLightOptions extends LightOptions {
 export interface LightShadowOptions {
 	/**
 	 * How far each receiving surface moves toward the light before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the tangent of its angle to the light, up to twice it. Raise it when surfaces show stripes
-	 * of shadow on themselves. The default is 0.01.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the tangent of its angle to the light, up to twice it. Raise it when
+	 * surfaces show stripes of shadow on themselves. The default is 0.01.
 	 */
 	bias?: number;
 	/**
 	 * How far each receiving surface moves along its normal before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the sine of its angle to the light. The default is 0.02.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the sine of its angle to the light. The default is 0.02.
 	 */
 	normalBias?: number;
 	/**
@@ -1569,6 +1569,11 @@ export class Object3D implements Described {
 	protected setFlag(call: string, flag: number, on: boolean): void {
 		if (DEV) checkLive(call, this);
 		this.scene.command(C.COMMAND_SET_FLAGS, this.handle, flag, on ? flag : 0, call);
+		if (
+			((this.flags & flag) !== 0) !== on &&
+			(flag === C.FLAG_CAST_SHADOWS || flag === C.FLAG_RECEIVE_SHADOWS)
+		)
+			this.scene.lightingEdits++;
 		this.keepFlag(flag, on);
 	}
 
@@ -1596,6 +1601,8 @@ export class Object3D implements Described {
 		}
 		this.scene.writeBounds(this.row, x, y, z, radius);
 		if (DEV) this.scene.unmarkedWrites?.boundsWritten(this);
+		// A new bounds can move a light's reach and the large-surface rule.
+		this.scene.lightingEdits++;
 		this.setFlag('setBounds', C.FLAG_CUSTOM_BOUNDS, true);
 	}
 }

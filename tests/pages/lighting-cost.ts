@@ -4,12 +4,14 @@ import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 import type { LightingCostData, LightingCostFigures } from './sketches/lighting-cost-sketch';
 
-/** The cases: 1,000 and 10,000 boxes, each under 16 and 128 lamps. */
+/** The cases: 1,000 and 10,000 boxes, each under 16 and 128 lamps, then under 16 casting lamps. */
 const CASES: LightingCostData[] = [
 	{ meshes: 1_000, lamps: 16 },
 	{ meshes: 1_000, lamps: 128 },
 	{ meshes: 10_000, lamps: 16 },
 	{ meshes: 10_000, lamps: 128 },
+	{ meshes: 1_000, lamps: 16, casting: true },
+	{ meshes: 10_000, lamps: 16, casting: true },
 ];
 
 run('lighting-cost', async () => {

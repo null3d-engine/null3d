@@ -16,6 +16,8 @@ import type { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import {
+	FLAG_CAST_SHADOWS,
+	FLAG_RECEIVE_SHADOWS,
 	FLAG_VISIBLE,
 	HANDLE_SLOT_BITS,
 	LIGHT_DIRECTIONAL_KEPT,
@@ -51,6 +53,7 @@ import {
 	LIGHTING_DIRECTIONAL,
 	LIGHTING_FILL,
 	LIGHTING_MESH,
+	LIGHTING_RANGE,
 } from './lighting-roles';
 import { MATERIAL_PART_DIFFUSE, MATERIAL_PART_REFLECTION, partsOfRow } from './material-parts';
 import type { Material, Materials, MeshGeometry } from './resources';
@@ -103,11 +106,12 @@ export type LightPath =
 	| 'custom';
 
 /**
- * What the scene's lighting check does with a visible mesh that has no light path (W1446) or that
- * lacks the texture coordinates that its light map reads (W1443). `'warn'` warns once for each
- * mesh and cause in a development build, and checks nothing in a release build. `'error'` throws
- * E1439 in every build. `'off'` checks nothing. The check is the least that a lit mesh needs: it
- * does not judge shadows, a spot light's cone or an area light's face.
+ * What the scene's lighting check does with a visible mesh that has no light path (W1446), one that
+ * lacks the texture coordinates that its light map reads (W1443), and one that a shadow-casting
+ * local light stands too close to (W1447). `'warn'` warns once for each mesh or light and cause in
+ * a development build, and checks nothing in a release build. `'error'` throws E1439 in every
+ * build. `'off'` checks nothing. The check is the least that a lit mesh needs: it does not judge
+ * shadows, a spot light's cone or an area light's face.
  *
  * @category api/sketch
  */
@@ -231,7 +235,7 @@ export interface LightingReport {
 	readonly materials: readonly LightingReportMaterial[];
 	/** Each mesh object and each part of an instance batch, hidden or not, by slot. */
 	readonly meshes: readonly LightingReportMesh[];
-	/** W1443 and W1446 for each visible mesh that raises them, as the lighting check finds them. */
+	/** W1443, W1446 and W1447 for each visible mesh or light that raises them, as the check finds them. */
 	readonly warnings: readonly EngineWarning[];
 }
 
@@ -292,6 +296,16 @@ const COORDS_NONE = 2;
 /** Bits of what lights every mesh in a camera's view: a kept directional light, or a fill light. */
 const CAMERA_DIRECTIONAL = 1;
 const CAMERA_FILL = 2;
+
+/**
+ * The distance in meters from a shadow-casting spot or point light to a large surface within which
+ * the light's tile can show the surface's own shadow: a surface that the light does not reach from
+ * the far side, such as a double-sided or concave one, compares its lit side with its own depth.
+ * The reproduction measured the fault at this distance and nearer with the default biases. The gap
+ * is measured to the mesh's world bounding sphere; a light that lies inside those bounds has no
+ * measured gap and is not named.
+ */
+const NEAR_SHADOW = 1.0;
 
 /** The causes that a mesh warns for, one bit each, which the check remembers per mesh. */
 const MISSING_SET = 1;
@@ -494,6 +508,8 @@ export class SceneLighting {
 	private seenChanges = -1;
 	/** The causes that a warning named for each mesh object or batch, so each warns once. */
 	private readonly warned = new WeakMap<object, number>();
+	/** The lights that W1447 named, so each warns once. */
+	private readonly nearWarned = new WeakSet<Light>();
 	/** The layers of each camera that draws, kept between runs so a run allocates nothing. */
 	private readonly cameraLayers: number[] = [];
 	/** What lights every mesh in each camera's view, in `CAMERA_*` bits, as `cameraLayers` orders them. */
@@ -509,6 +525,9 @@ export class SceneLighting {
 	/** The shown point, spot, rectangle and tube lights that give light. */
 	private readonly ranged: Light[] = [];
 	private rangedCount = 0;
+	/** The shown point and spot lights that cast shadows, whose tiles can show self-shadow. */
+	private readonly casting: Light[] = [];
+	private castingCount = 0;
 	/** The error that the last walk found with `'error'`. */
 	private found: EngineError | undefined;
 	private readonly light: SceneLight = {
@@ -572,6 +591,7 @@ export class SceneLighting {
 		const materials = new Map<Material, { bits: number; meshes: string[] }>();
 		const meshes: LightingReportMesh[] = [];
 		const warnings: EngineWarning[] = [];
+		const near = new Set<Light>();
 		this.visit((owner, part, place, material, geometry, layers, seen) => {
 			const name = 'handle' in owner ? objectName(owner) : partName(owner, part);
 			let entry = materials.get(material);
@@ -602,6 +622,27 @@ export class SceneLighting {
 						code: WARNING_CODES[cause] as WarningCode,
 						message: this.warningText(cause, who(owner, part, material), bits, coords, pair),
 					});
+			if (
+				visible &&
+				place !== 0 &&
+				'flags' in owner &&
+				(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0 &&
+				(bits & COLORED) !== 0
+			) {
+				const surface = who(owner, part, material);
+				const { glue } = scene.core;
+				let radius = -1;
+				for (let c = 0; c < this.castingCount; c++) {
+					const lamp = this.casting[c] as Light;
+					if (near.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
+					const gap = glue.shadowGap(lamp.id, place);
+					if (gap <= 0 || gap > NEAR_SHADOW) continue;
+					if (radius < 0) radius = glue.worldRadius(place);
+					if (radius < gap) continue;
+					near.add(lamp);
+					warnings.push({ code: 'W1447', message: this.nearText(lamp, surface, gap) });
+				}
+			}
 			return false;
 		});
 		const environment = scene.lightingEnvironment;
@@ -780,6 +821,36 @@ export class SceneLighting {
 			bits = materialLight(material);
 			material.lightingBits = bits;
 		}
+		// A light that stands within a large surface's own scale can show the surface's self-shadow,
+		// whether or not the material's paths would warn for anything else. A material with no color
+		// of its own, such as an unlit one, cannot show it. A gap of 0 says the light lies inside the
+		// bounds, where the rule has no distance to measure, so it names no light there.
+		if (
+			place !== 0 &&
+			'flags' in owner &&
+			(owner.flags & FLAG_RECEIVE_SHADOWS) !== 0 &&
+			(bits & COLORED) !== 0
+		) {
+			const { glue } = this.scene.core;
+			let radius = -1;
+			let surface = '';
+			for (let c = 0; c < this.castingCount; c++) {
+				const lamp = this.casting[c] as Light;
+				if (this.nearWarned.has(lamp) || !this.lightsMesh(lamp, layers)) continue;
+				const gap = glue.shadowGap(lamp.id, place);
+				if (gap <= 0 || gap > NEAR_SHADOW) continue;
+				if (radius < 0) radius = glue.worldRadius(place);
+				if (radius < gap) continue;
+				surface = surface || who(owner, part, material);
+				this.nearWarned.add(lamp);
+				const text = this.nearText(lamp, surface, gap);
+				if (this.mode === 'error') {
+					this.found = this.host.error('E1439', `the scene's lighting check found W1447: ${text}`);
+					return true;
+				}
+				this.host.warn('W1447', text);
+			}
+		}
 		// Without a grid, the core's answer matters only to a mesh that would warn, so most meshes
 		// cost no call into the core.
 		const { glue } = this.scene.core;
@@ -838,6 +909,7 @@ export class SceneLighting {
 		let directionals = 0;
 		let fills = 0;
 		let ranged = 0;
+		let casting = 0;
 		let area = false;
 		const objects = scene.lightingObjects;
 		for (let slot = 0; slot < objects.length; slot++) {
@@ -852,11 +924,16 @@ export class SceneLighting {
 			if (role === LIGHTING_DIRECTIONAL) this.directional[directionals++] = lamp;
 			else if (!lamp.shines) continue;
 			else if (role === LIGHTING_FILL) this.fills[fills++] = lamp;
-			else this.ranged[ranged++] = lamp;
+			else {
+				this.ranged[ranged++] = lamp;
+				if (role === LIGHTING_RANGE && (lamp.flags & FLAG_CAST_SHADOWS) !== 0)
+					this.casting[casting++] = lamp;
+			}
 		}
 		this.directionals = directionals;
 		this.fillCount = fills;
 		this.rangedCount = ranged;
+		this.castingCount = casting;
 		light.areaLights = area;
 		for (let k = 0; k < cameras; k++) {
 			const layers = cameraLayers[k] as number;
@@ -876,6 +953,26 @@ export class SceneLighting {
 			cameraLight[k] = lit;
 		}
 		if (ranged > 0 || light.probes) scene.settleWorld();
+	}
+
+	/**
+	 * True when a camera that draws a mesh on `layers` shares a layer with `lamp`, so the light
+	 * lights the mesh. A light's layers decide the views that give its light, as the core does, not
+	 * the mesh's own mask.
+	 */
+	private lightsMesh(lamp: Light, layers: number): boolean {
+		for (let k = 0; k < this.cameras; k++) {
+			const camera = this.cameraLayers[k] as number;
+			if ((camera & layers) !== 0 && (camera & lamp.layerMask) !== 0) return true;
+		}
+		return false;
+	}
+
+	/** The text of W1447 for the light `lamp`, the surface `surface` that it stands near and `gap`. */
+	private nearText(lamp: Light, surface: string, gap: number): string {
+		// Show only a measured distance: a gap below the shown precision says so rather than reading 0.
+		const shown = gap < 0.01 ? 'less than 0.01 m' : `${gap.toFixed(2)} m`;
+		return `the shadow-casting light "${objectName(lamp)}" stands ${shown} from ${surface}, within ${NEAR_SHADOW} m of a large surface that receives shadows, where its shadow tile can show that surface's own shadow as stripes or speckles. Raise the light's bias and normalBias, or move the light further from the surface. ?view=shadows-local shows the surface's shadow.`;
 	}
 
 	/** The text of a warning, which an error of the check repeats. */

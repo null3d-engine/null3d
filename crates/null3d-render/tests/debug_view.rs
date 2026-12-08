@@ -9,6 +9,7 @@ mod common;
 use common::World;
 use null3d_core::layers::DEFAULT_LAYERS;
 use null3d_core::lights::SunShadow;
+use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{Op, permutation, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -125,6 +126,51 @@ fn each_view_draws_every_mesh_with_its_own_pipelines() {
             &format!("WebGL2, multi-draw {multi_draw}"),
         );
     }
+}
+
+/// The local shadows view draws a lit pair whose mesh receives shadows with the high bit, from a
+/// spot light that has a tile, and every other pair white.
+fn check_local_shadows<B: FrameBuilder>(mut world: World<B>, name: &str) {
+    let mut mock = MockBackend::default();
+    world.add_spot([0.0, 3.0, 0.0], 10.0);
+    let both = flags::VISIBLE | flags::CAST_SHADOWS | flags::RECEIVE_SHADOWS;
+    let commands: Vec<Command> = world
+        .objects
+        .iter()
+        .map(|&object| Command::set_flags(object, both, both))
+        .collect();
+    world
+        .scene
+        .apply_commands(&commands, world.frame)
+        .expect("the objects take the flags");
+    world.step(&mut mock, true);
+    assert!(
+        world
+            .renderer
+            .settings_mut()
+            .set_debug_view(DebugView::ShadowsLocal)
+    );
+    let commands = world.step(&mut mock, true);
+    let made = debug_pipelines(&commands);
+    assert!(!made.is_empty(), "{name}: the view makes its pipelines");
+    let keys: Vec<u32> = made.iter().map(|(bits, _)| *bits).collect();
+    assert!(
+        keys.contains(&(permutation::RECEIVE_SHADOWS | HIGH)),
+        "{name}: a receiver draws the local lights' coverage, keys {keys:?}"
+    );
+    assert!(
+        keys.iter().any(|key| key & (LOW | HIGH) == (LOW | HIGH)),
+        "{name}: a pair that receives no shadows shows white, keys {keys:?}"
+    );
+}
+
+#[test]
+fn the_local_shadows_view_keys_receivers_and_non_receivers_apart() {
+    check_local_shadows(World::new(), "WebGPU");
+    check_local_shadows(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
+    );
 }
 
 /// The template and the permutation, without the bits that the device fixes, of each light-map

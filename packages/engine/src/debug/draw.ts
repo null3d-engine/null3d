@@ -134,6 +134,8 @@ function viewCode(view: string): number | undefined {
 			return C.DEBUG_VIEW_WIREFRAME;
 		case 'shadows':
 			return C.DEBUG_VIEW_SHADOWS;
+		case 'shadows-local':
+			return C.DEBUG_VIEW_SHADOWS_LOCAL;
 		case 'motion':
 			return C.DEBUG_VIEW_MOTION;
 		case 'levels':

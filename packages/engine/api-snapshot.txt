@@ -3318,7 +3318,7 @@ export interface VignetteSettings {
 	size?: number;
 }
 
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446';
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446' | 'W1447';
 
 export interface WasmFile {
 	name: string;
@@ -4227,6 +4227,7 @@ declare const ENGINE_DEBUG_VIEWS: readonly [
 	"wireframe",
 	"overdraw",
 	"shadows",
+	"shadows-local",
 	"motion",
 	"levels",
 	"lightmap",

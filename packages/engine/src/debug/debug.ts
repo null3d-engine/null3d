@@ -251,6 +251,9 @@ export interface Debug {
 	 * edges in its material's color. `'shadows'` shows how much of the main directional light's
 	 * shadow falls on each surface, as a gray: black in full shadow, white in full light. Surfaces
 	 * that face away from the sun are black, and surfaces that receive no shadows are white.
+	 * `'shadows-local'` shows the same for the spot and point lights: the least shadow factor of
+	 * the lights that reach a surface and light the side it shows, so a surface that no local
+	 * light lights is white.
 	 * `'motion'` shows how far each pixel's surface moved on the screen since the last frame, the
 	 * camera's move included: its direction as the hue, red to the right, and its length as the
 	 * brightness, full at 16 pixels. A still pixel is black. `'levels'` gives each level of detail

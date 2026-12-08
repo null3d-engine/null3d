@@ -668,6 +668,14 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	lightReaches(light: number, handle: number): number;
 	/**
+	 * The gap in meters from the point or spot light in row `light` to the world bounding sphere of
+	 * the object `handle`, as the last transform update placed both, and 0 when the light lies
+	 * inside it. Answers -1 when the light is of another kind or the object is gone.
+	 */
+	shadowGap(light: number, handle: number): number;
+	/** The radius in meters of the world bounding sphere of the object `handle`, or 0 when gone. */
+	worldRadius(handle: number): number;
+	/**
 	 * 1 when a reflection probe at an intensity above 0 lights some of the world bounding sphere of
 	 * the object `handle`, as the last transform update placed it, else 0.
 	 */
@@ -1642,6 +1650,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'materialFeatures',
 	'pairLight',
 	'lightReaches',
+	'shadowGap',
+	'worldRadius',
 	'probesReach',
 	'createTexture',
 	'createVolumeTexture',
