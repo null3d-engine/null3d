@@ -36,8 +36,15 @@ budget was fully spent.
 
 `tests/pages/grid-light-bug.ts` and its sketch draw one sphere and a floor of one material, lit by a
 constant probe grid alone, with no environment and no lamps. Each row gives the mean luminance of
-the frame with the grid and without it, and the mean difference of the frames' 8 x 6 blocks. The
-same numbers held on WebGPU, compatibility mode and WebGL2.
+the frame with the grid and without it, and the mean difference of the frames' 8 x 6 blocks, on
+WebGPU. The paths differ by a little. Before, the plain surface read 73.16 steps on WebGPU and
+compatibility mode and 73.27 on WebGL2, and the four feature materials read 0.00 on every path;
+the far area light left the plain surface at 73.16 steps from the grid's own light on WebGPU and
+compatibility mode and 73.27 on WebGL2, and 0.00 from no grid on every path. After, the same
+differences read 73.16, 74.77, 17.66, 72.70 and 73.92 on WebGPU, 73.16, 74.77, 17.66, 72.72 and
+73.92 on compatibility mode, and 73.28, 74.94, 17.76, 72.82 and 74.03 on WebGL2, in the table's
+order; the far area light left 0.02, 0.00 and 0.02 steps against the grid's own light and 73.15,
+73.16 and 73.27 against no grid.
 
 | Case | Before: separate grid templates | After: the grid in every lit build |
 | --- | --- | --- |
