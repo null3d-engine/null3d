@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  Faster than three.js. Runs well in the browser on a wide range of devices, from desktops to phones, with WebGPU or WebGL2.
+  Faster than three.js. Runs well in the browser on a wide range of devices. Made for coding agents.
 </p>
 
 <div align="center">
@@ -36,6 +36,8 @@
 </p>
 
 ## Why null3D
+
+null3D aims at three things: speed, wide device compatibility and coding with agents.
 
 - **Faster than three.js.** In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers. null3D draws 10,000 at 30 fps on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
 - **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs).
