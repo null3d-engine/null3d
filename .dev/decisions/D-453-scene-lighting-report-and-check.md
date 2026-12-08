@@ -47,7 +47,7 @@ The `lighting-cost` test page built a grid of boxes of one dielectric. It put 16
 
 So the check asked the engine core about the lamps in turn until one reached a box, its slow case. The sketch timed 15 rounds of each measure at its fifth frame and gave the median.
 
-Chrome ran it on this MacBook Pro's Apple M3 Max, on the WebGPU tier, with one Playwright worker. The job queue held a quiet window, so no other run shared the machine, and the 1-minute load was 5.2 before and 5.2 after. The command was `NULL3D_LIGHTING_COST=1 bun run test:browser -- lighting-cost.spec.ts --workers=1`. The check and the report run on the sketch's thread.
+Chrome ran it on a Mac with an Apple M3 Max GPU, on the WebGPU tier, with one Playwright worker. The job queue held a quiet window, so no other run shared the machine, and the 1-minute load was 5.2 before and 5.2 after. The command was `NULL3D_LIGHTING_COST=1 bun run test:browser -- lighting-cost.spec.ts --workers=1`. The check and the report run on the sketch's thread.
 
 ## Look
 

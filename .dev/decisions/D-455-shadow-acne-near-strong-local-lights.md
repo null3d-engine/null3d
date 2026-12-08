@@ -78,7 +78,7 @@ it tests. A check with no change returns before the walk and stays at 3.3 ns. Th
 casting lamps read within noise of the figures that D-453 recorded.
 
 How the data was produced: `tests/pages/local-shadow-near.ts` and its sketch, run through
-`bun run test:browser -- local-shadow-near.spec.ts` on this Mac's Chrome, on each path. The after
+`bun run test:browser -- local-shadow-near.spec.ts` on Chrome on this computer, on each path. The after
 figures ran at head with the change; the before figures ran from the local two-commit build
 described above. The sphere's mask comes from the normals view. The cost figures come from
 `NULL3D_LIGHTING_COST=1 bun run test:browser -- lighting-cost.spec.ts --workers=1`, in the queue's
@@ -129,4 +129,4 @@ Rejected:
   check asks a camera that draws the mesh to share a layer with the light, and covers mesh objects,
   not instance batches.
 - The 144 picture tests that draw local shadows, the sun's shadows view and the debug views pass
-  against their references on this Mac's GPU, so no reference moved.
+  against their references on this computer's GPU, so no reference moved.
