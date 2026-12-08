@@ -151,7 +151,20 @@ const p = rocks.positions; // Float32Array, 3 floats per row
 for (let i = 0; i < rocks.count; i++) p[i * 3 + 1] += 0.5 * dt;
 ```
 
-On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 640 KB after Brotli compression, and the build fails a larger one.
+The work runs on several threads:
+
+```mermaid
+flowchart LR
+    page["Main thread<br/>the page"] -- "input, through<br/>shared memory" --> sketch["Sketch worker<br/>your code + Rust core"]
+    sketch <-- "parallel loops" --> jobs["Job workers<br/>transforms, culling,<br/>animation"]
+    sketch -- "frame snapshot" --> render["Render worker<br/>WebGPU or WebGL2"]
+```
+
+1. **Your sketch runs in a worker.** It reads and writes scene data in shared arrays, with no copies and no messages.
+2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
+3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
+
+On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 640 KB after Brotli compression, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
 
 ## Where it runs
 
@@ -189,12 +202,20 @@ Every demo runs live in your browser at [null3d.dev/demos](https://null3d.dev/de
 
 ## Features
 
-- **Materials and lights.** [Physically based materials](https://null3d.dev/docs/api/materials/) with clear coat, sheen, transmission and iridescence. Point, spot, area and hemisphere [lights](https://null3d.dev/docs/api/lights/), light from the sky, and [shadows](https://null3d.dev/docs/concepts/shadows/) that blend between cascades.
-- **Post effects.** [Bloom, ambient occlusion, screen-space reflections](https://null3d.dev/docs/api/post/), depth of field, automatic exposure, outlines and color grading.
-- **Models and animation.** [glTF models](https://null3d.dev/docs/api/assets/) with [skinned and morph animation](https://null3d.dev/docs/api/animation/), blending and layers. KTX2 textures stay compressed on the GPU.
-- **Large scenes.** [Batches](https://null3d.dev/docs/concepts/instances/) of thousands of copies of one mesh, [levels of detail](https://null3d.dev/docs/concepts/lod/), culling on the GPU, and worlds far from the origin.
-- **Interaction.** Keyboard, pointer, touch and gamepad [input](https://null3d.dev/docs/api/input/), [picking](https://null3d.dev/docs/api/raycast/), camera controls, and HTML labels that follow objects. A [physics library](https://null3d.dev/docs/guides/physics/) of your choice runs in your sketch.
-- **Custom shaders.** You write [WGSL](https://null3d.dev/docs/guides/custom-shaders/) once, and the build translates it for WebGL2. A surface function changes a material's look and keeps the engine's lighting.
+- **Materials.** [Physically based materials](https://null3d.dev/docs/api/materials/), with [layers](https://null3d.dev/docs/api/material-layers/) for clear coat, sheen, transmission, iridescence, anisotropy and light under the surface. [Decals](https://null3d.dev/docs/api/materials/#decals) project onto any surface, and the engine works in [linear color](https://null3d.dev/docs/concepts/color-management/).
+- **Lights and shadows.** Point, spot, area and hemisphere [lights](https://null3d.dev/docs/api/lights/), and [shadows](https://null3d.dev/docs/concepts/shadows/) that blend between cascades. [Sky, fog and environment light](https://null3d.dev/docs/api/environment/), with reflection probes, a light probe grid and one setting for the time of day. The engine also loads [baked light maps and probe grids](https://null3d.dev/docs/guides/baked-light-data/).
+- **Post effects.** [Bloom, ambient occlusion, screen-space reflections](https://null3d.dev/docs/api/post/), depth of field, automatic exposure, outlines and color grading. The [lens kit](https://null3d.dev/docs/guides/lens-kit/) example adds film grain, color fringes and an anamorphic streak.
+- **Custom shaders and passes.** You write [WGSL](https://null3d.dev/docs/guides/custom-shaders/) once, and the build translates it for WebGL2. A surface function changes a material's look and keeps the engine's lighting. [Custom passes](https://null3d.dev/docs/guides/custom-passes/) add full-screen effects, compute work, reflections and drawing into textures.
+- **Models and animation.** [glTF models](https://null3d.dev/docs/api/assets/) with [skinned and morph animation](https://null3d.dev/docs/api/animation/), blending and layers. [KTX2 textures](https://null3d.dev/docs/api/textures/) stay compressed on the GPU.
+- **Large scenes.** [Batches](https://null3d.dev/docs/concepts/instances/) of thousands of copies of one mesh, [levels of detail](https://null3d.dev/docs/concepts/lod/), and [culling](https://null3d.dev/docs/concepts/culling/) on the GPU that also skips hidden objects. [Worlds far from the origin](https://null3d.dev/docs/concepts/large-worlds/) stay precise.
+- **Lines, points and sprites.** [Lines](https://null3d.dev/docs/api/lines/) of any width that look the same on WebGPU and WebGL2. [Point clouds](https://null3d.dev/docs/api/points/) for stars, dust or scans, and [sprite batches](https://null3d.dev/docs/api/sprites/) that your code writes straight into engine memory.
+- **Cameras and views.** [Split screens, picture in picture and mirrors](https://null3d.dev/docs/guides/multiple-views/) draw in the same frame. [Render layers](https://null3d.dev/docs/concepts/render-layers/) choose what each camera draws.
+- **Screens and video.** [In-world screens](https://null3d.dev/docs/guides/screens/) that your code draws with the 2D canvas API, and [videos](https://null3d.dev/docs/guides/video-textures/) on any surface.
+- **Interaction.** Keyboard, pointer, touch and gamepad [input](https://null3d.dev/docs/api/input/), [picking](https://null3d.dev/docs/api/raycast/), camera controls, and [HTML labels](https://null3d.dev/docs/api/ui/) that follow objects. A [physics library](https://null3d.dev/docs/guides/physics/) of your choice runs in your sketch.
+- **Fits each device.** Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/), chosen from facts about the device and never from browser or GPU names. Dynamic resolution and a frame budget hold the frame rate. Sketches run on [phones and tablets](https://null3d.dev/docs/guides/phones/) with no changes.
+- **Fast start.** The [start guide](https://null3d.dev/docs/guides/start-time/) cuts the wait before the first frame. [Loading screens](https://null3d.dev/docs/guides/loading-screens/) name the step that the viewer waits for.
+- **Shipping.** [Deploying](https://null3d.dev/docs/guides/deploying/) covers hosts and their headers. Games can [play offline](https://null3d.dev/docs/guides/offline-play/) after the first visit and ship as [desktop apps with Electron](https://null3d.dev/docs/guides/electron/). The [accessibility guide](https://null3d.dev/docs/guides/accessibility/) shows how the page tells screen readers what the scene shows.
+- **Testing.** [Image tests](https://null3d.dev/docs/guides/testing/) draw the same frame on every run. A [deterministic simulation](https://null3d.dev/docs/guides/deterministic-simulation/) keeps game rules replayable, for example to check a score on a server.
 - **Tools.** The [command line tool](https://null3d.dev/docs/cli/null3d/) makes projects, draws frames, runs image tests and measures your page. Each error has a code and a [page that says how to fix it](https://null3d.dev/docs/errors/index/).
 
 Add-on packages add more to the world:
@@ -246,21 +267,6 @@ claude plugin install null3d@null3d
 ```
 
 [Working with AI agents](https://null3d.dev/docs/guides/agents/) shows how to install them in claude.ai, the Claude desktop app and other agent tools.
-
-## How it works
-
-```mermaid
-flowchart LR
-    page["Main thread<br/>the page"] -- "input, through<br/>shared memory" --> sketch["Sketch worker<br/>your code + Rust core"]
-    sketch <-- "parallel loops" --> jobs["Job workers<br/>transforms, culling,<br/>animation"]
-    sketch -- "frame snapshot" --> render["Render worker<br/>WebGPU or WebGL2"]
-```
-
-1. **Your sketch runs in a worker.** It reads and writes scene data in shared arrays, with no copies and no messages.
-2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
-3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
-
-[Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
 
 ## Contributing
 
