@@ -80,7 +80,7 @@ for (const { gpu, tier } of PATHS)
 		// The channels compare light-map views, which the preset does not change, and a software
 		// GPU draws the high preset's shadows slowly.
 		const software = testInfo.project.name === 'chromium-swiftshader';
-		const preset = software ? 'medium' : 'high';
+		const preset = software ? 'low' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(
 			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&channels`,
@@ -244,7 +244,7 @@ for (const { gpu, tier } of PATHS)
 	test(`a held page refuses the probe on ${tier}`, async ({ page }, testInfo) => {
 		test.setTimeout(360_000);
 		const software = testInfo.project.name === 'chromium-swiftshader';
-		const preset = software ? 'medium' : 'high';
+		const preset = software ? 'low' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(
 			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on&hold=0.1`,
