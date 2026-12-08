@@ -151,9 +151,12 @@ for (const { gpu, tier } of PATHS) {
 		test.setTimeout(300_000);
 		// A software GPU draws the high preset's shadows slowly, and these views compare light-map
 		// channels, which the preset does not change.
-		const preset = testInfo.project.name === 'chromium-swiftshader' ? 'medium' : 'high';
+		const software = testInfo.project.name === 'chromium-swiftshader';
+		const preset = software ? 'medium' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(`lightmap-debug.html?gpu=${gpu}&preset=${preset}&prepass=on`);
+		await page.goto(
+			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on`,
+		);
 		const result = await pageResult<LightmapDebugResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
@@ -236,10 +239,11 @@ for (const { gpu, tier } of PATHS) {
 			page,
 		}, testInfo) => {
 			test.setTimeout(300_000);
-			const preset = testInfo.project.name === 'chromium-swiftshader' ? 'medium' : 'high';
+			const software = testInfo.project.name === 'chromium-swiftshader';
+			const preset = software ? 'medium' : 'high';
 			await page.setViewportSize({ width: 800, height: 600 });
 			await page.goto(
-				`lightmap-debug.html?gpu=${gpu}&preset=${preset}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
+				`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
 			);
 			const result = await pageResult<LightmapDebugStartResult>(page, 240_000);
 			expect(result.error).toBeUndefined();
