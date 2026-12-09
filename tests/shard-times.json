@@ -50,7 +50,15 @@
 			"lightmap-channels-webgpu-compat.spec.ts": 1,
 			"lightmap-channels-webgpu.spec.ts": 1,
 			"lightmap-debug.spec.ts": 3,
-			"local-shadow-near.spec.ts": 1,
+			"local-shadow-near-front-webgl2.spec.ts": 1,
+			"local-shadow-near-front-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-front-webgpu.spec.ts": 1,
+			"local-shadow-near-known-webgl2.spec.ts": 1,
+			"local-shadow-near-known-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-known-webgpu.spec.ts": 1,
+			"local-shadow-near-other-webgl2.spec.ts": 1,
+			"local-shadow-near-other-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-other-webgpu.spec.ts": 1,
 			"lod-cost.spec.ts": 1,
 			"ocean-ablation.spec.ts": 2,
 			"ocean-cost.spec.ts": 2,
@@ -3077,16 +3085,32 @@
 				"without a switch, the first drawn frame holds every map, on webgl2": 2,
 				"without a switch, the first drawn frame holds every map, on webgpu": 4
 			},
-			"local-shadow-near.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the front cases, on webgl2": 52,
-				"a local light close to a curved surface shadows only itself, the front cases, on webgpu": 144,
-				"a local light close to a curved surface shadows only itself, the front cases, on webgpu-compat": 87,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgl2": 9,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu": 24,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu-compat": 20,
-				"a local light close to a curved surface shadows only itself, the other cases, on webgl2": 55,
-				"a local light close to a curved surface shadows only itself, the other cases, on webgpu": 129,
+			"local-shadow-near-front-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgl2": 52
+			},
+			"local-shadow-near-front-webgpu-compat.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgpu-compat": 87
+			},
+			"local-shadow-near-front-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgpu": 144
+			},
+			"local-shadow-near-known-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgl2": 9
+			},
+			"local-shadow-near-known-webgpu-compat.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu-compat": 20
+			},
+			"local-shadow-near-known-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu": 24
+			},
+			"local-shadow-near-other-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the other cases, on webgl2": 55
+			},
+			"local-shadow-near-other-webgpu-compat.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the other cases, on webgpu-compat": 84
+			},
+			"local-shadow-near-other-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the other cases, on webgpu": 129
 			},
 			"lod-cost.spec.ts": {
 				"levels of detail on compat at high, timed on and off": 0,
