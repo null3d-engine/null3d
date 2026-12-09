@@ -1,13 +1,14 @@
 // High-contrast edges for the anti-aliasing tests: thin white bars at shallow angles on a black
 // background, where a frame without anti-aliasing shows stair steps, and a lit box whose sunlit
 // faces are far brighter than white, where the HDR path matters. The page's 'move' message moves
-// the box a little, once, for the still-camera test: the scene changes for one frame.
+// the box a little, once, for the still-camera test: the scene changes for one frame. Its 'scale'
+// message fixes the render scale at the value it carries.
 import { defineSketch, type Quat } from '@null3d/engine';
 
 /** A turn of `angle` radians about the view axis. */
 const turn = (angle: number): Quat => [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
 
-export default defineSketch(({ scene, materials, geometry, page }) => {
+export default defineSketch(({ scene, materials, geometry, page, quality }) => {
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
@@ -35,8 +36,10 @@ export default defineSketch(({ scene, materials, geometry, page }) => {
 		position: [3.6, 0, 0],
 		rotation: [Math.sin(half) * 0.6, Math.sin(half) * 0.8, 0, Math.cos(half)],
 	});
-	page.onMessage((message) => {
+	page.onMessage((message, data) => {
 		if (message === 'move') box.setPosition(3.6, 0.2, 0);
+		if (message === 'scale')
+			quality.set({ minRenderScale: data as number, maxRenderScale: data as number });
 	});
 	return {};
 });
