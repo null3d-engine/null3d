@@ -3056,12 +3056,12 @@
 				"the debug start option draws from the first frame under the address's switch on webgpu with the sketch on the worker thread": 50,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the main thread": 48,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the worker thread": 50,
-				"the light-map switches move the lit frame and giving them back restores it on webgl2": 55,
-				"the light-map switches move the lit frame and giving them back restores it on webgpu": 90,
-				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 90,
+				"the light-map switches move the lit frame and giving them back restores it on webgl2": 90,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu": 156,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 150,
 				"the light-map views mark the zero texels on webgl2": 55,
 				"the light-map views mark the zero texels on webgpu": 90,
-				"the light-map views mark the zero texels on webgpu-compat": 90
+				"the light-map views mark the zero texels on webgpu-compat": 84
 			},
 			"lightmap-direction.spec.ts": {
 				"a light map's second level weights its light on webgl2": 16,
