@@ -1,11 +1,11 @@
 // Request routes that a test ends by letting the requests pass, never by unrouting them.
 //
 // Unrouting a page's last route turns request interception off in every protocol session of the
-// page, each worker's too, and waits for every answer with no time limit. A worker that the
-// engine's stop has just ended can miss that command: Chrome drops it while the worker's session
-// closes, and Playwright does not fail it when the session then detaches. The test then waits for
-// its whole time limit after the page has finished. So a route here stays in place for the rest of
-// the test, and ending it only makes it pass each request on as it is.
+// page, each worker's too, and Playwright waits for every answer with no time limit. A worker that
+// is stopping may not answer that command: Playwright rejects the wait only when the session
+// detaches, so a session that stays attached but answers nothing holds the test for its whole time
+// limit, after the page has finished. So a route here stays in place for the rest of the test, and
+// ending it only makes it pass each request on as it is.
 
 import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
