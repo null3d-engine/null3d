@@ -514,7 +514,7 @@ const DOCS = {
 	E1419: {
 		title: 'Canvas held by another engine',
 		cause:
-			'`createEngine()` got a canvas that another engine still draws on, or a canvas whose drawing thread ended, so no engine can draw on it again. That thread ends when it fails, when the canvas leaves the page, or when the browser refuses memory for a new engine. A canvas serves one engine at a time, but after `destroy()` a new engine can start on it.',
+			'`createEngine()` got a canvas that another engine still draws on, or a canvas whose drawing thread ended, so no engine can draw on it again. That thread ends when it fails, when it does not answer a stop within 30 s, as on a GPU that hangs, when the canvas leaves the page, or when the browser refuses memory for a new engine. A canvas serves one engine at a time, but after `destroy()` a new engine can start on it.',
 		example:
 			'E1419: createEngine() got a canvas that another engine draws on, which has not stopped.',
 	},

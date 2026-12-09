@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, assets (including impostor, pad and audit), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, assets (including lightmap, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -1168,6 +1168,15 @@ The audit does not check two cases:
 The command reads PNG and JPEG images, and KTX2 files of Basis Universal data through the engine's transcoder, in ETC1S or UASTC. For a KTX2 file it reads the top level, and the level count from the header. For a WebP image, or another type that it cannot decode, it gives only the islands and their distances. It reads the size from the image's header, and names the texture as not read.
 
 The command exits with 1 when an island is at risk, when a base color map passes the `--fail-dark-share` limit, or when it cannot read the pixels of a texture that triangles read. It also exits with 1 when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
+
+### assets lightmap
+
+`assets lightmap` holds the commands that make a baked light map. `encode` turns a linear radiance OpenEXR, and an optional direction, into a version 2 light map. `direction` traces each texel's main light direction from a model's light map coordinates and its lights. [Baked light data](../guides/baked-light-data.md) gives the rules, the Cycles settings and the brightness rule.
+
+```bash
+bunx @null3d/cli assets lightmap direction public/models/hall.glb public/light/hall-direction.json --size 1024
+bunx @null3d/cli assets lightmap encode bake/hall.exr public/light/hall.json --gltf public/models/hall.glb --direction public/light/hall-direction.json
+```
 
 ### assets lightmap-report
 

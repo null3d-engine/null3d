@@ -1,11 +1,11 @@
 // The local-shadow page draws a sphere under a light very close to it and reads the shadow-only
-// view; this file runs the other cases on the webgpu path. The cases and the checks are in
+// view; this file runs the last other cases on the webgpu path. The cases and the checks are in
 // tests/lib/local-shadow-near-tests.ts.
 import { test } from '@playwright/test';
 import { localShadowTest } from '../lib/local-shadow-near-tests.ts';
 
-test('a local light close to a curved surface shadows only itself, the other cases, on webgpu', async ({
+test('a local light close to a curved surface shadows only itself, the last other cases, on webgpu', async ({
 	page,
 }, testInfo) => {
-	await localShadowTest(page, testInfo, 'webgpu', 'webgpu', 'other');
+	await localShadowTest(page, testInfo, 'webgpu', 'webgpu', 'otherB');
 });

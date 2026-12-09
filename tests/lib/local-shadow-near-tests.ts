@@ -113,8 +113,10 @@ const CONTROLS: Case[] = [
 
 /** The parts of the cases, each with the name that its test's title carries. */
 export const LOCAL_SHADOW_PARTS = {
-	front: { title: 'the front cases', cases: CLEAN.slice(0, 4) },
-	other: { title: 'the other cases', cases: CLEAN.slice(4) },
+	frontA: { title: 'the first front cases', cases: CLEAN.slice(0, 2) },
+	frontB: { title: 'the last front cases', cases: CLEAN.slice(2, 4) },
+	otherA: { title: 'the first other cases', cases: CLEAN.slice(4, 6) },
+	otherB: { title: 'the last other cases', cases: CLEAN.slice(6) },
 	known: { title: 'the known shadows', cases: CONTROLS },
 } as const;
 /** The name of a part of the cases. */
