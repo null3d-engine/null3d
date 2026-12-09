@@ -138,6 +138,15 @@ function expectRange(range: Range, want: readonly number[], what: string) {
 const scaled = (bytes: readonly number[], decode: (c: number) => number) =>
 	bytes.map((byte) => Math.round(srgb(decode(byte / 255) * LIGHT_MAP.intensity) * 255));
 
+/**
+ * The page's preset and the repeats that confirm each of its frames. The views and the switches act
+ * on light-map channels, which the preset does not change, and a software GPU draws the lit frame
+ * slowly, more so with the higher presets' shadows and screen effects. Each sketch message waits
+ * for the scene's pipelines, so on a software GPU one repeat confirms a frame.
+ */
+const pace = (project: string) =>
+	project === 'chromium-swiftshader' ? 'preset=low&settle=1' : 'preset=high&settle=3';
+
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
 	{ gpu: 'compat', tier: 'webgpu-compat' },
@@ -149,14 +158,8 @@ for (const { gpu, tier } of PATHS) {
 		page,
 	}, testInfo) => {
 		test.setTimeout(300_000);
-		// A software GPU draws the high preset's shadows slowly, and these views compare light-map
-		// channels, which the preset does not change.
-		const software = testInfo.project.name === 'chromium-swiftshader';
-		const preset = software ? 'medium' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(
-			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on`,
-		);
+		await page.goto(`lightmap-debug.html?gpu=${gpu}&${pace(testInfo.project.name)}&prepass=on`);
 		const result = await pageResult<LightmapDebugResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
@@ -239,11 +242,9 @@ for (const { gpu, tier } of PATHS) {
 			page,
 		}, testInfo) => {
 			test.setTimeout(300_000);
-			const software = testInfo.project.name === 'chromium-swiftshader';
-			const preset = software ? 'medium' : 'high';
 			await page.setViewportSize({ width: 800, height: 600 });
 			await page.goto(
-				`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
+				`lightmap-debug.html?gpu=${gpu}&${pace(testInfo.project.name)}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
 			);
 			const result = await pageResult<LightmapDebugStartResult>(page, 240_000);
 			expect(result.error).toBeUndefined();
