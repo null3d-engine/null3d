@@ -14,9 +14,9 @@
 //   surface: a tap that takes a different share of each surface beside an edge leaves a comb of
 //   dots, and a tolerance from a surface's plane in world units takes a face in front of the wall,
 //   so the wall's occlusion spreads onto the bar's front.
-// - In a picture one or two pixels high, whose occlusion steps are one texel down, so a texel has
-//   no neighbor below or above to take a depth slope from. Without a guard the slope divides 0 by
-//   0, and SwiftShader's WebGL2 darkened the picture by up to 77 levels.
+// - In a picture one or two pixels wide or high, whose occlusion steps are one texel across, so a
+//   texel has no neighbor across one axis. Without a guard the normal's cross product has no
+//   direction and the picture darkened by up to 177 levels on every tier.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -69,8 +69,8 @@ const CONTACT: Record<string, [number, number]> = {
 	'ao-wide': [0.08, 0.12],
 };
 
-/** The low pictures' sizes, and the most that occlusion may darken any pixel of them. */
-const LOW_SIZES = ['160x1', '160x2'];
+/** The low pictures' sizes, one or two pixels wide or high, and the most that occlusion may darken any pixel of them. */
+const LOW_SIZES = ['160x1', '160x2', '1x160', '2x160', '1x1', '2x2'];
 const LOW_MOST = 24;
 
 interface Frame {
@@ -271,7 +271,7 @@ for (const tier of TIERS) {
 		}
 	});
 
-	test(`ambient occlusion keeps a picture one or two pixels high lit on ${tier}`, async ({
+	test(`ambient occlusion keeps a picture one or two pixels wide or high lit on ${tier}`, async ({
 		page,
 	}) => {
 		test.setTimeout(180_000);
