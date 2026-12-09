@@ -53,3 +53,12 @@ describe("a sky layer's texture units", () => {
 		expect(programs.units.panorama).toBe(unitOf(GLSL.panorama as GlslProgram, 0, 3));
 	});
 });
+
+describe("a sky map's blend", () => {
+	it('reads the map and the new levels on two units of its own program', () => {
+		const blend = GLSL.blend as GlslProgram;
+		const map = unitOf(blend, 0, 1);
+		const fresh = unitOf(blend, 0, 7);
+		expect(map).not.toBe(fresh);
+	});
+});

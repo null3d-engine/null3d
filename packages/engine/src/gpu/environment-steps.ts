@@ -9,7 +9,9 @@
 // stages draw the sky into every level of the chain, one face of the cube each, and each level
 // comes from the sky itself, so no draw waits for another's texels. The next stages filter the
 // map's levels, a few faces each, so that no stage outweighs one face of the largest filtered
-// level. The last stage copies the finished levels into the map.
+// level. The last stage of the first fill copies the finished levels into the map. A refresh's last
+// stage hands them over instead, and blend steps that follow it move the map's levels toward them,
+// one step a frame, an even share of the way each.
 
 /** The blur of three.js's examples' `pmremGenerator.fromScene(room, 0.04)`, in radians. */
 const ROOM_SIGMA = 0.04;
@@ -98,15 +100,26 @@ export type SkyInto = 'chain' | 'target';
  */
 export type StepTexture = 'traced' | 'chain' | 'target';
 
-/** What a step reads: a cube texture of the generation, the panorama, or the sky's settings. */
-export type StepSource = 'traced' | 'chain' | 'panorama' | 'sky';
+/**
+ * What a step reads: a cube texture of the generation, the panorama, the sky's settings, or a sky
+ * map's levels beside its refresh's new ones.
+ */
+export type StepSource = 'traced' | 'chain' | 'panorama' | 'sky' | 'map';
 
 /**
  * One draw: a level, with the shader's pipeline and the textures it reads and fills. Its six faces
  * lie side by side in the target, from +X to -Z, so one draw runs every face's texels at once.
  */
 export interface Step {
-	readonly pipeline: 'trace' | 'blur' | 'half' | 'prefilter' | 'panorama' | 'sky' | 'feedback';
+	readonly pipeline:
+		| 'trace'
+		| 'blur'
+		| 'half'
+		| 'prefilter'
+		| 'panorama'
+		| 'sky'
+		| 'feedback'
+		| 'blend';
 	readonly level: number;
 	/** The texels across a side of each face at the level. */
 	readonly size: number;
@@ -115,7 +128,10 @@ export interface Step {
 	 * for the other pipelines.
 	 */
 	readonly samples: number;
-	/** The blur's sigma, the source level that `half` reads, or the prefilter's roughness. */
+	/**
+	 * The blur's sigma, the source level that `half` reads, the prefilter's roughness, or the level
+	 * that `blend` reads.
+	 */
 	readonly value: number;
 	/** The factor of the light that the draw stores. */
 	readonly gain: number;
@@ -218,12 +234,11 @@ function stepValues(steps: readonly Step[], size: number, stride: number): Array
 
 /**
  * The draws of a sky map with faces `size` texels wide and `levels` mip levels, filtered as `filter`
- * says, and the uniform
- * values of each, at the start of a slot of `stride` bytes. The draws of the chain come first, one
- * for each of its levels, each into its own rows of the target, one level under another, so one
- * render pass draws them all. Then comes one filtered level of the map for each level from 1 on. Stage 0 of
- * the map runs the chain's draws, whose level 0 is the map's level 0 too; stage `k` runs the
- * filter of level `k`. Each step's `into` names what takes its texels.
+ * says, and the uniform values of each, at the start of a slot of `stride` bytes. The draws of the
+ * chain come first, one for each of its levels, each into its own rows of the target, one level
+ * under another, so one render pass draws them all. Then comes one filtered level of the map for
+ * each level from 1 on, and last one blend of each of the map's levels, in the rows of the chain's
+ * level of its size. Each step's `into` names what takes its texels; a blend's go into the map.
  */
 export function skySteps(
 	size: number,
@@ -259,7 +274,45 @@ export function skySteps(
 			source: 'chain',
 			into: ['target'],
 		});
+	for (let level = 0; level < levels; level++)
+		steps.push({
+			pipeline: 'blend',
+			level,
+			size: size >> level,
+			samples: 0,
+			value: level,
+			gain: 1,
+			row: (steps[level] as Step).row,
+			source: 'map',
+			into: ['target'],
+		});
 	return [steps, stepValues(steps, size, stride)];
+}
+
+/** The first of `skySteps`' blends, which come after the chain's draws and the filtered levels. */
+export function firstBlend(size: number, levels: number): number {
+	return chainLevels(size) + levels - 1;
+}
+
+/** The byte offset in a step's slot of the share that a blend moves, as the shader's `Step` holds it. */
+export const SHARE_OFFSET = 28;
+
+/**
+ * The step of a blend that a sky map's stage `stage` runs, for a map of `count` stages, or -1 for a
+ * stage of a fill. A blend's stages follow the fill's: step 0 hands the fill's new levels over, and
+ * steps 1 to `count` each move the map's levels.
+ */
+export function blendStep(stage: number, count: number): number {
+	return stage < count ? -1 : stage - count;
+}
+
+/**
+ * The share of the way from the map's levels to the new ones that blend step `step` of `count`
+ * moves. Each step covers the same part of the whole way, so the map holds `step / count` of it
+ * after the step, and the new levels whole after the last.
+ */
+export function blendShare(step: number, count: number): number {
+	return 1 / (count - step + 1);
 }
 
 /**
