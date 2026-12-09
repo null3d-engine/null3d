@@ -386,7 +386,8 @@ fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
         up / (uv.y - texel_uv(texel - y).y),
         up_gap < down_gap,
     );
-    return vec2f(across, along);
+    // A corner one texel across or down has no neighbour on that axis, and so no slope along it.
+    return select(vec2f(0.0), vec2f(across, along), last > vec2i(0));
 }
 
 /// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth` and

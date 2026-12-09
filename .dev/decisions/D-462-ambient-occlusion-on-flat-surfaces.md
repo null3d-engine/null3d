@@ -1,4 +1,4 @@
-# D-461: Ambient occlusion on flat surfaces
+# D-462: Ambient occlusion on flat surfaces
 
 Status: decided and built: the horizon search of ambient occlusion reads each sample's depth along the searching texel's depth slope. Found in the time-of-day demo.
 
@@ -18,7 +18,8 @@ The time-of-day demo recorded frame by frame showed a full-width band of far sea
 ## Rule
 
 - No false occlusion on a flat surface, at any render scale.
-- Keep the occlusion of real creases and contacts, and keep the technique's look elsewhere.
+- Keep the occlusion of real creases and contacts as three.js's GTAOPass draws them, and keep the technique's look elsewhere.
+- No undefined slope at any picture size, down to one pixel across or down.
 - No new pass or texture, and no cost that the GPU timer can tell from noise in the frame's time.
 
 ## Options
@@ -69,14 +70,29 @@ The horizon step costs about 0.02 ms more, within the spread of its runs, and th
 
 ## Look
 
-The fixed search looks better: the far sea keeps the sky's even light, with no band that comes and goes, and the occlusion of real contacts stays. Difference pictures of ambient occlusion on and off, at a scale of 0.85, before and after, show the house's base, the roof's eaves and the boulders' contacts in both, and the far-sea occlusion in the first only. Within 0.2 levels, ambient occlusion leaves every row of the open sea as it was without it, at both scales. In the test scene, the same pictures show an even gray over the floor and the wall before the fix and none after, with the dark rims at the shapes' bases, the crease under the wall and the shade between the shapes in both. The demos brighten where they have open flat ground: 54% of the time-of-day demo's held picture by a mean of 5 levels, and 6% of the decals demo's street.
+The far sea keeps the sky's even light, with no band that comes and goes. Difference pictures of ambient occlusion on and off, at a render scale of 0.85, show the house's base, the roof's eaves and the boulders' contacts, and no occlusion over the open sea: within 0.2 levels, ambient occlusion leaves every row of the open sea as it is without it, at scales 0.85 and 0.90. In the test scene, no even gray lies over the floor and the wall. The dark rims at the shapes' bases, the crease under the wall and the shade between the shapes stay. The demos are lighter where they have open flat ground: 54% of the time-of-day demo's held picture by a mean of 5 levels, and 6% of the decals demo's street.
+
+Contacts, in the test scene at 640 x 360 without antialiasing, on the Mac's GPU on WebGPU: the mean share of light that ambient occlusion takes from the line where the large sphere meets the floor (x 318 to 354, y 198 to 205), and from open floor (x 250 to 500, y 250 to 290) and open wall (x 220 to 520, y 15 to 80). three.js's figures come from its GTAOPass twin of the scene (`bench/pages/threejs/ao.ts`). "Search alone" is the horizon step's own occlusion, with the denoise left out of the build.
+
+| Build | `ao-wide` contact | `ao-default` contact | `ao-wide` open floor and wall |
+| --- | --- | --- | --- |
+| three.js | 14.3% | 8.6% | 0.0% |
+| Sample depths from the texel alone, search alone | 20.3% | 12.1% | 0.7% |
+| Sample depths from the texel alone, with the denoise | 15.5% | 7.4% | 0.7 to 0.8% |
+| Sample depths along the slope, search alone | 13.0% | 9.3% | 0.0% |
+| Sample depths along the slope, with the denoise | 8.6% | 5.6% | 0.0% |
+
+The search keeps a round contact's shade near three.js's. The denoise takes about a third of it, with either search. With the old search, the false occlusion that it added made up the loss. The denoise's share is a matter of the denoise, not of the search. Two ways to keep sphere samples off the searching surface's slope, which a review suggested, moved the contact by 0.3 points at most. One way kept the prediction only for samples within a quarter, a tenth, a half or one and a half of a texel's depth step of the searching texel's plane. The other used a tolerance of 0.1% of the depth. `tests/image/ao-shade.spec.ts` holds the contact and the open floor and wall within bounds on every tier.
 
 ## Decision
 
-`surface_under` in `crates/null3d-shaders/wgsl/ao.wgsl` takes the searching texel's depth slope (`depth_slope`) and predicts each sample's depth at its own place from the depth that its texel holds. The horizon step computes the slope once and passes it to the search and to the contact shadows' march. The far plane's depth stays as the copy holds it. At the corner's edges the slope takes the neighbour inside the corner, as the rebuilt normal does: the depth copy clamps reads to the corner, so a neighbour outside reads the edge texel's own depth and would flatten the slope to 0. Each axis divides by the distance to the neighbour it took. The first build divided by the distance to the texel one step right and down, which at the last row and column stands for the edge texel's own pixel: the distance was 0, the slope infinite or undefined, and on SwiftShader's WebGL2 the bottom rows darkened to black at the corner. CI's `ao-edges` spec found it as dark dots along the bottom row.
+`surface_under` in `crates/null3d-shaders/wgsl/ao.wgsl` takes the searching texel's depth slope (`depth_slope`) and predicts each sample's depth at its own place from the depth that its texel holds. The horizon step computes the slope once and passes it to the search and to the contact shadows' march. The far plane's depth stays as the copy holds it.
+
+`depth_slope` takes, on each axis, the neighbour whose depth lies nearer, and divides by the distance to that neighbour's pixel. At the corner's edges it takes the neighbour inside the corner, as the rebuilt normal does: the depth copy clamps reads to the corner, so a neighbour outside reads the edge texel's own depth and stands for the edge texel's own pixel, which leaves no distance to divide by. A corner one texel across or down, as a picture one or two pixels wide or high gives, has no neighbour on that axis, and its slope along it is 0. Without that guard the slope divided 0 by 0, and SwiftShader's WebGL2 darkened a picture 160 x 2 pixels by up to 77 levels. A picture one or two pixels wide still darkens by up to 177 levels on every path, with or without this change: the rebuilt normal finds no neighbour across, so its cross product is 0 and the normal undefined. That fault is older than this record and has an issue of its own.
 
 ## Consequences
 
 - docs/concepts/post-processing.md says, under how ambient occlusion draws, that samples follow the surface's slope, so a flat surface does not hide itself at any render scale.
 - The real-GPU pictures (a Mac with an Apple GPU) of `ao-wide`, which `ao-identity-effect` and `ao-prepass-color-clear` share, and of the decals demo on WebGPU moved past their tolerance and are drawn again. The other ambient occlusion pictures moved within it.
+- `tests/image/ao-shade.spec.ts` measures ambient occlusion against the scene without it on every tier: dark dots at the last row and column (D-21), the open floor and wall, the large sphere's contact, and pictures one or two pixels high.
 - A frame-by-frame recording of a live page runs the frame-budget governor on its real frame times. Its render-scale steps show as one-frame jumps that line up with whatever the scene does at that moment, which hid this cause behind the hour. docs/guides/testing.md, which already says to turn the governor off for captures, now says so, and the develop skill's troubleshooting table has a row for it.
