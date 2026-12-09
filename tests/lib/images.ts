@@ -570,7 +570,17 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 		('environment' in place && place.environment === 'chromium-swiftshader'
 			? run.swiftShaderTolerance
 			: undefined) ?? run.tolerance;
-	const reference = { file, others, tolerance: own ? ownTolerance : run.deviceTolerance };
+	// The mean bound comes from a spread measured between two runs. Only the two environments
+	// have one; a device's own references compare by their share until a device run measures
+	// theirs (D-464).
+	const tolerance =
+		own && !('device' in place)
+			? ownTolerance
+			: {
+					...(own ? ownTolerance : run.deviceTolerance),
+					maxMeanDifference: run.deviceTolerance.maxMeanDifference,
+				};
+	const reference = { file, others, tolerance };
 	if (!own && 'device' in place)
 		return {
 			...reference,

@@ -417,11 +417,11 @@ describe('the reference of a run', () => {
 		expect(reference.fixed).toContain("add 'mac' to the test's devices");
 	});
 
-	it("is a device's own where the test records the device", () => {
+	it("is a device's own where the test records the device, with no mean bound", () => {
 		expect(referenceOf(run('grid-webgpu'), IPAD)).toEqual({
 			file: 'ipad/webgpu/grid.png',
 			others: [],
-			tolerance: TOLERANCE,
+			tolerance: { ...TOLERANCE, maxMeanDifference: DEVICE_TOLERANCE.maxMeanDifference },
 		});
 	});
 
@@ -434,7 +434,7 @@ describe('the reference of a run', () => {
 		).toEqual({
 			file: 'sm-s926b/webgl2/boxes.png',
 			others: [],
-			tolerance: TOLERANCE,
+			tolerance: { ...TOLERANCE, maxMeanDifference: DEVICE_TOLERANCE.maxMeanDifference },
 		});
 	});
 
@@ -1024,7 +1024,7 @@ describe('the two drawings of the Firefox render-scale picture', () => {
 		expect(referenceOf(wrapped, firefox)).toEqual({
 			file: primary,
 			others: [second],
-			tolerance: TOLERANCE,
+			tolerance: { ...TOLERANCE, maxMeanDifference: DEVICE_TOLERANCE.maxMeanDifference },
 		});
 		// The manifest's digest is the file's own, so the accepted picture cannot drift.
 		expect(wrapped.otherDrawings?.[0]?.sha256).toBe(

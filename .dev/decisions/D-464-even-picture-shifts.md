@@ -86,7 +86,9 @@ see, and every change of a dither step would fail every picture.
   levels, as it widens the share: CI's Linux run judges that set.
 - Other browsers and devices compare with the Mac's references with no mean bound for now. No
   device run has measured their spread, and the Mac's own run catches a shift of the references
-  they share. A device run that records the figure sets their bound.
+  they share. A device's own references, such as the `linux` set that Firefox and Safari draw,
+  keep no mean bound either and compare by their share. A device run that records the figure sets
+  their bound.
 - Every reference meets the bound in both sets. The Mac set passed all 1,515 pictures of one run
   against its references; CI's Linux run judges the software set.
 
