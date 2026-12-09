@@ -42,6 +42,8 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 		tubularSegments: RING_FACES[1] * DENSE,
 	});
 	const both = { castShadows: true, receiveShadows: true };
+	// The scene is a few centimeters across, so its lights take biases of about a texel of their
+	// tiles at the box: the defaults, in meters, would lift the box's shadow off its base.
 	const light = (position: readonly [number, number, number]) => {
 		if (SUN) return;
 		scene.createPointLight({
@@ -50,6 +52,7 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 			intensity: 0.05,
 			range: 1,
 			castShadows: SHADOWS,
+			shadow: { bias: 0.0002, normalBias: 0.0002 },
 		});
 	};
 	// The sun's contact shadows would close a gap at the box's base on their own, so the view
