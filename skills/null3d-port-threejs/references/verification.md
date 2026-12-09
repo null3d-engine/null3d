@@ -78,7 +78,7 @@ With `WebGLRenderer`, reading the canvas in the same task as the render works wi
    ```
 
 3. Copy each baseline image to `tests/references/<environment>/<tier>/<name>.png`, once for each tier: `webgpu`, `compat` and `webgl2`. The environment is `chrome-real-gpu` on your computer's GPU, and `chromium-swiftshader` with `CI=1`.
-4. Run `bunx @null3d/cli test`. A view passes when at most 0.1% of its pixels differ by more than 10% of the color range, as in three.js's own image tests. Edge pixels of anti-aliased shapes do not count. For a view that fails, open its image and its `-diff.png` in `test-results/null3d/<environment>/<tier>/`.
+4. Run `bunx @null3d/cli test`. A view passes when at most 0.1% of its pixels differ by more than 10% of the color range, as in three.js's own image tests. Edge pixels of anti-aliased shapes do not count. A view also fails when red, green or blue moves by more than one level of 255 per pixel on average: the whole view is lighter, darker or tinted, so check light intensities, tone mapping and color space first. For a view that fails, open its image and its `-diff.png` in `test-results/null3d/<environment>/<tier>/`.
 5. To find the object that differs, open the port's view with `?inspect` on the dev server. The panel lists the scene, with each object's transform and material values. A coding agent reads the same values, and captures frames, through `bunx @null3d/cli mcp` (engine docs `guides/debugging`).
 
 Never run `--update-references` in this setup: it replaces the three.js baselines with the port's own images.

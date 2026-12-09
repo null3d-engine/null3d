@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { levels, TOLERANCE } from '../../packages/cli/src/compare.js';
 import { parseReviewArgs } from '../review-images.ts';
 import {
 	compareWithReference,
@@ -85,7 +86,7 @@ describe('the review', () => {
 		const lines = reviewLines(candidates, join(dirs.candidates, 'review.html'));
 		expect(lines[0]).toBe('boxes on webgl2, drawn in chrome-real-gpu, pipelined');
 		expect(lines[1]).toBe(
-			'  Changed: 50.000% of pixels differ from chrome-real-gpu/webgl2/boxes.png, and at most 0.100% may.',
+			`  Changed: 50.000% of pixels differ from chrome-real-gpu/webgl2/boxes.png, and at most 0.100% may; red moves by 95.00 levels of 255 per pixel on average, and at most ${levels(TOLERANCE.maxMeanDifference)} may.`,
 		);
 		expect(
 			lines.filter((line) => line.startsWith('  It cannot become the reference')),

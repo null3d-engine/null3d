@@ -92,7 +92,7 @@ With `WebGLRenderer`, a read of the canvas in the same task as the render works 
 4. Run `bunx @null3d/cli test`. For a view that fails, open its image and its `-diff.png` in `test-results/null3d/<environment>/<tier>/`.
 5. To find the object that differs, open the port's view with `?inspect` on the dev server. The panel lists the scene, and shows each object's transform and material values ([Debugging](../guides/debugging.md#the-in-page-inspector)).
 
-A view passes when at most 0.1% of its pixels differ by more than 10% of the color range, as in three.js's own image tests. The pixels on anti-aliased edges never count.
+A view passes when at most 0.1% of its pixels differ by more than 10% of the color range, as in three.js's own image tests. The pixels on anti-aliased edges never count. A view also fails when red, green or blue moves by more than one level of 255 per pixel on average. Then the whole view is lighter, darker or tinted against three.js's, even where no single pixel passes 10%: check the light intensities, the tone mapping and the color space first.
 
 Never run `bunx @null3d/cli test --update-references` in this setup. It replaces the three.js images with the port's own images.
 

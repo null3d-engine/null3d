@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
+import { levels } from '../../packages/cli/src/compare.js';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -343,8 +344,17 @@ describe('the reference of a run', () => {
 		const swiftShader: Place = { environment: 'chromium-swiftshader' };
 		const copied = run('boxes-copied-webgl2-pipelined');
 		const threshold = TOLERANCE.threshold;
-		expect(referenceOf(copied, REAL).tolerance).toEqual({ threshold, maxDiffRatio: 0.5 });
-		expect(referenceOf(copied, swiftShader).tolerance).toEqual({ threshold, maxDiffRatio: 0.75 });
+		const maxMeanDifference = TOLERANCE.maxMeanDifference;
+		expect(referenceOf(copied, REAL).tolerance).toEqual({
+			threshold,
+			maxDiffRatio: 0.5,
+			maxMeanDifference,
+		});
+		expect(referenceOf(copied, swiftShader).tolerance).toEqual({
+			threshold,
+			maxDiffRatio: 0.75,
+			maxMeanDifference,
+		});
 		expect(referenceOf(run('boxes-compat-pipelined'), swiftShader).tolerance).toEqual(TOLERANCE);
 	});
 
@@ -793,6 +803,34 @@ describe('comparing an image with its reference', () => {
 		const diff = readPng(`${saved}-diff.png`).data;
 		expect([...diff.subarray(5 * 4, 5 * 4 + 3)]).toEqual([255, 0, 0]);
 		expect(readPng(`${saved}-reference.png`)).toEqual(image([10, 20, 30]));
+	});
+
+	it('fails an even shift that no pixel shows past the threshold, and names the channel', () => {
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), image([10, 20, 30]));
+		// Every pixel's blue rises by 20 levels: under the threshold at each pixel, so no pixel counts.
+		const [problem] = compareWithReference(boxes(), REAL, image([10, 20, 50]), dirs);
+		expect(problem).toStartWith(
+			`blue moves by 20.00 levels of 255 per pixel on average from the reference chrome-real-gpu/webgpu/boxes.png, and at most ${levels(TOLERANCE.maxMeanDifference)} may. The new image is `,
+		);
+		expect(facts(`${base('chrome-real-gpu', 'webgpu', 'boxes')}.json`)).toMatchObject({
+			status: 'changed',
+			share: 0,
+			mean: { channel: 'blue', levels: 20 },
+		});
+	});
+
+	it("leaves another browser's mean difference unbounded against the real-GPU references", () => {
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), image([10, 20, 30]));
+		expect(compareWithReference(boxes(), SAFARI, image([10, 20, 50]), dirs)).toEqual([]);
+	});
+
+	it('widens the mean difference for a software run off Linux, and keeps it on Linux', () => {
+		const software: Place = { environment: 'chromium-swiftshader' };
+		writePng(join(dirs.references, 'chromium-swiftshader/webgpu/boxes.png'), image([10, 20, 30]));
+		// Two levels: past the default bound, within the local run's widened one.
+		const problems = compareWithReference(boxes(), software, image([12, 20, 30]), dirs);
+		if (process.platform === 'linux') expect(problems).toHaveLength(1);
+		else expect(problems).toEqual([]);
 	});
 
 	it("fails an image of another size than the reference's", () => {
