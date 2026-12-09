@@ -6,7 +6,7 @@ Summary: The denoise left a comb of dark dots on the wall beside the AO test sce
 
 ## Question
 
-The AO test scene (`bench/scenes/ao.ts`, drawn by `tests/pages/sketches/ao-sketch.ts`) showed dark dots on the wall along both long sides of the blue bar, one texel each, about 5 texels apart. A dotted dark line ran above the top edges of the green box and the bar. Both were in the pictures before and after D-461. What makes them, and what removes them without weakening the occlusion?
+The AO test scene (`bench/scenes/ao.ts`, drawn by `tests/pages/sketches/ao-sketch.ts`) showed dark dots on the wall along both long sides of the blue bar, one texel each, about 5 texels apart. A dotted dark line ran above the top edges of the green box and the bar. Both were in the pictures before and after D-463. What makes them, and what removes them without weakening the occlusion?
 
 ## What causes it
 
@@ -24,7 +24,7 @@ The AO test scene (`bench/scenes/ao.ts`, drawn by `tests/pages/sketches/ao-sketc
 
 ## Data
 
-The AO test scene on the Mac's GPU (Apple M-series, `apple metal-3`), the pinned Chrome for Testing through the picture tests on WebGPU, 640 x 360, `ao-wide` against `ao-off` drawn in the same run. Base: `84467cabc` (D-461's branch). Each change of `ao.wgsl` was drawn alone, at a 5-minute load of 5 to 17.
+The AO test scene on the Mac's GPU (Apple M-series, `apple metal-3`), the pinned Chrome for Testing through the picture tests on WebGPU, 640 x 360, `ao-wide` against `ao-off` drawn in the same run. Base: `84467cabc` (D-463's branch). Each change of `ao.wgsl` was drawn alone, at a 5-minute load of 5 to 17.
 
 - Dots: the pixels of the wall beside the bar and above the tops that the picture spec finds darker by more than 5 levels than their own surface two pixels away on every line.
 - Spread: how much darker the three pixels at each side of a row of the bar's front are than its middle, in levels.
@@ -65,5 +65,5 @@ A second fresh reviewer judged the 5 x 5 blur against the base in every picture 
 ## Consequences
 
 - `crates/null3d-shaders/wgsl/ao.wgsl`: the 5 x 5 blur and the shared plane weight. `crates/null3d-render/src/ao.rs`: the denoise's settings hold the luma and normal tolerances.
-- `tests/image/ao-edges.spec.ts` checks the dots and the spread on every tier. The base shader fails it on all three, and the fix passes. The pictures with ambient occlusion are drawn again.
+- `tests/image/ao-shade.spec.ts` checks the dots and the spread on every tier. The base shader fails it on all three, and the fix passes. The pictures with ambient occlusion are drawn again.
 - `docs/concepts/post-processing.md` says how the blur keeps to a surface, and `.dev/image-tests.md` holds the parity figures.

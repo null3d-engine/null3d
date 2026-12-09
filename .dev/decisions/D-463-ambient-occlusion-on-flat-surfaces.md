@@ -1,4 +1,4 @@
-# D-462: Ambient occlusion on flat surfaces
+# D-463: Ambient occlusion on flat surfaces
 
 Status: decided and built: the horizon search of ambient occlusion reads each sample's depth along the searching texel's depth slope. Found in the time-of-day demo.
 
@@ -82,7 +82,7 @@ Contacts, in the test scene at 640 x 360 without antialiasing, on a Mac with an 
 | Sample depths along the slope, search alone | 13.0% | 9.3% | 0.0% |
 | Sample depths along the slope, with the denoise | 8.6% | 5.6% | 0.0% |
 
-The search keeps a round contact's shade near three.js's. The denoise takes about a third of it, with either search. With the old search, the false occlusion that it added made up the loss. The denoise's share is a matter of the denoise, not of the search. Two ways to keep sphere samples off the searching surface's slope, which a review suggested, moved the contact by 0.3 points at most. One way kept the prediction only for samples within a quarter, a tenth, a half or one and a half of a texel's depth step of the searching texel's plane. The other used a tolerance of 0.1% of the depth. `tests/image/ao-shade.spec.ts` holds the contact and the open floor and wall within bounds on every tier.
+The search keeps a round contact's shade near three.js's. The denoise takes about a third of it, with either search. With the old search, the false occlusion that it added made up the loss. The denoise's share is a matter of the denoise, not of the search. Two ways to keep sphere samples off the searching surface's slope, which a review suggested, moved the contact by 0.3 points at most. One way kept the prediction only for samples within a quarter, a tenth, a half or one and a half of a texel's depth step of the searching texel's plane. The other used a tolerance of 0.1% of the depth. `tests/image/ao-shade.spec.ts` holds the contact and the open floor and wall within bounds on every tier: the contact keeps 8.6% and 5.6%, where three.js darkens it by 14.3% and 8.6%, so the shipped look is about 60% of three.js's there.
 
 ## Decision
 
