@@ -359,10 +359,10 @@ fn clip_uv(clip: vec4f) -> vec2f {
 /// The change of the copied depth per unit of texture coordinates at `texel`, whose copied depth is
 /// `depth`. On each axis it takes the neighbour whose depth is nearer, so a surface's edge does not
 /// bend it. Depth values change linearly across the screen over a flat surface, so this predicts
-/// the depth of the surface between the copy's points. At the corner's edges the neighbour inside
-/// the corner speaks for the surface: a neighbour outside it reads the edge texel's own depth, so
-/// it would always look nearer and flatten the slope, which leaves the edge row and column with
-/// the occlusion that the slope removes from the texels beside them.
+/// the depth of the surface between the copy's points. Each axis divides by the distance to the
+/// neighbour it took. At the corner's edges the neighbour inside the corner speaks for the surface:
+/// a neighbour outside it reads the edge texel's own depth and stands for the edge texel's own
+/// pixel, so it would always look nearer and leave no distance to divide by.
 fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
     let last = vec2i(settings.corners.zw) - 1;
     let x = vec2i(1, 0);
@@ -375,9 +375,18 @@ fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
     let right_gap = select(abs(right), OUTSIDE, texel.x >= last.x);
     let up_gap = select(abs(up), OUTSIDE, texel.y <= 0);
     let down_gap = select(abs(down), OUTSIDE, texel.y >= last.y);
-    let across = select(right, left, left_gap < right_gap);
-    let along = select(down, up, up_gap < down_gap);
-    return vec2f(across, along) / (texel_uv(texel + x + y) - texel_uv(texel));
+    let uv = texel_uv(texel);
+    let across = select(
+        right / (texel_uv(texel + x).x - uv.x),
+        left / (uv.x - texel_uv(texel - x).x),
+        left_gap < right_gap,
+    );
+    let along = select(
+        down / (texel_uv(texel + y).y - uv.y),
+        up / (uv.y - texel_uv(texel - y).y),
+        up_gap < down_gap,
+    );
+    return vec2f(across, along);
 }
 
 /// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth` and
