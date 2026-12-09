@@ -122,7 +122,7 @@ The 8-bit path serves compatibility mode with MSAA, and WebGL2 devices whose flo
 Options:
 
 - A. Keep it as a documented limit.
-- B. On WebGPU, decode the color back in the copy that already turns each image upright, into an sRGB texture. The copy's TONE_MAP build writes the decoded color, and the sRGB texture encodes it again as it stores it, so the texture keeps the image's bytes, and materials that sample it read linear color. This costs no new pass and no new texture. WebGL2 has no copy, so its 8-bit devices keep the limit.
+- B. On WebGPU, decode the color back in the copy that already turns each image upright, into an sRGB texture. The copy's `TONE_MAP` build writes the decoded color, and the sRGB texture encodes it again as it stores it, so the texture keeps the image's bytes, and materials that sample it read linear color. This costs no new pass and no new texture. WebGL2 has no copy, so its 8-bit devices keep the limit.
 - C. Draw the views of the 8-bit path without the tone curve: a second pipeline for each material that a pass draws. It is exact, but every such material builds an extra shader on first use, on the weakest devices that take this path.
 
 The coordinator chose B, and the owner confirmed it. With B, the same picture gives the ground at 173 to 183 and the red box at (227, 78, 72). The remaining difference is the tone curve, which the material that shows the texture applies a second time to color that is already tone mapped. With the default ACES curve, a mid gray of 0.5 comes out at about 0.62; with `toneMapping: 'none'`, nothing changes. WebGL2 devices without float targets store display color, which a material shows washed out, as above. Those devices are rare, since nearly every WebGL2 device passes the engine's float target test.
@@ -130,7 +130,7 @@ The coordinator chose B, and the owner confirmed it. With B, the same picture gi
 ## Consequences
 
 - Code: `crates/null3d-render/src/graph.rs` and `graph/compile.rs` (culling, the color budget, kept targets that resolve without storing their samples), `frame_graph.rs` (views' targets, copies, reads, clear colors), `view.rs`, `view_copy.rs`, `textures.rs` (pass arrays), both builders (hidden buckets), `crates/null3d-wasm/src/lib.rs` (`addPass`, `removeScenePass`, `setScenePassEnabled`, `createPassTexture`, `renderGraphMessage`, `renderGraphDot`), `packages/engine/src/scene/render.ts` and `textures.ts` (`fromPass`), and the WebGPU backend's layout and template.
-- The 8-bit copy: `view_copy.wgsl` has a TONE_MAP build, and the pass targets that WebGPU's copies fill are `rgba8unorm-srgb` on the 8-bit path (`view_target_format` in `frame_graph.rs`).
+- The 8-bit copy: `view_copy.wgsl` has a `TONE_MAP` build, and the pass targets that WebGPU's copies fill are `rgba8unorm-srgb` on the 8-bit path (`view_target_format` in `frame_graph.rs`).
 - Docs: `api/render`, `guides/custom-passes` (render to a texture), `concepts/render-graph`, `api/textures`, the mapping entry `render-target`, E1220 and the fixes of E1502 to E1505.
 - Skills: the develop skill's quick reference, recipes, shaders and `SKILL.md`, and the port skill's post-processing notes.
 - Lights in passes: `null3d-core/src/lights.rs` (`gather_view`), `light_grid.rs` (`LightGrids`, `ViewLights`), both builders and their `lights.rs`, `frame_data.rs` and `globals.wgsl` (`shadow_origin`), and `lit.wgsl` and `lib/lights.wgsl` (shadow lookups).

@@ -52,7 +52,7 @@ use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
-use null3d_render::debug_view::DebugView;
+use null3d_render::debug_view::{DebugView, RowSwitches};
 use null3d_render::dof::{self, Dof};
 use null3d_render::effects::{
     EFFECT_FLOATS, Effect, EffectMaps, MAX_TEXTURES as MAX_EFFECT_TEXTURES,
@@ -548,6 +548,20 @@ fn value_with_engine(f: impl FnOnce(&mut Engine) -> Result<u32, u32>) -> u32 {
     if status == 0 { value } else { 0 }
 }
 
+/// The answer of `f` as a float, where it gave one, or -1 where it failed, which no gap or length
+/// is.
+fn float_with_engine(f: impl FnOnce(&mut Engine) -> Result<f32, u32>) -> f32 {
+    let mut value = -1.0;
+    let status = with_engine(|engine| match f(engine) {
+        Ok(v) => {
+            value = v;
+            0
+        }
+        Err(code) => code,
+    });
+    if status == 0 { value } else { -1.0 }
+}
+
 fn address<T>(slice: &[T]) -> u32 {
     slice.as_ptr() as usize as u32
 }
@@ -657,6 +671,17 @@ fn reserve_spent_failure() -> u32 {
 fn take_back_reserve() {
     #[cfg(target_arch = "wasm32")]
     let _ = heap::take_reserve();
+}
+
+/// The bytes that a large request can still take under the memory's declared maximum: the maximum
+/// less the static part, the heap's reserve for small requests and what the allocations hold now.
+/// A load projects its own peak against it before it allocates. -1 for a memory without a maximum.
+#[wasm_bindgen(js_name = heapRoom)]
+pub fn heap_room() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return heap::room().map_or(-1.0, |bytes| bytes as f64);
+    #[cfg(not(target_arch = "wasm32"))]
+    -1.0
 }
 
 /// Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. A build whose memory
@@ -3217,6 +3242,102 @@ pub fn materials_waiting() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))
 }
 
+/// The address of a live material's row: `MATERIAL_FLOATS` floats, which
+/// `constants::material_param` places, as the sketch last set them. Read it before the next call
+/// into the engine, which may move the row. 0 for a material that is not live.
+#[wasm_bindgen(js_name = materialRow)]
+pub fn material_row(material: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings().materials();
+        let id = material.wrapping_sub(1);
+        Ok(if table.is_live(id) {
+            address(table.rows(id..id + 1))
+        } else {
+            0
+        })
+    })
+}
+
+/// A live material's features (`MATERIAL_FEATURE` bits), fixed at its creation, or 0 for a
+/// material that is not live.
+#[wasm_bindgen(js_name = materialFeatures)]
+pub fn material_features(material: u32) -> u32 {
+    value_with_engine(|e| {
+        let table = e.renderer.settings().materials();
+        let id = material.wrapping_sub(1);
+        Ok(if table.is_live(id) {
+            table.features(id)
+        } else {
+            0
+        })
+    })
+}
+
+/// What the pair of mesh `mesh` and material `material` takes light from, for the scene's
+/// lighting report: the bits of `constants::pair_light`, or 0 for a pair that no pipeline draws.
+#[wasm_bindgen(js_name = pairLight)]
+pub fn pair_light(mesh: u32, material: u32) -> u32 {
+    value_with_engine(|e| Ok(e.renderer.settings().pair_light(mesh, material)))
+}
+
+/// 1 when the range of light `light` meets the world bounding sphere of the object `handle`, as
+/// the last transform update placed both, and 0 when it does not or the object is gone. A light
+/// without a range reaches every object.
+#[wasm_bindgen(js_name = lightReaches)]
+pub fn light_reaches(light: u32, handle: u32) -> u32 {
+    value_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => {
+                u32::from(e.lights.range_meets(&e.scene, light, center, radius))
+            }
+            Err(_) => 0,
+        })
+    })
+}
+
+/// The gap in meters from the point or spot light `light` to the world bounding sphere of the
+/// object `handle`, as the last transform update placed both, and 0 when the light lies inside it.
+/// Answers -1 when the light is of another kind or the object is gone. The lighting check decides
+/// whether the surface is large enough for the gap to matter.
+#[wasm_bindgen(js_name = shadowGap)]
+pub fn shadow_gap(light: u32, handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => e
+                .lights
+                .surface_gap(&e.scene, light, center, radius)
+                .map_or(-1.0, |gap| gap as f32),
+            Err(_) => -1.0,
+        })
+    })
+}
+
+/// The radius in meters of the world bounding sphere of the object `handle`, as the last transform
+/// update placed it, or 0 when the object is gone.
+#[wasm_bindgen(js_name = worldRadius)]
+pub fn world_radius(handle: u32) -> f32 {
+    float_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((_, radius)) => radius,
+            Err(_) => 0.0,
+        })
+    })
+}
+
+/// 1 when a reflection probe lights some of the world bounding sphere of the object `handle`, as
+/// the last transform update placed it, and 0 when none does or the object is gone.
+#[wasm_bindgen(js_name = probesReach)]
+pub fn probes_reach(handle: u32) -> u32 {
+    value_with_engine(|e| {
+        Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
+            Ok((center, radius)) => {
+                u32::from(e.renderer.settings().probes().meet_sphere(center, radius))
+            }
+            Err(_) => 0,
+        })
+    })
+}
+
 /// Changes one value of a material, by the float where the value starts in the material's row
 /// (`constants::material_param`), and keeps the others. The value takes as many of the first three
 /// call values as it has floats. Colors are linear.
@@ -3718,6 +3839,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::UPLOAD_BUDGET => f64::from(textures.budget()),
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
+            texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),
@@ -6041,6 +6163,19 @@ pub fn set_debug_view(view: u32) -> u32 {
     })
 }
 
+/// Sets what the debug switches force in the material rows that the GPU reads
+/// (`debug_view::row_switch` bits), from the next frame on, for every material, those made later
+/// too. 0 uploads the rows as the sketch set them again.
+#[wasm_bindgen(js_name = setDebugRows)]
+pub fn set_debug_rows(code: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer
+            .settings_mut()
+            .set_row_switches(RowSwitches::from_code(code));
+        0
+    })
+}
+
 /// Draws every mesh of the main pass with the material whose id is `material` in place of its own,
 /// or with its own materials with 0, from the next frame on. A change rebuilds the draw tables.
 #[wasm_bindgen(js_name = setOverrideMaterial)]
@@ -6699,6 +6834,11 @@ fn write_hit(out: &mut [f64], hit: Option<&QueryHit>) {
         let uv = query::HIT_UV as usize;
         out[uv] = f64::NAN;
         out[uv + 1] = f64::NAN;
+        let uv1 = query::HIT_UV1 as usize;
+        out[uv1] = f64::NAN;
+        out[uv1 + 1] = f64::NAN;
+        let mesh_normal = query::HIT_MESH_NORMAL as usize;
+        out[mesh_normal..mesh_normal + 3].fill(f64::NAN);
         return;
     };
     let (slot, batch, row) = match hit.source {
@@ -6725,6 +6865,15 @@ fn write_hit(out: &mut [f64], hit: Option<&QueryHit>) {
     out[query::HIT_BACK_FACING as usize] = f64::from(hit.back_facing);
     for k in 0..2 {
         out[uv + k] = hit.uv.map_or(f64::NAN, |pair| f64::from(pair[k]));
+    }
+    let uv1 = query::HIT_UV1 as usize;
+    out[query::HIT_HAS_UV1 as usize] = f64::from(hit.uv1.is_some());
+    for k in 0..2 {
+        out[uv1 + k] = hit.uv1.map_or(f64::NAN, |pair| f64::from(pair[k]));
+    }
+    let mesh_normal = query::HIT_MESH_NORMAL as usize;
+    for k in 0..3 {
+        out[mesh_normal + k] = hit.mesh_normal.map_or(f64::NAN, |n| f64::from(n[k]));
     }
 }
 

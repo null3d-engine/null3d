@@ -80,10 +80,10 @@ export interface PlannedLevel {
 	triangles: number;
 }
 
-export const LOD_MIN_TRIANGLES: number;
-export const LOD_STEP: number;
-export const LOD_FLOOR_TRIANGLES: number;
-export const LOD_MAX_LEVELS: number;
+export const LOD_MIN_TRIANGLES: 64;
+export const LOD_STEP: 0.5;
+export const LOD_FLOOR_TRIANGLES: 32;
+export const LOD_MAX_LEVELS: 15;
 
 export function longestSide(positions: Float32Array, indices?: Uint32Array): number;
 export function weldList(

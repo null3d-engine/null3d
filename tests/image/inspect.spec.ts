@@ -1,7 +1,7 @@
 // The inspection channel that the in-page inspector and the MCP server use: the scene's listing,
 // one object's read and change, its material, the selection outline, the frame figures, the render
-// graph, the errors, a capture and a quality change. The channel is a development build's, so the
-// test skips on a production page.
+// graph, the errors, a capture, a quality change and the lighting report. The channel is a
+// development build's, so the test skips on a production page.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -24,6 +24,9 @@ interface InspectResult {
 	errors?: string[];
 	preset?: string;
 	pngBytes?: number;
+	boxPaths?: string[];
+	unlitPaths?: string[];
+	lightingWarnings?: number;
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
@@ -48,4 +51,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(result.errors).toEqual([]);
 		expect(result.preset).toBe('low');
 		expect(result.pngBytes ?? 0).toBeGreaterThan(0);
+		// The sun and the ambient light reach the lit box, and nothing in the scene draws black.
+		expect(result.boxPaths).toEqual(['directLights']);
+		expect(result.unlitPaths).toEqual(['unlit']);
+		expect(result.lightingWarnings).toBe(0);
 	});

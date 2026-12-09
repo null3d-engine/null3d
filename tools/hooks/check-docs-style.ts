@@ -8,6 +8,7 @@ import {
 	checkDocsStyle,
 	checkSubject,
 	type DocsAudience,
+	recordPlaceholders,
 	type StyleFinding,
 } from '../lib/docs-style';
 import { docsFiles, guideFiles, isGuide, walkFiles } from '../lib/files';
@@ -37,6 +38,11 @@ export function isStyleChecked(path: string): boolean {
 
 export function audienceOf(path: string): DocsAudience {
 	return CONTRIBUTOR_FILES.has(path) || isGuide(path) ? 'contributors' : 'users';
+}
+
+/** A decision record, which holds no placeholder for text still to come. */
+export function isDecisionRecord(path: string): boolean {
+	return /^\.dev\/decisions\/D-[^/]+\.md$/.test(path);
 }
 
 /**
@@ -128,6 +134,7 @@ function main(): void {
 		const findings = checkDocsStyle(content, audienceOf(file)).filter(
 			(f) => f.rule !== 'dated_history' || !keepsDates(file),
 		);
+		if (isDecisionRecord(file)) findings.push(...recordPlaceholders(content));
 		if (findings.length > 0) results.push({ file, findings });
 	}
 

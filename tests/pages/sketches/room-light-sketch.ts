@@ -8,29 +8,34 @@
 // the frames that the page compares.
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(({ scene, materials, geometry, assets, page, quality }) => {
-	quality.set({ minRenderScale: 1 });
-	scene.setBackground('#000000');
-	scene.setActiveCamera(scene.createPerspectiveCamera({ fov: 35, position: [0, 0, 4] }));
-	scene.createMesh({
-		mesh: geometry.sphere({ radius: 1, widthSegments: 48, heightSegments: 24 }),
-		material: materials.standard({ color: '#ffffff', metalness: 1, roughness: 0.3 }),
-	});
-	page.onMessage((message, data) => {
-		if (message !== 'room') return;
-		const file = typeof data === 'string' ? data : null;
-		const loading = file ? assets.loadEnvironment(file) : assets.builtinEnvironment('room');
-		void loading.then((environment) => {
-			scene.setEnvironment(environment);
-			scene.setBackground('#2040c0');
-			page.post('set');
+export default defineSketch(
+	({ scene, materials, geometry, assets, page, quality }) => {
+		quality.set({ minRenderScale: 1 });
+		scene.setBackground('#000000');
+		scene.setActiveCamera(scene.createPerspectiveCamera({ fov: 35, position: [0, 0, 4] }));
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 1, widthSegments: 48, heightSegments: 24 }),
+			material: materials.standard({ color: '#ffffff', metalness: 1, roughness: 0.3 }),
 		});
-	});
-	let frames = 0;
-	return {
-		onUpdate() {
-			frames++;
-			page.post('frame', frames);
-		},
-	};
-});
+		page.onMessage((message, data) => {
+			if (message !== 'room') return;
+			const file = typeof data === 'string' ? data : null;
+			const loading = file ? assets.loadEnvironment(file) : assets.builtinEnvironment('room');
+			void loading.then((environment) => {
+				scene.setEnvironment(environment);
+				scene.setBackground('#2040c0');
+				page.post('set');
+			});
+		});
+		let frames = 0;
+		return {
+			onUpdate() {
+				frames++;
+				page.post('frame', frames);
+			},
+		};
+	},
+	// The sphere draws black until its environment arrives, as the test expects, so the scene's
+	// lighting check is off.
+	{ lightingCheck: 'off' },
+);

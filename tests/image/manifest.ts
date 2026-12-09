@@ -1088,9 +1088,10 @@ const S6_TIMEOUT_SECONDS = 600;
  * The seconds that S5's held frame may take. Firefox draws the full crowd on CI's software
  * graphics, where the page measured 178 s from its start to its result on a contended runner, and
  * the figure rises with the host's calibration. The page reports at once when it has stopped, so a
- * larger budget only covers a slower machine.
+ * larger budget only covers a slower machine. After the shader set grew, a run's first frame arrived
+ * at 81 s and its result after the old 240 s wait, so the budget is 400 s.
  */
-const S5_TIMEOUT_SECONDS = 240;
+const S5_TIMEOUT_SECONDS = 400;
 
 /**
  * The seconds that the runner waits for S5's and S6's first result. The runner gives a silent page

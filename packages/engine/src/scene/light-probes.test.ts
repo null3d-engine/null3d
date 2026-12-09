@@ -140,7 +140,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	expect(presence).toContain('grid.origin.w');
 	expect(presence).not.toContain('grid.params');
 	// Both the baked light and the live sky take the intensity, so 0 gives none of either.
-	expect(source).toContain('let light = bounce * grid.params.x + sky * grid.params.z;');
+	expect(source).toContain('bounce * grid.params.x + sky * grid.params.z');
 	// The sky comes from the live environment and the fourth sub-volume, so it needs no bake. The
 	// mask counts the whole sphere and the environment's irradiance the surface's hemisphere, so
 	// the surface's own tilt toward a sky above the horizon weights the share. The weight fades as
@@ -149,7 +149,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	expect(source).toContain('let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));');
 	expect(source).toContain('step * 3.0');
 	// A probe that geometry encloses lends no light.
-	expect(source).toContain('return light * saturate(mask.x);');
+	expect(source).toContain('saturate(mask.x) *');
 });
 
 test('packing puts each coefficient in its sub-volume, the masks in the fourth, and leaves the padding zero', () => {

@@ -5,6 +5,7 @@
 // that crashed the tab lower it further (page/start-marker.ts). These functions are pure, so tests
 // call them with any device.
 
+import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
 import { lowered, presetIndex, type QualityPreset } from './presets';
 
@@ -47,7 +48,7 @@ export const TABLET_MIN_EDGE = 600;
  * the GPU texture memory at which a tablet's tab died (D-12). A page's own `textureMemoryMiB`
  * option still gives its value.
  */
-export const MOBILE_TEXTURE_MEMORY_MIB = 1008;
+export { MOBILE_TEXTURE_MEMORY_MIB };
 
 /** The cap on the texture memory of each kind of device, in MiB. */
 export function textureMemoryCap(kind: DeviceKind): number {

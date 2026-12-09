@@ -1,7 +1,10 @@
 // The baked light demo's room, made in code as one GLB file: plaster walls, an oak floor, a window
 // with a cross of bars in the left wall, and three plinths. Every face has a tile of its own in the
 // light map, with a texel of margin around it, so the linear filter never reads a neighbor's light.
-// Each part carries the tile's coordinates as its second set of texture coordinates.
+// Each part carries the tile's coordinates as its second set of texture coordinates. Two metal
+// props stand on the plinths: they take no light map, and show the room only by reflection.
+import type { SketchContext } from '@null3d/engine';
+import { lathe } from '@null3d/geometry';
 import { surfaceMaps } from '../lib/compare-scene';
 import { glb, packArrays } from '../lib/glb';
 
@@ -46,6 +49,38 @@ export const BOXES: readonly Box[] = [
 	{ min: [-3.04, 0.6, -2.13], max: [-2.96, 2.5, -2.07], material: 5 },
 	{ min: [-3.04, 1.52, -3.4], max: [-2.96, 1.58, -0.8], material: 5 },
 ];
+/** The layer of the metal props, which the camera draws and the room's probe leaves out. */
+export const PROPS = 2;
+/** The vase's profile: the radius and height of each point, in meters, from its foot to its lip. */
+const VASE = [0, 0, 0.165, 0, 0.21, 0.15, 0.1125, 0.33, 0.135, 0.48, 0.1725, 0.525];
+
+/**
+ * A brass vase on the clay plinth and a steel ball on the slate bench. They stay off the probe's
+ * layer, so its captures never hold them, and they bake no shadow into the room's light map.
+ */
+export function metalProps({ scene, geometry, materials }: SketchContext): void {
+	const points = VASE.flatMap((_, k) =>
+		k % 2 === 0 ? [[VASE[k], VASE[k + 1]] as [number, number]] : [],
+	);
+	scene.createMesh({
+		mesh: geometry.fromArrays(lathe({ points, segments: 64 })),
+		material: materials.standard({
+			color: '#e0a861',
+			metalness: 1,
+			roughness: 0.28,
+			doubleSided: true,
+		}),
+		position: [-1.95, 0.8, -1.85],
+		layers: PROPS,
+	});
+	scene.createMesh({
+		mesh: geometry.sphere({ radius: 0.22, widthSegments: 64, heightSegments: 32 }),
+		material: materials.standard({ color: '#eceef2', metalness: 1, roughness: 0.05 }),
+		position: [1.3, 0.67, -1.65],
+		layers: PROPS,
+	});
+}
+
 /** Texels of the light map per meter, and the light map's width in texels. */
 const DENSITY = 20;
 export const LIGHT_MAP_WIDTH = 512;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	debugStartOf,
 	ignoredSwitchesWarning,
 	jobWorkerCount,
 	parseSwitches,
@@ -59,6 +60,9 @@ describe('parseSwitches', () => {
 			shaderTools: false,
 			inspect: false,
 			view: undefined,
+			lightMaps: undefined,
+			lightMapDirections: undefined,
+			metalEnvironment: undefined,
 			stats: undefined,
 			permutations: undefined,
 			glTiming: undefined,
@@ -367,6 +371,67 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('').view).toBeUndefined();
 	});
 
+	it('reads the debug switches of the material rows, and ignores other values', () => {
+		const switches = parseSwitches('?lightmaps=off&lightmap-direction=off&metal-env=on');
+		expect([switches.lightMaps, switches.lightMapDirections, switches.metalEnvironment]).toEqual([
+			false,
+			false,
+			'on',
+		]);
+		for (const value of ['material', 'off'] as const)
+			expect(parseSwitches(`?metal-env=${value}`).metalEnvironment).toBe(value);
+		for (const value of ['On', ''])
+			expect(parseSwitches(`?metal-env=${value}`).metalEnvironment).toBeUndefined();
+		const on = parseSwitches('?lightmaps=on&lightmap-direction=on');
+		expect([on.lightMaps, on.lightMapDirections]).toEqual([true, true]);
+		const others = parseSwitches('?lightmaps=no&lightmap-direction=');
+		expect([others.lightMaps, others.lightMapDirections]).toEqual([undefined, undefined]);
+	});
+
+	it('starts the debug object with the address switches over the debug option, and none without', () => {
+		const none = parseSwitches('');
+		expect(debugStartOf(none)).toBeUndefined();
+		expect(debugStartOf(none, {})).toBeUndefined();
+		expect(debugStartOf(parseSwitches('?view=lightmap-zero'))).toEqual({
+			view: 'lightmap-zero',
+			lightMaps: undefined,
+			lightMapDirections: undefined,
+			metalEnvironment: undefined,
+		});
+		expect(debugStartOf(parseSwitches('?lightmap-direction=off&metal-env=off'))).toEqual({
+			view: undefined,
+			lightMaps: undefined,
+			lightMapDirections: false,
+			metalEnvironment: 'off',
+		});
+		// Each switch wins over the option's value that it sets, and the option fills the rest.
+		const option = { view: 'lightmap', lightMaps: false, metalEnvironment: 'on' } as const;
+		expect(debugStartOf(none, option)).toEqual({ ...option, lightMapDirections: undefined });
+		expect(
+			debugStartOf(parseSwitches('?lightmaps=on&metal-env=material&view=normals'), option),
+		).toEqual({
+			view: 'normals',
+			lightMaps: true,
+			lightMapDirections: undefined,
+			metalEnvironment: 'material',
+		});
+	});
+
+	it('refuses a debug option that it cannot start, with E1213', () => {
+		const none = parseSwitches('');
+		for (const option of [
+			null,
+			'lightmap',
+			{ view: 3 },
+			{ lightMaps: 'off' },
+			{ lightMapDirections: 0 },
+			{ metalEnvironment: 'auto' },
+		])
+			expect(() => debugStartOf(none, option)).toThrow(/^E1213: createEngine\(\) got .+ for debug/);
+		// The switches never hide a refused option.
+		expect(() => debugStartOf(parseSwitches('?lightmaps=off'), { lightMaps: 1 })).toThrow('E1213');
+	});
+
 	it('reads the quality preset, and ignores a name that is no preset', () => {
 		for (const preset of ['low', 'medium', 'high', 'ultra'] as const)
 			expect(parseSwitches(`?preset=${preset}`).preset).toBe(preset);
@@ -392,6 +457,11 @@ describe('switchNames', () => {
 	it('names a switch that the engine reads by its presence alone, and a common word it reads', () => {
 		expect(switchNames('?record&bench')).toEqual(['record', 'bench']);
 		expect(switchNames('?view=levels&threads=off')).toEqual(['threads', 'view']);
+		expect(switchNames('?metal-env=on&lightmaps=off&lightmap-direction=off')).toEqual([
+			'lightmaps',
+			'lightmap-direction',
+			'metal-env',
+		]);
 	});
 });
 

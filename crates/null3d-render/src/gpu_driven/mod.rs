@@ -1111,6 +1111,9 @@ pub struct GpuDrivenRenderer {
     tiles: ShadowTiles,
     /// The camera views, the cascades and the tiles whose GPU objects exist.
     views_made: usize,
+    /// True when each camera view's frame group has its form for the builds of parallax, which
+    /// the scene's buckets with parallax bind. A first material with parallax needs them again.
+    parallax_frames: bool,
     cascades_made: usize,
     tiles_made: usize,
     /// True when the cascades' uniform block holds cascades, which receivers then read.
@@ -1429,6 +1432,7 @@ impl GpuDrivenRenderer {
             cascade_frames: [None; MAX_CASCADES],
             tiles: ShadowTiles::new(),
             views_made: 0,
+            parallax_frames: false,
             cascades_made: 0,
             tiles_made: 0,
             cascades_held: false,
@@ -2393,6 +2397,8 @@ impl GpuDrivenRenderer {
             transmission: transmission(view),
             probes,
         };
+        let parallax_new = self.layout.parallax_frame() && !self.parallax_frames;
+        self.parallax_frames = self.layout.parallax_frame();
         for index in 0..views {
             let view = ViewId::from_index(index);
             if index >= first_new {
@@ -2403,7 +2409,12 @@ impl GpuDrivenRenderer {
             if depth_group && (index >= self.prepass_views || values_remade) {
                 shadow::bind_depth(list, ids::prepass_group(view), view)?;
             }
-            if index >= first_new || self.graph.textures_made() || values_remade || probes_remade {
+            if index >= first_new
+                || self.graph.textures_made()
+                || values_remade
+                || probes_remade
+                || parallax_new
+            {
                 let inputs = frame_inputs(
                     light_owner(self.lights_made, view),
                     view,

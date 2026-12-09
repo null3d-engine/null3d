@@ -4,24 +4,25 @@
 // vertex order stay as they are, so a model that another tool made keeps its geometry bit for bit.
 import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import { readArguments, readShare, UsageError } from '../args.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
-import { imageOf, MESHOPT, patchGltf, readGltfFile } from './glb-patch.js';
+import { imageOf, patchGltf, readGltfFile } from './glb-patch.js';
 import { findModels, MODEL_FILE } from './optimize.js';
-import { DEFAULT_TEXTURE_PADDING } from './padding.js';
-import { DRACO, glTFIO, namedUris, useDraco } from './pipeline.js';
+import { DEFAULT_TEXTURE_PADDING, KIND_ORDER } from './padding.js';
+import { glTFIO, namedUris, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
-import { textureCoverage, textureKinds } from './textures.js';
+import { baseColorAlpha, textureCoverage, textureKinds } from './textures.js';
 
 /** @import { NodeIO } from '@gltf-transform/core' */
 /** @import { TextureKind } from './encoder.js' */
 /** @import { GltfFile } from './glb-patch.js' */
 /** @import { PaddedImage, PadJob } from './pad-image.js' */
-/** @import { CoverageGroup } from './padding.js' */
+/** @import { AlphaRule, CoverageGroup } from './padding.js' */
 
 const OPTIONS = /** @type {const} */ ({
 	'texture-padding': { type: 'string', default: String(DEFAULT_TEXTURE_PADDING) },
+	'fail-black-share': { type: 'string' },
 	report: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
@@ -39,15 +40,20 @@ With a folder, the output is a folder, and each model keeps its place in it. The
 model names, such as .bin buffers and image files, are written beside it.
 
 A ring of texels next to each island copies the island's edge, and the rest of the space takes
-the averages of the islands nearby. An image whose space the fill changes is written again in
-its own format and at its own size: a PNG as a lossless PNG with its bit depth and channels, a
-JPEG as a JPEG of quality 95, and a KTX2 file of Basis Universal data in its own format with its
-own level count. Every other image keeps its bytes. The report gives, for each image, the share
-of its texels between islands and the share of pure black texels before and after.
+the averages of the islands nearby. A PNG whose space the fill changes is written again as a
+lossless PNG with its bit depth and channels. A JPEG is written as a JPEG of quality 95, and a
+KTX2 file in its own format, but only when the fill would move a dark texel between islands that
+a mip level would show beside an island; a bright texel of another color is left as it is. Each
+image keeps its size and level count. Every other image keeps its bytes. The report gives, for
+each image, the share of its texels between islands and the share of pure black texels before and
+after.
 
 Options:
   --texture-padding <texels>   The ring of texels around each UV island that copies its edge,
                                with the rest of the space between islands filled too (${DEFAULT_TEXTURE_PADDING})
+  --fail-black-share <share>   Exit with 1 when a texture keeps more than this share of its space
+                               between islands as dark black that a fill would show beside an
+                               island, as 0.01 for one per cent
   --report <file.json>         Also write the report as a JSON file`;
 
 /**
@@ -55,6 +61,8 @@ Options:
  * @property {string} input
  * @property {string} output
  * @property {number} padding
+ * @property {number} [failBlackShare] The most of its space between islands that an image may
+ *   keep as dark black that a fill would show beside an island.
  * @property {string} [report]
  * @property {boolean} help
  */
@@ -77,12 +85,17 @@ export function parsePadArgs(args) {
 		throw new UsageError(
 			`--texture-padding takes a whole number of texels from 1, such as 8, not "${values['texture-padding']}"`,
 		);
+	const failBlackShare =
+		values['fail-black-share'] === undefined
+			? undefined
+			: readShare('--fail-black-share', values['fail-black-share'], '0.01');
 	if (values.report !== undefined && !/\.json$/i.test(values.report))
 		throw new UsageError(`--report must name a .json file, not "${values.report}"`);
 	return {
 		input: resolve(/** @type {string} */ (positionals[0])),
 		output: resolve(/** @type {string} */ (positionals[1])),
 		padding,
+		...(failBlackShare !== undefined && { failBlackShare }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 		help: false,
 	};
@@ -128,9 +141,6 @@ function inside(folder, path) {
 const OUTSIDE =
 	'its file lies outside the input folder, and the command writes only inside the output';
 
-/** The kinds in the order that wins when slots of several kinds read one image. */
-const KIND_ORDER = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
-
 /**
  * An image to pad, which several models or several images of a model may share.
  *
@@ -159,52 +169,29 @@ const KIND_ORDER = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
 const READ_TYPES = new Set(['image/png', 'image/jpeg', 'image/ktx2']);
 
 /**
- * Renames the newer meshopt extension of a glTF JSON to the older one, whose data and fields it
- * shares, since glTF-Transform's reader knows the older name only. The JSON is the reader's own
- * copy.
- *
- * @param {any} json
- */
-function asOlderMeshopt(json) {
-	const [newer, older] = MESHOPT;
-	for (const list of [json.extensionsUsed, json.extensionsRequired])
-		list?.forEach((/** @type {string} */ name, /** @type {number} */ i) => {
-			if (name === newer) list[i] = older;
-		});
-	for (const item of [...(json.bufferViews ?? []), ...(json.buffers ?? [])]) {
-		const extension = item.extensions?.[newer];
-		if (!extension) continue;
-		item.extensions[older] = extension;
-		delete item.extensions[newer];
-	}
-}
-
-/**
- * The triangles that read each image of a model, and the kind of the slots that read it, by image
- * index. glTF-Transform reads the model only for these: nothing that it reads is written.
+ * The triangles that read each image of a model, the kind of the slots that read it, and the alpha
+ * rules of its base color readers, by image index. glTF-Transform reads the model only for these:
+ * nothing that it reads is written.
  *
  * @param {NodeIO} io
  * @param {GltfFile} file
- * @returns {Promise<{ coverage: (CoverageGroup[] | undefined)[], kinds: TextureKind[] }>}
+ * @returns {Promise<{
+ *   coverage: (CoverageGroup[] | undefined)[],
+ *   kinds: TextureKind[],
+ *   alpha: (AlphaRule[] | null)[],
+ * }>}
  */
 export async function readIslands(io, file) {
-	if ((file.json.extensionsUsed ?? []).includes(DRACO)) await useDraco(io);
-	let doc;
-	try {
-		const jsonDoc = await io.readAsJSON(file.path);
-		asOlderMeshopt(jsonDoc.json);
-		doc = await io.readJSON(jsonDoc);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`${basename(file.path)} is not a glTF file the tool can read: ${message}`);
-	}
+	const doc = await readModelToInspect(io, file.path);
 	// The reader makes one texture for each image, in the images' order.
 	const textures = doc.getRoot().listTextures();
 	const coverage = textureCoverage(doc);
 	const kinds = textureKinds(doc);
+	const alpha = baseColorAlpha(doc);
 	return {
 		coverage: textures.map((texture) => coverage.get(texture)),
 		kinds: textures.map((texture) => kinds.get(texture) ?? 'data'),
+		alpha: textures.map((texture) => alpha.get(texture) ?? null),
 	};
 }
 
@@ -269,21 +256,6 @@ async function planImages(io, path, root, works) {
 }
 
 /**
- * A share as a percentage with three decimals.
- *
- * @param {number} share
- */
-const percent = (share) => `${(100 * share).toFixed(3)}%`;
-
-/** The short names of the image types in the report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/ktx2', 'KTX2'],
-	['image/webp', 'WebP'],
-]);
-
-/**
  * The record of one image in the report.
  *
  * @typedef {object} PadImageRecord
@@ -300,7 +272,9 @@ const TYPE_NAMES = new Map([
  * @property {{ before: number, after: number } | null} gutterBlack The same share among the
  *   texels outside every UV island.
  * @property {{ before: number, after: number } | null} gutterNearBlack The share of near-black
- *   texels outside every UV island: red, green and blue all at most 16 of 255.
+ *   texels outside every UV island: red, green and blue all at most the format's dark limit.
+ * @property {number | null} gutterSeam The share of the space between islands that the fill would
+ *   show beside an island and that is dark: black that a correct padding removes.
  * @property {{ mean: number, max: number } | null} islandChange A JPEG's change of the island
  *   texels' red, green and blue values, out of 255.
  * @property {{ before: number, after: number }} bytes
@@ -328,6 +302,7 @@ function imageRecord(entry, result) {
 		black: result?.black ?? null,
 		gutterBlack: result?.gutterBlack ?? null,
 		gutterNearBlack: result?.gutterNearBlack ?? null,
+		gutterSeam: result?.gutterSeam ?? null,
 		islandChange: result?.islandChange ?? null,
 		bytes: { before: entry.bytes, after: result?.bytes?.byteLength ?? entry.bytes },
 	};
@@ -339,7 +314,7 @@ function imageRecord(entry, result) {
  * @param {PadImageRecord} record
  */
 function imageLine(record) {
-	const type = TYPE_NAMES.get(record.mimeType) ?? (record.mimeType || 'no type');
+	const type = imageTypeName(record.mimeType);
 	const size = record.width > 0 ? `, ${record.width} x ${record.height}` : '';
 	const facts = [];
 	if (record.gutter !== null)
@@ -351,6 +326,10 @@ function imageLine(record) {
 	if (record.gutterNearBlack)
 		facts.push(
 			`near black ${percent(record.gutterNearBlack.before)} to ${percent(record.gutterNearBlack.after)} of the space between islands`,
+		);
+	if (record.gutterSeam !== null)
+		facts.push(
+			`${percent(record.gutterSeam)} of the space between islands dark where a fill would show it`,
 		);
 	if (record.islandChange)
 		facts.push(
@@ -434,7 +413,7 @@ function writeModel(path, out, root, images, written) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, output, padding, report, help } = parsePadArgs(args);
+	const { input, output, padding, failBlackShare, report, help } = parsePadArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -478,6 +457,7 @@ export async function run(args) {
 	/** @type {Set<string>} */
 	const written = new Set();
 	const models = [];
+	let overLimit = 0;
 	for (const { path, out, root, images } of planned) {
 		try {
 			/** @type {Map<number, Uint8Array>} */
@@ -487,6 +467,18 @@ export async function run(args) {
 				const result = entry.work && (await entry.work.result);
 				if (result?.bytes) changed.set(entry.index, result.bytes);
 				records.push(imageRecord(entry, result));
+			}
+			for (const record of records) {
+				if (
+					failBlackShare === undefined ||
+					record.gutterSeam === null ||
+					record.gutterSeam <= failBlackShare
+				)
+					continue;
+				overLimit++;
+				console.error(
+					`${shownPath(path)}: ${record.name} keeps ${percent(record.gutterSeam)} of the space between its islands as dark black that a fill would show beside an island, more than the ${percent(failBlackShare)} allowed${record.kept === undefined ? '' : `, since ${record.kept}`}`,
+				);
 			}
 			const { bytes, outside } = writeModel(path, out, root, changed, written);
 			const padded = records.filter((record) => record.padded).length;
@@ -511,8 +503,12 @@ export async function run(args) {
 		);
 	if (report) {
 		mkdirSync(dirname(report), { recursive: true });
-		writeFileSync(report, `${JSON.stringify({ texturePadding: padding, models }, null, '\t')}\n`);
+		writeFileSync(
+			report,
+			`${JSON.stringify({ texturePadding: padding, failBlackShare: failBlackShare ?? null, models }, null, '\t')}\n`,
+		);
 	}
 	if (failed > 0) console.error(`${counted(failed, 'model')} failed`);
-	return failed > 0 ? 1 : 0;
+	if (overLimit > 0) console.error(`${counted(overLimit, 'image')} over the black share limit`);
+	return failed > 0 || overLimit > 0 ? 1 : 0;
 }

@@ -3,18 +3,27 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
+import {
+	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
+	KHRNodeVisibility,
+	KHRTextureTransform,
+} from '@gltf-transform/extensions';
 import { checkImpostorFile } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { UsageError } from '../args.js';
 import { run as runAssets } from '../assets.js';
 import { encodePng, readPng } from '../png.js';
 import {
+	bakeModelImpostor,
 	impostorFileNames,
 	impostorParts,
 	parseImpostorArgs,
 	run,
 	uprightImage,
 } from './impostor.js';
+import { glTFIO } from './pipeline.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'null3d-impostor-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -144,6 +153,132 @@ describe('impostorParts', () => {
 		expect(part.alphaCutoff).toBe(0.5);
 	});
 
+	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const primitive = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				doc
+					.createAccessor()
+					.setType('VEC3')
+					.setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
+					.setBuffer(buffer),
+			)
+			.setAttribute(
+				'COLOR_0',
+				doc
+					.createAccessor()
+					.setType('VEC4')
+					.setArray(new Uint16Array([65535, 0, 0, 40000, 65535, 0, 0, 40000, 65535, 0, 0, 40000]))
+					.setNormalized(true)
+					.setBuffer(buffer),
+			)
+			.setMaterial(doc.createMaterial().setAlphaMode('MASK').setBaseColorFactor([1, 1, 1, 0.7]));
+		doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
+		const alpha = impostorParts(doc).parts[0]!.colors![3];
+		expect(alpha).toBe(Math.fround((40000 / 65535) * 0.7));
+		// Rounding the stored alpha to a float before the factor gives another float.
+		expect(alpha).not.toBe(Math.fround(Math.fround(40000 / 65535) * 0.7));
+	});
+
+	it('bakes each copy of an instanced node, draws strips, and maps colour through the slot transform', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const floats = (type: 'VEC2' | 'VEC3', values: number[]) =>
+			doc.createAccessor().setType(type).setArray(new Float32Array(values)).setBuffer(buffer);
+		const image = encodePng({
+			width: 2,
+			height: 1,
+			data: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255]),
+		});
+		const material = doc
+			.createMaterial()
+			.setBaseColorTexture(doc.createTexture().setImage(image).setMimeType('image/png'));
+		material
+			.getBaseColorTextureInfo()!
+			.setExtension(
+				'KHR_texture_transform',
+				doc
+					.createExtension(KHRTextureTransform)
+					.createTransform()
+					.setOffset([0.5, 0])
+					.setScale([0.5, 1]),
+			);
+		const strip = doc
+			.createPrimitive()
+			.setMode(5)
+			.setAttribute('POSITION', floats('VEC3', [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]))
+			.setAttribute('TEXCOORD_0', floats('VEC2', [0, 0, 1, 0, 0, 1, 1, 1]))
+			.setMaterial(material);
+		const node = doc
+			.createNode('copies')
+			.setMesh(doc.createMesh().addPrimitive(strip))
+			.setExtension(
+				'EXT_mesh_gpu_instancing',
+				doc
+					.createExtension(EXTMeshGPUInstancing)
+					.createInstancedMesh()
+					.setAttribute('TRANSLATION', floats('VEC3', [0, 0, 0, 3, 0, 0])),
+			);
+		doc.createScene().addChild(node);
+		const { parts, min, max } = impostorParts(doc);
+		expect(parts).toHaveLength(2);
+		expect(Array.from(parts[1]!.positions)).toEqual([3, 0, 0, 4, 0, 0, 3, 1, 0, 4, 1, 0]);
+		expect(min).toEqual([0, 0, 0]);
+		expect(max).toEqual([4, 1, 0]);
+		// The strip's second triangle keeps its winding, as glTF orders it.
+		expect(Array.from(parts[0]!.indices)).toEqual([0, 1, 2, 1, 3, 2]);
+		expect(Array.from(parts[0]!.uvs ?? [])).toEqual([0.5, 0, 1, 0, 0.5, 1, 1, 1]);
+	});
+
+	it('leaves out a node that the file hides and the nodes below it, as the engine does', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const visibility = doc.createExtension(KHRNodeVisibility);
+		const square = (name: string, x: number) =>
+			doc
+				.createNode(name)
+				.setTranslation([x, 0, 0])
+				.setMesh(
+					doc.createMesh(name).addPrimitive(
+						doc
+							.createPrimitive()
+							.setAttribute(
+								'POSITION',
+								doc
+									.createAccessor()
+									.setType('VEC3')
+									.setArray(new Float32Array(SQUARE.positions))
+									.setBuffer(buffer),
+							)
+							.setIndices(
+								doc
+									.createAccessor()
+									.setType('SCALAR')
+									.setArray(new Uint16Array(SQUARE.indices))
+									.setBuffer(buffer),
+							),
+					),
+				);
+		const shown = square('shown', 0).setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(true),
+		);
+		const hidden = square('hidden', 10).setExtension(
+			'KHR_node_visibility',
+			visibility.createVisibility().setVisible(false),
+		);
+		const child = square('child', 20);
+		hidden.addChild(child.addChild(square('grandchild', 30)));
+		doc.createScene().addChild(shown).addChild(hidden);
+		const { parts, min, max } = impostorParts(doc);
+		expect(parts).toHaveLength(1);
+		expect(min).toEqual([-0.5, 0, 0]);
+		expect(max).toEqual([0.5, 1, 0]);
+	});
+
 	it('refuses a texture that it cannot decode', async () => {
 		const path = await squareModel('compressed', {
 			image: { bytes: new Uint8Array([0xab, 0x4b, 0x54, 0x58]), mimeType: 'image/ktx2' },
@@ -202,6 +337,25 @@ describe('assets impostor', () => {
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
 		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+	});
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(await squareModel('square-meshopt', { color: [0, 1, 0, 1] }));
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(scratch, 'square-meshopt'),
+		);
+		/** The bake's file without its images' names, and its two images. */
+		const bake = async (path: string) => {
+			const files = await bakeModelImpostor(path, join(scratch, 'meshopt-out'), 9, 8);
+			const { color, surface, ...file } = JSON.parse(readFileSync(files.json, 'utf8'));
+			return { file, color: readFileSync(files.color), surface: readFileSync(files.surface) };
+		};
+		const ext = await bake(older);
+		expect(await bake(newer)).toEqual(ext);
+		expect(ext.file.texels).toBe(8);
 	});
 
 	it('reports a model that it cannot read, and exits with 1', async () => {

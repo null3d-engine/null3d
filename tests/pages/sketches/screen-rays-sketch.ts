@@ -16,6 +16,7 @@ const turnOf = (direction: number[]) =>
 export default defineSketch(({ scene, geometry, materials, input, page, time }) => {
 	const camera = scene.createPerspectiveCamera({ fov: 60 });
 	scene.setActiveCamera(camera);
+	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	const box = geometry.box();
 	const paint = materials.standard({ color: '#4a8cff' });
 	for (let k = 0; k < 8; k++) {

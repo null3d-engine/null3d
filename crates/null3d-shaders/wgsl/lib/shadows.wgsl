@@ -136,19 +136,31 @@ fn no_plane() -> ReceiverPlane {
 
 /// How far a receiver moves before its shadow lookup, relative to its position. `normal` is the
 /// mesh's unit normal before a normal map bends it, `to_light` the unit direction toward the light,
-/// `biases` the light's bias toward the light and normal bias in meters, and `texel` the size of a
-/// shadow map texel at the point. Each bias keeps its size in meters in every cascade, so it does
-/// not jump where one cascade gives way to the next. One texel caps it, as a finer map needs less.
-/// Then it scales by the surface's angle to the light: the normal bias by the angle's sine, and the
-/// bias toward the light by its tangent, up to `MAX_SLOPE`. A surface that faces the light moves
-/// little, so a caster's shadow starts where it stands on such a surface. One at a steep angle
-/// moves further, as its depth changes faster across each texel.
-fn bias_offset(normal: vec3f, to_light: vec3f, biases: vec2f, texel: f32) -> vec3f {
+/// `biases` the light's bias toward the light and normal bias in meters, and `cap` the most that
+/// each may move: one texel for the sun's cascades, and no limit for a spot or point light, whose
+/// tile's texels change nothing about the depth error that its surface has. Each bias keeps its
+/// size in meters in every cascade, so it does not jump where one cascade gives way to the next.
+/// `floor` is the least move toward the light, as a share of a texel, for a light with no receiver
+/// plane: a surface that faces it straight on has no angle to scale, and the rounding of its depth
+/// against its own stored depth needs a little room of its own. Then the move scales by the
+/// surface's angle to the light: the normal bias by the angle's sine, and the bias toward the light
+/// by its tangent, up to `MAX_SLOPE`. A surface that faces the light moves little, so a caster's
+/// shadow starts where it stands on such a surface. One at a steep angle moves further, as its
+/// depth changes faster across each texel.
+fn bias_offset(
+    normal: vec3f,
+    to_light: vec3f,
+    biases: vec2f,
+    cap: vec2f,
+    texel: f32,
+    floor: f32,
+) -> vec3f {
     let cosine = clamp(dot(normal, to_light), 0.0, 1.0);
     let sine = sqrt(1.0 - cosine * cosine);
     let slope = min(sine, MAX_SLOPE * cosine) / max(cosine, 1e-4);
-    let capped = min(biases, vec2f(texel));
-    return to_light * (capped.x * slope) + normal * (capped.y * sine);
+    let capped = min(biases, cap);
+    let toward = max(capped.x * slope, texel * floor);
+    return to_light * toward + normal * (capped.y * sine);
 }
 
 /// The texels by which a receiver's own face clears the tile's stored copy of that face, beyond the
@@ -205,15 +217,22 @@ fn receiver_offset(
     face_normal: vec3f,
     to_light: vec3f,
     biases: vec2f,
+    cap: vec2f,
     texel: f32,
+    floor: f32,
     view_proj: mat4x4f,
     taps: f32,
 ) -> vec3f {
     if dot(face_normal, to_light) < 0.0 {
         return own_face_offset(face_normal, to_light, texel, view_proj, taps);
     }
-    return bias_offset(mesh_normal, to_light, biases, texel);
+    return bias_offset(mesh_normal, to_light, biases, cap, texel, floor);
 }
+
+/// The least move toward the light of a point or spot light's receiver, as a share of a texel at
+/// the receiver's distance from the light: its tiles have no receiver plane, so the depth rounding
+/// that a surface faces a light with is its own. The sun's floor is its depth steps instead.
+const LOCAL_BIAS_FLOOR: f32 = 0.5;
 
 /// The plane of a receiver at `relative`, with unit normal `plane_normal` and unit direction `to_light`
 /// toward the light, in the texels of a cascade whose matrix is `view_proj` and whose layers have
@@ -393,8 +412,18 @@ fn sun_hero(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
     }
     let view_proj = shadows.hero.view_proj;
     let taps = shadows.tiles.kernel.z;
-    let biases = params.yz;
-    let offset = receiver_offset(mesh_normal, face_normal, to_light, biases, params.x, view_proj, taps);
+    let texel = params.x;
+    let offset = receiver_offset(
+        mesh_normal,
+        face_normal,
+        to_light,
+        params.yz,
+        vec2f(texel),
+        texel,
+        0.0,
+        view_proj,
+        taps,
+    );
     let clip = view_proj * vec4f(relative + offset, 1.0);
     if clip.z < 0.0 || clip.z > 1.0 || max(abs(clip.x), abs(clip.y)) > 1.0 {
         return -1.0;
@@ -503,9 +532,18 @@ fn sun_clip(
 ) -> vec4f {
     let texel = shadows.cascades.texels[cascade];
     let view_proj = shadows.cascades.view_proj[cascade];
-    let biases = sun_biases(cascade);
     let taps = shadows.cascades.kernel.z;
-    let offset = receiver_offset(mesh_normal, face_normal, to_light, biases, texel, view_proj, taps);
+    let offset = receiver_offset(
+        mesh_normal,
+        face_normal,
+        to_light,
+        sun_biases(cascade),
+        vec2f(texel),
+        texel,
+        0.0,
+        view_proj,
+        taps,
+    );
     return view_proj * vec4f(relative + offset, 1.0);
 }
 
@@ -627,10 +665,19 @@ fn light_shadow(
     // A point light's tile is the face of its cube that the direction from the light points
     // through.
     var tile = first + select(0u, cube_face(-to_light), point_light);
-    let view_proj = shadows.tiles.view_proj[tile];
-    let taps = shadows.tiles.kernel.z;
-    let moved = relative
-        + receiver_offset(mesh_normal, face_normal, to_light, params.yz, texel, view_proj, taps);
+    let moved =
+        relative
+        + receiver_offset(
+            mesh_normal,
+            face_normal,
+            to_light,
+            params.yz,
+            vec2f(1e9),
+            texel,
+            LOCAL_BIAS_FLOOR,
+            shadows.tiles.view_proj[tile],
+            shadows.tiles.kernel.z,
+        );
     if point_light {
         tile = first + cube_face(moved - (relative + to_light * gap));
     }

@@ -1,0 +1,144 @@
+// The pixel probe over the baked-light regression fixture, on each GPU path
+// (tests/pages/lightmap-regression.ts). The fixture's map quad draws the half-float map with its
+// direction, and the scene has no environment and no direct light. The probe reads the zero
+// radiance block, the second band's direction exactly against the surface, and a metal whose
+// environment strength is 0. It names each fault, gives the light map's values at the point, and
+// reads the weight and the environment's share back from the lit channels.
+import { expect, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+/** What the probe reports, as the page passes it through. */
+interface Probe {
+	object: string | null;
+	instance: number;
+	triangle: number;
+	point: [number, number, number];
+	uv: [number, number] | null;
+	radiance: [number, number, number] | null;
+	direction: [number, number, number] | null;
+	meshNormal: [number, number, number] | null;
+	shadingNormal: [number, number, number] | null;
+	guardedDirection: [number, number, number] | null;
+	weight: number | null;
+	environmentShare: number | null;
+	environment: {
+		intensity: number;
+		materialIntensity: number;
+		probe: number | null;
+		irradiance: [number, number, number] | null;
+	};
+	maps: {
+		slot: number;
+		map: string;
+		width: number;
+		height: number;
+		format: string;
+		uvSet: 0 | 1;
+	}[];
+	pixel: [number, number, number, number] | null;
+	verdict: string | null;
+}
+
+/** What the page publishes. */
+interface ProbeResult {
+	tier: string;
+	probes: Record<string, Probe | null>;
+	failures: string[];
+	error?: string;
+}
+
+/** The most that a channel of the zero block's radiance may hold: the black threshold's byte. */
+const BLACK_RADIANCE = 0.0025;
+/** The largest step that the final pass's dither may move a probe's pixel by. */
+const DITHER = 2;
+/** The most that a normal read back from the 8-bit channel may differ from the drawn one. */
+const NORMAL_STEP = 0.02;
+/** The most that the weight read back from the 8-bit channel may differ from one. */
+const WEIGHT_STEP = 0.02;
+
+const PATHS = [
+	{ gpu: 'webgpu', tier: 'webgpu' },
+	{ gpu: 'compat', tier: 'webgpu-compat' },
+	{ gpu: 'webgl2', tier: 'webgl2' },
+] as const;
+
+/** Expects a vector's numbers within `most` of `wanted`. */
+function expectVector(
+	value: readonly number[] | null | undefined,
+	wanted: readonly number[],
+	most: number,
+	what: string,
+) {
+	expect(value, what).not.toBeNull();
+	for (let c = 0; c < wanted.length; c++)
+		expect(
+			Math.abs((value?.[c] as number) - (wanted[c] as number)),
+			`${what}, axis ${c}`,
+		).toBeLessThanOrEqual(most);
+}
+
+for (const { gpu, tier } of PATHS)
+	test(`the pixel probe names the fixture's faults on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		await page.setViewportSize({ width: 800, height: 600 });
+		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high&scene-format=rgba16f&probe`);
+		const result = await pageResult<ProbeResult>(page, 170_000);
+		expect(result.error).toBeUndefined();
+		expect(result.failures).toEqual([]);
+		expect(result.tier).toBe(tier);
+
+		const zero = result.probes.zeroRadiance;
+		const opposed = result.probes.opposed;
+		const metal = result.probes.metal;
+		expect(zero, 'the zero block probe').toBeDefined();
+		expect(opposed, 'the underside probe').toBeDefined();
+		expect(metal, 'the metal probe').toBeDefined();
+
+		// Each probe picked a surface and sampled the map there.
+		for (const [name, probe] of Object.entries(result.probes)) {
+			expect(probe, `${name} answered`).not.toBeNull();
+			expect(probe?.object, `${name} picked a surface`).not.toBeNull();
+			expect(probe?.triangle, `${name} the triangle`).toBeGreaterThanOrEqual(0);
+			expect(probe?.uv, `${name} the texture coordinates`).not.toBeNull();
+			expect(probe?.pixel, `${name} the frame pixel`).not.toBeNull();
+			expect(
+				probe?.maps.some((map) => map.map === 'lightMap'),
+				`${name} the light map`,
+			).toBe(true);
+		}
+
+		// The zero radiance block: the radiance is black and the probe names it first. The weight is
+		// one, since the map quad has no normal map, and the frame draws the pixel black.
+		expect(zero?.verdict).toBe('near-black radiance');
+		expectVector(zero?.radiance, [0, 0, 0], BLACK_RADIANCE, 'the zero block radiance');
+		expect(Math.abs((zero?.weight as number) - 1), 'the zero block weight').toBeLessThanOrEqual(
+			WEIGHT_STEP,
+		);
+		expect(zero?.environmentShare).toBeLessThanOrEqual(DITHER / 255);
+		expect(Math.max(...((zero?.pixel ?? [0, 0, 0]) as number[]).slice(0, 3))).toBeLessThanOrEqual(
+			DITHER,
+		);
+
+		// The second band's direction is exactly against the surface: the probe names it, reports the
+		// stored direction and the guarded one, and the frame's weight stays one.
+		expect(opposed?.verdict).toBe('direction opposes the normal');
+		expectVector(opposed?.direction, [0, 0, -1], 0.01, 'the stored direction');
+		expectVector(opposed?.meshNormal, [0, 0, 1], NORMAL_STEP, 'the mesh normal');
+		expectVector(opposed?.guardedDirection, [0, 0, 1], NORMAL_STEP, 'the guarded direction');
+		expectVector(opposed?.shadingNormal, [0, 0, 1], NORMAL_STEP, 'the shading normal');
+		expect(Math.abs((opposed?.weight as number) - 1), 'the opposed weight').toBeLessThanOrEqual(
+			WEIGHT_STEP,
+		);
+		expect(opposed?.environmentShare).toBeLessThanOrEqual(DITHER / 255);
+		expect(Math.max(...((opposed?.radiance ?? [0, 0, 0]) as number[]))).toBeGreaterThan(0.05);
+
+		// A metal whose environment strength is 0 takes no light around it, and its map gives it none.
+		expect(metal?.verdict).toBe('metal with no environment');
+		expect(metal?.environment.materialIntensity).toBe(0);
+		expect(metal?.environment.probe).toBeNull();
+		expect(metal?.environment.irradiance).toBeNull();
+		expect(metal?.environmentShare).toBeLessThanOrEqual(DITHER / 255);
+		expect(Math.max(...((metal?.pixel ?? [0, 0, 0]) as number[]).slice(0, 3))).toBeLessThanOrEqual(
+			DITHER,
+		);
+	});
