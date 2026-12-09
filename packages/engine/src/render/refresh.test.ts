@@ -26,8 +26,8 @@ describe('RefreshMeter', () => {
 
 	it("keeps a late callback's long interval with the shorter ones that make up for it", () => {
 		// Chrome on a Mac's 120 Hz screen: frame intervals from 6.3 to 10.3 ms whose mean is the
-		// period. A long one now and then is made up by two a little shorter, and a window that drops
-		// the long ones alone read 124 to 132 Hz.
+		// period. A long one now and then is made up by two a little shorter, and an average that
+		// drops the long ones alone reads 124 to 132 Hz.
 		const period = 1000 / 120;
 		const late = 10.2;
 		const early = period - (late - period) / 2;
@@ -38,16 +38,39 @@ describe('RefreshMeter', () => {
 		expect(feed(new RefreshMeter(), intervals)).toBe(120);
 	});
 
-	it('keeps the single intervals out of a thread that mostly draws every other refresh', () => {
+	it('reads half the rate of a thread that mostly draws every other refresh', () => {
 		const intervals = Array.from({ length: 32 }, (_, i) =>
 			i % 2 === 0 || i % 7 === 0 ? 16.6 : 8.4,
 		);
 		expect(feed(new RefreshMeter(), intervals)).toBe(60);
 	});
 
-	it('ignores the long intervals of a busy thread', () => {
+	it('counts the refreshes that a busy thread skipped', () => {
 		const intervals = Array.from({ length: 32 }, (_, i) => (i % 3 === 0 ? 2000 / 144 : 1000 / 144));
 		expect(feed(new RefreshMeter(), intervals)).toBe(144);
+	});
+
+	it('reads a display rate for a worker that draws slower than its display', () => {
+		// A 144 Hz screen whose worker draws every 2 or 3 refreshes, about 58 times a second. An
+		// average of both lengths read 58 Hz, which matches no display, as a timer's callbacks do.
+		const refreshes = [2, 3, 2, 2, 3, 3, 2, 3];
+		const intervals = Array.from(
+			{ length: 32 },
+			(_, i) => ((refreshes[i % 8] as number) * 1000) / 144,
+		);
+		const meter = new RefreshMeter();
+		expect(feed(meter, intervals)).toBe(48);
+		expect(meter.onDisplayRate).toBe(true);
+	});
+
+	it('reads one of the rates of a display that switched between them', () => {
+		// An average of both rates read 69 Hz for the first and 107 Hz for the second.
+		const switched = (from: number, to: number, before: number) =>
+			Array.from({ length: 32 }, (_, i) => 1000 / (i < before ? from : to));
+		const meter = new RefreshMeter();
+		expect(feed(meter, switched(90, 60, 12))).toBe(60);
+		expect(meter.onDisplayRate).toBe(true);
+		expect(feed(new RefreshMeter(), switched(120, 90, 20))).toBe(120);
 	});
 
 	it('reports nothing until it has enough samples', () => {
