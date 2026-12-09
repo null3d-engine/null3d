@@ -60,8 +60,9 @@ const OPEN_MOST = 0.002;
 
 /**
  * The bounds of the large sphere's contact shade, as a share of the light there, for each of the
- * scene's settings. three.js's GTAOPass darkens the same area by 8.6% and 14.3%, and the denoise
- * keeps about 60% of that, so the bounds follow the shipped look rather than three.js's.
+ * scene's settings. three.js's GTAOPass darkens the same area by 8.6% and 14.3%, and the shipped
+ * denoise keeps about two thirds of that, so the bounds follow the shipped look rather than
+ * three.js's.
  */
 const CONTACT: Record<string, [number, number]> = {
 	'ao-default': [0.05, 0.08],
@@ -171,9 +172,11 @@ function sameSurface(plain: Image, x: number, y: number, u: number, v: number): 
 
 /**
  * The pixels in `WALL_NEAR_EDGES` that occlusion darkens by more than `DOT` beyond the pixels of
- * their own surface two away, on each of the lines across, down and along both diagonals that has
- * such a pixel, as `x,y`. A line of shade, as in a crease, has its own darkness along it, so only a
- * dot passes on every line.
+ * their own surface two away, on each of the lines across, down and along both diagonals whose
+ * both ends stay on that surface, as `x,y`. A line of shade, as in a crease, has its own darkness
+ * along it, so only a dot passes on every line. A line with one end off the surface runs toward an
+ * edge, where occlusion falls away toward the shape; that gradient is a contact, and three.js's
+ * GTAOPass darkens the wall row beside a box's top by the same share, so it is no dot.
  */
 function edgeShapeDots(plain: Image, occluded: Image): string[] {
 	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
@@ -189,10 +192,8 @@ function edgeShapeDots(plain: Image, occluded: Image): string[] {
 					[1, 1],
 					[1, -1],
 				] as const) {
-					const ends = [1, -1]
-						.map((k) => [x + 2 * k * dx, y + 2 * k * dy] as const)
-						.filter(([u, v]) => sameSurface(plain, x, y, u, v));
-					if (ends.length === 0) continue;
+					const ends = [1, -1].map((k) => [x + 2 * k * dx, y + 2 * k * dy] as const);
+					if (!ends.every(([u, v]) => sameSurface(plain, x, y, u, v))) continue;
 					lines++;
 					const mean = ends.reduce((sum, [u, v]) => sum + darkening(u, v), 0) / ends.length;
 					lightest = Math.max(lightest, mean);
@@ -235,9 +236,7 @@ function barFrontSpread(plain: Image, occluded: Image): number {
 }
 
 for (const tier of TIERS) {
-	test(`ambient occlusion draws no dark dots along the bottom row and right column on ${tier}`, async ({
-		page,
-	}) => {
+	test(`ambient occlusion draws no dark dots at the image's edges on ${tier}`, async ({ page }) => {
 		test.setTimeout(180_000);
 		const plain = await imageOf(page, pathOf(PLAIN, tier));
 		for (const name of OCCLUDED) {
