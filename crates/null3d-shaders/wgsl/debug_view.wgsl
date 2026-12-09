@@ -438,7 +438,7 @@ fn local_shadow(relative: vec3f, normal: vec3f) -> f32 {
         if dot(-to_light, light.direction_cone.xyz) < light.direction_cone.w {
             continue;
         }
-        least = min(least, light_shadow(u32(tile) - 1u, seen, normal, to_light, gap));
+        least = min(least, light_shadow(u32(tile) - 1u, seen, normal, normal, to_light, gap));
     }
     return least;
 }
