@@ -11,6 +11,8 @@
 // So the page also ends every parked worker when it goes away, and when the browser refuses the
 // memory of a new engine.
 
+import { abortable } from './abortable';
+
 /** An engine's hold on a canvas or on the page's core, from its start until it has stopped. */
 export class Holder {
 	private stoppingNow = false;
@@ -57,26 +59,29 @@ function laterTask(): Promise<void> {
  * Waits until `current()` holds nothing, then calls `take()` at once, in the same task, so no other
  * start that waits takes it first. A holder whose start settles while it runs on, with no stop
  * begun in the handlers of that start, makes the wait fail with `refuse()`'s error. A start that is
- * still going counts as not yet settled, so the wait goes on.
+ * still going counts as not yet settled, so the wait goes on. An abort of `signal` ends the wait
+ * with the signal's reason and takes nothing; the holder's stop goes on.
  */
 export async function takeWhenFree(
 	current: () => Holder | undefined,
 	take: () => void,
 	refuse: () => Error,
+	signal?: AbortSignal,
 ): Promise<void> {
 	for (;;) {
+		signal?.throwIfAborted();
 		const holder = current();
 		if (!holder) {
 			take();
 			return;
 		}
 		if (!holder.stopping) {
-			await holder.settled;
+			await abortable(holder.settled, signal);
 			// The start's own handlers, such as a cleanup that destroys the engine it got, run first.
 			await laterTask();
 			if (!holder.stopping) throw refuse();
 		}
-		await holder.stopped;
+		await abortable(holder.stopped, signal);
 	}
 }
 
