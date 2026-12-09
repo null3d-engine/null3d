@@ -146,6 +146,10 @@ const RING = 8192;
 const REPORT_MS = 250;
 /** The window of frames that each report means over. */
 const WINDOW_MS = 500;
+/** Frames that a live run draws at its start, so that every GPU program its frames use is built. */
+const WARM_FRAMES = 2;
+/** The longest that a live run's start waits for the GPU to finish its first frames. */
+const WARM_LIMIT_MS = 60_000;
 /**
  * The meshlet pipelines' settings. Occlusion culling stays on, as null3D culls by occlusion at its
  * fixed preset. No copy drops out for its size on the screen. A threshold of no error keeps every
@@ -220,6 +224,34 @@ interface IndirectBackend {
 		info: unknown,
 	): void;
 	get(key: object): { error?: boolean };
+}
+
+/** The parts of WebGPURenderer's backend that can tell when the GPU has finished its work. */
+interface FinishingBackend {
+	device?: { queue: { onSubmittedWorkDone(): Promise<unknown> } };
+	gl?: WebGL2RenderingContext;
+}
+
+/**
+ * Waits until the GPU has finished the work submitted so far: WebGPU's queue, or a WebGL 2 fence.
+ * A driver compiles each GPU program at its first use inside that work, which takes seconds while
+ * its program cache is cold.
+ */
+async function gpuFinished(renderer: Renderer): Promise<void> {
+	const { device, gl } = renderer.backend as unknown as FinishingBackend;
+	if (device) {
+		await device.queue.onSubmittedWorkDone();
+		return;
+	}
+	const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (!gl || !sync) return;
+	gl.flush();
+	try {
+		while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED)
+			await new Promise((resolve) => setTimeout(resolve, 16));
+	} finally {
+		gl.deleteSync(sync);
+	}
 }
 
 /** Times the GPU's work of the frames that it samples, after each frame's render calls. */
@@ -413,6 +445,10 @@ class ThreeRuntime {
 		// Build every GPU program before the first frame, so none builds during a measurement. A
 		// meshlet pipeline builds its meshlets here too.
 		await renderer.compileAsync(scene, camera);
+		// compileAsync leaves out the programs of the passes that a frame adds, and the driver builds
+		// each program on the GPU at its first use. A live run draws its first frames and waits for
+		// the GPU to finish them before it reports its start, so the page measures frames that flow.
+		if (options.hold === null) await this.warmUp(renderer);
 		this.gpuTimer = options.gpuTimer ? this.makeGpuTimer(renderer) : null;
 		this.post({
 			type: 'started',
@@ -424,7 +460,6 @@ class ThreeRuntime {
 			await this.hold(three, renderer);
 			return;
 		}
-		this.drawer.render();
 		this.reportTimer = setInterval(() => this.report(), REPORT_MS);
 		renderer.setAnimationLoop(this.onFrame);
 	}
@@ -573,6 +608,20 @@ class ThreeRuntime {
 			.vec3(base.r, base.g, base.b)
 			.add(tsl.vec3(sunLight.r, sunLight.g, sunLight.b).mul(shine));
 		scene.fogNode = tsl.fog(tint, factor);
+	}
+
+	/** Draws the first frames and waits for the GPU to finish them, for at most a set time. */
+	private async warmUp(renderer: Renderer): Promise<void> {
+		const drawer = this.drawer as Drawer;
+		for (let i = 0; i < WARM_FRAMES; i++) drawer.render();
+		let limit: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			gpuFinished(renderer),
+			new Promise((resolve) => {
+				limit = setTimeout(resolve, WARM_LIMIT_MS);
+			}),
+		]);
+		clearTimeout(limit);
 	}
 
 	private readonly onFrame = (time: number): void => {

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test, type Worker } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
 import {
 	POLICY_WITHOUT_WASM,
@@ -7,6 +7,7 @@ import {
 } from '../lib/content-security-policy.ts';
 import { ENGINE_MODES, type EngineResult, engineProblems } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 // The engine starts under the strict Content-Security-Policy that a WebAssembly app usually sends:
 // every file from the page's own origin, WebAssembly allowed, and no other code. The production
@@ -22,7 +23,7 @@ async function withPolicy(page: Page, policy: string): Promise<string[]> {
 	page.on('console', (message) => {
 		if (/Content.Security.Policy/i.test(message.text())) violations.push(message.text());
 	});
-	await page.route('**/*', async (route) => {
+	await routeUntilEnded(page, '**/*', async (route) => {
 		const response = await route.fetch();
 		await route.fulfill({
 			response,
@@ -33,7 +34,7 @@ async function withPolicy(page: Page, policy: string): Promise<string[]> {
 }
 
 // The engine's files may still be on their way when a test ends, and their routes then fail.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test.afterEach(({ page }) => endRoutes(page));
 
 for (const mode of ENGINE_MODES)
 	test(
@@ -83,3 +84,62 @@ for (const mode of ENGINE_MODES.filter(({ name }) =>
 		expect(result.recorded.formats).toHaveLength(8);
 		expect(violations).toEqual([]);
 	});
+
+/** A worker's URL, which names its script in a production build's hashed file. */
+function workerName(worker: Worker): string {
+	return worker.url().split('/').pop()?.split('?')[0] ?? worker.url();
+}
+
+/**
+ * Stops the engine and checks that every worker that it started has ended. The worker that keeps the
+ * canvas stays for the next engine; every other worker, the sketch worker among them, ends when the
+ * engine stops. A worker that stays alight holds its thread and its memory for the rest of the
+ * page's life, and a command that reaches its session can wait with no time limit.
+ *
+ * Each run starts its own browser context, as each test does, because the fault comes and goes on a
+ * new context and a reused page rarely shows it: on the main before this fix, 17 of 41 runs left the
+ * sketch worker attached. The check begins when the page publishes its result, which it does after
+ * `destroy()` resolves.
+ */
+test('a stopped engine ends every worker except the one that keeps its canvas, pipelined', async ({
+	browser,
+}) => {
+	test.setTimeout(10 * 60_000);
+	const baseURL = test.info().project.use.baseURL;
+	if (!baseURL) throw new Error('the production build project has no base URL');
+	/** The workers that were still open when `destroy()` had resolved, by run. */
+	const leaked: string[] = [];
+	const RUNS = 20;
+	for (let run = 0; run < RUNS; run++) {
+		const context = await browser.newContext({ baseURL });
+		const page = await context.newPage();
+		const violations = await withPolicy(page, STRICT_POLICY_WITH_DATA);
+		const workers: { name: string; closed?: number }[] = [];
+		page.on('worker', (worker) => {
+			const entry: { name: string; closed?: number } = { name: workerName(worker) };
+			workers.push(entry);
+			worker.on('close', () => {
+				entry.closed = Date.now();
+			});
+		});
+		await page.goto('ktx2-files.html?gpu=webgl2&decoders');
+		const result = await pageResult<{ error?: string }>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(violations).toEqual([]);
+		// The worker that holds the canvas keeps it, and the next engine draws on it.
+		const kept = (name: string) => /render-worker/.test(name);
+		const open = () => workers.filter((w) => w.closed === undefined && !kept(w.name));
+		const until = Date.now() + 5_000;
+		while (open().length > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+		if (open().length > 0)
+			leaked.push(
+				`run ${run}: ${open()
+					.map((w) => w.name)
+					.join(', ')}`,
+			);
+		// The route's answers may still be in flight as the context closes.
+		endRoutes(context);
+		await context.close();
+	}
+	expect(leaked).toEqual([]);
+});

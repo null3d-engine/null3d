@@ -230,7 +230,7 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 		'The device ran out of graphics memory, so this scene stopped.',
 		{ timeout: PATIENCE },
 	);
-	await restoreEngineScripts(page);
+	restoreEngineScripts(page);
 	expect(
 		await page.evaluate(
 			() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
