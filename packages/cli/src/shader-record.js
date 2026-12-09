@@ -258,8 +258,8 @@ export async function waitForStableWords(
 	let changed = start;
 	for (;;) {
 		const found = await page.evaluate(() => {
-			const recorded = /** @type {{ __null3dPermutations?: number[] }} */ (globalThis);
-			return recorded.__null3dPermutations?.length ?? 0;
+			const recorded = /** @type {{ __null3dPermutationsHeard?: number[] }} */ (globalThis);
+			return recorded.__null3dPermutationsHeard?.length ?? 0;
 		});
 		const now = Date.now();
 		if (found !== count) {

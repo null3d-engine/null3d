@@ -113,6 +113,12 @@ bun tools/shader-permutations.ts --pages demos
 
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
 
+A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
+
+Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.
+
+Each demo's image test now records the words that its held frame asks for, and fails on a word that the examples' list lacks. So a demo that gains a word fails its test until the list is recorded again.
+
 The shader build of a checkout takes a list too, and then compiles only those words:
 
 ```sh

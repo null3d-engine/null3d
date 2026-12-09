@@ -36,7 +36,7 @@ import { readExtraWords, recordTargets, recordWords } from '../packages/cli/src/
 import { writeWordList } from '../packages/cli/src/shader-words.js';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing.ts';
 import { HTTP_PORT } from '../tests/lib/server.ts';
-import { exampleTargets } from './example-record-targets.ts';
+import { EXAMPLES_WORD_LIST, exampleTargets } from './example-record-targets.ts';
 
 const args = process.argv.slice(2);
 const value = (name: string): string | undefined => {
@@ -47,7 +47,7 @@ const all = (name: string): string[] =>
 	args.flatMap((arg, at) => (arg === name ? [args[at + 1] ?? ''] : []));
 // The examples preview serves HTTPS on the shared HTTP port, which NULL3D_PORT moves.
 const base = value('--base') ?? `https://localhost:${HTTP_PORT}`;
-const out = value('--out') ?? 'examples/shader-permutations.txt';
+const out = value('--out') ?? EXAMPLES_WORD_LIST;
 // The page that runs a demo: the examples preview serves it at the root, and the repository's dev
 // server at its own path.
 const pageRoot = value('--page-root') ?? '/';

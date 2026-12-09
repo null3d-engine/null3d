@@ -10,6 +10,9 @@ import {
 	type RecordTarget,
 } from '../packages/cli/src/shader-record.js';
 
+/** The examples' shader list, from the repository root, which the website ships the demos with. */
+export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
+
 /**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and
  * whose own controls cannot reach that state. The island ships up to 18 skinned walkers, so its
