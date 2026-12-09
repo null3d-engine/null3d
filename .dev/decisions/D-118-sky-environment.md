@@ -49,7 +49,7 @@ Until the last stage, the new levels wait in a buffer that frames do not read. S
 
 The thread that draws plans the stages (`skyStages` in `packages/engine/src/gpu/environment-steps.ts`), and both GPU paths follow that one plan. The core only counts them: `assets.skyEnvironment()` passes the count, which a unit test checks against the plan.
 
-The core records the stages and the blend's steps, so it knows how far each frame's levels have come. It eases the diffuse light by the same share in the same frame. So reflections and diffuse light change together.
+The core records the stages and the blend's steps, so it knows how far each frame's levels have come. It eases the diffuse light by the same share in the same frame. So reflections and diffuse light change together. The new light enters at the hand-over, never when its capture lands. A fill's light capture can land a frame or two before the copy. A map that took it then stepped its diffuse light ahead of the levels that frames still drew.
 
 A first refresh at a lower size, then a finer one, is not needed: every stage stays under about 1.1 ms on a Mac, and under 6 ms on a software GPU.
 
