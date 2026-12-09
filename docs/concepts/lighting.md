@@ -202,7 +202,11 @@ An ambient light gives every surface the same light. A hemisphere light blends f
 
 Each frame, the engine sums every ambient and hemisphere light on the CPU. The sum is one color from every direction and one color along each world axis. Each pixel of a standard material adds them up with three multiply-adds, whatever the number of lights.
 
-Both lights are diffuse only: they light a surface's color and give no highlights. An environment's light adds to theirs ([Sky, fog and environment light](environment.md)). The environment's `intensity` and a material's `envIntensity` scale only the environment's own light. The occlusion map and ambient occlusion darken the light of all of them.
+Both lights are diffuse only: they light a surface's color and give no highlights. An environment's light adds to theirs ([Sky, fog and environment light](environment.md)).
+
+The environment's `intensity` scales only the environment's own light. A material's `envIntensity` scales the environment's light and the reflection probes' light. Neither scales these two lights.
+
+The occlusion map and ambient occlusion darken the light of all of them.
 
 ### A scene that shows a time of day
 

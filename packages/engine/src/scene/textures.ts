@@ -43,6 +43,7 @@ import {
 	TEXTURE_STAT_MAX_SIZE,
 	TEXTURE_STAT_MEMORY_BUDGET,
 	TEXTURE_STAT_MEMORY_BYTES,
+	TEXTURE_STAT_MEMORY_FLOOR,
 	TEXTURE_STAT_RELOAD_LEVEL,
 	TEXTURE_STAT_RELOAD_TEXTURE,
 	TEXTURE_STAT_TEXTURE_BYTES,
@@ -510,6 +511,11 @@ export async function reduceImageForFirstMap(
  * @category api/textures
  */
 export class Texture {
+	/**
+	 * @internal The textures destroyed so far in this thread, which the scene's lighting check
+	 * compares to find a frame where a light map may have gone.
+	 */
+	static destroys = 0;
 	private size: [number, number];
 	private destroyed = false;
 	/** @internal How the texture follows a canvas, for a texture that `textures.fromCanvas` made. */
@@ -522,8 +528,18 @@ export class Texture {
 	 * map's repeat, which stretches its texture coordinates.
 	 */
 	bakeScale = 1;
+	/**
+	 * @internal The loaded light map that this texture draws, which the pixel probe samples in a
+	 * development build. A release build keeps none.
+	 */
+	lightMapData?: unknown;
 	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
 	residency = 0;
+	/**
+	 * @internal The address of the file that the texture was loaded from, which the scene's
+	 * lighting report names for a light map, or empty for a texture that no load of a file made.
+	 */
+	source = '';
 
 	/** @internal */
 	constructor(
@@ -687,6 +703,7 @@ export class Texture {
 	destroy(): void {
 		this.textures.destroy(this);
 		this.destroyed = true;
+		Texture.destroys++;
 		this.canvas = undefined;
 		this.video = undefined;
 	}
@@ -2053,6 +2070,15 @@ export class Textures {
 
 	private stat(field: number, texture = 0): number {
 		return this.core.glue.textureStat(field, texture);
+	}
+
+	/**
+	 * @internal The GPU bytes that the textures take once the memory budget has dropped every
+	 * level that it can: a texture that the page cannot load again, such as a light map or one
+	 * made from data, whole, and one from a file at the fewest levels that the budget leaves it.
+	 */
+	memoryFloorBytes(): number {
+		return this.stat(TEXTURE_STAT_MEMORY_FLOOR);
 	}
 
 	/**

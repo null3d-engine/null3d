@@ -1282,6 +1282,20 @@ impl SceneStorage {
         Ok(matrix)
     }
 
+    /// The world bounding sphere of the object `handle`, as the last transform update placed it:
+    /// its center from the origin in 64-bit floats, and its radius. The radius is
+    /// [`UNBOUNDED_RADIUS`] for an object that culling keeps everywhere, and [`HIDDEN_RADIUS`] for
+    /// a hidden one.
+    pub fn absolute_sphere(&self, handle: Handle) -> Result<([f64; 3], f32), CoreError> {
+        let slot = self.slots.resolve(handle)? as usize;
+        let [x, y, z, radius] = self.current_world().sphere(slot);
+        let at = CellPosition {
+            cell: self.table.coords(self.cells[slot]),
+            local: [x, y, z],
+        };
+        Ok((at.absolute(), radius))
+    }
+
     /// Starts frame `frame`. Frames must advance by one; after a gap, every object is recomputed
     /// in this frame. Calling it again for the same frame does nothing.
     pub fn begin_frame(&mut self, frame: u32) {

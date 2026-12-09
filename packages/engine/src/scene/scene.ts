@@ -6,7 +6,9 @@
 import {
 	checkLayers,
 	checkLive,
+	checkModeFault,
 	checkNumber,
+	checkRuns,
 	checkVector,
 	DEV,
 	type Described,
@@ -15,6 +17,7 @@ import { QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
+import { raiseWarning } from '../errors/warn';
 import * as C from '../generated/core';
 import {
 	compose as composeMatrix,
@@ -90,6 +93,15 @@ import {
 } from './lens';
 import type { LightImagePixels } from './light-images';
 import { type LightProbeGridOptions, SceneLightProbeGrid } from './light-probes';
+import type { LightingCheck, LightingHost, LightingReport, SceneLighting } from './lighting';
+import {
+	LIGHTING_AREA,
+	LIGHTING_DIRECTIONAL,
+	LIGHTING_FILL,
+	LIGHTING_MESH,
+	LIGHTING_NONE,
+	LIGHTING_RANGE,
+} from './lighting-roles';
 import type { LineBatch, LineChecks, LineMode, LineOptions, LineValues } from './lines';
 import type { CoreMemory, ViewHolder } from './memory';
 import type { ParticleBuffer, ParticleBufferOptions } from './particles';
@@ -782,15 +794,15 @@ export interface PointLightOptions extends LightOptions {
 export interface LightShadowOptions {
 	/**
 	 * How far each receiving surface moves toward the light before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the tangent of its angle to the light, up to twice it. Raise it when surfaces show stripes
-	 * of shadow on themselves. The default is 0.01.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the tangent of its angle to the light, up to twice it. Raise it when
+	 * surfaces show stripes of shadow on themselves. The default is 0.01.
 	 */
 	bias?: number;
 	/**
 	 * How far each receiving surface moves along its normal before its shadow test, in meters, at
-	 * least 0. One texel of the light's tile at the surface's distance caps it. A surface takes this
-	 * times the sine of its angle to the light. The default is 0.02.
+	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the sine of its angle to the light. The default is 0.02.
 	 */
 	normalBias?: number;
 	/**
@@ -1101,6 +1113,13 @@ function sceneViews(core: CoreMemory): SceneViews {
 	};
 }
 
+/** @internal Bits of a light's `shine`: its intensity is above 0. */
+export const LIGHT_SHINE_INTENSITY = 1;
+/** @internal Its color is above black. */
+export const LIGHT_SHINE_COLOR = 2;
+/** @internal Its ground color is above black: a hemisphere light's second color. */
+export const LIGHT_SHINE_GROUND = 4;
+
 /**
  * A node in the scene: position, rotation and scale, a parent, visibility.
  *
@@ -1156,6 +1175,11 @@ export class Object3D implements Described {
 	/** @internal Cameras and lights point their -Z axis where they look; other objects +Z. */
 	protected get looksDownMinusZ(): boolean {
 		return false;
+	}
+
+	/** @internal What the object is to the scene's lighting rules: a mesh, a light, or neither. */
+	get lightingRole(): number {
+		return LIGHTING_NONE;
 	}
 
 	/** @internal The object's name in quotes, or "an object", as error messages show it. */
@@ -1401,6 +1425,7 @@ export class Object3D implements Described {
 		const keep = options?.keepWorld ? C.COMMAND_KEEP_WORLD : 0;
 		this.scene.command(C.COMMAND_SET_PARENT, this.handle, parent?.handle ?? 0, keep, 'setParent');
 		this.attachTo(parent);
+		this.scene.lightingEdits++;
 	}
 
 	/**
@@ -1446,6 +1471,8 @@ export class Object3D implements Described {
 	setVisible(visible: boolean): void {
 		if (DEV) checkLive('setVisible', this);
 		this.scene.command(C.COMMAND_SET_VISIBLE, this.handle, visible ? 1 : 0, 0, 'setVisible');
+		if ((this.flags & C.FLAG_VISIBLE) !== (visible ? C.FLAG_VISIBLE : 0))
+			this.scene.lightingEdits++;
 		this.keepFlag(C.FLAG_VISIBLE, visible);
 	}
 
@@ -1460,6 +1487,7 @@ export class Object3D implements Described {
 			checkLayers('setLayers', mask, this);
 		}
 		this.scene.command(C.COMMAND_SET_LAYERS, this.handle, mask >>> 0, 0, 'setLayers');
+		if (this.layerMask !== mask >>> 0) this.scene.lightingEdits++;
 		this.layerMask = mask >>> 0;
 	}
 
@@ -1508,6 +1536,7 @@ export class Object3D implements Described {
 		// once the slot's generations have come round.
 		this.scene.command(C.COMMAND_DESTROY, this.handle, 0, 0, 'destroy');
 		this.destroyedFrame = this.scene.frame;
+		this.scene.lightingEdits++;
 		this.row = 0;
 		this.parentObject?.childObjects?.delete(this);
 		this.scene.forget(this);
@@ -1540,6 +1569,11 @@ export class Object3D implements Described {
 	protected setFlag(call: string, flag: number, on: boolean): void {
 		if (DEV) checkLive(call, this);
 		this.scene.command(C.COMMAND_SET_FLAGS, this.handle, flag, on ? flag : 0, call);
+		if (
+			((this.flags & flag) !== 0) !== on &&
+			(flag === C.FLAG_CAST_SHADOWS || flag === C.FLAG_RECEIVE_SHADOWS)
+		)
+			this.scene.lightingEdits++;
 		this.keepFlag(flag, on);
 	}
 
@@ -1567,6 +1601,8 @@ export class Object3D implements Described {
 		}
 		this.scene.writeBounds(this.row, x, y, z, radius);
 		if (DEV) this.scene.unmarkedWrites?.boundsWritten(this);
+		// A new bounds can move a light's reach and the large-surface rule.
+		this.scene.lightingEdits++;
 		this.setFlag('setBounds', C.FLAG_CUSTOM_BOUNDS, true);
 	}
 }
@@ -1700,6 +1736,11 @@ export class Mesh extends Object3D {
 	}
 
 	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_MESH;
+	}
+
+	/** @internal */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as Mesh;
 		twin.mesh = this.mesh;
@@ -1790,6 +1831,7 @@ export class Mesh extends Object3D {
 			this.scene.moveMaterialUser(this.material, material, 'setMaterial');
 		// A copy that drew with a material that draws the base level alone was not counted.
 		const counted = this.material !== undefined && !this.material.wholeOnly;
+		if (material !== this.material) this.scene.lightingEdits++;
 		this.material = material;
 		mesh?.drawnWith(material, counted ? 0 : 1, 'setMaterial');
 	}
@@ -1807,6 +1849,7 @@ export class Mesh extends Object3D {
 		this.scene.writeBounds(this.row, x, y, z, mesh.radius + (this.material?.boundsMargin ?? 0));
 		if (DEV) this.scene.unmarkedWrites?.boundsWritten(this);
 		this.scene.command(C.COMMAND_SET_MESH, this.handle, mesh.id, 0, 'setMesh');
+		if (mesh !== this.mesh) this.scene.lightingEdits++;
 		this.mesh = mesh;
 		if (this.material) mesh.drawnWith(this.material, 1, 'setMesh');
 		this.keepFlag(C.FLAG_CUSTOM_BOUNDS, false);
@@ -2349,13 +2392,29 @@ export class Light extends Object3D {
 	 */
 	readonly unitScale = new Float64Array(1).fill(1);
 	/**
-	 * @internal The intensity that `setIntensity` hands to its helper. The setter stores it in the
-	 * light's own typed array rather than in the core's call values, whose view takes calls to
-	 * reach, so its bytecode stays within the size that the browser's middle tier inlines at any
-	 * depth: a sketch's step that the browser inlines into a larger callback then still inlines
-	 * the setter, and the fraction never becomes a number object of its own.
+	 * @internal The light's intensity in its own unit, from its creation and kept current by
+	 * `setIntensity`. The setter stores it in the light's own typed array rather than in the core's
+	 * call values, whose view takes calls to reach, so its bytecode stays within the size that the
+	 * browser's middle tier inlines at any depth: a sketch's step that the browser inlines into a
+	 * larger callback then still inlines the setter, and the fraction never becomes a number
+	 * object of its own.
 	 */
 	readonly intensityIn = new Float64Array(1);
+	/**
+	 * @internal The light's place in the order in which the scene's lights were created, which the
+	 * engine core keeps too: a view draws the directional lights that came first.
+	 */
+	order = 0;
+	/**
+	 * @internal Whether the light gives light, as bits of `LIGHT_SHINE_*`: its intensity is above 0,
+	 * and its color and its ground color are above black. A new light is white at intensity 1.
+	 */
+	shine = LIGHT_SHINE_INTENSITY | LIGHT_SHINE_COLOR | LIGHT_SHINE_GROUND;
+	/**
+	 * @internal The distance in meters past which the light gives no light, from its creation and
+	 * kept current by `setRange`. Only the lights that fade with distance read it.
+	 */
+	readonly rangeIn = new Float64Array(1);
 	/**
 	 * @internal The picture that `setImage` or `setMap` set and that is not written yet, if any, so
 	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
@@ -2368,10 +2427,39 @@ export class Light extends Object3D {
 	}
 
 	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_RANGE;
+	}
+
+	/** @internal True when the light gives light: its intensity is above 0, with a color above black. */
+	get shines(): boolean {
+		const { shine } = this;
+		return (shine & LIGHT_SHINE_INTENSITY) !== 0 && (shine & this.shineColors) !== 0;
+	}
+
+	/** @internal The `LIGHT_SHINE_*` bits of the colors that the light gives. */
+	protected get shineColors(): number {
+		return LIGHT_SHINE_COLOR;
+	}
+
+	/**
+	 * @internal Sets one bit of `shine` to `on`. A bit that flips counts as a change that can move a
+	 * light path, so a value that stays above 0 costs a compare.
+	 */
+	noteShine(bit: number, on: boolean): void {
+		const shine = on ? this.shine | bit : this.shine & ~bit;
+		if (shine === this.shine) return;
+		this.shine = shine;
+		this.scene.lightingEdits++;
+	}
+
+	/** @internal */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as Light;
 		const { core } = this.scene;
 		twin.id = core.checkGrowth(core.glue.copyLight(this.id, handle), 'clone', this.label);
+		twin.order = this.scene.nextLightOrder();
+		twin.shine = this.shine;
 		twin.linear.set(this.linear);
 		twin.unitScale[0] = this.unitScale[0] as number;
 		return twin;
@@ -2441,6 +2529,8 @@ export class Light extends Object3D {
 			linear[2] = rgb[2] as number;
 		}
 		core.glue.setLightColor(this.id, which);
+		const lit = (rgb[0] as number) > 0 || (rgb[1] as number) > 0 || (rgb[2] as number) > 0;
+		this.noteShine(which === C.LIGHT_COLOR_MAIN ? LIGHT_SHINE_COLOR : LIGHT_SHINE_GROUND, lit);
 	}
 
 	/** @internal Sets each of the shadow settings that `shadow` gives. */
@@ -2474,6 +2564,8 @@ export class Light extends Object3D {
 		const { core } = this.scene;
 		if (DEV) checkLightValue(this, call, which, core.callValues()[0] as number);
 		core.glue.setLightValue(this.id, which);
+		if (which === C.LIGHT_VALUE_INTENSITY)
+			this.noteShine(LIGHT_SHINE_INTENSITY, (core.callValues()[0] as number) > 0);
 	}
 
 	/**
@@ -2485,6 +2577,7 @@ export class Light extends Object3D {
 		core.callValues()[0] = value;
 		if (DEV) checkLightValue(this, call, which, value);
 		core.glue.setLightValue(this.id, which);
+		if (which === C.LIGHT_VALUE_INTENSITY) this.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 	}
 
 	/**
@@ -2526,6 +2619,11 @@ export class Light extends Object3D {
 export class DirectionalLight extends Light {
 	/** The light's own choice of cast shadows, before the lowest quality tier's cut. */
 	private cast = false;
+
+	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_DIRECTIONAL;
+	}
 
 	/** Turns the light so that its light travels along (x, y, z), relative to its parent. */
 	setDirection(x: number, y: number, z: number): void {
@@ -2613,6 +2711,7 @@ export class DirectionalLight extends Light {
 export class PointLight extends Light {
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2652,6 +2751,7 @@ export class SpotLight extends Light {
 
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2765,6 +2865,16 @@ export class HemisphereLight extends Light {
 	setGroundColor(color: ColorInput): void {
 		this.paint('setGroundColor', C.LIGHT_COLOR_GROUND, color);
 	}
+
+	/** @internal */
+	protected override get shineColors(): number {
+		return LIGHT_SHINE_COLOR | LIGHT_SHINE_GROUND;
+	}
+
+	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_FILL;
+	}
 }
 
 /**
@@ -2772,7 +2882,12 @@ export class HemisphereLight extends Light {
  *
  * @category api/lights
  */
-export class AmbientLight extends Light {}
+export class AmbientLight extends Light {
+	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_FILL;
+	}
+}
 
 /**
  * Light from a rectangle of even brightness, such as a window, a screen or a studio panel. Its
@@ -2783,8 +2898,14 @@ export class AmbientLight extends Light {}
  * @category api/lights
  */
 export class RectAreaLight extends Light {
+	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_AREA;
+	}
+
 	/** Sets the distance in meters from the light's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2923,8 +3044,14 @@ function checkMapTexture(call: string, texture: Texture, light: Light): void {
  * @category api/lights
  */
 export class TubeLight extends Light {
+	/** @internal */
+	override get lightingRole(): number {
+		return LIGHTING_AREA;
+	}
+
 	/** Sets the distance in meters from the tube's middle where its light ends, above 0. */
 	setRange(range: number): void {
+		this.rangeIn[0] = range;
 		this.scene.core.callValues()[0] = range;
 		this.write('setRange', C.LIGHT_VALUE_RANGE);
 	}
@@ -2971,6 +3098,8 @@ export class InstanceBatch implements ViewHolder {
 	face: SpriteBatch | PointBatch | LineBatch | undefined = undefined;
 	/** @internal The rows that draw, from the first. */
 	activeRows: number;
+	/** @internal The batch's layer mask, as `setLayers` gave it. */
+	layerMask: number = C.LAYERS_DEFAULT;
 
 	/** @internal */
 	constructor(
@@ -3124,6 +3253,15 @@ export class InstanceBatch implements ViewHolder {
 	setActiveCount(count: number): void {
 		const { core } = this.scene;
 		core.check(core.glue.setBatchActiveCount(this.id, count), 'setActiveCount', undefined, true);
+		this.noteActiveRows(count);
+	}
+
+	/**
+	 * @internal Keeps the count of rows that draw. A count that reaches 0, or leaves it, counts as a
+	 * change that can move a light path.
+	 */
+	noteActiveRows(count: number): void {
+		if (count > 0 !== this.activeRows > 0) this.scene.lightingEdits++;
 		this.activeRows = count;
 	}
 
@@ -3160,6 +3298,8 @@ export class InstanceBatch implements ViewHolder {
 		const { core } = this.scene;
 		core.check(core.glue.setBatchLayers(this.id, mask >>> 0), 'setLayers', undefined, true);
 		for (const part of this.parts) core.glue.setBatchLayers(part, mask >>> 0);
+		this.layerMask = mask >>> 0;
+		this.scene.lightingEdits++;
 	}
 
 	/**
@@ -3263,6 +3403,7 @@ export class InstanceBatch implements ViewHolder {
 		this.scene.forgetListeners(this);
 		if (this.face) this.scene.forgetListeners(this.face);
 		this.destroyedFrame = this.scene.frame;
+		this.scene.lightingEdits++;
 		// The next read of the arrays asks the core for them again, and the core refuses a
 		// destroyed batch.
 		this.generation = -1;
@@ -3349,6 +3490,7 @@ const particleCode = importOnce(() => import('./particles'));
 const lineCode = importOnce(() => import('./lines'));
 const featureInstanceCode = importOnce(() => import('./feature-instances'));
 const featureDrawCode = importOnce(() => import('./feature-draws'));
+const lightingCode = importOnce(() => import('./lighting'));
 
 /** Imports the sprite code, which a page downloads with its first sprite batch, or throws E1406. */
 async function loadSprites(call: string): Promise<typeof import('./sprites')> {
@@ -3358,6 +3500,28 @@ async function loadSprites(call: string): Promise<typeof import('./sprites')> {
 		throw new EngineError(
 			'E1406',
 			`the sprite code did not download for ${call}(): ${reasonOf(error)}.`,
+		);
+	}
+}
+
+/** What the lighting rules take from the engine, which their module does not import. */
+const LIGHTING_HOST: LightingHost = {
+	runs: checkRuns,
+	warn: raiseWarning,
+	error: (code, message) => new EngineError(code, message),
+};
+
+/**
+ * Imports the lighting report's and check's rules, which a page downloads with its first report or
+ * its first check, or throws E1406 naming `what`.
+ */
+async function loadLighting(what: string): Promise<typeof import('./lighting')> {
+	try {
+		return await lightingCode();
+	} catch (error) {
+		throw new EngineError(
+			'E1406',
+			`the lighting rules did not download for ${what}: ${reasonOf(error)}.`,
 		);
 	}
 }
@@ -3943,6 +4107,29 @@ export class Scene implements ViewHolder {
 	private batchRows = 0;
 	/** @internal The batches of command records published so far, which tests count. */
 	commandBatches = 0;
+	/**
+	 * @internal The changes so far that can move a light path: an object that comes, goes, moves to
+	 * another parent, or changes its visibility, layers, mesh or material; a light whose intensity
+	 * or color reaches 0 or leaves it; a camera's layers, a view or a scene pass; an instance batch,
+	 * and one whose rows that draw reach 0 or leave it; a probe; the probe grid; the override
+	 * material; and an environment that comes or goes. The lighting check compares it to find a
+	 * frame with a change. A move is not a change: the rules judge places when they run.
+	 */
+	lightingEdits = 0;
+	/**
+	 * @internal The changes that can move a light path: the scene's own, and each texture destroyed,
+	 * as a light map may be among them. The lighting rules read the texture count here, so their
+	 * module imports no texture code.
+	 */
+	get lightingChanges(): number {
+		return this.lightingEdits + Texture.destroys;
+	}
+	/** The lighting report's and check's rules, once their module has loaded. */
+	private lighting: SceneLighting | undefined;
+	/** What the lighting check does, as the sketch's options set it. */
+	private lightingMode: LightingCheck = 'off';
+	/** The lights created so far, which gives each light its place in the order of creation. */
+	private lightsCreated = 0;
 	private warnedPastPortable = false;
 	/**
 	 * @internal Development builds: finds static objects whose transform changed without a setter.
@@ -4452,6 +4639,7 @@ export class Scene implements ViewHolder {
 	 */
 	private remember(object: Object3D): void {
 		this.objectSlots[object.slot] = object;
+		this.lightingEdits++;
 		const { name } = object;
 		if (!name) return;
 		const known = this.names.get(name);
@@ -4478,6 +4666,7 @@ export class Scene implements ViewHolder {
 	private rememberBatch(batch: InstanceBatch): void {
 		this.batchSlots[batch.id & SLOT_MASK] = batch;
 		for (const part of batch.parts) this.batchSlots[part & SLOT_MASK] = batch;
+		this.lightingEdits++;
 	}
 
 	/**
@@ -4606,6 +4795,7 @@ export class Scene implements ViewHolder {
 	 * camera's layers without them; or forgets the view's camera with `undefined`.
 	 */
 	setPassCamera(place: number, camera: Camera | undefined, layers: number | undefined): void {
+		this.lightingEdits++;
 		if (camera === undefined) {
 			this.passCameras[place] = undefined;
 			return;
@@ -5041,13 +5231,19 @@ export class Scene implements ViewHolder {
 			const object = new kind(this, handle, name);
 			const { core } = this;
 			object.id = core.checkGrowth(core.glue.createLight(handle, light.kind), call, name);
+			object.order = this.nextLightOrder();
 			object.linear.set(light.color);
 			const values = core.callValues();
 			values.set(light.color);
 			core.glue.setLightColor(object.id, C.LIGHT_COLOR_MAIN);
+			object.noteShine(
+				LIGHT_SHINE_COLOR,
+				light.color.some((c) => c > 0),
+			);
 			for (const [which, value] of light.values) {
 				values[0] = value;
 				core.glue.setLightValue(object.id, which);
+				if (which === C.LIGHT_VALUE_INTENSITY) object.noteShine(LIGHT_SHINE_INTENSITY, value > 0);
 			}
 			return object;
 		}
@@ -5766,6 +5962,7 @@ export class Scene implements ViewHolder {
 	setActiveCamera(camera: Camera): void {
 		this.activeCamera = camera;
 		this.lensChanged(camera);
+		this.lightingEdits++;
 	}
 
 	/**
@@ -5852,15 +6049,19 @@ export class Scene implements ViewHolder {
 		const { core } = this;
 		try {
 			light.id = core.checkGrowth(core.glue.createLight(light.handle, type), call, options.name);
+			light.order = this.nextLightOrder();
 		} catch (error) {
 			// The object has no light row, so it goes before the sketch could reach it.
 			light.destroy();
 			throw error;
 		}
 		light.unitScale[0] = intensityScale(type, intensityUnit);
+		// The creation intensity in the light's own unit, which `setIntensity` keeps current.
+		light.intensityIn[0] = options.intensity ?? 1;
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;
+		if (ranged) light.rangeIn[0] = options.range ?? 0;
 		if (area) this.loadAreaTables();
 		for (const [key, which] of LIGHT_NUMBERS) {
 			const value = options[key];
@@ -6040,6 +6241,7 @@ export class Scene implements ViewHolder {
 
 	set overrideMaterial(material: Material | null) {
 		if (material === this.overrideMaterialValue) return;
+		this.lightingEdits++;
 		const { glue } = this.core;
 		if (material === null) {
 			this.core.check(glue.setOverrideMaterial(0), 'scene.overrideMaterial', undefined, true);
@@ -6074,7 +6276,10 @@ export class Scene implements ViewHolder {
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);
+		const lit = this.sceneEnvironment.lights;
 		this.sceneEnvironment.set(environment, options);
+		// A sketch may turn the environment in every frame, so only one that comes or goes counts.
+		if (this.sceneEnvironment.lights !== lit) this.lightingEdits++;
 	}
 
 	/** @internal What reflection probes need from the sketch, which the sketch runner gives. */
@@ -6096,8 +6301,28 @@ export class Scene implements ViewHolder {
 		this.reflectionProbes ??= new ReflectionProbes(
 			this.core,
 			this.probeHost ?? { sendGenerator: () => {}, floatTargets: true, time: this.time },
+			() => {
+				this.lightingEdits++;
+			},
 		);
 		return this.reflectionProbes.create(options, 'scene.createReflectionProbe');
+	}
+
+	/** @internal The scene's environment and its values, for the pixel probe. */
+	probeEnvironment(): ReturnType<SceneEnvironment['state']> {
+		return (
+			this.sceneEnvironment?.state() ?? { environment: null, intensity: 0, rotation: [0, 0, 0] }
+		);
+	}
+
+	/** @internal The live reflection probe whose box holds `point`, or null. */
+	probeReflectionProbeAt(point: readonly number[]): ReflectionProbe | null {
+		return this.reflectionProbes?.at(point) ?? null;
+	}
+
+	/** @internal True while the scene sets a light probe grid. */
+	get probeGridOn(): boolean {
+		return this.sceneProbeGrid?.on === true;
 	}
 
 	/**
@@ -6112,6 +6337,127 @@ export class Scene implements ViewHolder {
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
+		this.lightingEdits++;
+	}
+
+	/**
+	 * Lists every mesh that the scene draws with the paths by which light reaches it, and every
+	 * material that draws them, so a test or a page can find a surface that draws black before a
+	 * frame shows it. The scene's environment, reflection probes and probe grid lead the report.
+	 * Each mesh object and each part of an instance batch has its material, whether it is visible,
+	 * its paths and the scene lights that reach it. A mesh with no path draws black. The warnings
+	 * list W1446 for each visible mesh with no path, and W1443 for each visible mesh whose light map
+	 * reads texture coordinates that the mesh lacks. A path counts only where it reaches a part of
+	 * the material that carries its color, as `LightPath` describes. The report judges places as the
+	 * last transform update left them, so a light's range and a reflection probe's box limit the
+	 * meshes that they reach. It does not judge shadows, a spot light's cone or an area light's
+	 * face, so a path is the least that a lit mesh needs. The first call downloads the report's
+	 * code, which every build has. It allocates, so call it outside the frame loop.
+	 */
+	async lightingReport(): Promise<LightingReport> {
+		return (await this.lightingRules('scene.lightingReport()')).report();
+	}
+
+	/**
+	 * @internal Sets what the lighting check does, as the sketch's options give it: before the
+	 * first frame and after each change, the sketch runner calls `checkLighting`. Throws E1214 for a
+	 * value that is not a check's.
+	 */
+	setLightingCheck(mode: LightingCheck): void {
+		const fault = checkModeFault(mode, 'defineSketch', 'lightingCheck');
+		if (fault) throw new EngineError('E1214', fault);
+		this.lightingMode = mode;
+		const materials = this.makers?.materials;
+		if (materials) {
+			materials.lightingWatched = checkRuns(mode);
+			for (const material of materials.lightingStale) material.lightingStale = false;
+			materials.lightingStale.length = 0;
+		}
+		this.lighting?.setMode(mode);
+	}
+
+	/**
+	 * @internal Downloads the lighting rules when the check runs in this build: with `'error'`, or
+	 * with `'warn'` in a development build. The sketch runner awaits it before the check that ends
+	 * the setup. When the code does not download, `'error'` throws E1406, and `'warn'` prints the
+	 * cause once and turns the check off.
+	 */
+	async prepareLighting(): Promise<void> {
+		if (!checkRuns(this.lightingMode)) return;
+		try {
+			await this.lightingRules('the lighting check');
+		} catch (error) {
+			if (this.lightingMode === 'error') throw error;
+			console.warn(`null3D: the scene's lighting check is skipped. ${reasonOf(error)}`);
+			this.setLightingCheck('off');
+		}
+	}
+
+	/**
+	 * @internal Runs the lighting check when the scene changed since its last run, and gives the
+	 * error of `'error'` mode. A frame with no change compares a count and the length of a list.
+	 */
+	checkLighting(): EngineError | undefined {
+		return this.lighting?.check();
+	}
+
+	/** The lighting report's and check's rules, made once their code has downloaded for `what`. */
+	private async lightingRules(what: string): Promise<SceneLighting> {
+		const { SceneLighting } = await loadLighting(what);
+		this.lighting ??= new SceneLighting(
+			this,
+			this.makers?.materials,
+			this.lightingMode,
+			LIGHTING_HOST,
+		);
+		return this.lighting;
+	}
+
+	/** @internal The next light's place in the order of creation. */
+	nextLightOrder(): number {
+		return this.lightsCreated++;
+	}
+
+	/** @internal Every object slot, for the lighting rules: undefined where none lives. */
+	get lightingObjects(): readonly (Object3D | undefined)[] {
+		return this.objectSlots;
+	}
+
+	/** @internal Every batch slot, for the lighting rules: a batch with parts holds several. */
+	get lightingBatches(): readonly (InstanceBatch | undefined)[] {
+		return this.batchSlots;
+	}
+
+	/** @internal The scene's environment, for the lighting rules, or undefined before the first. */
+	get lightingEnvironment(): SceneEnvironment | undefined {
+		return this.sceneEnvironment;
+	}
+
+	/** @internal The scene's probe grid, for the lighting rules, or undefined before the first. */
+	get lightingProbeGrid(): SceneLightProbeGrid | undefined {
+		return this.sceneProbeGrid;
+	}
+
+	/** @internal The reflection probes that light the scene, for the lighting rules. */
+	get lightingProbes(): number {
+		return this.reflectionProbes?.lighting ?? 0;
+	}
+
+	/**
+	 * @internal Writes the layers of each live camera that draws into `out`: the canvas's camera,
+	 * then each view's and scene pass's. Returns how many it wrote. It allocates only to grow `out`.
+	 */
+	lightingCameras(out: number[]): number {
+		let count = 0;
+		const active = this.activeCamera;
+		if (active !== undefined && active.destroyedFrame === -1) out[count++] = active.layers;
+		const passes = this.passCameras;
+		for (let place = 1; place < passes.length; place++) {
+			const pass = passes[place];
+			if (pass !== undefined && pass.camera.destroyedFrame === -1)
+				out[count++] = pass.layers ?? pass.camera.layers;
+		}
+		return count;
 	}
 
 	/**
@@ -6228,6 +6574,32 @@ export class Scene implements ViewHolder {
 	 * GPU pass cannot draw, and finds the texture coordinates of a pixel that it did pick.
 	 */
 	private pickByRay(x: number, y: number, frame: number): PickHit | null {
+		const hit = this.rayHitAt(x, y, frame);
+		if (hit === null) return null;
+		const uv = hit.uv;
+		return {
+			object: hit.object as PickHit['object'],
+			instance: hit.instance,
+			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
+			hasUv: hit.hasUv === true,
+		};
+	}
+
+	/**
+	 * @internal The full ray hit at a point of the canvas, from the camera of `frame`, or of the
+	 * camera as it stands for a frame below 0. The pixel probe reads the triangle, the point and the
+	 * mesh's own normal and texture coordinates from it. The hit object is reused, so a caller copies
+	 * what it keeps before another raycast.
+	 */
+	probeRayHit(x: number, y: number): RaycastHit | null {
+		return this.rayHitAt(x, y, this.core.glue.pickFrame());
+	}
+
+	/**
+	 * Casts the ray of a canvas point, as [`Self::pickByRay`] describes, and returns the hit object
+	 * itself, which each call reuses.
+	 */
+	private rayHitAt(x: number, y: number, frame: number): RaycastHit | null {
 		const active = this.activeCamera;
 		const live = active !== undefined && active.destroyedFrame === -1 ? active : undefined;
 		// The ray and hit are made once, when the first pick needs them.
@@ -6240,6 +6612,9 @@ export class Scene implements ViewHolder {
 				normal: [0, 0, 0],
 				uv: [0, 0],
 				hasUv: false,
+				uv1: [0, 0],
+				hasUv1: false,
+				meshNormal: [0, 0, 0],
 				distance: 0,
 				triangle: -1,
 			};
@@ -6269,28 +6644,23 @@ export class Scene implements ViewHolder {
 		if (!this.raycast(ray.origin, ray.direction, { layers }, hit) || hit.object === null) {
 			return null;
 		}
-		const uv = hit.uv;
-		return {
-			object: hit.object,
-			instance: hit.instance,
-			uv: [uv?.[0] ?? Number.NaN, uv?.[1] ?? Number.NaN],
-			hasUv: hit.hasUv === true,
-		};
+		return hit;
 	}
 
 	/**
-	 * Brings the scene's world output up to date before a query that runs before the runner's
-	 * first frame, as a bake in a sketch's setup does: the commands that the sketch queued apply,
-	 * and the transforms and instance batches update, as at the start of the frame that the
-	 * runner would record next. The query then finds everything that the sketch has built so
-	 * far. After the first frame the runner keeps the world current, and this costs a compare.
+	 * @internal Brings the scene's world output up to date before a query that runs before the
+	 * runner's first frame, as a bake in a sketch's setup does, and before the lighting rules judge
+	 * places then: the commands that the sketch queued apply, and the transforms and instance
+	 * batches update, as at the start of the frame that the runner would record next. The query
+	 * then finds everything that the sketch has built so far. After the first frame the runner
+	 * keeps the world current, and this costs a compare.
 	 *
 	 * A settle with no new command since the last one is skipped: a bake casts many batches of
 	 * rays, and only the objects that setup added since the last settle matter. Moves that setup
 	 * makes after the first query count from the first frame, as moves in a frame count from the
 	 * next.
 	 */
-	private settleWorld(): void {
+	settleWorld(): void {
 		if (this.time.frame !== 0) return;
 		const commands = this.commandBatches;
 		if (this.settledCommands === commands) return;
@@ -6305,6 +6675,11 @@ export class Scene implements ViewHolder {
 		const frame = nextFrame(this.time.frame);
 		core.checkGrowth(glue.beginFrame(frame, 0, 0, false), QUEUED_CHANGE, undefined, true);
 		core.checkGrowth(glue.updateTransforms(), 'the first query', undefined, true);
+		if (DEV) {
+			// As the runner checks before each batch update, which clears the rows' marks.
+			const unmarked = this.unmarkedRows?.check();
+			if (unmarked) throw unmarked;
+		}
 		core.checkGrowth(glue.updateBatches(frame), 'the first query', undefined, true);
 	}
 

@@ -37,6 +37,8 @@ The command's sub-commands:
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
 - [`audit`](#audit-the-images-of-your-models): lists the images of your models and checks them against a budget file.
+- [`uv-audit`](../cli/null3d.md#assets-uv-audit): measures a model's light map coordinates, mesh by mesh: triangles without area, overlaps and corners outside 0 to 1.
+- [`texture-audit`](../cli/null3d.md#assets-texture-audit): measures the space between UV islands in each texture of a model, and names the islands that black or another color there would give seams.
 
 ## Optimize a model
 
@@ -114,7 +116,7 @@ For TypeScript, add `@null3d/vite-plugin/client` to the `types` of your `tsconfi
 | Triangle order | Reordered for the GPU's vertex cache, and vertices in the order that triangles use them | The GPU shades fewer vertices and reads memory in order |
 | Positions | 16-bit integers in 16,384 steps across each mesh, with `KHR_mesh_quantization`, unless the mesh's extras keep them as floats | Half the size of floats. A mesh 100 m long gets steps of 6 mm |
 | Normals and tangents | 8-bit integers | A quarter of the size. Directions stay within about 1 degree |
-| Texture coordinates | 16-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them | Values past 1 would need a texture transform per material. A level draws only when its vertices are stored as the mesh's are |
+| Texture coordinates | 16-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them. A set also keeps its floats when 16-bit steps would collapse one of its triangles | Values past 1 would need a texture transform per material. A light map chart can be narrower than a step of 1/65,535. A level draws only when its vertices are stored as the mesh's are |
 | Vertex colors | 8-bit integers when every value of the mesh and its levels of detail lies from 0 to 1, else floats in all of them | A quarter of the size |
 | Joint weights | 8-bit integers | Weights still add up to one |
 | Indices | 16 bits when a mesh has at most 65,535 vertices | Half the size |
@@ -240,11 +242,13 @@ Before the encoder makes the mip levels, the command fills that space. It reads 
 
 Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
 
-An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands.
+An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The output stores most texture coordinates as 16-bit integers. A texel is then an island texel only when the triangles cover its center both before and after rounding.
 
-The fill copies outward every texel that a triangle touches, with two exceptions. It skips a black texel whose center no triangle covers, and a black edge texel beside a bright inside texel. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill.
+The fill copies outward every texel that a triangle touches, except dark texels of two kinds. A dark texel whose center no triangle covers first takes the colors of the island's covered texels, and then spreads with them. A dark edge texel beside a bright inside texel keeps its value, and does not spread.
 
-A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+Quantized texture coordinates and edges that fall inside a texel touch such texels, and their dark would otherwise spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill. Each step reads only texels that the fill keeps, so a second fill of its output changes nothing.
+
+A texel is dark when each channel is at most 16 of 255 in a PNG. A lossy encode lifts black further. So a JPEG or KTX2 source takes its encode noise as its limit: 24 for JPEG and UASTC, and 40 for ETC1S ([assets pad](../cli/null3d.md#assets-pad)).
 
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 
@@ -252,9 +256,9 @@ Base color, normal, metal-rough and every other map take the same fill. Color ma
 
 A source image larger than its texture shrinks first, and each texel of the texture mixes only the island texels under it. The fill then works at the texture's size, so a large scanned image costs little more memory than without padding.
 
-A KTX2 image of Basis Universal data whose space holds colors far from its islands', such as black, is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
+A KTX2 image of Basis Universal data is encoded again from its top level when its space still holds black that a mip level would show beside an island. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
 
-The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. So a second run keeps the command's own output byte for byte, and its report still gives that ring.
+The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. A later run decides by the pixels: it fills an image whose space still holds such black, and keeps an image that holds none. The mark records the ring and never blocks a repair.
 
 The command also keeps an image that its islands cover whole. It also keeps KTX2 data that the transcoder cannot read, such as uncompressed texels. And it keeps an image whose color space differs from its slot's.
 
@@ -289,6 +293,8 @@ The command places the islands as the engine samples them. For a map with a text
 `assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
 
 It runs the same fill on the same islands. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
+
+To check a model's textures without writing anything, run `bunx @null3d/cli assets texture-audit <model>`. It finds the same islands, and names those that black or another color between them would give seams. It also gives how much of each texture the padding's ring would cover. It reads the KTX2 files of an optimized model too ([assets texture-audit](../cli/null3d.md#assets-texture-audit)).
 
 ### The roughness bake
 

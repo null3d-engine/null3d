@@ -534,8 +534,11 @@ impl SortedLayout {
                 return None;
             }
             let pipeline = kind.pipeline(pipeline);
-            let pipeline = if shadows && (decals || object & flags::RECEIVE_SHADOWS != 0) {
-                settings.receiving(pipeline)
+            let receives = shadows && (decals || object & flags::RECEIVE_SHADOWS != 0);
+            let pipeline = if pipeline.template == template::DEBUG_VIEW {
+                settings.receiving(pipeline, receives)
+            } else if receives {
+                settings.receiving(pipeline, true)
             } else {
                 pipeline
             };

@@ -3,15 +3,20 @@
 //!
 //! # Rows
 //!
-//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-seven `vec4f`s, which the WGSL
+//! Each material has one row of [`MATERIAL_FLOATS`] floats, thirty-eight `vec4f`s, which the WGSL
 //! struct `MaterialRow` in `null3d::globals` mirrors field for field. Shaders copy the first nine
-//! into a `Material`. Only the builds that let light through read the next two, the transmission's
+//! into a `Material`, with the light map's least radiance beside them. Only the builds that let
+//! light through read the next two, the transmission's
 //! values; only the builds of layered materials read the next two, the clear coat's and the
 //! sheen's; only the builds that let light through a thin surface read the one after, the diffuse
-//! transmission's values; and only the skin pass's builds read the one after that, the scatter
-//! distances of the subsurface blur. The vec4f after them holds a light map's transform, and the
+//! transmission's values; only the skin pass's builds read the one after that, the scatter
+//! distances of the subsurface blur; only the iridescence builds read the one after that, the
+//! film's values; and only the anisotropy builds read the one after it. The vec4f after them
+//! holds a light map's transform, and the
 //! spare float of the transmission's vec4f holds the direction map's layer. The next vec4f holds
-//! the layers of the transmission and thickness maps, which sample the specular slots' arrays. The
+//! the layers of the transmission and thickness maps, which sample the specular slots' arrays, and
+//! the light map's least radiance divided by the bake's scale. The vec4f after it holds the file's
+//! scale of the light map's light in its first float. The
 //! last eighteen hold the texture coordinate transforms of the maps of the row slots from the
 //! second up, two for each: the base color map's two rows sit with the values that every shader
 //! reads. The [`param`] module names where each value sits. A row also holds the texture array
@@ -500,6 +505,9 @@ pub mod flag {
     /// The surface takes no light from the scene's reflection probes. It reads the environment's
     /// light alone where it lies inside a probe's box.
     pub const NO_PROBES: u32 = 1 << 17;
+    /// The surface takes none of the diffuse light of the environment, the reflection probes or
+    /// the probe grid, and keeps their reflection, for a surface whose light map holds that light.
+    pub const NO_ENVIRONMENT_DIFFUSE: u32 = 1 << 18;
     /// The shader takes none of the main directional light's contact shadows.
     pub const NO_CONTACT_SHADOWS: u32 = 1 << 20;
     /// The shader encodes its color without the tone curve on the 8-bit path, where it applies the
@@ -535,6 +543,7 @@ pub mod flag {
         (SECOND_UV_SLOTS, "SECOND_UV"),
         (LIGHT_MAP_RGBM, "LIGHT_MAP_RGBM"),
         (NO_PROBES, "NO_PROBES_FLAG"),
+        (NO_ENVIRONMENT_DIFFUSE, "NO_ENVIRONMENT_DIFFUSE_FLAG"),
         (NO_CONTACT_SHADOWS, "NO_CONTACT_SHADOWS_FLAG"),
         (NO_TONE_MAP, "NO_TONE_MAP"),
         (IRIDESCENCE, "IRIDESCENCE_FLAG"),
@@ -733,16 +742,24 @@ pub mod param {
     /// float. The next float holds the same for the thickness map, which samples the specular
     /// color slot's array. A shader reads each through the slot's binding, at the layer here.
     pub const VOLUME_LAYERS: usize = 72;
+    /// The least radiance that a light map texel draws, in the units of the file's decoded light:
+    /// the material's `lightMapMinRadiance` divided by the bake's scale, or 0 for no floor. It
+    /// shares the volume's vec4f with the two map layers.
+    pub const LIGHT_MAP_MIN_RADIANCE: usize = 74;
+    /// The scale of the light map's light that its file carries, apart from the material's
+    /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
+    /// texel with the black threshold at this scale, as the pixel probe does.
+    pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
     /// up. A map's own transform lets a file place each of its maps differently, as three.js keeps
     /// one transform for each texture.
-    pub const MAP_UV: usize = 76;
+    pub const MAP_UV: usize = 80;
     /// Floats that each map's transform takes in the row: its two rows and their spares.
     pub const MAP_UV_STRIDE: usize = 8;
     /// The texel of the row that [`MAP_UV`] starts at, one per `vec4f`.
-    pub const MAP_UV_TEXEL: u32 = 19;
+    pub const MAP_UV_TEXEL: u32 = 20;
 
     /// The float of the row that holds the transform of the map in `slot`, for a slot from 1 up
     /// ([`UV_U`] and [`UV_V`] hold slot 0's): the row that gives u, with the row that gives v 4
@@ -784,6 +801,7 @@ pub mod param {
             | ROUGHNESS
             | OCCLUSION_STRENGTH
             | LIGHT_MAP_INTENSITY
+            | LIGHT_MAP_MIN_RADIANCE
             | EMISSIVE_INTENSITY
             | ENV_INTENSITY
             | REFLECTANCE
@@ -794,6 +812,7 @@ pub mod param {
             | ATTENUATION_DISTANCE
             | CLEARCOAT
             | CLEARCOAT_ROUGHNESS
+            | LIGHT_MAP_BAKE_SCALE
             | SHEEN_ROUGHNESS
             | DIFFUSE_TRANSMISSION
             | SUBSURFACE_RADIUS
@@ -1160,6 +1179,7 @@ const DEFAULT_ROW: [f32; MATERIAL_FLOATS] = {
     row[param::NORMAL_SCALE + 1] = 1.0;
     row[param::OCCLUSION_STRENGTH] = 1.0;
     row[param::LIGHT_MAP_INTENSITY] = 1.0;
+    row[param::LIGHT_MAP_BAKE_SCALE] = 1.0;
     row[param::EMISSIVE_INTENSITY] = 1.0;
     row[param::ENV_INTENSITY] = 1.0;
     row[param::UV_U] = 1.0;
@@ -1881,6 +1901,11 @@ impl MaterialTable {
         self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS] as u32
     }
 
+    /// True when the map of slot `slot` of material `id` reads the second texture coordinates.
+    pub fn reads_second_uv(&self, id: u32, slot: MapSlot) -> bool {
+        self.flags(id) & (flag::SECOND_UV << slot as u32) != 0
+    }
+
     /// True when a material with `id` exists.
     pub fn exists(&self, id: u32) -> bool {
         self.rows
@@ -2574,6 +2599,8 @@ mod tests {
         );
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
+        // A light map with no least radiance draws every texel as the file holds it.
+        assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
         assert_eq!(row[param::FLAGS], 0.0);
         assert_eq!(row[param::EMISSIVE_INTENSITY], 1.0);
         assert_eq!(&row[param::UV_U..param::UV_U + 3], &[1.0, 0.0, 0.0]);
@@ -2657,6 +2684,8 @@ mod tests {
             (param::ANISOTROPY, 1),
             (param::ANISOTROPY_ROTATION, 1),
             (param::DISPERSION, 1),
+            (param::LIGHT_MAP_MIN_RADIANCE, 1),
+            (param::LIGHT_MAP_BAKE_SCALE, 1),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
         // the material's.
@@ -3451,7 +3480,7 @@ mod tests {
         use null3d_gpu::drawlist::sizes;
         let mesh = include_str!("../../null3d-shaders/wgsl/lib/mesh.wgsl");
         assert!(mesh.contains(&format!("const UNIT_LAYERS: u32 = {UNIT_LAYERS}u;")));
-        let lit = include_str!("../../null3d-shaders/wgsl/lit.wgsl");
+        let maps = include_str!("../../null3d-shaders/wgsl/lib/material_maps.wgsl");
         let units = sizes::SHARED_MAP_UNITS;
         for k in 0..units {
             let texture =
@@ -3460,10 +3489,16 @@ mod tests {
                 "@group(3) @binding({}) var unit_{k}_sampler: sampler;",
                 MAP_SLOTS as u32 + k
             );
-            assert!(lit.contains(&texture), "lit.wgsl lacks {texture}");
-            assert!(lit.contains(&sampler), "lit.wgsl lacks {sampler}");
+            assert!(
+                maps.contains(&texture),
+                "material_maps.wgsl lacks {texture}"
+            );
+            assert!(
+                maps.contains(&sampler),
+                "material_maps.wgsl lacks {sampler}"
+            );
         }
-        assert!(!lit.contains(&format!("unit_{units}_map")));
+        assert!(!maps.contains(&format!("unit_{units}_map")));
         assert!(units as usize <= MAP_SLOTS);
     }
 

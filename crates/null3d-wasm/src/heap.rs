@@ -75,6 +75,10 @@ static TAKEN_END: AtomicU64 = AtomicU64::new(0);
 static SPARE_FIRST: AtomicU32 = AtomicU32::new(0);
 /// The number of those pages.
 static SPARE_PAGES: AtomicU32 = AtomicU32::new(0);
+/// The bytes that the allocations hold now, as their requests asked. The allocator's own records,
+/// the gaps between blocks and the blocks that the heap holds for small requests are not in it. It
+/// changes only under the heap's lock.
+static IN_USE: AtomicU64 = AtomicU64::new(0);
 /// The pages that wasm-bindgen adds after the linker's memory, for its thread counter, its lock and
 /// the stack that a new thread uses while it allocates its own. The build checks the count.
 #[cfg(target_feature = "atomics")]
@@ -144,6 +148,11 @@ mod memory {
         })
     }
 
+    /// The pages before the buffer.
+    pub fn start() -> u32 {
+        START.load(Ordering::Relaxed)
+    }
+
     pub fn pages() -> u32 {
         START.load(Ordering::Relaxed) + GROWN.load(Ordering::Relaxed)
     }
@@ -182,6 +191,24 @@ unsafe extern "C" {
 /// Where the heap starts: after the linker's memory and the pages that wasm-bindgen adds.
 fn heap_start() -> usize {
     (&raw const __heap_end as usize).next_multiple_of(PAGE) + BINDGEN_PAGES * PAGE
+}
+
+/// Where the heap's memory starts, in bytes: the static part lies below it.
+#[cfg(target_feature = "atomics")]
+fn heap_floor() -> u64 {
+    heap_start() as u64
+}
+
+/// A single-threaded module declares no maximum, so the room never reads its static part.
+#[cfg(all(not(target_feature = "atomics"), target_arch = "wasm32"))]
+fn heap_floor() -> u64 {
+    0
+}
+
+/// The test's memory starts after the pages before its buffer.
+#[cfg(not(target_arch = "wasm32"))]
+fn heap_floor() -> u64 {
+    bytes(memory::start())
 }
 
 #[cfg(target_feature = "atomics")]
@@ -533,6 +560,33 @@ pub fn reserve_spent() -> bool {
     RESERVE_SPENT.load(Ordering::Relaxed)
 }
 
+/// The bytes that the allocations hold now, as their requests asked.
+pub fn bytes_in_use() -> u64 {
+    IN_USE.load(Ordering::Relaxed)
+}
+
+/// The bytes that a request larger than a small one can still take: the memory's declared maximum,
+/// less the static part, the kept pages, the heap's own block and what the allocations hold now.
+/// The allocator's records and the gaps between blocks are not counted, so a request of nearly
+/// this size can still fail. None for a memory without a maximum, which grows as far as the
+/// browser lets it.
+pub fn room() -> Option<u64> {
+    let maximum = memory_maximum();
+    (maximum > 0).then(|| {
+        maximum.saturating_sub(heap_floor() + HEAP_RESERVE + HELD_BLOCK as u64 + bytes_in_use())
+    })
+}
+
+/// Counts a request that gave `got`: `added` bytes held in place of `removed`. A refused request
+/// changes nothing.
+fn count(got: *mut u8, added: usize, removed: usize) -> *mut u8 {
+    if !got.is_null() {
+        IN_USE.fetch_add(added as u64, Ordering::Relaxed);
+        IN_USE.fetch_sub(removed as u64, Ordering::Relaxed);
+    }
+    got
+}
+
 #[cfg_attr(target_arch = "wasm32", global_allocator)]
 static HEAP: Heap = Heap {
     locked: AtomicI32::new(0),
@@ -544,32 +598,38 @@ unsafe impl GlobalAlloc for Heap {
     #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         self.with(|state| {
-            with_reserve(state, layout.size(), |heap| unsafe {
+            let got = with_reserve(state, layout.size(), |heap| unsafe {
                 heap.malloc(layout.size(), layout.align())
-            })
+            });
+            count(got, layout.size(), 0)
         })
     }
 
     #[inline(never)]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         self.with(|state| {
-            with_reserve(state, layout.size(), |heap| unsafe {
+            let got = with_reserve(state, layout.size(), |heap| unsafe {
                 heap.calloc(layout.size(), layout.align())
-            })
+            });
+            count(got, layout.size(), 0)
         })
     }
 
     #[inline(never)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        self.with(|state| unsafe { state.dlmalloc.free(ptr, layout.size(), layout.align()) })
+        self.with(|state| {
+            unsafe { state.dlmalloc.free(ptr, layout.size(), layout.align()) };
+            IN_USE.fetch_sub(layout.size() as u64, Ordering::Relaxed);
+        })
     }
 
     #[inline(never)]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         self.with(|state| {
-            with_reserve(state, new_size, |heap| unsafe {
+            let got = with_reserve(state, new_size, |heap| unsafe {
                 heap.realloc(ptr, layout.size(), layout.align(), new_size)
-            })
+            });
+            count(got, new_size, layout.size())
         })
     }
 }
@@ -604,6 +664,7 @@ mod tests {
         TAKEN_END.store(0, Ordering::Relaxed);
         SPARE_FIRST.store(0, Ordering::Relaxed);
         SPARE_PAGES.store(0, Ordering::Relaxed);
+        IN_USE.store(0, Ordering::Relaxed);
         HEAP.with(|state| *state = State::new());
         null3d_core::alloc::set_memory_maximum((bytes(start + memory::PAGES) >> 20) as u32);
         turn
@@ -665,6 +726,52 @@ mod tests {
     /// The bytes of the kept pages that the memory has grown into.
     fn grown_into() -> usize {
         HEAP_RESERVE.saturating_sub(memory_maximum() - memory_end()) as usize
+    }
+
+    #[test]
+    fn the_heap_counts_what_its_allocations_hold() {
+        let _turn = fresh(0);
+        let block = request(PLAIN);
+        assert_eq!(bytes_in_use(), PLAIN as u64);
+        // SAFETY: the block came from this heap with this layout.
+        let grown = unsafe { HEAP.realloc(block, layout(PLAIN), 3 * PLAIN) };
+        assert!(!grown.is_null());
+        assert_eq!(bytes_in_use(), 3 * PLAIN as u64);
+        // SAFETY: the layout's size is not zero.
+        let zeroed = unsafe { HEAP.alloc_zeroed(layout(PLAIN)) };
+        assert_eq!(bytes_in_use(), 4 * PLAIN as u64);
+        free(&[grown], 3 * PLAIN);
+        free(&[zeroed], PLAIN);
+        assert_eq!(bytes_in_use(), 0);
+        // A refused request counts nothing.
+        assert!(request(4 << 30).is_null());
+        assert_eq!(bytes_in_use(), 0);
+    }
+
+    #[test]
+    fn the_room_is_what_large_requests_can_still_take() {
+        let start = 3;
+        let _turn = fresh(start);
+        assert_eq!(take_reserve(), Ok(()));
+        let free_room = room().expect("the test's memory has a maximum");
+        assert_eq!(
+            free_room,
+            memory_maximum() - bytes(start) - HEAP_RESERVE - HELD_BLOCK as u64
+        );
+        // Large requests take the room, less the allocator's records and the page that each one
+        // rounds up to: the last request that fits leaves less than one more.
+        let filled = fill(LARGE);
+        let given = (filled.len() * LARGE) as u64;
+        assert!(
+            given <= free_room && free_room - given < LARGE as u64,
+            "{given} of {free_room}"
+        );
+        assert_eq!(room(), Some(free_room - given));
+        free(&filled, LARGE);
+        assert_eq!(room(), Some(free_room));
+        // A memory without a maximum has no room to report.
+        null3d_core::alloc::set_memory_maximum(0);
+        assert_eq!(room(), None);
     }
 
     #[test]

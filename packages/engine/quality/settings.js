@@ -98,6 +98,13 @@ export const SHARED_SETTINGS = {
 };
 
 /**
+ * The most GPU memory in MiB that textures take on phones and tablets, whatever preset runs: half
+ * the GPU texture memory at which a tablet's tab died (D-12). A page's own `textureMemoryMiB`
+ * option still gives its value.
+ */
+export const MOBILE_TEXTURE_MEMORY_MIB = 1008;
+
+/**
  * A row's value on a preset: its WebGL2 value on WebGL2 where the row gives one, or else its value
  * on every path.
  *

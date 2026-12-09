@@ -59,6 +59,7 @@ import {
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
+	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -81,6 +82,7 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
+	MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
 	MATERIAL_PARAM_LIGHT_MAP_SCALE,
 	MATERIAL_PARAM_MAP_UV,
@@ -144,6 +146,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_NORMAL_SCALE, 2],
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
+	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_SCALE, 2],
 	[MATERIAL_PARAM_LIGHT_MAP_OFFSET, 2],
 	[MATERIAL_PARAM_ENV_INTENSITY, 1],
@@ -623,6 +626,37 @@ describe('Material.set', () => {
 		expect(intensity(4)).toBe(3);
 		plain.set({ lightMapIntensity: 0 });
 		expect(intensity(1)).toBe(0);
+	});
+
+	test("an 8-bit light map's scale divides the light map's least radiance in every write", () => {
+		const { table, materials } = fakeCore();
+		const scaled = { handle: 5, uvSet: 0, bakeScale: 0.25 } as unknown as Texture;
+		const least = (id: number) => table[id - 1]?.[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE] as number;
+		// The row holds the floor divided by the scale, since the shader multiplies the sample by
+		// the scale; a material without one holds 0.
+		materials.standard({ lightMap: scaled, lightMapMinRadiance: 1 });
+		expect(least(1)).toBe(4);
+		const material = materials.standard({ lightMap: scaled });
+		expect(least(2)).toBe(0);
+		material.set({ lightMapMinRadiance: 2 });
+		expect(least(2)).toBe(8);
+		material.setUniform('lightMapMinRadiance', 1);
+		expect(least(2)).toBe(4);
+		// A property animation writes through the same scale.
+		material.writeUniform('lightMapMinRadiance', 0.5);
+		expect(least(2)).toBe(2);
+		// A map of another scale writes the floor again, in its own units.
+		const other = { handle: 7, uvSet: 0, bakeScale: 4 } as unknown as Texture;
+		material.setMaps({ lightMap: other });
+		expect(least(2)).toBe(0.125);
+		// A scale of 0 draws no light, so the row holds no floor rather than an infinity.
+		const zero = { handle: 8, uvSet: 0, bakeScale: 0 } as unknown as Texture;
+		material.setMaps({ lightMap: zero });
+		expect(least(2)).toBe(0);
+		// A negative floor is refused, as every other value that takes 0 or more is.
+		expect(thrown(() => material.set({ lightMapMinRadiance: -1 })).message).toStartWith(
+			'E1108: materials.standard.set() got the light map least radiance -1',
+		);
 	});
 
 	test("a custom material takes its 8-bit light map's scale in every write", () => {
@@ -1731,6 +1765,23 @@ describe('values that set takes after creation', () => {
 			[1, MATERIAL_FLAG_NO_PROBES, 1],
 			[1, MATERIAL_FLAG_NO_PROBES, 0],
 			[1, MATERIAL_FLAG_NO_PROBES, 1],
+		]);
+	});
+
+	test('drops the diffuse light around the surface, and takes it again', () => {
+		const { flags, materials } = fakeCore();
+		materials.standard();
+		expect(flags).toEqual([]);
+		const wall = materials.standard({ environmentDiffuse: false });
+		expect(flags).toEqual([[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1]]);
+		wall.set({ environmentDiffuse: true });
+		wall.set({ roughness: 0.5 });
+		wall.set({ environmentDiffuse: false, probeReflections: true });
+		expect(flags).toEqual([
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 0],
+			[2, MATERIAL_FLAG_NO_PROBES, 0],
+			[2, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, 1],
 		]);
 	});
 

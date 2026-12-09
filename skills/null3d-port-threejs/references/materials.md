@@ -23,6 +23,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 | three.js | null3D | Notes |
 | --- | --- | --- |
 | `color` | `color` | Hex values are sRGB in both |
+| `name` | `name` | Fixed when the material is created, and `material.name` reads it. A glTF file's material keeps the file's name. The scene's lighting report and its warnings show it, and a material without one shows as `material <n>` |
 | `map` | `map` | Must be sRGB (`colorSpace: 'srgb'`). Its alpha multiplies `opacity` |
 | `roughness`, `metalness` | `roughness`, `metalness` | Same meaning (perceptual roughness) and the same defaults |
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture: roughness in G, metalness in B, as glTF packs them. If the original uses two textures, pack them offline with `bunx @null3d/cli assets pack-orm orm.ktx2 --roughness r.png --metalness m.png` (`--occlusion ao.png` puts AO in R, for `aoMap` too) |

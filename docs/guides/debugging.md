@@ -168,6 +168,10 @@ Switches in the page's address force a choice, so you can find which path shows 
 | `?render=main` | Draw on the page's main thread |
 | `?latency=low` | Use the low latency mode |
 | `?inspect` | Open the in-page inspector, which lists the scene and edits it live, in a development build ([The in-page inspector](#the-in-page-inspector)) |
+| `?view=<name>` | Draw the scene with a debug view, such as `?view=lightmap-zero`, in a development build ([Debug views](../api/debug.md#debug-views)) |
+| `?lightmaps=off` | Draw every material without its light map, in a development build ([Light-map switches](../api/debug.md#light-map-switches)) |
+| `?lightmap-direction=off` | Draw every light map without its direction, in a development build |
+| `?metal-env=off`, `?metal-env=on` | Draw every metal without the environment's light, or with at least its full light, in a development build |
 
 [Testing your sketch](testing.md#switches-for-tests) lists more switches.
 
@@ -184,7 +188,9 @@ debug.arrow(muzzle, aim, 10);                        // where a shot goes, from 
 
 Only development builds draw the lines. [Debug drawing and views](../api/debug.md) lists every call.
 
-To check normals, depth, overdraw, triangle edges, shadows or levels of detail, draw the whole scene with a debug view. In the sketch, `debug.view('wireframe')` draws every triangle's edges, and `debug.view('lit')` draws the materials again. `?view=levels` in the page's address shows a demo's levels with no code change. [Debug views](../api/debug.md#debug-views) lists the views.
+To check normals, depth, overdraw, triangle edges, shadows, levels of detail or light maps, draw the whole scene with a debug view. In the sketch, `debug.view('wireframe')` draws every triangle's edges, and `debug.view('lit')` draws the materials again. `?view=levels` in the page's address shows a demo's levels with no code change. [Debug views](../api/debug.md#debug-views) lists the views.
+
+A surface that draws black under a light map can lack light in the map itself, read the map on the wrong texture coordinates, or be a metal with no environment. `?view=lightmap-zero` shows the map's zero texels in magenta, its near-black texels in red, and a mesh that lacks the light map's coordinates in orange. `?view=lightmap-weight` shows the direction's weight after the normal map and the guard. `?view=environment-share` shows the share of the light from the environment and the reflection probes. `?lightmap-direction=off` shows whether the direction darkens it, and `?metal-env=on` whether a metal lacks the environment's light ([Light-map switches](../api/debug.md#light-map-switches)). `debug.probePixel(x, y)` reports the same values at one pixel, with a verdict that names the first cause ([The pixel probe](../api/debug.md#the-pixel-probe)).
 
 To see whether shadow edges crawl as the camera moves, draw `'shadows'` from a still camera. Then let `debug.shadowCamera` place the cascades from the moving one ([Watch the shadow cascades from elsewhere](../api/debug.md#watch-the-shadow-cascades-from-elsewhere)).
 

@@ -287,6 +287,11 @@ export interface EnginePart {
 	 */
 	onFirstCall?: boolean;
 	/**
+	 * True for a part that loads at its first call in a production build, and before the first frame
+	 * in a development build, whose default check reads it: the lighting report's and check's rules.
+	 */
+	developmentStart?: boolean;
+	/**
 	 * True for a part whose module the start's own files also hold: the bundler gives the start's
 	 * copy its own start chunk, which every page downloads before its first frame. Every page
 	 * downloads the module's code at its start, so no first-use check watches it, and the part's own
@@ -369,7 +374,9 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * and the texture generators that make their maps on the GPU load in the thread that draws. The
  * code that joins custom effects into fewer passes loads in the thread that draws with the first
  * effects that join. The area lights' tables' code loads in the thread that runs the sketch with
- * the first rectangle or tube light, which starts the tables' download.
+ * the first rectangle or tube light, which starts the tables' download. The lighting report's and
+ * check's rules load in the thread that runs the sketch with the first report, or before the first
+ * frame where the check runs: with `'error'`, or in a development build.
  */
 export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'early-core.js', module: 'page/early-core.ts' },
@@ -424,6 +431,31 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
+	{
+		// The payload figures and the error type are shared modules: the bundler writes them to files
+		// of their own, which the baked-light part loads beside its own.
+		name: 'page-baked-light-payload.js',
+		module: 'baked-light/payload.js',
+		loadedBy: 'page-baked-light.js',
+	},
+	{
+		name: 'page-baked-light-engine-error.js',
+		module: 'errors/engine-error.ts',
+		loadedBy: 'page-baked-light.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-baked-light-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'page-baked-light.js',
+		alsoInStart: true,
+	},
+	// The checks of a light map's payloads load only for a load that measures them.
+	{
+		name: 'page-light-map-checks.js',
+		module: 'scene/light-map-checks.ts',
+		loadedBy: 'page-assets.js',
+	},
 	// The half-float helpers are read by several of the start's own modules, so the bundler writes
 	// them to a file of their own that every page loads: a part of the start, not a first-use file.
 	{
@@ -437,6 +469,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
+	{
+		name: 'sketch-worker-core.js',
+		module: 'generated/core.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
 	{
 		// The worker bootstrap's page copy. The page's start and its file loader both reach the
@@ -496,6 +534,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page-sketch-runner.js',
 	},
 	{
+		name: 'page-lighting.js',
+		module: 'scene/lighting.ts',
+		loadedBy: 'page-sketch-runner.js',
+		onFirstCall: true,
+		developmentStart: true,
+	},
+	{
 		name: 'page-preset-check.js',
 		module: 'sketch/preset-check.ts',
 		loadedBy: 'page-sketch-runner.js',
@@ -539,6 +584,28 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'sketch-worker-assets.js',
 	},
 	{
+		name: 'sketch-worker-baked-light-payload.js',
+		module: 'baked-light/payload.js',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-baked-light-engine-error.js',
+		module: 'errors/engine-error.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'sketch-worker-baked-light-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'sketch-worker-light-map-checks.js',
+		module: 'scene/light-map-checks.ts',
+		loadedBy: 'sketch-worker-assets.js',
+	},
+	{
 		name: 'sketch-worker-shader-features.js',
 		module: 'generated/shader-features.ts',
 		loadedBy: 'sketch-worker.js',
@@ -548,7 +615,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'shared/images.ts',
 		loadedBy: 'sketch-worker.js',
 	},
-	{ name: 'sketch-worker-gpu.js', module: 'generated/gpu.ts', loadedBy: 'sketch-worker.js' },
+	{
+		name: 'sketch-worker-gpu.js',
+		module: 'generated/gpu.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
 	{ name: 'sketch-worker-tasks.js', module: 'shared/tasks.ts', loadedBy: 'sketch-worker-ktx2.js' },
 	// The worker bootstrap, which the first feature of a worker that starts one of its own loads.
 	{
@@ -631,6 +703,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'sketch-worker-light-images.js',
 		module: 'scene/light-images.ts',
 		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-lighting.js',
+		module: 'scene/lighting.ts',
+		loadedBy: 'sketch-worker.js',
+		onFirstCall: true,
+		developmentStart: true,
 	},
 	{
 		name: 'sketch-worker-preset-check.js',
@@ -914,8 +993,11 @@ export function findEngineParts(
 	shaderParts: readonly string[] = SHADER_PARTS,
 ): Map<string, BuiltFile> {
 	const found = new Map<string, BuiltFile>();
+	// A part's module is relative to the engine's source, or to the package for one of the
+	// package's vendored scripts, such as the baked-light figures that the asset tool shares.
 	const holds = (file: BuiltFile, module: string) =>
-		file.sources.includes(posix.join(ENGINE_SOURCE, module));
+		file.sources.includes(posix.join(ENGINE_SOURCE, module)) ||
+		file.sources.includes(posix.join(ENGINE_PACKAGE, module));
 	for (const part of parts) {
 		if (part.loadedBy) continue;
 		const matches = files.filter((file) => holds(file, part.module));
@@ -1088,8 +1170,12 @@ export function downloadSizes(
  * - Compute passes and the draws that read the count a GPU writes put their Rust and their glue
  *   into every start. Loading the compute pass and the instance draw's adapter with their first
  *   use keeps them out of pages that use neither.
+ *
+ * The gzip figure holds the probe grid's sampling, which every lit build carries, and the scene
+ * colour's dither: the two WebGL2 starts measure about 462 and 461 KB, so 454 KB leaves about
+ * 2 KB of room for another machine's build.
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 448 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 454 * 1024, brotli: 256 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file
