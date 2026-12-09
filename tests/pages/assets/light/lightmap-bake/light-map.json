@@ -1,0 +1,23 @@
+{
+	"format": "null3d.baked-light",
+	"version": 2,
+	"kind": "light-map",
+	"width": 32,
+	"height": 32,
+	"encoding": "rgb8",
+	"scale": 1.5813640356063843,
+	"radianceFile": "light-map-radiance.bin",
+	"generator": "null3D asset tool 0.2.7 lightmap encode",
+	"extras": {
+		"sources": {
+			"radiance": {
+				"file": "tests/pages/assets/light/lightmap-bake/radiance.exr",
+				"sha256": "f37fcf77d3d0ea821ceabc0da6fd09b0952bf55c562e7af34a1dc2afefad8c2d"
+			},
+			"gltf": {
+				"file": "tests/pages/assets/light/lightmap-bake/model.glb",
+				"sha256": "f54fd77088b04367ad6ece590e52593177e89a4fcdebe6ba37c439012310a342"
+			}
+		}
+	}
+}
