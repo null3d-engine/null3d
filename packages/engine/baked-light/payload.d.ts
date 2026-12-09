@@ -148,12 +148,25 @@ export declare function bakedLightKind(
 	wanted?: 'probe-grid' | 'light-map',
 ): 'probe-grid' | 'light-map';
 
-/** Throws when a file's version is not `version`, which `kind` names. */
+/**
+ * Throws when a file's version lies outside the window that its kind reads: `current` is the
+ * present major version, and `oldest` the oldest one that the reader still takes.
+ */
 export declare function requireVersion(
 	file: Record<string, unknown>,
-	version: number,
 	kind: string,
+	current: number,
+	oldest?: number,
 ): void;
+
+/** The features that a file may require a reader to understand. */
+export declare const KNOWN_FEATURES: Set<string>;
+
+/**
+ * Throws when a file names a required feature that this reader does not understand, as glTF's
+ * `extensionsRequired` refuses an extension that a reader lacks.
+ */
+export declare function requireFeatures(file: Record<string, unknown>): void;
 
 /**
  * Reads a light map's metadata from its file's text, as the engine's `assets.loadLightMap` reads

@@ -7,7 +7,7 @@
 
 mod cube;
 mod equirect;
-mod exr;
+pub(crate) mod exr;
 mod hdr;
 mod ktx2;
 mod prefilter;
