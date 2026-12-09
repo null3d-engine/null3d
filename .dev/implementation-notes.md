@@ -1338,6 +1338,18 @@ Safari 26 does work for each WebGPU frame that no GPU timestamp covers. It shows
 - The wake-up timer cannot help callbacks that come less than about 4.5 ms apart. Its delay rounds to 0, so it fires before the thread sleeps. Such callbacks set no timer. Without a frame cap, the worker set one on each of its thousands of callbacks a second. Chrome's callbacks on a 240 Hz or faster display follow the display, so the timer did nothing there either.
 - Safari writes no timestamps, or stale ones, for a pass without work. The GPU timer's start mark therefore dispatches one invocation that does nothing.
 
+- The refresh meter (`render/refresh.ts`) first averages the intervals within a fifth of their median. Chrome's callbacks on a Mac's 120 Hz screen come 6.3 to 10.3 ms apart, around a mean of the period. A late callback's long interval is made up by shorter ones after it.
+- That average drops only the long side, so it reads the display fast. On that screen its readings ran from 120 to 132 Hz.
+- A worker's reading off the list then counted as Safari's timer. The metrics took the page's rate for the engine's life. The frames held to the page's period while the worker's readings missed the list.
+- So when the intervals follow each other, the meter splits them in order into runs of up to 4 intervals. A run ends when its time lies within 15% of a period of a whole number of periods.
+- The meter divides the runs' time by the periods they span: first with the average's period, then with the period of that first pass. A late interval and the early ones after it join one run, so their jitter cancels out. An interval that skipped a refresh counts as the periods it spans.
+- An interval of another length joins no run that ends on the period, and drops out. A worker that draws every 2 or 3 refreshes then reads one of those two rates. A screen that switched its rate reads one of its two rates.
+- A first version of this fix widened the average to 40% of the median instead. That took in both lengths of such intervals. On a 144 Hz screen whose worker drew every 2 or 3 refreshes, it read 54 to 58 Hz. No display runs at that rate. `render/refresh.test.ts` holds these cases.
+- The page thread's display meter takes intervals that do not follow each other, so it only averages them.
+- A probe counted the drawing worker's pacing in S4 at High on WebGPU, from the dev server. It ran in Chrome 156 on a Mac's 120 Hz screen. It ran four page loads of 30 s with each meter, alternating, at a 5-minute load under 11.
+- With the average of a fifth alone, 25 of 372 worker readings missed the list, at 124 to 131 Hz. The worker turned timer-driven in 3 of 4 loads, the pacer started a hold 30 times, and it refused 18 frames. Each refusal left a gap of two refreshes between drawn frames.
+- With the 40% average, every reading was 120 Hz. The worker never turned timer-driven, and the pacer held and refused nothing. The probe has not yet run on the meter of runs ([D-109](decisions/D-109-gpu-time-guard.md#the-refresh-rate-of-a-run)).
+
 ## Safari's WebGL2 path
 
 Safari runs WebGL2 in its GPU process, through ANGLE on Metal. A call that returns a value waits until that process has run every call before it. `fenceSync` is such a call. The completion tracker places a fence at the end of each frame, so the render worker waits there until Safari has run the frame's calls. Any wait inside Safari then shows in the render worker's time per frame. [WebGL call times](benchmarks.md#webgl-call-times) finds the call that waits.
