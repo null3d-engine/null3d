@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.2.8 - 2026-12-09
+
+### Features
+
+#### Other parts
+
+- **baked-light:** Encode light maps and trace their direction ([#791](https://github.com/null3d-engine/null3d/pull/791), [3d58d455b](https://github.com/null3d-engine/null3d/commit/3d58d455be70d84df05245925cd5831178946ba9))
+- **baked-light:** Diagnose light-mapped surfaces, the light drawn and its shadows ([#782](https://github.com/null3d-engine/null3d/pull/782), [1adf082a8](https://github.com/null3d-engine/null3d/commit/1adf082a82a4bb65719e40e0af4265815d6d5ac2))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Fix frame pacing on high-refresh screens and the GPU check's dropped rounds ([#794](https://github.com/null3d-engine/null3d/pull/794), [d6c1c370e](https://github.com/null3d-engine/null3d/commit/d6c1c370edd66ceed42020a10f0b50a6a447682c))
+- Keep no worker alive after destroy by ending the sketch's glTF child ([#800](https://github.com/null3d-engine/null3d/pull/800), [d429be7ef](https://github.com/null3d-engine/null3d/commit/d429be7ef04af71c4e664945469e60103aa3fdab))
+- Scale a still view up below the whole render scale ([#795](https://github.com/null3d-engine/null3d/pull/795), [adb27d23a](https://github.com/null3d-engine/null3d/commit/adb27d23a85ccb0122ad87ecec9066f77b3a6dfb))
+- Keep the canvas when a slow drawing worker stops late, and settle the probe grid page ([#787](https://github.com/null3d-engine/null3d/pull/787), [c3cd7940e](https://github.com/null3d-engine/null3d/commit/c3cd7940e507351279d237b12623d7911fd816e7))
+- Dither the packed small float scene color ([#778](https://github.com/null3d-engine/null3d/pull/778), [50217f6af](https://github.com/null3d-engine/null3d/commit/50217f6af36cbd1b8feebddb9fda703bb2c3a492))
+- Sample the light probe grid in every lit build ([#780](https://github.com/null3d-engine/null3d/pull/780), [342268f70](https://github.com/null3d-engine/null3d/commit/342268f70ad5af10a693d8b4426f71a59603fa2a))
+
+#### Examples
+
+- Let a live three.js run start once the GPU has built its programs ([#808](https://github.com/null3d-engine/null3d/pull/808), [0c804ad95](https://github.com/null3d-engine/null3d/commit/0c804ad956bb55c05722bfe7f125ed2a0eb61289))
+- Keep a live comparison in one history entry ([#806](https://github.com/null3d-engine/null3d/pull/806), [e03565e29](https://github.com/null3d-engine/null3d/commit/e03565e297f7fd71ff251ad5a62b98d79fe06246))
+
+#### Across the project
+
+- Record held demo frames fully and in compat mode, so the island's far trees cast shadows ([#792](https://github.com/null3d-engine/null3d/pull/792), [a7f9d0219](https://github.com/null3d-engine/null3d/commit/a7f9d02196646eca60fb8509c45c13d1ec2a549a))
+- Move the day demos' sun smoothly, in the demos and in the sky map ([#783](https://github.com/null3d-engine/null3d/pull/783), [6b340e360](https://github.com/null3d-engine/null3d/commit/6b340e360e0ec4d733253624cf2c23cac1a51846))
+
+### Documentation
+
+#### Other parts
+
+- **agents:** Check the README when a change adds a feature ([#793](https://github.com/null3d-engine/null3d/pull/793), [c733b882b](https://github.com/null3d-engine/null3d/commit/c733b882b8fc9a13f04363b14b7a1a4b3b5698b4))
+
+#### Across the project
+
+- Flesh out the README's features and fold in how it works ([#785](https://github.com/null3d-engine/null3d/pull/785), [8eb01afc9](https://github.com/null3d-engine/null3d/commit/8eb01afc9a542c68c7aa5599281c7326fce8fe37))
+- Shorten the README video's caption ([#784](https://github.com/null3d-engine/null3d/pull/784), [60d9bc7eb](https://github.com/null3d-engine/null3d/commit/60d9bc7eb31557cc452f54600327b797f260b613))
+- Rewrite the README around speed, device compatibility and agents ([#779](https://github.com/null3d-engine/null3d/pull/779), [3317a37f2](https://github.com/null3d-engine/null3d/commit/3317a37f283b92bd3405e72e072b15249dcf144d))
+
+### Tests
+
+#### Repository and tooling
+
+- Fit the light-map debug test in its software-GPU budget ([#796](https://github.com/null3d-engine/null3d/pull/796), [973b2c3e3](https://github.com/null3d-engine/null3d/commit/973b2c3e32ac56b7fc52ca8f0b7e7090ac0258e0))
+- Keep the slow software pages inside their shard budgets ([#790](https://github.com/null3d-engine/null3d/pull/790), [1602e106d](https://github.com/null3d-engine/null3d/commit/1602e106d1eed82f48e3b4fbf4d88f8f35e86754))
+- Give the grid reproduction page time on a loaded shard ([#781](https://github.com/null3d-engine/null3d/pull/781), [32c7fa368](https://github.com/null3d-engine/null3d/commit/32c7fa3680d58c7840c64c966dd94d81f0aad027))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.7...0.2.8
+
 ## 0.2.7 - 2026-12-08
 
 ### Bug fixes
