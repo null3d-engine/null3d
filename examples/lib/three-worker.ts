@@ -614,10 +614,14 @@ class ThreeRuntime {
 	private async warmUp(renderer: Renderer): Promise<void> {
 		const drawer = this.drawer as Drawer;
 		for (let i = 0; i < WARM_FRAMES; i++) drawer.render();
+		let limit: ReturnType<typeof setTimeout> | undefined;
 		await Promise.race([
 			gpuFinished(renderer),
-			new Promise((resolve) => setTimeout(resolve, WARM_LIMIT_MS)),
+			new Promise((resolve) => {
+				limit = setTimeout(resolve, WARM_LIMIT_MS);
+			}),
 		]);
+		clearTimeout(limit);
 	}
 
 	private readonly onFrame = (time: number): void => {

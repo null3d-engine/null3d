@@ -589,11 +589,12 @@ export async function rampComparison(
 	run.collapseStats(true);
 	const plan = options.plan ?? run.plan;
 	run.setCount(plan.start);
-	// The warm-up takes the caller's wait, so a page's stop ends it at once.
+	// The warm-up takes the caller's wait, so a page's stop ends it at once. Its last second is the
+	// first look for flowing frames, so a run whose frames flow warms up for no longer.
 	const wait =
 		options.wait ??
 		((seconds: number) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)));
-	await wait(options.warmupSeconds ?? 2);
+	await wait(Math.max(0, (options.warmupSeconds ?? 2) - 1));
 	await waitForFrames(run, { signal: options.signal });
 	const result = await runRamp(run, plan, options);
 	if (result.stopReason === 'no-frame')
