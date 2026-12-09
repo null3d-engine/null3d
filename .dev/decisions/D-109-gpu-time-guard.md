@@ -108,6 +108,20 @@ The replay took the 24 comparisons of the GPU check's pages that the checkouts o
 | The exact most common rate | 66 of 360 | 12 of 48 |
 | Within 10% of the page's rate | 0 of 360 | 0 of 48 |
 
+Four runs of the check then timed main's build against itself, two with main's rule and two with the new one. They ran on a Mac with an Apple GPU (M5 Max) in Chrome 156.0.8078.80 on WebGPU, its window parked on its 120 Hz screen. Each run took 3 rounds of 4 s of warm-up and 4 s measured, at Medium and at High: 24 runs. Each held the shared GPU lock and started at a 5-minute load under 18.
+
+| Run | Rule | Commits | Load at start, then end (1 and 5 minutes) | Runs dropped | Result |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Main's | c733b882b..c733b882b | 11.4 and 14.6, then 74.2 and 42.0 | 3 of 24 | passed |
+| 2 | New | 1602e106d..bb704db75 | 5.5 and 11.0, then 3.0 and 6.2 | 0 of 24 | passed |
+| 3 | Main's | 1602e106d..1602e106d | 2.7 and 6.0, then 2.6 and 4.2 | 9 of 24 | not measured: S4 and S6 at High |
+| 4 | New | 1602e106d..bb704db75 | 3.0 and 4.2, then 57.8 and 24.1 | 0 of 24 | passed |
+
+- c733b882b and 1602e106d differ in tests alone, and bb704db75 adds this change to 1602e106d. The engine and the pages are the same in all four.
+- At High in run 3, main's rule took 127 Hz as both pages' rate. It dropped the runs at 120, 126, 128 and 129 Hz. The new rule, given run 3's records, drops none and passes: S4 at High 3.47 to 3.49 ms, S6 at High 4.74 to 4.86 ms.
+- Main's rule, given run 2's records, drops 6 runs and leaves S6 at Medium not measured.
+- The load rose during runs 1 and 4 as other work started on the computer.
+
 Options rejected:
 
 - **Snap each reading to the nearest common display rate.** 132 Hz lies nearer 144 than 120. A reading of the 120 Hz screen would then count as another display.
