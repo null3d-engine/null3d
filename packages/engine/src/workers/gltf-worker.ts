@@ -123,7 +123,11 @@ function decoderFailed(name: string, forget: () => void): (error: unknown) => ne
 	};
 }
 
-self.onmessage = (event: MessageEvent<GltfRequest>) => {
+/** The port that the page, or the page's sketch thread, sends this worker its requests through. */
+let port: MessagePort | undefined;
+
+/** Handles the loader's requests, which arrive through the port that the start delivered. */
+const handle = (event: MessageEvent<GltfRequest>) => {
 	const request = event.data;
 	const { id } = request;
 	try {
@@ -155,6 +159,16 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 	} catch (error) {
 		fail(id, error);
 	}
+};
+
+self.onmessage = (event: MessageEvent<GltfRequest | { type: 'gltf-port'; port: MessagePort }>) => {
+	const data = event.data;
+	if ('type' in data && data.type === 'gltf-port') {
+		port = data.port;
+		port.onmessage = handle as (event: MessageEvent<unknown>) => void;
+		return;
+	}
+	handle(event as MessageEvent<GltfRequest>);
 };
 
 /**
@@ -294,5 +308,7 @@ function fail(id: number, error: unknown): void {
 }
 
 function answer(message: GltfAnswer, transfer: Transferable[] = []): void {
-	(self as unknown as Worker).postMessage(message, transfer);
+	// The loader sends its requests through the port that the start delivered, and hears the answers
+	// through the same port.
+	port?.postMessage(message, transfer);
 }

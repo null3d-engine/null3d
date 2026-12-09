@@ -46,7 +46,7 @@ export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
  * The limit for ambient occlusion. null3D finds the occlusion at half the render size from the depth
  * alone, and three.js at the whole size with a normal pass of its own, so the soft edges of the
  * darkened areas differ a little. With GTAOPass's defaults under 0.1% of the pixels differ, which
- * three.js's own rule passes, and with the wider search up to 0.66%. `.dev/image-tests.md` records
+ * three.js's own rule passes, and with the wider search under 0.1% too. `.dev/image-tests.md` records
  * the measured shares.
  */
 export const AO_MAX_DIFFERENT_PERCENT = 1;

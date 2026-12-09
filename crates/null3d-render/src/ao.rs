@@ -8,9 +8,10 @@
 //! 2. The horizon step is three.js's GTAO: it rebuilds each surface's normal from the depth around
 //!    it, and searches a few slices around the view for the horizons that hide the sky. It also
 //!    marches the sun's contact shadows through the depth copy.
-//! 3. The denoise step is three.js's Poisson denoise: it blurs the occlusion over a disk of taps
-//!    that keeps to the pixel's own surface, and writes it beside the depth. The same taps blur the
-//!    contact shadows into the fourth channel, which smooths the noise of each march's start.
+//! 3. The denoise step blurs the occlusion over the 5 x 5 texels around each texel, with the
+//!    weights of three.js's Poisson denoise that keep it to the pixel's own surface, and writes it
+//!    beside the depth. The same taps blur the contact shadows into the fourth channel, which
+//!    smooths the noise of each march's start.
 //!
 //! The sun's contact shadows use the same steps, as they read the same depth copy. When they draw
 //! without ambient occlusion, the horizon step skips its search and the denoise writes no
@@ -72,9 +73,10 @@ pub(crate) const SIZE: Size = Size::HALF;
 /// The largest occlusion scale: the targets' size, half the render size each way.
 pub const MAX_SCALE: f32 = 0.5;
 
-/// three.js's PoissonDenoise settings in GTAOPass: the luma, depth and normal phi, and the disk's
-/// radius in pixels of the scene.
-const DENOISE: [f32; 4] = [10.0, 2.0, 3.0, 8.0];
+/// three.js's PoissonDenoise settings in GTAOPass: the luma and normal phi. Its depth phi, a fixed
+/// tolerance in world units, is a share of each surface's distance from the camera in `ao.wgsl`
+/// instead, so the blur keeps to one surface at every scale of scene.
+const DENOISE: [f32; 2] = [10.0, 3.0];
 
 /// How ambient occlusion looks, with three.js's GTAOPass's meanings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -436,7 +438,7 @@ fn block(
     let occlusion = ao.is_some();
     let ao = ao.unwrap_or_default();
     let (slices, steps) = ao.slices_and_steps();
-    let [luma, depth, normal, radius] = DENOISE;
+    let [luma, normal] = DENOISE;
     let (contact, march) = match contact {
         Some(c) => (
             [c.to_light[0], c.to_light[1], c.to_light[2], c.distance],
@@ -471,13 +473,7 @@ fn block(
             steps as f32,
             f32::from(u8::from(reflections)),
         ],
-        // The disk's radius in texels of the steps, from three.js's in pixels of the scene.
-        denoise: [
-            luma,
-            depth,
-            normal,
-            radius * drawn.0 as f32 / render.0.max(1) as f32,
-        ],
+        denoise: [luma, normal, 0.0, 0.0],
         contact,
         march: [march[0], march[1], f32::from(u8::from(occlusion)), 0.0],
     }

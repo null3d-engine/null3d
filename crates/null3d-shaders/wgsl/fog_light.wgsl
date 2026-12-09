@@ -95,7 +95,7 @@ fn lamps_seen(relative: vec3f, toward: vec3f) -> vec3f {
         var strength = fade * spot_attenuation(lamp.direction_cone.w, lamp.penumbra.x, cosine);
         let tile = lamp.penumbra.w;
         if tile > 0.5 && strength > 0.0 {
-            strength *= light_shadow(u32(tile) - 1u, relative, to_lamp, to_lamp, gap);
+            strength *= light_shadow(u32(tile) - 1u, relative, to_lamp, to_lamp, to_lamp, gap);
         }
         sum += lamp.color_decay.rgb * (strength * fog_phase(g, dot(to_lamp, toward)));
     }

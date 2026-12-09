@@ -210,6 +210,12 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 		}
 		return `?${next}`;
 	};
+	// The page moves between its own addresses in place of the current history entry, so a live run
+	// is one entry however often it switches engines or steps through the walkthrough, and the
+	// browser's Back leaves the run.
+	const go = (changes: Record<string, string | null>): void => {
+		location.replace(address(changes));
+	};
 
 	const canvas = element('canvas');
 	const caption = element('section');
@@ -258,12 +264,15 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 	const switcher = element('p');
 	switcher.className = 'switch engines';
 	for (const name of ['null3d', 'threejs'] as const) {
-		const link = element(
-			'a',
-			ENGINE_TITLES[name],
-			address({ engine: name, ramp: null, walkthrough: 'off' }),
-		);
+		const target = { engine: name, ramp: null, walkthrough: 'off' };
+		const link = element('a', ENGINE_TITLES[name], address(target));
 		if (name === engine) link.setAttribute('aria-current', 'page');
+		// A plain click switches in place; a click that opens a new tab keeps the link's own address.
+		link.addEventListener('click', (event) => {
+			if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+			event.preventDefault();
+			go(target);
+		});
 		switcher.append(link);
 	}
 	caption.append(switcher);
@@ -487,7 +496,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 		keepRamps(comparison, ramps);
 		// The other engine's turn, on a page of its own, unless it has run already.
 		if (!ramps.some((kept) => kept.engine === other(engine))) {
-			location.search = address({
+			go({
 				engine: other(engine),
 				ramp: 'continue',
 				count: null,
@@ -544,7 +553,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 		// A destroyed engine's canvas cannot draw again, and a failed start needs a fresh page, so
 		// those cases load the manual page. Otherwise the running engine stays.
 		if (destroyed || (run === null && startError !== null)) {
-			location.search = address({ walkthrough: 'off' });
+			go({ walkthrough: 'off' });
 			return;
 		}
 		history.replaceState(null, '', address({ walkthrough: 'off' }));
@@ -556,7 +565,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 		clearWalkthrough(comparison.name);
 		rampAbort?.abort();
 		void destroyRun().then(() => {
-			location.search = address({
+			go({
 				engine: 'null3d',
 				walkthrough: null,
 				ramp: null,
@@ -572,7 +581,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 				const move = flow?.act('start');
 				if (!move) return;
 				if (move.reload) {
-					location.search = address({
+					go({
 						engine: move.engine,
 						walkthrough: 'go',
 						ramp: null,
@@ -856,7 +865,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 		const move = flow?.act(signal.aborted ? 'skip' : 'done');
 		if (!move) return;
 		if (move.reload) {
-			location.search = address({
+			go({
 				engine: move.engine,
 				walkthrough: 'go',
 				gpu: next.gpu,

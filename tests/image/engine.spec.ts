@@ -16,6 +16,7 @@ import {
 } from '../lib/engine-checks.ts';
 import { gltfDownloads, recordRequests } from '../lib/gltf-loader-files.ts';
 import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 import { failureText, type ItemResult } from '../lib/runs.ts';
 import { restoreWaitAsync, withoutWaitAsync } from '../lib/without-wait-async.ts';
 
@@ -26,7 +27,7 @@ test.describe.configure({ mode: 'parallel' });
  * host that cannot set them does.
  */
 async function withoutIsolation(page: Page): Promise<void> {
-	await page.route('**/*', async (route) => {
+	await routeUntilEnded(page, '**/*', async (route) => {
 		const response = await route.fetch();
 		const headers = response.headers();
 		for (const name of Object.keys(ISOLATION_HEADERS)) delete headers[name.toLowerCase()];
@@ -54,14 +55,12 @@ async function replaceProbe(route: Route, body: string): Promise<void> {
  * a GPU context for an offscreen canvas in a worker.
  */
 async function workersCannotDraw(page: Page): Promise<void> {
-	await page
-		.context()
-		.route(PROBE_WORKER, (route) =>
-			replaceProbe(
-				route,
-				'postMessage({ requestAnimationFrame: true, offscreenWebGL2: false, offscreenWebGPU: false });',
-			),
-		);
+	await routeUntilEnded(page.context(), PROBE_WORKER, (route) =>
+		replaceProbe(
+			route,
+			'postMessage({ requestAnimationFrame: true, offscreenWebGL2: false, offscreenWebGPU: false });',
+		),
+	);
 }
 
 /**
@@ -70,7 +69,7 @@ async function workersCannotDraw(page: Page): Promise<void> {
  */
 async function probeStalls(page: Page, stalls: number): Promise<{ served: number }> {
 	const counts = { served: 0 };
-	await page.context().route(PROBE_WORKER, (route) => {
+	await routeUntilEnded(page.context(), PROBE_WORKER, (route) => {
 		if (counts.served++ >= stalls) return route.fallback();
 		return replaceProbe(route, "postMessage('loaded');");
 	});
@@ -191,7 +190,7 @@ async function holdCoreForShaders(page: Page): Promise<string[]> {
 		note('shaders');
 		shadersAsked();
 	});
-	await page.context().route(CORE_FILE, async (route) => {
+	await routeUntilEnded(page.context(), CORE_FILE, async (route) => {
 		await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
 		note('core');
 		await route.continue();
@@ -212,7 +211,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			const order = await holdCoreForShaders(page);
 			await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
 			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+			endRoutes(page);
 			expect(result.error).toBeUndefined();
 			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
 			expect(order).toEqual(['shaders', 'core']);
@@ -224,7 +223,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		const order = await holdCoreForShaders(page);
 		await page.goto(`engine.html?gpu=${gpu}&seconds=1`);
 		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-		await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(engineProblems(result, drawingOnPage, gpu, notPacing)).toEqual([]);
 		expect(order).toEqual(['shaders', 'core']);
@@ -261,7 +260,7 @@ for (const mode of ENGINE_MODES)
 			if (!order.includes('core')) order.push('core');
 			coreAsked();
 		});
-		await page.context().route(BUILT_SCRIPT, async (route) => {
+		await routeUntilEnded(page.context(), BUILT_SCRIPT, async (route) => {
 			if (!EARLY_SCRIPT.test(route.request().url())) {
 				await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
 				if (!order.includes('scripts')) order.push('scripts');
@@ -270,7 +269,7 @@ for (const mode of ENGINE_MODES)
 		});
 		await page.goto(`engine.html?gpu=webgl2&seconds=1&${mode.query}`);
 		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-		await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(engineProblems(result, mode, 'webgl2', notPacing)).toEqual([]);
 		expect(order).toEqual(['core', 'scripts']);
@@ -757,7 +756,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		await page.goto(`engine.html?gpu=${gpu}&seconds=1`);
 		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
 		// The page still sends its result to the dev server, and the test does not wait for that.
-		await page.unrouteAll({ behavior: 'ignoreErrors' });
+		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(result.report.crossOriginIsolated).toBe(false);
 		expect(engineProblems(result, singleThreaded, gpu, notPacing)).toEqual([]);
@@ -780,7 +779,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await workersCannotDraw(page);
 			await page.goto(`engine.html?gpu=${gpu}&seconds=1&latency=${latency}`);
 			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-			await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+			endRoutes(page);
 			expect(result.error).toBeUndefined();
 			expect(engineProblems(result, drawingOnPage, gpu, notPacing)).toEqual([]);
 			expect(result.mode.renderFallback).toBe('no-surface');
@@ -797,7 +796,7 @@ test('a second probe worker answers for one that stalled, and a worker draws', a
 	const probes = await probeStalls(page, 1);
 	await page.goto('engine.html?gpu=webgl2&seconds=1');
 	const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
-	await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+	endRoutes(page);
 	expect(result.error).toBeUndefined();
 	expect(probes.served).toBe(2);
 	expect(result.mode.renderThread).toBe('render-worker');
@@ -813,7 +812,7 @@ for (const mode of THREADED_MODES) {
 		const switches = `gpu=webgl2&seconds=1&pause&resumed-frames=${RESUMED_FRAMES}&${mode.query}`;
 		await page.goto(`engine.html?${switches}`);
 		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-		await restoreWaitAsync(page);
+		restoreWaitAsync(page);
 		expect(result.error).toBeUndefined();
 		expect(result.report.atomicsWaitAsync).toBe(false);
 		expect(engineProblems(result, mode, 'webgl2')).toEqual([]);

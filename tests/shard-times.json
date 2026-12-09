@@ -4,7 +4,7 @@
 			"abort.spec.ts": 3,
 			"addon-tasks.spec.ts": 1,
 			"animation.spec.ts": 1,
-			"ao-edges.spec.ts": 2,
+			"ao-shade.spec.ts": 2,
 			"assets.spec.ts": 3,
 			"batch-uncull.spec.ts": 1,
 			"beam-steady.spec.ts": 2,
@@ -123,10 +123,16 @@
 				"the animator switches a layer with an inertial transition, single-threaded": 4,
 				"the animator switches a layer with an inertial transition, sketch on the main thread": 4
 			},
-			"ao-edges.spec.ts": {
+			"ao-shade.spec.ts": {
 				"ambient occlusion draws no dark dots along the bottom row and right column on compat": 14,
 				"ambient occlusion draws no dark dots along the bottom row and right column on webgl2": 16,
-				"ambient occlusion draws no dark dots along the bottom row and right column on webgpu": 31
+				"ambient occlusion draws no dark dots along the bottom row and right column on webgpu": 31,
+				"ambient occlusion keeps a picture one or two pixels high lit on compat": 21,
+				"ambient occlusion keeps a picture one or two pixels high lit on webgl2": 14,
+				"ambient occlusion keeps a picture one or two pixels high lit on webgpu": 24,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on compat": 21,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on webgl2": 16,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on webgpu": 23
 			},
 			"assets.spec.ts": {
 				"the sketch loads files and makes textures, on webgl2, drawing on the main thread": 2,
@@ -3056,9 +3062,12 @@
 				"the debug start option draws from the first frame under the address's switch on webgpu with the sketch on the worker thread": 50,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the main thread": 48,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the worker thread": 50,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgl2": 144,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgpu": 222,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgpu-compat": 228
+				"the light-map switches move the lit frame and giving them back restores it on webgl2": 90,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu": 156,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 150,
+				"the light-map views mark the zero texels on webgl2": 55,
+				"the light-map views mark the zero texels on webgpu": 90,
+				"the light-map views mark the zero texels on webgpu-compat": 84
 			},
 			"lightmap-direction.spec.ts": {
 				"a light map's second level weights its light on webgl2": 16,
@@ -4795,9 +4804,12 @@
 			"still.spec.ts": {
 				"a still view rests and a change draws at once, on compat": 5,
 				"a still view rests and a change draws at once, on compat with occlusion=on&direct=off": 10,
+				"a still view rests and a change draws at once, on compat with scale=0.95": 5,
 				"a still view rests and a change draws at once, on webgl2": 4,
+				"a still view rests and a change draws at once, on webgl2 with scale=0.95": 4,
 				"a still view rests and a change draws at once, on webgpu": 11,
-				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 11
+				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 11,
+				"a still view rests and a change draws at once, on webgpu with scale=0.95": 11
 			},
 			"stored-trees.spec.ts": {
 				"a model with stored trees gives the hits of one without them, on webgl2": 2,

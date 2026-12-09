@@ -348,6 +348,8 @@ A scene that starts the loads of a later residency group at the first frame reso
 
 For a capture from a live page, also turn the governor off in the setup with `quality.set({ governor: false })`. It lowers the render scale and settings when frames run long, so the picture can vary ([Quality API](../api/quality.md#the-frame-budget-governor)).
 
+A recorder that steps the scene's clock still runs long in real time, as each frame waits for its screenshot. Each step of the render scale then shows as a one-frame jump. It lines up with whatever the scene does in that frame.
+
 ### Draw once with hold mode
 
 A screenshot test needs one frame rather than a live loop. Open the page with `?hold=<seconds>`, or pass the `hold` option, and wait for `window.__null3dHold` ([Hold mode](#hold-mode)).

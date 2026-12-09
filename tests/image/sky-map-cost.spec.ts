@@ -1,7 +1,8 @@
 // The cost of a sky map's stages on every GPU path, and on WebGPU how far its light lies from the
 // same sky filtered as a file's map is. The page fills a map whole, as at load, then refreshes it
 // with a moving sun, one stage at a time, as frames do, and times each stage from its call until
-// the GPU has finished it. The test prints the figures for D-118. It checks that no GPU error came,
+// the GPU has finished it: the fill's stages, the hand-over and the blend's steps, in that order.
+// The test prints the figures for D-118. It checks that no GPU error came,
 // and that the sky map's filter keeps each level within a few steps of the finer one, as D-19
 // compares the room with the asset tool's map: each channel tone mapped, in steps of 1/255.
 // NULL3D_SKY_RUNS=<n> times n refreshes, 8 by default.

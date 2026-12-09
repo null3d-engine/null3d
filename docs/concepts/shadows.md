@@ -228,6 +228,12 @@ The lighting check names such a light with W1447. It applies when the light stan
 
 `?view=shadows-local` shows the shadow coverage of every spot and point light on each surface. Rings and speckles then show where a surface that nothing else shadows darkens itself. Raise the light's `bias` and `normalBias`, or move the light further from the surface.
 
+Every shadow map holds the faces of a closed mesh that point away from the light. The light shines through those faces on a material with `diffuseTransmission`. They also make the edge of a smooth-shaded mesh's light, where its flat faces turn away first. On such faces, the surface would compare with its own copy in the map.
+
+So where a mesh's triangle faces away from the light, the biases do not apply. The surface moves along the triangle's own normal by one to about five texels of the map, until the whole filter clears its copy. A coarse mesh then keeps an even light, with no light or dark cell per face. With tiles of 1,024 texels, a texel covers about 2 mm at 1 m from a point light.
+
+A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
+
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 
 <details>
@@ -324,7 +330,9 @@ The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` 
 
 A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps them when a light stops casting, so a light whose shadows turn off and on again does not make the atlas again. It goes when no light casts shadows and no light names a hero.
 
-Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four.
+Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first.
+
+A point light takes a block of six tiles that starts at a multiple of six. So Medium's 8 tiles hold one point light, High's 16 hold two, and Ultra's 24 hold four. WebGL2 and compatibility mode run Medium at most. So with `pointLightShadows` on, they shadow one point light, unless `shadowTiles` asks for more.
 
 Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
 
@@ -472,6 +480,9 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 - The light's layers choose the casters: an object casts only when its layer mask shares a bit with the light's. The light still lights every object in a view that it shares a layer with. So an object with `castShadows` on a layer that the light lacks casts nothing, with no warning, and the light shines through it. Give the light that layer too ([Layers and shadows](render-layers.md#layers-and-shadows)).
 - The standard material and [custom materials](../shaders/surface-functions.md) show shadows. The unlit material shows none, but unlit objects still cast them.
 - The shadow catcher material shows only the sun's shadow on an otherwise invisible surface ([Materials](../api/materials.md)).
+- A spot or point light with `castShadows` inside a closed mesh that casts lights nothing outside that mesh. Each view of its tiles meets the mesh's inner faces. A material that lets light through, with `diffuseTransmission`, still casts its whole shape. For a lamp inside a shell, such as a paper lantern, give the shell or the lamp no `castShadows`.
+- A shadowed light that moves through a closed caster darkens the scene in one frame as it enters. It lights the scene again in one frame as it leaves. So keep a shadowed light out of every closed caster. Close outside a caster that draws one side is safe: only its far side goes into the tiles.
+- The tiles clip surfaces nearer the light than a thousandth of its range, and those parts cast nothing. A closed caster still casts from its far side, whether it draws one side or both. An open sheet, such as a `doubleSided` leaf, shows a hole in its shadow where the light comes that close. So does a shell thinner than that distance.
 - A masked surface cuts the holes of its mask into its shadow, so leaves and fences cast leaf and fence shapes. The shadow tests the surface's opacity, vertex alpha and base color map's alpha against its `alphaCutoff`. A hashed surface casts a hashed shadow, which the filter turns into a partial shadow as dense as its alpha. A blended surface casts its whole shape.
 - A custom material whose WGSL sets or reads the surface's alpha casts that shape: its shadow caster runs the surface function, with the scene camera's values and the face that the caster draws, and tests its alpha at the cutoff. A material that declares `fn coverage` casts that function's shape instead, in the light's view. WGSL that never names the alpha or the coverage casts the mesh's whole shape.
 - `setCastShadows` and `setReceiveShadows` rebuild the engine's tables of what it draws, as `setMaterial` does. Set them at setup rather than in every frame.
