@@ -3,9 +3,10 @@
 // zero view it gives the pixels that show magenta inside and outside the light map's block of zero
 // texels, and the colors of a material without a light map and of a mesh that fell back from the
 // second set. It gives the colors that the plain view and the direction view show over the light
-// map's patches, and how far each switch moves the lit frame, and how far the frame moves back.
-// It gives the same views of the sketch's other light-mapped materials: half floats, textures of
-// the sketch's own, parallax, the second set over a quad that has one, and RGBM bytes.
+// map's patches. It gives the same views of the sketch's other light-mapped materials: half floats,
+// textures of the sketch's own, parallax, the second set over a quad that has one, and RGBM bytes.
+// With ?part=switches, it instead gives how far each switch moves the lit frame, and how far the
+// frame moves back. With ?channels, it gives the lit channels and the pixel probe's values instead.
 // With ?start, the page instead starts with `createEngine`'s `debug` option, under the address's
 // own switches, and gives the frames that the start draws and that the same switches draw later.
 import { createEngine } from '@null3d/engine';
@@ -205,38 +206,12 @@ run('lightmap-debug', async () => {
 		};
 	}
 
-	const lit = await after('view:lit');
-	const plainView = await after('view:lightmap');
-	const directionView = await after('view:lightmap-direction');
-	const zeroView = await after('view:lightmap-zero');
-	const noMap = await after('material:plain');
-	const fellBack = await after('material:fellBack');
-	const views = async (material: string) => ({
-		zero: await after(`material:${material}`, 'view:lightmap-zero'),
-		plain: await after('view:lightmap'),
-		direction: await after('view:lightmap-direction'),
-	});
-	const others: Record<string, Awaited<ReturnType<typeof views>>> = {};
-	for (const material of OTHER_MATERIALS) others[material] = await views(material);
-	const litAgain = await after('material:mapped', 'view:lit');
-
-	const noMaps = await after('lightMaps:off');
-	// A material made while the switch is on draws without its light map too.
-	const noMapsLater = await after('material:mapped');
-	const mapsBack = await after('lightMaps:on');
-	const noDirections = await after('lightMapDirections:off');
-	const directionsBack = await after('lightMapDirections:on');
-	const metal = await after('material:metal');
-	const metalOff = await after('metalEnvironment:off');
-	const metalOn = await after('metalEnvironment:on');
-	const metalBack = await after('metalEnvironment:material');
-
 	// The channels' values at points that the spec checks. Each probe draws the channels itself and
 	// reads one pixel back, so a probe and a channel frame are compared on the same still scene. A
-	// page that does not ask for them draws the same frames as before.
-	const channels: Record<string, unknown> = {};
+	// page that asks for them draws no other part.
 	const channelsPart = new URLSearchParams(location.search).get('channels');
 	if (channelsPart !== null) {
+		const channels: Record<string, unknown> = {};
 		const probeAt = (x: number, y: number): Promise<Record<string, unknown>> =>
 			new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
@@ -480,7 +455,57 @@ run('lightmap-debug', async () => {
 			engine.setPaused(false);
 			channels.paused = pausedError;
 		}
+		await engine.destroy();
+		return { tier: engine.capabilities.tier, channels, failures };
 	}
+
+	// The switches: each moves the lit frame, and giving it back restores the frame.
+	if (new URLSearchParams(location.search).get('part') === 'switches') {
+		const lit = await after('view:lit');
+		const noMaps = await after('lightMaps:off');
+		// A material made while the switch is on draws without its light map too.
+		const noMapsLater = await after('material:mapped');
+		const mapsBack = await after('lightMaps:on');
+		const noDirections = await after('lightMapDirections:off');
+		const directionsBack = await after('lightMapDirections:on');
+		const metal = await after('material:metal');
+		const metalOff = await after('metalEnvironment:off');
+		const metalOn = await after('metalEnvironment:on');
+		const metalBack = await after('metalEnvironment:material');
+		await engine.destroy();
+		return {
+			tier: engine.capabilities.tier,
+			width: lit.width,
+			height: lit.height,
+			/** The shares of the pixels that each change moves. */
+			noMapsShare: changedShare(noMaps, lit),
+			noMapsLaterShare: changedShare(noMapsLater, noMaps),
+			mapsBackShare: changedShare(mapsBack, lit),
+			noDirectionsShare: changedShare(noDirections, lit),
+			directionsBackShare: changedShare(directionsBack, lit),
+			metalOffShare: changedShare(metalOff, metal),
+			metalOnShare: changedShare(metalOn, metal),
+			metalOnOffShare: changedShare(metalOn, metalOff),
+			metalBackShare: changedShare(metalBack, metal),
+			failures,
+		};
+	}
+
+	// The views of each material, and the lit frame once the views are done.
+	const lit = await after('view:lit');
+	const plainView = await after('view:lightmap');
+	const directionView = await after('view:lightmap-direction');
+	const zeroView = await after('view:lightmap-zero');
+	const noMap = await after('material:plain');
+	const fellBack = await after('material:fellBack');
+	const views = async (material: string) => ({
+		zero: await after(`material:${material}`, 'view:lightmap-zero'),
+		plain: await after('view:lightmap'),
+		direction: await after('view:lightmap-direction'),
+	});
+	const others: Record<string, Awaited<ReturnType<typeof views>>> = {};
+	for (const material of OTHER_MATERIALS) others[material] = await views(material);
+	const litAgain = await after('material:mapped', 'view:lit');
 	await engine.destroy();
 
 	const center = (box: TexelBox, scale: number) => {
@@ -520,18 +545,8 @@ run('lightmap-debug', async () => {
 		/** The zero view's color of a material without a light map, and of a mesh that fell back. */
 		noMap: pixel(noMap, cx, cy),
 		fellBack: pixel(fellBack, cx, cy),
-		/** The shares of the pixels that each change moves. */
+		/** The share of the pixels that the views leave moved in the lit frame. */
 		litAgainShare: changedShare(litAgain, lit),
-		noMapsShare: changedShare(noMaps, lit),
-		noMapsLaterShare: changedShare(noMapsLater, noMaps),
-		mapsBackShare: changedShare(mapsBack, lit),
-		noDirectionsShare: changedShare(noDirections, lit),
-		directionsBackShare: changedShare(directionsBack, lit),
-		metalOffShare: changedShare(metalOff, metal),
-		metalOnShare: changedShare(metalOn, metal),
-		metalOnOffShare: changedShare(metalOn, metalOff),
-		metalBackShare: changedShare(metalBack, metal),
-		channels,
 		failures,
 	};
 });
