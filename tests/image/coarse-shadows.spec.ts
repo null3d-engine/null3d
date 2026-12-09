@@ -1,9 +1,10 @@
-// Coarse smooth-shaded rings near point lights that cast shadows, on every tier: the coarse-shadows
-// test of the image test manifest. The side of a closed mesh that a light shines through is the
-// side that the light's shadow holds, so a lookup that does not clear its own stored face shadows
-// it, in a cell of light or dark per face. Such a picture is still plausible, and a new reference
-// could take it in, so this spec measures the rings against the same scene without shadows, and
-// checks that the cube's shadow still shows through the ring and that the box's shadow meets it.
+// Coarse smooth-shaded rings near point lights that cast shadows, and under a sun that casts them,
+// on every tier: the coarse-shadows test of the image test manifest. The side of a closed mesh that
+// a light shines through is the side that the light's shadow holds, so a lookup that does not clear
+// its own stored face shadows it, in a cell of light or dark per face. Such a picture is still
+// plausible, and a new reference could take it in, so this spec measures the rings against the
+// same scene without shadows. It checks that the cube's shadow still shows through the ring, that
+// the box's shadow meets it, and that the sun's surfaces that face it stay lit.
 import { expect, test } from '@playwright/test';
 import { type Image, imageOf, luma, project, variant } from '../lib/frame-pixels.ts';
 import {
@@ -13,6 +14,10 @@ import {
 	FLOOR_TOP,
 	FRONT_LIGHT,
 	RING,
+	SUN_BOX,
+	SUN_CUBE_SHADOW,
+	SUN_DIRECTION,
+	SUN_FLOOR,
 	THROUGH,
 } from '../pages/sketches/coarse-shadows-scene.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -53,14 +58,17 @@ function meanOver(values: Float32Array, pixels: readonly number[]): number {
 	return sum / count;
 }
 
+type Point = readonly [number, number, number];
+
 /**
- * The lit-through ring's pixels, away from the cube's shadow: the share darker than 0.9 of the
- * shadowless picture, and the cells, the root mean square of the ratio less its mean over the 9 x 9
- * pixels around it. A dark patch of one level leaves the cells low, and a cell per face raises them.
+ * The lit-through ring's pixels, away from the cube's shadow at `cubeShadow`: the share darker
+ * than 0.9 of the shadowless picture, and the cells, the root mean square of the ratio less its
+ * mean over the 9 x 9 pixels around it. A dark patch of one level leaves the cells low, and a cell
+ * per face raises them.
  */
-function throughFigures(image: Image, ratio: Float32Array) {
+function throughFigures(image: Image, ratio: Float32Array, cubeShadow: Point) {
 	const { width, height } = image;
-	const shadow = project(CAMERA, CUBE_SHADOW, width, height);
+	const shadow = project(CAMERA, cubeShadow, width, height);
 	// The ring's band on the image: the tube's inner and outer edges, seen from straight ahead.
 	const center = project(CAMERA, THROUGH, width, height);
 	const across = (r: number) =>
@@ -95,38 +103,74 @@ function throughFigures(image: Image, ratio: Float32Array) {
 	return { dark: dark / count, cells: Math.sqrt(squares / count) };
 }
 
+/** The checks of one light's view, from its picture and the same view without shadows. */
+function checkRing(id: string, image: Image, plain: Image, cubeShadow: Point) {
+	const ratio = ratios(image, plain);
+	const { width, height } = image;
+	const { dark, cells } = throughFigures(image, ratio, cubeShadow);
+	expect.soft(dark, `${id}: the ring lit through stays lit`).toBeLessThan(0.05);
+	expect.soft(cells, `${id}: the ring lit through shows no cells`).toBeLessThan(0.025);
+	const shadow = meanOver(ratio, near(image, project(CAMERA, cubeShadow, width, height), 3));
+	expect.soft(shadow, `${id}: the cube's shadow shows through`).toBeLessThan(0.6);
+	return ratio;
+}
+
+/**
+ * The share of the light that reaches the floor just past the base of the box at `box`, away from
+ * the light, along the floor's direction `away`.
+ */
+function contactBeside(
+	image: Image,
+	ratio: Float32Array,
+	box: Point,
+	away: readonly [number, number],
+) {
+	const length = Math.hypot(...away);
+	const reach = BOX.size * 0.75;
+	const foot = project(
+		CAMERA,
+		[box[0] + (away[0] / length) * reach, FLOOR_TOP, box[2] + (away[1] / length) * reach],
+		image.width,
+		image.height,
+	);
+	return meanOver(ratio, near(image, foot, 1.5));
+}
+
+const RUNS = IMAGE_RUNS.filter((run) => run.test === 'coarse-shadows');
+
 test('coarse-shadows: a ring lit through by a near point light does not shadow itself', async ({
 	page,
 }) => {
 	test.setTimeout(240_000);
-	const runs = IMAGE_RUNS.filter((run) => run.test === 'coarse-shadows');
-	expect(runs.length).toBe(3);
-	for (const run of runs) {
+	expect(RUNS.length).toBe(3);
+	for (const run of RUNS) {
 		const image = await imageOf(page, run.path);
 		const plain = await imageOf(page, variant(run.path, SKETCH, '?off'));
-		const ratio = ratios(image, plain);
-		const { width, height } = image;
-		const { dark, cells } = throughFigures(image, ratio);
-		expect.soft(dark, `${run.id}: the ring lit through stays lit`).toBeLessThan(0.05);
-		expect.soft(cells, `${run.id}: the ring lit through shows no cells`).toBeLessThan(0.025);
-		// The cube's shadow shows through the ring.
-		const shadow = meanOver(ratio, near(image, project(CAMERA, CUBE_SHADOW, width, height), 3));
-		expect.soft(shadow, `${run.id}: the cube's shadow shows through`).toBeLessThan(0.6);
-		// The box's shadow meets its base, on the floor just past the box, away from the light.
+		const ratio = checkRing(run.id, image, plain, CUBE_SHADOW);
 		const away = [BOX.position[0] - FRONT_LIGHT[0], BOX.position[2] - FRONT_LIGHT[2]] as const;
-		const length = Math.hypot(...away);
-		const reach = BOX.size * 0.75;
-		const foot = project(
-			CAMERA,
-			[
-				BOX.position[0] + (away[0] / length) * reach,
-				FLOOR_TOP,
-				BOX.position[2] + (away[1] / length) * reach,
-			],
-			width,
-			height,
-		);
-		const contact = meanOver(ratio, near(image, foot, 1.5));
+		const contact = contactBeside(image, ratio, BOX.position, away);
 		expect.soft(contact, `${run.id}: the box's shadow meets the box`).toBeLessThan(0.5);
+	}
+});
+
+test('coarse-shadows: a ring lit through by the sun does not shadow itself', async ({ page }) => {
+	test.setTimeout(240_000);
+	for (const run of RUNS) {
+		const image = await imageOf(page, variant(run.path, SKETCH, '?sun'));
+		const plain = await imageOf(page, variant(run.path, SKETCH, '?sun&off'));
+		const ratio = checkRing(`${run.id} sun`, image, plain, SUN_CUBE_SHADOW);
+		const { width, height } = image;
+		const contact = contactBeside(image, ratio, SUN_BOX, [SUN_DIRECTION[0], SUN_DIRECTION[2]]);
+		expect.soft(contact, `${run.id} sun: the box's shadow meets the box`).toBeLessThan(0.5);
+		// Surfaces that face the sun, clear of every shadow, keep all of its light: the floor, and
+		// the box's top.
+		const top = [SUN_BOX[0], SUN_BOX[1] + BOX.size / 2, SUN_BOX[2]] as const;
+		for (const [name, at] of [
+			['floor', SUN_FLOOR],
+			["box's top", top],
+		] as const) {
+			const lit = meanOver(ratio, near(image, project(CAMERA, at, width, height), 3));
+			expect.soft(lit, `${run.id} sun: the ${name} stays lit`).toBeGreaterThan(0.97);
+		}
 	}
 });

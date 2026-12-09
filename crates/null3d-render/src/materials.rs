@@ -500,6 +500,9 @@ pub mod flag {
     /// The surface takes no light from the scene's reflection probes. It reads the environment's
     /// light alone where it lies inside a probe's box.
     pub const NO_PROBES: u32 = 1 << 17;
+    /// Both faces of each triangle draw, and both cast shadows, so a shadow map holds the face of
+    /// the mesh that meets the light first, whichever way it points.
+    pub const DOUBLE_SIDED: u32 = 1 << 18;
     /// The shader takes none of the main directional light's contact shadows.
     pub const NO_CONTACT_SHADOWS: u32 = 1 << 20;
     /// The shader encodes its color without the tone curve on the 8-bit path, where it applies the
@@ -535,6 +538,7 @@ pub mod flag {
         (SECOND_UV_SLOTS, "SECOND_UV"),
         (LIGHT_MAP_RGBM, "LIGHT_MAP_RGBM"),
         (NO_PROBES, "NO_PROBES_FLAG"),
+        (DOUBLE_SIDED, "DOUBLE_SIDED_FLAG"),
         (NO_CONTACT_SHADOWS, "NO_CONTACT_SHADOWS_FLAG"),
         (NO_TONE_MAP, "NO_TONE_MAP"),
         (IRIDESCENCE, "IRIDESCENCE_FLAG"),
@@ -585,6 +589,9 @@ const fn row_flags(features: u32) -> u32 {
     }
     if features & feature::SHADOW_CATCHER != 0 {
         flags |= flag::SHADOW_CATCHER;
+    }
+    if features & feature::DOUBLE_SIDED != 0 {
+        flags |= flag::DOUBLE_SIDED;
     }
     if features & feature::NO_CONTACT_SHADOWS != 0 {
         flags |= flag::NO_CONTACT_SHADOWS;
@@ -2764,7 +2771,7 @@ mod tests {
     }
 
     #[test]
-    fn features_are_kept_and_flat_shading_and_no_fog_are_flags_in_the_row() {
+    fn features_are_kept_and_flat_shading_no_fog_and_both_faces_are_flags_in_the_row() {
         let mut table = MaterialTable::with_capacity(4);
         // Every bit of the word but one names a feature, so a material keeps the bits it gives.
         // The free bit is left for a new feature.
@@ -2788,7 +2795,10 @@ mod tests {
         assert_eq!(table.features(1), feature::VERTEX_COLORS);
         assert_eq!(table.features(2), feature::NO_FOG);
         assert_eq!(table.features(9), 0);
-        assert_eq!(row(&table, 0)[param::FLAGS], flag::FLAT_SHADING as f32);
+        assert_eq!(
+            row(&table, 0)[param::FLAGS],
+            (flag::FLAT_SHADING | flag::DOUBLE_SIDED) as f32
+        );
         assert_eq!(row(&table, 1)[param::FLAGS], 0.0);
         assert_eq!(row(&table, 2)[param::FLAGS], flag::NO_FOG as f32);
         let both = flag::FLAT_SHADING | flag::NO_FOG;
@@ -2829,7 +2839,7 @@ mod tests {
         assert_eq!(row(&table, plain)[param::FLAGS], 0.0);
         assert_eq!(
             row(&table, unmapped)[param::FLAGS],
-            flag::NO_TONE_MAP as f32
+            (flag::NO_TONE_MAP | flag::DOUBLE_SIDED) as f32
         );
         // The table counts the live materials that keep their display color, so the HDR path's
         // mask is built only while one lives.
@@ -2873,7 +2883,7 @@ mod tests {
         assert_eq!(row(&table, plain)[param::FLAGS], 0.0);
         assert_eq!(
             row(&table, without)[param::FLAGS],
-            flag::NO_CONTACT_SHADOWS as f32
+            (flag::NO_CONTACT_SHADOWS | flag::DOUBLE_SIDED) as f32
         );
     }
 
@@ -3143,7 +3153,7 @@ mod tests {
     }
 
     #[test]
-    fn the_new_features_are_kept_and_leave_the_row_flags_alone() {
+    fn the_new_features_are_kept_and_leave_the_other_row_flags_alone() {
         let mut table = MaterialTable::with_capacity(2);
         let hashed = feature::ALPHA_MASK | feature::ALPHA_HASH;
         let glass = feature::BLEND | feature::DOUBLE_SIDED | feature::SINGLE_PASS;
@@ -3154,7 +3164,10 @@ mod tests {
         assert_eq!(table.features(0), hashed | feature::ALPHA_TO_COVERAGE);
         assert_eq!(table.features(1), glass);
         assert_eq!(row(&table, 0)[param::FLAGS], 0.0);
-        assert_eq!(row(&table, 1)[param::FLAGS], flag::BLEND as f32);
+        assert_eq!(
+            row(&table, 1)[param::FLAGS],
+            (flag::BLEND | flag::DOUBLE_SIDED) as f32
+        );
         assert!(feature::masks(hashed));
         assert!(!feature::masks(feature::ALPHA_MASK | feature::BLEND));
         // A surface that lets light through keeps the mask that cuts its holes.

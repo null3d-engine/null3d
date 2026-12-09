@@ -218,9 +218,11 @@ A bias in meters keeps its size in every cascade. So where a shadow meets its ca
 
 The biases of spot and point lights work the same way, in meters. One texel of the light's tile at the surface's distance from the light caps them.
 
-A spot or point light's tile holds the faces of a closed mesh that point away from the light. The light shines through those faces on a material with `diffuseTransmission`. They also make the edge of a smooth-shaded mesh's light, where its flat faces turn away first. On such faces, the surface would compare with its own copy in the tile.
+Every shadow map holds the faces of a closed mesh that point away from the light. The light shines through those faces on a material with `diffuseTransmission`. They also make the edge of a smooth-shaded mesh's light, where its flat faces turn away first. On such faces, the surface would compare with its own copy in the map.
 
-So where a mesh's triangle faces away from a spot or point light, the biases do not apply. The surface moves along the triangle's own normal by one to about five texels of the tile, until the whole filter clears its copy. A coarse mesh then keeps an even light, with no light or dark cell per face. With tiles of 1,024 texels, a texel covers about 2 mm at 1 m from a point light.
+So where a mesh's triangle faces away from the light, the biases do not apply. The surface moves along the triangle's own normal by one to about five texels of the map, until the whole filter clears its copy. A coarse mesh then keeps an even light, with no light or dark cell per face. With tiles of 1,024 texels, a texel covers about 2 mm at 1 m from a point light.
+
+A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 

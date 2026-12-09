@@ -258,7 +258,8 @@ fn spot_map(
 /// camera, `normal` its unit normal, `mesh_normal` that normal before a normal map bends it, which
 /// moves a shadow lookup off the surface, `face_normal` the unit normal of the mesh's triangle,
 /// turned toward the camera, which moves the lookup off the triangle where it faces away from the
-/// light, and `to_view` the unit direction toward the camera.
+/// light, or zero for a material that casts both faces, and `to_view` the unit direction toward
+/// the camera.
 struct ClusterSample {
     /// The unit direction from the surface toward the light.
     to_light: vec3f,
@@ -319,10 +320,11 @@ fn cluster_sample(
 /// its cluster, as `direct_light` gives it for each point and spot light, and `area_light` for each
 /// area light. `relative` is the surface's position relative to the camera, `normal` its unit
 /// normal, `mesh_normal` that normal before a normal map bends it, which moves a shadow lookup off
-/// the surface, `face_normal` the unit normal of the mesh's triangle, turned toward the camera,
-/// and `to_view` the unit direction toward the camera. `compensation` comes from
-/// `multiscatter_compensation`. In the TRANSLUCENCY builds each light also adds the light that
-/// reaches the surface's back, shadowed from the side that it falls on (null3d::translucency).
+/// the surface, `face_normal` the unit normal of the mesh's triangle, turned toward the camera, or
+/// zero for a material that casts both faces, and `to_view` the unit direction toward the camera.
+/// `compensation` comes from `multiscatter_compensation`. In the TRANSLUCENCY builds each light
+/// also adds the light that reaches the surface's back, shadowed from the side that it falls on
+/// (null3d::translucency).
 /// COAT_SHEEN builds each light lights the surface's clear coat and sheen too (null3d::coat_sheen).
 /// A shader that adds a lobe of its own for each light walks the cluster itself, since this module
 /// cannot call a function of the shader that declares it, and shades each light with

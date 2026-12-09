@@ -3,8 +3,10 @@
 // cube between the two throws a shadow that shows through. On the right, an opaque ring of the same
 // faces takes a point light 2 cm in front of it, and a box stands on the floor beside it. The side
 // that a light shines through is the side of the mesh that the light's shadow holds, so it must not
-// shadow itself, face by face. ?off turns the shadows off, and ?dense draws both rings with 8 times
-// the faces each way.
+// shadow itself, face by face. ?sun lights the scene with a sun from behind and above in place of
+// the point lights, which shines through the jade ring, with the cube and the box moved into its
+// light, and casts the box's shadow forward. ?off turns the shadows off, and ?dense draws both rings with 8
+// times the faces each way.
 import { defineSketch } from '@null3d/engine';
 import {
 	BOX,
@@ -15,6 +17,9 @@ import {
 	FRONT_LIGHT,
 	RING,
 	RING_FACES,
+	SUN_BOX,
+	SUN_CUBE,
+	SUN_DIRECTION,
 	THROUGH,
 	THROUGH_LIGHT,
 } from './coarse-shadows-scene.ts';
@@ -22,6 +27,7 @@ import {
 const query = new URL(import.meta.url).searchParams;
 const SHADOWS = !query.has('off');
 const DENSE = query.has('dense') ? 8 : 1;
+const SUN = query.has('sun');
 
 export default defineSketch(({ scene, materials, geometry, quality }) => {
 	quality.set({ shadowFilter: 5 });
@@ -36,13 +42,25 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 		tubularSegments: RING_FACES[1] * DENSE,
 	});
 	const both = { castShadows: true, receiveShadows: true };
-	const light = (position: readonly [number, number, number]) =>
+	const light = (position: readonly [number, number, number]) => {
+		if (SUN) return;
 		scene.createPointLight({
 			position,
 			color: '#ffd9a8',
 			intensity: 0.05,
 			range: 1,
 			castShadows: SHADOWS,
+		});
+	};
+	// The sun's contact shadows would close a gap at the box's base on their own, so the view
+	// leaves them out and measures the shadow map alone.
+	if (SUN)
+		scene.createDirectionalLight({
+			direction: SUN_DIRECTION,
+			color: '#ffd9a8',
+			intensity: 3,
+			castShadows: SHADOWS,
+			shadow: { contactDistance: 0 },
 		});
 	scene.createMesh({
 		mesh: ring,
@@ -59,7 +77,7 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 	scene.createMesh({
 		mesh: geometry.box({ width: CUBE.size, height: CUBE.size, depth: CUBE.size }),
 		material: materials.standard({ color: '#202020' }),
-		position: CUBE.position,
+		position: SUN ? SUN_CUBE : CUBE.position,
 		...both,
 	});
 	scene.createMesh({
@@ -78,7 +96,7 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 	scene.createMesh({
 		mesh: geometry.box({ width: BOX.size, height: BOX.size, depth: BOX.size }),
 		material: materials.standard({ color: '#a05a40' }),
-		position: BOX.position,
+		position: SUN ? SUN_BOX : BOX.position,
 		...both,
 	});
 });

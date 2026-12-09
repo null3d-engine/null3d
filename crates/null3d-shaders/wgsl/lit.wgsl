@@ -312,6 +312,9 @@ const SHADOW_CATCHER_FLAG: u32 = 128u;
 /// The bit of a material's flags that leaves the surface out of the sun's contact shadows
 /// (`flag::NO_CONTACT_SHADOWS` in the core).
 const NO_CONTACT_SHADOWS_FLAG: u32 = 1048576u;
+/// The bit of a material's flags that draws both faces of each triangle, which both cast shadows
+/// (`flag::DOUBLE_SIDED` in the core).
+const DOUBLE_SIDED_FLAG: u32 = 262144u;
 #ifdef MAPS
 /// The bit of a material's flags that says its normal map's slot holds a bump map.
 const BUMP_MAP: u32 = 32u;
@@ -2269,9 +2272,10 @@ fn clustered_lobed_light(
 /// its specular light as three.js's `computeSpecularOcclusion` does. The environment's specular
 /// light also fades where the shading `normal` reflects the view below the mesh's own
 /// `vertex_normal`. The sun and the clustered lights move their shadow lookups off the surface by
-/// the mesh's own normal, `vertex_normal`, before a normal map bends it. The sun compares each
-/// stored depth with the plane of the mesh's triangle, `face_normal`, turned toward the sun, and a
-/// point or spot light's lookup moves off that triangle where it faces away from the light.
+/// the mesh's own normal, `vertex_normal`, before a normal map bends it. `face_normal` is the
+/// normal of the mesh's triangle, turned toward the camera. Where the triangle faces a light, the
+/// sun compares each stored depth with its plane. Where it faces away, every light's lookup moves
+/// off the triangle's own stored face.
 /// `contact` is the share of the sun's light that the sun's contact shadows let through. `relative`
 /// is the surface's position relative to the camera, and `shadow_offset` a distance from it that
 /// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `to_view`
@@ -2310,6 +2314,15 @@ fn light_surface(
 ) -> vec3f {
     let compensation = multiscatter_compensation(m.specular_blended, dfg);
     let to_sun = -engine_frame.sun_direction.xyz;
+    // A material that draws both faces casts both, so each shadow map holds the face of its mesh
+    // that meets the light first. Behind a triangle that faces away from a light lies its mesh's
+    // face toward the light, as on the far side of a closed shape, not the triangle itself, so the
+    // lookups keep the light's biases: the sun's takes the triangle's normal turned toward the sun,
+    // and the point and spot lights' take none.
+    let both_faces = (u32(material_row.strengths.z) & DOUBLE_SIDED_FLAG) != 0u;
+    let sun_side = select(face_normal, -face_normal, dot(face_normal, to_sun) < 0.0);
+    let sun_face = select(face_normal, sun_side, both_faces);
+    let own_face = select(face_normal, vec3f(0.0), both_faces);
     // The sun's shadow reads the point that the surface names, which a card moves to the surface
     // that it shows. Every other light and probe reads the point itself.
     let shadow_point = relative + shadow_offset;
@@ -2322,7 +2335,7 @@ fn light_surface(
     // the surface itself in its way.
     let seen = shadow_point + engine_frame.shadow_origin.xyz;
     let facing = dot(normal, to_sun) > 0.0;
-    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), face_normal, to_sun) * select(1.0, contact, facing);
+    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
 #else
     // A surface that faces away from the sun gets none of its light whatever the shadow map
     // holds, so it skips the lookup and the filter's reads. A coat that faces the sun still
@@ -2334,7 +2347,7 @@ fn light_surface(
     let facing = dot(normal, to_sun);
 #endif
     if facing > 0.0 {
-        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, face_normal, to_sun) * contact;
+        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
     }
 #endif
 #endif
@@ -2390,15 +2403,12 @@ fn light_surface(
     gather_back_light(normal, to_sun, sun_color);
     back_indirect = ambient_light(-normal) * occlusion;
 #endif
-    // The point and spot lights lie on either side of the triangle, so they take its normal turned
-    // toward the camera, which faces away from a light that the camera sees the triangle lit through.
-    let seen_face = select(-face_normal, face_normal, dot(face_normal, to_view) >= 0.0);
 #ifdef CUSTOM_LOBE
     // The material's own lobe answers each light, so the cluster's point and spot lights run
     // through the loop of this file.
-    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, seen_face, to_view, compensation, lobe_values);
+    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, own_face, to_view, compensation, lobe_values);
 #else
-    let clustered = clustered_light(m, relative, normal, vertex_normal, seen_face, to_view, compensation);
+    let clustered = clustered_light(m, relative, normal, vertex_normal, own_face, to_view, compensation);
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
     // Screen-space bounce light adds to the ambient and hemisphere lights. It takes the place of
@@ -2487,8 +2497,8 @@ fn light_surface(
 /// camera sees what lies behind it. The exposure and the tone mapping apply, and the scene's fog does
 /// not, as three.js applies them to that material. Only the main directional light's shadows fall on
 /// it. The mesh must receive shadows, so a build without `RECEIVE_SHADOWS` draws nothing.
-/// `face_normal` is the unit normal of the triangle's plane, turned toward the sun, which each
-/// stored depth compares with.
+/// `face_normal` is the unit normal of the triangle's plane, turned toward the camera, which the
+/// sun's shadow lookup takes.
 fn shadow_catcher(s: Surface, input: SurfaceInput, face_normal: vec3f, pixel: vec4f) -> vec4f {
     var shadow = 0.0;
 #ifdef RECEIVE_SHADOWS
@@ -2542,12 +2552,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let face = cross(dpdx(input.relativePosition), dpdy(input.relativePosition));
 #endif
-    // The plane of the mesh's triangle, turned toward the sun: the shadow filter compares each
-    // stored depth with this plane, and the map holds the triangles themselves, so a normal map's
-    // tilt must not move it. The turn gives the plane the side that the light's projection reads.
-    let plane_normal = normalize(
-        select(face, -face, dot(face, engine_frame.sun_direction.xyz) > 0.0),
-    );
+    // The normal of the mesh's triangle, turned toward the camera. The shadow maps hold the
+    // triangles themselves, so the shadow lookups take it, and a normal map's tilt must not move
+    // it: the sun's filter compares each stored depth with the triangle's plane, and a triangle
+    // that faces away from a light moves off its own stored face.
+    let seen_face = normalize(select(-face, face, dot(face, input.viewDirection) >= 0.0));
     // The alpha tests' derivatives come here too, before the shadow-catcher branch: a derivative
     // must run in uniform control flow, and everything after the branch depends on it.
 #ifdef ALPHA_HASH
@@ -2557,7 +2566,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     let alpha_width = fwidth(s.alpha);
 #endif
     if (u32(material_row.strengths.z) & SHADOW_CATCHER_FLAG) != 0u {
-        return shadow_catcher(s, input, plane_normal, pixel);
+        return shadow_catcher(s, input, seen_face, pixel);
     }
     // The material's dielectric specular values, times its specular maps in the MAPS builds.
     var specular = material_row.specular;
@@ -2671,7 +2680,6 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // away from the sun, the march runs through the surface itself and always finds it in the way,
     // as on grass that lights both faces as an upper face, seen against the light. Such a face, and
     // a material that leaves contact shadows out, keep all of the sun past them.
-    let seen_face = select(-face, face, dot(face, input.viewDirection) >= 0.0);
     let toward_sun = dot(seen_face, engine_frame.sun_direction.xyz) < 0.0;
     let takes_contact = (u32(material_row.strengths.z) & NO_CONTACT_SHADOWS_FLAG) == 0u;
     let contact = select(1.0, screen.values.w, toward_sun && takes_contact);
@@ -2705,7 +2713,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         ambient_normal,
 #endif
         input.normal,
-        plane_normal,
+        seen_face,
         input.viewDirection,
         dfg,
         s.irradiance * engine_frame.output.exposure,

@@ -22,3 +22,18 @@ export const CUBE_SHADOW = [-0.095, 0.105, 0.012] as const;
 /** The top of the floor, and a box standing on it beside the second ring, whose shadow falls away. */
 export const FLOOR_TOP = -0.014;
 export const BOX = { size: 0.012, position: [0.115, FLOOR_TOP + 0.006, 0.05] } as const;
+/**
+ * The scene's sun in its `?sun` view, from behind and above the rings: the jade ring's side toward
+ * the camera faces away from it, and the floor and the box's top face it.
+ */
+export const SUN_DIRECTION = [0, -0.6, 1] as const;
+/**
+ * A point on the jade ring's side toward the camera that the sun shines through, and the small
+ * cube 3.5 cm from it toward the sun, past the ring's tube, whose shadow falls on it.
+ */
+export const SUN_CUBE_SHADOW = [-0.09, 0.0975, 0.0134] as const;
+export const SUN_CUBE = [-0.09, 0.1155, -0.0166] as const;
+/** A point of the floor that the sun lights, clear of every shadow, at the left of the view. */
+export const SUN_FLOOR = [-0.142, FLOOR_TOP, 0.06] as const;
+/** The box's center in the `?sun` view, right of the rings' shadows on the floor. */
+export const SUN_BOX = [0.15, FLOOR_TOP + BOX.size / 2, -0.02] as const;

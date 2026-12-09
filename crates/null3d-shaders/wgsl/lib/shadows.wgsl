@@ -156,34 +156,63 @@ fn bias_offset(normal: vec3f, to_light: vec3f, biases: vec2f, texel: f32) -> vec
 /// between two faces of a coarse mesh within the filter's reach.
 const OWN_FACE_MARGIN: f32 = 1.0;
 
-/// How far a receiver whose triangle faces away from a point or spot light moves before its
-/// lookup, relative to its position. Casters draw their faces that point away from the light, so
-/// the tile holds that triangle itself, moved toward the light by the casters' move. Such a
-/// receiver is the side of a closed mesh that the light shines through, or the band at the edge of
-/// a smooth-shaded mesh's light where its flat faces turn away from the light first. It moves along
-/// its triangle's normal, turned toward the light, until it clears its own stored face over the
-/// whole filter. The tile stores depth along its view, so a face's stored depth rises toward the
-/// light across the texels that the filter reads by the face's tilt across the tile's image, which
-/// a face square to the light has too, away from the tile's center. The move covers that rise over
-/// the filter's reach, the casters' move and a margin. `face_normal` is the triangle's unit normal,
-/// facing away from the light, `texel` the tile's texel at the point, and `view_proj` the tile's
-/// matrix. A smooth normal would give each flat face of a coarse mesh another share of the rise, so
-/// each face would come out lit or shadowed in a cell of its own.
-fn own_face_offset(face_normal: vec3f, to_light: vec3f, texel: f32, view_proj: mat4x4f) -> vec3f {
+/// How far a receiver whose triangle faces away from a light moves before its lookup, relative to
+/// its position. Casters draw their faces that point away from the light, so the shadow map holds
+/// that triangle itself, moved toward the light by the casters' move. Such a receiver is the side
+/// of a closed mesh that the light shines through, or the band at the edge of a smooth-shaded
+/// mesh's light where its flat faces turn away from the light first. It moves along its triangle's
+/// normal, turned toward the light, until it clears its own stored face over the whole filter. The
+/// map stores depth along its view, so a face's stored depth rises toward the light across the
+/// texels that the filter reads by the face's tilt across the map's image. A spot or point light's
+/// face square to the light has that tilt too, away from the tile's center. The move covers that
+/// rise over the filter's reach, the casters' move and a margin. `face_normal` is the triangle's
+/// unit normal, facing away from the light, `texel` the map's texel at the point, `view_proj` the
+/// map's matrix, perspective or orthographic, and `taps` the filter's square. A smooth normal
+/// would give each flat face of a coarse mesh another share of the rise, so each face would come
+/// out lit or shadowed in a cell of its own.
+fn own_face_offset(
+    face_normal: vec3f,
+    to_light: vec3f,
+    texel: f32,
+    view_proj: mat4x4f,
+    taps: f32,
+) -> vec3f {
     let up = -face_normal;
-    // The tile's axes across its image and along its view, from the rows of its matrix.
+    // The map's axes across its image, and its view's axis from the matrix's last row, which an
+    // orthographic view leaves empty: its axis is the light's direction.
     let across = normalize(vec3f(view_proj[0].x, view_proj[1].x, view_proj[2].x));
     let down = normalize(vec3f(view_proj[0].y, view_proj[1].y, view_proj[2].y));
-    let along = normalize(vec3f(view_proj[0].w, view_proj[1].w, view_proj[2].w));
-    let axis_cosine = max(dot(along, -to_light), 0.0);
+    let row = vec3f(view_proj[0].w, view_proj[1].w, view_proj[2].w);
+    let perspective = dot(row, row) > 0.0;
+    let axis_cosine = select(1.0, max(dot(normalize(row), -to_light), 0.0), perspective);
     let tilt = abs(dot(across, up)) + abs(dot(down, up));
     let cosine = clamp(dot(up, to_light), 0.0, 1.0);
     // The texels that the filter reads past the point along each axis: the comparison sampler's
     // 2 x 2 texels reach 1, the square of 3 reads 4 x 4 texels, and the square of 5 reads 6 x 6.
-    let taps = shadows.tiles.kernel.z;
     let reach = select(0.5 * (taps + 1.0), 1.0, taps < 3.0);
     let texels = axis_cosine * (reach * tilt + CASTER_OFFSET_TEXELS * cosine) + OWN_FACE_MARGIN;
     return up * (texel * texels);
+}
+
+/// How far a receiver moves before its lookup in a shadow map: by the light's biases along the
+/// mesh's own normal (`bias_offset`), or off its own stored face where its triangle faces away from
+/// the light (`own_face_offset`). `face_normal` is the triangle's unit normal turned toward the
+/// camera, and the other values are those of the two. A material that casts both faces passes its
+/// triangle's normal turned toward the light, or zero, which keeps the biases: its shadow map holds
+/// the face of its mesh that meets the light first, not the triangle that faces away.
+fn receiver_offset(
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    biases: vec2f,
+    texel: f32,
+    view_proj: mat4x4f,
+    taps: f32,
+) -> vec3f {
+    if dot(face_normal, to_light) < 0.0 {
+        return own_face_offset(face_normal, to_light, texel, view_proj, taps);
+    }
+    return bias_offset(mesh_normal, to_light, biases, texel);
 }
 
 /// The plane of a receiver at `relative`, with unit normal `plane_normal` and unit direction `to_light`
@@ -355,14 +384,18 @@ fn sun_biases(cascade: u32) -> vec2f {
 /// How much of the main directional light reaches a point through the light's hero tile, or -1
 /// where the hero's box does not reach the point, which the cascades then shadow. The box holds
 /// the object's own shadow alone, so a point outside it in the light's view sees no caster of the
-/// tile's.
-fn sun_hero(relative: vec3f, mesh_normal: vec3f, to_light: vec3f) -> f32 {
+/// tile's. `face_normal` is the triangle's unit normal turned toward the camera
+/// (`receiver_offset`).
+fn sun_hero(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
     let params = shadows.hero.params;
     if params.w < 0.5 {
         return -1.0;
     }
-    let offset = bias_offset(mesh_normal, to_light, params.yz, params.x);
-    let clip = shadows.hero.view_proj * vec4f(relative + offset, 1.0);
+    let view_proj = shadows.hero.view_proj;
+    let taps = shadows.tiles.kernel.z;
+    let biases = params.yz;
+    let offset = receiver_offset(mesh_normal, face_normal, to_light, biases, params.x, view_proj, taps);
+    let clip = view_proj * vec4f(relative + offset, 1.0);
     if clip.z < 0.0 || clip.z > 1.0 || max(abs(clip.x), abs(clip.y)) > 1.0 {
         return -1.0;
     }
@@ -376,10 +409,10 @@ fn sun_hero(relative: vec3f, mesh_normal: vec3f, to_light: vec3f) -> f32 {
 
 /// How much of the main directional light reaches a point: 1 in full light, 0 in full shadow,
 /// mixed toward full light by the share of its shadow that the light draws.
-fn sun_shadow(relative: vec3f, mesh_normal: vec3f, plane_normal: vec3f, to_light: vec3f) -> f32 {
+fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
     return mix(
         1.0,
-        sun_shadow_unmixed(relative, mesh_normal, plane_normal, to_light),
+        sun_shadow_unmixed(relative, mesh_normal, face_normal, to_light),
         shadows.cascades.biases.w,
     );
 }
@@ -388,12 +421,15 @@ fn sun_shadow(relative: vec3f, mesh_normal: vec3f, plane_normal: vec3f, to_light
 /// `relative` is the point's position relative to the main camera: in another view, its position
 /// relative to that view's camera plus the frame's `shadow_origin`. `mesh_normal` is the surface's
 /// unit normal before a normal map bends it, which moves the point off its own surface before the
-/// lookup, `plane_normal` the unit normal of the triangle's plane turned toward the light, which
-/// each stored depth compares with, and `to_light` the unit direction toward the light.
-fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, plane_normal: vec3f, to_light: vec3f) -> f32 {
+/// lookup, `face_normal` the unit normal of the triangle's plane turned toward the camera, or
+/// toward the light for a material that casts both faces, and `to_light` the unit direction toward
+/// the light. Where the triangle faces the light, each stored depth compares with its plane
+/// (`sun_layer`). Where it faces away, the map holds the triangle itself, and the point moves off
+/// it instead (`receiver_offset`).
+fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
     // The hero object draws its own shadow into a tile of the atlas, fitted tightly to it. A
     // receiver inside that box reads it before the cascades, whose texels are far coarser there.
-    let hero = sun_hero(relative, mesh_normal, to_light);
+    let hero = sun_hero(relative, mesh_normal, face_normal, to_light);
     if hero >= 0.0 {
         return hero;
     }
@@ -429,7 +465,7 @@ fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, plane_normal: vec3f, 
     var clip = vec4f(0.0);
     for (var k = 0u; k < count; k++) {
         if cascade == MAX_CASCADES && k >= first {
-            let at = sun_clip(k, relative, mesh_normal, to_light);
+            let at = sun_clip(k, relative, mesh_normal, face_normal, to_light);
             if sun_holds(at) {
                 cascade = k;
                 clip = at;
@@ -439,28 +475,38 @@ fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, plane_normal: vec3f, 
     if cascade == MAX_CASCADES {
         return 1.0;
     }
-    var lit = sun_layer(cascade, clip, relative, plane_normal, to_light);
+    var lit = sun_layer(cascade, clip, relative, face_normal, to_light);
     // In the band at the cascade's far end, the shadow fades linearly into the next cascade's, which
     // the next box holds there. Only the band's receivers read a second layer.
     let band = shadows.cascades.bands[cascade];
     if cascade == first && cascade + 1u < count && distance > band {
         let next = cascade + 1u;
-        let at = sun_clip(next, relative, mesh_normal, to_light);
+        let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
         if sun_holds(at) {
             let weight = (distance - band) / max(shadows.cascades.ends[cascade] - band, 1e-6);
-            lit = mix(lit, sun_layer(next, at, relative, plane_normal, to_light), min(weight, 1.0));
+            lit = mix(lit, sun_layer(next, at, relative, face_normal, to_light), min(weight, 1.0));
         }
     }
     return mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
 }
 
 /// The clip position in cascade `cascade` of a receiver at `relative`, with the mesh's unit normal
-/// `mesh_normal` and unit direction `to_light` toward the light, after the light's biases at that
-/// cascade's texels move it.
-fn sun_clip(cascade: u32, relative: vec3f, mesh_normal: vec3f, to_light: vec3f) -> vec4f {
+/// `mesh_normal`, its triangle's unit normal `face_normal` turned toward the camera and unit
+/// direction `to_light` toward the light, after `receiver_offset` at that cascade's texels moves
+/// it.
+fn sun_clip(
+    cascade: u32,
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+) -> vec4f {
     let texel = shadows.cascades.texels[cascade];
-    let offset = bias_offset(mesh_normal, to_light, sun_biases(cascade), texel);
-    return shadows.cascades.view_proj[cascade] * vec4f(relative + offset, 1.0);
+    let view_proj = shadows.cascades.view_proj[cascade];
+    let biases = sun_biases(cascade);
+    let taps = shadows.cascades.kernel.z;
+    let offset = receiver_offset(mesh_normal, face_normal, to_light, biases, texel, view_proj, taps);
+    return view_proj * vec4f(relative + offset, 1.0);
 }
 
 /// True when a cascade's box holds the clip position `clip`, with the texels that the filter reads
@@ -472,13 +518,15 @@ fn sun_holds(clip: vec4f) -> bool {
 
 /// How much of the main directional light reaches a receiver through cascade `cascade`, where the
 /// receiver lies at `clip` in the cascade's clip space (`sun_clip`), blended over the filter's
-/// square of texels. `plane_normal` is the unit normal of the receiver's triangle, turned toward
-/// the light, which the filter compares each stored depth with.
+/// square of texels. `face_normal` is the unit normal of the receiver's triangle, turned toward
+/// the camera. Where the triangle faces the light, the filter compares each stored depth with its
+/// plane. Where it faces away, `sun_clip` moved the point off the triangle's own stored face, and
+/// each stored depth compares with the point's own depth.
 fn sun_layer(
     cascade: u32,
     clip: vec4f,
     relative: vec3f,
-    plane_normal: vec3f,
+    face_normal: vec3f,
     to_light: vec3f,
 ) -> f32 {
     var uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
@@ -486,8 +534,11 @@ fn sun_layer(
     // WebGL2 keeps the rows of a drawn texture bottom first.
     uv.y = 1.0 - uv.y;
 #endif
-    let m = shadows.cascades.view_proj[cascade];
-    let plane = receiver_plane(m, relative, plane_normal, to_light, shadows.cascades.kernel.x);
+    var plane = no_plane();
+    if dot(face_normal, to_light) >= 0.0 {
+        let m = shadows.cascades.view_proj[cascade];
+        plane = receiver_plane(m, relative, face_normal, to_light, shadows.cascades.kernel.x);
+    }
     return sun_filtered(shadows.cascades.kernel, uv, cascade, clip.z, plane);
 }
 
@@ -557,8 +608,8 @@ fn cube_face(direction: vec3f) -> u32 {
 /// is the light's first tile. `relative` is the point's position relative to the main camera, as
 /// `sun_shadow` takes it, `mesh_normal` the surface's unit normal before a normal map bends it,
 /// which moves the sample off its own surface, `face_normal` the unit normal of the mesh's
-/// triangle, turned toward the camera, `to_light` the unit direction toward the light, and `gap`
-/// the distance to it.
+/// triangle, turned toward the camera, or zero for a material that casts both faces, `to_light`
+/// the unit direction toward the light, and `gap` the distance to it.
 /// The light's biases are in meters, up to one texel of the tile at the point's distance from the
 /// light (`bias_offset`). A triangle that faces away from the light moves off its own stored face
 /// instead (`own_face_offset`). A point outside its tile's view is lit.
@@ -576,11 +627,10 @@ fn light_shadow(
     // A point light's tile is the face of its cube that the direction from the light points
     // through.
     var tile = first + select(0u, cube_face(-to_light), point_light);
-    var offset = bias_offset(mesh_normal, to_light, params.yz, texel);
-    if dot(face_normal, to_light) < 0.0 {
-        offset = own_face_offset(face_normal, to_light, texel, shadows.tiles.view_proj[tile]);
-    }
-    let moved = relative + offset;
+    let view_proj = shadows.tiles.view_proj[tile];
+    let taps = shadows.tiles.kernel.z;
+    let moved = relative
+        + receiver_offset(mesh_normal, face_normal, to_light, params.yz, texel, view_proj, taps);
     if point_light {
         tile = first + cube_face(moved - (relative + to_light * gap));
     }
