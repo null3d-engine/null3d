@@ -207,7 +207,7 @@ Before `core`, `memory-wait` comes when the browser has refused the engine's mem
 
 A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
 
-An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason.
+An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason. It also ends a start that waits for the engine on its canvas to stop. That stop goes on.
 
 ### Start errors
 
@@ -430,7 +430,7 @@ On an engine started with `input: false`, the code that records the page's input
 
 ### Destroy and start again
 
-A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker. A new engine that asks for low latency on such a canvas runs pipelined, and `engine.mode.latency` says so. One whose sketch would draw where the canvas cannot go fails with [E1419](../errors/E1419.md). Use a new canvas element to change the thread options. That worker ends when the canvas leaves the page or the page goes away.
+A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker. The stop waits for that worker to free its GPU objects. On WebGL2 it waits for the GPU to finish the frames that it was given, so on a slow GPU `destroy()` can take seconds. It waits 30 s at most. A worker that has not answered by then, as on a GPU that hangs, ends. `destroy()` then resolves and logs a warning. A start on that canvas fails with [E1419](../errors/E1419.md), which names the 30 s, and so does a start that waited for the stop. Put a new canvas element in its place. A new engine that asks for low latency on such a canvas runs pipelined, and `engine.mode.latency` says so. One whose sketch would draw where the canvas cannot go fails with [E1419](../errors/E1419.md). Use a new canvas element to change the thread options. That worker ends when the canvas leaves the page or the page goes away.
 
 It also ends when the browser refuses memory for a new engine while no engine runs on the canvas. A new engine on its canvas then fails with [E1419](../errors/E1419.md), as on a canvas whose engine still runs.
 

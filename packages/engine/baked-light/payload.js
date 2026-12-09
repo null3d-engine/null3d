@@ -33,6 +33,14 @@ export const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
 export const LIGHT_MAP_VERSION = 2;
 
 /**
+ * The features that a file may require a reader to understand. A feature joins this set only when
+ * a reader is built with it. Today the format has no required feature: every member of a file is
+ * either read by every reader of its version, or informational, such as `generator` and `extras`.
+ */
+/** @type {Set<string>} */
+export const KNOWN_FEATURES = new Set();
+
+/**
  * The longest side of a light map's payloads: the engine's largest texture, which its limits on
  * the files that it reads set, and which a test keeps equal to them.
  */
@@ -84,16 +92,65 @@ export function bakedLightKind(file, wanted) {
 }
 
 /**
- * Throws when a file's version is not `version`, which `kind` names.
+ * Throws when a file's version lies outside the window that its kind reads. `current` is the
+ * kind's present major version and `oldest` the oldest one that the reader still takes, which is
+ * `current` until a breaking change moves it. The version is a major version: it changes only
+ * when a reader built before the change would read the file wrongly.
  *
  * @param {Record<string, unknown>} file
- * @param {number} version
  * @param {string} kind
+ * @param {number} current The kind's present major version.
+ * @param {number} [oldest] The oldest major version that the reader takes.
  */
-export function requireVersion(file, version, kind) {
-	if (file.version === version) return;
-	if (file.version === undefined) throw new Error('it has no version');
-	throw new Error(`its version is ${quote(file.version)}, and ${kind} takes version ${version}.`);
+export function requireVersion(file, kind, current, oldest = current) {
+	const version = file.version;
+	if (version === undefined) throw new Error('it has no version');
+	if (
+		typeof version !== 'number' ||
+		!Number.isInteger(version) ||
+		version < oldest ||
+		version > current
+	)
+		throw new Error(
+			`its version is ${quote(version)}, and ${kind} takes ${versionWindow(current, oldest)}.`,
+		);
+}
+
+/**
+ * A version window as a reader's error names it: one version, or a range of them.
+ *
+ * @param {number} current
+ * @param {number} oldest
+ */
+function versionWindow(current, oldest) {
+	if (oldest === current) return `version ${current}`;
+	return current === oldest + 1
+		? `version ${oldest} or ${current}`
+		: `versions ${oldest} to ${current}`;
+}
+
+/**
+ * Throws when a file names a required feature that this reader does not understand, as glTF's
+ * `extensionsRequired` refuses an extension that a reader lacks. A file without `requires`, or
+ * with an empty list, requires no feature. Every entry is a name, and every name must be one that
+ * [`KNOWN_FEATURES`] holds. A member that only adds information does not belong here: it travels
+ * under `generator` or `extras`, which every reader ignores.
+ *
+ * @param {Record<string, unknown>} file
+ */
+export function requireFeatures(file) {
+	const requires = file.requires;
+	if (requires === undefined) return;
+	if (!Array.isArray(requires))
+		throw new Error(`its requires is ${quote(requires)}, and it takes a list of feature names`);
+	for (const feature of requires) {
+		if (typeof feature !== 'string')
+			throw new Error(`its requires holds ${quote(feature)}, and every feature is a name`);
+		if (!KNOWN_FEATURES.has(feature))
+			throw new Error(
+				`it requires the "${feature}" feature, which this reader does not understand`,
+			);
+	}
 }
 
 /**
@@ -118,7 +175,8 @@ export function readLightMap(text) {
  * @returns {import('./payload').LightMapFile}
  */
 export function readLightMapObject(file) {
-	requireVersion(file, LIGHT_MAP_VERSION, 'a light map');
+	requireVersion(file, 'a light map', LIGHT_MAP_VERSION);
+	requireFeatures(file);
 	const width = side(file.width, 'width');
 	const height = side(file.height, 'height');
 	const encoding = file.encoding;

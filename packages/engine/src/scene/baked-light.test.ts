@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LIGHT_MAP_LONGEST_SIDE } from '../../baked-light/payload.js';
+import { LIGHT_MAP_LONGEST_SIDE, requireVersion } from '../../baked-light/payload.js';
 import * as stats from '../../baked-light/stats.js';
 import { directionSrgbBytes } from '../../baked-light/stats.js';
 import {
@@ -843,6 +843,41 @@ test('a version that the engine does not read is named', () => {
 	expect(refusal(changed('light-map', 'version', '1'))).toBe(
 		'its version is 1, and a light map takes version 2.',
 	);
+	expect(refusal(changed('light-map', 'version', '"2"'))).toBe(
+		'its version is "2", and a light map takes version 2.',
+	);
+});
+
+test('a version window reads its oldest and current majors, and refuses a neighbour', () => {
+	const file = (version: number) => ({ version });
+	// The next breaking change leaves the present major readable beside the new one.
+	expect(() => requireVersion(file(3), 'a light map', 3, 2)).not.toThrow();
+	expect(() => requireVersion(file(2), 'a light map', 3, 2)).not.toThrow();
+	expect(() => requireVersion(file(1), 'a light map', 3, 2)).toThrow(
+		'its version is 1, and a light map takes version 2 or 3.',
+	);
+	expect(() => requireVersion(file(4), 'a light map', 3, 2)).toThrow(
+		'its version is 4, and a light map takes version 2 or 3.',
+	);
+	// A window wider than one step names its ends.
+	expect(() => requireVersion(file(1), 'a light map', 4, 2)).toThrow(
+		'its version is 1, and a light map takes versions 2 to 4.',
+	);
+});
+
+test('a file that requires a feature this reader lacks is refused, and names it', () => {
+	const withRequires = (requires: string) =>
+		fixture('light-map').replace('"radianceFile"', `"requires": ${requires},\n\t"radianceFile"`);
+	expect(refusal(withRequires('["a-new-member"]'))).toBe(
+		'it requires the "a-new-member" feature, which this reader does not understand',
+	);
+	// An empty list, or no list, requires nothing.
+	expect(readBakedLight(withRequires('[]')).kind).toBe('light-map');
+	expect(readBakedLight(fixture('light-map')).kind).toBe('light-map');
+	expect(refusal(withRequires('"a-new-member"'))).toBe(
+		'its requires is "a-new-member", and it takes a list of feature names',
+	);
+	expect(refusal(withRequires('[1]'))).toBe('its requires holds 1, and every feature is a name');
 });
 
 test('a file of another kind or another format is named', () => {
