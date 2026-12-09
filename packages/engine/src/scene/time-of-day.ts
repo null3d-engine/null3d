@@ -170,6 +170,8 @@ const SUN_INTENSITY = 3.2;
 /** The moon's light: its linear color, its intensity, and its lowest elevation in degrees. */
 const MOON_COLOR: Vec3 = [0.55, 0.68, 1];
 const MOON_INTENSITY = 0.4;
+/** The fog's glow toward the sky's sun once the sun has set. */
+const NIGHT_GLOW = 0.3;
 /**
  * The moon's lowest height, in degrees. The analytic sky and its main light keep the moon at least
  * this high, so the night sky's horizon does not glow. The physical model's main light instead
@@ -298,6 +300,9 @@ export function timeOfDay(
 		}
 	}
 
+	// The sun's light and its glow in the fog go out over its last degree above the horizon, so the
+	// hand-over to the moon at the horizon happens with no light to jump.
+	const setting = smoothstep(0, 1, elevation);
 	const light = out.light;
 	if (elevation > 0) {
 		// The sun's light, reddened by the air it crosses, and fading as it nears the horizon.
@@ -307,7 +312,7 @@ export function timeOfDay(
 		light.direction[1] = -SUN[1];
 		light.direction[2] = -SUN[2];
 		scale(light.color, FEX, 1 / peak);
-		light.intensity = SUN_INTENSITY * peak * smoothstep(-1, 6, elevation);
+		light.intensity = SUN_INTENSITY * peak * smoothstep(-1, 6, elevation) * setting;
 	} else {
 		// The moon, brightening as the dusk deepens.
 		light.direction[0] = -MOON[0];
@@ -345,7 +350,7 @@ export function timeOfDay(
 	scale(ambient, ambient, 1 / brightest);
 	out.hours = hour;
 	out.skyIntensity = skyIntensity;
-	out.fog.sunGlow = elevation > 0 ? mix(1.5, 0.5, haze) : 0.3;
+	out.fog.sunGlow = mix(NIGHT_GLOW, mix(1.5, 0.5, haze), setting);
 	out.ambient.intensity = Math.PI * brightest;
 	out.exposure = between(EXPOSURE, elevation, 1, false);
 	return out;

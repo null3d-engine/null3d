@@ -859,6 +859,7 @@ export class WebGPUBackend {
 				layer,
 				readback,
 				noise,
+				this.canvasTarget !== undefined,
 			);
 		} else code.run(this.device, texture, this.images.generator(id)[0]);
 	}

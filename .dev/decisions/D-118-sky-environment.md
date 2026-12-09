@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: M2-EX14; the rule for when a map draws again is M3-R10. The cloud devices have run only the plan of 7 stages, not the 20 stages.
 
-Summary: `assets.skyEnvironment()` makes an environment of the sky that `scene.setBackground({ sky })` draws, and the map follows the sky with no further call. The engine core refreshes it in 20 stages, one a frame, so no frame waits for the whole map. Each stage draws one cube face or a few, and on a software GPU the longest stage takes under 6 ms. Frames draw with the old map until the last stage copies every new level in at once. The diffuse light changes in the same frame. The new light shows 19 frames after the move's frame. A map draws again only for a change that a viewer would see, and once more when its sun comes to rest. The helper `timeOfDay(hours or preset)` works out the sun, the sky, the main light, the fog, an ambient light and the exposure from one value. It returns values, which the sketch applies to its own objects. At night the sky's own sun stands at the moon's place, so the night sky is a dim navy blue, not black. As night falls, the sunset's sky fades straight into the moon's sky ([The night sky](#the-night-sky)).
+Summary: `assets.skyEnvironment()` makes an environment of the sky that `scene.setBackground({ sky })` draws, and the map follows the sky with no further call. The engine core refreshes it in 20 stages, one a frame, so no frame waits for the whole map. Each stage draws one cube face or a few, and on a software GPU the longest stage takes under 6 ms. Frames draw with the old map until the last stage hands the new levels over. Over the next 20 frames, the map's levels and its diffuse light blend into the new ones, an even share a frame, so a moving sun never steps the reflections ([Blending each refresh in](#blending-each-refresh-in)). The new light starts to show 20 frames after the move's frame, and shows in full 39 frames after it. A map draws again only for a change that a viewer would see, and once more when its sun comes to rest. The helper `timeOfDay(hours or preset)` works out the sun, the sky, the main light, the fog, an ambient light and the exposure from one value. It returns values, which the sketch applies to its own objects. At night the sky's own sun stands at the moon's place, so the night sky is a dim navy blue, not black. As night falls, the sunset's sky fades straight into the moon's sky ([The night sky](#the-night-sky)).
 
 ## Question
 
@@ -45,11 +45,11 @@ A sky map refreshes during play, so it cannot take one long frame at each move o
    - Stages 6 to 18 filter the levels: level 1 in 6 stages of one face, level 2 in 3 stages of 2 faces, level 3 in 2 stages of 3 faces, and levels 4 and 5 in one stage each.
    - Stage 19 copies all six levels into the map.
 
-Until the last stage, the new levels wait in a buffer that frames do not read. So no frame draws a half-made map. The first fill records all 20 stages in one frame, the frame after the generator's code arrives, as for the room. A refresh records one stage a frame. A change during a refresh waits until it ends. Then the next refresh starts with the sky as it is then.
+Until the last stage, the new levels wait in a buffer that frames do not read. So no frame draws a half-made map. The first fill records all 20 stages in one frame, the frame after the generator's code arrives, as for the room. Its last stage copies the levels into the map. A refresh records one stage a frame, and its last stage hands the levels to a blend ([Blending each refresh in](#blending-each-refresh-in)). A change during a refresh waits until it ends. Then the next refresh starts with the sky as it is then.
 
 The thread that draws plans the stages (`skyStages` in `packages/engine/src/gpu/environment-steps.ts`), and both GPU paths follow that one plan. The core only counts them: `assets.skyEnvironment()` passes the count, which a unit test checks against the plan.
 
-The core records the stages, so it knows the frame in which the new levels arrive. It switches the diffuse light in that frame. So reflections and diffuse light change together.
+The core records the stages and the blend's steps, so it knows how far each frame's levels have come. It eases the diffuse light by the same share in the same frame. So reflections and diffuse light change together. The new light enters at the hand-over, never when its capture lands. A fill's light capture can land a frame or two before the copy. A map that took it then stepped its diffuse light ahead of the levels that frames still drew.
 
 A first refresh at a lower size, then a finer one, is not needed: every stage stays under about 1.1 ms on a Mac, and under 6 ms on a software GPU.
 
@@ -86,6 +86,40 @@ Both plans ran on a Mac, with the load at 7 to 9. The 7 stages ran at main's dc0
 - The software GPU pays for texels, as a phone's GPU does. Its costliest stage falls to a fifth or a sixth. Its whole refresh costs about the same: 73.6 ms and 66.7 ms of WebGL2's GPU time.
 - The split does not change the light. The levels lie as far from the finer filter in both plans, to the last digit (see [The filter's directions](#the-filters-directions)).
 - On WebGL2 the browser puts off the upload of the map from its pixel buffer. It runs it when a draw reads the map, or when a later call writes the buffer. The engine's frame reads the map just after the copy. A test page that does not read it charges the upload to the next refresh's first stage. That stage then takes 1.85 ms of GPU time on a Mac, against 0.21 ms for the next face. So the test page reads the map after the copy, as a frame does, in both plans' runs above.
+
+### Blending each refresh in
+
+A map that swapped its levels in at once stepped every reflection at each refresh. The Lighthouse demo moves its sun in every frame, and its sea is a smooth standard material (roughness 0.3) that mirrors the sky. Its sea dropped by up to 13 levels of 255 in one frame at every swap, about 3 times a second, against about 0.3 levels in a frame between swaps. The diffuse light already eased in over 20 frames, so only the reflections stepped. The owner chose a cross-fade of the reflections over the same span as the diffuse light.
+
+| Option | Verdict |
+| --- | --- |
+| Blend steps in the generator: after the hand-over, one small draw a frame moves every level of the map a share of the way toward the new levels | Chosen |
+| Keep the old levels in a second cube, and let every material mix the two cubes by a weight a frame | Rejected. Every material's environment sample would change, and the frame's group of bindings would gain a cube on both paths. That rebuilds the whole shader set and doubles the reflection's texture reads while a blend runs, for one kind of environment |
+
+How the blend runs:
+
+- **The hand-over.** A refresh's last stage copies the finished levels into a cube of new levels beside the map, in place of the map. That frame draws with the old map.
+- **The steps.** Each of the next 20 frames draws every level of the map from the map and the new levels, a share of the way between them, and copies the result into the map. Step `k` of `n` moves `1 / (n - k + 1)` of what is left, so the map holds `k / n` of the way after it, and the new levels exactly after the last. The map itself holds the old levels, so the blend needs one more cube, not two.
+- **Shared-exponent texels.** The map is `rgb9e5ufloat`, which no path renders into. The blend's draw packs its texels into the stages' `rgba8unorm` target, as every stage does, and the texels go into the map through a buffer. On WebGPU each level goes through the strip that the chain uses, in the same frame. On WebGL2 a pack and its unpack never share a frame ([implementation notes](../implementation-notes.md#browser-faults)). So the hand-over draws step 1, and each step unpacks the step that the frame before drew, then draws the next. Both paths show step `k` in the same frame.
+- **Beside the next refresh.** A blend writes only the map, so the next refresh can run during it. A refresh takes 20 frames, so its hand-over comes in the frame of the blend's last step at the earliest. The core records the blend's step first in its frame.
+- **The first fill** still copies into the map at once, so the first frame that draws with the map has its light.
+- **A capture** that draws the frame again (`engine.captureFrame()`) skips the blend's steps, since the map already holds that frame's step. A step moves the map from where it stands, so running it twice would move it twice.
+- **The numbering.** A blend's steps are `SkyMapStep` commands numbered after the fill's stages: the hand-over is stage 20 and step `k` is stage `20 + k`. A step names no sky. The thread that draws reads the step from the number (`blendStep` in `packages/engine/src/gpu/environment-steps.ts`).
+
+The cost while the sun moves is a fill's stage and a blend step a frame. The sky map cost test (`tests/image/sky-map-cost.spec.ts`) times the hand-over and each step after the fill's stages. It ran on the M-series MacBook Pro, in Chrome, on the branch's code before its commit (base cc54533c9), with the 5-minute load at 10. Each figure is the median of 8 refreshes:
+
+| Path | Each blend step, from its call to the GPU's end | The hand-over | A fill's stages, for comparison |
+| --- | --- | --- | --- |
+| WebGPU | 0.35 to 0.40 ms | 0.28 ms | 0.37 to 0.88 ms |
+| Compatibility mode | 0.34 to 0.36 ms | 0.28 ms | 0.33 to 0.86 ms |
+| WebGL2 | 0.63 to 0.70 ms; the last, which only unpacks, 0.88 ms | 0.74 ms | 0.62 to 1.37 ms |
+| WebGL2, timer queries | 0.05 to 0.06 ms; the last 0.02 ms | 0.04 ms | 0.13 to 0.51 ms |
+
+A step's time from its call to the GPU's end is mostly the wait for the GPU's end, which every stage pays: by WebGL2's timer queries a step takes a tenth of a fill's stage. So a frame that runs both pays about a tenth more than before.
+
+**On screen.** A frame-exact recording of the Lighthouse demo at dusk (6.3 s from 3.83 s in, at High, 30 frames a second, on the same Mac in Chrome on WebGPU) measured the mean light of a patch of sea, x 0 to 500 and y 850 to 1,050. Before the blend, the patch dropped by 1.1 to 11.3 levels of 255 in one frame at each swap, every 10 frames, against a median of 0.26 levels between swaps. With the blend, no frame stands out from those around it. The largest change in one frame is 2.4 levels, in an even slide of about 20 frames while the sun sets fastest. The spread of the whole frame's change from one frame to the next fell from 2.23 to 0.15.
+
+The blend keeps a cube of the map's levels, 2.1 MB, on both paths. WebGL2 also keeps a pixel pack buffer of 2.1 MB for the step on its way into the map. The engine counts both in its GPU memory figures.
 
 ### The diffuse light
 
@@ -140,11 +174,11 @@ Each figure is the median of 8 refreshes. The longest single stages were 7.97 ms
 - On every path of both devices, the new sky's light showed 6 frames after the move, as on a Mac.
 - The cloud devices have not run the 20 stages.
 
-**Time to the new light.** The sky refresh test (`tests/image/sky-refresh.spec.ts`) moves the sun and captures every frame after the move, with the drawing held to 20 frames a second. On all three tiers, the mirror sphere's reflection and the rough sphere's diffuse light keep the old light for the move's frame and the next 18. Both show the new light from the 19th frame after the move. At 60 frames a second, that is 317 ms from the move. When a refresh is under way at the move, it takes up to 39 frames, 650 ms. With 7 stages, the new light showed from the 6th frame, 100 ms after the move.
+**Time to the new light.** The sky refresh test (`tests/image/sky-refresh.spec.ts`) moves the sun and captures every frame after the move, with the drawing held to 20 frames a second. On all three tiers, the mirror sphere's reflection and the rough sphere's diffuse light keep the old light for the move's frame and the next 19. From the 20th frame after the move, both move a twentieth of the way a frame, in linear light, and show the new light whole from the 39th frame. At 60 frames a second, that is 333 ms and 650 ms from the move. When a refresh is under way at the move, the new light can take up to 39 frames to start. Before the blend, both showed the new light whole from the 19th frame; with 7 stages, from the 6th frame.
 
 **A sky that keeps moving** past a step faster than a fill takes keeps the map drawing, one stage a frame. That costs under 1.1 ms of GPU time per frame on a Mac. A sketch that moves the sun in steps pays only after each step ([A map draws again only for a change that shows](#a-map-draws-again-only-for-a-change-that-shows)).
 
-**Memory.** Beside its 2 MB map, a sky map keeps its chain of 9 levels (2.1 MB) and the texture that the stages draw into (1,536 x 511 texels, 3.1 MB). It also keeps its levels on their way into the map: on WebGPU a buffer of 2.1 MB and a strip of 1.6 MB, on WebGL2 two pixel pack buffers of 2.1 MB. That is about 9 MB in all. The engine counts them in its GPU memory figures, and frees them with the map.
+**Memory.** Beside its 2 MB map, a sky map keeps its chain of 9 levels (2.1 MB), the cube of new levels that a blend reads (2.1 MB) and the texture that the stages draw into (1,536 x 511 texels, 3.1 MB). It also keeps its levels on their way into the map: on WebGPU a buffer of 2.1 MB and a strip of 1.6 MB, on WebGL2 three pixel pack buffers of 2.1 MB. That is about 11 MB in all on WebGPU and 13 MB on WebGL2. The engine counts them in its GPU memory figures, and frees them with the map.
 
 **Allocation.** `bun run bench:allocation --sky-environment` lights S1 with the sky's environment and moves the sun in every frame. So a stage that draws runs in 19 of every 20 frames. The sky map's places stay within their budgets on both paths. Each stage makes one object that the browser returns: on WebGPU its render pass's encoder, 15 bytes per frame on average, and on WebGL2 its fence, 15 bytes per frame. Three places need care to allocate nothing:
 
@@ -279,7 +313,7 @@ A stage costs about 1 ms of GPU time on a MacBook Pro (the sections above). So a
 
 ## Decision
 
-- `assets.skyEnvironment()` makes the map of the scene's sky, which follows the sky with no call. The core refreshes it in 20 stages split by cube faces, one a frame.
+- `assets.skyEnvironment()` makes the map of the scene's sky, which follows the sky with no call. The core refreshes it in 20 stages split by cube faces, one a frame, and blends each refresh's levels and diffuse light in over the next 20 frames.
 - The sky map's filter takes 128 directions at level 1, and its chain 2 x 2 directions.
 - A map draws again only for a change that a viewer would see, and once more when its sun comes to rest.
 - `timeOfDay` returns the values of a time of day, and the docs show how to apply them.
@@ -287,6 +321,7 @@ A stage costs about 1 ms of GPU time on a MacBook Pro (the sections above). So a
 ## Consequences
 
 - The cloud's S24 and iPad 10th have run only the plan of 7 stages ([Data](#data)). Three of its stages passed 4 ms there, by figures that include the wait for the GPU's end. They are the S24's stages 1 and 5 on WebGL2, and the iPad's stage 0 in compatibility mode. The `sky` plan has not run the 20 stages on the cloud's S24, nor on the owner's S24+ (WebGPU and WebGL2) and iPad. The S24's level 5 may still pass 4 ms, since no split by faces shortens it. Only a split of each texel's directions over frames would.
-- A refresh takes 20 frames, so the light lags a moved sun by about 320 ms at 60 frames a second. On a Mac, the 20 stages take twice the GPU time of 7, though no frame's share grows.
-- Each sky map keeps about 9 MB of GPU memory for its stages. A second sky map is rarely useful, since every sky map shows the one sky.
+- A refresh takes 20 frames, and its blend 20 more, so the light starts to follow a moved sun about 330 ms later at 60 frames a second, and is whole about 650 ms later. On a Mac, the 20 stages take twice the GPU time of 7, though no frame's share grows.
+- A sun that moves in every frame pays a blend step in each frame beside a fill's stage. The blend's steps have not run on phones.
+- Each sky map keeps about 11 MB of GPU memory for its stages and its blend, 13 MB on WebGL2. A second sky map is rarely useful, since every sky map shows the one sky.
 - The sky model has three copies: the shaders' `null3d::atmosphere`, the core's `sky_light.rs` for the diffuse light, and the clear sky in `time-of-day.ts`. A change to three.js's sky must change all three. The sky refresh test and the time-of-day image tests compare the first two, through the rough sphere's diffuse light.
