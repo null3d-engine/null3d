@@ -2,6 +2,8 @@
 // yaws by a fixed step for a set of sketch frames, then holds, so every run draws the same move.
 // The floor carries a one-texel checker at a grazing angle, which shimmers without the resolve.
 // ?taa=0 starts the resolve off, and ?still=1 keeps the camera still so its history can converge.
+// The page compares frames of play, so the sketch holds the whole render scale with the frame-budget
+// governor off: a governor step on a slow frame would change what the resolve's history holds.
 import { defineSketch, type MeshArrays } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -54,7 +56,9 @@ function stone(): Uint8Array {
 	return data;
 }
 
-export default defineSketch(({ scene, materials, geometry, textures, post, time, page }) => {
+export default defineSketch((context) => {
+	const { scene, materials, geometry, textures, post, time, page, quality } = context;
+	quality.set({ minRenderScale: 1, maxRenderScale: 1, governor: false });
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#0a0c10');
 	const camera = scene.createPerspectiveCamera({

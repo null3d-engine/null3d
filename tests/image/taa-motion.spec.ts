@@ -74,7 +74,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		const first = await still(page, gpu);
 		const second = await still(page, gpu);
 		console.log(
-			`TAA still ${gpu}: change ${first.stillChange.toFixed(2)} levels, hashes ${first.firstHash}/${first.secondHash}`,
+			`TAA still ${gpu}: change ${first.stillChange.toFixed(2)} levels, hashes ${first.firstHash}/${first.secondHash} then ${second.firstHash}/${second.secondHash}`,
 		);
 		// The same sketch frame, so the comparison holds the same offsets.
 		expect(first.firstFrame).toBe(60);
