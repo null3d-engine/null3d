@@ -1,4 +1,4 @@
-# D-459: Ambient occlusion on flat surfaces
+# D-461: Ambient occlusion on flat surfaces
 
 Status: decided and built: the horizon search of ambient occlusion reads each sample's depth along the searching texel's depth slope. Found in the time-of-day demo.
 
