@@ -2922,7 +2922,15 @@ async function startEngine(
 			if (Atomics.load(slots, Slot.Running) === 0) return;
 			const sketch = threads?.sketch;
 			if (!sketch) return;
-			const worker = startEngineWorker(newGltfWorker).worker;
+			let worker: Worker;
+			try {
+				worker = startEngineWorker(newGltfWorker).worker;
+			} catch (error) {
+				// The browser refused the worker at once, as for an address it cannot read. The loads
+				// that wait for a parse fail rather than wait for a worker that never starts.
+				sketch.send({ type: 'gltf-failed', message: messageOf(error) });
+				return;
+			}
 			gltfHelper = worker;
 			const channel = new MessageChannel();
 			worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
