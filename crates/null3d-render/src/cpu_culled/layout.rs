@@ -560,8 +560,11 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let pipeline = if shadows.any() && object & flags::RECEIVE_SHADOWS != 0 {
-                settings.receiving(pipeline)
+            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let pipeline = if pipeline.template == template::DEBUG_VIEW {
+                settings.receiving(pipeline, receives)
+            } else if receives {
+                settings.receiving(pipeline, true)
             } else {
                 pipeline
             };

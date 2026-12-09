@@ -4,12 +4,14 @@
 import { createHash } from 'node:crypto';
 import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
 import { encodeOnce, groupHash } from './encoder-pool.js';
+import { roundedTexcoords } from './geometry.js';
 import { pixelsKey } from './images.js';
+import { slotCoordinates, transformOf, uvTriangles } from './mesh-reader.js';
 import { WRAP } from './padding.js';
 
-/** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { Accessor, Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { Codec, EncodedTexture, TextureKind } from './encoder.js' */
-/** @import { CoverageGroup, WrapCode } from './padding.js' */
+/** @import { CoverageGroup, AlphaRule, WrapCode } from './padding.js' */
 
 /** The folder of the texture files, beside the models, unless a command names another. */
 export const TEXTURE_FOLDER = 'textures';
@@ -156,19 +158,15 @@ export const codecFor = (kind, quality) =>
  */
 
 /**
- * The texture coordinates that a material slot reads: its set and its KHR_texture_transform.
+ * The texture coordinates that a material slot reads, as a key: its set and its
+ * KHR_texture_transform.
  *
  * @param {TextureInfo | null} info
  */
 function coordinates(info) {
 	if (!info) return '';
-	const transform = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
-	return JSON.stringify([
-		transform?.getTexCoord() ?? info.getTexCoord(),
-		transform?.getOffset() ?? [0, 0],
-		transform?.getRotation() ?? 0,
-		transform?.getScale() ?? [1, 1],
-	]);
+	const { set, offset, rotation, scale } = slotCoordinates(info);
+	return JSON.stringify([set, offset, rotation, scale]);
 }
 
 /**
@@ -450,7 +448,7 @@ export function runImages(pngKey = async (png) => pixelsKey(png)) {
 	};
 	return {
 		add(doc) {
-			for (const [texture, groups] of textureCoverage(doc)) {
+			for (const [texture, groups] of storedCoverage(doc)) {
 				const image = texture.getImage();
 				if (!image) continue;
 				const hash = bytesHash(image);
@@ -563,86 +561,6 @@ const WRAP_CODES = new Map([
 	[10497, WRAP.repeat],
 ]);
 
-/** glTF's primitive modes. */
-const MODE = { points: 0, lines: 1, lineLoop: 2, lineStrip: 3, triangles: 4, strip: 5, fan: 6 };
-
-/**
- * The corners of each triangle that a primitive draws, as vertex indices, three per triangle.
- * Strips and fans become their triangles. A point becomes a triangle whose corners meet, and a
- * line one whose corners lie on it, so the texels they read count as island too.
- *
- * @param {number} mode
- * @param {(k: number) => number} vertex The vertex of the primitive's k-th index.
- * @param {number} count The primitive's indices.
- * @returns {number[]}
- */
-function triangleCorners(mode, vertex, count) {
-	/** @type {number[]} */
-	const out = [];
-	const v = vertex;
-	if (mode === MODE.triangles)
-		for (let k = 0; k + 2 < count; k += 3) out.push(v(k), v(k + 1), v(k + 2));
-	else if (mode === MODE.strip)
-		for (let k = 0; k + 2 < count; k++) out.push(v(k), v(k + 1), v(k + 2));
-	else if (mode === MODE.fan) for (let k = 1; k + 1 < count; k++) out.push(v(0), v(k), v(k + 1));
-	else if (mode === MODE.points) for (let k = 0; k < count; k++) out.push(v(k), v(k), v(k));
-	else if (mode === MODE.lines)
-		for (let k = 0; k + 1 < count; k += 2) out.push(v(k), v(k + 1), v(k + 1));
-	else {
-		for (let k = 0; k + 1 < count; k++) out.push(v(k), v(k + 1), v(k + 1));
-		if (mode === MODE.lineLoop && count > 1) out.push(v(count - 1), v(0), v(0));
-	}
-	return out;
-}
-
-/**
- * A slot's texture transform as the engine applies it: each coordinate rotated, then scaled,
- * then offset. That order matches three.js, and differs from the glTF extension's only for a
- * rotated map with a scale that differs between its axes. A slot with no rotation needs no sine
- * or cosine, so its coordinates do not depend on how a machine rounds them.
- *
- * @param {{ offset: number[], rotation: number, scale: number[] }} transform
- * @returns {(u: number, v: number, out: Float32Array, at: number) => void}
- */
-function transformOf({ offset, rotation, scale }) {
-	const [ox = 0, oy = 0] = offset;
-	const [sx = 1, sy = 1] = scale;
-	const c = rotation === 0 ? 1 : Math.cos(rotation);
-	const s = rotation === 0 ? 0 : Math.sin(rotation);
-	return (u, v, out, at) => {
-		out[at] = sx * (c * u + s * v) + ox;
-		out[at + 1] = sy * (-s * u + c * v) + oy;
-	};
-}
-
-/**
- * The texture coordinates of each triangle that a primitive draws, three pairs per triangle,
- * through a slot's texture transform. Empty for a primitive with no such set.
- *
- * @param {Primitive} primitive
- * @param {number} set
- * @param {ReturnType<typeof transformOf>} transform
- * @returns {Float32Array}
- */
-function uvTriangles(primitive, set, transform) {
-	const uv = primitive.getAttribute(`TEXCOORD_${set}`);
-	if (!uv) return new Float32Array(0);
-	const indices = primitive.getIndices();
-	const corners = triangleCorners(
-		primitive.getMode(),
-		indices ? (k) => indices.getScalar(k) : (k) => k,
-		indices ? indices.getCount() : uv.getCount(),
-	);
-	const out = new Float32Array(corners.length * 2);
-	/** @type {number[]} */
-	const value = [0, 0];
-	corners.forEach((vertex, k) => {
-		uv.getElement(vertex, value);
-		transform(/** @type {number} */ (value[0]), /** @type {number} */ (value[1]), out, k * 2);
-	});
-	return out;
-}
-
 /**
  * The share of the unit square of texture coordinates past which two equal triangles count as
  * one: marking a large triangle costs a pass over its rows, and tiled walls repeat the same large
@@ -685,42 +603,34 @@ function sharedTriangles(parts) {
 }
 
 /**
- * The triangles that read each texture, by the sampler that reads them: for each material slot
- * that names the texture, the triangles of every primitive drawn with the material, through the
- * slot's texture coordinate set and texture transform. A texture that no triangle reads has no
- * entry. Read it before simplification and levels of detail cut or move triangles.
+ * A material slot that reads a texture: the material, the slot's texture coordinates and its
+ * sampler's wrap modes.
+ *
+ * @typedef {object} TextureReader
+ * @property {Material} material
+ * @property {string} slot The slot's name, such as `baseColorTexture`.
+ * @property {number} set The texture coordinate set that the slot reads, its texture transform's
+ *   own where it names one.
+ * @property {{ offset: number[], rotation: number, scale: number[] }} transform The slot's
+ *   KHR_texture_transform, or none.
+ * @property {WrapCode} wrapS
+ * @property {WrapCode} wrapT
+ */
+
+/**
+ * The material slots that read each texture, in the order of the textures' parents. A slot of a
+ * material's extension, such as a clear coat map, reads for each material that holds the
+ * extension. A texture that no material reads has no entry.
  *
  * @param {Document} doc
- * @returns {Map<Texture, CoverageGroup[]>}
+ * @returns {Map<Texture, TextureReader[]>}
  */
-export function textureCoverage(doc) {
-	/** @type {Map<Material, Map<string, Float32Array>>} */
-	const made = new Map();
-	/**
-	 * The triangles of a material's primitives through one set and transform, made once for all
-	 * the maps that read them alike.
-	 *
-	 * @param {Material} material
-	 * @param {number} set
-	 * @param {{ offset: number[], rotation: number, scale: number[] }} t
-	 */
-	const trianglesOf = (material, set, t) => {
-		const key = `${set} ${t.offset} ${t.rotation} ${t.scale}`;
-		const byKey = made.get(material) ?? new Map();
-		made.set(material, byKey);
-		let uvs = byKey.get(key);
-		if (!uvs) {
-			const transform = transformOf(t);
-			uvs = sharedTriangles(primitivesOf(material).map((p) => uvTriangles(p, set, transform)));
-			byKey.set(key, uvs);
-		}
-		return uvs;
-	};
-	/** @type {Map<Texture, CoverageGroup[]>} */
-	const coverage = new Map();
+export function textureReaders(doc) {
+	/** @type {Map<Texture, TextureReader[]>} */
+	const readers = new Map();
 	for (const texture of doc.getRoot().listTextures()) {
-		/** @type {CoverageGroup[]} */
-		const groups = [];
+		/** @type {TextureReader[]} */
+		const found = [];
 		for (const edge of doc.getGraph().listParentEdges(texture)) {
 			const slot = edge.getName();
 			if (slot === 'textures') continue;
@@ -730,24 +640,128 @@ export function textureCoverage(doc) {
 			if (!info) continue;
 			/** @type {Property[]} */
 			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
-			const t = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
-			const set = t?.getTexCoord() ?? info.getTexCoord();
-			const transform = {
-				offset: t?.getOffset() ?? [0, 0],
-				rotation: t?.getRotation() ?? 0,
-				scale: t?.getScale() ?? [1, 1],
-			};
+			const { set, ...transform } = slotCoordinates(info);
 			const wrapS = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat);
 			const wrapT = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat);
-			for (const owner of owners) {
-				if (owner.propertyType !== 'Material') continue;
-				const uvs = trianglesOf(/** @type {Material} */ (owner), set, transform);
-				if (uvs.length > 0) groups.push({ wrapS, wrapT, uvs });
-			}
+			for (const owner of owners)
+				if (owner.propertyType === 'Material')
+					found.push({
+						material: /** @type {Material} */ (owner),
+						slot,
+						set,
+						transform,
+						wrapS,
+						wrapT,
+					});
+		}
+		if (found.length > 0) readers.set(texture, found);
+	}
+	return readers;
+}
+
+/**
+ * The alpha rules of the materials that read each texture as their base color, or no entry for a
+ * texture that no base color slot reads.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, AlphaRule[]>}
+ */
+export function baseColorAlpha(doc) {
+	/** @type {Map<Texture, AlphaRule[]>} */
+	const rules = new Map();
+	for (const [texture, readers] of textureReaders(doc)) {
+		const found = readers
+			.filter((reader) => reader.slot === 'baseColorTexture')
+			.map(({ material }) => ({
+				mode: material.getAlphaMode(),
+				cutoff: material.getAlphaCutoff(),
+			}));
+		if (found.length > 0) rules.set(texture, found);
+	}
+	return rules;
+}
+
+/**
+ * The triangles that read each texture, by the sampler that reads them: for each material slot
+ * that names the texture, the triangles of every primitive drawn with the material, through the
+ * slot's texture coordinate set and texture transform. A texture that no triangle reads has no
+ * entry. Read it before simplification and levels of detail cut or move triangles.
+ *
+ * @param {Document} doc
+ * @param {ReadonlySet<Accessor>} [rounded] Streams to read as the 16-bit integers that the
+ *   quantize step will store them in, as {@link storedCoverage} gives them. A group whose triangles
+ *   rounding moves keeps their source values too.
+ * @returns {Map<Texture, CoverageGroup[]>}
+ */
+export function textureCoverage(doc, rounded) {
+	/** @type {Map<Material, Map<string, { uvs: Float32Array, unrounded?: Float32Array }>>} */
+	const made = new Map();
+	/**
+	 * The triangles of a material's primitives through one set and transform, made once for all
+	 * the maps that read them alike, and at the source's coordinates too when rounding moves them.
+	 *
+	 * @param {Material} material
+	 * @param {number} set
+	 * @param {{ offset: number[], rotation: number, scale: number[] }} t
+	 */
+	const trianglesOf = (material, set, t) => {
+		const key = `${set} ${t.offset} ${t.rotation} ${t.scale}`;
+		const byKey = made.get(material) ?? new Map();
+		made.set(material, byKey);
+		let found = byKey.get(key);
+		if (!found) {
+			const transform = transformOf(t);
+			const primitives = primitivesOf(material);
+			const uvs = sharedTriangles(primitives.map((p) => uvTriangles(p, set, transform, rounded)));
+			const rounds = primitives.some((p) => {
+				const uv = p.getAttribute(`TEXCOORD_${set}`);
+				return uv !== null && rounded?.has(uv) === true;
+			});
+			const unrounded = rounds
+				? sharedTriangles(primitives.map((p) => uvTriangles(p, set, transform)))
+				: undefined;
+			found = unrounded && !sameValues(unrounded, uvs) ? { uvs, unrounded } : { uvs };
+			byKey.set(key, found);
+		}
+		return found;
+	};
+	/** @type {Map<Texture, CoverageGroup[]>} */
+	const coverage = new Map();
+	for (const [texture, readers] of textureReaders(doc)) {
+		/** @type {CoverageGroup[]} */
+		const groups = [];
+		for (const { material, set, transform, wrapS, wrapT } of readers) {
+			const triangles = trianglesOf(material, set, transform);
+			if (triangles.uvs.length > 0) groups.push({ wrapS, wrapT, ...triangles });
 		}
 		if (groups.length > 0) coverage.set(texture, groups);
 	}
 	return coverage;
+}
+
+/**
+ * True when two arrays hold the same values in the same order.
+ *
+ * @param {Float32Array} a
+ * @param {Float32Array} b
+ */
+function sameValues(a, b) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+/**
+ * The triangles that read each texture, as {@link textureCoverage} gives them, at the texture
+ * coordinates that the optimizer's output will store: the streams that the quantize step will
+ * store in 16 bits are read rounded to them, and at their source values as well. Read it before
+ * the optimizer changes the model.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, CoverageGroup[]>}
+ */
+export function storedCoverage(doc) {
+	return textureCoverage(doc, roundedTexcoords(doc));
 }
 
 /** The properties between a material and a primitive that draws it as one of its variants. */
@@ -760,7 +774,7 @@ const VARIANT_LINKS = new Set(['Mapping', 'MappingList']);
  * @param {Material} material
  * @returns {Primitive[]}
  */
-function primitivesOf(material) {
+export function primitivesOf(material) {
 	/** @type {Set<Primitive>} */
 	const primitives = new Set();
 	/** @type {Property[]} */

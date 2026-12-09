@@ -18,6 +18,7 @@ const SIDE = 16;
 export default defineSketch(({ scene, geometry, materials, page }) => {
 	const camera = scene.createPerspectiveCamera({ position: [0, 6, 8], target: [0, 0, 0] });
 	scene.setActiveCamera(camera);
+	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	const row = SIDE + 1;
 	const count = row * row;
 	const positions = new Float32Array(count * 3);

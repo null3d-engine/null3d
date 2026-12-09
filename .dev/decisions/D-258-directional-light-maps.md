@@ -115,11 +115,13 @@ renderers' edges and their rounding, not the light map.
 - The direction is a unit vector in world space, one per texel. A bake tool knows the world, and a
   world-space direction needs no tangent frame at bake time, unlike the tangent-space form that a
   Unity bake uses.
-- The shader weights the baked light by `(0.5 + 0.5 * dot(n, d)) / max(0.5 + 0.5 * dot(n0, d),
-  0.25)`, capped at 2.5, where `n` is the shaded normal and `n0` the mesh's own. A surface with no
-  normal map is unchanged, since the ratio is one, and the clamp keeps a surface that faces away
-  from the bake's light from blowing up. The weight touches the light map's light alone, not the
-  environment's or the ambient light's.
+- The shader weights the baked light by `(1 + dot(n, d)) / (1 + dot(n0, d))`. Here `n` is the
+  shaded normal and `n0` the mesh's own, so the weight is the ratio of the two half-Lambert terms.
+  A surface with no normal map is unchanged, since the ratio is one. The weight touches the light
+  map's light alone, not the environment's or the ambient light's.
+- The stored direction `d` passes [D-457](D-457-light-mapped-surface-shading.md)'s guard first.
+  The guard mirrors a direction below the surface into its hemisphere and leans a short one to
+  `n0`. The bake's term is then at least a half, and the weight lies from 0 to 2.
 - A light map's scale and offset are its own, as three.js's `texture.repeat` and `texture.offset`
   are, so a bake can place each mesh's map apart from the other maps. The materials' row holds a
   vector of four floats for that transform.

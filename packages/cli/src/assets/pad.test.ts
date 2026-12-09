@@ -11,7 +11,14 @@ import { ktx2Header } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { run as assets } from '../assets.js';
 import { decodePngFile, encodePng } from '../png.js';
-import { decodeKtx2, encodePixels, paddingMark } from './encoder.js';
+import {
+	BAKE_KEY,
+	decodeKtx2,
+	encodePixels,
+	PADDING_KEY,
+	paddingMark,
+	withKeyValue,
+} from './encoder.js';
 import { glbBytes, readGltfFile } from './glb-patch.js';
 import { decodeImage, pngPixels } from './images.js';
 import type { PadImageRecord } from './pad.js';
@@ -19,7 +26,7 @@ import {
 	type CoverageGroup,
 	centerMask,
 	coverageMask,
-	NEAR_BLACK,
+	DARK_LIMIT,
 	pureBlackShare,
 	WRAP,
 } from './padding.js';
@@ -334,13 +341,16 @@ function reportImage(path: string, name: string) {
 	return record;
 }
 
-/** The four-character types of a PNG file's chunks, in order. */
-function pngChunkTypes(png: Uint8Array) {
+/** A PNG file's chunks in order: each one's four-character type, and its data as Latin-1 text. */
+function pngChunks(png: Uint8Array) {
 	const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-	const types: string[] = [];
+	const chunks: { type: string; text: string }[] = [];
 	for (let at = 8; at + 12 <= png.byteLength; at += 12 + view.getUint32(at))
-		types.push(Buffer.from(png.subarray(at + 4, at + 8)).toString('latin1'));
-	return types;
+		chunks.push({
+			type: Buffer.from(png.subarray(at + 4, at + 8)).toString('latin1'),
+			text: Buffer.from(png.subarray(at + 8, at + 8 + view.getUint32(at))).toString('latin1'),
+		});
+	return chunks;
 }
 
 describe('assets pad', () => {
@@ -526,26 +536,73 @@ describe('assets pad', () => {
 		}
 	});
 
-	it('pads a dark island over a black gutter, whose change is smaller than encode noise', async () => {
-		// Each channel of the island lies below the change that marks a lossy gutter as changed, so
-		// only the drop in pure black texels shows that the JPEG's fill matters.
+	it("keeps the dark page of a dark island over a black gutter, whose black is the island's own", async () => {
+		// Each channel of the island lies below the encode noise, so the fill moves the gutter by no
+		// more than a codec's error: no texel between the islands would show another color. The
+		// lossy page keeps its bytes, while the lossless PNG takes the fill.
 		const dark = [20, 12, 6, 255];
-		const files: [string, ImageFile][] = [
-			['dark-png', png(dark)],
-			[
-				'dark-jpeg',
-				{ bytes: new Uint8Array(jpeg.encode(islandPixels(dark), 95).data), mimeType: 'image/jpeg' },
-			],
-		];
-		for (const [name, file] of files) {
-			const input = await writeGlb(name, { base: file });
-			const report = join(scratch, `${name}.json`);
-			expect((await pad(input, join(scratch, `${name}-out.glb`), '--report', report)).code).toBe(0);
-			const base = reportImage(report, 'base');
-			expect(base.padded).toBe(true);
-			expect(base.gutterBlack?.before).toBeGreaterThan(0.9);
-			expect(base.gutterBlack?.after).toBeLessThan(0.01);
-		}
+		const lossless = await writeGlb('dark-png', { base: png(dark) });
+		const pngReport = join(scratch, 'dark-png.json');
+		const pngOutput = join(scratch, 'dark-png-out.glb');
+		expect((await pad(lossless, pngOutput, '--report', pngReport)).code).toBe(0);
+		expect(reportImage(pngReport, 'base')).toMatchObject({ padded: true });
+		expect(reportImage(pngReport, 'base').gutterBlack?.after).toBeLessThan(0.01);
+		const jpegInput = await writeGlb('dark-jpeg', {
+			base: {
+				bytes: new Uint8Array(jpeg.encode(islandPixels(dark), 95).data),
+				mimeType: 'image/jpeg',
+			},
+		});
+		const jpegReport = join(scratch, 'dark-jpeg.json');
+		const jpegOutput = join(scratch, 'dark-jpeg-out.glb');
+		expect((await pad(jpegInput, jpegOutput, '--report', jpegReport)).code).toBe(0);
+		const kept = reportImage(jpegReport, 'base');
+		expect(kept.padded).toBe(false);
+		expect(kept.gutterSeam).toBe(0);
+		expect(
+			Buffer.from(imageBytes(jpegOutput, 'base').bytes).equals(
+				Buffer.from(imageBytes(jpegInput, 'base').bytes),
+			),
+		).toBe(true);
+	});
+
+	it('pads a marked KTX2 file whose space still holds black, since the pixels decide', async () => {
+		// The mark records that a tool filled the image before. A file whose space still holds black
+		// that a mip level would show is filled again: the mark never blocks a repair.
+		const side = 128;
+		const source = await encodePixels(islandPixels(BASE, { side }), 'color', 'uastc');
+		const marked = withKeyValue(source, PADDING_KEY, '8');
+		const input = await writeGlb('marked-black', {
+			base: { bytes: marked, mimeType: 'image/ktx2' },
+		});
+		const output = join(scratch, 'marked-black-out.glb');
+		const report = join(scratch, 'marked-black.json');
+		expect((await pad(input, output, '--report', report)).code).toBe(0);
+		expect(reportImage(report, 'base')).toMatchObject({ padded: true, gutterSeam: 0 });
+		const written = imageBytes(output, 'base').bytes.slice();
+		expect(paddingMark(written)).toBe(8);
+		expect(pureBlackShare(await decodeKtx2(written))).toBe(0);
+	});
+
+	it('fails its black share gate for an image that it keeps, and passes its own output', async () => {
+		// A KTX2 file whose levels carry the roughness bake keeps its bytes, so its black space stays.
+		const source = await encodePixels(islandPixels(BASE), 'color', 'uastc');
+		const baked = withKeyValue(source, BAKE_KEY, '1');
+		const input = await writeGlb('gate-kept', { base: { bytes: baked, mimeType: 'image/ktx2' } });
+		const output = join(scratch, 'gate-kept-out.glb');
+		const report = join(scratch, 'gate-kept.json');
+		const run = await pad(input, output, '--fail-black-share', '0.01', '--report', report);
+		expect(run.code).toBe(1);
+		expect(run.err).toContain('over the black share limit');
+		expect(reportImage(report, 'base').gutterSeam).toBeGreaterThan(0.01);
+		expect(JSON.parse(readFileSync(report, 'utf8')).failBlackShare).toBe(0.01);
+		// Without the gate, the same run keeps the image and exits 0.
+		expect((await pad(input, join(scratch, 'gate-kept-free.glb'))).code).toBe(0);
+		// A padded output keeps no such black, so the gate passes on a second run of pad.
+		const free = join(scratch, 'gate-free.glb');
+		expect((await pad(await writeGlb('gate-raw', { base: png(BASE) }), free)).code).toBe(0);
+		const second = await pad(free, join(scratch, 'gate-second.glb'), '--fail-black-share', '0.01');
+		expect(second.code).toBe(0);
 	});
 
 	it("keeps the depth, channels and island values of 16-bit and grey PNGs, and a palette PNG's colors", async () => {
@@ -671,7 +728,7 @@ describe('assets pad', () => {
 		const { data } = imagePixels(output, 'base').pixels;
 		let dark = 0;
 		for (let t = 0; t < mask.length; t++)
-			if (mask[t] !== 1 && [0, 1, 2].every((c) => data[t * 4 + c]! <= NEAR_BLACK)) dark++;
+			if (mask[t] !== 1 && [0, 1, 2].every((c) => data[t * 4 + c]! <= DARK_LIMIT.jpeg)) dark++;
 		expect(dark).toBe(0);
 		const record = reportImage(report, 'base');
 		expect(record.gutterNearBlack?.before).toBeGreaterThan(0.9);
@@ -741,7 +798,7 @@ describe('assets pad', () => {
 		const output = join(scratch, 'bright-stripe-out.glb');
 		expect((await pad(input, output)).code).toBe(0);
 		const written = imagePixels(output, 'base').pixels;
-		expect(pureBlackShare(written, centers, NEAR_BLACK)).toBe(0);
+		expect(pureBlackShare(written, centers, DARK_LIMIT.png)).toBe(0);
 	});
 
 	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {
@@ -797,8 +854,9 @@ describe('assets pad', () => {
 			const written = decodePngFile(bytes);
 			expect([written.depth, written.channels]).toEqual([depth, channels]);
 			expect([...(written.transparency ?? [])]).toEqual([...key]);
-			expect(written.text).toEqual({ Author: 'pad test' });
-			const types = pngChunkTypes(bytes);
+			const chunks = pngChunks(bytes);
+			expect(chunks.find(({ type }) => type === 'tEXt')?.text).toBe('Author\0pad test');
+			const types = chunks.map(({ type }) => type);
 			expect(types.indexOf('gAMA')).toBeLessThan(types.indexOf('IDAT'));
 			expect(types.indexOf('tRNS')).toBeLessThan(types.indexOf('IDAT'));
 			for (let t = 0; t < count; t++)

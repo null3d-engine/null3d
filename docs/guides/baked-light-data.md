@@ -134,7 +134,9 @@ A directional map larger than one texel is one texture of two levels. The radian
 | `rgb8`, any `scale` | 64 MiB | 16 MiB | 80 MiB |
 | `rgba16float` | 128 MiB | 32 MiB | 160 MiB |
 
-The loader holds the downloaded payloads and one combined level buffer on the page's JavaScript heap. It adds a resampled direction copy only when the file's size differs from the level size. A file already at half size is used in place. It then copies both levels into the engine's shared memory, so the map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory).
+The loader holds the downloaded payloads and one combined level buffer on the page's JavaScript heap. While padding is on, it also makes a padded copy of each payload, a mask byte for each texel and a list with 4 bytes for each unlit texel. It adds a resampled direction copy only when the file's size differs from the level size, and uses a file already at half size in place.
+
+The loader then copies both levels into the engine's shared memory, so the map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory).
 
 The peak also takes those host copies, which the memory maximum does not count.
 
@@ -176,11 +178,63 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 3.4 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 5.3 KB after Brotli. A page that reads no baked light file downloads none of it.
 
 The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
 The loader pads each lit island at load, so a sample beside it reads the island's edge instead of the unlit space. `padding` sets the ring's width in texels at the radiance's resolution, and the default is 8. The direction takes a ring of half as many texels, rounded up. Padding is in memory only, a large map copies each payload once during the build, the padded direction stays beside the map, and a ring of 0 turns it off.
+
+The result keeps the metadata file's JSON as `metadata`, frozen, with the members that the engine does not read. A bake tool can record there what it baked, such as a hash of each scene file. A page or a test can then read it to refuse a stale bake.
+
+`warnings` lists what the load found, each as a `{ code, message }`. The console also prints each one, as `null3D W1441: <message>`. A test asserts the codes, which stay fixed while a message's words change. [What the loader checks](#what-the-loader-checks) lists them.
+
+`report: true` measures the map as it loads and gives the figures as `report`. `report.file` describes the payloads as the bake wrote them. `report.loaded` describes the textures after the padding and the resample.
+
+Each gives the radiance's zero texels and, for a directional map, the direction's lengths, axes and zero texels under lit radiance.
+
+Each also counts the radiance's near-black texels, with the line as `minRadiance`. A texel is near-black when its largest channel, in linear light after the map's `scale`, is below the line. The line lies midway between the decodes of sRGB bytes 7 and 8, about 0.0023, for both encodings. So byte 7 is near-black and byte 8 is not, in an `rgb8` page and as the nearest half float alike.
+
+Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count. A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the same decoded units.
+
+Each also counts the radiance's texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float page can hold one. Such a texel is neither zero nor near-black, and no warning reads it; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) fails the map for it.
+
+`report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
+
+The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
+
+The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `radianceZeros` gives the zero figures that W1440 reads, without the near-black count, which a development load leaves out. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. Its `lightMapShape` gives the sizes that the memory figures read.
+
+The module's `sampleRadiance` reads the radiance as the GPU's filter does, and `bilinearTexels` gives the four texels and the weights that the filter blends. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
+
+These take a texture coordinate. Each has an `At` form, such as `sampleRadianceAt`, that takes a place in texels, where texel `i` spans `i` to `i + 1`. A place on a texel's center reads that texel alone, exactly. A coordinate turned back into texels can land a hair beside the center, so that the filter weighs a neighbor too.
+
+Its `nearBlack` decides whether one decoded value is near-black, at the line `NEAR_BLACK_RADIANCE` or at one that the caller gives.
+
+The module's `radianceDiff` compares two maps' radiance as the engine draws it. It works on the first map's grid, in steps of the sRGB curve at the larger of the two maps' scales. It reads each map's padded level, and only the texels that either file lights compare.
+
+A texel with a channel that is not finite does not compare, and the figures count it for each map. Its `directionDiff` compares two direction files over the texels under lit radiance. It counts the turns past a threshold and the texels that became or stopped being zero.
+
+The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
+
+The module's `payloadAddress` finds a page as the loader does. It reads the page's name as an address from the metadata file's address. So a name may hold folders, a query or escapes, or be a whole address on another site.
+
+```ts
+const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1, report: true });
+if (map.metadata.proofOnly === true) page.post('banner', 'Proof bake: do not judge the light');
+const loaded = map.report?.loaded.direction;
+console.log(`${loaded?.zeroUnderLit} zero directions under light`, map.warnings);
+```
+
+<details>
+<summary>Technical details: what the report costs</summary>
+
+The measure reads each payload once, and a second time for the loaded figures when the load padded or resampled them. It keeps a mask byte for each texel of the radiance file, the loaded radiance, the direction file and the direction level. To find the enclosed holes, it walks the rows in order and keeps lists as long as half a row.
+
+On a 4096 x 4096 `rgb8` map with a 2048 x 2048 direction, the whole measure took about 0.12 s on an Apple M-series Mac that ran other jobs. The load's own padding and resample took about 0.27 s.
+
+The checks and the figures load as a file of their own, about 2.3 KB after Brotli, on the first load that measures its payloads. A load without `report` in a production build, and without `directionCheck: 'error'`, neither downloads nor runs them.
+
+</details>
 
 A model's own materials take a light map in place with [`setMaps`](../api/materials.md#changing-the-maps), so a new bake makes no new material. [`prefab.materialValues`](../api/assets.md#the-materials-of-a-model) tells which materials can take one:
 
@@ -216,9 +270,123 @@ The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` tex
 
 </details>
 
-With `lightMapDirection`, the engine weights the light map at each pixel. The weight follows how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
+## The direction's weight
 
-The weight is a ratio against the bake's own normal, so a direction that points away from the surface weights the baked light to zero. A missing or stale direction is a blackout on those texels, not a small shading difference. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
+With `lightMapDirection`, the engine weights the light map at each pixel. The weight compares how far the shaded normal faces the stored direction with how far the mesh's own normal faces it. A normal map's relief then brightens where it faces the light of the bake, and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
+
+A well-formed bake stores a unit direction in world space. It points from the surface toward the light, and it lies in the surface's own hemisphere. The shader also takes a stored value that breaks these rules:
+
+- A direction below the surface is mirrored into the surface's hemisphere. A stale bake can leave one, and so can a direction that the bake worked out from direct light alone. The relief then takes light from the mirrored side, and the baked light stays.
+- A vector shorter than a quarter of unit length leans toward the mesh's normal. A zero texel gives one, and so do two opposing texels that the filter blends. A zero direction therefore lights the surface as light that falls straight onto it.
+- Without a normal map, the weight is exactly 1 for every stored value. With a normal map, it lies from 0 to 2. It reaches 0 only where the normal map bends the shaded normal past the surface's plane, away from the light.
+
+The lean uses the mesh's normal, not the shading normal. The shading normal would give `2 / (1 + n·s)`, which brightens every relief valley and inverts the relief.
+
+So a fault in the direction payload does not draw black. It draws relief lit from the wrong side, or flat light where the relief should show. Re-bake the direction whenever the light map's UVs move, and check the direction payload after a repack.
+
+The guard leaves a unit direction in the surface's hemisphere exactly as it is. Three well-formed bakes still reach its other steps:
+
+- **The back face of a double-sided material.** The shader turns the mesh's normal toward the camera there, so a direction baked for the front lies below the back face. The mirror gives the back face the front's light. A weight without the mirror dims it to about a quarter.
+- **A grazing direction just under the plane.** Under a low sun, smoothed normals on a low-polygon mesh can put a direction a few degrees under the plane. The mirror lifts it above the plane, which lowers a normal map's highlight there. With the normal map turned 30 degrees, the weight drops 3% at 2 degrees under the plane, 8% at 5.7 and 14% at 10.
+- **A short filter blend.** Two texels of nearly opposite directions can blend to a vector shorter than a quarter. It leans a little toward the normal, which softens the relief by a few hundredths.
+
+<details>
+<summary>Technical details: the weight, step by step</summary>
+
+The shader reads the direction texel `t` at level 1. `n` is the mesh's unit normal: the triangle's face normal with flat shading. On the back faces of a double-sided material, it faces the camera. `s` is the shaded normal after the normal map. `L` is the light map's light. The steps are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl):
+
+```text
+d = 2t - 1                      the stored vector, from -1 to 1 on each axis
+m = d - 2 min(n·d, 0) n         mirrored into the hemisphere of n
+v = m + max(0.25 - |d|, 0) n    leaned toward n when shorter than 0.25
+u = v / |v|
+weight = (1 + s·u) / (1 + n·u)
+L' = L × weight
+```
+
+After the mirror, `n·m` is 0 or more. The lean adds a length of 0 or more along `n` too. So `|v|` is never below about 0.18 (0.25/√2), and the division is always defined. The term `n·u` is 0 or more, so the denominator is at least 1, and the weight lies from 0 to 2.
+
+For a unit direction in the surface's hemisphere, `v` equals `d`, and the weight is the ratio of the two half-Lambert terms. A bake tool can write its directions against these steps.
+
+An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back as about 0.006 rather than 0. An `rgba16float` map reads an exact 0. Both are short vectors, and both lean to the normal.
+
+</details>
+
+## The bake's contract
+
+A bake meets this page's contract in brightness, not in exact zeros. Every texel that a visible surface can sample encodes light above the black line. The line is about 0.0023 linear, midway between the decodes of sRGB bytes 7 and 8. A texel below it draws black at the venue's light.
+
+A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the file's decoded units.
+
+The direction is a unit vector over the whole page that a face can sample. A shorter vector leans toward the mesh's normal, and one below the surface is mirrored into it. A broken direction then shades the relief from another side instead of turning the baked light off. [What the loader checks](#what-the-loader-checks) names the faults that break the contract.
+
+## The least light a map draws
+
+A bake can encode a crevice or an end face at a few sRGB steps. At the venue's light those texels draw black, and the patch looks like a missing light map rather than a dark corner. The material option `lightMapMinRadiance` gives every texel a least radiance:
+
+```ts
+for (const file of hall.materialValues) {
+  // An unlit material takes no light map, and neither does one with a coat or a sheen.
+  if (file.unlit || file.values.clearcoat !== undefined) continue;
+  for (const material of file.materials)
+    material.set({ lightMapMinRadiance: 0.05 });
+}
+```
+
+- The value is linear and in the units of the file's decoded radiance. The floor applies to each channel after the file's `scale`, and before `lightMapIntensity` and the direction's weight. A map of another scale therefore keeps the same least radiance.
+- The default is 0, which changes no texel. The floor applies only above 0, so a half-float map's small negative texels draw as they do without it.
+- A bake should lift its own darkest chart texels. This option is the renderer's guarantee for a map that cannot be baked again.
+- The floor comes before the direction's weight, so a normal map still shades the floored light. It changes neither the material's reflection nor the light probe grid's light.
+
+## Metals and baked light
+
+A light map holds diffuse light. It lights a surface's diffuse color, and a metal has none, so a metal takes no light from its light map. It takes the light around it only by reflection: from the scene environment, or from a reflection probe. In a room with no direct light, a metal with `envIntensity: 0` under a light map draws black.
+
+A material's `envIntensity` scales the environment's light and the reflection probes' light alike: their reflections and their diffuse light. It does not scale the light probe grid. So `envIntensity: 0` takes away a surface's reflections, as well as the environment's diffuse light.
+
+A light-mapped surface at `envIntensity: 1` counts its diffuse light twice: once from its light map, and once from the environment or a probe. three.js adds the two as well, and the engine does the same by default. `environmentDiffuse: false` drops the second share and keeps the reflection. The light map then gives the diffuse light alone, and the environment or probe still gives the surface its gloss.
+
+## Indoor metals
+
+Indoors, the sky's environment puts the wrong room in a metal's reflection. A reflection probe that captures the light-mapped room gives the metal the right one:
+
+- Place a probe over the room with [`scene.createReflectionProbe`](../concepts/environment.md#reflection-probes), with its box on the room's walls.
+- Keep the metals at `envIntensity: 1`, the default, so they reflect the probe's capture.
+- Give every light-mapped surface `environmentDiffuse: false`. It keeps the probe's gloss, and its light map alone gives its diffuse light.
+- The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's. Where the bake holds the room's bounced light, that light adds it a second time. Where the extra light shows, turn it off with `quality.set({ bounceRays: 0 })`. In the baked light demo it changes about 0.1% of the pixels, so the demo keeps it.
+- After a new bake, capture the probe again with `probe.capture()`.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials, geometry }) => {
+  const hall = await assets.loadGltf('/models/hall.glb');
+  scene.instantiate(hall);
+  const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
+  for (const file of hall.materialValues)
+    for (const material of file.materials) {
+      material.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
+      // The light map holds the room's diffuse light, so the probe adds only its reflection.
+      material.set({ environmentDiffuse: false });
+    }
+  // The probe captures the light-mapped hall, and its box sits on the hall's walls.
+  const probe = scene.createReflectionProbe({
+    box: { min: [-3, 0, -4], max: [3, 3, 2] },
+    position: [0, 1.4, -1.5],
+  });
+  scene.createMesh({
+    mesh: geometry.sphere({ radius: 0.2, widthSegments: 64, heightSegments: 32 }),
+    material: materials.standard({ color: '#e0a861', metalness: 1, roughness: 0.3 }),
+    position: [0, 1, -2],
+  });
+  // After a later bake swaps the maps, call probe.capture() so the metal reflects the new light.
+  return {};
+});
+```
+
+`probeReflections` decides whether a surface reads the probes at all. With `false`, a surface in the probe's box reads the environment instead, so a light-mapped wall would reflect the sky. Keep it on for this route. A matte surface that needs no gloss can take `envIntensity: 0` instead, which drops the probe and the environment together.
+
+A probe sees a metal prop too. A capture reads no probes, so the prop reflects only the environment there, and indoors it draws dark. Put the props on a layer that the camera draws and the probe's `layers` leave out. The [baked light demo](https://github.com/null3d-engine/null3d/tree/main/examples/baked-light) lights a brass vase and a steel ball this way.
 
 ## Save a grid that the engine baked
 
@@ -240,11 +408,28 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## When a light map draws black patches
 
+Start with [`scene.lightingReport()`](../api/scene.md#the-lighting-report). It names each visible mesh that draws black (W1446) and the light paths that reach it. [Light paths](../api/scene.md#light-paths) lists the categories.
+
+Then a black mesh with no path comes from the scene. A black patch on a mesh with a path comes from its light map, its direction or its color.
+
 A black patch that survives a change of scene light, probe grid and direction comes from the light map's texels, not from the scene. Replace the radiance payload with a uniform white map to test this early. When the patch disappears, the engine samples dark texels, and the model's light map coordinates do not agree with the atlas.
+
+| What you see | Cause | Code or figure | Isolate it |
+| --- | --- | --- | --- |
+| A patch stays black as the scene light changes | Radiance below the black line, or coordinates that sample the unlit space | W1440 for a zero hole; the load report's near-black share | `?view=lightmap` and `?view=lightmap-zero`; `?lightmaps=off`; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) |
+| Relief lit from the wrong side, or flat where the relief should show | The stored direction is zero or not a unit vector; a direction below a quarter of unit length leans to the normal and flattens the relief, and one below the surface is mirrored | W1441 for a zero-length direction, W1442 for one that is not a unit vector | `?view=lightmap-direction`; `?lightmap-direction=off` |
+| A whole mesh draws black on every surface | No light path reaches it | W1446, with the report's `paths` | `scene.lightingReport()`; `lightingCheck: 'error'` in tests |
+| A metal draws black indoors | A light map lights the diffuse lobe alone, and no environment or probe light reaches the metal | W1446 | `?metal-env=on`; a reflection probe at `envIntensity: 1` |
+| A light map lands in the wrong place on one mesh | The mesh lacks the map's second set of texture coordinates | W1443 | `scene.lightingReport()`; load the map with `uvSet: 0` when the bake used the first set |
+| A lit surface darkens twice under baked light | Shading is painted into the base color map | The texture audit's dark share; no warning code | [`assets texture-audit`](../cli/null3d.md#assets-texture-audit), and its `--fail-dark-share` |
 
 The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
 
 Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
+
+To find the meshes that sample black, run [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) with each of the scene's models. It samples the map where each node reads it, as the GPU does. For each node it gives the share of samples that are exactly zero and the share that are near-black.
+
+To review a re-bake before it reaches a frame, run [`assets lightmap-diff`](../cli/null3d.md#assets-lightmap-diff) with the old map and the new one. It gives each map's sizes and zero share, and the radiance texels that got darker or lighter, with the page's mean change. It also gives the directions that turned, and those that became or stopped being zero.
 
 The repository's light-map inspector page shows a map's radiance and its direction as color-coded vectors, marks the zero-length and downward texels, and reports their counts. Run `bun run dev` and open `/tests/pages/lightmap-inspector.html?map=<metadata file>`. The page is in `tests/pages`, so no production engine bundle carries it.
 
@@ -265,6 +450,18 @@ The repository's light-map inspector page shows a map's radiance and its directi
 - a payload that is not base64.
 
 A download that fails, or a reader that does not load, throws one of the loader errors that [Assets](../api/assets.md#errors) lists.
+
+The loader also raises warnings, which leave the map loaded. Each prints as `null3D <code>: <message>`, which names the map's address, and goes into the map's `warnings`:
+
+- W1440: zero radiance texels in holes that lit texels enclose after the padding. A surface whose coordinates land in such a hole draws no baked light. A hole that no mesh samples does no harm: `bunx @null3d/cli assets lightmap-report --mesh <model>` names the holes that a mesh samples. Zero texels joined to the page's edge are gutter and raise nothing. Gutter that charts close off from every edge counts as a hole when it is wider than the padding can fill, so leave each gutter a path to an edge of the page.
+- W1441: zero-length direction texels at the direction level, after the padding and the resample, where the file's radiance is lit. A direction texel counts when any part of a lit radiance texel overlaps it, at any size of either. A direction file of zero-length texels alone raises it too. A surface on such a texel lights as if the light fell straight onto it, and loses the normal map's relief. A zero direction under unlit radiance is valid, since no surface reads light there.
+- W1442: texels of the direction file whose length lies more than 2 steps from 127, so they are not unit vectors.
+- W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline. Any other value of `proofOnly`, such as `"yes"` or `1`, raises nothing.
+- W1445: a map whose two levels, with the levels of other light-map loads in progress, need more engine memory than is left under its maximum, or whose levels, with those of other light-map loads in progress and the textures that the engine holds, take more GPU memory than the texture memory budget. The held textures count at the fewest levels that the budget can leave them. The budget drops levels only of a texture from a file, which the page can load again, and keeps every level of a light map or of a texture made from data. A destroyed texture stops counting. The engine core counts the memory that it holds, so the room is what a large request can still take; an engine without a memory maximum, such as one on a single thread, checks the budget alone. The message names the map, the bytes it needs, the limit, and the most that the load's arrays take on the JavaScript heap. These figures leave out what the browser and the device hold besides, such as a driver's copy of an upload.
+
+A development build raises W1440, W1441 and W1442, and so does any build for a load with `report: true`. Those checks read every texel, so a production load downloads and runs them only on request. Every build raises W1444 and W1445. They read the metadata alone, before the payloads download, and a proof map or a page past its memory is a fault that a shipped build must show.
+
+`directionCheck` sets what a direction fault does. `'warn'` is the default. `'error'` refuses a map that raises W1441 or W1442 with [E1434](../errors/E1434.md) in every build, and the message names the code, so an asset test can fail on a bad bake. It refuses nothing else: W1440 and the metadata's warnings stay warnings. `'off'` skips the direction checks.
 
 ## Limits
 
@@ -290,6 +487,7 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - The texture keeps the file's bytes, and the material decodes its RGBM texels: each color is multiplied by the texel's alpha times 8, then the sRGB transfer turns it linear. The texture is read in linear color for that reason.
 - The map reads the second texture coordinates. A mesh without a second set reads its first, as Needle's viewer does.
 - The renderer's `lightmapScaleOffset` places the bake, and Needle's offset counts rows from the top, so the vertical offset flips in the engine.
+- The engine reads the renderer and its placement with `needleLightMap` and `needlePlacement` from `@null3d/engine/light-map-placement`. That module is plain JavaScript that imports nothing, so a Node tool can place the bake as the engine does.
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.

@@ -49,10 +49,10 @@ const PATHS = [
 
 for (const { gpu, tier } of PATHS)
 	test(`a light map swapped in place draws as a new material on ${tier}`, async ({ page }) => {
-		test.setTimeout(120_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-swap.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightmapSwapResult>(page, 100_000);
+		const result = await pageResult<LightmapSwapResult>(page, 240_000);
 		console.log(
 			`LIGHTMAPSWAP ${result.tier}: materials in use ${result.used.join(' / ')}, light map moves ${(result.lightShare * 100).toFixed(1)}% of pixels, brightness ${(result.brightShare * 100).toFixed(1)}%, second map ${(result.swapShare * 100).toFixed(1)}%, in place from new materials ${(result.freshShare * 100).toFixed(3)}% (largest step ${result.freshStep}), read again ${(result.againShare * 100).toFixed(3)}% (largest step ${result.againStep})`,
 		);

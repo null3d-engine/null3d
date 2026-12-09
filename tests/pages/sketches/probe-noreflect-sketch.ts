@@ -77,4 +77,7 @@ export default defineSketch<{ probes: boolean; none?: boolean; panes?: 'plain' |
 			});
 		return {};
 	},
+	// A chrome surface that no probe lights draws black, as the test expects, so the scene's
+	// lighting check is off.
+	{ lightingCheck: 'off' },
 );

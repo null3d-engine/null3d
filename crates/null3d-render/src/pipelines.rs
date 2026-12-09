@@ -483,7 +483,10 @@ pub fn built_by_or_first(created: u32, pipelines_built: u32) -> bool {
 /// still-camera comparison leaves the clock out (see [`crate::still`]), so a frame that draws with
 /// such a pipeline must not read as still: its image changes with the clock alone.
 pub fn reads_frame_clock(template: u32) -> bool {
-    template == template::BACKGROUND_ATMOSPHERE || template >= template::CUSTOM_FIRST
+    template == template::BACKGROUND_ATMOSPHERE
+        || template == template::DEBUG_LIT_CHANNEL
+        || template == template::DEBUG_LIT_CHANNEL_MAPS
+        || template >= template::CUSTOM_FIRST
 }
 
 /// The render pipelines that a frame builder draws with, by key. Ids count from 1 in the order in
@@ -1611,16 +1614,20 @@ mod tests {
         // The physical sky draws with its own template; the frame values that custom materials
         // read come from the builtins. A sky layer moves its clouds with the clock, so the layer
         // shader reads it too. A particle's field gust travels on the clock, so its shader reads it.
+        // The lit channels read the channel that the frame's clock carries.
         assert_eq!(
             found,
             [
                 "background_layer.wgsl",
                 "builtins.wgsl",
+                "lit.wgsl",
                 "particle.wgsl",
                 "sky_physical.wgsl"
             ]
         );
         assert!(reads_frame_clock(template::BACKGROUND_ATMOSPHERE));
+        assert!(reads_frame_clock(template::DEBUG_LIT_CHANNEL));
+        assert!(reads_frame_clock(template::DEBUG_LIT_CHANNEL_MAPS));
         assert!(reads_frame_clock(template::CUSTOM_FIRST));
         assert!(!reads_frame_clock(template::FINAL));
     }

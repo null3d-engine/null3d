@@ -282,7 +282,7 @@ At 100,000 instances that is 4.8 MB in one frame. Other calls upload only what t
 | `setLayers` | No rebuild: each view tests the new mask from the next frame |
 | `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
 | `setRenderOrder` | Nothing |
-| `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
+| `material.set` | The material's row of 608 bytes, and a custom material's row of the same 608 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
 | `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
 | A batch's `setFrustumCulled` | The bound of every row, and no rebuild |

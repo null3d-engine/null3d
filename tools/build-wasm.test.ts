@@ -474,11 +474,17 @@ describe('compilerInputStamp', () => {
 		}
 	};
 
-	it('keeps its stamp when an engine entry shader or its table changes', () => {
-		// A project's compile reads the library modules and a marked template, never an engine entry
-		// shader, so a change to one costs no compile of the project's shaders.
+	it('moves its stamp when a top-level shader changes', () => {
+		// The compiler embeds every shader in the folder, so a change to an entry shader that no
+		// template marks can change a project's compile: the held entries must compile again.
 		const base = stampOf();
-		expect(stampOf({ 'crates/null3d-shaders/wgsl/cull.wgsl': '// a changed pass\n' })).toBe(base);
+		expect(stampOf({ 'crates/null3d-shaders/wgsl/cull.wgsl': '// a changed pass\n' })).not.toBe(
+			base,
+		);
+	});
+
+	it('keeps its stamp when the manifest adds a shader without a file change', () => {
+		const base = stampOf();
 		expect(
 			stampOf({
 				'crates/null3d-shaders/shaders.toml': `${MANIFEST}\n[shaders.other]\nfile = "cull.wgsl"\nvariants.webgpu = { targets = ["wgsl"] }\n`,

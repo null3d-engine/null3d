@@ -563,10 +563,11 @@ export function warmPageNote(cold: ItemResult | undefined, warm: ItemResult): st
 const SHADERS_BASE_SECONDS = 30;
 
 /**
- * The shaders page's time for each GLSL program it compiles: about twice what CI's Safari took per
- * program when it compiled them one after another.
+ * The shaders page's time for each GLSL program it compiles: about twice what CI's Safari 27.2 took
+ * per program when it compiled them one after another, near 0.9 s, where Safari 26 took about a
+ * quarter of a second.
  */
-const SHADERS_SECONDS_PER_PROGRAM = 0.5;
+const SHADERS_SECONDS_PER_PROGRAM = 1.8;
 
 /**
  * The most GLSL programs that one part of the shaders page compiles. Each part is a page of its

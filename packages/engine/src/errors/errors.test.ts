@@ -6,6 +6,7 @@ import { ERRORS } from './codes';
 import { type CoreErrors, coreFailure } from './core-failure';
 import { EngineError, isErrorCode, setErrorFixes } from './engine-error';
 import { ERROR_FIXES, type ErrorCode, type ErrorFixes } from './fixes';
+import { WARNINGS } from './warnings';
 
 const DOCS = 'https://github.com/null3d-engine/null3d/blob/generated/docs/errors/';
 
@@ -189,6 +190,16 @@ describe('the error table', () => {
 		for (const code of Object.keys(ERROR_FIXES)) expect(isErrorCode(code)).toBe(true);
 		for (const code of ['E9999', 'E1099', 'E1600', 'E1', 'E11000', 'toString', 'constructor'])
 			expect(isErrorCode(code)).toBe(false);
+	});
+});
+
+describe('the warning table', () => {
+	it('takes no number that an error code holds, so a code names one fault', () => {
+		const numbers = new Set(Object.keys(ERRORS).map((code) => code.slice(1)));
+		for (const code of Object.keys(WARNINGS)) {
+			expect(code).toMatch(/^W\d{4}$/);
+			expect(numbers.has(code.slice(1))).toBe(false);
+		}
 	});
 });
 

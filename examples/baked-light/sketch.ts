@@ -4,12 +4,16 @@
 // it, so one loop reaches them all. The Baked light button gives each of them the day bake, the
 // evening bake or no light map with material.setMaps, which changes a material's maps in place. The
 // labels give the file's materials and the engine's count of materials in use, which stays the same
-// with each bake: a swap makes no new material. bake.ts works out the light of each texel.
+// with each bake: a swap makes no new material. bake.ts works out the light of each texel. A light
+// map lights only a surface's diffuse color, so a metal takes none of it: the brass vase and the
+// steel ball show the room through a reflection probe over it, captured again with each bake. The
+// room's materials take `environmentDiffuse: false`, so the probe gives them its gloss but not its
+// diffuse light, which their light map already holds.
 import { defineSketch, type Texture } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { bake, type Daylight } from './bake';
-import { faces, LIGHT_MAP_WIDTH, roomFile } from './room';
+import { faces, LIGHT_MAP_WIDTH, metalProps, PROPS, ROOM, roomFile } from './room';
 
 /** A direction of length 1. */
 function unit(x: number, y: number, z: number): [number, number, number] {
@@ -40,7 +44,7 @@ const BAKES: Record<string, Daylight & { background: string }> = {
 const TARGET = [-0.6, 0.9, -1.8] as const;
 
 export default defineSketch<{ light?: string }>(async (ctx) => {
-	const { scene, assets, textures, debug, page, ui, post } = ctx;
+	const { scene, assets, textures, debug, page, ui, post, engine } = ctx;
 	reportLoading(ctx);
 	post.set({
 		toneMapping: 'aces',
@@ -54,6 +58,13 @@ export default defineSketch<{ light?: string }>(async (ctx) => {
 	const { faces: all, height } = faces();
 	const room = await assets.loadGltf(URL.createObjectURL(await roomFile(all, height)));
 	const copy = scene.instantiate(room);
+	for (const file of room.materialValues)
+		for (const material of file.materials) material.set({ environmentDiffuse: false });
+	const probe = scene.createReflectionProbe({
+		box: { min: ROOM.min, max: ROOM.max },
+		position: [0, 1.4, -1.5],
+	});
+	metalProps(ctx);
 
 	// Each bake runs once, when it is first shown, and its light map stays for the next time.
 	const baked = new Map<string, Texture>();
@@ -79,6 +90,8 @@ export default defineSketch<{ light?: string }>(async (ctx) => {
 		for (const file of room.materialValues)
 			for (const material of file.materials) material.setMaps({ lightMap: map });
 		scene.setBackground((daylight ?? BAKES.Day)?.background ?? '#9ec3e6');
+		// The probe captures the room again once the new bake is on the GPU.
+		void engine.resident().then(() => probe.capture());
 	};
 	page.onMessage((name, value) => {
 		if (name === 'light') show(String(value));
@@ -110,6 +123,7 @@ export default defineSketch<{ light?: string }>(async (ctx) => {
 		far: 50,
 		position: [0.4, 1.5, 1.6],
 		target: TARGET,
+		layers: 1 | PROPS,
 	});
 	scene.setActiveCamera(camera);
 	// The limits keep the camera inside the room's near half, below the ceiling.

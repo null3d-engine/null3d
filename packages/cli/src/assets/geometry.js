@@ -11,6 +11,7 @@ import {
 } from '@null3d/engine/pieces-planner';
 import { MeshoptClusterizer, MeshoptEncoder } from 'meshoptimizer';
 import { lodOf, MSFT_LOD } from './lod-extension.js';
+import { areaCorners, collapsedTriangle, collapsedVertices } from './mesh-reader.js';
 
 /** @import { Document, Mesh, Node, PrimitiveTarget, Skin } from '@gltf-transform/core' */
 
@@ -638,6 +639,12 @@ function isFraction(accessor) {
 	return true;
 }
 
+/** The bits of a quantized texture coordinate. */
+const TEXCOORD_BITS = 16;
+
+/** The bits of a quantized vertex color. */
+const COLOR_BITS = 8;
+
 /**
  * Quantizes a stream of values from 0 to 1 to unsigned normalized integers of 8 or 16 bits.
  *
@@ -651,6 +658,43 @@ function quantizeFraction(accessor, bits) {
 	for (let i = 0; i < source.length; i++)
 		out[i] = Math.round(/** @type {number} */ (source[i]) * max);
 	accessor.setArray(out).setNormalized(true);
+}
+
+/**
+ * True when rounding texture coordinates to {@link TEXCOORD_BITS} bits would take the area of a
+ * triangle that has area as floats, by the engine's test of light map coordinates. A light map's
+ * charts can be narrower than one step, a sixteenth of a texel of a 4096 map, and the rounding
+ * then lays their corners on one line. The test reads the triangles that the engine's does.
+ *
+ * @param {Primitive[]} prims The primitives that read the streams.
+ * @param {string} semantic
+ * @param {Set<Accessor>} streams The streams that would take integers.
+ */
+function roundingCollapses(prims, semantic, streams) {
+	const max = 2 ** TEXCOORD_BITS - 1;
+	/** @param {number} v */
+	const step = (v) => Math.round(v * max);
+	for (const prim of prims) {
+		const accessor = prim.getAttribute(semantic);
+		if (!accessor || !streams.has(accessor)) continue;
+		const uv = /** @type {Float32Array} */ (accessor.getArray());
+		const indices = areaCorners(prim);
+		for (let t = 0; t < indices.length; t += 3) {
+			const ia = /** @type {number} */ (indices[t]);
+			const ib = /** @type {number} */ (indices[t + 1]);
+			const ic = /** @type {number} */ (indices[t + 2]);
+			if (collapsedVertices(uv, ia, ib, ic)) continue;
+			const ax = /** @type {number} */ (uv[ia * 2]);
+			const ay = /** @type {number} */ (uv[ia * 2 + 1]);
+			const bx = /** @type {number} */ (uv[ib * 2]);
+			const by = /** @type {number} */ (uv[ib * 2 + 1]);
+			const cx = /** @type {number} */ (uv[ic * 2]);
+			const cy = /** @type {number} */ (uv[ic * 2 + 1]);
+			if (collapsedTriangle(step(ax), step(ay), step(bx), step(by), step(cx), step(cy)))
+				return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -676,20 +720,21 @@ function quantizeWeights(accessor) {
 }
 
 /**
- * Stores vertices in the integer types of KHR_mesh_quantization: positions in 14-bit steps of
- * their mesh's volume, normals and tangents in signed bytes, texture coordinates from 0 to 1 in
- * 16 bits, colors from 0 to 1 in 8 bits, and joint weights in bytes. Streams of other values keep
- * their floats, and so do the positions of a mesh whose extras ask for floats.
- *
- * Texture coordinates and colors take one form across each group of meshes that shares a volume,
- * as positions do: when any stream of one attribute in a group holds a value outside 0 to 1, every
- * stream of that attribute in the group keeps its floats. A mesh's levels of detail are in its
- * group, and the engine draws a level only when its vertices take the base mesh's forms.
+ * The streams of texture coordinates and colors that the quantize step stores in integers, each
+ * group with its bits. Texture coordinates and colors take one form across each group of meshes
+ * that shares a volume, as positions do: when any stream of one attribute in a group holds a value
+ * outside 0 to 1, every stream of that attribute in the group keeps its floats. A set of texture
+ * coordinates also keeps its floats across the group when 16 bits would collapse one of its
+ * triangles, so a light map's narrow charts keep their area.
  *
  * @param {Document} doc
+ * @param {(semantic: string, accessor: Accessor) => void} [other] Takes each float stream of
+ *   another attribute, once.
+ * @returns {{ accessors: Accessor[], bits: 8 | 16 }[]}
  */
-export function quantizeMeshes(doc) {
-	let quantized = quantizeGroupPositions(doc);
+function fractionStreams(doc, other = () => {}) {
+	/** @type {{ accessors: Accessor[], bits: 8 | 16 }[]} */
+	const out = [];
 	const done = new Set();
 	for (const group of volumeGroups(doc)) {
 		/** @type {Map<string, Accessor[]>} */
@@ -698,22 +743,60 @@ export function quantizeMeshes(doc) {
 			for (const { owner, semantic, accessor } of vertexStreams(prim)) {
 				if (done.has(accessor) || !isFloat(accessor) || owner !== prim) continue;
 				done.add(accessor);
-				if (semantic === 'NORMAL' || semantic === 'TANGENT') {
-					quantizeUnit(accessor);
-					quantized = true;
-				} else if (semantic.startsWith('TEXCOORD_') || semantic.startsWith('COLOR_'))
+				if (semantic.startsWith('TEXCOORD_') || semantic.startsWith('COLOR_'))
 					fractions.set(semantic, [...(fractions.get(semantic) ?? []), accessor]);
-				else if (semantic === 'WEIGHTS_0' && accessor.getType() === 'VEC4') {
-					quantizeWeights(accessor);
-					quantized = true;
-				}
+				else other(semantic, accessor);
 			}
+		// Every primitive that reads a stream counts, a strip or fan that shares it with a list too.
+		const readers = group.flatMap((mesh) => mesh.listPrimitives());
 		for (const [semantic, accessors] of fractions) {
 			if (!accessors.every(isFraction)) continue;
-			for (const accessor of accessors)
-				quantizeFraction(accessor, semantic.startsWith('COLOR_') ? 8 : 16);
-			quantized = true;
+			const color = semantic.startsWith('COLOR_');
+			if (!color && roundingCollapses(readers, semantic, new Set(accessors))) continue;
+			out.push({ accessors, bits: color ? COLOR_BITS : TEXCOORD_BITS });
 		}
 	}
-	if (quantized) doc.createExtension(KHRMeshQuantization).setRequired(true);
+	return out;
+}
+
+/**
+ * The streams of texture coordinates that the quantize step would store in 16 bits, as the
+ * document's triangles stand.
+ *
+ * @param {Document} doc
+ * @returns {Set<Accessor>}
+ */
+export function roundedTexcoords(doc) {
+	return new Set(
+		fractionStreams(doc)
+			.filter(({ bits }) => bits === TEXCOORD_BITS)
+			.flatMap(({ accessors }) => accessors),
+	);
+}
+
+/**
+ * Stores vertices in the integer types of KHR_mesh_quantization: positions in 14-bit steps of
+ * their mesh's volume, normals and tangents in signed bytes, texture coordinates from 0 to 1 in
+ * 16 bits, colors from 0 to 1 in 8 bits, and joint weights in bytes. Streams of other values keep
+ * their floats, and so do the positions of a mesh whose extras ask for floats. Texture coordinates
+ * and colors take their forms by group, as {@link fractionStreams} gives them. A mesh's levels of
+ * detail are in its group, and the engine draws a level only when its vertices take the base
+ * mesh's forms.
+ *
+ * @param {Document} doc
+ */
+export function quantizeMeshes(doc) {
+	let quantized = quantizeGroupPositions(doc);
+	const fractions = fractionStreams(doc, (semantic, accessor) => {
+		if (semantic === 'NORMAL' || semantic === 'TANGENT') {
+			quantizeUnit(accessor);
+			quantized = true;
+		} else if (semantic === 'WEIGHTS_0' && accessor.getType() === 'VEC4') {
+			quantizeWeights(accessor);
+			quantized = true;
+		}
+	});
+	for (const { accessors, bits } of fractions)
+		for (const accessor of accessors) quantizeFraction(accessor, bits);
+	if (quantized || fractions.length > 0) doc.createExtension(KHRMeshQuantization).setRequired(true);
 }
