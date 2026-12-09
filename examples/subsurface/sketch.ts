@@ -4,10 +4,23 @@
 // High and Ultra presets, from each material's scatter radius and color. Each flame's light also
 // enters the pool of wax under it: a small light inside the candle stands for it, and shows through
 // the wall as light through a thin surface does, brightest just under the flame. The unlit candle
-// glows only from the others' light. A tea light follows the pointer across the table.
+// glows only from the others' light. A tea light follows the pointer. Its light finds a way round
+// the candles, the jade and the soap and never enters them, but its cup can cut into jade and soap.
 import { defineSketch, type Mesh, type PointLight, vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
-import { CANDLES, candleMesh, flameMesh, ornaments, room, wickMesh } from './candles';
+import {
+	CANDLES,
+	candleMesh,
+	flameMesh,
+	ornaments,
+	POINTER_AREA,
+	room,
+	TEA_LIGHT_HEIGHT,
+	TEA_LIGHT_RADIUS,
+	TeaLightGuard,
+	teaLightPath,
+	wickMesh,
+} from './candles';
 
 /** The point that the camera looks at, among the candles. */
 const TARGET = [0, 0.16, -0.04] as const;
@@ -33,7 +46,7 @@ export default defineSketch(async (ctx) => {
 	const view = interact(ctx, camera, {
 		target: TARGET,
 		groundY: 0,
-		bounds: [-0.45, 0, -0.1, 0.45, 0, 0.35],
+		bounds: POINTER_AREA,
 	});
 
 	room(ctx);
@@ -100,7 +113,7 @@ export default defineSketch(async (ctx) => {
 
 	// The tea light, which the pointer leads.
 	const tea = scene.createMesh({
-		mesh: candleMesh(geometry, 0.025, 0.022),
+		mesh: candleMesh(geometry, 0.025, TEA_LIGHT_RADIUS),
 		material: wax,
 		castShadows: true,
 		receiveShadows: true,
@@ -110,6 +123,7 @@ export default defineSketch(async (ctx) => {
 	const teaLight = light(0, 0.03, 0, true);
 	const scripted = vec3.create();
 	const at = vec3.create();
+	const guard = new TeaLightGuard();
 	return {
 		onUpdate(dt) {
 			const t = time.now;
@@ -126,11 +140,10 @@ export default defineSketch(async (ctx) => {
 				lamp.setIntensity(FLAME_LIGHT * flicker);
 				inner.setIntensity(FLAME_LIGHT * INNER_SHARE * flicker);
 			});
-			vec3.set(scripted, 0.3 * Math.sin(t * 0.25), 0, 0.2 + 0.08 * Math.cos(t * 0.25));
-			view.steer(vec3.copy(at, scripted));
+			guard.follow(view.steer(vec3.copy(at, teaLightPath(t, scripted))), scripted, t);
 			tea.setPosition(at[0], 0, at[2]);
 			teaFlame.setPosition(at[0], 0.023, at[2]);
-			teaLight.setPosition(at[0], 0.06, at[2]);
+			teaLight.setPosition(at[0], TEA_LIGHT_HEIGHT, at[2]);
 		},
 	};
 });

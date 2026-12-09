@@ -123,6 +123,7 @@ A measured leaf reflects about 7 to 11 percent of visible light and transmits ab
 Give `diffuseTransmission` when you create the material, even as 0, to change it later with `set`. The option picks the shaders that light the back. A material created without it lets no light through to its other side.
 
 - Shadows fall on the light from behind. A leaf in the shade of another leaf shows no sun through it.
+- The surface's own shadow lets no light through. A shadowed lamp inside a closed mesh of such a material makes the mesh glow, but lights nothing outside it. Give the shell or the lamp no `castShadows` ([Shadows](../concepts/shadows.md#which-objects-cast-and-receive)).
 - The sun, the lamps, the ambient and hemisphere lights and the scene's environment all shine through from the surface's far side.
 - Thin surfaces such as leaves and paper usually draw both faces, so give them `doubleSided`. A closed mesh, such as an ear or a candle, lets the light through the face that the light reaches. Give it a `thickness` with `attenuationColor` and `attenuationDistance` to tint the light by how deep it goes.
 - A surface with both `transmission` and `diffuseTransmission` lets light through by transmission alone.
