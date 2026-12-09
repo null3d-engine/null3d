@@ -52,11 +52,11 @@ tool writes payload names beside the metadata and records the source files' SHA-
 Options:
   --gltf <model>            The .glb or .gltf model whose light map coordinates mask the atlas
   --direction <file>        A direction EXR, or the metadata file that assets lightmap direction wrote
-  --direction-axis <frame>  y-up or z-up, for a direction EXR: the frame that the EXR's axes use (y-up)
+  --direction-axis <frame>  y-up or z-up: the frame that a direction EXR's axes use (required with an EXR)
   --uv <0|1>                The set of coordinates that the bake placed the map on (1)
   --encoding <encoding>     rgb8, three sRGB bytes for each texel, or rgba16float, four half floats (rgb8)
   --percentile <percent>    The percentile of the atlas's brightest channel that maps to --target (99.9)
-  --target <value>          The normalised value that the percentile maps to, from 0 to 1 (0.9)
+  --target <value>          The normalised value that the percentile maps to, above 0 and at most 1 (0.9)
   --radiance-file <name>    The radiance payload's name, beside the metadata (<output>-radiance.bin)
   --direction-file <name>   The direction payload's name, beside the metadata (<output>-direction.bin)`;
 

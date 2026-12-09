@@ -75,6 +75,22 @@ fn closest_byte(table: &[f32; 256], value: f32) -> u8 {
     above as u8
 }
 
+/// The least byte whose decoded value reaches `value`, which must be from 0 to 1.
+fn byte_at_least(table: &[f32; 256], value: f32) -> u8 {
+    let value = value.clamp(0.0, 1.0);
+    let mut low = 0usize;
+    let mut high = 255usize;
+    while low < high {
+        let middle = (low + high) / 2;
+        if table[middle] < value {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low as u8
+}
+
 /// The mesh that both requests carry: its vertices, in the scene's frame, and its triangles.
 struct Mesh {
     positions: Vec<f32>,
@@ -346,12 +362,13 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
         vertices,
         triangles,
     )?;
-    let (width, height, radiance) = exr::read_exr_raw(radiance_exr)?;
+    let (width, height) = exr::exr_size(radiance_exr)?;
     if width > MAX_SIDE || height > MAX_SIDE {
         return Err(format!(
             "the radiance is {width} x {height} texels, and a light map holds at most {MAX_SIDE} on each side"
         ));
     }
+    let (width, height, radiance) = exr::read_exr_raw(radiance_exr)?;
     let mut covered = vec![0u8; width * height];
     rasterize(&mesh, width, height, &mut |texel, _, _| covered[texel] = 1);
     let covered_count = covered.iter().filter(|bit| **bit != 0).count();
@@ -386,14 +403,17 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
         .map(|(_, value)| value[0].max(value[1]).max(value[2]))
         .collect();
     let brightest = percentile(&mut brightest, target_percentile).unwrap_or(0.0);
+    // A dark bake must still hold the floor: a scale below it could not store the least light in an
+    // 8-bit value, so the peak then maps below the target.
+    let floor = floor_linear();
     let scale = if brightest > 0.0 {
-        brightest / target
+        (brightest / target).max(floor)
     } else {
         1.0
     };
     // The floor is in the file's decoded units, so the normalised value needs it divided by the
     // scale that the engine multiplies back.
-    let floor = floor_linear() / scale;
+    let floor = (floor / scale).min(1.0);
     let table = srgb_table();
     let texel_bytes = if encoding == 0 { 3 } else { 8 };
     let mut out = vec![0u8; width * height * texel_bytes];
@@ -415,9 +435,23 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
         }
         if encoding == 0 {
             let at = texel * 3;
+            let widest = if linear[1] > linear[0] { 1 } else { 0 };
+            let widest = if linear[2] > linear[widest] {
+                2
+            } else {
+                widest
+            };
+            let mut byte = [0u8; 3];
             for channel in 0..3 {
-                out[at + channel] = closest_byte(&table, linear[channel]);
+                byte[channel] = closest_byte(&table, linear[channel]);
             }
+            // The nearest byte can fall below the floor at a high scale, where the floor's
+            // normalised value is a tiny fraction of a step. The largest channel then takes the
+            // least byte that clears it, so the texel is never a zero hole.
+            if table[byte[widest] as usize] < floor {
+                byte[widest] = byte_at_least(&table, floor);
+            }
+            out[at..at + 3].copy_from_slice(&byte);
         } else {
             let at = texel * 8;
             for channel in 0..3 {
@@ -463,12 +497,13 @@ fn encode_direction(
     let from_exr = flags & 1 == 0;
     let z_up = flags & 2 != 0;
     let (width, height, vectors) = if from_exr {
-        let (width, height, texels) = exr::read_exr_raw(bytes)?;
+        let (width, height) = exr::exr_size(bytes)?;
         if width > MAX_SIDE || height > MAX_SIDE {
             return Err(format!(
                 "the direction is {width} x {height} texels, and a light map holds at most {MAX_SIDE} on each side"
             ));
         }
+        let (width, height, texels) = exr::read_exr_raw(bytes)?;
         let vectors = texels
             .into_iter()
             .map(|texel| {
@@ -652,49 +687,60 @@ pub fn direction_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
                 } else {
                     (light.position, 1.0)
                 };
-                let to_light = [
-                    position[0] - place[0],
-                    position[1] - place[1],
-                    position[2] - place[2],
-                ];
-                let distance = (to_light[0] * to_light[0]
-                    + to_light[1] * to_light[1]
-                    + to_light[2] * to_light[2])
-                    .sqrt();
-                if distance < 1e-6 {
-                    continue;
-                }
-                let Some(unit) = normalize(to_light) else {
-                    continue;
+                // A directional light has no place: its vector is the reverse of the direction it
+                // travels, so a sun over the whole atlas reads the same at every texel.
+                let (unit, distance, attenuation) = if light.kind == 0 {
+                    let Some(unit) = normalize([
+                        -light.direction[0],
+                        -light.direction[1],
+                        -light.direction[2],
+                    ]) else {
+                        continue;
+                    };
+                    (unit, f32::INFINITY, 1.0)
+                } else {
+                    let to_light = [
+                        position[0] - place[0],
+                        position[1] - place[1],
+                        position[2] - place[2],
+                    ];
+                    let distance = (to_light[0] * to_light[0]
+                        + to_light[1] * to_light[1]
+                        + to_light[2] * to_light[2])
+                        .sqrt();
+                    if distance < 1e-6 {
+                        continue;
+                    }
+                    let Some(unit) = normalize(to_light) else {
+                        continue;
+                    };
+                    // Every light with a place falls off with distance and ends at its range. A
+                    // spot also keeps only the light inside its cone; an area light emits from its
+                    // one face, as the engine's rectangle light does.
+                    let mut attenuation = distance_attenuation(distance, light.range);
+                    if light.kind == 2 {
+                        attenuation *= spot_attenuation(light, unit);
+                    } else if light.kind == 3 {
+                        let Some(axis) = normalize(light.direction) else {
+                            continue;
+                        };
+                        if dot(axis, [-unit[0], -unit[1], -unit[2]]) <= 0.0 {
+                            continue;
+                        }
+                    }
+                    (unit, distance, attenuation)
                 };
                 let cosine = dot(normal, unit).max(0.0);
                 if cosine == 0.0 {
                     continue;
                 }
-                let attenuation = match light.kind {
-                    0 => 1.0,
-                    2 => spot_attenuation(light, unit),
-                    _ => distance_attenuation(distance, light.range),
-                };
                 let weight =
                     light.intensity * luminance(light.color) * cosine * attenuation * share
                         / (samples * samples) as f32;
                 if weight <= 0.0 {
                     continue;
                 }
-                if blocked(
-                    &tree,
-                    &indexed,
-                    place,
-                    normal,
-                    unit,
-                    if light.kind == 0 {
-                        f32::INFINITY
-                    } else {
-                        distance
-                    },
-                    offset,
-                ) {
+                if blocked(&tree, &indexed, place, normal, unit, distance, offset) {
                     continue;
                 }
                 for axis in 0..3 {
@@ -749,7 +795,7 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 /// glTF's window for a light with a range: the inverse square, cut smoothly to zero at the range.
 fn distance_attenuation(distance: f32, range: f32) -> f32 {
-    let inverse = 1.0 / distance.max(0.01).powi(2);
+    let inverse = 1.0 / (distance * distance).max(0.01);
     if range > 0.0 {
         let t = (distance / range).min(1.0);
         inverse * (1.0 - t * t * t * t).max(0.0).powi(2)
@@ -988,6 +1034,172 @@ mod tests {
                 axes[0].unsigned_abs() < axes[1].unsigned_abs(),
                 "texel {texel}: {axes:?}"
             );
+        }
+    }
+
+    /// A direction request for one light over the test plane.
+    #[allow(clippy::too_many_arguments)]
+    fn direction_request(
+        kind: u32,
+        position: [f32; 3],
+        direction: [f32; 3],
+        intensity: f32,
+        range: f32,
+        inner: f32,
+        outer: f32,
+        width: f32,
+        height: f32,
+        samples: u32,
+    ) -> Vec<u8> {
+        let vertices: Vec<f32> = vec![
+            -1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, //
+            1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, //
+            1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, //
+            -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, //
+        ];
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+        let mut request = Vec::new();
+        for word in [4u32, 2, 1, 2, 2, 0] {
+            request.extend(word.to_le_bytes());
+        }
+        for value in vertices {
+            request.extend(value.to_le_bytes());
+        }
+        for index in indices {
+            request.extend(index.to_le_bytes());
+        }
+        request.extend(kind.to_le_bytes());
+        for value in [
+            position[0],
+            position[1],
+            position[2],
+            direction[0],
+            direction[1],
+            direction[2],
+            1.0,
+            1.0,
+            1.0,
+        ] {
+            request.extend(value.to_le_bytes());
+        }
+        for value in [intensity, range, inner, outer, width, height] {
+            request.extend(value.to_le_bytes());
+        }
+        request.extend(samples.to_le_bytes());
+        for _ in 0..3 {
+            request.extend(0u32.to_le_bytes());
+        }
+        request
+    }
+
+    /// The four texels of a 2 x 2 direction payload.
+    fn axes(response: &[u8]) -> Vec<[i8; 3]> {
+        (0..4)
+            .map(|texel| {
+                [
+                    response[texel * 3] as i8,
+                    response[texel * 3 + 1] as i8,
+                    response[texel * 3 + 2] as i8,
+                ]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_floor_survives_a_high_scale() {
+        // A black texel beside a peak of 18, which the default target maps to a scale of 20: the
+        // floor's normalised value is then a fraction of an 8-bit step, and the nearest byte alone
+        // would round it to zero.
+        let radiance = [
+            [0.0, 0.0, 0.0],
+            [18.0, 18.0, 18.0],
+            [18.0, 18.0, 18.0],
+            [18.0, 18.0, 18.0],
+        ];
+        let response = encode_bytes(&encode_request(&radiance, &[], None)).expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let bytes = &response[24..24 + 12];
+        let table = srgb_table();
+        let dark = table[bytes[0] as usize] * scale;
+        assert!(
+            dark >= floor_linear(),
+            "the dark texel decodes to {dark} at scale {scale}, byte {}",
+            bytes[0]
+        );
+    }
+
+    #[test]
+    fn the_tracer_points_a_directional_light_along_its_direction() {
+        let request = direction_request(
+            0,
+            [0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0,
+        );
+        let response = direction_bytes(&request).expect("a direction");
+        for (texel, axes) in axes(&response).into_iter().enumerate() {
+            assert_eq!(axes, [0, 127, 0], "texel {texel}");
+        }
+    }
+
+    #[test]
+    fn the_tracer_cuts_a_spot_off_past_its_range() {
+        // A spot 10 m above the plane, pointing down, with a range of 1 m reaches no texel.
+        let near = direction_request(
+            2,
+            [0.0, 10.0, 0.0],
+            [0.0, -1.0, 0.0],
+            1.0,
+            1.0,
+            0.0,
+            0.5,
+            0.0,
+            0.0,
+            0,
+        );
+        let response = direction_bytes(&near).expect("a direction");
+        assert!(axes(&response).iter().all(|axes| *axes == [0, 0, 0]));
+        // The same light with a range past the plane lights every texel from above.
+        let far = direction_request(
+            2,
+            [0.0, 10.0, 0.0],
+            [0.0, -1.0, 0.0],
+            1.0,
+            100.0,
+            0.0,
+            0.5,
+            0.0,
+            0.0,
+            0,
+        );
+        let response = direction_bytes(&far).expect("a direction");
+        assert!(axes(&response).iter().all(|axes| axes[1] > 100));
+    }
+
+    #[test]
+    fn the_tracer_samples_an_area_light() {
+        let request = direction_request(
+            3,
+            [0.0, 2.0, 0.0],
+            [0.0, -1.0, 0.0],
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            2,
+        );
+        let response = direction_bytes(&request).expect("a direction");
+        for axes in axes(&response) {
+            assert!(axes[1] > 100, "{axes:?}");
+            assert!(axes[0].unsigned_abs() < axes[1].unsigned_abs(), "{axes:?}");
         }
     }
 }

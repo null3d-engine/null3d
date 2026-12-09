@@ -165,7 +165,7 @@ export async function run(args) {
 		}`,
 	);
 	line(
-		`  texels: ${(100 * (1 - stats.zeroShare)).toFixed(1)}% point at a light${skippedText(mesh.skipped)}`,
+		`  texels: ${(100 * (1 - stats.zeroShare)).toFixed(1)}% of all texels point at a light${skippedText(mesh.skipped)}`,
 	);
 	line(`  files: ${shownPath(output)} and ${bytesText(bytes)} of direction`);
 	return 0;

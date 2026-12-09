@@ -43,11 +43,13 @@ bpy.ops.mesh.primitive_plane_add(size=2, location=(0, 0, 0))
 floor = bpy.context.active_object
 floor.name = "Floor"
 mesh = floor.data
-mesh.uv_layers.new(name="Render")
+# The plane already has a UV map for its surface. The bake adds one more for the light map, so the
+# glTF exporter writes them as TEXCOORD_0 and TEXCOORD_1.
+render_uv = mesh.uv_layers[0] if mesh.uv_layers else mesh.uv_layers.new(name="UVMap")
 light_uv = mesh.uv_layers.new(name="LightMap")
 mesh.uv_layers.active = light_uv
 light_uv.active_render = False
-mesh.uv_layers["Render"].active_render = True
+render_uv.active_render = True
 
 # A white diffuse surface, so the bake holds the light alone.
 material = bpy.data.materials.new("White")

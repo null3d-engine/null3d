@@ -46,8 +46,9 @@
 //!   direction's. The flags set bit 0 for a raw direction, bit 1 for a direction in Blender's
 //!   Z-up frame, and bit 2 to leave a direction unclamped.
 //! - `lightmap_direction()` traces each covered texel's main light direction (see
-//!   [`lightmap::direction_bytes`]). The request is six little-endian 32-bit words: the vertex
-//!   count, the triangle count, the light count, the width, the height and the flags. The mesh
+//!   [`lightmap::direction_bytes`]). The request is five little-endian 32-bit words and a reserved
+//!   sixth: the vertex count, the triangle count, the light count, the width, the height and 0. The
+//!   mesh
 //!   follows in the encoder's layout, then one record for each light: its type, its position, its
 //!   direction, its color, its intensity, its range, its spot's inner and outer cones, its area's
 //!   width and height, and its area samples. The response holds three signed bytes for each texel.

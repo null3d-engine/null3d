@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
 import {
@@ -282,6 +282,14 @@ describe('the Blender-made fixture', () => {
 		expect(brightest.y).toBe(0);
 		expect(brightest.x).toBeGreaterThan(metadata.width / 2);
 	});
+	it('exports the light map on the second texture coordinate set', () => {
+		const glb = readFileSync(join(folder, 'model.glb'));
+		const length = glb.readUInt32LE(12);
+		const json = JSON.parse(glb.subarray(20, 20 + length).toString('utf8'));
+		const attributes = json.meshes[0].primitives[0].attributes;
+		expect(attributes.TEXCOORD_1).toBeDefined();
+		expect(attributes.TEXCOORD_2).toBeUndefined();
+	});
 	it('writes a file that the engine reads', () => {
 		const text = readFileSync(join(folder, 'light-map.json'), 'utf8');
 		const file = readLightMap(text);
@@ -293,5 +301,87 @@ describe('the Blender-made fixture', () => {
 		expect(levels.width).toBe(32);
 		expect(levels.height).toBe(32);
 		expect(levels.radiance.length).toBe(32 * 32 * 3);
+	});
+});
+
+describe('light kinds and encodings', () => {
+	it('reads a directional light along its direction across the whole atlas', async () => {
+		const model = await writeModel('sun.gltf', { min: [0, 0], max: [1, 1] });
+		const lights = writeLights('sun-lights.json', [
+			{ type: 'directional', direction: [0, -1, 0], intensity: 1 },
+		]);
+		const output = join(scratch, 'sun-direction.json');
+		expect(
+			await assets(['lightmap', 'direction', model, output, '--size', '8', '--lights', lights]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const direction = bytes(join(scratch, metadata.file));
+		for (let texel = 0; texel < 8 * 8; texel++) {
+			const x = signed(direction[texel * 3] as number);
+			const y = signed(direction[texel * 3 + 1] as number);
+			const z = signed(direction[texel * 3 + 2] as number);
+			expect([x, y, z]).toEqual([0, 127, 0]);
+		}
+	});
+
+	it('writes an rgba16float payload that the engine reads', async () => {
+		const model = await writeModel('half.gltf', { min: [0, 0], max: [1, 1] });
+		const output = join(scratch, 'half.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--encoding',
+				'rgba16float',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.encoding).toBe('rgba16float');
+		const payload = bytes(join(scratch, metadata.radianceFile));
+		expect(payload.length).toBe(21 * 37 * 8);
+		const file = readLightMap(readFileSync(output, 'utf8'));
+		const levels = readLightMapPayloads(
+			file,
+			payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength),
+		);
+		expect(levels.radiance.length).toBe(21 * 37 * 8);
+	});
+
+	it("takes the direction tool's payload back through the encoder", async () => {
+		const model = await writeModel('roundtrip.gltf', { min: [0, 0], max: [1, 1] });
+		const lights = writeLights('roundtrip-lights.json', [
+			{ type: 'point', position: [0, 2, 0], intensity: 10 },
+		]);
+		const direction = join(scratch, 'roundtrip-direction.json');
+		expect(
+			await assets(['lightmap', 'direction', model, direction, '--size', '8', '--lights', lights]),
+		).toBe(0);
+		const output = join(scratch, 'roundtrip.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--direction',
+				direction,
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const encoded = bytes(join(scratch, metadata.directionFile));
+		const tool = JSON.parse(readFileSync(direction, 'utf8'));
+		const raw = bytes(join(dirname(direction), tool.file));
+		expect(encoded.length).toBe(raw.length);
+		// The tool already clamped and quantized; re-encoding may move a step at most.
+		for (let at = 0; at < raw.length; at++)
+			expect(
+				Math.abs(signed(encoded[at] as number) - signed(raw[at] as number)),
+			).toBeLessThanOrEqual(2);
 	});
 });

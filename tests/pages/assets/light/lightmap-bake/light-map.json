@@ -16,7 +16,7 @@
 			},
 			"gltf": {
 				"file": "tests/pages/assets/light/lightmap-bake/model.glb",
-				"sha256": "1a98e70c259c9a70321cebbc0d83876d6426d3febcc6b544b0f76ccecbb14320"
+				"sha256": "f54fd77088b04367ad6ece590e52593177e89a4fcdebe6ba37c439012310a342"
 			}
 		}
 	}

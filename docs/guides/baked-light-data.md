@@ -142,10 +142,10 @@ colour, so one bake lights every material that takes it.
 2. Set the bake type to `DIFFUSE`. Turn Direct on. Turn Indirect off for a bake of the lights
    alone, or on to keep the bounce. Turn Color off, so the surface's colour does not darken the
    bake.
-3. Set the margin to about 4 texels. The encoder writes zero outside the chart, and the engine
-   pads the chart's edge again at load, so the margin covers only the chart's own edge.
-4. Bake to a 32-bit float linear OpenEXR. Every build of the engine reads the EXR's first row as
-   the row that a glTF mesh samples at v = 0, which is the image's top row. Blender's bake and its
+3. Set the margin to about 4 texels. The encoder writes zero outside the chart, so it replaces
+   the bake margin; the engine's load pads the chart's edge. The margin is therefore optional.
+4. Bake to a 32-bit float linear OpenEXR. The encoder reads the EXR's first row as the row that a
+   glTF mesh samples at v = 0, which is the image's top row. Blender's bake and its
    glTF export already agree on that row. The fixture in `tests/pages/assets/light/lightmap-bake`
    proves it: the light stands over one corner, and its brightest texel is in the first payload row.
 5. Encode the bake. The model's light map coordinates give the chart mask, and the command writes
@@ -164,7 +164,8 @@ bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --
 ```
 
 The direction command reads the model's `KHR_lights_punctual` lights. A model with no such lights
-takes a small light list with `--lights`, whose lights are placeable by hand.
+takes a small light list with `--lights`, whose lights are placeable by hand. The tracer casts a
+shadow with every drawn triangle, so a wall without light map coordinates still blocks the light.
 
 ### The brightness of a Cycles bake
 

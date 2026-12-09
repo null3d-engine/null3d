@@ -32,6 +32,20 @@ pub fn is_exr(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x76, 0x2f, 0x31, 0x01])
 }
 
+/// The width and height that an OpenEXR file's first layer names, before any texel is decoded. A
+/// caller that has a lower limit can refuse the file before the reader allocates its image.
+///
+/// # Errors
+/// When the file is not one the reader takes, or it names no layer.
+pub fn exr_size(bytes: &[u8]) -> Result<(usize, usize), String> {
+    let meta = MetaData::read_from_buffered(Cursor::new(bytes), false).map_err(unreadable)?;
+    let header = meta
+        .headers
+        .first()
+        .ok_or("the OpenEXR file names no layer")?;
+    Ok((header.layer_size.width(), header.layer_size.height()))
+}
+
 /// The R, G and B channels of the first layer of an OpenEXR file, at full resolution, with the
 /// values that the file holds: negative, not finite and above 1 are kept. Row 0 is the image's top
 /// row, whatever order the file stores its scan lines in.

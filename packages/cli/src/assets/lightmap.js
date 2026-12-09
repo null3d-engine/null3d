@@ -10,10 +10,9 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
-import { readArguments, UsageError } from '../args.js';
+import { UsageError } from '../args.js';
 import { runSubcommand } from '../subcommands.js';
 import { counted, shownPath } from '../text.js';
-import { lightmapDirection, lightmapEncode } from './formats.js';
 import {
 	drawnCorners,
 	drawnPrimitives,
@@ -21,7 +20,6 @@ import {
 	worldNormals,
 	worldPositions,
 } from './mesh-reader.js';
-import { GENERATOR, glTFIO, modelJson, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @typedef {import('./formats.js').LightMapMesh} LightMapMesh */
@@ -88,7 +86,8 @@ function primitiveName(drawn) {
 /**
  * The model's drawn triangles as the light map's tools take them: positions and normals in the
  * scene's frame, the chosen set of light map coordinates, and three vertex indices for each
- * triangle. A primitive without the set is left out, and its node is named in `skipped`.
+ * triangle. A primitive without the set still casts shadows, with its coordinates outside the
+ * atlas, so a wall that carries no light map blocks the light; its node is named in `skipped`.
  *
  * @param {import('@gltf-transform/core').Document} doc
  * @param {0 | 1} set
@@ -102,13 +101,14 @@ export function modelMesh(doc, set) {
 	const skipped = [];
 	for (const drawn of drawnPrimitives(doc)) {
 		if (drawn.hidden) continue;
-		const uv = vertexUvs(drawn.primitive, set);
-		if (!uv) {
-			skipped.push(primitiveName(drawn));
-			continue;
-		}
 		const place = worldPositions(drawn.primitive, drawn.matrix);
 		if (!place) continue;
+		let uv = vertexUvs(drawn.primitive, set);
+		if (!uv) {
+			// The triangles still block light, but their coordinates lie outside every chart.
+			skipped.push(primitiveName(drawn));
+			uv = new Float32Array((place.length / 3) * 2).fill(2);
+		}
 		const normal = worldNormals(drawn.primitive, drawn.matrix);
 		const corners = drawnCorners(drawn.primitive);
 		const base = positions.length / 3;
@@ -130,18 +130,6 @@ export function modelMesh(doc, set) {
 		indices: Uint32Array.from(indices),
 		skipped,
 	};
-}
-
-/**
- * Reads a model and gives its drawn triangles.
- *
- * @param {string} file
- * @param {0 | 1} set
- */
-export async function readMesh(file, set) {
-	const io = await glTFIO();
-	const doc = await readModelToInspect(io, file);
-	return modelMesh(doc, set);
 }
 
 /**
@@ -203,7 +191,14 @@ export function readDirectionTool(file) {
 	const name = metadata.file;
 	if (typeof name !== 'string' || name.length === 0)
 		throw new UsageError(`--direction ${shownPath(file)} names no payload file`);
-	const bytes = readFileSync(resolve(dirname(file), name));
+	let bytes;
+	try {
+		bytes = readFileSync(resolve(dirname(file), name));
+	} catch {
+		throw new UsageError(
+			`--direction ${shownPath(file)} names ${shownPath(name)}, which cannot be read`,
+		);
+	}
 	const wanted = width * height * 3;
 	if (bytes.byteLength !== wanted)
 		throw new UsageError(
@@ -345,7 +340,7 @@ export function lightList(file) {
 	});
 }
 
-/** The report of a direction payload: how many texels a chart covers and how many stay zero. */
+/** The report of a direction payload: how many of all its texels stay zero. */
 export function directionStats(/** @type {Uint8Array} */ bytes) {
 	let covered = 0;
 	let zero = 0;
@@ -382,13 +377,4 @@ export function skippedText(/** @type {string[]} */ skipped) {
 	return skipped.length === 0
 		? ''
 		: `; left out ${counted(skipped.length, 'primitive')} without the light map coordinates, such as ${skipped[0]}`;
-}
-
-/**
- * The model's JSON, for its lights.
- *
- * @param {string} file
- */
-export function modelFileJson(file) {
-	return modelJson(file);
 }
