@@ -13,6 +13,7 @@ import {
 	sliderToCount,
 	startCount,
 	stopText,
+	waitForFrames,
 } from './ramp';
 
 const PLAN = { start: 1000, factor: 1.2, max: 20_000 };
@@ -160,6 +161,51 @@ describe('the ramp', () => {
 			},
 		);
 		expect(result.steps).toHaveLength(1);
+	});
+});
+
+describe('the wait for flowing frames', () => {
+	/** A target whose first measurements see no frame, as while a driver builds GPU programs. */
+	const blankFor = (blank: number) => {
+		let calls = 0;
+		return {
+			get calls() {
+				return calls;
+			},
+			measure: async (seconds: number) => {
+				expect(seconds).toBe(1);
+				calls++;
+				return {
+					fps: calls > blank ? 60 : 0,
+					cpuMs: null,
+					...(calls <= blank && { noFrame: true }),
+				};
+			},
+		};
+	};
+
+	test('returns at the first measurement with frames', async () => {
+		const target = blankFor(7);
+		expect(await waitForFrames(target)).toBe(true);
+		expect(target.calls).toBe(8);
+	});
+
+	test('gives up at its limit', async () => {
+		const target = blankFor(Number.POSITIVE_INFINITY);
+		expect(await waitForFrames(target, { limitSeconds: 5 })).toBe(false);
+		expect(target.calls).toBe(5);
+	});
+
+	test('stops when its signal aborts', async () => {
+		const controller = new AbortController();
+		const target = blankFor(Number.POSITIVE_INFINITY);
+		const measure = target.measure;
+		target.measure = async (seconds) => {
+			controller.abort();
+			return measure(seconds);
+		};
+		expect(await waitForFrames(target, { signal: controller.signal })).toBe(false);
+		expect(target.calls).toBe(1);
 	});
 });
 
