@@ -121,7 +121,7 @@ the iPhone or the iPad, because its Low page stalls there, which is a recorded d
 those presets draw on core WebGPU only, and the tablet offered no WebGPU adapter when the table was
 set. The tablet's own run reports the WebGPU tier at all four presets, so the reason no longer holds and a ceiling for its High and Ultra rows is owed; until then those figures have no
 budget to compare. The rows still do not draw: Creek at High fails one custom material's pipeline
-with E1404 and VK_ERROR_UNKNOWN on that device, on this build and on the commit before the reflection
+with E1404 and `VK_ERROR_UNKNOWN` on that device, on this build and on the commit before the reflection
 landing ([Driver bug reports](../driver-bugs.md#adreno-619-a-pipeline-fails-to-build-with-vkerrorunknown-when-memory-runs-short)), so the ceiling waits on that fault.
 
 - **Frame time:** the dressed Creek and forest must stay within the frame interval of the same

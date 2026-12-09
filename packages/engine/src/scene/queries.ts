@@ -114,6 +114,15 @@ export interface RaycastHit extends OverlapHit {
 	 * mesh that has no such coordinates. Every raycast writes it.
 	 */
 	hasUv?: boolean;
+	/**
+	 * @internal Where on the surface the ray hit, as the second texture coordinates of the hit
+	 * triangle blended across its three corners. Read `hasUv1` first.
+	 */
+	uv1?: Vec2Like;
+	/** @internal True when the hit triangle has a second texture coordinate set. */
+	hasUv1?: boolean;
+	/** @internal The mesh's interpolated vertex normal at the hit, in world space, or `undefined`. */
+	meshNormal?: Vec3Like;
 }
 
 /**
@@ -260,6 +269,9 @@ function newHit(): RaycastHit {
 		normal: [0, 0, 0],
 		uv: [0, 0],
 		hasUv: false,
+		uv1: [0, 0],
+		hasUv1: false,
+		meshNormal: [0, 0, 0],
 		distance: 0,
 		triangle: -1,
 	};
@@ -394,6 +406,22 @@ export class SceneQueries implements ViewHolder {
 		}
 		uv[0] = r[at + C.QUERY_HIT_UV] as number;
 		uv[1] = r[at + C.QUERY_HIT_UV + 1] as number;
+		out.hasUv1 = (r[at + C.QUERY_HIT_HAS_UV1] as number) !== 0;
+		let uv1 = out.uv1;
+		if (uv1 === undefined) {
+			uv1 = [0, 0];
+			out.uv1 = uv1;
+		}
+		uv1[0] = r[at + C.QUERY_HIT_UV1] as number;
+		uv1[1] = r[at + C.QUERY_HIT_UV1 + 1] as number;
+		let meshNormal = out.meshNormal;
+		if (meshNormal === undefined) {
+			meshNormal = [0, 0, 0];
+			out.meshNormal = meshNormal;
+		}
+		for (let k = 0; k < 3; k++) {
+			meshNormal[k] = r[at + C.QUERY_HIT_MESH_NORMAL + k] as number;
+		}
 	}
 
 	/** Fills `out` with the first `count` hit records, adding hit objects where it is too short. */

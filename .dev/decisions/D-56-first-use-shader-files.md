@@ -58,7 +58,7 @@ Limits in the start budget's proportions, 80 KB after gzip and 576 KB uncompress
 
 ### Builds that differ in one stage
 
-The MORPH bit (M2-C5) changes only the vertex shader of the WebGL2 mesh templates and the shadow pass. ALPHA_MASK and RECEIVE_SHADOWS change only the fragment shader. A module writes a stage's text once when builds share it. But the translator, naga, writes every function and named constant of the module into each stage. That includes those that only the other stage calls. It also numbers local names across the whole module. So a function that only the vertex shader of a MORPH build calls renames the fragment shader's locals, as `k_1` becomes `k_4`. Builds that differ in one stage then share neither stage's text.
+The MORPH bit (M2-C5) changes only the vertex shader of the WebGL2 mesh templates and the shadow pass. `ALPHA_MASK` and `RECEIVE_SHADOWS` change only the fragment shader. A module writes a stage's text once when builds share it. But the translator, naga, writes every function and named constant of the module into each stage. That includes those that only the other stage calls. It also numbers local names across the whole module. So a function that only the vertex shader of a MORPH build calls renames the fragment shader's locals, as `k_1` becomes `k_4`. Builds that differ in one stage then share neither stage's text.
 
 So the build writes each GLSL stage from a copy of the module that holds only that stage's entry point and what it uses. It also drops the constants that the text no longer names. A bit that changes only one stage then leaves the other stage's text as it is. The builds, the programs that WebGL2 links and the GPU's work stay the same. The test "a bit that changes only the vertex shader leaves the fragment shader as it is" checks it on a small shader.
 
@@ -66,11 +66,11 @@ On the merge of main at 62add54f, each WebGL2 skinning file held 70 builds: the 
 
 | Template | Bits that vary in the file | SKIN builds | SKIN and MORPH builds |
 | --- | --- | --- | --- |
-| `lit` | VERTEX_COLOR, ALPHA_MASK, RECEIVE_SHADOWS | 8 | 8 |
-| `standard_maps` | the same and VERTEX_TANGENT | 16 | 16 |
-| `unlit` and `unlit_map` | VERTEX_COLOR, ALPHA_MASK | 4 each | 4 each |
-| `shadow_depth` | CASTER_OFFSET | 2 | 2 |
-| `outline_mask` | OUTLINE_VISIBLE | 2 | none |
+| `lit` | `VERTEX_COLOR`, `ALPHA_MASK`, `RECEIVE_SHADOWS` | 8 | 8 |
+| `standard_maps` | the same and `VERTEX_TANGENT` | 16 | 16 |
+| `unlit` and `unlit_map` | `VERTEX_COLOR`, `ALPHA_MASK` | 4 each | 4 each |
+| `shadow_depth` | `CASTER_OFFSET` | 2 | 2 |
+| `outline_mask` | `OUTLINE_VISIBLE` | 2 | none |
 
 From one module for both stages, the 70 builds took 107 texts, and no fragment shader of a SKIN build matched its SKIN and MORPH twin's. With each stage from its own entry point, they take 60 texts: 25 vertex shaders and 35 fragment shaders. One module for both stages took the skinning file past two of the limits at that commit:
 
@@ -197,7 +197,7 @@ Decided by the owner: a game can have every shader it needs before play starts, 
 
 ## Builds that need several features
 
-**Question.** A build can need two features that load on first use, such as a SKIN build with ALPHA_HASH. In the files of one of its features, chosen by its lowest bit or by a table that claims such builds (`claims_shared_builds`, [D-82](D-82-transparency-parity.md)), it reaches pages that do not use its other feature. Displacement (M2-J4) has bit 26, above most features' bits. Its builds with skinning, morph targets, per-instance colors, transmission, alpha to coverage and the alpha hash would go into those features' files. That would grow 96 files of six features by 20% to 30%, about 5 to 6 KB each after Brotli. Every page that uses one of those features would pay it, with displacement or without.
+**Question.** A build can need two features that load on first use, such as a SKIN build with `ALPHA_HASH`. In the files of one of its features, chosen by its lowest bit or by a table that claims such builds (`claims_shared_builds`, [D-82](D-82-transparency-parity.md)), it reaches pages that do not use its other feature. Displacement (M2-J4) has bit 26, above most features' bits. Its builds with skinning, morph targets, per-instance colors, transmission, alpha to coverage and the alpha hash would go into those features' files. That would grow 96 files of six features by 20% to 30%, about 5 to 6 KB each after Brotli. Every page that uses one of those features would pay it, with displacement or without.
 
 **Rule.** A build needs the feature of its template and the feature of each of its bits that a table names.
 

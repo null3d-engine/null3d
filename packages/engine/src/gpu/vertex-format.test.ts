@@ -23,6 +23,7 @@ import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
 	locationOfAttribute,
+	mapCoordinates,
 	plainScale,
 	typeOf,
 	type VertexAttribute,
@@ -68,6 +69,14 @@ describe('vertex formats', () => {
 		expect(offered).toEqual([floats(3, 2, 24)]);
 		forEachFallbackAttribute(VERTEX_ALL, (a) => offered.push(a));
 		expect(offered).toHaveLength(1);
+	});
+
+	test('a map reads its own set, the first set in place of a second, or no set at all', () => {
+		expect(mapCoordinates(VERTEX_UV0, 0)).toBe('own');
+		expect(mapCoordinates(VERTEX_UV0 | VERTEX_UV1, 1)).toBe('own');
+		expect(mapCoordinates(VERTEX_UV0, 1)).toBe('first');
+		expect(mapCoordinates(VERTEX_UV1, 1)).toBe('none');
+		expect(mapCoordinates(VERTEX_COLOR, 0)).toBe('none');
 	});
 
 	test('variants read the colors and tangents that their bits ask for', () => {

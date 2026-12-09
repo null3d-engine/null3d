@@ -102,7 +102,13 @@ describe('the CDN build', () => {
 				if (folder !== 'src') imported.add(folder);
 			}
 		}
-		expect([...imported].sort()).toEqual(['levels', 'quality', 'textures', 'vendor']);
+		expect([...imported].sort()).toEqual([
+			'baked-light',
+			'levels',
+			'quality',
+			'textures',
+			'vendor',
+		]);
 		for (const folder of imported) expect(CDN_FOLDERS).toContain(folder);
 	});
 

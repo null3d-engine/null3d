@@ -10,7 +10,7 @@
 // how a light map at a scale loads without an 8-bit texture. A large map at the same scale reports
 // the bytes that its texture takes.
 import { type Assets, defineSketch, type Material, type Mesh } from '@null3d/engine';
-import { blobUrl, lightMapUrl } from '../lib/light-map-files';
+import { blobUrl, halfRadiance, lightMapUrl } from '../lib/light-map-files';
 
 /** The radiance's texels along each side. The direction level is half of it. */
 const SIZE = 64;
@@ -80,40 +80,6 @@ function normalBytes(): Uint8Array {
 		}
 	}
 	return bytes;
-}
-
-/** The half float closest to `value`, for a value of 0 to 1 that needs no subnormal. */
-function toHalf(value: number): number {
-	if (value < 2 ** -14) return Math.round(value * 2 ** 24);
-	const exponent = Math.floor(Math.log2(value));
-	let mantissa = Math.round((value / 2 ** exponent - 1) * 1024);
-	let biased = exponent + 15;
-	if (mantissa === 1024) {
-		mantissa = 0;
-		biased++;
-	}
-	return (biased << 10) | mantissa;
-}
-
-/** The linear value of an sRGB byte. */
-function linearOf(byte: number): number {
-	const c = byte / 255;
-	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-/**
- * The radiance as an `rgba16float` payload of its linear values times `scale`, in half floats: the
- * texels that an 8-bit map at that scale holds when its load stores the scaled values.
- */
-function scaledHalfBytes(scale: number): Uint8Array {
-	const source = radianceBytes();
-	const halves = new Uint16Array(SIZE * SIZE * 4);
-	for (let from = 0, at = 0; at < halves.length; at += 4, from += 3) {
-		for (let c = 0; c < 3; c++)
-			halves[at + c] = toHalf(linearOf(source[from + c] as number) * scale);
-		halves[at + 3] = toHalf(1);
-	}
-	return new Uint8Array(halves.buffer);
 }
 
 /**
@@ -189,7 +155,7 @@ export default defineSketch(
 			width: SIZE,
 			height: SIZE,
 			encoding: 'rgba16float',
-			radiance: scaledHalfBytes(BAKE_SCALE),
+			radiance: halfRadiance(radianceBytes(), BAKE_SCALE),
 		});
 		const [map, scaledMap, halfMap] = await Promise.all([
 			assets.loadLightMap(

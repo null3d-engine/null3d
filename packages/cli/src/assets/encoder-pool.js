@@ -48,10 +48,11 @@ export function encoderPool(size) {
 }
 
 /**
- * A pool of worker threads that run one module's jobs. A job carries the bytes of its file, which
- * move to the thread, and the thread answers with its result. Threads start as jobs wait for one,
- * up to `size`, and all stop with `close`. A thread that fails fails its job, and a new thread
- * takes its place.
+ * A pool of worker threads that run one module's jobs. A job carries the bytes of its file, and a
+ * copy of them moves to the thread, so the caller's bytes stay whole: a model still holds the
+ * image that it hands to a job, and other jobs can carry it too. The thread answers with its
+ * result. Threads start as jobs wait for one, up to `size`, and all stop with `close`. A thread
+ * that fails fails its job, and a new thread takes its place.
  *
  * @template {{ bytes: Uint8Array }} J
  * @template R
@@ -100,7 +101,9 @@ export function workerPool(size, file) {
 		};
 		worker.on('message', done);
 		worker.once('error', failed);
-		const bytes = task.job.bytes.slice();
+		// A Node buffer's slice is a view of the same memory, so the copy is made by the typed array
+		// constructor, and only the copy moves to the thread.
+		const bytes = new Uint8Array(task.job.bytes);
 		worker.postMessage({ id, job: { ...task.job, bytes } }, [bytes.buffer]);
 	}
 
@@ -144,11 +147,13 @@ function coverageHash(groups) {
 }
 
 /**
- * A hash of one group of triangles that read a texture: its wrap modes and its triangles.
+ * A hash of one group of triangles that read a texture: its wrap modes and its triangles, at their
+ * source values too when it has them.
  *
  * @param {import('./padding.js').CoverageGroup} group
  */
-export const groupHash = ({ wrapS, wrapT, uvs }) => `${wrapS} ${wrapT} ${trianglesHash(uvs)}`;
+export const groupHash = ({ wrapS, wrapT, uvs, unrounded }) =>
+	`${wrapS} ${wrapT} ${trianglesHash(uvs)}${unrounded ? ` ${trianglesHash(unrounded)}` : ''}`;
 
 /** The hash of each triangle array, which the maps of one material share. */
 const triangleHashes = new WeakMap();

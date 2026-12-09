@@ -29,7 +29,7 @@ holds on every device. Reading the places costs a frame a few calls at most, and
 
 | Table on the GPU | WebGPU | WebGL2 |
 | --- | --- | --- |
-| Rows | A storage buffer of 1,024 rows of 592 bytes: 606,208 bytes | A data texture of 2,048 rows: one per material, then one per material's custom values |
+| Rows | A storage buffer of 1,024 rows of 608 bytes: 622,592 bytes | A data texture of 2,048 rows: one per material, then one per material's custom values |
 | Custom values | A data texture of 1,024 rows | In the same texture |
 | Limit that sets the size | None: 128 MiB of portable storage binding leaves room for far more | 2,048 texels, the smallest texture that WebGL2 allows |
 

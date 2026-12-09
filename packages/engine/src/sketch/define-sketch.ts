@@ -11,6 +11,7 @@ import { reasonOf } from '../errors/message';
 import type { EngineCapabilities } from '../page/engine';
 import type { Assets } from '../scene/assets';
 import type { CacheStore } from '../scene/derived-cache';
+import type { LightingCheck } from '../scene/lighting';
 import type { Post } from '../scene/post';
 import type { Render } from '../scene/render';
 import type { Geometry, Materials } from '../scene/resources';
@@ -318,6 +319,18 @@ export interface SketchOptions {
 	 * from the contents of the file before it. The default is true.
 	 */
 	serialLoadWarning?: boolean;
+	/**
+	 * What the scene's lighting check does with a visible mesh that draws black, because no light
+	 * path reaches it (W1446), and with one whose light map reads a second set of texture
+	 * coordinates that the mesh lacks (W1443). The check runs when the setup ends, and before the
+	 * next frame after a change to a mesh, a material, a light, a camera, a probe or the
+	 * environment, so a frame with no change pays nothing. `'warn'`, the default, warns once for
+	 * each mesh and cause in a development build, and checks nothing in a release build. `'error'`
+	 * fails with E1439 in every build: a fault when the setup ends fails the start, and a later one
+	 * reaches `onSketchError`. `'off'` checks nothing. Any other value fails with E1214.
+	 * `scene.lightingReport()` lists every mesh's light paths in every build.
+	 */
+	lightingCheck?: LightingCheck;
 }
 
 const SKETCH_MARKER = Symbol.for('null3d.sketch');

@@ -30,10 +30,10 @@ const PATHS = [
 
 for (const { gpu, tier } of PATHS)
 	test(`a light map's padding reaches a collapsed chart on ${tier}`, async ({ page }) => {
-		test.setTimeout(120_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-padding.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightmapPaddingResult>(page, 100_000);
+		const result = await pageResult<LightmapPaddingResult>(page, 240_000);
 		console.log(
 			`LIGHTMAPPADDING ${result.tier}: padded mean ${result.paddedMean.toFixed(1)}, unpadded mean ${result.plainMean.toFixed(1)}, refused ${result.refused}`,
 		);

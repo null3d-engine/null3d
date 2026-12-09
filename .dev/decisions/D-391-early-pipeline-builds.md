@@ -60,7 +60,7 @@ The final build on the S25, one session each: island's repeat visit took 1.56 s,
 
 ### The stored list on the Galaxy Tab A9 Plus
 
-The same method, from the end of the setup to the first frame. The island's repeat visits on this tablet failed after their first frame with E1404, "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN". They failed with the list and without it, as they did before this work. [D-390](D-390-refused-pipelines.md) now draws on past such a refusal.
+The same method, from the end of the setup to the first frame. The island's repeat visits on this tablet failed after their first frame with E1404, "CreateGraphicsPipelines failed with `VK_ERROR_UNKNOWN`". They failed with the list and without it, as they did before this work. [D-390](D-390-refused-pipelines.md) now draws on past such a refusal.
 
 | Load | List on | `?builds=fresh` |
 | --- | --- | --- |

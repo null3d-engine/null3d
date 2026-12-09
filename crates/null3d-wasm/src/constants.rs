@@ -8,7 +8,9 @@ use null3d_core::animation::{
 use null3d_core::cells::{CELL_SIZE, MAX_CELLS};
 use null3d_core::handle::{DEAD_GENERATION, GENERATION_BITS, MAX_SLOTS, SLOT_BITS};
 use null3d_core::layers::DEFAULT_LAYERS;
-use null3d_core::lights::{color as light_color, kind as light_kind, value as light_value};
+use null3d_core::lights::{
+    MAX_FILL_DIRECTIONAL_LIGHTS, color as light_color, kind as light_kind, value as light_value,
+};
 use null3d_core::lines::LineMode;
 use null3d_core::scene::{NO_PARENT, flags, op};
 use null3d_core::world::MATRIX_FLOATS;
@@ -17,7 +19,7 @@ use null3d_gpu::drawlist::{address, filter, format, sizes, upload_flags};
 use null3d_render::arrays::ArrayName;
 use null3d_render::cpu_culled::{CpuCulledConfig, MAX_SOURCE_BITS};
 use null3d_render::feature_instances;
-use null3d_render::frame::{NO_MATERIAL, NO_MESH};
+use null3d_render::frame::{NO_MATERIAL, NO_MESH, pair_light};
 use null3d_render::geometry::Shape;
 use null3d_render::gpu_driven::{MAX_USEFUL_BINDING_BYTES, PORTABLE_MAX_SOURCES};
 use null3d_render::materials::{feature, flag, param};
@@ -446,6 +448,9 @@ pub mod texture_stat {
     pub const WAITING_FULL_GROUPS: u32 = 21;
     /// The mip levels that a progressive first map holds back, until its full chain swaps in.
     pub const HELD_BACK_LEVELS: u32 = 22;
+    /// The GPU bytes that the textures take once the memory budget has dropped every level that
+    /// it can.
+    pub const MEMORY_FLOOR: u32 = 23;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -759,7 +764,7 @@ pub mod query {
     pub const RAY_FLOATS: u32 = 6;
 
     /// Numbers per hit record.
-    pub const HIT_FLOATS: u32 = 15;
+    pub const HIT_FLOATS: u32 = 21;
     /// The object's slot, or 0 for a batch row.
     pub const HIT_SLOT: u32 = 0;
     /// The batch's id, or 0 for an object.
@@ -781,6 +786,13 @@ pub mod query {
     /// 1 when the ray met the back of the triangle, whose own normal points along the ray, and 0
     /// when it met the front.
     pub const HIT_BACK_FACING: u32 = 14;
+    /// The second texture coordinates at the hit, two numbers: NaN when the hit has none.
+    pub const HIT_UV1: u32 = 15;
+    /// 1 when the hit carries second texture coordinates, 0 when it does not.
+    pub const HIT_HAS_UV1: u32 = 17;
+    /// The mesh's interpolated vertex normal at the hit, in the world, three numbers: NaN when the
+    /// hit has none.
+    pub const HIT_MESH_NORMAL: u32 = 18;
 
     /// The closest hit.
     pub const CLOSEST: u32 = 0;
@@ -862,6 +874,12 @@ pub fn typescript() -> String {
         (
             "LIGHT_COLOR",
             &[("MAIN", light_color::MAIN), ("GROUND", light_color::GROUND)],
+        ),
+        // The directional lights that a view draws: the shown ones that share a layer with it,
+        // the first created first, the main light and its fill lights.
+        (
+            "LIGHT_DIRECTIONAL",
+            &[("KEPT", MAX_FILL_DIRECTIONAL_LIGHTS as u32 + 1)],
         ),
         (
             "LIGHT_VALUE",
@@ -958,6 +976,9 @@ pub fn typescript() -> String {
                 ("HIT_UV", query::HIT_UV),
                 ("HIT_HAS_UV", query::HIT_HAS_UV),
                 ("HIT_BACK_FACING", query::HIT_BACK_FACING),
+                ("HIT_UV1", query::HIT_UV1),
+                ("HIT_HAS_UV1", query::HIT_HAS_UV1),
+                ("HIT_MESH_NORMAL", query::HIT_MESH_NORMAL),
                 ("CLOSEST", query::CLOSEST),
                 ("ANY", query::ANY),
                 ("ALL", query::ALL),
@@ -1141,8 +1162,17 @@ pub fn typescript() -> String {
             "MATERIAL_FLAG",
             &[
                 ("NO_PROBES", flag::NO_PROBES),
+                ("NO_ENVIRONMENT_DIFFUSE", flag::NO_ENVIRONMENT_DIFFUSE),
                 ("LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
             ],
+        ),
+        // The float of a material's row that holds its row flags as a whole number, which the
+        // scene's lighting report reads.
+        ("MATERIAL_ROW", &[("FLAGS", param::FLAGS as u32)]),
+        // What a mesh and material pair takes light from, as `pairLight` gives it.
+        (
+            "PAIR_LIGHT",
+            &[("DRAWN", pair_light::DRAWN), ("GRID", pair_light::GRID)],
         ),
         // The features that `createMaterial` takes, fixed from then on.
         (
@@ -1193,6 +1223,32 @@ pub fn typescript() -> String {
                 ("SHADOWS", debug_view::code::SHADOWS),
                 ("MOTION", debug_view::code::MOTION),
                 ("LEVELS", debug_view::code::LEVELS),
+                ("LIGHT_MAP", debug_view::code::LIGHT_MAP),
+                ("LIGHT_MAP_DIRECTION", debug_view::code::LIGHT_MAP_DIRECTION),
+                ("LIGHT_MAP_ZERO", debug_view::code::LIGHT_MAP_ZERO),
+                ("LIGHT_MAP_WEIGHT", debug_view::code::LIGHT_MAP_WEIGHT),
+                ("ENVIRONMENT_SHARE", debug_view::code::ENVIRONMENT_SHARE),
+                ("SHADING_NORMAL", debug_view::code::SHADING_NORMAL),
+                ("SHADOWS_LOCAL", debug_view::code::SHADOWS_LOCAL),
+            ],
+        ),
+        // The bits of the debug switches that `setDebugRows` takes.
+        (
+            "DEBUG_ROWS",
+            &[
+                ("NO_LIGHT_MAPS", debug_view::row_switch::NO_LIGHT_MAPS),
+                (
+                    "NO_LIGHT_MAP_DIRECTIONS",
+                    debug_view::row_switch::NO_LIGHT_MAP_DIRECTIONS,
+                ),
+                (
+                    "METAL_ENVIRONMENT_OFF",
+                    debug_view::row_switch::METAL_ENVIRONMENT_OFF,
+                ),
+                (
+                    "METAL_ENVIRONMENT_ON",
+                    debug_view::row_switch::METAL_ENVIRONMENT_ON,
+                ),
             ],
         ),
         // The fog curves that `setFog` takes, and its code for no fog.
@@ -1269,6 +1325,11 @@ pub fn typescript() -> String {
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
+                (
+                    "LIGHT_MAP_MIN_RADIANCE",
+                    param::LIGHT_MAP_MIN_RADIANCE as u32,
+                ),
+                ("LIGHT_MAP_BAKE_SCALE", param::LIGHT_MAP_BAKE_SCALE as u32),
                 ("ENV_INTENSITY", param::ENV_INTENSITY as u32),
                 ("UV_U", param::UV_U as u32),
                 ("UV_V", param::UV_V as u32),
@@ -1515,6 +1576,7 @@ pub fn typescript() -> String {
                 ("WAITING_GROUPS", texture_stat::WAITING_GROUPS),
                 ("WAITING_FULL_GROUPS", texture_stat::WAITING_FULL_GROUPS),
                 ("HELD_BACK_LEVELS", texture_stat::HELD_BACK_LEVELS),
+                ("MEMORY_FLOOR", texture_stat::MEMORY_FLOOR),
             ],
         ),
         (

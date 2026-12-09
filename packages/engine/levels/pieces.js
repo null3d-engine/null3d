@@ -133,10 +133,12 @@ const LEAST_CONE_DOT = 0.1;
  * triangles in the piece, and each group's triangles and bounds.
  *
  * @typedef {object} GroupPlan
- * @property {Uint32Array} indices The list's triangles, each piece's in the order of its groups.
- * @property {Uint8Array} counts The triangles of each group, one group after another, piece by
- *   piece: the groups of each piece hold its triangles and no other.
- * @property {Float32Array} bounds {@link PIECE_BOUNDS} numbers for each group, as a piece's.
+ * @property {Uint32Array<ArrayBuffer>} indices The list's triangles, each piece's in the order of
+ *   its groups.
+ * @property {Uint8Array<ArrayBuffer>} counts The triangles of each group, one group after another,
+ *   piece by piece: the groups of each piece hold its triangles and no other.
+ * @property {Float32Array<ArrayBuffer>} bounds {@link PIECE_BOUNDS} numbers for each group, as a
+ *   piece's.
  */
 
 /**

@@ -21,12 +21,24 @@ import {
 	truncateSync,
 	writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
-import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
+import {
+	EXTMeshGPUInstancing,
+	EXTMeshoptCompression,
+	KHRDracoMeshCompression,
+	KHRTextureBasisu,
+} from '@gltf-transform/extensions';
+import {
+	DEFAULT_LIGHT_MAP_PADDING,
+	lightMapMemory,
+	readLightMap,
+} from '@null3d/engine/light-map-stats';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import * as gpu from '../../../engine/src/generated/gpu.ts';
 import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.ts';
@@ -52,6 +64,7 @@ import {
 import { budgetOf, GPU_PATHS } from './budget-file.js';
 import { encodePixels } from './encoder.js';
 import { lodOf } from './lod-extension.js';
+import { glTFIO } from './pipeline.js';
 import {
 	drawsOf,
 	MORPH_FORMAT_BIT,
@@ -381,6 +394,30 @@ describe('the bytes of a texture on each GPU path', () => {
 			lightMapTexture({ format: 'rgba16float', width: 8, height: 4 }, false).gpuBytes.bc7,
 		).toBe(32 * 8);
 		expect(lightMapTexture({ format: 'rgb8', width: 1, height: 1 }, true).gpuBytes.bc7).toBe(8);
+	});
+
+	it("takes the shared memory figure's bytes, for both encodings, with and without a direction, at one texel too", () => {
+		for (const format of ['rgb8', 'rgba16float'] as const)
+			for (const direction of [false, true])
+				for (const [width, height] of [
+					[8, 4],
+					[1, 1],
+					[5, 3],
+				] as const) {
+					const made = lightMapTexture({ format, width, height }, direction);
+					const memory = lightMapMemory({
+						width,
+						height,
+						encoding: format,
+						direction,
+						padding: 0,
+					});
+					expect([made.gpuBytes.bc7, made.engineBytes.bc7]).toEqual([
+						memory.gpuBytes,
+						memory.engineBytes,
+					]);
+					expect([made.copyBytes.astc, made.copyBytes.bc7]).toEqual([memory.engineBytes, 0]);
+				}
 	});
 });
 
@@ -867,6 +904,32 @@ describe('a scene', () => {
 		expect(result.engineChecks.every((entry) => entry.pass && entry.supported)).toBe(true);
 	});
 
+	it("gives each light map's memory from the shared figure, and the JavaScript heap that its load makes", async () => {
+		const result = await report();
+		// 8 x 4 texels of 4 bytes, and its direction level of 4 x 2: the levels' buffer, the two
+		// padded copies and its direction's own, and the payloads on the heap.
+		expect(result.lightMaps).toEqual([
+			{
+				path: 'light/room-lm.json',
+				memory: {
+					radianceLevelBytes: 128,
+					directionLevelBytes: 32,
+					gpuBytes: 160,
+					engineBytes: 160,
+					hostBytes: 880,
+					peakBytes: 1040,
+				},
+			},
+		]);
+		const lines = budgetLines(result);
+		expect(lines).toContain(
+			'light maps: 1 map, 160 bytes of GPU memory and 160 bytes of engine memory, inside the totals above; each load also makes up to 880 bytes of JavaScript heap, the most for one map 880 bytes (light/room-lm.json)',
+		);
+		expect(lines.join('\n')).toContain(
+			"the figures assume a production load without a report, at the load's default padding of 8 texels",
+		);
+	});
+
 	it("fails a first view whose engine memory passes the page's maximum, and warns of a whole scene", async () => {
 		// A light map of 512 x 512 texels with its direction: 1.25 MiB of data on every path.
 		const light = join(folder, 'big-light');
@@ -978,30 +1041,34 @@ describe('a scene', () => {
 	});
 
 	it('reports engine memory without a budget file, and fails nothing', async () => {
-		// A light map of 16,384 texels a side with its direction: more than the preset's maximum on
-		// every path. Its data files are sparse, as the command reads their sizes alone.
+		// Light maps at the largest side that the engine loads, with their directions: together more
+		// than the preset's maximum on every path. Their data files are sparse, as the command reads
+		// their sizes alone.
 		const light = join(folder, 'huge-light');
 		mkdirSync(light, { recursive: true });
-		const side = 16384;
-		writeFileSync(
-			join(light, 'huge.json'),
-			JSON.stringify({
-				format: 'null3d.baked-light',
-				version: 2,
-				kind: 'light-map',
-				encoding: 'rgb8',
-				width: side,
-				height: side,
-				radianceFile: 'huge.bin',
-				directionFile: 'huge-dir.bin',
-			}),
-		);
-		for (const name of ['huge.bin', 'huge-dir.bin']) {
-			writeFileSync(join(light, name), '');
-			truncateSync(join(light, name), side * side * 3);
+		const side = 4096;
+		const maps = Array.from({ length: 16 }, (_, k) => `huge-${k}`);
+		for (const name of maps) {
+			writeFileSync(
+				join(light, `${name}.json`),
+				JSON.stringify({
+					format: 'null3d.baked-light',
+					version: 2,
+					kind: 'light-map',
+					encoding: 'rgb8',
+					width: side,
+					height: side,
+					radianceFile: `${name}.bin`,
+					directionFile: `${name}-dir.bin`,
+				}),
+			);
+			for (const file of [`${name}.bin`, `${name}-dir.bin`]) {
+				writeFileSync(join(light, file), '');
+				truncateSync(join(light, file), side * side * 3);
+			}
 		}
 		const scene = sceneOf(
-			{ lightMaps: [{ file: 'huge-light/huge.json', firstView: true }] },
+			{ lightMaps: maps.map((name) => ({ file: `huge-light/${name}.json`, firstView: true })) },
 			'scene.json',
 		);
 		const unchecked = await sceneBudget(join(folder, 'scene.json'), scene, undefined);
@@ -1038,6 +1105,72 @@ describe('a scene', () => {
 		expect(budgetLines(checked)).not.toContain(
 			'  Without a budget file nothing fails, and a load over the maximum shows as over.',
 		);
+	});
+
+	it("reads a light map that the scene names as the engine does, and gives the engine's reasons", async () => {
+		const light = join(folder, 'named-light');
+		mkdirSync(light, { recursive: true });
+		const metadata = {
+			format: 'null3d.baked-light',
+			version: 2,
+			kind: 'light-map',
+			encoding: 'rgb8',
+			width: 4,
+			height: 4,
+			radianceFile: 'page.bin',
+		};
+		writeFileSync(join(light, 'page.bin'), new Uint8Array(4 * 4 * 3));
+		const texts: Record<string, string> = {
+			cut: JSON.stringify(metadata).slice(0, 40),
+			grid: JSON.stringify({ ...metadata, kind: 'probe-grid' }),
+			// The engine reads metadata of any size: the scan's size limit is for folders alone.
+			padded: `${JSON.stringify(metadata)}${' '.repeat(2 ** 20)}`,
+			remote: JSON.stringify({ ...metadata, radianceFile: 'https://cdn.example/page.bin' }),
+			// A byte-order mark, which the engine's download drops.
+			marked: `\uFEFF${JSON.stringify(metadata)}`,
+		};
+		for (const [name, text] of Object.entries(texts))
+			writeFileSync(join(light, `${name}.json`), text);
+		const result = await sceneBudget(
+			join(folder, 'scene.json'),
+			sceneOf(
+				{
+					lightMaps: Object.keys(texts).map((name) => ({
+						file: `named-light/${name}.json`,
+						firstView: true,
+					})),
+				},
+				'scene.json',
+			),
+			undefined,
+		);
+		// The engine's loader reads a light map's metadata through the shared reader.
+		const engineReason = (text: string) => {
+			try {
+				readLightMap(text);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			throw new Error('the engine reads it');
+		};
+		expect(result.errors).toEqual([
+			`named-light/cut.json: ${engineReason(texts.cut ?? '')}`,
+			`named-light/grid.json: ${engineReason(texts.grid ?? '')}`,
+		]);
+		expect(result.warnings).toContain(
+			'named-light/remote.json: its radianceFile is not checked: another site serves it, at https://cdn.example/page.bin, so its download is not counted',
+		);
+		// The texture's size comes from the metadata, so the map on another site counts on the GPU.
+		expect(
+			result.textures
+				.filter((entry) => entry.name.startsWith('named-light/'))
+				.map((entry) => [entry.name, entry.width, entry.height]),
+		).toEqual([
+			['named-light/padded.json', 4, 4],
+			['named-light/remote.json', 4, 4],
+			['named-light/marked.json', 4, 4],
+		]);
+		expect(result.files.map((entry) => entry.path)).toContain('named-light/page.bin');
 	});
 
 	it('counts the placed triangles and draws, and every level apart', async () => {
@@ -1206,6 +1339,71 @@ describe('a scene', () => {
 		expect(budgetLines(bc7Only)).toContain(
 			`  over  scene, first view, textures in GPU memory on astc: ${shown} over ${shown} by 3 bytes; the budget file leaves astc out`,
 		);
+	});
+
+	/** The budget of a scene of one model of the props folder, with the model's name taken out. */
+	async function budgetOfOne(path: string) {
+		const name = basename(path);
+		const scene = join(folder, `${name}.json`);
+		const json = { models: [{ file: `props/${name}` }] };
+		writeFileSync(scene, JSON.stringify(json));
+		const result = await sceneBudget(scene, sceneOf(json, scene), undefined);
+		return JSON.parse(JSON.stringify(result).replaceAll(name, 'cup.glb'));
+	}
+
+	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
+		const io = await glTFIO();
+		const doc = await io.read(join(folder, 'props/cup.glb'));
+		doc.createExtension(EXTMeshoptCompression).setRequired(true);
+		const { older, newer } = writeMeshoptCopies(
+			await io.writeBinary(doc),
+			join(folder, 'props/cup-meshopt'),
+		);
+		const ext = await budgetOfOne(older);
+		expect(ext.errors).toEqual([]);
+		expect(ext.models[0].placed.triangles).toBe(3);
+		expect(await budgetOfOne(newer)).toEqual(ext);
+	});
+
+	it('reads a model with Draco data as it reads the model without it', async () => {
+		const draco3d = createRequire(import.meta.url)('draco3d');
+		const io = new NodeIO()
+			.registerExtensions([KHRTextureBasisu, EXTMeshGPUInstancing, KHRDracoMeshCompression])
+			.registerDependencies({
+				'draco3d.encoder': await draco3d.createEncoderModule(),
+				'draco3d.decoder': await draco3d.createDecoderModule(),
+			});
+		const doc = await io.read(join(folder, 'props/cup.glb'));
+		doc.createExtension(KHRDracoMeshCompression).setRequired(true);
+		const path = join(folder, 'props/cup-draco.glb');
+		writeFileSync(path, await io.writeBinary(doc));
+		const plain = await budgetOfOne(join(folder, 'props/cup.glb'));
+		const draco = await budgetOfOne(path);
+		expect(draco.errors).toEqual([]);
+		expect(draco.models[0].placed).toEqual(plain.models[0].placed);
+		expect(draco.models[0].placed.triangles).toBe(3);
+	});
+
+	it('names a model once when its JSON reads but its data does not', async () => {
+		// The model's JSON reads, and the buffer file that it names is missing.
+		const json = {
+			asset: { version: '2.0' },
+			buffers: [{ byteLength: 36, uri: 'short.bin' }],
+			bufferViews: [{ buffer: 0, byteLength: 36 }],
+			accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+			meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+			nodes: [{ mesh: 0 }],
+			scenes: [{ nodes: [0] }],
+		};
+		writeFileSync(join(folder, 'props/short.gltf'), JSON.stringify(json));
+		const scene = join(folder, 'short.json');
+		writeFileSync(scene, JSON.stringify({ models: [{ file: 'props/short.gltf' }] }));
+		expect(await assets(['budget', scene])).toBe(1);
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		const line =
+			printed.split('\n').find((text) => text.includes('props/short.gltf cannot be read')) ?? '';
+		expect(line).toContain('error: props/short.gltf cannot be read: ');
+		expect(line.split('short.gltf')).toHaveLength(2);
 	});
 
 	it('names a file that cannot be read, and exits with 1', async () => {

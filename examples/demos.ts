@@ -601,7 +601,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Baked light',
 		scene: 'A room in the sun',
 		summary:
-			"A plaster room with an oak floor, lit by light maps that the sketch bakes at its start: the sun through the window, the sky, and the sunlight that the floor throws back. The Baked light button swaps the light map of the model's materials in place, for a day bake, an evening bake or none. The engine's count of materials in use stays the same with each bake.",
+			"A plaster room with an oak floor, lit by light maps that the sketch bakes at its start: the sun through the window, the sky, and the sunlight that the floor throws back. A brass vase and a steel ball take no light map, so they show the room through a reflection probe. The room's own surfaces take the probe's gloss but not its diffuse light. The Baked light button swaps the light map of the model's materials in place, for a day bake, an evening bake or none. The engine's count of materials in use stays the same with each bake.",
 		assets:
 			"Shows how a game reads a loaded model's materials and gives them light maps. The sketch makes the model in code and loads it from an address in memory.",
 		choices: [{ name: 'light', label: 'Baked light', options: ['Day', 'Evening', 'Off'] }],

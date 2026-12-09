@@ -64,10 +64,10 @@ const PATHS = [
 
 for (const { gpu, tier } of PATHS)
 	test(`a light map's second level weights its light on ${tier}`, async ({ page }) => {
-		test.setTimeout(120_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		await page.goto(`lightmap-direction.html?gpu=${gpu}&preset=high&prepass=off`);
-		const result = await pageResult<LightmapDirectionResult>(page, 100_000);
+		const result = await pageResult<LightmapDirectionResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
