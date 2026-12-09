@@ -160,7 +160,7 @@ export declare function requireVersion(
 ): void;
 
 /** The features that a file may require a reader to understand. */
-export declare const KNOWN_FEATURES: Set<never>;
+export declare const KNOWN_FEATURES: Set<string>;
 
 /**
  * Throws when a file names a required feature that this reader does not understand, as glTF's

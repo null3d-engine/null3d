@@ -37,6 +37,7 @@ export const LIGHT_MAP_VERSION = 2;
  * a reader is built with it. Today the format has no required feature: every member of a file is
  * either read by every reader of its version, or informational, such as `generator` and `extras`.
  */
+/** @type {Set<string>} */
 export const KNOWN_FEATURES = new Set();
 
 /**
