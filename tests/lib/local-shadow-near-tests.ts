@@ -4,11 +4,13 @@
 // show full light; a darker pixel is the surface shadowing itself. The same case with a
 // single-sided material, and a light far enough away, must be clean, so the test tells the
 // self-shadow from a fault in the view. The page's fields are in tests/pages/local-shadow-near.ts.
+// The cases run in parts, and each part has a spec file of its own, so the shard planner can
+// spread them over shards.
 import { expect, test } from '@playwright/test';
-import { pageResult } from '../lib/page-result.ts';
+import { pageResult } from './page-result.ts';
 
 /** What the page publishes. */
-interface LocalShadowResult {
+export interface LocalShadowResult {
 	tier: string;
 	width: number;
 	height: number;
@@ -46,12 +48,6 @@ const MOST_DEEP = 0.005;
 const MOST_DEEP_SOFTWARE = 0.02;
 /** The most of the lit surface's pixels that the lit frame may show much darker than its neighbours. */
 const MOST_LIT_DARK = 0.02;
-
-const PATHS = [
-	{ gpu: 'webgpu', tier: 'webgpu' },
-	{ gpu: 'compat', tier: 'webgpu-compat' },
-	{ gpu: 'webgl2', tier: 'webgl2' },
-] as const;
 
 /** A case: what to draw, and a least share when a known caster must darken the surface. */
 interface Case {
@@ -115,6 +111,15 @@ const CONTROLS: Case[] = [
 	},
 ];
 
+/** The parts of the cases, each with the name that its test's title carries. */
+export const LOCAL_SHADOW_PARTS = {
+	front: { title: 'the front cases', cases: CLEAN.slice(0, 4) },
+	other: { title: 'the other cases', cases: CLEAN.slice(4) },
+	known: { title: 'the known shadows', cases: CONTROLS },
+} as const;
+/** The name of a part of the cases. */
+export type LocalShadowPart = keyof typeof LOCAL_SHADOW_PARTS;
+
 /** Runs one case and returns its result. */
 async function run(page: import('@playwright/test').Page, gpu: string, c: Case) {
 	const query = new URLSearchParams({ gpu, preset: 'high', kind: c.kind, distance: c.distance });
@@ -126,48 +131,43 @@ async function run(page: import('@playwright/test').Page, gpu: string, c: Case) 
 	return result;
 }
 
-// A software GPU may take a couple of minutes for each case, so the cases run in parts that each
-// fit the test's own limit.
-const PARTS: readonly (readonly [string, readonly Case[]])[] = [
-	['the front cases', CLEAN.slice(0, 4)],
-	['the other cases', CLEAN.slice(4)],
-	['the known shadows', CONTROLS],
-];
-
-for (const { gpu, tier } of PATHS)
-	for (const [part, cases] of PARTS)
-		test(`a local light close to a curved surface shadows only itself, ${part}, on ${tier}`, async ({
-			page,
-		}, testInfo) => {
-			test.setTimeout(600_000);
-			const software = testInfo.project.name === 'chromium-swiftshader';
-			const mostDeep = software ? MOST_DEEP_SOFTWARE : MOST_DEEP;
-			await page.setViewportSize({ width: 800, height: 600 });
-			for (const c of cases) {
-				const result = await run(page, gpu, c);
-				expect(result.tier, c.name).toBe(tier);
-				expect([result.width, result.height], c.name).toEqual([800, 600]);
-				// The sphere fills much of the frame, so a mask of it proves the view drew it.
-				expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(
-					100_000,
-				);
-				const deep = result.localShadow.deepShare;
-				if (c.leastDeep === undefined)
-					expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(
-						mostDeep,
-					);
-				else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
-				// The lit frame shows the same surface: it must not show the acne that the view would.
-				if (c.lit !== false)
-					expect(
-						result.acne.darkShare,
-						`${c.name}: the lit frame's dark patches`,
-					).toBeLessThanOrEqual(MOST_LIT_DARK);
-				const share = (value: number) => `${(value * 100).toFixed(2)}%`;
-				console.log(
-					`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
-						`${share(deep)} half or darker of ${result.localShadow.pixels} px, ` +
-						`${share(result.acne.darkShare)} dark in the lit frame`,
-				);
-			}
-		});
+/**
+ * Runs one part of the cases on one GPU path. A software GPU may take a couple of minutes for each
+ * case, so the parts keep each test inside its own limit, and each part's spec file registers its
+ * own test so that the shard planner can spread the parts over shards.
+ */
+export async function localShadowTest(
+	page: import('@playwright/test').Page,
+	testInfo: import('@playwright/test').TestInfo,
+	gpu: string,
+	tier: string,
+	part: LocalShadowPart,
+): Promise<void> {
+	test.setTimeout(600_000);
+	const { cases } = LOCAL_SHADOW_PARTS[part];
+	const software = testInfo.project.name === 'chromium-swiftshader';
+	const mostDeep = software ? MOST_DEEP_SOFTWARE : MOST_DEEP;
+	await page.setViewportSize({ width: 800, height: 600 });
+	for (const c of cases) {
+		const result = await run(page, gpu, c);
+		expect(result.tier, c.name).toBe(tier);
+		expect([result.width, result.height], c.name).toEqual([800, 600]);
+		// The sphere fills much of the frame, so a mask of it proves the view drew it.
+		expect(result.localShadow.pixels, `${c.name}: the sphere's pixels`).toBeGreaterThan(100_000);
+		const deep = result.localShadow.deepShare;
+		if (c.leastDeep === undefined)
+			expect(deep, `${c.name}: the share in half shadow or darker`).toBeLessThanOrEqual(mostDeep);
+		else expect(deep, `${c.name}: a known caster's shadow`).toBeGreaterThanOrEqual(c.leastDeep);
+		// The lit frame shows the same surface: it must not show the acne that the view would.
+		if (c.lit !== false)
+			expect(result.acne.darkShare, `${c.name}: the lit frame's dark patches`).toBeLessThanOrEqual(
+				MOST_LIT_DARK,
+			);
+		const share = (value: number) => `${(value * 100).toFixed(2)}%`;
+		console.log(
+			`${tier} ${c.name}: ${share(result.localShadow.darkShare)} below full, ` +
+				`${share(deep)} half or darker of ${result.localShadow.pixels} px, ` +
+				`${share(result.acne.darkShare)} dark in the lit frame`,
+		);
+	}
+}
