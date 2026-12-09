@@ -14,11 +14,17 @@
 // A sky map runs in stages, which the engine core spreads over frames (D-118), each a few faces of
 // its draws, as `skyStages` plans them. Its texels wait in two pixel pack buffers: the chain's
 // levels, which the first stage that filters unpacks into the chain, and the map's finished
-// levels, which the last stage unpacks into the map. A stage that unpacks first
+// levels, which the last stage of the first fill unpacks into the map. A stage that unpacks first
 // asks a fence whether the GPU has filled the buffer, which it has after a frame, and waits for
 // the GPU only when it has not, as in the first fill, whose stages all run in one frame. The map
 // keeps its GL objects between stages and refreshes, so a refresh allocates only its fences, one
 // for each stage that packs.
+//
+// A refresh's last stage unpacks the finished levels into a cube of new levels beside the map
+// instead. A blend then moves the map toward them one step a frame. A pack and its unpack never
+// share a frame, so each blend step unpacks the levels that the frame before drew into a third
+// pixel pack buffer, then draws and packs the next step's: the hand-over draws the first step, and
+// the last step only unpacks.
 //
 // A map of the physical sky names the engine's panorama of it, a 2D texture of 16-bit floats. Its
 // stages that draw the sky then read the panorama with the panorama's program, as a file's
@@ -27,6 +33,8 @@
 import type { ShaderVariant } from '../../generated/shaders';
 import type { GeneratorSource } from '../../shared/images';
 import {
+	blendShare,
+	blendStep,
 	CAPTURE_FACE,
 	CAPTURE_TEXELS,
 	CLOUD_FIELD_WORD,
@@ -34,11 +42,13 @@ import {
 	type CloudShaders,
 	chainLevels,
 	environmentSteps,
+	firstBlend,
 	LAYER_BYTES,
 	LAYER_VALUES,
 	LAYER_WORD,
 	LIGHT_BUFFER_WORD,
 	levelOffsets,
+	SHARE_OFFSET,
 	SKY_BYTES,
 	SKY_FILTER,
 	type SkyFilter,
@@ -91,9 +101,11 @@ export interface CubeGenerator {
 	 * levels, as the draw list's `SkyMapStep` command at `at` of `words` (and of `floats`, the same
 	 * memory) names it, as `skyStages` plans them: the first ones draw the sky of stage 0's
 	 * settings into the chain, the next ones filter the map's levels, and the last unpacks every
-	 * level into the map. The map's first stage makes what it keeps between stages, and counts its
-	 * bytes in `memory`. It changes the bindings that `run` changes, and the pack row length. A map
-	 * of the physical sky reads `panorama` in place of the analytic sky's settings.
+	 * level into the map. A stage past the plan is a blend's step (`blendStep`). The map's first
+	 * stage makes what it keeps between stages, and counts its bytes in `memory`. It changes the
+	 * bindings that `run` changes, and the pack row length. A map of the physical sky reads
+	 * `panorama` in place of the analytic sky's settings. A capture that draws the frame again,
+	 * `replay`, skips a blend's steps, since the map holds that frame's step already.
 	 */
 	skyStage(
 		host: ProgramHost,
@@ -108,6 +120,7 @@ export interface CubeGenerator {
 		layer: ShaderVariant<Pipeline> | undefined,
 		readback: WebGLBuffer | undefined,
 		noise: WebGLTexture | null,
+		replay: boolean,
 	): void;
 	/**
 	 * Deletes what the sky map in `target` keeps between its stages, if it is one, and takes its
@@ -191,7 +204,7 @@ export function environmentGenerator(
 	const variants = { webgl2: shader };
 	const kept = new WeakMap<WebGL2RenderingContext, Kept>();
 	const preparing = new WeakMap<WebGL2RenderingContext, Promise<void>>();
-	const pipelines: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky'];
+	const pipelines: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky', 'blend'];
 	const makeClouds = (host: ProgramHost): Kept['clouds'] => {
 		if (!cloudShaders) return undefined;
 		const sky = cloudShaders.sky
@@ -396,6 +409,7 @@ export function environmentGenerator(
 		layer,
 		readback,
 		noise,
+		replay,
 	) => {
 		let map = skyMaps.get(target);
 		if (!map) {
@@ -404,10 +418,12 @@ export function environmentGenerator(
 			memory.addTextures(map.textureBytes);
 			memory.addBuffers(map.bufferBytes);
 		}
+		const stage = words[at + 2] as number;
+		if (replay && blendStep(stage, map.stages) > 0) return;
 		const builds =
 			layer && words[at + LAYER_WORD] !== 0 ? layerPrograms(host, keep(host), layer) : undefined;
 		map.stage({
-			stage: words[at + 2] as number,
+			stage,
 			settings: floats,
 			at: at + 4,
 			panorama,
@@ -452,6 +468,8 @@ interface SkyMap {
 	/** The GPU bytes of the textures and of the buffers that the map keeps. */
 	readonly textureBytes: number;
 	readonly bufferBytes: number;
+	/** The stages of a fill, which a blend's stages follow. */
+	readonly stages: number;
 	stage(stage: SkyStage): void;
 	destroy(gl: WebGL2RenderingContext): void;
 }
@@ -480,6 +498,8 @@ function makeSkyMap(
 	const [steps, values] = skySteps(size, levels, stride, filter);
 	/** The cloud tier's step count as one word, written into each step's spare value. */
 	const cloudWord = new Float32Array(1);
+	/** A blend step's share, written into the blend's steps. */
+	const shareWord = new Float32Array(1);
 	/** The count that the step buffer holds, so a stage writes it only when the tier moves. */
 	let writtenCloudSteps = -1;
 	const stages = skyStages(size, levels);
@@ -501,6 +521,16 @@ function makeSkyMap(
 	const staging = texture(gl.TEXTURE_2D, (t) =>
 		gl.texStorage2D(t, 1, gl.RGBA8, 6 * size, skyRows(size)),
 	);
+	// A refresh's new levels, which the blend's steps move the map's levels toward.
+	const fresh = texture(gl.TEXTURE_CUBE_MAP, (t) =>
+		gl.texStorage2D(t, levels, gl.RGB9_E5, size, size),
+	);
+	const blendFrom = firstBlend(size, levels);
+	/** The texture units that a blend reads the map and the new levels from. */
+	const blendUnits = {
+		map: host.unit(programs.blend, 0, 1),
+		fresh: host.unit(programs.blend, 0, 7),
+	};
 	const framebuffer = gl.createFramebuffer();
 	gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
 	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, staging, 0);
@@ -518,6 +548,8 @@ function makeSkyMap(
 	const pack = gl.PIXEL_PACK_BUFFER;
 	const chainTexels = buffer(pack, chainOffsets[chained] as number, gl.STREAM_COPY);
 	const finishedTexels = buffer(pack, finishedOffsets[levels] as number, gl.STREAM_COPY);
+	// The step that a blend drew, which the next frame's step unpacks into the map.
+	const blendTexels = buffer(pack, finishedOffsets[levels] as number, gl.STREAM_COPY);
 	const uniforms = buffer(gl.UNIFORM_BUFFER, values, gl.STATIC_DRAW);
 	const sky = buffer(gl.UNIFORM_BUFFER, SKY_BYTES, gl.DYNAMIC_DRAW);
 	const layerValues = buffer(gl.UNIFORM_BUFFER, LAYER_BYTES, gl.DYNAMIC_DRAW);
@@ -540,10 +572,14 @@ function makeSkyMap(
 	 */
 	let packed: WebGLSync | null = null;
 	let chainWaits = false;
-	/** Waits for the GPU only when it has not run the packs so far yet. */
-	const settle = () => {
-		if (packed && gl.getSyncParameter(packed, gl.SYNC_STATUS) !== gl.SIGNALED) gl.finish();
+	/** The fence after a blend's packs, and whether a drawn step waits in its buffer. */
+	let blended: WebGLSync | null = null;
+	let blendWaits = false;
+	/** Waits for the GPU only when it has not run the packs before `fence` yet. */
+	const settleFence = (fence: WebGLSync | null) => {
+		if (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) gl.finish();
 	};
+	const settle = () => settleFence(packed);
 	/** Unpacks the first `count` levels of `from`, at `offsets`, into cube texture `into`. */
 	const unpack = (
 		from: WebGLBuffer | null,
@@ -685,18 +721,96 @@ function makeSkyMap(
 		gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	};
+	/**
+	 * Draws blend step `step` of every level of the map: each texel its share of the way from the
+	 * map toward the new levels, packed into the blend's buffer, which the next step unpacks.
+	 */
+	const drawBlend = (step: number) => {
+		shareWord[0] = blendShare(step, stages.length);
+		gl.bindBuffer(gl.UNIFORM_BUFFER, uniforms);
+		for (let level = 0; level < levels; level++)
+			gl.bufferSubData(gl.UNIFORM_BUFFER, (blendFrom + level) * stride + SHARE_OFFSET, shareWord);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+		gl.bindVertexArray(null);
+		gl.useProgram(programs.blend);
+		gl.activeTexture(gl.TEXTURE0 + blendUnits.map);
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, target);
+		gl.bindSampler(blendUnits.map, samplers.cube);
+		gl.activeTexture(gl.TEXTURE0 + blendUnits.fresh);
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, fresh);
+		gl.bindSampler(blendUnits.fresh, samplers.cube);
+		for (let level = 0; level < levels; level++) {
+			const k = blendFrom + level;
+			const { size: side, row } = steps[k] as Step;
+			gl.bindBufferRange(gl.UNIFORM_BUFFER, stepBinding, uniforms, k * stride, STEP_BYTES);
+			gl.viewport(0, row, 6 * side, side);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+		}
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+		gl.bindSampler(blendUnits.fresh, null);
+		gl.activeTexture(gl.TEXTURE0 + blendUnits.map);
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+		gl.bindSampler(blendUnits.map, null);
+		gl.activeTexture(gl.TEXTURE0 + units.cube);
+		gl.bindBuffer(pack, blendTexels);
+		for (let level = 0; level < levels; level++) {
+			const { size: side, row } = steps[blendFrom + level] as Step;
+			gl.pixelStorei(gl.PACK_ROW_LENGTH, 6 * side);
+			const start = finishedOffsets[level] as number;
+			gl.readPixels(0, row, 6 * side, side, gl.RGBA, gl.UNSIGNED_BYTE, start);
+		}
+		gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+		gl.bindBuffer(pack, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		if (blended) gl.deleteSync(blended);
+		blended = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+		blendWaits = true;
+	};
+	/**
+	 * Runs blend step `step`: the hand-over at 0 unpacks the finished levels into the cube of new
+	 * levels, and each later step unpacks the step that the frame before drew into the map. Every
+	 * step but the last then draws the next one.
+	 */
+	const blend = (step: number) => {
+		if (step === 0) {
+			settle();
+			unpack(finishedTexels, finishedOffsets, levels, fresh);
+		} else if (blendWaits) {
+			settleFence(blended);
+			unpack(blendTexels, finishedOffsets, levels, target);
+			blendWaits = false;
+		}
+		if (step < stages.length) drawBlend(step + 1);
+	};
 	let texels = 0;
 	for (let level = 0; level < chained; level++) texels += 6 * (size >> level) ** 2;
+	let freshTexels = 0;
+	for (let level = 0; level < levels; level++) freshTexels += 6 * (size >> level) ** 2;
 	return {
-		textureBytes: 4 * (texels + 6 * size * skyRows(size)),
+		textureBytes: 4 * (texels + freshTexels + 6 * size * skyRows(size)),
 		bufferBytes:
 			(chainOffsets[chained] as number) +
-			(finishedOffsets[levels] as number) +
+			2 * (finishedOffsets[levels] as number) +
 			values.byteLength +
 			SKY_BYTES +
 			LAYER_BYTES +
 			STEP_BYTES,
+		stages: stages.length,
 		stage({ stage, settings, at, panorama, layer, values, valuesAt, readback, noise, cloudSteps }) {
+			const step = blendStep(stage, stages.length);
+			if (step >= 0) {
+				blend(step);
+				// A hand-over that the page named sums the map's light, as the copy would.
+				if (layer && readback) {
+					if (chainWaits) {
+						settle();
+						unpack(chainTexels, chainOffsets, chained, chain);
+						chainWaits = false;
+					}
+					captureLight(layer, readback);
+				}
+				return;
+			}
 			const parts = stages[stage] as readonly SkyPart[];
 			if (parts.length === 0) {
 				settle();
@@ -751,10 +865,19 @@ function makeSkyMap(
 		},
 		destroy(gl) {
 			if (packed) gl.deleteSync(packed);
+			if (blended) gl.deleteSync(blended);
 			gl.deleteFramebuffer(framebuffer);
 			if (captureFramebuffer) gl.deleteFramebuffer(captureFramebuffer);
-			for (const t of [chain, staging, capture]) if (t) gl.deleteTexture(t);
-			for (const b of [chainTexels, finishedTexels, uniforms, sky, layerValues, captureStep])
+			for (const t of [chain, fresh, staging, capture]) if (t) gl.deleteTexture(t);
+			for (const b of [
+				chainTexels,
+				finishedTexels,
+				blendTexels,
+				uniforms,
+				sky,
+				layerValues,
+				captureStep,
+			])
 				gl.deleteBuffer(b);
 		},
 	};
