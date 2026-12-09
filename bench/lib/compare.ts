@@ -133,8 +133,8 @@ export interface RunSelection {
 	kept: BuildRun[];
 	dropped: DroppedRun[];
 	/**
-	 * For each page, by its scene and page kind, the display refresh rate that most of its runs
-	 * measured, or null when none measured one.
+	 * For each page, by its scene and page kind, the display refresh rate of its runs (see
+	 * `pageRefreshHz`), or null when none measured one.
 	 */
 	refreshHz: Record<string, number | null>;
 }
@@ -142,25 +142,42 @@ export interface RunSelection {
 /** A page's name in reports and keys: its scene and page kind. */
 export const pageName = ({ scene, kind }: { scene: string; kind: string }) => `${scene} ${kind}`;
 
-/** The value that occurs most often, the larger one on a tie; null for an empty list. */
-function mostCommon(values: readonly number[]): number | null {
-	const counts = new Map<number, number>();
-	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-	let best: number | null = null;
-	let bestCount = 0;
-	for (const [value, count] of counts)
-		if (count > bestCount || (count === bestCount && best !== null && value > best)) {
-			best = value;
-			bestCount = count;
+/**
+ * How far a run's measured refresh rate may lie from its page's rate, as a share of the page's rate,
+ * and still count as the same display. The engine measures the rate from the times of the frame
+ * callbacks, and on one display those readings jitter by several per cent around its rate. A
+ * display that really changed its rate moves much further, as a Mac's screen that halves its rate
+ * to save power, or another screen of the next common rate. .dev/benchmarks.md gives the readings.
+ */
+export const REFRESH_SHARE = 0.1;
+
+const sameDisplay = (hz: number, pageHz: number) => Math.abs(hz - pageHz) <= pageHz * REFRESH_SHARE;
+
+/**
+ * The refresh rate of a page's runs: the median of the largest group of rates that lie within
+ * `REFRESH_SHARE` of one of them, rounded to a whole hertz. Of two groups as large, the one of the
+ * faster rate wins, as a power-saving screen slows the callbacks and never speeds them. Null for an
+ * empty list.
+ */
+export function pageRefreshHz(rates: readonly number[]): number | null {
+	let group: number[] = [];
+	let anchor = 0;
+	for (const rate of rates) {
+		const near = rates.filter((hz) => sameDisplay(hz, rate));
+		if (near.length > group.length || (near.length === group.length && rate > anchor)) {
+			group = near;
+			anchor = rate;
 		}
-	return best;
+	}
+	return group.length > 0 ? Math.round(median(group)) : null;
 }
 
 /**
  * Leaves out the runs that cannot be compared: a run that failed or measured no frames, and a run
  * whose engine measured another display refresh rate than most runs of its page did. The CPU time
- * per frame changes with the refresh rate. A run that did not measure the rate stays. The rate is
- * found per page, because a software GPU slows the frame callbacks of some pages and not others.
+ * per frame changes with the refresh rate. A rate within `REFRESH_SHARE` of the page's counts as the same display. A run that did not measure the
+ * rate stays. The rate is found per page, because a software GPU slows the frame callbacks of some
+ * pages and not others.
  */
 export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 	const dropped: DroppedRun[] = [];
@@ -177,7 +194,7 @@ export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 	const refreshHz: Record<string, number | null> = {};
 	for (const run of runs) refreshHz[pageName(run)] ??= null;
 	for (const page of Object.keys(refreshHz))
-		refreshHz[page] = mostCommon(
+		refreshHz[page] = pageRefreshHz(
 			measured
 				.filter((run) => pageName(run) === page)
 				.map((run) => run.result.stats?.refreshHz)
@@ -185,9 +202,12 @@ export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 		);
 	const kept = measured.filter((run) => {
 		const hz = run.result.stats?.refreshHz;
-		const most = refreshHz[pageName(run)];
-		if (hz == null || hz === most) return true;
-		dropped.push({ run, reason: `it measured a refresh rate of ${hz} Hz, not ${most} Hz` });
+		const pageHz = refreshHz[pageName(run)];
+		if (hz == null || pageHz == null || sameDisplay(hz, pageHz)) return true;
+		dropped.push({
+			run,
+			reason: `it measured a refresh rate of ${hz} Hz, more than ${REFRESH_SHARE * 100}% from the page's ${pageHz} Hz`,
+		});
 		return false;
 	});
 	return { kept, dropped, refreshHz };

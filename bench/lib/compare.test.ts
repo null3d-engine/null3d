@@ -22,7 +22,9 @@ import {
 	PAGE_SOURCES,
 	type PlanPage,
 	pageName,
+	pageRefreshHz,
 	qualityLines,
+	REFRESH_SHARE,
 	RULES,
 	type Rule,
 	readExpectedChanges,
@@ -157,8 +159,37 @@ describe('bad runs', () => {
 		expect(refreshHz).toEqual({ 's1 null3d-webgpu': 60 });
 		expect(kept).toEqual([...at60, unknown]);
 		expect(dropped).toEqual([
-			{ run: at120, reason: 'it measured a refresh rate of 120 Hz, not 60 Hz' },
+			{
+				run: at120,
+				reason: "it measured a refresh rate of 120 Hz, more than 10% from the page's 60 Hz",
+			},
 		]);
+	});
+
+	test("keep every run whose rate jitters around the display's, as a Mac's 120 Hz screen does", () => {
+		// The readings of one GPU check on a Mac's 120 Hz screen in Chrome, which the exact rate of
+		// most runs left with too few rounds of both builds.
+		const rates = [120, 126, 132, 129, 125, 131];
+		const runs = rates.map((refreshHz, k) =>
+			run(k % 2 === 0 ? 'baseline' : 'new', (k >> 1) + 1, result(1, { refreshHz })),
+		);
+		const { kept, dropped, refreshHz } = selectRuns(runs);
+		expect(dropped).toEqual([]);
+		expect(kept).toEqual(runs);
+		expect(refreshHz).toEqual({ 's1 null3d-webgpu': 128 });
+		expect(compareBuilds({ kept, dropped }).missing).toEqual([]);
+	});
+
+	test('drop a run of a display that really changed its rate, among jittering readings', () => {
+		const jitter = [120, 124, 126, 125, 120].map((refreshHz, k) =>
+			run('baseline', k + 1, result(1, { refreshHz })),
+		);
+		const halved = run('new', 1, result(1, { refreshHz: 60 }));
+		const faster = run('new', 2, result(1, { refreshHz: 144 }));
+		const { kept, dropped, refreshHz } = selectRuns([...jitter, halved, faster]);
+		expect(refreshHz).toEqual({ 's1 null3d-webgpu': 124 });
+		expect(kept).toEqual(jitter);
+		expect(dropped.map((d) => d.run)).toEqual([halved, faster]);
 	});
 
 	test('find the rate per page, since a software GPU slows the frame callbacks of some pages', () => {
@@ -177,6 +208,30 @@ describe('bad runs', () => {
 		const unknown = [run('new', 1, result(1, { refreshHz: null }))];
 		expect(selectRuns(unknown).refreshHz).toEqual({ 's1 null3d-webgpu': null });
 		expect(selectRuns([run('new', 1, FAILED)]).refreshHz).toEqual({ 's1 null3d-webgpu': null });
+	});
+});
+
+describe("a page's refresh rate", () => {
+	test('is the median of the largest group of rates within the share of one of them', () => {
+		expect(REFRESH_SHARE).toBe(0.1);
+		expect(pageRefreshHz([120, 124, 126, 60])).toBe(124);
+		expect(pageRefreshHz([120, 121])).toBe(121);
+		expect(pageRefreshHz([])).toBeNull();
+	});
+
+	test('takes the faster group of two as large, as a screen that saves power slows down', () => {
+		expect(pageRefreshHz([60, 61, 120, 124])).toBe(122);
+		expect(pageRefreshHz([120, 144])).toBe(144);
+	});
+
+	test('keeps the common display rates apart that a screen switches between', () => {
+		for (const [slow, fast] of [
+			[60, 120],
+			[100, 120],
+			[120, 144],
+			[144, 165],
+		] as const)
+			expect(pageRefreshHz([slow, slow, fast])).toBe(slow);
 	});
 });
 
@@ -677,7 +732,7 @@ describe('the report', () => {
 			'A run in a browser that times the GPU also gives the median GPU time per frame. The change',
 		);
 		expect(text).toContain(
-			'Refresh rate: 60 Hz on every page. Dropped runs: new s1 null3d-webgpu round 4 (it measured a refresh rate of 30 Hz, not 60 Hz).',
+			"Refresh rate: 60 Hz on every page. Dropped runs: new s1 null3d-webgpu round 4 (it measured a refresh rate of 30 Hz, more than 10% from the page's 60 Hz).",
 		);
 		expect(text).toContain(
 			'- `Bench-Expected: s1/null3d-webgpu/busiest-thread: culling tests every box`',

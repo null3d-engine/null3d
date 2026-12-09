@@ -49,7 +49,7 @@ How the data was produced: `bun run bench:run --compare` on a Mac, the records u
 ## Decision
 
 - **The GPU rule.** `bench/lib/compare.ts` judges GPU time per frame as a third measure, `gpu-time`. A page has it when both builds' runs timed the GPU, in at least 2 rounds. It fails when the change is more than 25% and more than 0.3 ms, and more than twice its noise. The rule is wide on purpose. The GPU changes its clock with its load, and no comparison of identical builds has measured GPU time yet. The fault to catch made the GPU's work 5 to 33 times slower. It would have failed #389 by far, and in the replay it failed only one page, a real cost. 0.3 ms keeps a page whose GPU work takes about 1 ms from failing on the clock's steps. On CI the rule decides nothing, as no run there times the GPU. A `Bench-Expected:` trailer can name the measure, as `s4/null3d-webgpu/gpu-time`.
-- **The GPU check.** `bun run bench:gpu-check` compares a checkout with a baseline. By default that is a prepared build of its merge base with origin/main. Every copy of the repository shares the cache of such builds ([Two steps and a shared baseline](#two-steps-and-a-shared-baseline)). It runs S4 and S6 on WebGPU, at Medium and at High, 3 rounds of 4 s each, in Chrome on the computer's own GPU. These are the pages with the most GPU work: S4's textured materials and S6's city. WebGPU draws with MSAA at Medium and above. The check prints one line, the `GPU-Checked:` trailer: the two commits, the status and each page's GPU times. Its status is `passed`, `failed`, `not measured` (a page with no GPU time from both builds) or `not judged` (the benchmark pages changed between the commits).
+- **The GPU check.** `bun run bench:gpu-check` compares a checkout with a baseline. By default that is a prepared build of its merge base with origin/main. Every copy of the repository shares the cache of such builds ([Two steps and a shared baseline](#two-steps-and-a-shared-baseline)). It runs S4 and S6 on WebGPU, at Medium and at High, 3 rounds of 4 s each, in Chrome on the computer's own GPU. These are the pages with the most GPU work: S4's textured materials and S6's city. WebGPU draws with MSAA at Medium and above. The check prints one line, the `GPU-Checked:` trailer: the two commits, the status and each page's GPU times. Its status is `passed`, `failed`, `not measured` (a page with too few rounds with GPU time from both builds) or `not judged` (the benchmark pages changed between the commits).
 - **Before landing.** A branch that changes `crates/null3d-shaders/src/`, `crates/null3d-shaders/wgsl/`, `crates/null3d-shaders/shaders.toml`, or `packages/engine/src/gpu/`, `render/` or `quality/`, less tests, needs a `GPU-Checked:` trailer. The trailer check reads it from every commit of the range except merges, so it may go on any of them. One measurement of the branch's build answers for the whole range. So run the check once the code is final. Run it again after a later change to those files, so that the line measures the code that lands. CI cannot run the check, since its machines have no GPU timer. So the trailer is the author's record that the check ran, as `Docs-Checked:` is the record of the docs pass. The trailer check fails a range only when the trailer is missing or says nothing. It cannot check the figures.
 - **Each night.** The quiet-window chain on a Mac runs the check on main against the build of the night before, which it keeps. It writes one line per night for the coordinator. A failed night names the two commits, so the pull request that caused it can be found. Each night's main becomes the next night's base whatever the result, as CI's benchmark job does with a failed run.
 
@@ -82,3 +82,35 @@ Results, on a Mac in Chrome 155:
 - The check in one step holds the window for 6.6 to 14.3 minutes in the logs above.
 - A `--prepare` with an empty cache took 30 minutes in the CPU lane, at background priority and a load of 12 to 14. Its builder worktree installed and built main from nothing. A later check on the same commit of main finds the baseline in the cache and builds only its own checkout and pages. A new commit of main rebuilds only what changed in the builder.
 - The cache held 127 MB for the baseline and 1.4 GB for the builder worktree. One builder replaces a 1.3 GB base worktree per copy of the repository.
+
+## The refresh rate of a run
+
+The check came out `not measured` for #783, #788 and #789, and on main's build too. It ran on a Mac (Apple M5 Max) in Chrome 156 on WebGPU, on its own 120 Hz screen. S4 or S6 had fewer than 2 rounds with GPU times from both builds, at one preset or both.
+
+Cause: the comparison dropped every run whose measured refresh rate was not exactly the most common rate of its page (`selectRuns` in `bench/lib/compare.ts`).
+
+- The engine measures the rate from the mean interval of 32 frame callbacks near their median. It reports a common display rate only within 3% of it, so a reading of 124 Hz stays as measured.
+- During the checks, the readings on the 120 Hz screen ran from 120 to 132 Hz, never lower.
+- In one check of 3 rounds, S6's baseline and new runs read 126 and 125, 129 and 131, and 129 and 120 Hz. The rule took 129 Hz as the page's rate. It kept the baseline's last two runs alone, so no round had a run of both builds.
+- In the same check, S4's runs read 126 and 120, 129 and 132, and 120 and 120 Hz. One round kept both builds.
+
+The rule guards CPU time per frame, which changes with the display's real rate. Runs at 120 and at 144 Hz differed by about 10% for both engines ([Benchmarks](../benchmarks.md#what-a-report-measures)). A Mac's screen that saves power halves its rate. Neither is a few hertz of jitter on one screen.
+
+Decision: a run counts as on its page's display when its rate lies within 10% of the page's rate.
+
+- The page's rate is the median of the largest group of the runs' rates that lie within 10% of one of them. Of two groups as large, the faster one wins, as before.
+- 10% holds every reading of the 120 Hz screen, and keeps 60, 100, 120, 144 and 165 Hz apart. It merges 165 and 180 Hz, which lie 9% apart.
+
+The replay took the 24 comparisons of the GPU check's pages that the checkouts on a Mac with an Apple GPU held. Each ran S4 and S6 on WebGPU, in 3 to 6 rounds, so they hold 360 runs on 48 pages. Each comparison's `runs.json` went through both rules' run selection and `compareBuilds`.
+
+| Rule | Runs dropped | Pages with fewer than 2 rounds of both builds |
+| --- | --- | --- |
+| The exact most common rate | 66 of 360 | 12 of 48 |
+| Within 10% of the page's rate | 0 of 360 | 0 of 48 |
+
+Options rejected:
+
+- **Snap each reading to the nearest common display rate.** 132 Hz lies nearer 144 than 120. A reading of the 120 Hz screen would then count as another display.
+- **Pair the rounds by rate.** The two runs of one round read different rates on one screen too, such as 126 and 120 Hz. The round would still drop.
+- **Drop the rule.** A run at 60 Hz, from a screen that saved power, would then sit beside runs at 120 Hz.
+- **Snap the engine's reading more widely.** The comparison must hold whatever the reading's jitter. The reading also sets the quality governor's target and the stats overlay's figure, which work as they are.
