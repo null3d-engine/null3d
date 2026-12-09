@@ -81,7 +81,8 @@ const DENOISE_TAPS: i32 = 16;
 const DENOISE_RINGS: f32 = 2.0;
 /// The side of three.js's magic square, whose numbers turn each pixel's slices.
 const NOISE_SIZE: i32 = 5;
-/// The slope error of a neighbor outside the steps' corner, which no neighbor inside it reaches.
+/// The slope error or depth gap of a neighbor outside the steps' corner, which no neighbor inside
+/// it reaches.
 const OUTSIDE: f32 = 1e30;
 
 /// The number at `cell` of three.js's 5 x 5 magic square, from 1 to 25, by the rule that its
@@ -358,16 +359,24 @@ fn clip_uv(clip: vec4f) -> vec2f {
 /// The change of the copied depth per unit of texture coordinates at `texel`, whose copied depth is
 /// `depth`. On each axis it takes the neighbour whose depth is nearer, so a surface's edge does not
 /// bend it. Depth values change linearly across the screen over a flat surface, so this predicts
-/// the depth of the surface between the copy's points.
+/// the depth of the surface between the copy's points. At the corner's edges the neighbour inside
+/// the corner speaks for the surface: a neighbour outside it reads the edge texel's own depth, so
+/// it would always look nearer and flatten the slope, which leaves the edge row and column with
+/// the occlusion that the slope removes from the texels beside them.
 fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
+    let last = vec2i(settings.corners.zw) - 1;
     let x = vec2i(1, 0);
     let y = vec2i(0, 1);
     let left = depth - depth_at(texel - x);
     let right = depth_at(texel + x) - depth;
     let up = depth - depth_at(texel - y);
     let down = depth_at(texel + y) - depth;
-    let across = select(right, left, abs(left) < abs(right));
-    let along = select(down, up, abs(up) < abs(down));
+    let left_gap = select(abs(left), OUTSIDE, texel.x <= 0);
+    let right_gap = select(abs(right), OUTSIDE, texel.x >= last.x);
+    let up_gap = select(abs(up), OUTSIDE, texel.y <= 0);
+    let down_gap = select(abs(down), OUTSIDE, texel.y >= last.y);
+    let across = select(right, left, left_gap < right_gap);
+    let along = select(down, up, up_gap < down_gap);
     return vec2f(across, along) / (texel_uv(texel + x + y) - texel_uv(texel));
 }
 

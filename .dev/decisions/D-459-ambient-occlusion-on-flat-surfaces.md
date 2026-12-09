@@ -73,10 +73,10 @@ The fixed search looks better: the far sea keeps the sky's even light, with no b
 
 ## Decision
 
-`surface_under` in `crates/null3d-shaders/wgsl/ao.wgsl` takes the searching texel's depth slope (`depth_slope`) and predicts each sample's depth at its own place from the depth that its texel holds. The horizon step computes the slope once and passes it to the search and to the contact shadows' march. The far plane's depth stays as the copy holds it.
+`surface_under` in `crates/null3d-shaders/wgsl/ao.wgsl` takes the searching texel's depth slope (`depth_slope`) and predicts each sample's depth at its own place from the depth that its texel holds. The horizon step computes the slope once and passes it to the search and to the contact shadows' march. The far plane's depth stays as the copy holds it. At the corner's edges the slope takes the neighbour inside the corner, as the rebuilt normal does: the depth copy clamps reads to the corner, so a neighbour outside reads the edge texel's own depth and would flatten the slope to 0. The first build kept that flat slope, and the edge row and column kept the false occlusion that the slope removes from the texels beside them: CI's `ao-edges` spec found dark dots along the bottom row on SwiftShader's WebGL2.
 
 ## Consequences
 
 - docs/concepts/post-processing.md says, under how ambient occlusion draws, that samples follow the surface's slope, so a flat surface does not hide itself at any render scale.
-- The Mac pictures of `ao-wide`, which `ao-identity-effect` and `ao-prepass-color-clear` share, and of the decals demo on WebGPU moved past their tolerance and are drawn again. The other ambient occlusion pictures moved within it.
+- The real-GPU pictures (a Mac with an Apple GPU) of `ao-wide`, which `ao-identity-effect` and `ao-prepass-color-clear` share, and of the decals demo on WebGPU moved past their tolerance and are drawn again. The other ambient occlusion pictures moved within it.
 - A frame-by-frame recording of a live page runs the frame-budget governor on its real frame times. Its render-scale steps show as one-frame jumps that line up with whatever the scene does at that moment, which hid this cause behind the hour. docs/guides/testing.md, which already says to turn the governor off for captures, now says so, and the develop skill's troubleshooting table has a row for it.
