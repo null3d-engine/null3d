@@ -151,13 +151,14 @@ const DOT = 5;
 
 /**
  * Where the dots lay, as [left, top, right, bottom] in pixels, inclusive: the wall beside the blue
- * bar's long sides, and the wall above the green box's top and above the bar's top. The places
- * where three surfaces meet, such as the bar's top corners and its foot, stay out: occlusion
- * gathers into a point there, as it should.
+ * bar's long sides, and the wall above the green box's top and above the bar's top, two rows clear
+ * of each edge so that its contact shade, which three.js draws too, stays out. The places where
+ * three surfaces meet, such as the bar's top corners and its foot, stay out: occlusion gathers into
+ * a point there, as it should.
  */
 const WALL_NEAR_EDGES: readonly (readonly [number, number, number, number])[] = [
 	[400, 122, 470, 185],
-	[245, 92, 300, 101],
+	[245, 92, 300, 99],
 	[424, 106, 452, 117],
 ];
 
@@ -172,11 +173,12 @@ function sameSurface(plain: Image, x: number, y: number, u: number, v: number): 
 
 /**
  * The pixels in `WALL_NEAR_EDGES` that occlusion darkens by more than `DOT` beyond the pixels of
- * their own surface two away, on each of the lines across, down and along both diagonals whose
- * both ends stay on that surface, as `x,y`. A line of shade, as in a crease, has its own darkness
- * along it, so only a dot passes on every line. A line with one end off the surface runs toward an
- * edge, where occlusion falls away toward the shape; that gradient is a contact, and three.js's
- * GTAOPass darkens the wall row beside a box's top by the same share, so it is no dot.
+ * their own surface two away, on any line across, down or along either diagonal whose both ends
+ * stay on that surface, as `x,y`. Beside a shape only the line along its edge keeps both ends on
+ * the wall, so one such line is enough; a dot of the comb is darker than its line. A line with
+ * one end off the surface runs toward the edge, where occlusion falls away toward the shape;
+ * three.js's GTAOPass darkens the wall row beside a box's top by the same share, so a gradient
+ * along such a line is a contact, no dot.
  */
 function edgeShapeDots(plain: Image, occluded: Image): string[] {
 	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
@@ -198,7 +200,7 @@ function edgeShapeDots(plain: Image, occluded: Image): string[] {
 					const mean = ends.reduce((sum, [u, v]) => sum + darkening(u, v), 0) / ends.length;
 					lightest = Math.max(lightest, mean);
 				}
-				if (lines >= 3 && darkening(x, y) - lightest > DOT) dots.push(`${x},${y}`);
+				if (lines >= 1 && darkening(x, y) - lightest > DOT) dots.push(`${x},${y}`);
 			}
 	return dots;
 }
