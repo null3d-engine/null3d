@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { SKY_MAP } from '../scene/builtin-environments';
 import {
+	blendShare,
+	blendStep,
+	firstBlend,
 	levelOffsets,
+	SHARE_OFFSET,
 	SKY_FILTER,
 	STEP_BYTES,
 	skyRows,
@@ -86,14 +90,14 @@ describe("a sky map's draws", () => {
 			stages.findLastIndex((parts) => parts.some((p) => steps[p.step]?.pipeline === 'sky')),
 		).toBeLessThan(SKY_MAP.capture);
 		expect(SKY_MAP.capture).toBeLessThanOrEqual(SKY_MAP.stages - 2);
-		// Every face of every draw runs once.
+		// Every face of every draw of a fill runs once. The blends come after them, outside the plan.
 		const runs = stages
 			.flat()
 			.flatMap((part) =>
 				Array.from({ length: part.faces }, (_, k) => part.step * 6 + part.first + k),
 			);
 		expect(runs.sort((a, b) => a - b)).toEqual(
-			Array.from({ length: steps.length * 6 }, (_, k) => k),
+			Array.from({ length: firstBlend(256, 6) * 6 }, (_, k) => k),
 		);
 	});
 
@@ -104,6 +108,52 @@ describe("a sky map's draws", () => {
 
 	test('take a finer filter for comparisons', () => {
 		const [steps] = skySteps(16, 3, 256, { samples: 1024, chainSamples: 16 });
-		expect(steps.map((step) => step.samples)).toEqual([1, 2, 4, 8, 16, 1024, 2048]);
+		expect(steps.slice(0, firstBlend(16, 3)).map((step) => step.samples)).toEqual([
+			1, 2, 4, 8, 16, 1024, 2048,
+		]);
+	});
+});
+
+describe("a sky map's blend", () => {
+	test("blend each of the map's levels last, in the rows of the chain's level of its size", () => {
+		const [steps] = skySteps(256, 6, 256);
+		const blends = steps.slice(firstBlend(256, 6));
+		expect(blends.map((step) => [step.pipeline, step.level, step.size, step.row])).toEqual([
+			['blend', 0, 256, 0],
+			['blend', 1, 128, 256],
+			['blend', 2, 64, 384],
+			['blend', 3, 32, 448],
+			['blend', 4, 16, 480],
+			['blend', 5, 8, 496],
+		]);
+		// Each reads the map and the new levels at its own level, and its texels go into the map.
+		expect(blends.map((step) => step.value)).toEqual([0, 1, 2, 3, 4, 5]);
+		expect(blends.every((step) => step.source === 'map' && step.into[0] === 'target')).toBe(true);
+		// The share that a stage writes sits in the step's last word, past the values it is made with.
+		expect(SHARE_OFFSET + 4).toBe(STEP_BYTES);
+	});
+
+	test("number a blend's steps after the fill's stages, the hand-over first", () => {
+		const count = SKY_MAP.stages;
+		expect(blendStep(0, count)).toBe(-1);
+		expect(blendStep(count - 1, count)).toBe(-1);
+		expect(blendStep(count, count)).toBe(0);
+		expect(blendStep(2 * count, count)).toBe(count);
+	});
+
+	test('move the levels an even share of the whole way each step, and land the new ones exactly', () => {
+		const count = SKY_MAP.stages;
+		// A texel that the map holds at 0 and the new levels at 1, mixed as the shader mixes it, from
+		// the light that the step before left.
+		let shown = 0;
+		const held: number[] = [];
+		for (let step = 1; step <= count; step++) {
+			const share = blendShare(step, count);
+			shown = shown * (1 - share) + 1 * share;
+			held.push(shown);
+		}
+		for (const [k, value] of held.entries()) expect(value).toBeCloseTo((k + 1) / count, 12);
+		expect(blendShare(count, count)).toBe(1);
+		expect(held.at(-1)).toBe(1);
 	});
 });

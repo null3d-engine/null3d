@@ -3056,9 +3056,12 @@
 				"the debug start option draws from the first frame under the address's switch on webgpu with the sketch on the worker thread": 50,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the main thread": 48,
 				"the debug start option draws from the first frame under the address's switch on webgpu-compat with the sketch on the worker thread": 50,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgl2": 144,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgpu": 222,
-				"the light-map views mark the zero texels and the switches move the lit frame on webgpu-compat": 228
+				"the light-map switches move the lit frame and giving them back restores it on webgl2": 90,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu": 156,
+				"the light-map switches move the lit frame and giving them back restores it on webgpu-compat": 150,
+				"the light-map views mark the zero texels on webgl2": 55,
+				"the light-map views mark the zero texels on webgpu": 90,
+				"the light-map views mark the zero texels on webgpu-compat": 84
 			},
 			"lightmap-direction.spec.ts": {
 				"a light map's second level weights its light on webgl2": 16,
@@ -4795,9 +4798,12 @@
 			"still.spec.ts": {
 				"a still view rests and a change draws at once, on compat": 5,
 				"a still view rests and a change draws at once, on compat with occlusion=on&direct=off": 10,
+				"a still view rests and a change draws at once, on compat with scale=0.95": 5,
 				"a still view rests and a change draws at once, on webgl2": 4,
+				"a still view rests and a change draws at once, on webgl2 with scale=0.95": 4,
 				"a still view rests and a change draws at once, on webgpu": 11,
-				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 11
+				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 11,
+				"a still view rests and a change draws at once, on webgpu with scale=0.95": 11
 			},
 			"stored-trees.spec.ts": {
 				"a model with stored trees gives the hits of one without them, on webgl2": 2,
