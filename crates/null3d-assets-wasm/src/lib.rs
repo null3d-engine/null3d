@@ -34,10 +34,28 @@
 //!   in keys per second as a float (0 for the default). The clip's staging words follow, as the
 //!   engine's `createClip` reads them. It returns 0 when the response holds the baked clip, and 1
 //!   when it holds a message that says why the clip could not be baked.
+//! - `lightmap_encode()` turns a linear radiance EXR and an optional direction into a light map's
+//!   payloads (see [`lightmap::encode_bytes`]). The request is ten little-endian 32-bit words:
+//!   the radiance's bytes, the direction's bytes, the vertex count, the triangle count, the
+//!   encoding (0 for `rgb8` and 1 for `rgba16float`), the flags, the raw direction's width and
+//!   height, and the percentile and target as floats. The radiance EXR, the direction (an EXR or
+//!   the tool's raw bytes), and the mesh follow. The mesh holds eight floats for each vertex,
+//!   its position, normal and light map coordinates, then three indices for each triangle. The
+//!   response starts with six words: the radiance's width and height, the direction's width and
+//!   height, the scale and the percentile's value. The radiance payload follows, then the
+//!   direction's. The flags set bit 0 for a raw direction, bit 1 for a direction in Blender's
+//!   Z-up frame, and bit 2 to leave a direction unclamped.
+//! - `lightmap_direction()` traces each covered texel's main light direction (see
+//!   [`lightmap::direction_bytes`]). The request is six little-endian 32-bit words: the vertex
+//!   count, the triangle count, the light count, the width, the height and the flags. The mesh
+//!   follows in the encoder's layout, then one record for each light: its type, its position, its
+//!   direction, its color, its intensity, its range, its spot's inner and outer cones, its area's
+//!   width and height, and its area samples. The response holds three signed bytes for each texel.
 //! - `response()` and `response_length()` give the last call's response.
 
 pub mod blocker;
 pub mod environment;
+pub mod lightmap;
 
 use std::cell::RefCell;
 
@@ -88,6 +106,24 @@ pub extern "C" fn blocker() -> u32 {
     };
     RESPONSE.set(bytes);
     status
+}
+
+/// Encodes the light map in the request.
+#[unsafe(no_mangle)]
+pub extern "C" fn lightmap_encode() -> u32 {
+    let result = REQUEST.with_borrow(|request| lightmap::encode_bytes(request));
+    let failed = u32::from(result.is_err());
+    RESPONSE.set(result.unwrap_or_else(String::into_bytes));
+    failed
+}
+
+/// Traces the light map direction in the request.
+#[unsafe(no_mangle)]
+pub extern "C" fn lightmap_direction() -> u32 {
+    let result = REQUEST.with_borrow(|request| lightmap::direction_bytes(request));
+    let failed = u32::from(result.is_err());
+    RESPONSE.set(result.unwrap_or_else(String::into_bytes));
+    failed
 }
 
 /// Bakes the clip in the request.

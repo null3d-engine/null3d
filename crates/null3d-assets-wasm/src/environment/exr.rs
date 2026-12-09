@@ -32,11 +32,14 @@ pub fn is_exr(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x76, 0x2f, 0x31, 0x01])
 }
 
-/// The R, G and B channels of the first layer of an OpenEXR file, at full resolution.
+/// The R, G and B channels of the first layer of an OpenEXR file, at full resolution, with the
+/// values that the file holds: negative, not finite and above 1 are kept. Row 0 is the image's top
+/// row, whatever order the file stores its scan lines in.
 ///
 /// # Errors
-/// When the file is not one the reader takes, or it has no R, G and B channels.
-pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
+/// When the file is not one the reader takes, it has no R, G and B channels, or its texels do not
+/// fill its size.
+pub fn read_exr_raw(bytes: &[u8]) -> Result<(usize, usize, Vec<[f32; 3]>), String> {
     check_header(bytes)?;
     check_dwa_blocks(bytes)?;
     let image = read()
@@ -68,9 +71,28 @@ pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
         .from_buffered(Cursor::new(bytes))
         .map_err(unreadable)?;
     let (width, height, texels) = image.layer_data.channel_data.pixels;
-    if texels.len() != width * height {
-        return Equirect::new(width, height, Vec::new());
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        return Err(format!(
+            "the OpenEXR file's image is {width} x {height} texels, and the tool reads images from 1 to {MAX_SIDE} texels on each side"
+        ));
     }
+    if texels.len() != width * height {
+        return Err(format!(
+            "the OpenEXR file's pixels hold {} texels, and its {width} x {height} image needs {}",
+            texels.len(),
+            width * height
+        ));
+    }
+    Ok((width, height, texels))
+}
+
+/// The R, G and B channels of the first layer of an OpenEXR file, at full resolution, with each
+/// negative or non-finite value read as 0.
+///
+/// # Errors
+/// When the file is not one the reader takes, or it has no R, G and B channels.
+pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
+    let (width, height, texels) = read_exr_raw(bytes)?;
     Equirect::new(width, height, texels)
 }
 
