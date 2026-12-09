@@ -283,6 +283,27 @@ export async function runRamp(
 	return tracker.result();
 }
 
+/** The longest that a ramp waits at its start count for the first frames to flow, in seconds. */
+export const FLOW_LIMIT_SECONDS = 30;
+
+/**
+ * Measures a second at a time until a measurement has frames, the signal aborts, or the limit
+ * passes, and says whether frames flow. A browser can hold the first frames for seconds while its
+ * driver builds GPU programs, so a ramp waits for this before its first step, which then measures
+ * the scene and not that build.
+ */
+export async function waitForFrames(
+	target: Pick<RampTarget, 'measure'>,
+	{
+		signal,
+		limitSeconds = FLOW_LIMIT_SECONDS,
+	}: { signal?: AbortSignal; limitSeconds?: number } = {},
+): Promise<boolean> {
+	for (let waited = 0; waited < limitSeconds && !signal?.aborted; waited++)
+		if (!(await target.measure(1)).noFrame) return true;
+	return false;
+}
+
 // The count slider moves on a log scale, so every tenfold step of the count takes the same length.
 
 /** The slider's number of positions. */

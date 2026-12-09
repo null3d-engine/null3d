@@ -29,6 +29,7 @@ import {
 	type RampResult,
 	renderPixelRatio,
 	runRamp,
+	waitForFrames,
 } from './ramp';
 import { ThreeStatsMeter } from './stats-three';
 import type { FromThree, ThreeStart, ToThree } from './three-protocol';
@@ -578,7 +579,7 @@ async function startThree(
 
 /**
  * Runs the ramp on a running comparison, with its stats panel collapsed so the figures carry no
- * cost of the panel, after a short warm-up at the start count.
+ * cost of the panel, after a short warm-up at the start count that lasts until frames flow.
  */
 export async function rampComparison(
 	run: ComparisonRun,
@@ -593,6 +594,7 @@ export async function rampComparison(
 		options.wait ??
 		((seconds: number) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)));
 	await wait(options.warmupSeconds ?? 2);
+	await waitForFrames(run, { signal: options.signal });
 	const result = await runRamp(run, plan, options);
 	if (result.stopReason === 'no-frame')
 		result.failure = run.failure ?? 'it drew no frame within the step';
