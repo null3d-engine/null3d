@@ -162,6 +162,16 @@ function reach(part: Tube, x: number, z: number, margin: number): number {
 }
 
 /**
+ * The square of the tube's reach, as `reach` measures it, when the tube `part`, grown by `margin`,
+ * holds the place `x`, `z`, or 0 when it does not. The inside test and the push out both ask it, so
+ * they agree on every place, even one that rounding puts on the surface itself.
+ */
+function holds(part: Tube, x: number, z: number, margin: number): number {
+	const squared = reach(part, x, z, margin);
+	return squared > 0 && AWAY[0] * AWAY[0] + AWAY[1] * AWAY[1] < squared * (1 - 1e-9) ? squared : 0;
+}
+
+/**
  * Keeps the tea light's light out of every closed mesh on the table that casts its shadows, while
  * the pointer leads it: the jade knot and the soap egg by the margin, and the candles by the tea
  * light's own radius, so that its cup rests against their wax. Each solid is made of tubes around
@@ -522,9 +532,7 @@ export class TeaLightGuard {
 			if (outside(x, z, low, high, margin)) continue;
 			for (const part of tubes) {
 				if (outside(x, z, part.low, part.high, margin)) continue;
-				const squared = reach(part, x, z, margin);
-				if (squared > 0 && AWAY[0] * AWAY[0] + AWAY[1] * AWAY[1] < squared * (1 - 1e-9))
-					return true;
+				if (holds(part, x, z, margin) > 0) return true;
 			}
 		}
 		return false;
@@ -543,12 +551,12 @@ export class TeaLightGuard {
 				const x = place[0];
 				const z = place[1];
 				if (outside(x, z, part.low, part.high, 0)) continue;
-				const squared = reach(part, x, z, 0);
+				const squared = holds(part, x, z, 0);
+				if (squared === 0) continue;
+				held = true;
 				const vx = AWAY[0];
 				const vz = AWAY[1];
 				const level = Math.hypot(vx, vz);
-				if (squared <= 0 || level * level >= squared * (1 - 1e-9)) continue;
-				held = true;
 				const nx = level > 1e-9 ? vx / level : -dx;
 				const nz = level > 1e-9 ? vz / level : -dz;
 				const push = Math.sqrt(squared) - (vx * nx + vz * nz);

@@ -1282,6 +1282,8 @@ The subsurface demo shows light under the surface of wax candles, a jade knot an
 - A slide ends with the step that reaches its goal. When a solid holds the goal, the push puts that step back on the surface. Each further step would land there again and gain only the goal's depth in the solid.
 - Before this rule, a goal 1e-9 m inside a solid stalled one call of the guard. The call took 1.4 s (a candle) to 9.8 s (the jade). That was in Bun 1.4.3 on the M3 Max at a load average of about 75. The demo's eased pointer reaches such depths now and then.
 - With the rule, the same calls take at most 8 ms. A test in `path.test.ts` times a goal a hair inside the soap, the jade and each candle.
+- The test of whether a tube holds a place and the push out of it share one helper. When they summed the offset's squares in two ways, rounding made them disagree on a band about 2e-11 m wide at each surface. A goal in that band counted as free, but its last step was pushed out. So the light never reached it, and the follow loop ran all 1,024 legs in each frame, up to 1.5 ms.
+- A test holds goals on the very edge of the soap and each candle, 64 rays round each. Before the shared helper, 53 of those goals were missed by about 2.3e-11 m.
 - In a frame the light travels as far as its goal moved, plus 0.5 m/s to catch up. So it glides after a solid held it back.
 - The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax. The cup itself can still cut into the jade and the soap, as on the loop.
 - With no pointer, as in hold mode and the picture tests, the guard leaves the scripted loop as it is. A jump in scene time starts the light again from the loop.

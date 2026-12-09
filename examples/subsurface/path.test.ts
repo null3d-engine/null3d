@@ -326,3 +326,57 @@ test('a goal a hair inside a solid takes the guard a moment, not seconds of cree
 	}
 	expect(slow).toEqual([]);
 });
+
+/** How many rays from each solid's axis find goals on its edge. */
+const RAYS = 64;
+
+/** The guard's own test of whether a solid, grown by a margin, holds the light at a place. */
+type InsideTest = { inside(x: number, z: number, margin: number): boolean };
+
+test('the light reaches a goal on the very edge of a solid, where the guard counts it free', () => {
+	const guard = new TeaLightGuard();
+	const probe = guard as unknown as InsideTest;
+	const [ex, , ez] = EGG.position;
+	const solids: [string, number, number, number][] = [
+		['the soap', ex, ez, EGG.radius + CLEARANCE],
+		...CANDLES.map(([cx, cz, , radius], k): [string, number, number, number] => [
+			`candle ${k}`,
+			cx,
+			cz,
+			radius + TEA_LIGHT_RADIUS,
+		]),
+	];
+	const goal = vec3.create();
+	const from = vec3.create();
+	const missed: string[] = [];
+	let time = 0;
+	for (const [name, cx, cz, r] of solids)
+		for (let k = 0; k < RAYS; k++) {
+			const ux = Math.cos((k / RAYS) * 2 * Math.PI);
+			const uz = Math.sin((k / RAYS) * 2 * Math.PI);
+			// The furthest place in along the ray that the guard still counts free, found by halving
+			// down to adjacent numbers.
+			let held = r * 0.99;
+			let free = r * 1.01;
+			for (let i = 0; i < 200; i++) {
+				const half = (held + free) / 2;
+				if (half === held || half === free) break;
+				if (probe.inside(cx + ux * half, cz + uz * half, 0)) held = half;
+				else free = half;
+			}
+			const gx = cx + ux * free;
+			const gz = cz + uz * free;
+			if (margin(gx, gz) < -1e-6) continue;
+			// The goal glides in from a few centimeters out, then holds still.
+			vec3.set(from, cx + ux * (free + 0.03), 0, cz + uz * (free + 0.03));
+			time += 100;
+			for (let f = 0; f <= 40; f++) {
+				const s = Math.min(1, f / 30);
+				vec3.set(goal, from[0] + (gx - from[0]) * s, 0, from[2] + (gz - from[2]) * s);
+				guard.follow(goal, from, time + f / 60);
+			}
+			if (goal[0] !== gx || goal[2] !== gz)
+				missed.push(`${name} at ${k}: ${Math.hypot(goal[0] - gx, goal[2] - gz)} m off`);
+		}
+	expect(missed).toEqual([]);
+});
