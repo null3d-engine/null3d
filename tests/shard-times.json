@@ -4187,9 +4187,12 @@
 			"still.spec.ts": {
 				"a still view rests and a change draws at once, on compat": 6,
 				"a still view rests and a change draws at once, on compat with occlusion=on&direct=off": 11,
+				"a still view rests and a change draws at once, on compat with scale=0.95": 6,
 				"a still view rests and a change draws at once, on webgl2": 4,
+				"a still view rests and a change draws at once, on webgl2 with scale=0.95": 4,
 				"a still view rests and a change draws at once, on webgpu": 13,
-				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 13
+				"a still view rests and a change draws at once, on webgpu with occlusion=on&direct=off": 13,
+				"a still view rests and a change draws at once, on webgpu with scale=0.95": 13
 			},
 			"stored-trees.spec.ts": {
 				"a model with stored trees gives the hits of one without them, on webgl2": 1,
