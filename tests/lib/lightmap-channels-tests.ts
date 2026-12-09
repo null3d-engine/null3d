@@ -68,7 +68,7 @@ const WEIGHT_STEP = 0.03;
 /** The least that a placed map's radiance may differ from the same point without its placement. */
 const PLACEMENT_STEP = 0.02;
 
-export async function channelsChecks(
+export async function channelsShareChecks(
 	page: Page,
 	gpu: string,
 	tier: string,
@@ -80,9 +80,9 @@ export async function channelsChecks(
 	const preset = software ? 'low' : 'high';
 	await page.setViewportSize({ width: 800, height: 600 });
 	await page.goto(
-		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels`,
+		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels=1`,
 	);
-	const result = await pageResult<ChannelResult>(page, 780_000);
+	const result = await pageResult<ChannelResult>(page, 900_000);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);
 	expect(result.tier).toBe(tier);
@@ -147,6 +147,29 @@ export async function channelsChecks(
 	expect(channels.share.cameraLayerLimits, 'the area light on the camera layer').toContain(
 		'an area light',
 	);
+}
+
+// The materials' channels: a grid, a mask, a coat, a vertex colour, a sheen, light through the
+// surface, weighted blending, a batch row's values, parallax, a placed map, a scaled map and a
+// paused engine. Each part runs as a page of its own, so a software GPU's long page stays within a
+// shard's time.
+export async function channelsMaterialChecks(
+	page: Page,
+	gpu: string,
+	tier: string,
+	project: string,
+): Promise<void> {
+	const software = project === 'chromium-swiftshader';
+	const preset = software ? 'low' : 'high';
+	await page.setViewportSize({ width: 800, height: 600 });
+	await page.goto(
+		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels=2`,
+	);
+	const result = await pageResult<ChannelResult>(page, 1_140_000);
+	expect(result.error).toBeUndefined();
+	expect(result.failures).toEqual([]);
+	expect(result.tier).toBe(tier);
+	const channels = result.channels;
 
 	// A grid is in neither side of the channel's build: with no environment the share is 0,
 	// and with one it is the environment's, as without the grid.

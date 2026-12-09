@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { canvasHold, endParkedWorkers, Holder, parkWorker, takeParkedWorker } from './ownership';
+import {
+	canvasHold,
+	endParkedWorkers,
+	Holder,
+	parkWorker,
+	takeParkedWorker,
+	takeWhenFree,
+} from './ownership';
+import { settleWithin } from './stop-jobs';
 
 /** A drawing worker that a stopped engine left, with that engine's handlers still set. */
 function stoppedEngineWorker() {
@@ -53,5 +61,53 @@ describe('a parked drawing worker', () => {
 		globalThis.dispatchEvent(new Event('pagehide'));
 		expect(worker.terminated).toBe(true);
 		expect(canvasHold(canvas).dead).toBe('its render worker stopped when the page went away');
+	});
+});
+
+describe('a start that waits for a canvas', () => {
+	it("ends at an abort with the signal's reason, takes nothing, and leaves the stop going", async () => {
+		const stopping = new Holder();
+		stopping.beginStop();
+		let current: Holder | undefined = stopping;
+		let taken = false;
+		const start = new AbortController();
+		const waiting = takeWhenFree(
+			() => current,
+			() => {
+				taken = true;
+			},
+			() => new Error('refused'),
+			start.signal,
+		);
+		const reason = new Error('the user left');
+		start.abort(reason);
+		const outcome = waiting.then(
+			() => 'took the canvas',
+			(error: unknown) => error,
+		);
+		expect(await settleWithin(outcome, 1_000)).toBe(true);
+		expect(await outcome).toBe(reason);
+		current = undefined;
+		stopping.endStop();
+		await stopping.stopped;
+		expect(taken).toBe(false);
+	});
+
+	it('takes the canvas once the holder has stopped', async () => {
+		const stopping = new Holder();
+		stopping.beginStop();
+		let current: Holder | undefined = stopping;
+		const waiting = takeWhenFree(
+			() => current,
+			() => {
+				current = new Holder();
+			},
+			() => new Error('refused'),
+			new AbortController().signal,
+		);
+		current = undefined;
+		stopping.endStop();
+		await waiting;
+		expect(current).toBeDefined();
 	});
 });

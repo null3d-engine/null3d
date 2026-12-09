@@ -235,7 +235,8 @@ run('lightmap-debug', async () => {
 	// reads one pixel back, so a probe and a channel frame are compared on the same still scene. A
 	// page that does not ask for them draws the same frames as before.
 	const channels: Record<string, unknown> = {};
-	if (new URLSearchParams(location.search).has('channels')) {
+	const channelsPart = new URLSearchParams(location.search).get('channels');
+	if (channelsPart !== null) {
 		const probeAt = (x: number, y: number): Promise<Record<string, unknown>> =>
 			new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
@@ -273,202 +274,212 @@ run('lightmap-debug', async () => {
 			}
 			return best;
 		};
-		await after('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
-		const weightView = await after('view:lightmap-weight');
-		const high = extreme(weightView, Math.floor(weightView.height / 2), true);
-		const low = extreme(weightView, Math.floor(weightView.height / 2), false);
-		const highProbe = await probeAt(high[0], weightView.height / 2);
-		await after('view:lit');
-		const lowProbe = await probeAt(low[0], weightView.height / 2);
-		await after('view:lit');
-		channels.weightHigh = {
-			byte: high[1],
-			weight: highProbe.weight,
-			expected: weightOf(highProbe),
-		};
-		channels.weightLow = { byte: low[1], weight: lowProbe.weight, expected: weightOf(lowProbe) };
-
-		// The environment alone fills the share and the channel shows what the probe read. An area
-		// light brightens the lit frame but is not in the channel's build, so the share stays as it
-		// was: that is the documented limit.
-		const shareRow = Math.floor(weightView.height * 0.35);
-		const shareX = Math.floor(weightView.width * 0.6);
-		const litEnvironment = await after('view:lit');
-		const shareFrame = await after('view:environment-share');
-		const envShare = await probeAt(shareX, shareRow);
-		const litArea = await after('view:lit', 'light:area');
-		const areaFrame = await after('view:environment-share');
-		const areaShare = await probeAt(shareX, shareRow);
-		// A hidden light, one on another layer and one too short to reach the point give the pair
-		// no light, so the probe does not name them.
-		const hiddenShare = await (async () => {
-			await after('view:lit', 'light:hidden');
-			return probeAt(shareX, shareRow);
-		})();
-		const elsewhereShare = await (async () => {
-			await after('view:lit', 'light:elsewhere');
-			return probeAt(shareX, shareRow);
-		})();
-		const shortShare = await (async () => {
-			await after('view:lit', 'light:short');
-			return probeAt(shareX, shareRow);
-		})();
-		// The case the camera-layer check exists for: the camera draws two layers, the object sits
-		// on one and the light on the other, so the frame takes the light and the pair does too.
-		const cameraLayerShare = await (async () => {
-			await after('view:lit', 'camera:two', 'light:other');
-			const probe = await probeAt(shareX, shareRow);
-			await after('camera:one', 'light:off', 'view:lit');
-			return probe;
-		})();
-		channels.share = {
-			environment: envShare.environmentShare,
-			environmentByte: framePixel(shareFrame, shareX, shareRow)[0],
-			environmentLimits: envShare.limits,
-			withArea: areaShare.environmentShare,
-			withAreaByte: framePixel(areaFrame, shareX, shareRow)[0],
-			withAreaLimits: areaShare.limits,
-			hiddenLimits: hiddenShare.limits,
-			elsewhereLimits: elsewhereShare.limits,
-			shortLimits: shortShare.limits,
-			cameraLayerLimits: cameraLayerShare.limits,
-			litEnvironment: framePixel(litEnvironment, shareX, shareRow),
-			litArea: framePixel(litArea, shareX, shareRow),
-		};
-
-		// The grid's light joins the total but not the numerator.
-		const gridOnlyFrame = await after('environment:off', 'grid:on', 'view:environment-share');
-		const gridOnly = await probeAt(shareX, shareRow);
-		await after('view:lit');
-		const gridRoom = await after('environment:room', 'view:environment-share');
-		const gridRoomShare = await probeAt(shareX, shareRow);
-		// A metal takes no grid diffuse light, so the probe does not name the grid for it.
-		const metalGrid = await (async () => {
-			await after('material:metal', 'view:environment-share');
-			return probeAt(shareX, shareRow);
-		})();
-		await after('view:lit', 'grid:off', 'environment:off', 'material:mapped');
-		channels.grid = {
-			only: gridOnly.environmentShare,
-			onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
-			onlyLimits: gridOnly.limits,
-			withEnvironment: gridRoomShare.environmentShare,
-			withEnvironmentByte: framePixel(gridRoom, shareX, shareRow)[0],
-			withEnvironmentLimits: gridRoomShare.limits,
-			metalLimits: metalGrid.limits,
-		};
-
-		// The frame cuts the mask's hole; the channel's build carries no alpha test, so it draws the
-		// surface there: the documented limit.
-		const maskLit = await after('material:mask', 'environment:room', 'view:lit');
-		const maskFrame = await after('view:environment-share');
-		const holeAt = Math.floor(maskFrame.height * 0.8);
-		const solidAt = Math.floor(maskFrame.height * 0.2);
-		const maskProbe = await probeAt(shareX, holeAt);
-		await after('view:lit');
-		channels.mask = {
-			litHole: framePixel(maskLit, shareX, holeAt),
-			hole: framePixel(maskFrame, shareX, holeAt),
-			solid: framePixel(maskFrame, shareX, solidAt),
-			limits: maskProbe.limits,
-		};
-
-		// A coat and a vertex colour draw the shading the channel's build carries, and the channel
-		// shows what the probe read.
-		const coatFrame = await after('material:coat', 'environment:room', 'view:environment-share');
-		const coatProbe = await probeAt(shareX, shareRow);
-		await after('view:lit');
-		const vertexFrame = await after(
-			'material:vertex',
-			'environment:room',
-			'view:environment-share',
-		);
-		const vertexProbe = await probeAt(shareX, shareRow);
-		await after('view:lit', 'light:off', 'environment:off');
-		channels.coat = {
-			share: coatProbe.environmentShare,
-			byte: framePixel(coatFrame, shareX, shareRow)[0],
-			limits: coatProbe.limits,
-		};
-		channels.vertex = {
-			share: vertexProbe.environmentShare,
-			byte: framePixel(vertexFrame, shareX, shareRow)[0],
-			limits: vertexProbe.limits,
-		};
-
-		// A sheen, light through the surface and weighted blending each name their limit.
-		const limitProbe = async (message: string) => {
-			await after(message, 'environment:room', 'view:environment-share');
-			const probe = await probeAt(shareX, shareRow);
+		// A frame for the probe points that both parts share.
+		const sized = await after('view:lit');
+		const shareRow = Math.floor(sized.height * 0.35);
+		const shareX = Math.floor(sized.width * 0.6);
+		if (channelsPart !== '2') {
+			await after('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
+			const weightView = await after('view:lightmap-weight');
+			const high = extreme(weightView, Math.floor(weightView.height / 2), true);
+			const low = extreme(weightView, Math.floor(weightView.height / 2), false);
+			const highProbe = await probeAt(high[0], weightView.height / 2);
 			await after('view:lit');
-			return probe;
-		};
-		channels.sheen = { limits: (await limitProbe('material:sheen')).limits };
-		channels.lightThrough = { limits: (await limitProbe('material:lightThrough')).limits };
-		channels.weighted = { limits: (await limitProbe('material:weighted')).limits };
+			const lowProbe = await probeAt(low[0], weightView.height / 2);
+			await after('view:lit');
+			channels.weightHigh = {
+				byte: high[1],
+				weight: highProbe.weight,
+				expected: weightOf(highProbe),
+			};
+			channels.weightLow = { byte: low[1], weight: lowProbe.weight, expected: weightOf(lowProbe) };
 
-		// A batch row with values of its own, which the channel's build leaves out.
-		await after('material:mapped', 'environment:off', 'view:lightmap-weight', 'batch:on');
-		const rowProbe = await probeAt(shareX, shareRow);
-		await after('batch:off', 'view:lit');
-		channels.rowValues = { limits: rowProbe.limits };
-
-		// A parallax pair draws its channel and reports a weight.
-		const parallaxFrame = await after('material:parallax', 'view:lightmap-weight');
-		const parallaxProbe = await probeAt(shareX, shareRow);
-		await after('view:lit');
-		channels.parallax = {
-			weight: parallaxProbe.weight,
-			byte: framePixel(parallaxFrame, shareX, shareRow)[0],
-		};
-
-		// A placed map reads the texel that the frame draws: the repeat halves the coordinate and the
-		// offset moves it by a quarter, so a pixel reads the map where a pixel at the transformed
-		// coordinate reads it without the placement.
-		const placeY = Math.floor(weightView.height * 0.7);
-		const placeX = Math.floor(weightView.width * 0.7);
-		const shiftedX = Math.floor(weightView.width * 0.6);
-		await after('material:mapped', 'view:lit');
-		const mappedAtPlace = await probeAt(placeX, placeY);
-		const mappedAtShifted = await probeAt(shiftedX, placeY);
-		await after('material:placed');
-		const placedAtPlace = await probeAt(placeX, placeY);
-		await after('material:mapped');
-		channels.placed = {
-			placed: placedAtPlace.radiance,
-			mappedAtShifted: mappedAtShifted.radiance,
-			mappedAtPlace: mappedAtPlace.radiance,
-		};
-
-		// A map whose file scale is 2 lifts its byte-6 patch above the threshold: the zero view must
-		// not mark it, and the probe must not name it near-black.
-		const scaledView = await after('material:scaled', 'view:lightmap-zero');
-		const scaledProbe = await probeAt(
-			((LIGHT_MAP.patch.x + LIGHT_MAP.patch.w / 2) / LIGHT_MAP.width) * scaledView.width,
-			((LIGHT_MAP.patch.y + LIGHT_MAP.patch.h / 2) / LIGHT_MAP.height) * scaledView.height,
-		);
-		await after('view:lit');
-		const patchBox = pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS);
-		let scaledRed = 0;
-		for (let y = patchBox.y0; y < patchBox.y1; y++)
-			for (let x = patchBox.x0; x < patchBox.x1; x++)
-				if (isNearBlack(framePixel(scaledView, x, y))) scaledRed++;
-		channels.scaled = {
-			redInPatch: scaledRed,
-			radiance: scaledProbe.radiance,
-			verdict: scaledProbe.verdict,
-		};
-
-		// A paused engine draws no channel frame, so the probe refuses.
-		engine.setPaused(true);
-		let pausedError = '';
-		try {
-			await probeAt(shareX, shareRow);
-		} catch (error) {
-			pausedError = String(error);
+			// The environment alone fills the share and the channel shows what the probe read. An area
+			// light brightens the lit frame but is not in the channel's build, so the share stays as it
+			// was: that is the documented limit.
+			const litEnvironment = await after('view:lit');
+			const shareFrame = await after('view:environment-share');
+			const envShare = await probeAt(shareX, shareRow);
+			const litArea = await after('view:lit', 'light:area');
+			const areaFrame = await after('view:environment-share');
+			const areaShare = await probeAt(shareX, shareRow);
+			// A hidden light, one on another layer and one too short to reach the point give the pair
+			// no light, so the probe does not name them.
+			const hiddenShare = await (async () => {
+				await after('view:lit', 'light:hidden');
+				return probeAt(shareX, shareRow);
+			})();
+			const elsewhereShare = await (async () => {
+				await after('view:lit', 'light:elsewhere');
+				return probeAt(shareX, shareRow);
+			})();
+			const shortShare = await (async () => {
+				await after('view:lit', 'light:short');
+				return probeAt(shareX, shareRow);
+			})();
+			// The case the camera-layer check exists for: the camera draws two layers, the object sits
+			// on one and the light on the other, so the frame takes the light and the pair does too.
+			const cameraLayerShare = await (async () => {
+				await after('view:lit', 'camera:two', 'light:other');
+				const probe = await probeAt(shareX, shareRow);
+				await after('camera:one', 'light:off', 'view:lit');
+				return probe;
+			})();
+			channels.share = {
+				environment: envShare.environmentShare,
+				environmentByte: framePixel(shareFrame, shareX, shareRow)[0],
+				environmentLimits: envShare.limits,
+				withArea: areaShare.environmentShare,
+				withAreaByte: framePixel(areaFrame, shareX, shareRow)[0],
+				withAreaLimits: areaShare.limits,
+				hiddenLimits: hiddenShare.limits,
+				elsewhereLimits: elsewhereShare.limits,
+				shortLimits: shortShare.limits,
+				cameraLayerLimits: cameraLayerShare.limits,
+				litEnvironment: framePixel(litEnvironment, shareX, shareRow),
+				litArea: framePixel(litArea, shareX, shareRow),
+			};
 		}
-		engine.setPaused(false);
-		channels.paused = pausedError;
+		if (channelsPart !== '1') {
+			await after('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
+			// The materials' checks compare the grid's share with the environment's, so this part
+			// reads that share too.
+			const shareOnly = await probeAt(shareX, shareRow);
+			channels.share = { environment: shareOnly.environmentShare };
+			// The grid's light joins the total but not the numerator.
+			const gridOnlyFrame = await after('environment:off', 'grid:on', 'view:environment-share');
+			const gridOnly = await probeAt(shareX, shareRow);
+			await after('view:lit');
+			const gridRoom = await after('environment:room', 'view:environment-share');
+			const gridRoomShare = await probeAt(shareX, shareRow);
+			// A metal takes no grid diffuse light, so the probe does not name the grid for it.
+			const metalGrid = await (async () => {
+				await after('material:metal', 'view:environment-share');
+				return probeAt(shareX, shareRow);
+			})();
+			await after('view:lit', 'grid:off', 'environment:off', 'material:mapped');
+			channels.grid = {
+				only: gridOnly.environmentShare,
+				onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
+				onlyLimits: gridOnly.limits,
+				withEnvironment: gridRoomShare.environmentShare,
+				withEnvironmentByte: framePixel(gridRoom, shareX, shareRow)[0],
+				withEnvironmentLimits: gridRoomShare.limits,
+				metalLimits: metalGrid.limits,
+			};
+
+			// The frame cuts the mask's hole; the channel's build carries no alpha test, so it draws the
+			// surface there: the documented limit.
+			const maskLit = await after('material:mask', 'environment:room', 'view:lit');
+			const maskFrame = await after('view:environment-share');
+			const holeAt = Math.floor(maskFrame.height * 0.8);
+			const solidAt = Math.floor(maskFrame.height * 0.2);
+			const maskProbe = await probeAt(shareX, holeAt);
+			await after('view:lit');
+			channels.mask = {
+				litHole: framePixel(maskLit, shareX, holeAt),
+				hole: framePixel(maskFrame, shareX, holeAt),
+				solid: framePixel(maskFrame, shareX, solidAt),
+				limits: maskProbe.limits,
+			};
+
+			// A coat and a vertex colour draw the shading the channel's build carries, and the channel
+			// shows what the probe read.
+			const coatFrame = await after('material:coat', 'environment:room', 'view:environment-share');
+			const coatProbe = await probeAt(shareX, shareRow);
+			await after('view:lit');
+			const vertexFrame = await after(
+				'material:vertex',
+				'environment:room',
+				'view:environment-share',
+			);
+			const vertexProbe = await probeAt(shareX, shareRow);
+			await after('view:lit', 'light:off', 'environment:off');
+			channels.coat = {
+				share: coatProbe.environmentShare,
+				byte: framePixel(coatFrame, shareX, shareRow)[0],
+				limits: coatProbe.limits,
+			};
+			channels.vertex = {
+				share: vertexProbe.environmentShare,
+				byte: framePixel(vertexFrame, shareX, shareRow)[0],
+				limits: vertexProbe.limits,
+			};
+
+			// A sheen, light through the surface and weighted blending each name their limit.
+			const limitProbe = async (message: string) => {
+				await after(message, 'environment:room', 'view:environment-share');
+				const probe = await probeAt(shareX, shareRow);
+				await after('view:lit');
+				return probe;
+			};
+			channels.sheen = { limits: (await limitProbe('material:sheen')).limits };
+			channels.lightThrough = { limits: (await limitProbe('material:lightThrough')).limits };
+			channels.weighted = { limits: (await limitProbe('material:weighted')).limits };
+
+			// A batch row with values of its own, which the channel's build leaves out.
+			await after('material:mapped', 'environment:off', 'view:lightmap-weight', 'batch:on');
+			const rowProbe = await probeAt(shareX, shareRow);
+			await after('batch:off', 'view:lit');
+			channels.rowValues = { limits: rowProbe.limits };
+
+			// A parallax pair draws its channel and reports a weight.
+			const parallaxFrame = await after('material:parallax', 'view:lightmap-weight');
+			const parallaxProbe = await probeAt(shareX, shareRow);
+			await after('view:lit');
+			channels.parallax = {
+				weight: parallaxProbe.weight,
+				byte: framePixel(parallaxFrame, shareX, shareRow)[0],
+			};
+
+			// A placed map reads the texel that the frame draws: the repeat halves the coordinate and the
+			// offset moves it by a quarter, so a pixel reads the map where a pixel at the transformed
+			// coordinate reads it without the placement.
+			const placeY = Math.floor(sized.height * 0.7);
+			const placeX = Math.floor(sized.width * 0.7);
+			const shiftedX = Math.floor(sized.width * 0.6);
+			await after('material:mapped', 'view:lit');
+			const mappedAtPlace = await probeAt(placeX, placeY);
+			const mappedAtShifted = await probeAt(shiftedX, placeY);
+			await after('material:placed');
+			const placedAtPlace = await probeAt(placeX, placeY);
+			await after('material:mapped');
+			channels.placed = {
+				placed: placedAtPlace.radiance,
+				mappedAtShifted: mappedAtShifted.radiance,
+				mappedAtPlace: mappedAtPlace.radiance,
+			};
+
+			// A map whose file scale is 2 lifts its byte-6 patch above the threshold: the zero view must
+			// not mark it, and the probe must not name it near-black.
+			const scaledView = await after('material:scaled', 'view:lightmap-zero');
+			const scaledProbe = await probeAt(
+				((LIGHT_MAP.patch.x + LIGHT_MAP.patch.w / 2) / LIGHT_MAP.width) * scaledView.width,
+				((LIGHT_MAP.patch.y + LIGHT_MAP.patch.h / 2) / LIGHT_MAP.height) * scaledView.height,
+			);
+			await after('view:lit');
+			const patchBox = pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS);
+			let scaledRed = 0;
+			for (let y = patchBox.y0; y < patchBox.y1; y++)
+				for (let x = patchBox.x0; x < patchBox.x1; x++)
+					if (isNearBlack(framePixel(scaledView, x, y))) scaledRed++;
+			channels.scaled = {
+				redInPatch: scaledRed,
+				radiance: scaledProbe.radiance,
+				verdict: scaledProbe.verdict,
+			};
+
+			// A paused engine draws no channel frame, so the probe refuses.
+			engine.setPaused(true);
+			let pausedError = '';
+			try {
+				await probeAt(shareX, shareRow);
+			} catch (error) {
+				pausedError = String(error);
+			}
+			engine.setPaused(false);
+			channels.paused = pausedError;
+		}
 	}
 	await engine.destroy();
 
