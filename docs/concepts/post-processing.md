@@ -289,7 +289,7 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 1. The depth prepass draws the opaque objects' depth. Ambient occlusion turns the prepass on while it draws.
 2. A first step copies the depth of one pixel under each texel.
 3. The horizon step rebuilds each surface's normal from the depth around it. Then it searches 3 slices around the view for the surfaces that hide the sky, and finds how open the surface is. Each sample's depth follows the surface's slope from the one depth that its texel holds. So a flat surface does not hide itself at any render scale, even at a grazing angle, such as a far sea.
-4. A blur over a disk of 16 taps smooths the result along each surface, and keeps it apart from other surfaces.
+4. A blur over the 5 x 5 texels around each texel smooths the result along each surface, and keeps it apart from other surfaces. The search turns its slices by a different angle at each texel of a repeating 5 x 5 pattern, so on an even surface the blur takes each angle once and the noise averages out. A texel counts only when it lies near the surface's plane, within a share of the surface's distance from the camera, so the front of a box keeps its own shade before the wall behind it, at any scale of scene.
 5. The opaque pass reads the four texels around each pixel, and darkens its ambient light. The texels whose depth lies near the pixel's own get the most weight.
 
 </details>

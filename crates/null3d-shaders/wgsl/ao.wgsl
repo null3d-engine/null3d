@@ -10,11 +10,12 @@
 //   writes how open the surface is, with the normal. It also marches the sun's contact shadows
 //   through the depth copy. It writes the occlusion, the normal's x and y, and the contact shadows.
 //   The normal faces the camera, so its z follows from x and y.
-// - `denoise` is three.js's PoissonDenoiseShader: a blur over a disk of taps that keeps the taps on
-//   the pixel's own surface, by their occlusion, their distance from its plane and their normal. It
-//   writes the occlusion beside the depth, which the opaque pass reads (null3d::gtao). The same
-//   taps blur the contact shadows, kept to the surface by its plane and normal alone, which
-//   smooths the noise of the march's start without bleeding across an object's edge.
+// - `denoise` blurs over the 5 x 5 texels around each texel, with the weights of three.js's
+//   PoissonDenoiseShader: it keeps the taps on the pixel's own surface, by their occlusion, their
+//   distance from its plane and their normal. It writes the occlusion beside the depth, which the
+//   opaque pass reads (null3d::gtao). The same taps blur the contact shadows, kept to the surface
+//   by its plane and normal alone, which smooths the noise of the march's start without bleeding
+//   across an object's edge.
 //
 // When only contact shadows draw, the same steps run: the horizon step skips the horizon search,
 // and the denoise writes no occlusion.
@@ -51,7 +52,7 @@ struct Settings {
     /// three.js's scale, the slices around the view, the steps along each slice, and 1 while the
     /// denoise copies screen-space reflections' ray lengths, else 0.
     shape: vec4f,
-    /// The denoise's luma, depth and normal phi, and its radius in texels of the steps.
+    /// The denoise's luma and normal phi, and two spares.
     denoise: vec4f,
     /// xyz: the unit direction toward the sun, in view space. w: how far contact shadows reach, in
     /// meters.
@@ -76,9 +77,6 @@ struct Settings {
 @group(0) @binding(3) var reflections: texture_2d_array<f32>;
 
 const PI: f32 = 3.141592653589793;
-/// The taps of the denoise's disk, and its rings: three.js's defaults.
-const DENOISE_TAPS: i32 = 16;
-const DENOISE_RINGS: f32 = 2.0;
 /// The side of three.js's magic square, whose numbers turn each pixel's slices.
 const NOISE_SIZE: i32 = 5;
 /// The slope error or depth gap of a neighbor outside the steps' corner, which no neighbor inside
@@ -287,10 +285,16 @@ fn unpacked_normal(xy: vec2f) -> vec3f {
     return vec3f(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 }
 
-/// three.js's Poisson denoise of the horizon step's occlusion at `texel`, whose copied depth is
-/// `depth`, then the same disk's blur of its contact shadows. The contact shadows' taps keep to the
-/// surface by their distance from its plane, within a share of its distance from the camera, and
-/// by their normal. Each is 1 where it does not draw, and at the far plane.
+/// The denoise of the horizon step's occlusion at `texel`, whose copied depth is `depth`, then the
+/// same taps' blur of its contact shadows. It reads the 5 x 5 texels around `texel`, which hold
+/// each of the magic square's turns once, so on an even surface the horizon step's noise averages
+/// out whole. three.js's Poisson denoise blurs over a disk twice as wide, turned at each texel by a
+/// matrix that is no rotation: it squeezes the disk toward a line whose direction changes from
+/// texel to texel, so beside an edge each texel takes a different share of the other surface, and
+/// the blur leaves a comb of dots along the edge. The taps keep to the surface by their distance
+/// from its plane, within a share of its distance from the camera (`SURFACE_PLANE`), and by their
+/// normal, with three.js's phi; the occlusion's taps also by how close their occlusion lies. Each
+/// is 1 where it does not draw, and at the far plane.
 fn blurred(texel: vec2i, depth: f32) -> vec2f {
     let draws = vec2f(settings.march.z, settings.march.x) > vec2f(0.0);
     if depth <= 0.0 || !any(draws) {
@@ -299,40 +303,36 @@ fn blurred(texel: vec2i, depth: f32) -> vec2f {
     let found = horizon_at(texel);
     let center = position_at(texel);
     let normal = unpacked_normal(found.yz);
-    let contact_phi = CONTACT_PLANE * -center.z;
-    // Interleaved gradient noise turns the disk at each texel, where three.js reads a noise texture.
-    let noise = gradient_noise(texel);
-    let swing = vec2f(sin(noise * 2.0 * PI), cos(noise * 2.0 * PI));
-    // three.js's matrix from its noise, as its shader builds it.
-    let turn = mat2x2f(swing.x, -swing.y, swing.x, swing.y);
+    let plane_phi = SURFACE_PLANE * -center.z;
     let luma_phi = settings.denoise.x;
-    let depth_phi = settings.denoise.y;
-    let normal_phi = settings.denoise.z;
-    let radius = settings.denoise.w;
+    let normal_phi = settings.denoise.y;
     var sums = found.xw;
     var totals = vec2f(1.0);
-    for (var tap = 0; tap < DENOISE_TAPS; tap++) {
-        let angle = 2.0 * PI * DENOISE_RINGS * f32(tap) / f32(DENOISE_TAPS);
-        let spread = f32(tap) / f32(DENOISE_TAPS - 1);
-        let offset = turn * (vec2f(cos(angle), sin(angle)) * (1.0 + spread * (radius - 1.0)));
-        let other = texel + vec2i(floor(offset + 0.5));
+    for (var tap = 0; tap < NOISE_SIZE * NOISE_SIZE; tap++) {
+        let other = texel + vec2i(tap % NOISE_SIZE, tap / NOISE_SIZE) - NOISE_SIZE / 2;
+        if all(other == texel) {
+            continue;
+        }
         let held = horizon_at(other);
         let normal_weight = pow(max(dot(normal, unpacked_normal(held.yz)), 0.0), normal_phi);
         let luma_weight = max(1.0 - abs(held.x - found.x) / luma_phi, 0.0);
         let plane = abs(dot(center - position_at(other), normal));
-        let depth_weight = max(1.0 - plane / depth_phi, 0.0);
-        let contact_weight = max(1.0 - plane / contact_phi, 0.0);
-        let weights = vec2f(luma_weight * depth_weight, contact_weight) * normal_weight;
+        let plane_weight = max(1.0 - plane / plane_phi, 0.0);
+        let weights = vec2f(luma_weight, 1.0) * plane_weight * normal_weight;
         sums += held.xw * weights;
         totals += weights;
     }
     return select(vec2f(1.0), sums / totals, draws);
 }
 
-/// How far from a surface's plane the blur of its contact shadows still takes a tap, as a share of
-/// the surface's distance from the camera. A tap on a small object above the surface, such as a
-/// pebble on the ground, lies further out, so its shadow does not bleed onto the object.
-const CONTACT_PLANE: f32 = 0.01;
+/// How far from a surface's plane the denoise still takes a tap, as a share of the surface's
+/// distance from the camera. A share keeps the blur on one surface at every scale of scene and
+/// distance. A tap on a small object above the surface, such as a pebble on the ground, lies
+/// further out, so neither its occlusion nor its shadow bleeds onto the object. The same holds for
+/// a face that stands in front of a wall and faces the same way, such as a box's front before the
+/// wall behind it. three.js's fixed tolerance of 2 world units takes that face's taps in a scene of
+/// a few meters, so the wall's occlusion spreads onto the box and the box's light onto the wall.
+const SURFACE_PLANE: f32 = 0.01;
 /// The share of the march's reach, at its far end, over which a hit's shadow fades out, so each
 /// contact shadow ends softly rather than at a hard line.
 const CONTACT_FADE: f32 = 0.5;
