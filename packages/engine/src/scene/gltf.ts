@@ -41,6 +41,7 @@ import { compileOnce, type WasmFile } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
 import { bootstrapFailure, spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { GltfAnswer, GltfDecoder, GltfRequest } from '../workers/gltf-worker';
+import type { WorkerReply } from '../workers/protocol';
 import { type AnimationRig, destroyRig, loadAnimationRig } from './animation';
 import type {
 	FileSource,
@@ -209,11 +210,35 @@ interface Waiting {
 }
 
 /**
+ * The page's glTF worker, seen from a thread that it does not belong to: the thread asks the page
+ * to start it and gets a port to it. A worker that a worker starts is a child of that worker, and
+ * Chrome can leave the parent attached when both stop together, so the page keeps this worker and
+ * ends it as the engine stops.
+ */
+export interface GltfWorkerHost {
+	/** Delivers the port to the worker that the page started for this thread. */
+	port(port: MessagePort): void;
+	/** Fails every request that waits, because the page's worker did not start. */
+	failed(message: string): void;
+}
+
+/** The key under which this thread holds the way to receive the page's port. */
+const HOST = Symbol.for('null3d.gltfWorkerHost');
+/** The thread's global object, which holds `HOST`. */
+const threadGlobals = globalThis as { [HOST]?: GltfWorkerHost };
+
+/**
  * The glTF worker and the requests that wait for it. A worker that fails to start fails every
- * request, and a later load starts it again.
+ * request, and a later load starts it again. On a page this thread starts the worker itself; in a
+ * worker thread the page starts it and hands this thread a port, because a worker that a worker
+ * starts can hold its parent's shutdown open when the engine stops both.
  */
 class Parser {
-	private readonly worker: Worker;
+	private port: MessagePort | undefined;
+	/** The worker that this thread started, on a page; absent in a worker thread. */
+	private worker: Worker | undefined;
+	/** The requests sent before the port arrived, which go to it when it does. */
+	private readonly queued: { request: GltfRequest; transfer: Transferable[] }[] = [];
 	private readonly waiting = new Map<number, Waiting>();
 	private next = 0;
 
@@ -221,7 +246,13 @@ class Parser {
 		private readonly stopped: () => void,
 		error: WasmError,
 	) {
-		this.worker = spawnWorker(
+		if (typeof document === 'undefined') {
+			// A worker thread: ask the page for the port to the worker that it starts and ends.
+			const ask = { type: 'gltf-worker' } satisfies WorkerReply;
+			self.postMessage(ask);
+			return;
+		}
+		const worker = spawnWorker(
 			() =>
 				new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
 					type: 'module',
@@ -229,18 +260,33 @@ class Parser {
 				}),
 			error,
 		);
-		this.worker.onmessage = (event: MessageEvent<GltfAnswer>) => {
+		this.worker = worker;
+		watchWorkerError(worker, (message) => this.stop(message || 'its script did not load'));
+		const channel = new MessageChannel();
+		worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
+		this.adopt(channel.port2);
+	}
+
+	/** Sends the requests through `port`, and their answers to the requests that wait. */
+	adopt(port: MessagePort): void {
+		this.port = port;
+		port.onmessage = (event: MessageEvent<GltfAnswer>) => {
 			const waiting = this.waiting.get(event.data.id);
 			if (!waiting) return;
 			if (!('needs' in event.data)) this.waiting.delete(event.data.id);
 			waiting.resolve(event.data);
 		};
-		watchWorkerError(this.worker, (message) => this.stop(message || 'its script did not load'));
+		port.onmessageerror = () => this.stop('a glTF answer could not be read');
+		for (const { request, transfer } of this.queued.splice(0)) port.postMessage(request, transfer);
 	}
 
 	/** Stops the worker, and fails every waiting request with `reason`. */
 	stop(reason: string): void {
-		this.worker.terminate();
+		this.port?.close();
+		this.port = undefined;
+		this.queued.length = 0;
+		this.worker?.terminate();
+		this.worker = undefined;
 		this.stopped();
 		for (const { reject } of this.waiting.values()) reject(reason);
 		this.waiting.clear();
@@ -254,12 +300,23 @@ class Parser {
 	}
 
 	send(request: GltfRequest, transfer: Transferable[]): void {
-		this.worker.postMessage(request, transfer);
+		if (this.port) this.port.postMessage(request, transfer);
+		else this.queued.push({ request, transfer });
 	}
 }
 
 /** This thread's glTF worker, which starts with the first file. */
 let parser: Parser | undefined;
+
+threadGlobals[HOST] = {
+	port(port) {
+		if (parser) parser.adopt(port);
+		else port.close();
+	},
+	failed(message) {
+		parser?.stop(message);
+	},
+};
 
 /**
  * This thread's glTF worker, started now unless it runs. A model's load starts it as the file's

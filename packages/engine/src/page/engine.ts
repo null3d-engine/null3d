@@ -1403,6 +1403,11 @@ interface WorkerEvents {
 	labelSlot: LabelSlotSender;
 	/** The sketch thread asked for this many job workers, as its parallel work grew. */
 	jobsWanted(count: number): void;
+	/**
+	 * The sketch thread asked for a port to the glTF worker that parses its models. The page starts
+	 * that worker and ends it, so it belongs to a thread that outlives the engine.
+	 */
+	gltfWorker?(): void;
 	/** A worker's script did not load, so the engine started a second copy from the same address. */
 	workerRestart?(role: string, script: string): void;
 	/** What a timed script's steps gave, after the sketch thread performed them in a hold. */
@@ -1626,6 +1631,9 @@ export class EngineWorker {
 						return;
 					case 'jobs-wanted':
 						events.jobsWanted(reply.count);
+						return;
+					case 'gltf-worker':
+						events.gltfWorker?.();
 						return;
 					case 'hold-script':
 						events.holdScript?.(reply.result);
@@ -2162,6 +2170,14 @@ function newJobWorker(index: number): Worker {
 	return new Worker(new URL('../workers/job-worker.ts', import.meta.url), {
 		type: 'module',
 		name: `null3d-job-${index}`,
+	});
+}
+
+/** Constructs the page's glTF worker, in the form that bundlers read. */
+function newGltfWorker(): Worker {
+	return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
+		type: 'module',
+		name: 'null3d-gltf',
 	});
 }
 
@@ -2899,6 +2915,27 @@ async function startEngine(
 		stats: (show) => statsSwitch.show(show),
 		labelSlot: (id, table, slot, generation) => pageLabels?.setSlot(id, table, slot, generation),
 		jobsWanted: (count) => growJobs?.(count),
+		gltfWorker: () => {
+			gltfHelper?.terminate();
+			gltfHelper = undefined;
+			// A start that has stopped asks for no worker: the sketch thread is ending.
+			if (Atomics.load(slots, Slot.Running) === 0) return;
+			const sketch = threads?.sketch;
+			if (!sketch) return;
+			const worker = startEngineWorker(newGltfWorker).worker;
+			gltfHelper = worker;
+			const channel = new MessageChannel();
+			worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
+			sketch.send({ type: 'gltf-port', port: channel.port2 }, [channel.port2]);
+			watchWorkerError(worker, (message) => {
+				worker.terminate();
+				if (gltfHelper === worker) gltfHelper = undefined;
+				sketch.send({
+					type: 'gltf-failed',
+					message: message || 'its script did not load',
+				});
+			});
+		},
 		holdScript: (result) => {
 			scriptResult = result;
 		},
@@ -3063,6 +3100,12 @@ async function startEngine(
 	let stopPreferences: (() => void) | undefined;
 	let stopDisplay: (() => void) | undefined;
 	let rendererHost: EngineWorker | undefined;
+	/**
+	 * The glTF worker that parses the sketch thread's models. The page starts it and ends it: a
+	 * worker that a worker starts is a child of that worker, and Chrome can leave the parent attached
+	 * when a stop ends both.
+	 */
+	let gltfHelper: Worker | undefined;
 	/** The job workers that got the core, which a stop waits for. */
 	let jobsWithCore: readonly EngineWorker[] = [];
 	// While the browser measures the page's memory, this engine's idle job workers run their
@@ -3246,6 +3289,10 @@ async function startEngine(
 				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
 				canvasAnswer ? settleWithin(canvasAnswer, DRAWING_STOP_LIMIT_MS) : true,
 			]);
+			// The glTF worker belongs to the page, which outlives this engine, so the stop ends it here
+			// rather than from the sketch thread that asked for it.
+			gltfHelper?.terminate();
+			gltfHelper = undefined;
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
 			// close both ends and let go of the channels.
