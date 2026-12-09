@@ -33,10 +33,17 @@ A file is JSON. The reader and writer are in [baked-light.ts](https://github.com
 | Member | Value |
 | --- | --- |
 | `format` | The string `null3d.baked-light` |
-| `version` | `1` for a probe grid, `2` for a light map. A reader refuses any other version for its kind |
+| `version` | The kind's major version: `1` for a probe grid, `2` for a light map. A reader accepts its kind's current version and the previous one |
 | `kind` | `probe-grid` or `light-map` |
+| `requires` | Optional. A list of feature names that a reader must understand. A reader refuses a name that it does not know |
+| `generator` | Optional. The name of the tool that wrote the file |
+| `extras` | Optional. An object of the tool's own notes, such as the hashes of the files that the bake read |
 
-The rest of the file depends on its kind. A reader ignores members that it does not know. A bake tool may write members that an earlier engine leaves out, and the file still reads. The version number changes only when a reader that predates the file would read it wrongly.
+The rest of the file depends on its kind. A reader ignores members that it does not know. A bake tool may write members that an earlier engine leaves out, and the file still reads.
+
+The version is the major version. It changes only when a reader that predates the file would read it wrongly. A reader accepts its kind's current version and the previous one, so a file written today keeps loading after the next breaking change. The window is one wide today: a probe grid takes version 1, and a light map takes version 2. Each kind has had one readable major. A version outside the window is refused.
+
+A member that a reader must understand is not left to the version alone. The file names the feature in `requires`, and a reader that lacks it refuses the file and names the feature. A member that only adds information does not belong in `requires`: it goes under `generator` or `extras`, which every reader accepts.
 
 A probe grid's large values are base64 in the JSON. A light map keeps its values in binary files beside the metadata, so the reader never parses or decodes a large text.
 
@@ -124,6 +131,68 @@ Use `rgba16float` for light above 1, such as a window or a lamp that the bake ke
 An `rgb8` map keeps its 8-bit sRGB texture at any `scale`. Each material that takes it as `lightMap` multiplies its `lightMapIntensity` by the scale where it samples the map. So a bake at any scale takes the memory of `rgb8`, and a scale above 1 holds light up to the scale in 8-bit steps. `LightMapData.scale` gives the file's scale, and the material keeps the intensity that the sketch gave.
 
 The direction is a unit vector in world space. The engine stores it in the light map's own texture at level 1, in the same format and color space as the radiance. The shader reads the radiance at level 0 and the direction at level 1 through the one binding. A directional map therefore needs no second texture, no second map binding and no second WebGL2 texture unit. A 1 x 1 light map holds its direction in a second texture instead, because a one-texel texture has no second level on either GPU path.
+
+## Bake in Blender
+
+Cycles bakes the light. The bake holds the light that falls on the surface, not the surface's
+colour, so one bake lights every material that takes it.
+
+1. Give the bake target a second set of texture coordinates inside 0 to 1. A glTF file calls that
+   set `TEXCOORD_1`, and the light map reads it.
+2. Set the bake type to `DIFFUSE`. Turn Direct on. Turn Indirect off for a bake of the lights
+   alone, or on to keep the bounce. Turn Color off, so the surface's colour does not darken the
+   bake.
+3. Set the margin to about 4 texels. The encoder writes zero outside the chart, so it replaces
+   the bake margin; the engine's load pads the chart's edge. The margin is therefore optional.
+4. Bake to a 32-bit float linear OpenEXR. The encoder reads the EXR's first row as the row that a
+   glTF mesh samples at v = 0, which is the image's top row. Blender's bake and its
+   glTF export already agree on that row. The fixture in `tests/pages/assets/light/lightmap-bake`
+   proves it: the light stands over one corner, and its brightest texel is in the first payload row.
+5. Encode the bake. The model's light map coordinates give the chart mask, and the command writes
+   the metadata, the radiance payload and, with a direction, the direction payload:
+
+```bash
+bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --gltf bake/model.glb
+```
+
+6. Blender cannot bake a light's direction. Trace it from the model's light map coordinates and
+   the lights, then encode it with the radiance:
+
+```bash
+bunx @null3d/cli assets lightmap direction bake/model.glb bake/direction.json --size 1024
+bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --gltf bake/model.glb --direction bake/direction.json
+```
+
+The direction command reads the model's `KHR_lights_punctual` lights. A model with no such lights
+takes a small light list with `--lights`, whose lights are placeable by hand. The tracer casts a
+shadow with every drawn triangle, so a wall without light map coordinates still blocks the light.
+
+### The brightness of a Cycles bake
+
+Cycles' `DIFFUSE` bake holds the light that leaves a white surface, which is the irradiance divided
+by pi. The engine multiplies a light map by the surface's diffuse colour and by `1 / pi`. So a
+material that takes a Cycles bake sets `lightMapIntensity` to pi, which is about 3.1416. The file's
+`scale` only restores the EXR's absolute values, so it does not change that factor.
+
+```ts
+const map = await assets.loadLightMap('/light/light-map.json', { uvSet: 1 });
+material.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
+material.set({ lightMapIntensity: Math.PI });
+```
+
+A material that needs another exposure multiplies pi by its own factor. A bake from a tool that
+already holds irradiance, rather than radiance, takes an intensity of 1.
+
+`tools/lightmap-bake/bake.py` bakes the test fixture: a white floor under one point light, at 32 x
+32 texels. Run it with Blender 5.3 or newer:
+
+```bash
+blender --background --factory-startup --python tools/lightmap-bake/bake.py -- <folder>
+```
+
+CI has no Blender. The committed fixture and its encoded file are checked by
+`packages/cli/src/assets/lightmap.test.ts`, which encodes the EXR again and compares the payload.
+Run the script again only to make a new fixture.
 
 ## Large baked maps
 
@@ -438,7 +507,8 @@ The repository's light-map inspector page shows a map's radiance and its directi
 `loadLightProbeGrid` and `loadLightMap` throw [E1434](../errors/E1434.md) for a file whose contents do not agree with its own members. The message names the fault, which is one of these. The checks are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). The faults are:
 
 - a missing or wrong `format` member, or text that is not JSON;
-- a `version` that the file's kind does not take;
+- a `version` outside the window that the file's kind reads, or a version that is not a whole number;
+- a `requires` that is not a list of names, or that names a feature that this reader does not know;
 - a `kind` other than the one that the call reads;
 - text that stops before its JSON is complete, as a cut-short download leaves it;
 - a `spacing` of 0 or less, or `counts` outside the grid's limits;

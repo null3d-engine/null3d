@@ -27,6 +27,7 @@ import {
 	lightMapMemory,
 	lightMapShape,
 	readLightMapObject,
+	requireFeatures,
 	requireVersion,
 } from '../../baked-light/payload.js';
 import type { CheckMode } from '../errors/checks';
@@ -321,7 +322,8 @@ export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'
 	const file = bakedLightObject(text);
 	if (bakedLightKind(file, wanted) === 'light-map')
 		return readLightMapObject(file) as BakedLightMapFile;
-	requireVersion(file, PROBE_GRID_VERSION, 'a probe grid');
+	requireVersion(file, 'a probe grid', PROBE_GRID_VERSION);
+	requireFeatures(file);
 	return readProbeGrid(file);
 }
 
