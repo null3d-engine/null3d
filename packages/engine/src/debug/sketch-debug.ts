@@ -5,6 +5,7 @@
 // never downloads it. That call also turns on the sampled figures for the engine's life: GPU time,
 // the counts of the draws that the GPU culls, and the memory figures that the sketch publishes.
 
+import { EngineError } from '../errors/engine-error';
 import type { Vec3Like } from '../math/types';
 import type { QualityPreset } from '../quality/presets';
 import type { ColorInput } from '../scene/color';
@@ -12,7 +13,14 @@ import type { Camera, DirectionalLight, Object3D } from '../scene/scene';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_VALUES } from '../shared/memory-area';
 import { sampleFrames } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
-import type { Debug, DebugGridOptions, DebugLightOptions, DebugViewName } from './debug';
+import type {
+	Debug,
+	DebugGridOptions,
+	DebugLightOptions,
+	DebugMetalEnvironment,
+	DebugViewName,
+	PixelProbe,
+} from './debug';
 import type { FrameStats, FrameStatsWindow, StatsSources } from './stats';
 import type { StatsRequest } from './stats-options';
 
@@ -26,6 +34,11 @@ export interface DebugHost {
 	threads: readonly (readonly [string, readonly number[]])[];
 	/** The tier, the preset and the render scale, which the figures report too. */
 	sources: StatsSources;
+	/**
+	 * Reads a pixel of the next frame that the engine draws, for `probePixel`. Development builds
+	 * give it: the thread that draws reads the frame back through the engine.
+	 */
+	probePixel?: (x: number, y: number) => Promise<[number, number, number, number]>;
 }
 
 /** The figures before the first window: every figure 0. */
@@ -60,12 +73,16 @@ function noFigures(tier: Tier, preset: QualityPreset): FrameStats {
 	};
 }
 
+/** The refusal of a probe in a release build, which draws no channel frame and reads no frame back. */
+export const RELEASE_PROBE_MESSAGE =
+	'debug.probePixel() needs a development build. Run the Vite dev server, not a production build.';
+
 export class SketchDebug implements Debug {
 	private window: FrameStatsWindow | undefined;
 	private empty: FrameStats | undefined;
 	private loading = false;
 
-	constructor(private readonly host: DebugHost) {}
+	constructor(protected readonly host: DebugHost) {}
 
 	line(_from: Vec3Like, _to: Vec3Like, _color?: ColorInput): void {}
 	box(_min: Vec3Like, _max: Vec3Like, _color?: ColorInput): void {}
@@ -77,11 +94,22 @@ export class SketchDebug implements Debug {
 	light(_light: DirectionalLight, _options?: DebugLightOptions): void {}
 	skeleton(_object: Object3D, _color?: ColorInput): void {}
 	view(_view: DebugViewName): void {}
+	lightMaps(_on?: boolean): void {}
+	lightMapDirections(_on?: boolean): void {}
+	metalEnvironment(_mode: DebugMetalEnvironment): void {}
 	cullingSpheres(_show?: boolean): void {}
 	cullingSpheresDrawn(): number {
 		return 0;
 	}
 	shadowCamera(_camera?: Camera): void {}
+
+	/**
+	 * A release build draws no lit channel and reads no frame back, so the probe refuses rather
+	 * than answer values it never read.
+	 */
+	async probePixel(_x: number, _y: number): Promise<PixelProbe> {
+		throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
+	}
 
 	stats(show: StatsRequest = true): void {
 		// The page may have changed the overlay since this sketch's last call, so each call goes on.

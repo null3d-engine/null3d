@@ -450,6 +450,31 @@ fn a_structure_change_rebuilds_the_buckets() {
     assert_eq!(slices, vec![2 + BATCH_ROWS, 1, 1]);
 }
 
+/// The frame groups that a frame's commands create with the layout of the parallax builds.
+fn parallax_frame_groups(commands: &[(Op, Vec<u32>)]) -> usize {
+    commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateBindGroup && o[1] == layout::FRAME_PARALLAX)
+        .count()
+}
+
+/// The camera's frame group of the parallax builds exists only while some material takes
+/// parallax. A first such material, after the camera's view first drew, makes it in the frame
+/// whose buckets bind it, and a steady frame after that makes it no more.
+#[test]
+fn a_first_material_with_parallax_makes_the_frame_group_of_the_parallax_builds() {
+    let mut world = World::new();
+    let mut mock = MockBackend::default();
+    let plain = world.step(&mut mock, true);
+    assert_eq!(parallax_frame_groups(&plain), 0);
+    world.step(&mut mock, false);
+    world.add_parallax(4);
+    let first = world.step(&mut mock, true);
+    assert_eq!(parallax_frame_groups(&first), 1);
+    let steady = world.step(&mut mock, false);
+    assert_eq!(parallax_frame_groups(&steady), 0);
+}
+
 /// Writes to the bucket table in a frame's commands: offset and byte count.
 fn bucket_table_writes(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, u32)> {
     commands

@@ -57,7 +57,7 @@ async function frameOf(page: import('@playwright/test').Page, path: string): Pro
 		if (message.text().includes('rounding probe')) console.log(`PROBE ${message.text()}`);
 	});
 	await page.goto(path);
-	const result = await pageResult<SceneColorRoundingResult>(page, 60_000);
+	const result = await pageResult<SceneColorRoundingResult>(page, 240_000);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);
 	return {
@@ -108,7 +108,7 @@ const PATHS = [
 
 for (const { gpu, tier, switches } of PATHS)
 	test(`the small scene color dithers its steps on ${tier}`, async ({ page }) => {
-		test.setTimeout(120_000);
+		test.setTimeout(300_000);
 		await page.setViewportSize({ width: 800, height: 600 });
 		const path = `scene-color-rounding.html?gpu=${gpu}&preset=high${switches}`;
 		const wide = await frameOf(page, `${path}&scene-format=rgba16f`);

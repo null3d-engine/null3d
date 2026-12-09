@@ -244,6 +244,24 @@ impl Probes {
         self.probes.iter().any(Option::is_some)
     }
 
+    /// True when a probe lights some of the sphere of `center` and `radius`: its box, grown by
+    /// its blend, meets the sphere, and its intensity is above 0. A probe that has not captured
+    /// yet counts, since it lights its box once it has.
+    pub fn meet_sphere(&self, center: [f64; 3], radius: f32) -> bool {
+        let radius = f64::from(radius);
+        self.probes.iter().flatten().any(|probe| {
+            let s = &probe.settings;
+            let blend = f64::from(s.blend);
+            let apart = (0..3)
+                .map(|k| {
+                    let out = (s.low[k] - blend - center[k]).max(center[k] - s.high[k] - blend);
+                    out.max(0.0).powi(2)
+                })
+                .sum::<f64>();
+            s.intensity > 0.0 && radius >= 0.0 && apart <= radius * radius
+        })
+    }
+
     /// Sets the probe of `slot`, from 0, adding it when the slot is empty. A new probe, or one that
     /// captures from elsewhere or other layers, captures again.
     pub fn set(&mut self, slot: usize, settings: ProbeSettings) -> Result<(), ProbeError> {
@@ -1035,5 +1053,49 @@ mod tests {
         probes.set_size(9999);
         assert_eq!(probes.size(), 512);
         assert!(probes.set(MAX_PROBES, ProbeSettings::default()).is_err());
+    }
+
+    #[test]
+    fn a_sphere_meets_a_probe_whose_box_grown_by_its_blend_reaches_it_at_an_intensity_above_0() {
+        let mut probes = Probes::default();
+        // The box spans x from -1 to 1, y from 0 to 2 and z from -1 to 1, with a blend of 1 m.
+        assert!(!probes.meet_sphere([0.0, 1.0, 0.0], 0.5), "no probe");
+        probes.set(0, probe_at(0.0)).unwrap();
+        assert!(probes.meet_sphere([0.0, 1.0, 0.0], 0.1), "inside");
+        assert!(probes.meet_sphere([2.5, 1.0, 0.0], 0.5), "within the blend");
+        assert!(!probes.meet_sphere([3.0, 1.0, 0.0], 0.9), "past the blend");
+        assert!(
+            probes.meet_sphere([3.0, 1.0, 0.0], 1.1),
+            "a sphere that reaches the blend"
+        );
+        assert!(
+            !probes.meet_sphere([0.0, 1.0, 0.0], f32::NEG_INFINITY),
+            "a hidden sphere"
+        );
+        probes
+            .set(
+                0,
+                ProbeSettings {
+                    blend: 0.0,
+                    ..probe_at(0.0)
+                },
+            )
+            .unwrap();
+        assert!(!probes.meet_sphere([2.5, 1.0, 0.0], 0.5), "a hard edge");
+        probes
+            .set(
+                0,
+                ProbeSettings {
+                    intensity: 0.0,
+                    ..probe_at(0.0)
+                },
+            )
+            .unwrap();
+        assert!(
+            !probes.meet_sphere([0.0, 1.0, 0.0], 0.1),
+            "a probe that lights nothing"
+        );
+        probes.remove(0);
+        assert!(!probes.meet_sphere([0.0, 1.0, 0.0], 0.1), "a removed probe");
     }
 }

@@ -16,6 +16,7 @@ import {
 } from '../quality/presets';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
+import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
 import type { CoreMemory } from '../scene/memory';
 import { boundsOf, Prefab } from '../scene/prefab';
 import { Material, type MeshGeometry } from '../scene/resources';
@@ -168,6 +169,8 @@ function fakeGlue(
 		takeHandedUs: () => (handed.timing?.at(-1) ? Math.round(handed.handedMs * 1000) : 0),
 		// The fake takes numbers, so the flag arrives as one.
 		timeHandedLoops: (on) => handed.timing?.push(Boolean(on)) ?? 0,
+		// Every mesh draws with its material.
+		pairLight: () => C.PAIR_LIGHT_DRAWN,
 		...answers,
 	};
 	const clearDirty = () =>
@@ -554,6 +557,33 @@ function drawFrames(
 		}
 	}, 2);
 	return () => clearInterval(timer);
+}
+
+/**
+ * A mesh named Crate that the active camera draws, with a material that has a diffuse part alone.
+ * The scene has no light, so the lighting rules find no light that reaches it.
+ */
+function darkMesh(scene: SketchContext['scene']) {
+	const { core } = scene;
+	scene.setActiveCamera(scene.createPerspectiveCamera());
+	const mesh = {
+		id: 1,
+		radius: 1,
+		center: [0, 0, 0],
+		core,
+		live: true,
+		drawnWith() {},
+	} as unknown as MeshGeometry;
+	const material = {
+		id: 1,
+		core,
+		live: true,
+		name: 'Paint',
+		shading: C.SHADING_LIT,
+		// The material's light as the rules read it once: a diffuse part, as a colored dielectric's.
+		lightingBits: MATERIAL_PART_DIFFUSE,
+	} as unknown as Material;
+	return scene.createMesh({ name: 'Crate', mesh, material });
 }
 
 /** The quality that the tests' page chose: Medium, with no check. */
@@ -2035,6 +2065,80 @@ describe('SketchRunner', () => {
 			expect(error).toHaveBeenCalledTimes(1);
 			expect(messageOf(error.mock.calls[0]?.[0])).toStartWith(
 				'E1110: the position of "Crate" (slot 1) changed without a setter.',
+			);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it("runs the lighting check when the setup ends, so 'error' fails the start before a frame", async () => {
+		let updated = false;
+		const failed = start(
+			({ scene }) => {
+				darkMesh(scene);
+				return {
+					onUpdate: () => {
+						updated = true;
+					},
+				};
+			},
+			{ lightingCheck: 'error' },
+		);
+		await expect(failed).rejects.toThrow("E1439: the scene's lighting check found W1446");
+		expect(updated).toBe(false);
+	});
+
+	it('checks a change to the light paths before the frame that draws it, and warns once', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		const lighting = () => warn.mock.calls.filter((call) => String(call[0]).includes('W1446'));
+		try {
+			let shown = false;
+			const { runner } = await start(({ scene }) => {
+				const crate = darkMesh(scene);
+				crate.setVisible(false);
+				return {
+					onUpdate: () => {
+						if (shown) crate.setVisible(true);
+					},
+				};
+			});
+			runner.step(0);
+			expect(lighting()).toHaveLength(0);
+			shown = true;
+			for (let k = 1; k <= 3; k++) runner.step(k * 16);
+			expect(lighting()).toHaveLength(1);
+			expect(String(lighting()[0]?.[0])).toContain('"Crate"');
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+			error.mockRestore();
+		}
+	});
+
+	it("reports a fault that a frame's change makes with 'error', and draws on", async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			let shown = false;
+			const { runner } = await start(
+				({ scene }) => {
+					const crate = darkMesh(scene);
+					crate.setVisible(false);
+					return {
+						onUpdate: () => {
+							if (shown) crate.setVisible(true);
+						},
+					};
+				},
+				{ lightingCheck: 'error' },
+			);
+			runner.step(0);
+			expect(error).not.toHaveBeenCalled();
+			shown = true;
+			for (let k = 1; k <= 3; k++) runner.step(k * 16);
+			expect(error).toHaveBeenCalledTimes(1);
+			expect(messageOf(error.mock.calls[0]?.[0])).toStartWith(
+				"E1439: the scene's lighting check found W1446",
 			);
 		} finally {
 			error.mockRestore();

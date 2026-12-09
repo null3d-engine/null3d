@@ -3,6 +3,7 @@
 // page loads the renderer only when it draws itself, and the sketch runner and the scene API only
 // when it runs the sketch itself: in the single-threaded build, and with sketchThread: 'main'.
 
+import type { DebugStartOptions } from '../debug/debug';
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
@@ -165,13 +166,16 @@ import { ReadinessMarks } from './readiness-marks';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
+	DRAWING_STOP_LIMIT_MS,
 	STOP_TIMEOUT_MS,
+	settleWithin,
 	stopJobWorkers,
 	waitForJobWorkersToLeave,
 	yieldJobWorkers,
 } from './stop-jobs';
 import {
 	type DepthMode,
+	debugStartOf,
 	type GpuSwitch,
 	jobWorkerCount,
 	type LatencyMode,
@@ -472,6 +476,14 @@ export interface EngineOptions {
 	 */
 	onSketchError?: (error: Error) => void;
 	/**
+	 * The debug view and switches that a development build starts with, before the sketch's setup,
+	 * so a page can map its own address names to them. Each address switch wins over the value
+	 * that it sets: `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`. A release
+	 * build ignores it. A switch that is not true or false, a view that is not a name, or a metal
+	 * mode other than `'material'`, `'off'` or `'on'` fails with E1213.
+	 */
+	debug?: DebugStartOptions;
+	/**
 	 * Called when a worker's script did not load before the worker's first message, and the engine
 	 * started a second copy of it. The fault comes and goes, so the engine recovers on its own: the
 	 * call names the worker, such as `render` or `job 2`, and the address of its script. The engine
@@ -481,7 +493,8 @@ export interface EngineOptions {
 	onWorkerRetry?: (worker: string, script: string) => void;
 	/**
 	 * Cancels a start in progress, for example when the user leaves the page. `createEngine` then
-	 * stops the engine's threads and rejects with the signal's reason.
+	 * stops the engine's threads and rejects with the signal's reason. It also ends the wait for an
+	 * engine that holds the canvas and is stopping, whose stop goes on.
 	 */
 	signal?: AbortSignal;
 	/**
@@ -1381,6 +1394,11 @@ interface WorkerEvents {
 	quality(update: QualityUpdate): void;
 	/** The sketch asked to show or hide the stats overlay, or to change its options. */
 	stats(show: StatsRequest): void;
+	/**
+	 * Reads a pixel of the next frame that the thread that draws reads back, for the development
+	 * build's pixel probe, or rejects with why it could not.
+	 */
+	probePixel?: (x: number, y: number) => Promise<[number, number, number, number]>;
 	/** The table and slot in the label tables of a label's id, or a slot of -1 once it has none. */
 	labelSlot: LabelSlotSender;
 	/** The sketch thread asked for this many job workers, as its parallel work grew. */
@@ -1474,6 +1492,12 @@ export class EngineWorker {
 	private nextInspect = 1;
 	private readyPromise: Promise<WorkerReply>;
 	private readonly stoppedPromise: Promise<void>;
+	/**
+	 * Settles once the worker's thread has ended or will never speak: its error event fired, or a
+	 * copy that replaced it never answered. A worker that replied with an error still runs, and
+	 * answers a stop.
+	 */
+	private readonly endedPromise: Promise<void>;
 	private worker: Worker;
 	/**
 	 * The recording that gathers the words of each thread that draws, when the page records them.
@@ -1530,6 +1554,10 @@ export class EngineWorker {
 		this.stoppedPromise = new Promise((resolve) => {
 			markStopped = resolve;
 		});
+		let markEnded = () => {};
+		this.endedPromise = new Promise((resolve) => {
+			markEnded = resolve;
+		});
 		/**
 		 * A failure that ends the worker's loop: it fails the request that waits, such as the start's,
 		 * and once the worker has started, it reaches the page's failure handler.
@@ -1575,6 +1603,24 @@ export class EngineWorker {
 					case 'stats':
 						events.stats(reply.show);
 						return;
+					case 'probe-pixel': {
+						// The pixel probe reads a pixel of the next frame that the thread that draws
+						// reads back. An answer that arrives after a new engine started finds no waiter.
+						const answer = (
+							pixel: [number, number, number, number] | undefined,
+							message?: string,
+						) => this.send({ type: 'probe-pixel-reply', id: reply.id, pixel, message });
+						const read = events.probePixel;
+						if (read === undefined) {
+							answer(undefined, 'the page reads no frame here');
+							return;
+						}
+						read(reply.x, reply.y).then(
+							(pixel) => answer(pixel),
+							(error) => answer(undefined, messageOf(error)),
+						);
+						return;
+					}
 					case 'label':
 						events.labelSlot(reply.id, reply.table, reply.slot, reply.generation);
 						return;
@@ -1717,8 +1763,9 @@ export class EngineWorker {
 						// the page to wait for a worker that may never answer.
 						this.retryTimer = setTimeout(() => {
 							this.retryTimer = undefined;
+							markStopped();
+							markEnded();
 							failed(this.stalledFailure());
-							this.answerStop?.();
 						}, RETRY_REPLY_MS);
 						events.workerRestart?.(this.role, this.script === undefined ? '' : String(this.script));
 						worker.terminate();
@@ -1728,10 +1775,10 @@ export class EngineWorker {
 					}
 				}
 				markStopped();
+				markEnded();
 				// A worker that ran its script fails with its own message; one that never ran names
 				// its script, which a wrong path or a host that does not serve it makes wrong.
 				failed(this.scriptLoaded ? message || 'its script failed' : this.startFailure(message));
-				this.answerStop?.();
 			});
 		};
 		listen(worker);
@@ -1816,7 +1863,9 @@ export class EngineWorker {
 
 	/**
 	 * Asks the worker to stop: to run the sketch's onDestroy, and to free its GPU objects and device
-	 * where it draws. Settles once it answers or fails.
+	 * where it draws. Settles once it answers or its thread ends, also when that thread ended before
+	 * the call. A worker whose start or frame loop failed still runs, so the stop waits for its
+	 * answer.
 	 */
 	stopDrawing(): Promise<void> {
 		this.stoppedCleanly = false;
@@ -1824,7 +1873,7 @@ export class EngineWorker {
 			this.answerStop = resolve;
 		});
 		this.send({ type: 'stop-drawing' } satisfies RendererRequest);
-		return answered;
+		return Promise.race([answered, this.endedPromise]);
 	}
 
 	/** True when the worker answered the page's stop, so it is in a state to start again. */
@@ -1947,14 +1996,7 @@ async function stopWorkers(
 	waitFor: readonly Promise<void>[],
 	keep?: EngineWorker,
 ) {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	await Promise.race([
-		Promise.all(waitFor),
-		new Promise((resolve) => {
-			timer = setTimeout(resolve, STOP_TIMEOUT_MS);
-		}),
-	]);
-	clearTimeout(timer);
+	await settleWithin(Promise.all(waitFor), STOP_TIMEOUT_MS);
 	for (const w of workers) if (w !== keep) w.terminate();
 }
 
@@ -2347,6 +2389,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 						'E1415',
 						'createEngine() found another engine that runs its sketch on this page, which has not stopped.',
 					),
+				options.signal,
 			);
 		await takeWhenFree(
 			() => canvas.holder,
@@ -2358,6 +2401,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 					'E1419',
 					'createEngine() got a canvas that another engine draws on, which has not stopped.',
 				),
+			options.signal,
 		);
 		if (canvas.dead)
 			throw new EngineError(
@@ -2444,6 +2488,31 @@ interface StartModes {
  * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
  * last frame is read back, and publishes it.
  */
+/**
+ * The pixel that a point of the canvas names in a captured frame: `x` and `y` are CSS pixels from
+ * the canvas's top-left corner, as the engine's picks take them, and the frame holds the drawing
+ * buffer's pixels, which a device pixel ratio scales.
+ */
+function capturedPixel(
+	frame: CapturedFrame,
+	x: number,
+	y: number,
+	canvas: HTMLCanvasElement,
+): [number, number, number, number] {
+	const across =
+		canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : (globalThis.devicePixelRatio ?? 1);
+	const down = canvas.clientHeight > 0 ? frame.height / canvas.clientHeight : across;
+	const px = Math.min(frame.width - 1, Math.max(0, Math.floor(x * across)));
+	const py = Math.min(frame.height - 1, Math.max(0, Math.floor(y * down)));
+	const at = (py * frame.width + px) * 4;
+	return [
+		frame.pixels[at] ?? 0,
+		frame.pixels[at + 1] ?? 0,
+		frame.pixels[at + 2] ?? 0,
+		frame.pixels[at + 3] ?? 0,
+	];
+}
+
 async function startEngine(
 	options: EngineOptions,
 	switches: Switches,
@@ -2497,6 +2566,7 @@ async function startEngine(
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const optionCheck = presetCheckOption(options.presetCheck);
 	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
 		antialias: options.antialias,
@@ -2754,8 +2824,14 @@ async function startEngine(
 	let replayResult: ReplayResult | undefined;
 	/** The calls that wait for the session's recording, which the sketch thread answers together. */
 	const recordingWaiters: ((bytes: Uint8Array | undefined) => void)[] = [];
+	/** The frame readback that the sketch's pixel probe asks for, once the engine can read one. */
+	let probeFrame: ((x: number, y: number) => Promise<[number, number, number, number]>) | undefined;
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,
+		probePixel: (x, y) =>
+			probeFrame === undefined
+				? Promise.reject(new Error('the engine reads no frame yet'))
+				: probeFrame(x, y),
 		sketchError: onSketchError,
 		failure: onFailure,
 		assetProgress: (phase, done, total, figures, group) => {
@@ -3155,10 +3231,21 @@ async function startEngine(
 			if (markerSet) marker?.end();
 			const waitFor = jobsWithCore.map((job) => job.stopped());
 			// The sketch worker runs the sketch's onDestroy, and the worker that draws destroys its GPU
-			// objects and its device, before each answers.
-			for (const worker of withCore)
-				if (!jobsWithCore.includes(worker)) waitFor.push(worker.stopDrawing());
-			await stopWorkers(allWorkers(threads), waitFor, canvasWorker);
+			// objects and its device, before each answers. The worker that keeps the canvas answers
+			// once its GPU has finished the frames that it was given: on WebGL2 the context's release
+			// waits for them. A slow GPU takes longer for those than the other workers' timeout, and a
+			// canvas whose worker missed its answer is lost for good, so it has a longer limit.
+			let canvasAnswer: Promise<void> | undefined;
+			for (const worker of withCore) {
+				if (jobsWithCore.includes(worker)) continue;
+				const answer = worker.stopDrawing();
+				if (worker === canvasWorker) canvasAnswer = answer;
+				else waitFor.push(answer);
+			}
+			const [, canvasAnswered] = await Promise.all([
+				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
+				canvasAnswer ? settleWithin(canvasAnswer, DRAWING_STOP_LIMIT_MS) : true,
+			]);
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
 			// close both ends and let go of the channels.
@@ -3167,7 +3254,7 @@ async function startEngine(
 				port2.close();
 			}
 			channels.length = 0;
-			leaveCanvas();
+			leaveCanvas(canvasAnswered);
 			// The render worker may have been inside a frame when the engine stopped, replaying a draw
 			// list that the page's engine holds, so the engine stays until that worker has stopped.
 			localCore?.destroyEngine();
@@ -3201,13 +3288,23 @@ async function startEngine(
 	};
 	/**
 	 * Leaves the canvas to the next engine. A worker that holds it and answered the stop, or never
-	 * got this engine's core, stays with it; one that failed ends, and the canvas with it.
+	 * got this engine's core, stays with it; one that failed, or did not answer within its limit,
+	 * ends, and the canvas with it. `answered` is false when the stop's wait for it ran out.
 	 */
-	const leaveCanvas = () => {
+	const leaveCanvas = (answered: boolean) => {
 		if (!canvasWorker || !canvasHold.movedTo) return;
 		if (withCore.has(canvasWorker) && !canvasWorker.cleanStop) {
 			canvasWorker.terminate();
-			canvasHold.dead = `its ${canvasHold.movedTo} worker did not stop cleanly`;
+			const role = canvasHold.movedTo;
+			if (answered) canvasHold.dead = `its ${role} worker did not stop cleanly`;
+			else {
+				canvasHold.dead = `its ${role} worker did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s`;
+				// Nothing else reports this: the engine has stopped, and its failure handlers have
+				// heard nothing, since the worker only stopped answering.
+				console.warn(
+					`null3D: destroy() ended the ${role} worker, which did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s, as on a GPU that hangs. No engine can draw on this canvas again: put a new canvas element in its place.`,
+				);
+			}
 			return;
 		}
 		canvasWorker.send({ type: 'park' } satisfies RendererRequest);
@@ -3731,6 +3828,10 @@ async function startEngine(
 					twoStepProbe: DEV && switches.twoStep,
 					loadFrames: switches.loadFrames,
 					showStats: events.stats,
+					probePixel: (x, y) =>
+						probeFrame === undefined
+							? Promise.reject(new Error('the engine reads no frame yet'))
+							: probeFrame(x, y),
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
 					textureProgress: (
@@ -3757,7 +3858,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				switches.view,
+				debugStart,
 			);
 			// In hold mode, a replay and a recording the sketch module loads only now, after the runner
 			// seeded the random numbers. The renderer starts before the setup, so a warm-up in the
@@ -3809,7 +3910,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				debugView: switches.view,
+				debug: debugStart,
 				quality,
 				maxTargetFps: maxTarget,
 				threads: engineThreads,
@@ -3900,6 +4001,28 @@ async function startEngine(
 			if (reply?.type === 'captured-image') return reply.image;
 			throw captureFailure(reply);
 		};
+		/**
+		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A
+		 * held or paused page draws no frame, so every read would give the frame that it holds, and
+		 * the probe refuses rather than answer a channel it never drew.
+		 */
+		const probePixelAt = async (
+			x: number,
+			y: number,
+		): Promise<[number, number, number, number]> => {
+			if (held !== undefined)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; a held page draws the frame it holds and no channel frame.',
+				);
+			if (Atomics.load(slots, Slot.Paused) !== 0)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; the engine is paused and draws no channel frame.',
+				);
+			return capturedPixel(await capture(), x, y, options.canvas);
+		};
+		probeFrame = probePixelAt;
 		const stopped = () => Atomics.load(slots, Slot.Running) === 0;
 
 		/**

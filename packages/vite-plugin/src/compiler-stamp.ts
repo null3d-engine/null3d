@@ -1,8 +1,7 @@
 // The record beside the shader compiler that names the inputs of a project's compile. The build
 // writes it, and the Vite plugin reads it as the compiler's version. The version covers the
-// compiler's own sources, the library modules, the manifest's template tables and the template
-// shaders: everything a project's compile can read. An engine entry shader that no project
-// compiles is not one of them, so changing it keeps the cache's entries.
+// compiler's own sources, every shader in the shader folder, the templates' WGSL and the manifest's
+// template tables: everything a project's compile can read. A change to any shader moves it.
 //
 // A record that is missing or unreadable names no version. The caller then reads the compiler's own
 // bytes as its version, which is safe: a change to any shader moves that version, and every entry

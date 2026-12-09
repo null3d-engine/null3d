@@ -207,7 +207,7 @@ Before `core`, `memory-wait` comes when the browser has refused the engine's mem
 
 A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
 
-An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason.
+An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason. It also ends a start that waits for the engine on its canvas to stop. That stop goes on.
 
 ### Start errors
 
@@ -218,7 +218,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1407](../errors/E1407.md) | The `hold` option or the `?hold=` switch gives a time that is not a number of seconds from 0 to 600. |
 | [E1415](../errors/E1415.md) | The sketch would run on the page's main thread, where another engine still runs its sketch. |
 | [E1419](../errors/E1419.md) | The canvas belongs to another engine that has not stopped, or its worker drew for an engine with other thread options. |
-| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it. |
+| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
@@ -283,6 +283,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `sketchData` | None | Start data that the sketch's setup reads as `ctx.data`, before the first frame and in hold mode. It takes plain JSON data, up to 64 KiB as JSON, and another value fails with [E1213](../errors/E1213.md). A recording keeps it: [Start data](page.md#start-data) |
 | `onSketchMessage` | None | Receives the sketch's messages from the start of its setup: [Messages](page.md) |
 | `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs: [The running engine](#the-running-engine) |
+| `debug` | None | The debug view and light-map switches that a development build starts with, before the sketch's setup: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. The `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=` switches win over the fields that they set, and a release build ignores the option: [The debug start option](debug.md#the-debug-start-option) |
 | `onWorkerRetry` | None | Called when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
 | `signal` | None | Cancels the start |
 | `hold` | None | Holds the sketch at a time for image tests: [Testing your sketch](../guides/testing.md). The `?hold=` switch wins over it. |
@@ -429,7 +430,7 @@ On an engine started with `input: false`, the code that records the page's input
 
 ### Destroy and start again
 
-A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker. A new engine that asks for low latency on such a canvas runs pipelined, and `engine.mode.latency` says so. One whose sketch would draw where the canvas cannot go fails with [E1419](../errors/E1419.md). Use a new canvas element to change the thread options. That worker ends when the canvas leaves the page or the page goes away.
+A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker. The stop waits for that worker to free its GPU objects. On WebGL2 it waits for the GPU to finish the frames that it was given, so on a slow GPU `destroy()` can take seconds. It waits 30 s at most. A worker that has not answered by then, as on a GPU that hangs, ends. `destroy()` then resolves and logs a warning. A start on that canvas fails with [E1419](../errors/E1419.md), which names the 30 s, and so does a start that waited for the stop. Put a new canvas element in its place. A new engine that asks for low latency on such a canvas runs pipelined, and `engine.mode.latency` says so. One whose sketch would draw where the canvas cannot go fails with [E1419](../errors/E1419.md). Use a new canvas element to change the thread options. That worker ends when the canvas leaves the page or the page goes away.
 
 It also ends when the browser refuses memory for a new engine while no engine runs on the canvas. A new engine on its canvas then fails with [E1419](../errors/E1419.md), as on a canvas whose engine still runs.
 

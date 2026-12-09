@@ -92,6 +92,16 @@ export function variantLocations(template: readonly number[], permutation: numbe
 }
 
 /**
+ * Where a mesh of vertex `format` reads a map that samples the set of texture coordinates `uvSet`:
+ * `'own'` from that set, `'first'` from its first set in place of a second that it lacks, or
+ * `'none'` when it has no first set, so no map draws on it.
+ */
+export function mapCoordinates(format: number, uvSet: 0 | 1): 'own' | 'first' | 'none' {
+	if ((format & VERTEX_UV0) === 0) return 'none';
+	return uvSet === 0 || (format & VERTEX_UV1) !== 0 ? 'own' : 'first';
+}
+
+/**
  * Calls `visit` with each attribute that a vertex format offers in place of one it lacks: the
  * second texture coordinates, from the first set, on a mesh with only the first.
  */
@@ -99,7 +109,7 @@ export function forEachFallbackAttribute(
 	format: number,
 	visit: (attribute: VertexAttribute) => void,
 ): void {
-	if ((format & VERTEX_UV0) === 0 || (format & VERTEX_UV1) !== 0) return;
+	if (mapCoordinates(format, 1) !== 'first') return;
 	const uv0 = locationOfAttribute(VERTEX_UV0);
 	forEachVertexAttribute(format, (attribute) => {
 		if (attribute.location === uv0) visit({ ...attribute, location: UV1_LOCATION });

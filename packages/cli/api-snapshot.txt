@@ -85,6 +85,8 @@ export namespace DEFAULT_OPTIONS {
 	export let blockers: true;
 	export { BVH_MIN_TRIANGLES as bvh };
 	export { TEXTURE_FOLDER as textureFolder };
+	export let lightUvCheck: "off";
+	export let lightUvSet: 1;
 }
 
 export const GENERATOR: string;
@@ -149,9 +151,12 @@ export function writeWordList(file: string, words: Iterable<number>, options?: {
 
 null3d assets audit <arguments>
 	--budget: string
+	--fail-black-share: string
+	--fail-dark-share: string
 	--help, -h: boolean = false
 	--report: string
 	--root: string
+	--texture-padding: string
 null3d assets budget <arguments>
 	--budget: string
 	--help, -h: boolean = false
@@ -171,6 +176,44 @@ null3d assets impostor <arguments>
 	--out: string
 	--texels: string
 	--views: string
+null3d assets lightmap direction <arguments>
+	--help, -h: boolean = false
+	--lights: string
+	--no-range-cut: boolean = false
+	--size: string
+	--uv: string = "1"
+null3d assets lightmap encode <arguments>
+	--direction: string
+	--direction-axis: string
+	--direction-file: string
+	--encoding: string = "rgb8"
+	--gltf: string
+	--help, -h: boolean = false
+	--percentile: string = "99.9"
+	--radiance-file: string
+	--target: string = "0.9"
+	--uv: string = "1"
+null3d assets lightmap-diff <arguments>
+	--angle: string = "5"
+	--help, -h: boolean = false
+	--min-radiance: string
+	--padding: string
+	--report: string
+	--root: string
+	--threshold: string = "0.5"
+null3d assets lightmap-report
+	--help, -h: boolean = false
+	--map: string
+	--map-index: string = "0"
+	--mesh: string, repeatable
+	--min-radiance: string
+	--offset: string = "0,0"
+	--padding: string
+	--report: string
+	--root: string
+	--scale: string = "1,1"
+	--threshold: string = "0.001"
+	--uv: string = "1"
 null3d assets normal-from-bump <arguments>
 	--clamp: boolean = false
 	--help, -h: boolean = false
@@ -178,10 +221,12 @@ null3d assets normal-from-bump <arguments>
 	--scale: string
 null3d assets optimize <arguments>
 	--bvh: string
+	--check-light-uvs: string
 	--clusters: boolean = false
 	--compression: string
 	--help, -h: boolean = false
 	--jobs: string
+	--light-uv-set: string
 	--lod: boolean = false
 	--max-texture-size: string
 	--no-blockers: boolean = false
@@ -199,9 +244,20 @@ null3d assets pack-orm <arguments>
 	--occlusion: string
 	--roughness: string
 null3d assets pad <arguments>
+	--fail-black-share: string
 	--help, -h: boolean = false
 	--report: string
 	--texture-padding: string
+null3d assets texture-audit <arguments>
+	--fail-dark-share: string
+	--help, -h: boolean = false
+	--report: string
+	--texture-padding: string
+null3d assets uv-audit <arguments>
+	--help, -h: boolean = false
+	--report: string
+	--set: string = "1"
+	--strict: boolean = false
 null3d bench frames
 	--gpu: string
 	--help, -h: boolean = false
@@ -354,6 +410,7 @@ type ClusterSummary = {
 type Codec = "etc1s" | "uastc";
 
 type CoverageGroup = {
+	unrounded?: Float32Array<ArrayBufferLike> | undefined;
 	uvs: Float32Array;
 	wrapS: WrapCode;
 	wrapT: WrapCode;
@@ -391,6 +448,33 @@ type EncodedTexture = {
 	width: number;
 };
 
+type LightUvMesh = {
+	collapsed: number;
+	corners: number;
+	largestMove: number;
+	moved: number;
+	name: string;
+	outputCollapsed: number;
+	outputTriangles: number;
+	pass: boolean;
+	result: LightUvResult;
+	storage: string;
+	triangles: number;
+};
+
+type LightUvReport = {
+	levels: number;
+	meshes: LightUvMesh[];
+	missing: string[];
+	mode: "error" | "warn";
+	pass: boolean;
+	result: LightUvResult;
+	set: number;
+	tolerance: number;
+};
+
+type LightUvResult = "changed" | "equivalent" | "identical";
+
 type ModelReport = {
 	bounds: {
 		max: number[];
@@ -399,7 +483,10 @@ type ModelReport = {
 	buckets: DrawBucket[];
 	budgetWarnings: PresetWarning[];
 	clusters: ClusterSummary;
+	droppedExtensions?: string[] | undefined;
+	droppedExtras?: number[] | undefined;
 	inputBytes: number;
+	lightUvs?: LightUvReport | undefined;
 	lodMeshes: number;
 	lodTriangles: number[];
 	merged: DedupReport;
@@ -444,6 +531,8 @@ type OptimizeOptions = {
 	blockers: boolean;
 	bvh: number;
 	clusters: boolean;
+	lightUvCheck: "error" | "off" | "warn";
+	lightUvSet: 0 | 1;
 	lod: boolean;
 	maxTextureSize: number;
 	meshopt: boolean;

@@ -1,10 +1,25 @@
 // null3d assets audit: lists the images of a model or a folder of models, with what the download
 // and the GPU pay for each, and checks them against a budget file. Nothing is written but the
 // report.
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+	closeSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
+import {
+	BAKED_LIGHT_FORMAT,
+	payloadAddress,
+	readLightMap,
+	requirePayloadSize,
+} from '@null3d/engine/light-map-stats';
+import { readArguments, readShare, UsageError } from '../args.js';
+import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { imageHeader } from './audit-image.js';
 import {
 	classOf,
@@ -19,22 +34,31 @@ import { imageOf, readGltfFile } from './glb-patch.js';
 import { imageType } from './image-files.js';
 import { inputFiles, MODEL_FILE } from './optimize.js';
 import { readIslands } from './pad.js';
+import { fullLevels } from './pad-image.js';
+import { DEFAULT_TEXTURE_PADDING, KIND_ORDER, PAINTED_DARK } from './padding.js';
 import { glTFIO } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { NodeIO } from '@gltf-transform/core' */
+/** @import { LightMapFile } from '@null3d/engine/light-map-stats' */
 /** @import { Codec } from './encoder.js' */
 /** @import { MeasureJob, Measures } from './audit-image.js' */
 /** @import { Budget, BudgetClass, ImageRule, Rules } from './budget-file.js' */
 /** @import { GltfFile } from './glb-patch.js' */
-/** @import { CoverageGroup } from './padding.js' */
+/** @import { AlphaRule, CoverageGroup } from './padding.js' */
 
 const OPTIONS = /** @type {const} */ ({
 	budget: { type: 'string' },
+	'fail-black-share': { type: 'string' },
+	'fail-dark-share': { type: 'string' },
+	'texture-padding': { type: 'string', default: String(DEFAULT_TEXTURE_PADDING) },
 	report: { type: 'string' },
 	root: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
+
+/** The most dark black that a marked image may keep in its gutter: 1 per cent. */
+export const MARKED_BLACK_GATE = 0.01;
 
 export const HELP = `Usage: bunx @null3d/cli assets audit <input> [options]
 
@@ -43,11 +67,18 @@ Lists the images of each model, and checks them against a budget file. The input
 
 For each image it gives its type, its size, its bytes, and whether the model holds it or names a
 file of its own. A KTX2 file also gives its mip levels and its Basis Universal format, ETC1S or
-UASTC. It names each image that nothing reads. For each base color map it gives the share of its
-texels between UV islands and the share of pure black texels.
+UASTC. It names each image that nothing reads. For each image that triangles read it gives the
+share of the space between its UV islands that a fill would show beside an island and that is
+dark: black that a correct padding removes. A base color map also gives the share of its texels
+between UV islands, the share of pure black texels, and the share of its island texels whose
+brightest channel is below ${PAINTED_DARK} of 255: shading that a bake painted into the map. Above a
+share of 0.2 of those, the text adds a note that the surface darkens twice under a light map.
 
 In a folder, it also lists the loose files that no model names: images, and the engine's light
-maps with their light and direction pages.
+maps with their light and direction pages. A light map's page is found as the engine finds it: a
+name from another site is listed as not checked, and a data: page is read from the metadata file.
+A metadata file that looks like a light map's is read whole up to 256 MiB, and a larger one is
+listed as too large to read.
 
 A budget file sorts the models and loose files into classes by globs of their paths from the
 budget file's folder, and sets each class's limits: the largest side of an image, by map role
@@ -56,8 +87,17 @@ that nothing reads, and the largest black share of a base color map. Its excepti
 limit for named images, each with its reason. The command exits with 1 when a limit fails or a
 file cannot be read.
 
+A KTX2 image that carries \`assets pad\`'s padding mark promises filled space between its islands:
+it fails by default when that space keeps dark black that a fill would show, more than ${MARKED_BLACK_GATE}
+of its space between islands. --fail-black-share sets the limit for every image, marked or not.
+
 Options:
   --budget <file.json>   The classes and limits to check
+  --fail-black-share <share>  Exit with 1 when an image keeps more than this share of its space
+                              between islands as dark black that a fill would show, as 0.01
+  --fail-dark-share <share>   Exit with 1 when a base color map paints more than this share of
+                              its island texels dark, as 0.2
+  --texture-padding <texels>  The ring of texels that a fill copies an island's edge into (${DEFAULT_TEXTURE_PADDING})
   --report <file.json>   Also write the report as a JSON file
   --root <folder>        The folder that paths start from, which holds the input. Without it,
                          the budget file's folder, or with no budget file the input folder`;
@@ -66,6 +106,9 @@ Options:
  * @typedef {object} AuditArgs
  * @property {string} input
  * @property {string} [budget]
+ * @property {number} [failBlackShare]
+ * @property {number} [failDarkShare]
+ * @property {number} padding
  * @property {string} [report]
  * @property {string} [root]
  * @property {boolean} help
@@ -79,7 +122,7 @@ Options:
  */
 export function parseAuditArgs(args) {
 	const { values, positionals } = readArguments(args, OPTIONS, true);
-	if (values.help) return { input: '', help: true };
+	if (values.help) return { input: '', padding: 0, help: true };
 	if (positionals.length !== 1)
 		throw new UsageError(
 			`it takes one model file or folder, not ${counted(positionals.length, 'argument')}`,
@@ -89,9 +132,25 @@ export function parseAuditArgs(args) {
 		if (value !== undefined && !/\.json$/i.test(value))
 			throw new UsageError(`--${option} must name a .json file, not "${value}"`);
 	}
+	const padding = Number(values['texture-padding']);
+	if (!Number.isInteger(padding) || padding < 1)
+		throw new UsageError(
+			`--texture-padding takes a whole number of texels from 1, such as 8, not "${values['texture-padding']}"`,
+		);
+	const failBlackShare =
+		values['fail-black-share'] === undefined
+			? undefined
+			: readShare('--fail-black-share', values['fail-black-share'], '0.01');
+	const failDarkShare =
+		values['fail-dark-share'] === undefined
+			? undefined
+			: readShare('--fail-dark-share', values['fail-dark-share'], '0.2');
 	return {
 		input: resolve(/** @type {string} */ (positionals[0])),
+		padding,
 		...(values.budget !== undefined && { budget: resolve(values.budget) }),
+		...(failBlackShare !== undefined && { failBlackShare }),
+		...(failDarkShare !== undefined && { failDarkShare }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 		...(values.root !== undefined && { root: resolve(values.root) }),
 		help: false,
@@ -119,7 +178,8 @@ export function parseAuditArgs(args) {
  * @property {string} [format] A light map page's format, such as `rgb8`.
  * @property {'view' | 'data' | 'file'} place Where its bytes live: a buffer view, a data address, or
  *   a file of its own.
- * @property {string} [file] Its file's path from the root folder.
+ * @property {string} [file] Its file's path from the root folder: for a light map's inline page, the
+ *   metadata file that holds it.
  * @property {number} width 0 when its header gives no size.
  * @property {number} height
  * @property {number} levels The mip levels that it stores.
@@ -130,6 +190,11 @@ export function parseAuditArgs(args) {
  *   triangle of the model covers; else null.
  * @property {number | null} black For a base color map, the share of its texels that are pure
  *   black and not fully transparent; else null.
+ * @property {number | null} seam The share of the space between islands that a fill would show
+ *   beside an island and that is dark: black that a correct padding removes.
+ * @property {number | null} dark For a base color map, the share of its island texels whose
+ *   brightest channel is below {@link PAINTED_DARK}: shading painted into the map.
+ * @property {boolean} marked True for a KTX2 image that carries the tool's padding mark.
  * @property {string} [unmeasured] Why a base color map has no black share or no gutter share.
  */
 
@@ -155,13 +220,15 @@ export function parseAuditArgs(args) {
  * @property {number} bytes The file's size, with a light map's pages.
  * @property {ImageRecord[]} images
  * @property {string[]} errors Why the file, or a page of it, could not be read.
+ * @property {string[]} notes What the audit does not check, such as a light map's page that
+ *   another site serves. A note does not fail the audit.
  */
 
 /**
  * A limit that an image or a class failed.
  *
  * @typedef {object} Failure
- * @property {ImageRule | 'maxImageBytes'} rule
+ * @property {ImageRule | 'maxImageBytes' | 'maxGutterSeam' | 'maxDarkShare'} rule
  * @property {string | null} class
  * @property {string} [path] The path of the model or loose file, for a rule of an image.
  * @property {number} [index] The image's index in the model, or the page's in a light map.
@@ -220,6 +287,9 @@ export function parseAuditArgs(args) {
  * @property {Failure[]} failures
  * @property {Failure[]} waived
  * @property {string} blackRule What the black share counts.
+ * @property {number | null} failBlackShare The limit that `--fail-black-share` set, or null.
+ * @property {number | null} failDarkShare The limit that `--fail-dark-share` set, or null.
+ * @property {number} markedBlackShare The limit above which a marked KTX2 image fails by default.
  */
 
 /** The texels that the black share counts, as the report states it. */
@@ -312,26 +382,28 @@ const posix = (/** @type {string} */ path) => path.split(sep).join('/');
 const asBaseColor = (/** @type {ImageUse} */ use) => use.role === 'baseColor';
 
 /**
- * A base color map to measure, which several models or images may share, and the records that
- * take its figures.
+ * An image to measure, which several models or images may share, and the records that take its
+ * figures.
  *
  * @typedef {object} Measure
  * @property {MeasureJob} job
- * @property {ImageRecord[]} records One for each entry of the job's coverages.
+ * @property {{ record: ImageRecord, base: boolean }[]} records One for each entry of the job's
+ *   coverages, with true for a record that reads the image as its base color.
  * @property {(string | undefined)[]} notes Why an entry's triangles could not be read.
  */
 
 /**
- * Reads one model and its images, and adds its base color maps to the measures.
+ * Reads one model and its images, and adds the images that triangles read to the measures.
  *
  * @param {string} path
  * @param {string} base The folder that the report's paths start from.
- * @param {Map<string, Measure>} measures The base color maps so far, by where their bytes live.
+ * @param {Map<string, Measure>} measures The images so far, by where their bytes live.
  * @param {() => Promise<NodeIO>} reader
+ * @param {number} padding The ring of texels that a fill copies an island's edge into.
  * @returns {Promise<{ record: ModelRecord, keys: string[] }>} The model's record, and where each
  *   of its images' bytes live, in its images' order.
  */
-async function readModel(path, base, measures, reader) {
+async function readModel(path, base, measures, reader, padding) {
 	/** @type {ModelRecord} */
 	const record = {
 		path: posix(relative(base, path)),
@@ -353,8 +425,8 @@ async function readModel(path, base, measures, reader) {
 		return { record, keys };
 	}
 	const uses = imageUses(file.json, record.errors);
-	/** @type {{ index: number, record: ImageRecord, measure: Measure }[]} */
-	const bases = [];
+	/** @type {{ index: number, record: ImageRecord, bytes: Uint8Array, mimeType: string, key: string, base: boolean }[]} */
+	const used = [];
 	const images = /** @type {any[]} */ (file.json.images ?? []);
 	images.forEach((image, index) => {
 		let found;
@@ -391,6 +463,9 @@ async function readModel(path, base, measures, reader) {
 			uses: uses.get(index) ?? [],
 			gutter: null,
 			black: null,
+			seam: null,
+			dark: null,
+			marked: false,
 		};
 		// A file counts once by its real path, so two links to it are one stored image.
 		const key =
@@ -399,32 +474,61 @@ async function readModel(path, base, measures, reader) {
 				: realpathSync(filePath);
 		record.images.push(entry);
 		keys.push(key);
-		if (!entry.uses.some(asBaseColor)) return;
+		if (entry.uses.length === 0) return;
+		used.push({
+			index,
+			record: entry,
+			bytes,
+			mimeType,
+			key,
+			base: entry.uses.some(asBaseColor),
+		});
+	});
+	if (used.length === 0) return { record, keys };
+	/** @type {(CoverageGroup[] | undefined)[]} */
+	let coverage = [];
+	/** @type {import('./encoder.js').TextureKind[]} */
+	let kinds = [];
+	/** @type {(AlphaRule[] | null)[]} */
+	let alpha = [];
+	/** @type {string | undefined} */
+	let note;
+	try {
+		({ coverage, kinds, alpha } = await readIslands(await reader(), file));
+	} catch (error) {
+		note = `its triangles cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+	}
+	for (const { index, record: entry, bytes, mimeType, key, base } of used) {
+		const groups = coverage[index] ?? null;
+		if (!base && groups === null) continue;
 		let measure = measures.get(key);
 		if (!measure) {
 			measure = {
-				job: { bytes, mimeType, width: header.width, height: header.height, coverages: [] },
+				job: {
+					bytes,
+					mimeType,
+					width: entry.width,
+					height: entry.height,
+					levels: mimeType === 'image/ktx2' ? entry.levels : fullLevels(entry.width, entry.height),
+					kind: kinds[index] ?? 'data',
+					padding,
+					coverages: [],
+					alpha: [],
+				},
 				records: [],
 				notes: [],
 			};
 			measures.set(key, measure);
+		} else {
+			const kind = kinds[index] ?? 'data';
+			if (KIND_ORDER.indexOf(kind) < KIND_ORDER.indexOf(measure.job.kind ?? 'data'))
+				measure.job.kind = kind;
 		}
-		bases.push({ index, record: entry, measure });
-	});
-	if (bases.length === 0) return { record, keys };
-	/** @type {(CoverageGroup[] | undefined)[]} */
-	let coverage = [];
-	/** @type {string | undefined} */
-	let note;
-	try {
-		coverage = (await readIslands(await reader(), file)).coverage;
-	} catch (error) {
-		note = `its triangles cannot be read: ${error instanceof Error ? error.message : String(error)}`;
-	}
-	for (const { index, record: entry, measure } of bases) {
-		measure.job.coverages.push(coverage[index] ?? null);
-		measure.records.push(entry);
-		measure.notes.push(note ?? (coverage[index] ? undefined : 'no triangle reads it'));
+		measure.job.coverages.push(groups);
+		measure.job.alpha ??= [];
+		measure.job.alpha.push(base ? (alpha[index] ?? null) : null);
+		measure.records.push({ record: entry, base });
+		measure.notes.push(note ?? (groups ? undefined : 'no triangle reads it'));
 	}
 	return { record, keys };
 }
@@ -432,17 +536,20 @@ async function readModel(path, base, measures, reader) {
 /** The endings of the image files that the loose files of a folder may be. */
 const IMAGE_FILE = /\.(?:ktx2|png|jpe?g|webp|avif)$/i;
 
-/** The marker of the engine's baked-light files, which a light map's metadata starts with. */
-const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
+/** The largest JSON file that the audit reads whole to see whether it is a light map's metadata. */
+const LIGHT_MAP_READ_BYTES = 1 << 20;
 
-/** The bytes of each texel of a light map's light page, by its encoding. */
-const LIGHT_PAGE_BYTES = /** @type {Record<string, number>} */ ({ rgb8: 3, rgba16float: 8 });
+/**
+ * The head of a larger JSON file that the audit reads to see whether it looks like a light map's
+ * metadata, which an inline page can make as large as the page.
+ */
+const LIGHT_MAP_HEAD_BYTES = 1 << 16;
 
-/** The bytes of each texel of a light map's direction page: three signed bytes. */
-const DIRECTION_TEXEL_BYTES = 3;
-
-/** The largest JSON file that the audit reads to see whether it is a light map's metadata. */
-const LIGHT_MAP_MOST_BYTES = 1 << 20;
+/**
+ * The largest light map's metadata that the audit reads, well above any real map with inline
+ * pages. A larger file that looks like one is listed as too large to read.
+ */
+export const LIGHT_MAP_MOST_BYTES = 256 * (1 << 20);
 
 /** The reason of a caught error. */
 const reasonOf = (/** @type {unknown} */ error) =>
@@ -465,6 +572,7 @@ function looseImage(path, root) {
 		bytes: 0,
 		images: [],
 		errors: [],
+		notes: [],
 	};
 	let bytes;
 	try {
@@ -490,32 +598,195 @@ function looseImage(path, root) {
 		uses: [],
 		gutter: null,
 		black: null,
+		seam: null,
+		dark: null,
+		marked: false,
 	});
 	return record;
 }
 
+/** The address that stands for the root folder when a light map's page name is read as an address. */
+const ROOT_ADDRESS = 'https://root.invalid/';
+
+/** Another address for the root folder, on another host, which `hasOwnAddress` reads a name from too. */
+const OTHER_ROOT_ADDRESS = 'https://other-root.invalid/';
+
+/**
+ * True when a light map's page name is an address of its own, which no site's address changes: a
+ * name with a scheme, such as `https://cdn.example/r.bin`, `https:r.bin` or `data:...`, and a name
+ * that names a host, such as `//cdn.example/r.bin`, which lands on that host from both stand-ins
+ * for the site. Such a name is never a file of the site. Throws the engine's reason for a name that
+ * is not an address.
+ *
+ * @param {string} name
+ */
+export function hasOwnAddress(name) {
+	if (URL.canParse(name)) return true;
+	return payloadAddress(name, ROOT_ADDRESS).host === payloadAddress(name, OTHER_ROOT_ADDRESS).host;
+}
+
+/**
+ * A page's name or address as a message gives it: in full when short, else its start and its
+ * length, so an inline page does not fill the message.
+ *
+ * @param {string} name
+ */
+export const shownPageName = (name) =>
+	name.length <= 120 ? name : `${name.slice(0, 80)}... (${counted(name.length, 'character')})`;
+
+/**
+ * An engine's message with each long page name of `names` cut as `shownPageName` cuts it.
+ *
+ * @param {string} message
+ * @param {readonly (string | undefined)[]} names
+ */
+export function withShownNames(message, names) {
+	let shown = message;
+	for (const name of names)
+		if (name !== undefined && shownPageName(name) !== name)
+			shown = shown.replaceAll(name, shownPageName(name));
+	return shown;
+}
+
+/**
+ * The bytes of an inline page, a `data:` address, as a download reads them by the fetch standard:
+ * the part after the first comma with its escapes decoded, then decoded from base64 when the part
+ * before the comma ends in `;base64`. Throws an `Error` for an address that a download refuses.
+ *
+ * @param {URL} address
+ * @returns {Uint8Array}
+ */
+export function dataPageBytes(address) {
+	const whole = new URL(address.href);
+	whole.hash = '';
+	const input = whole.href.slice('data:'.length);
+	const comma = input.indexOf(',');
+	if (comma < 0) throw new Error('it has no comma before its data');
+	const type = input.slice(0, comma).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+	const body = percentDecoded(input.slice(comma + 1));
+	if (!/;\x20*base64$/i.test(type)) return body;
+	let text = Buffer.from(body)
+		.toString('latin1')
+		.replace(/[\t\n\f\r ]/g, '');
+	if (text.length % 4 === 0) text = text.replace(/==?$/, '');
+	if (text.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(text))
+		throw new Error('its base64 does not decode');
+	return new Uint8Array(Buffer.from(text, 'base64'));
+}
+
+/**
+ * The bytes of a text whose `%` escapes of two hex digits stand for bytes, with the other characters
+ * as their UTF-8 bytes.
+ *
+ * @param {string} text
+ * @returns {Uint8Array}
+ */
+function percentDecoded(text) {
+	const bytes = new TextEncoder().encode(text);
+	const out = new Uint8Array(bytes.length);
+	let length = 0;
+	for (let at = 0; at < bytes.length; at++) {
+		const byte = /** @type {number} */ (bytes[at]);
+		const digits = byte === 0x25 && at + 2 < bytes.length ? hexByte(bytes, at + 1) : -1;
+		if (digits < 0) out[length++] = byte;
+		else {
+			out[length++] = digits;
+			at += 2;
+		}
+	}
+	return out.subarray(0, length);
+}
+
+/**
+ * The byte that two hex digits at `at` give, or -1 when they are not two hex digits.
+ *
+ * @param {Uint8Array} bytes
+ * @param {number} at
+ */
+function hexByte(bytes, at) {
+	const value = (/** @type {number} */ byte) =>
+		byte >= 48 && byte <= 57
+			? byte - 48
+			: byte >= 65 && byte <= 70
+				? byte - 55
+				: byte >= 97 && byte <= 102
+					? byte - 87
+					: -1;
+	const high = value(/** @type {number} */ (bytes[at]));
+	const low = value(/** @type {number} */ (bytes[at + 1]));
+	return high < 0 || low < 0 ? -1 : high * 16 + low;
+}
+
+/** A part of an address's path with its escapes decoded, or as it is when they do not decode. */
+const decodedPart = (/** @type {string} */ part) => {
+	try {
+		return decodeURIComponent(part);
+	} catch {
+		return part;
+	}
+};
+
+/**
+ * Where a light map's page lies, by the engine's rule: its name read as an address from the
+ * metadata's address, with the root folder standing for the site's root, or the metadata's folder
+ * when the metadata lies outside the root. A page of the site is a file there, from the address's
+ * path with its escapes decoded. An inline page, a `data:` address, is its bytes. Any other page
+ * with an address of its own (`hasOwnAddress`) is another site's, whatever host it names, and is
+ * its name.
+ * Throws the engine's reason for a name that is not an address, and the download's for an inline
+ * page that does not decode.
+ *
+ * @param {string} name
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @returns {{ file: string } | { address: string } | { bytes: Uint8Array }}
+ */
+export function pagePlace(name, path, root) {
+	if (hasOwnAddress(name)) {
+		const address = new URL(name, ROOT_ADDRESS);
+		if (address.protocol !== 'data:') return { address: name };
+		try {
+			return { bytes: dataPageBytes(address) };
+		} catch (error) {
+			throw new Error(
+				`its file name ${JSON.stringify(shownPageName(name))} is an inline page that a download refuses: ${reasonOf(error)}`,
+			);
+		}
+	}
+	const fromRoot = relative(root, path);
+	const outside = fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+	const site = outside ? dirname(path) : root;
+	const metadata = new URL(
+		relative(site, path).split(sep).map(encodeURIComponent).join('/'),
+		ROOT_ADDRESS,
+	);
+	const address = payloadAddress(name, metadata);
+	const parts = address.pathname.split('/').filter(Boolean).map(decodedPart);
+	const file = join(site, ...parts);
+	const climb = relative(site, file);
+	if (climb === '..' || climb.startsWith(`..${sep}`) || isAbsolute(climb))
+		throw new Error(
+			`its file name ${JSON.stringify(shownPageName(name))} decodes to a path outside the site's root`,
+		);
+	return { file };
+}
+
 /**
  * A light map in the engine's baked-light format, with its light page and its direction page as
- * its images, at the sizes that its metadata gives. Each fault that the engine's reader refuses in
- * the sizes, the encoding or the bytes of a page is an error. Undefined for a JSON file of another
- * kind.
+ * its images, at the sizes that its metadata gives. The metadata and the size of each page go
+ * through the engine's own light-map reader, so each fault that the engine refuses is an error with
+ * the engine's message; a page whose file cannot be read is one too. Each page is found by the
+ * engine's rule (`pagePlace`), and a page that another site serves is a note, as the audit cannot
+ * read it. An inline page's bytes lie inside the metadata file, which counts them once.
  *
  * @param {string} path The metadata file.
  * @param {string} root
- * @returns {LooseRecord | undefined}
+ * @param {string} text The metadata's text.
+ * @param {number} bytes The metadata's size.
+ * @returns {{ record: LooseRecord, file?: LightMapFile }} The record, and the metadata when the
+ *   engine reads it.
  */
-export function lightMapOf(path, root) {
-	/** @type {any} */
-	let file;
-	let bytes;
-	try {
-		bytes = statSync(path).size;
-		if (bytes > LIGHT_MAP_MOST_BYTES) return undefined;
-		file = JSON.parse(readFileSync(path, 'utf8'));
-	} catch {
-		return undefined;
-	}
-	if (file?.format !== BAKED_LIGHT_FORMAT || file.kind !== 'light-map') return undefined;
+function lightMapRecord(path, root, text, bytes) {
 	/** @type {LooseRecord} */
 	const record = {
 		path: posix(relative(root, path)),
@@ -524,87 +795,206 @@ export function lightMapOf(path, root) {
 		bytes,
 		images: [],
 		errors: [],
+		notes: [],
 	};
-	/** @param {string} name @param {unknown} value */
-	const sideOf = (name, value) => {
-		if (Number.isInteger(value) && /** @type {number} */ (value) >= 1)
-			return /** @type {number} */ (value);
-		record.errors.push(
-			`its ${name} is ${JSON.stringify(value)}, and it takes a whole number of 1 or more`,
-		);
-		return 0;
-	};
-	const texelBytes = LIGHT_PAGE_BYTES[file.encoding];
-	if (texelBytes === undefined)
-		record.errors.push(
-			`its encoding is ${JSON.stringify(file.encoding)}; it takes ${Object.keys(LIGHT_PAGE_BYTES)
-				.map((key) => `"${key}"`)
-				.join(' or ')}`,
-		);
-	const width = sideOf('width', file.width);
-	const height = sideOf('height', file.height);
+	let file;
+	try {
+		file = readLightMap(text);
+	} catch (error) {
+		record.errors.push(reasonOf(error));
+		return { record };
+	}
+	/** @type {{ name: string, key: string, payload: 'radiance' | 'direction', role: string, format: string, width: number, height: number }[]} */
 	const pages = [
 		{
+			name: file.radianceFile,
 			key: 'radianceFile',
+			payload: 'radiance',
 			role: 'lightMap',
-			format: String(file.encoding),
-			width,
-			height,
-			texelBytes,
+			format: file.encoding,
+			width: file.width,
+			height: file.height,
 		},
 	];
 	if (file.directionFile !== undefined)
 		pages.push({
+			name: file.directionFile,
 			key: 'directionFile',
+			payload: 'direction',
 			role: 'lightMapDirection',
 			format: 'direction',
-			width:
-				file.directionWidth === undefined ? width : sideOf('directionWidth', file.directionWidth),
-			height:
-				file.directionHeight === undefined
-					? height
-					: sideOf('directionHeight', file.directionHeight),
-			texelBytes: DIRECTION_TEXEL_BYTES,
+			width: file.directionWidth,
+			height: file.directionHeight,
 		});
 	pages.forEach((page, index) => {
-		const name = file[page.key];
-		if (typeof name !== 'string' || name === '' || basename(name) !== name) {
-			record.errors.push(
-				`its ${page.key} is ${JSON.stringify(name)}, not the name of a file beside it`,
+		let place;
+		try {
+			place = pagePlace(page.name, path, root);
+		} catch (error) {
+			record.errors.push(reasonOf(error));
+			return;
+		}
+		if ('address' in place) {
+			record.notes.push(
+				`its ${page.key} is not checked: another site serves it, at ${shownPageName(place.address)}`,
 			);
 			return;
 		}
-		const at = join(dirname(path), name);
+		const image = {
+			index,
+			mimeType: 'application/octet-stream',
+			format: page.format,
+			width: page.width,
+			height: page.height,
+			levels: 1,
+			uses: [{ role: page.role, material: null }],
+			gutter: null,
+			black: null,
+			seam: null,
+			dark: null,
+			marked: false,
+		};
+		if ('bytes' in place) {
+			try {
+				requirePayloadSize(file, page.payload, place.bytes.byteLength);
+			} catch (error) {
+				record.errors.push(withShownNames(reasonOf(error), [page.name]));
+			}
+			record.images.push({
+				...image,
+				name: `inline ${page.key}`,
+				place: 'data',
+				file: posix(relative(root, path)),
+				bytes: place.bytes.byteLength,
+			});
+			return;
+		}
+		const at = place.file;
 		let size;
 		try {
 			size = statSync(at).size;
 		} catch (error) {
-			record.errors.push(`its ${page.key} ${name} cannot be read: ${reasonOf(error)}`);
+			record.errors.push(`its ${page.key} ${page.name} cannot be read: ${reasonOf(error)}`);
 			return;
 		}
-		const wanted = page.width * page.height * (page.texelBytes ?? 0);
-		if (wanted > 0 && size !== wanted)
-			record.errors.push(
-				`its ${name} holds ${size} bytes, and ${page.width} x ${page.height} texels of ${page.texelBytes} bytes need ${wanted}`,
-			);
+		try {
+			requirePayloadSize(file, page.payload, size);
+		} catch (error) {
+			record.errors.push(reasonOf(error));
+		}
 		record.bytes += size;
 		record.images.push({
-			index,
-			name,
-			mimeType: 'application/octet-stream',
-			format: page.format,
+			...image,
+			name: basename(at),
 			place: 'file',
 			file: posix(relative(root, at)),
-			width: page.width,
-			height: page.height,
-			levels: 1,
 			bytes: size,
-			uses: [{ role: page.role, material: null }],
-			gutter: null,
-			black: null,
 		});
 	});
-	return record;
+	return { record, file };
+}
+
+/**
+ * The text of a light map's metadata file, decoded as the engine's download decodes it: UTF-8, with
+ * a leading byte-order mark dropped. Every read of light-map metadata in the tool goes through it.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function lightMapText(bytes) {
+	return new TextDecoder().decode(bytes);
+}
+
+/**
+ * The record of a JSON file that a folder holds, when it is a light map in the engine's
+ * baked-light format, or undefined for a file of another kind. A file up to a mebibyte is read
+ * whole. A larger one is read whole only when its head looks like a light map's metadata
+ * (`looksLikeLightMap`), since inline pages make such a file as large as its pages. One that looks
+ * like one past the largest that the audit reads is listed as too large to read, never left out.
+ *
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @param {number} [most] The largest metadata file that it reads.
+ * @returns {LooseRecord | undefined}
+ */
+export function lightMapOf(path, root, most = LIGHT_MAP_MOST_BYTES) {
+	let bytes;
+	let text;
+	try {
+		bytes = statSync(path).size;
+		if (bytes > LIGHT_MAP_READ_BYTES && !looksLikeLightMap(path)) return undefined;
+		if (bytes > most)
+			return {
+				path: posix(relative(root, path)),
+				kind: 'light map',
+				class: null,
+				bytes,
+				images: [],
+				errors: [],
+				notes: [
+					`it is not checked: it looks like a light map's metadata, and at ${shownBytes(bytes)} it is larger than the ${shownBytes(most)} that the audit reads`,
+				],
+			};
+		text = lightMapText(readFileSync(path));
+		const json = JSON.parse(text);
+		if (json?.format !== BAKED_LIGHT_FORMAT || json.kind !== 'light-map') return undefined;
+	} catch {
+		return undefined;
+	}
+	return lightMapRecord(path, root, text, bytes).record;
+}
+
+/**
+ * True when a JSON file's head looks like a light map's metadata: a JSON object, after a byte-order
+ * mark and white space, whose head names the light-map format or kind or a light-map page member.
+ *
+ * @param {string} path
+ */
+function looksLikeLightMap(path) {
+	const head = new Uint8Array(LIGHT_MAP_HEAD_BYTES);
+	const handle = openSync(path, 'r');
+	let read;
+	try {
+		read = readSync(handle, head, 0, head.length, 0);
+	} finally {
+		closeSync(handle);
+	}
+	const text = lightMapText(head.subarray(0, read)).trimStart();
+	return (
+		text.startsWith('{') &&
+		[`"${BAKED_LIGHT_FORMAT}"`, '"light-map"', '"radianceFile"', '"directionFile"'].some((member) =>
+			text.includes(member),
+		)
+	);
+}
+
+/**
+ * The record of a file that a scene names as a light map, and its metadata when the engine reads
+ * it. The file is read as the engine reads it, whatever its size and content, so a file that the
+ * engine refuses gives the engine's reason.
+ *
+ * @param {string} path The metadata file.
+ * @param {string} root
+ * @returns {{ record: LooseRecord, file?: LightMapFile }}
+ */
+export function namedLightMap(path, root) {
+	let raw;
+	try {
+		raw = readFileSync(path);
+	} catch (error) {
+		return {
+			record: {
+				path: posix(relative(root, path)),
+				kind: 'light map',
+				class: null,
+				bytes: 0,
+				images: [],
+				errors: [`it cannot be read: ${reasonOf(error)}`],
+				notes: [],
+			},
+		};
+	}
+	return lightMapRecord(path, root, lightMapText(raw), raw.byteLength);
 }
 
 /**
@@ -663,11 +1053,22 @@ async function measureAll(measures) {
 					result = await pool.encode(job);
 				} catch (error) {
 					const unmeasured = `it cannot be measured: ${error instanceof Error ? error.message : String(error)}`;
-					result = { black: null, unmeasured, gutters: records.map(() => null) };
+					result = {
+						black: null,
+						unmeasured,
+						gutters: records.map(() => null),
+						seams: records.map(() => null),
+						dark: records.map(() => null),
+						marked: false,
+					};
 				}
-				records.forEach((record, k) => {
+				records.forEach(({ record, base }, k) => {
+					record.seam = result.seams[k] ?? null;
+					record.marked = result.marked;
+					if (!base) return;
 					record.black = result.black;
 					record.gutter = result.gutters[k] ?? null;
+					record.dark = result.dark[k] ?? null;
 					const unmeasured = [result.unmeasured, notes[k]].filter(Boolean).join('; ');
 					if (unmeasured) record.unmeasured = unmeasured;
 				});
@@ -677,21 +1078,6 @@ async function measureAll(measures) {
 		await pool.close();
 	}
 }
-
-/** A share as a percentage with two decimals. */
-const percent = (/** @type {number} */ share) => `${(100 * share).toFixed(2)}%`;
-
-/** The short names of the image types in the printed report. */
-const TYPE_NAMES = new Map([
-	['image/png', 'PNG'],
-	['image/jpeg', 'JPEG'],
-	['image/webp', 'WebP'],
-	['image/avif', 'AVIF'],
-	['image/ktx2', 'KTX2'],
-]);
-
-/** An image type as the printed report names it. */
-const typeName = (/** @type {string} */ type) => TYPE_NAMES.get(type) ?? (type || 'no type');
 
 /** A class as a message names it. */
 const className = (/** @type {string | null} */ name) =>
@@ -755,7 +1141,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 			check('imageTypes', rules.imageTypes.includes(image.mimeType), {
 				value: image.mimeType,
 				limit: rules.imageTypes,
-				message: `the type of ${image.name} is ${typeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(typeName).join(', ')} only`,
+				message: `the type of ${image.name} is ${imageTypeName(image.mimeType)}, and ${owner} takes ${rules.imageTypes.map(imageTypeName).join(', ')} only`,
 			});
 		if (kind === 'model' && rules.unreferencedImages === false)
 			check('unreferencedImages', image.uses.length > 0, {
@@ -785,7 +1171,7 @@ function checkImages(model, budget, budgetClass, tally, report, kind) {
 				limit: maxBlack,
 				message:
 					image.black !== null
-						? `${image.name} is ${percent(image.black)} pure black, more than the ${percent(maxBlack)} that ${owner} allows; fill the space between its UV islands with assets pad`
+						? `${image.name} is ${percent(image.black, 2)} pure black, more than the ${percent(maxBlack, 2)} that ${owner} allows; fill the space between its UV islands with assets pad`
 						: `the black share of ${image.name} cannot be measured, since ${image.unmeasured}`,
 			});
 	}
@@ -870,6 +1256,51 @@ function figuresOf(models, loose) {
 }
 
 /**
+ * Checks the black that a fill would show between islands, and the shading painted into a base
+ * color map. A KTX2 image that carries the padding mark fails on its own when it keeps more black
+ * than the mark allows, since the mark promises filled space.
+ *
+ * @param {ModelRecord | LooseRecord} record
+ * @param {{ failBlackShare?: number, failDarkShare?: number }} gates
+ * @param {Pick<AuditReport, 'failures'>} outcome
+ */
+function checkGates(record, gates, outcome) {
+	for (const image of record.images) {
+		if (image.seam !== null) {
+			const limit = image.marked
+				? Math.min(MARKED_BLACK_GATE, gates.failBlackShare ?? MARKED_BLACK_GATE)
+				: gates.failBlackShare;
+			if (limit !== undefined && image.seam > limit)
+				outcome.failures.push({
+					rule: 'maxGutterSeam',
+					class: record.class,
+					path: record.path,
+					index: image.index,
+					image: image.name,
+					value: image.seam,
+					limit,
+					message: `${image.name} keeps ${percent(image.seam, 2)} of the space between its UV islands as dark black that a fill would show, more than the ${percent(limit, 2)} allowed${image.marked ? ', and its padding mark promises filled space' : ''}; fill it with assets pad`,
+				});
+		}
+		if (
+			gates.failDarkShare !== undefined &&
+			image.dark !== null &&
+			image.dark > gates.failDarkShare
+		)
+			outcome.failures.push({
+				rule: 'maxDarkShare',
+				class: record.class,
+				path: record.path,
+				index: image.index,
+				image: image.name,
+				value: image.dark,
+				limit: gates.failDarkShare,
+				message: `${image.name} paints ${percent(image.dark, 2)} of its island texels darker than ${PAINTED_DARK} of 255, more than the ${percent(gates.failDarkShare, 2)} allowed; the surface darkens twice under baked light`,
+			});
+	}
+}
+
+/**
  * Audits the models of a file or folder, and a folder's loose files, against a budget, with no
  * budget checking nothing. The images of every model are read first, then every base color map is
  * measured at once.
@@ -878,9 +1309,11 @@ function figuresOf(models, loose) {
  * @param {Budget} [budget]
  * @param {string} [root] The folder that paths start from, which holds the input: by default the
  *   budget file's folder, or with no budget the input folder or a model file's own folder.
+ * @param {{ padding?: number, failBlackShare?: number, failDarkShare?: number }} [gates]
  * @returns {Promise<AuditReport>}
  */
-export async function auditModels(input, budget, root) {
+export async function auditModels(input, budget, root, gates = {}) {
+	const padding = gates.padding ?? DEFAULT_TEXTURE_PADDING;
 	const { folder, names } = inputFiles(input);
 	const base = root ?? (budget ? dirname(budget.path) : folder ? input : dirname(input));
 	const from = relative(base, input);
@@ -900,7 +1333,9 @@ export async function auditModels(input, budget, root) {
 	const models = [];
 	for (const name of names)
 		if (MODEL_FILE.test(name))
-			models.push(await readModel(folder ? join(input, name) : input, base, measures, reader));
+			models.push(
+				await readModel(folder ? join(input, name) : input, base, measures, reader, padding),
+			);
 	const loose = folder
 		? looseFiles(input, names, base, new Set(models.flatMap((model) => model.keys)))
 		: [];
@@ -933,6 +1368,7 @@ export async function auditModels(input, budget, root) {
 		const tally = tallies.get(budgetClass) ?? new Map();
 		tallies.set(budgetClass, tally);
 		if (budget) checkImages(record, budget, budgetClass, tally, outcome, kind);
+		checkGates(record, gates, outcome);
 		return group;
 	};
 	for (const model of models) place(model.record, 'model').models.push(model);
@@ -979,6 +1415,9 @@ export async function auditModels(input, budget, root) {
 		totals: figuresOf(models, loose),
 		...outcome,
 		blackRule: BLACK_RULE,
+		failBlackShare: gates.failBlackShare ?? null,
+		failDarkShare: gates.failDarkShare ?? null,
+		markedBlackShare: MARKED_BLACK_GATE,
 	};
 }
 
@@ -990,7 +1429,7 @@ export async function auditModels(input, budget, root) {
 function imageLine(image) {
 	const roles = [...new Set(image.uses.map((use) => use.role))];
 	const format = [
-		image.format ?? typeName(image.mimeType),
+		image.format ?? imageTypeName(image.mimeType),
 		image.codec?.toUpperCase(),
 		image.width > 0 ? `${image.width} x ${image.height}` : 'size unknown',
 		image.levels > 1 ? `${image.levels} levels` : undefined,
@@ -1001,8 +1440,16 @@ function imageLine(image) {
 	const readers = roles.length > 0 ? roles.join(', ') : 'nothing reads it';
 	const facts = [];
 	if (image.gutter !== null)
-		facts.push(`${(100 * image.gutter).toFixed(1)}% of its texels between UV islands`);
-	if (image.black !== null) facts.push(`${percent(image.black)} pure black`);
+		facts.push(`${percent(image.gutter, 1)} of its texels between UV islands`);
+	if (image.black !== null) facts.push(`${percent(image.black, 2)} pure black`);
+	if (image.seam !== null)
+		facts.push(
+			`${percent(image.seam, 2)} of the space between islands dark where a fill would show it`,
+		);
+	if (image.dark !== null)
+		facts.push(
+			`${percent(image.dark, 1)} of its island texels dark${image.dark > 0.2 ? '; shading may be painted into the color map, so under baked light the surface darkens twice' : ''}`,
+		);
 	if (image.unmeasured) facts.push(`not measured: ${image.unmeasured}`);
 	return `  ${image.name} (${readers}; ${format}; ${shownBytes(image.bytes)} ${where})${facts.length > 0 ? `: ${facts.join(', ')}` : ''}`;
 }
@@ -1048,6 +1495,7 @@ export function auditLines(report) {
 			`${record.path}${inClass}: ${count}, ${shownBytes(record.images.reduce((sum, image) => sum + image.bytes, 0))}`,
 		);
 		for (const error of record.errors) lines.push(`  error: ${error}`);
+		if ('notes' in record) for (const note of record.notes) lines.push(`  note: ${note}`);
 		for (const image of record.images) {
 			lines.push(imageLine(image));
 			for (const failure of byImage.get(`${record.path}\n${image.index}`) ?? [])
@@ -1105,6 +1553,10 @@ export function auditLines(report) {
 	lines.push(`${summary(report.totals)}: ${verdict}`);
 	if (report.models.some((model) => model.images.some((image) => image.black !== null)))
 		lines.push(`The black share counts ${report.blackRule}.`);
+	if (report.models.some((model) => model.images.some((image) => image.seam !== null)))
+		lines.push(
+			"Dark between islands counts the texels within the padding's reach that a fill would move and whose own color is dark, not the islands' own black.",
+		);
 	return lines;
 }
 
@@ -1115,7 +1567,8 @@ export function auditLines(report) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, budget, report, root, help } = parseAuditArgs(args);
+	const { input, budget, failBlackShare, failDarkShare, padding, report, root, help } =
+		parseAuditArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -1124,6 +1577,7 @@ export async function run(args) {
 		input,
 		budget === undefined ? undefined : readBudgetFile(budget),
 		root,
+		{ padding, failBlackShare, failDarkShare },
 	);
 	console.log(auditLines(result).join('\n'));
 	if (report) {

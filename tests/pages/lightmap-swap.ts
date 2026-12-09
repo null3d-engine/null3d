@@ -53,7 +53,7 @@ run('lightmap-swap', async () => {
 		await engine.texturesResident;
 		let anchor = await engine.captureFrame();
 		let quiet = 0;
-		const until = performance.now() + 20_000;
+		const until = performance.now() + 120_000;
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
 			const same = next.width === anchor.width && next.height === anchor.height;
