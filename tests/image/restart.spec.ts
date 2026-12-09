@@ -99,7 +99,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			await watchGpuObjects(page);
 			await page.goto(`shared-memory.html?room=off&cycles=${CYCLES}&gpu=${gpu}&${mode.query}`);
 			const result = await pageResult<RestartResult & { error?: string }>(page, 60_000);
-			await restoreEngineScripts(page);
+			restoreEngineScripts(page);
 			await expect.poll(() => gpuObjectsHeld(page)).toEqual({});
 			expect(result.error).toBeUndefined();
 			expect(result.kinds.engine?.error).toBeUndefined();
@@ -164,7 +164,7 @@ for (const mode of ENGINE_MODES) {
 		await prefixEngineScripts(page, TEXTURES_FAIL);
 		await page.goto(`shared-memory.html?room=off&cycles=1&gpu=webgpu&${mode.query}`);
 		const result = await pageResult<RestartResult & { error?: string }>(page, 60_000);
-		await restoreEngineScripts(page);
+		restoreEngineScripts(page);
 		const engine = result.kinds.engine;
 		expect(engine?.error).toMatch(/^E140[45]: .*Unable to create texture/);
 		await expectReleased(page, 1);
@@ -324,7 +324,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			`scene.html?gpu=${gpu}&seconds=0.25&stop-after=${STOP_AFTER_MS}&sketch-thread=main`,
 		);
 		const result = await pageResult<{ error?: string; failures: string[] }>(page, 60_000);
-		await restoreEngineScripts(page);
+		restoreEngineScripts(page);
 		expect(logs).toContain(HELD);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);

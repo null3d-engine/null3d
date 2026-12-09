@@ -8,6 +8,7 @@ import {
 	recordingUrl,
 	recordTargets,
 	scrollToEnd,
+	waitForStableWords,
 } from './shader-record.js';
 import { listText, WRITER } from './shader-words.js';
 import { parseRecordArgs } from './shaders/record.js';
@@ -29,8 +30,34 @@ describe('recordTargets', () => {
 		const targets = recordTargets({ live: ['/'], scroll: true });
 		expect(targets).toEqual([
 			{ path: '/?gpu=webgpu', live: true, scroll: true },
+			{ path: '/?gpu=compat', live: true, scroll: true },
 			{ path: '/?gpu=webgl2', live: true, scroll: true },
 		]);
+	});
+});
+
+describe('waitForStableWords', () => {
+	/** The globals of a recording page, which the fake page below keeps on this process's own. */
+	const page = globalThis as unknown as {
+		__null3dPermutations?: number[];
+		__null3dPermutationsHeard?: number[];
+	};
+	/** A page driven as Playwright drives it: each function runs where the page's globals are. */
+	const fake = { evaluate: async (fn: () => unknown) => fn() };
+
+	it("counts the words that the page has found so far, not a held frame's answer", async () => {
+		try {
+			page.__null3dPermutations = [1, 2, 3];
+			const options = { minMs: 0, settleMs: 0, maxMs: 1_000 };
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			expect(await waitForStableWords(fake, options)).toBe(0);
+			page.__null3dPermutationsHeard = [1, 2];
+			// @ts-expect-error The fake page has only the method that the wait calls.
+			expect(await waitForStableWords(fake, options)).toBe(2);
+		} finally {
+			delete page.__null3dPermutations;
+			delete page.__null3dPermutationsHeard;
+		}
 	});
 });
 
@@ -200,7 +227,7 @@ describe('parseRecordArgs', () => {
 			/one --live/,
 		);
 		expect(() => parseRecordArgs(['--gpu', 'webgl2'])).toThrow(/go with --manual/);
-		expect(() => parseRecordArgs(['--manual', '--gpu', 'metal'])).toThrow(/webgpu or webgl2/);
+		expect(() => parseRecordArgs(['--manual', '--gpu', 'metal'])).toThrow(/webgpu, compat, webgl2/);
 		expect(() => parseRecordArgs(['--manual', '--preset', 'max'])).toThrow(/low, medium/);
 	});
 

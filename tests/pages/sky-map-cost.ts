@@ -1,10 +1,11 @@
 // Times each stage of a sky map with the engine's generator for the GPU path that ?gpu= names:
 // core WebGPU (webgpu), WebGPU in compatibility mode (compat) or WebGL2 (webgl2). The page builds
 // the pipelines in the background, as the engine does, fills the map once whole, as at load, then
-// refreshes it ?runs= times with a sun that moves, one stage at a time, as frames do. Each stage's
+// refreshes it ?runs= times with a sun that moves, one stage at a time, as frames do: the fill's
+// stages, the hand-over of its levels and each step of the blend that lands them. Each stage's
 // time runs from its call until the GPU has finished it, on a queue with no other work; WebGL2
-// also gives its timer queries' GPU times, and reads the map after the last stage, as a frame
-// does. On WebGPU the page then reads the map back, and makes
+// also gives its timer queries' GPU times, and reads the map after each stage that writes it, as
+// a frame does. On WebGPU the page then reads the map back, and makes
 // the same sky again with ?reference=<directions> filter directions and 16 x 16 chain directions,
 // as a file's map would take, so the test can compare the two.
 import {
@@ -15,12 +16,22 @@ import {
 } from '@null3d/engine/internal';
 import { ENVIRONMENT_SHADER as GLSL } from '../../packages/engine/src/generated/shaders-environment-glsl';
 import { ENVIRONMENT_SHADER as WGSL } from '../../packages/engine/src/generated/shaders-environment-wgsl';
+import { blendStep } from '../../packages/engine/src/gpu/environment-steps';
 import { GpuMemory } from '../../packages/engine/src/gpu/memory';
 import { SKY_MAP } from '../../packages/engine/src/scene/builtin-environments';
 import { run, toBase64 } from './lib/result';
 
 /** A sky map: faces of 256 texels down to 8, as the engine makes it, and its stages. */
 const { size: SIZE, levels: LEVELS, stages: STAGES } = SKY_MAP;
+
+/**
+ * The stages of a refresh, in the order that frames run them: the fill's stages before its last,
+ * then the hand-over and the blend's steps, whose numbers follow the fill's.
+ */
+const REFRESH = [
+	...Array.from({ length: STAGES - 1 }, (_, k) => k),
+	...Array.from({ length: STAGES + 1 }, (_, step) => STAGES + step),
+];
 
 type Tier = 'webgpu' | 'compat' | 'webgl2';
 const params = new URLSearchParams(location.search);
@@ -139,6 +150,7 @@ async function timeWebGPU(): Promise<Timed> {
 			undefined,
 			undefined,
 			undefined,
+			false,
 		);
 		device.queue.submit([encoder.finish()]);
 		await device.queue.onSubmittedWorkDone();
@@ -159,14 +171,15 @@ async function timeWebGPU(): Promise<Timed> {
 			undefined,
 			undefined,
 			undefined,
+			false,
 		);
 	device.queue.submit([encoder.finish()]);
 	await device.queue.onSubmittedWorkDone();
 	const fill = performance.now() - start;
-	const stages: number[][] = Array.from({ length: STAGES }, () => []);
+	const stages: number[][] = REFRESH.map(() => []);
 	for (let r = 0; r < runs; r++) {
 		const moved = settings(0.6 - 0.05 * (r + 1), 0.1 * r);
-		for (let k = 0; k < STAGES; k++) stages[k]?.push(await stage(k, moved));
+		for (const [at, k] of REFRESH.entries()) stages[at]?.push(await stage(k, moved));
 	}
 	// The last sky again, filtered as a file's map is, for the comparison.
 	const last = settings(0.6 - 0.05 * runs, 0.1 * (runs - 1));
@@ -188,6 +201,7 @@ async function timeWebGPU(): Promise<Timed> {
 			undefined,
 			undefined,
 			undefined,
+			false,
 		);
 	device.queue.submit([fineEncoder.finish()]);
 	const referenceLevels = await readLevels(device, exact);
@@ -294,8 +308,9 @@ async function timeWebGL2(): Promise<Timed> {
 				undefined,
 				undefined,
 				null,
+				false,
 			);
-		if (last === STAGES - 1) read();
+		if (last === STAGES - 1 || blendStep(last, STAGES) > 0) read();
 		if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT);
 		const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 		gl.flush();
@@ -304,13 +319,14 @@ async function timeWebGL2(): Promise<Timed> {
 		return performance.now() - start;
 	};
 	const fill = await timed(0, STAGES - 1, settings(0.6, 0));
-	const stages: number[][] = Array.from({ length: STAGES }, () => []);
+	const stages: number[][] = REFRESH.map(() => []);
 	for (let r = 0; r < runs; r++) {
 		const moved = settings(0.6 - 0.05 * (r + 1), 0.1 * r);
-		for (let k = 0; k < STAGES; k++) stages[k]?.push(await timed(k, k, moved));
+		for (const [at, k] of REFRESH.entries()) stages[at]?.push(await timed(k, k, moved));
 	}
-	const gpuStages: number[][] = Array.from({ length: STAGES }, () => []);
-	for (const [k, query] of queries) {
+	const gpuStages: number[][] = REFRESH.map(() => []);
+	for (const [stage, query] of queries) {
+		const k = REFRESH.indexOf(stage);
 		for (
 			let wait = 0;
 			!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE) && wait < 100;

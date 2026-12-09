@@ -3,7 +3,9 @@
 // blends its frames and then rests: the thread that draws takes frames without drawing them, while
 // the sketch keeps stepping. The page reports the frames until the view rested, then moves the box
 // once and reports whether the next frames drew and whether the view rested again. With ?image it
-// instead captures the converged frame of the resting view, for the image tests.
+// instead captures the converged frame of the resting view, for the image tests. With ?scale the
+// sketch fixes the render scale at that value, and the page reports the share of the resting
+// view's pixels that its bars and box light.
 import { createEngine } from '@null3d/engine';
 import { Slot } from '../../packages/engine/src/shared/control';
 import { engineSlots, watchEngine } from './lib/engine-watch';
@@ -19,6 +21,17 @@ const RESTING_FRAMES = 20;
 const REST_LIMIT_MS = 60_000;
 /** The longest wait for a frame to draw after the scene changed. */
 const DRAW_LIMIT_MS = 5000;
+/** A channel above this value of 255 marks a pixel that the bars or the box light. */
+const LIT_CHANNEL = 64;
+
+/** The share of the RGBA `pixels` that the scene lights, from 0 to 1. */
+function litShare(pixels: Uint8Array): number {
+	let lit = 0;
+	for (let i = 0; i < pixels.length; i += 4) {
+		if (Math.max(pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0) > LIT_CHANNEL) lit++;
+	}
+	return lit / (pixels.length / 4);
+}
 
 /** Frames taken and the time since the start of a wait, once the view rests. */
 interface Rest {
@@ -81,6 +94,8 @@ run('still', async () => {
 	});
 	await engine.firstFrame;
 	await engine.presetChecked;
+	const scale = new URLSearchParams(location.search).get('scale');
+	if (scale !== null) engine.postToSketch('scale', Number(scale));
 	const slots = engineSlots();
 	if (!slots) throw new Error('the engine handed no control block to a worker');
 	const first = await rest(slots);
@@ -96,6 +111,7 @@ run('still', async () => {
 		stopWatch();
 		return { ...reported, width, height, pixels: toBase64(pixels) };
 	}
+	const lit = first ? litShare((await engine.captureFrame()).pixels) : undefined;
 	const presented = Atomics.load(slots, Slot.FramePresented);
 	engine.postToSketch('move', null);
 	const drewAfterChange = await drawsAfter(slots, presented);
@@ -106,6 +122,7 @@ run('still', async () => {
 		...reported,
 		restFrames: first?.frames,
 		restMs: first?.ms,
+		lit,
 		drewAfterChange,
 		restedAgain: again !== undefined,
 		restAgainFrames: again?.frames,

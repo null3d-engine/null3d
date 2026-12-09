@@ -9,10 +9,10 @@
 // map of half floats, for a radiance and a direction in textures of the sketch's own, for a
 // material with parallax, for the second set over a quad that has one, and for RGBM bytes, whose
 // zero block is zero only once decoded. A material's least radiance shows in the plain view in its
-// zero block. The main run draws with
-// the depth prepass. A second run starts with `createEngine`'s `debug` option under an address
-// switch, which wins over the option's value, with the sketch on a worker and on the page's
-// thread. The page builds its light map in code, so the test keeps no reference image.
+// zero block. The views and the switches each draw on a page of their own, with the depth
+// prepass. A third run starts with `createEngine`'s `debug` option under an address switch, which
+// wins over the option's value, with the sketch on a worker and on the page's thread. The page
+// builds its light map in code, so the test keeps no reference image.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { LIGHT_MAP, type OtherMaterial } from '../pages/lib/lightmap-debug-layout.ts';
@@ -32,8 +32,8 @@ interface ZeroMarks {
 	grayOff: number;
 }
 
-/** What the page publishes. */
-interface LightmapDebugResult {
+/** What the page publishes for the views. */
+interface LightmapViewsResult {
 	tier: string;
 	width: number;
 	height: number;
@@ -45,6 +45,16 @@ interface LightmapDebugResult {
 	noMap: Color;
 	fellBack: Color;
 	litAgainShare: number;
+	others: Record<OtherMaterial, OtherMarks>;
+	failures: string[];
+	error?: string;
+}
+
+/** What the page publishes for the switches. */
+interface LightmapSwitchesResult {
+	tier: string;
+	width: number;
+	height: number;
 	noMapsShare: number;
 	noMapsLaterShare: number;
 	mapsBackShare: number;
@@ -54,7 +64,6 @@ interface LightmapDebugResult {
 	metalOnShare: number;
 	metalOnOffShare: number;
 	metalBackShare: number;
-	others: Record<OtherMaterial, OtherMarks>;
 	failures: string[];
 	error?: string;
 }
@@ -134,9 +143,21 @@ function expectRange(range: Range, want: readonly number[], what: string) {
 	expectNear(range.most, want, `${what}, brightest`);
 }
 
+/** A share of the pixels as a percentage, for the run's log. */
+const share = (value: number) => `${(value * 100).toFixed(1)}%`;
+
 /** The view's sRGB bytes of `bytes` read as linear values times the light map's intensity. */
 const scaled = (bytes: readonly number[], decode: (c: number) => number) =>
 	bytes.map((byte) => Math.round(srgb(decode(byte / 255) * LIGHT_MAP.intensity) * 255));
+
+/**
+ * The page's preset and the repeats that confirm each of its frames. The views and the switches act
+ * on light-map channels, which the preset does not change, and a software GPU draws the lit frame
+ * slowly, more so with the higher presets' shadows and screen effects. Each sketch message waits
+ * for the scene's pipelines, so on a software GPU one repeat confirms a frame.
+ */
+const pace = (project: string) =>
+	project === 'chromium-swiftshader' ? 'preset=low&settle=1' : 'preset=high&settle=3';
 
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
@@ -145,19 +166,11 @@ const PATHS = [
 ] as const;
 
 for (const { gpu, tier } of PATHS) {
-	test(`the light-map views mark the zero texels and the switches move the lit frame on ${tier}`, async ({
-		page,
-	}, testInfo) => {
+	test(`the light-map views mark the zero texels on ${tier}`, async ({ page }, testInfo) => {
 		test.setTimeout(300_000);
-		// A software GPU draws the high preset's shadows slowly, and these views compare light-map
-		// channels, which the preset does not change.
-		const software = testInfo.project.name === 'chromium-swiftshader';
-		const preset = software ? 'medium' : 'high';
 		await page.setViewportSize({ width: 800, height: 600 });
-		await page.goto(
-			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on`,
-		);
-		const result = await pageResult<LightmapDebugResult>(page, 240_000);
+		await page.goto(`lightmap-debug.html?gpu=${gpu}&${pace(testInfo.project.name)}&prepass=on`);
+		const result = await pageResult<LightmapViewsResult>(page, 240_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -212,9 +225,32 @@ for (const { gpu, tier } of PATHS) {
 			['rgbm', rgbm],
 		] as const)
 			expectRange(marks.directionZero, NOTHING_SHOWN, `${name}: no direction`);
+		// The views leave the lit frame as it was.
+		expect(result.litAgainShare).toBeLessThan(MOST_RETURN_SHARE);
+		console.log(
+			`LIGHTMAPDEBUG ${result.tier}: magenta ${result.zero.inside} of ${result.zero.block} in the block, ${result.zero.outside} outside, gray off by ${result.zero.grayOff}; patch ${result.plainPatch.least}-${result.plainPatch.most} for ${patch}; zero direction ${result.directionZero.least}-${result.directionZero.most}; x ${result.directionX.least}-${result.directionX.most}; no map ${result.noMap}; fell back ${result.fellBack}; lit frame after the views ${share(result.litAgainShare)}`,
+		);
+		for (const [name, marks] of Object.entries(result.others))
+			console.log(
+				`LIGHTMAPDEBUG ${result.tier} ${name}: magenta ${marks.zero.inside} of ${marks.zero.block}, ${marks.zero.outside} outside, gray off by ${marks.zero.grayOff}; patch ${marks.plainPatch.least}-${marks.plainPatch.most}; zero direction ${marks.directionZero.least}-${marks.directionZero.most}; x ${marks.directionX.least}-${marks.directionX.most}`,
+			);
+	});
+
+	test(`the light-map switches move the lit frame and giving them back restores it on ${tier}`, async ({
+		page,
+	}, testInfo) => {
+		test.setTimeout(300_000);
+		await page.setViewportSize({ width: 800, height: 600 });
+		await page.goto(
+			`lightmap-debug.html?gpu=${gpu}&${pace(testInfo.project.name)}&prepass=on&part=switches`,
+		);
+		const result = await pageResult<LightmapSwitchesResult>(page, 240_000);
+		expect(result.error).toBeUndefined();
+		expect(result.failures).toEqual([]);
+		expect(result.tier).toBe(tier);
+		expect([result.width, result.height]).toEqual([800, 600]);
 		// Each switch moves the lit frame, also for a material made while it is on, and giving it
 		// back restores the frame.
-		expect(result.litAgainShare).toBeLessThan(MOST_RETURN_SHARE);
 		expect(result.noMapsShare).toBeGreaterThan(LEAST_SWITCH_SHARE);
 		expect(result.noMapsLaterShare).toBeLessThan(MOST_RETURN_SHARE);
 		expect(result.mapsBackShare).toBeLessThan(MOST_RETURN_SHARE);
@@ -224,14 +260,9 @@ for (const { gpu, tier } of PATHS) {
 		expect(result.metalOnShare).toBeGreaterThan(LEAST_SWITCH_SHARE);
 		expect(result.metalOnOffShare).toBeGreaterThan(LEAST_SWITCH_SHARE);
 		expect(result.metalBackShare).toBeLessThan(MOST_RETURN_SHARE);
-		const share = (value: number) => `${(value * 100).toFixed(1)}%`;
 		console.log(
-			`LIGHTMAPDEBUG ${result.tier}: magenta ${result.zero.inside} of ${result.zero.block} in the block, ${result.zero.outside} outside, gray off by ${result.zero.grayOff}; patch ${result.plainPatch.least}-${result.plainPatch.most} for ${patch}; zero direction ${result.directionZero.least}-${result.directionZero.most}; x ${result.directionX.least}-${result.directionX.most}; no map ${result.noMap}; fell back ${result.fellBack}; light maps off ${share(result.noMapsShare)}, directions off ${share(result.noDirectionsShare)}, metal off ${share(result.metalOffShare)}, on ${share(result.metalOnShare)}`,
+			`LIGHTMAPDEBUG ${result.tier} switches: light maps off ${share(result.noMapsShare)}, back ${share(result.mapsBackShare)}; directions off ${share(result.noDirectionsShare)}, back ${share(result.directionsBackShare)}; metal off ${share(result.metalOffShare)}, on ${share(result.metalOnShare)}, back ${share(result.metalBackShare)}`,
 		);
-		for (const [name, marks] of Object.entries(result.others))
-			console.log(
-				`LIGHTMAPDEBUG ${result.tier} ${name}: magenta ${marks.zero.inside} of ${marks.zero.block}, ${marks.zero.outside} outside, gray off by ${marks.zero.grayOff}; patch ${marks.plainPatch.least}-${marks.plainPatch.most}; zero direction ${marks.directionZero.least}-${marks.directionZero.most}; x ${marks.directionX.least}-${marks.directionX.most}`,
-			);
 	});
 
 	for (const thread of ['worker', 'main'] as const)
@@ -239,11 +270,9 @@ for (const { gpu, tier } of PATHS) {
 			page,
 		}, testInfo) => {
 			test.setTimeout(300_000);
-			const software = testInfo.project.name === 'chromium-swiftshader';
-			const preset = software ? 'medium' : 'high';
 			await page.setViewportSize({ width: 800, height: 600 });
 			await page.goto(
-				`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
+				`lightmap-debug.html?gpu=${gpu}&${pace(testInfo.project.name)}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
 			);
 			const result = await pageResult<LightmapDebugStartResult>(page, 240_000);
 			expect(result.error).toBeUndefined();

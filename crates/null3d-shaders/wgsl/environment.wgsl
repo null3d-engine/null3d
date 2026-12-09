@@ -18,6 +18,7 @@
 // - `half` makes a level of the chain, the blurred room or the panorama on the cube, from the
 //   level before it.
 // - `prefilter` filters the chain for one roughness, with the GGX distribution.
+// - `blend` moves a level of a sky map a share of the way toward the new levels of its refresh.
 //
 // No GPU path draws into shared-exponent floats, so each draw packs its texel as `rgb9e5ufloat`
 // into the four bytes of an `rgba8unorm` target. The generator then copies the bytes into the
@@ -48,7 +49,8 @@ struct Step {
     gain: f32,
     /// The cloud march's step count, 0 while the draw takes no part in the tier, then a spare.
     cloud_steps: f32,
-    spare_c: f32,
+    /// The share of the way from a sky map's levels to its new ones that the `blend` step moves.
+    share: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Step;
@@ -59,6 +61,8 @@ struct Step {
 @group(0) @binding(4) var panorama_sampler: sampler;
 /// The sky's settings, which the `sky` step reads.
 @group(0) @binding(5) var<uniform> sky_settings: SkySettings;
+/// The new levels of a sky map's refresh, which the `blend` step reads beside the map in `source`.
+@group(0) @binding(7) var new_levels: texture_cube<f32>;
 
 /// The layer that an add-on draws over the sky, which the builds with SKY_LAYER hold: the core
 /// sky's cloud settings, the share of the sun that the layer hides, the layer's opacity and the
@@ -551,6 +555,16 @@ fn fs_feedback(@builtin(position) position: vec4f) -> @location(0) vec4u {
 fn fs_half(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let d = texel_direction(position.xy);
     return pack(textureSampleLevel(source, source_sampler, d, params.value).rgb);
+}
+
+/// A texel of a sky map's level a share of the way from its own light to the new levels' light.
+/// Both reads fall on the texel's center at its own level, so each takes exactly its own texel.
+@fragment
+fn fs_blend(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let d = texel_direction(position.xy);
+    let shown = textureSampleLevel(source, source_sampler, d, params.value).rgb;
+    let fresh = textureSampleLevel(new_levels, source_sampler, d, params.value).rgb;
+    return pack(mix(shown, fresh, params.share));
 }
 
 /// The source's light filtered by the GGX distribution of a perceptual roughness, with the view

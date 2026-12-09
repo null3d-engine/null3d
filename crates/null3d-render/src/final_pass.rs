@@ -170,9 +170,9 @@ pub(crate) struct FinalPass {
     ids: FinalIds,
     /// True for the FXAA build of the pass.
     fxaa: bool,
-    /// True for the first of the two steps below the whole canvas's render scale: the pass then
-    /// draws one texel for each render pixel into a target of the render size, and leaves the
-    /// dither to the second step.
+    /// True while the pass draws the first of the two steps below the whole canvas's render scale:
+    /// it then draws one texel for each render pixel into a target of the render size, and leaves
+    /// the dither to the second step.
     resolve: bool,
     /// True when the scene color holds high dynamic range color, which the pass tone maps.
     hdr: bool,
@@ -270,6 +270,13 @@ impl FinalPass {
     pub(crate) fn resolve(mut self) -> Self {
         self.resolve = true;
         self
+    }
+
+    /// Makes the pass draw the first of the two steps, or the whole pass into the canvas, from the
+    /// next upload of its settings on. The still build draws the first step while the frame draws
+    /// below the whole canvas's render scale, and the second step scales its color up.
+    pub(crate) fn set_resolves(&mut self, resolves: bool) {
+        self.resolve = resolves;
     }
 
     /// The plain final pass, which also draws the second of the two steps below the whole canvas's

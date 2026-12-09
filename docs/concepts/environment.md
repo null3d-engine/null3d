@@ -99,11 +99,17 @@ A material's `envIntensity` scales the environment's light on that material alon
 - An HDR file loads the HDR reader and its worker, about 6.5 KB after Brotli, and the code and shaders that make the room. They load while the file downloads. The worker reads a 2K file in about 100 ms on a MacBook Pro, outside the sketch's frames. The GPU then filters the map in the next frame, before that frame draws, in about the room's time.
 - An HDR map keeps its panorama on the thread that draws, up to 8 MB for an image of 2,048 x 1,024 texels or more. A new GPU device makes the map again from it. `environment.destroy()` frees both.
 - The built-in room downloads no file. Its first use loads the code and the shaders that make it, about 12 KB after Brotli. The shaders compile in the background while the scene loads, and `builtinEnvironment` resolves once they are ready. The GPU then makes the whole map in the next frame, before that frame draws. That frame takes longer by the map's GPU time, which the table below gives.
-- The sky's environment loads the same code and shaders as the room. The GPU makes its whole map in the next frame, in about 14 ms on a MacBook Pro. After a change of the sky that shows, it makes the map again in 20 stages, one a frame. The first six draw the sky, one face of the cube each. The next thirteen filter the levels, one level or part of one each. The last step puts every new level into the map, and the diffuse light changes in the same frame as the reflections.
+- The sky's environment loads the same code and shaders as the room. The GPU makes its whole map in the next frame, in about 14 ms on a MacBook Pro. After a change of the sky that shows, it makes the map again in 20 stages, one a frame. The first six draw the sky, one face of the cube each, and the next thirteen filter the levels.
 
-  A sun that turns less than half a degree leaves the map as it is. A color value that drifts by less than 2% does the same. Slowly drifting clouds wait too, and their changes add up. One last refresh captures the sky exactly once it stops changing. A half-degree turn shows 19 frames later, about 320 ms at 60 frames per second, and a change during a refresh waits until it ends, up to 39 frames.
+  The last stage hands the new levels over, and that frame still draws with the old map. Then the map blends into the new one over 20 frames. Each frame moves every level, and the diffuse light with it, a twentieth of the way. So a sun that moves in every frame changes its reflections and its light a little each frame, with no step when a refresh ends.
 
-  Each stage takes about 1 ms of GPU time on a MacBook Pro. The scene draws with the old map until the last stage, so no frame waits for a whole map. A sun that turns in every frame pays a stage only while it crosses those steps.
+  A sun that turns less than half a degree leaves the map as it is. A color value that drifts by less than 2% does the same. Slowly drifting clouds wait too, and their changes add up. One last refresh captures the sky exactly once it stops changing.
+
+  A half-degree turn starts to show 20 frames later, about 330 ms at 60 frames per second. It shows in full 39 frames later, about 650 ms. A change during a refresh waits until it ends, so it can take up to 39 frames to start to show. The next refresh can run during a blend, and it ends no sooner than the blend.
+
+  Each stage takes about 1 ms of GPU time on a MacBook Pro, and each blend step about 0.05 ms. No frame waits for a whole map. A sun that turns in every frame pays a stage and a blend step a frame only while it crosses those steps.
+
+  The blend keeps the new levels beside the map, in 2.1 MB of GPU memory. WebGL2 keeps one more buffer of 2.1 MB for each step on its way into the map.
 - The sky's environment keeps about 9 MB more for its steps. A file's map uploads in the frames after the load, within the frame's upload budget.
 - With an environment, each pixel of a standard material reads the cube map once and adds up the nine coefficients.
 - On WebGL2 the standard material uses at most 13 of the texture units that the device reports. The cube map, the area lights' tables and the reflection probes' maps share one array, and the copy of the opaque colors that screen-space reflections read is included, so three stay free on a device with 16.
@@ -521,7 +527,8 @@ The helper gives values and leaves them to the sketch. A scene keeps its own lig
 - The analytic sky gives no light once its sun is about 2.3 degrees under the horizon. The tone curve maps what is left to black. So after sunset the helper keeps the sky's own sun just under the horizon, and `skyIntensity` dims the sky to a deep blue.
 - At night the sky's own sun stands at the moon's place, and `skyIntensity` dims it: the "day for night" sky of film. The sky is a navy blue with a lighter horizon and a faint glow around the moon. Its sun's disc draws a small moon, and the sky's environment lights the scene a dim blue. `showSunDisc: false` hides the moon's disc.
 - As the sun sinks from 6 to 12 degrees under the horizon, the sunset's sky fades straight into the moon's sky. No frame goes dark between them. The sky draws both at once: `sky.secondSunPosition` is the moon's place, and `sky.secondSkyWeight` is the moon sky's share. At other times the weight is 0, so pass the whole `sky` each time.
-- Each call returns a new object, unless you pass one for it to fill. `timeOfDay(hour, {}, day)` writes into `day`, so a day cycle that moves the time in every frame makes no settings object of its own. `setColor` converts a color. A day that changes a few times a second is enough for a still scene: the sky's environment takes about 20 frames to follow anyway.
+- Each call returns a new object, unless you pass one for it to fill. `timeOfDay(hour, {}, day)` writes into `day`, so a day cycle that moves the time in every frame makes no settings object of its own. `setColor` converts a color.
+- Move the time in every frame, with the exact hour. Do not round the hour, or set the sun only once it has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that.
 
 ## Related pages
 
@@ -530,4 +537,4 @@ The helper gives values and leaves them to the sketch. A scene keeps its own lig
 - [The asset pipeline](../guides/assets-pipeline.md#environment-maps): the command that makes environment maps.
 - [Assets](../api/assets.md#environments): the calls that load environments and cube maps.
 - [The environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment): rough and smooth spheres in an HDR file's light, an EXR file's light and the built-in room.
-- [The time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day): a day passes over a lighthouse in 40 seconds. The sketch calls `timeOfDay` each time the hour moves on by three minutes, and the sky's light follows the sun.
+- [The time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day): a day passes over a lighthouse in 40 seconds. The sketch moves the hour in every frame, so the shadows sweep smoothly, and the sky's light follows the sun.

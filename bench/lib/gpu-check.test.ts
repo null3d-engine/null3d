@@ -91,7 +91,7 @@ describe('the GPU check', () => {
 		);
 	});
 
-	test('is not measured where a page has no GPU time from both builds', () => {
+	test('is not measured where a page has too few rounds with GPU time from both builds', () => {
 		// CI's Mac machine, or any browser without a GPU timer, gives no GPU time.
 		const result = gpuCheckResult(
 			[preset('medium', [gpu('s4', 2, 2)]), preset('high', [])],
@@ -99,7 +99,7 @@ describe('the GPU check', () => {
 		);
 		expect(result.status).toBe('not measured');
 		expect(result.line).toBe(
-			'GPU-Checked: a..b not measured: s4 medium 2.00 to 2.00 ms (+0.0%, same, noise 0.0%); no GPU time from both builds on s6 medium, s4 high, s6 high',
+			'GPU-Checked: a..b not measured: s4 medium 2.00 to 2.00 ms (+0.0%, same, noise 0.0%); too few rounds with GPU time from both builds on s6 medium, s4 high, s6 high',
 		);
 		expect(gpuCheckPasses(result)).toBe(false);
 	});
