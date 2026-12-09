@@ -24,7 +24,7 @@ The AO test scene (`bench/scenes/ao.ts`, drawn by `tests/pages/sketches/ao-sketc
 
 ## Data
 
-The AO test scene on the Mac's GPU (Apple M-series, `apple metal-3`), the pinned Chrome for Testing through the picture tests on WebGPU, 640 x 360, `ao-wide` against `ao-off` drawn in the same run. Base: `84467cabc` (D-463's branch). Each change of `ao.wgsl` was drawn alone, at a 5-minute load of 5 to 17.
+The AO test scene on a Mac with an Apple GPU (Apple M-series, `apple metal-3`), the pinned Chrome for Testing through the picture tests on WebGPU, 640 x 360, `ao-wide` against `ao-off` drawn in the same run. Base: `84467cabc` (D-463's branch). Each change of `ao.wgsl` was drawn alone, at a 5-minute load of 5 to 17.
 
 - Dots: the pixels of the wall beside the bar and above the tops that the picture spec finds darker by more than 5 levels than their own surface two pixels away on every line.
 - Spread: how much darker the three pixels at each side of a row of the bar's front are than its middle, in levels.
