@@ -17,7 +17,7 @@ import { counted } from './text.js';
 /** @import { Page } from 'playwright-core' */
 
 /** The GPU paths that `verify` drives unless `--gpu` names one. */
-const TIERS = ['webgpu', 'webgl2'];
+const TIERS = ['webgpu', 'compat', 'webgl2'];
 
 /** How long a page may take to load and start, in ms. */
 const LOAD_MS = 120_000;
@@ -60,7 +60,7 @@ const OPTIONS = /** @type {const} */ ({
 export const HELP = `Usage: bunx @null3d/cli shaders verify [options]
 
 Builds the project for production with the shader list that the Vite plugin's shaders.list option
-names, serves the build, drives each live page on both GPU paths, and fails when the engine reports
+names, serves the build, drives each live page on each GPU path, and fails when the engine reports
 a permutation word that the list lacks. A pipeline or pass whose word is missing is skipped, so the
 scene stays, and this check names the state that reached it. Record the pages again with
 bunx @null3d/cli shaders record, or add the word with --extra, and build again.
@@ -79,7 +79,7 @@ Options:
   --scroll                  Scroll each live page down to its end, one window's height at a time
   --scroll-dwell <ms>       Rest after each scroll step, so a state that arrives with time reaches
                             its word (0)
-  --gpu <path>              Check webgpu or webgl2 alone, or both, joined by a comma
+  --gpu <paths>             Check some of webgpu, compat and webgl2, joined by commas
                             (webgpu,webgl2)
   --settle-ms <ms>          Wait after the states are driven until every named residency group
                             is resident and no pipeline has built for this time (5000)
@@ -110,7 +110,7 @@ export function parseVerifyArgs(args) {
 	const tiers = gpu === undefined ? [...TIERS] : gpu.split(',').filter((tier) => tier !== '');
 	for (const tier of tiers)
 		if (!TIERS.includes(tier))
-			throw new UsageError(`--gpu takes ${TIERS.join(' or ')}, not "${tier}"`);
+			throw new UsageError(`--gpu takes ${TIERS.join(', ')}, not "${tier}"`);
 	if (tiers.length === 0) throw new UsageError('--gpu names no GPU path');
 	return {
 		base,

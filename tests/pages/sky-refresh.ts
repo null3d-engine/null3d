@@ -19,7 +19,7 @@ const SQUARE_DEPTH = 2;
 const CAPTURES_BEFORE = 3;
 const MOST_CAPTURES = 100;
 /** The count that the squares stop at. */
-const LAST = 31;
+const LAST = 63;
 
 /** The pixel of a point of the scene's plane `z` units in front of the spheres' plane. */
 function pixel([x, y]: [number, number], z = 0): [number, number] {
@@ -47,8 +47,8 @@ function since(pixels: Uint8Array): number {
 		const [x, y] = pixel([SQUARE[0] + SQUARE_STEP * k, SQUARE[1]], SQUARE_DEPTH);
 		return (pixels[(y * WIDTH + x) * 4] as number) > 128;
 	};
-	if (!lit(5)) return -1;
-	return [0, 1, 2, 3, 4].reduce((count, k) => count | (lit(k) ? 1 << k : 0), 0);
+	if (!lit(6)) return -1;
+	return [0, 1, 2, 3, 4, 5].reduce((count, k) => count | (lit(k) ? 1 << k : 0), 0);
 }
 
 run('sky-refresh', async () => {

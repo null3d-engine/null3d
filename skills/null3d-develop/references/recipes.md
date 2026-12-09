@@ -580,20 +580,19 @@ UI libraries need the DOM, so they live on the page. Each change sends one messa
 ## 10. Day and night: sun, sky and environment
 
 ```ts
-import { timeOfDay } from '@null3d/engine';
+import { emptyTimeOfDay, timeOfDay } from '@null3d/engine';
 
 const skyLight = await assets.skyEnvironment();     // the sky's light; it follows setBackground({ sky })
 const sun = scene.createDirectionalLight({ castShadows: true });
+const day = emptyTimeOfDay();                       // filled in place by every call below
+const sky = { ...timeOfDay(15).sky, cloudCoverage: 0.3 };
 let hours = 15;
-let shown = -1;
 return {
   onUpdate(dt) {
     hours = (hours + dt / 10) % 24;                  // a 4-minute day
-    const step = Math.floor(hours * 20);              // a new time of day 2 times a second
-    if (step === shown) return;
-    shown = step;
-    const day = timeOfDay(hours);                     // sun or moon, sky, fog and exposure of the hour
-    scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.3 } }, { intensity: day.skyIntensity });
+    timeOfDay(hours, {}, day);                        // sun or moon, sky, fog and exposure of the hour
+    Object.assign(sky, day.sky);
+    scene.setBackground({ sky }, { intensity: day.skyIntensity });
     scene.setEnvironment(skyLight, { intensity: day.skyIntensity });
     sun.setDirection(...day.light.direction);
     sun.setColor(day.light.color);
@@ -604,7 +603,9 @@ return {
 };
 ```
 
-`timeOfDay` returns a new object, so this updates a few times a second, not in every frame. The sky's environment takes about 20 frames to follow a change anyway. After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
+Move the sun in every frame, with the exact hour. Do not round the hour, or set the sun only when the hour has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump in one frame. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that. `timeOfDay(hours, {}, day)` writes into one object, so the cycle allocates nothing.
+
+After sunset the light is the moon, and `skyIntensity` dims the sky to a deep blue. Then the sunset's sky fades into a navy night sky lit from the moon, whose disc the sky draws. Copy every field of `day.sky` each time: it holds the moon's sky as a second sky while night falls. The sky lights nothing by itself, so the sun light and the sky's environment light the scene.
 
 An ambient or hemisphere light that stands for the sky follows the hour too. A fixed one lights sand, walls and roads as brightly under a starry sky as at noon. Scale it and cool it at night, and keep a faint share so shadows keep their shape. Choose exposure at the hour the scene shows longest. A demo stage gives the share of a town's lamps as `stage.lamps`. Docs: `concepts/lighting` ("A scene that shows a time of day").
 
@@ -1176,7 +1177,7 @@ state.yaw = math.euclideanModulo(state.yaw - counts * 0.0024, 2 * Math.PI);
 exact.quat.fromEuler(state.look, state.pitch, state.yaw, 0, 'YXZ');
 ```
 
-To ship the engine as a folder of files that the game's own module imports, build a two-line entry with Vite and the null3D plugin. The entry is `export { createEngine } from '@null3d/engine'` and `export const SKETCH = new URL('./sketch.ts', import.meta.url)`. Set `base: './'`, `build.modulePreload: false`, `preserveEntrySignatures: 'exports-only'` and `entryFileNames: 'entry.js'`. Record the game's shader permutation words with `bunx @null3d/cli shaders record`, which loads each page on both GPU paths and at the low and high presets. Use `--live` pages and `--click <selector>` when the page starts its engine on a click, and `--base` for the game's own server. Record against a development build of the folder (`vite build --mode development`), because a production build ignores `?permutations`, `?gpu` and `?preset`. Then name the list in the folder's config, `null3d({ shaders: { list: 'shader-permutations.txt' } })`, and build it in production. The build copies only the listed words' shader builds, and compiles nothing. Without a list it copies the release asset's whole set, gigabytes in thousands of files, and warns. An app that controls its browser frame, such as an Electron app, can also ship a subset of the GPU paths: `shaders: { gpuPaths: ['webgpu'] }` drops the WebGL2 shader files, which are most of the set, and a device without WebGPU then fails with E1308. Its build, package and whole-app download shrink; a page's own start is unchanged. Check every device and system the app ships on first. Docs: `guides/deterministic-simulation`, `guides/shader-builds`.
+To ship the engine as a folder of files that the game's own module imports, build a two-line entry with Vite and the null3D plugin. The entry is `export { createEngine } from '@null3d/engine'` and `export const SKETCH = new URL('./sketch.ts', import.meta.url)`. Set `base: './'`, `build.modulePreload: false`, `preserveEntrySignatures: 'exports-only'` and `entryFileNames: 'entry.js'`. Record the game's shader permutation words with `bunx @null3d/cli shaders record`. It loads each page at the low and high presets on each GPU path: WebGPU, its compatibility mode and WebGL2. Use `--live` pages and `--click <selector>` when the page starts its engine on a click, and `--base` for the game's own server. Record against a development build of the folder (`vite build --mode development`), because a production build ignores `?permutations`, `?gpu` and `?preset`. Then name the list in the folder's config, `null3d({ shaders: { list: 'shader-permutations.txt' } })`, and build it in production. The build copies only the listed words' shader builds, and compiles nothing. Without a list it copies the release asset's whole set, gigabytes in thousands of files, and warns. An app that controls its browser frame, such as an Electron app, can also ship a subset of the GPU paths: `shaders: { gpuPaths: ['webgpu'] }` drops the WebGL2 shader files, which are most of the set, and a device without WebGPU then fails with E1308. Its build, package and whole-app download shrink; a page's own start is unchanged. Check every device and system the app ships on first. Docs: `guides/deterministic-simulation`, `guides/shader-builds`.
 
 
 ## 26. Sound that fits the scene

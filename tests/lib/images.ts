@@ -36,6 +36,7 @@ import {
 } from '../../packages/cli/src/compare.js';
 import { REPORTED_TIERS } from '../../packages/cli/src/page.js';
 import { readPng, writePng } from '../../packages/cli/src/png.js';
+import { readWordList } from '../../packages/cli/src/shader-words.js';
 import {
 	ENGINE_MODES,
 	type EngineMode,
@@ -176,6 +177,12 @@ interface ImageTestSettings {
 	 * show the scene with these switches, and every other place draws it in full.
 	 */
 	swiftShaderSwitches?: readonly string[];
+	/**
+	 * The shader list, from the repository root, that a narrowed build of the page ships with. The
+	 * run records the permutation words that the page asks for and fails on each one that the list
+	 * lacks, since a build with that list draws without it.
+	 */
+	wordList?: string;
 }
 
 /**
@@ -270,6 +277,8 @@ export interface ImageRun {
 	sameAs?: string;
 	/** The switches that the run adds on SwiftShader alone, as `runIn` adds them. */
 	swiftShaderSwitches?: readonly string[];
+	/** The shader list that must hold every word the page asks for, as ImageTest.wordList names it. */
+	wordList?: string;
 }
 
 /** The tiers a test draws on. */
@@ -307,6 +316,7 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		test.hold === undefined ? undefined : `hold=${test.hold}`,
 		ownSwitches.some((entry) => entry.startsWith('preset=')) ? undefined : REFERENCE_PRESET_SWITCH,
 		...ownSwitches,
+		test.wordList === undefined ? undefined : 'permutations=record',
 		...('sketch' in test
 			? [`size=${width}x${height}`, `sketch=${switchValue(`/${test.sketch}`)}`]
 			: []),
@@ -325,6 +335,35 @@ function swiftShaderSwitchesOf(test: ImageTest): readonly string[] {
 		entry.startsWith('cloudSteps='),
 	);
 	return namesCloudSteps ? nothing : [...nothing, 'cloudSteps=0'];
+}
+
+/**
+ * The problems of a run whose page asked for permutation words that its shader list lacks: one for
+ * each such word, which names the list and the command that records it again.
+ */
+export function unlistedWordProblems(
+	wordList: string,
+	asked: readonly number[],
+	listed: readonly number[],
+): string[] {
+	const held = new Set(listed.map((word) => word >>> 0));
+	return asked
+		.filter((word) => !held.has(word >>> 0))
+		.map(
+			(word) =>
+				`the page asks for the permutation word 0x${(word >>> 0).toString(16).padStart(8, '0')}, which ${wordList} lacks, so a build with that list draws without it. Record the list again, as .dev/examples.md says under "The examples' shader list".`,
+		);
+}
+
+/**
+ * The words of the shader list that a run names, from the repository root, whatever folder the
+ * tests run in. Throws when the list is missing, since an empty list would fail every word, and a
+ * reader that took a missing file for an empty list would hide the wrong path.
+ */
+export function runWordList(wordList: string): number[] {
+	const file = join(REPO_ROOT, wordList);
+	if (!existsSync(file)) throw new Error(`the shader list ${wordList} is not in the repository`);
+	return readWordList(file);
 }
 
 /**
@@ -370,6 +409,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 				...(test.without && { without: test.without }),
 				...(index > 0 && { sameAs: idOf(modes[0]) }),
 				swiftShaderSwitches: swiftShaderSwitchesOf(test),
+				...(test.wordList !== undefined && { wordList: test.wordList }),
 			}));
 		});
 	});

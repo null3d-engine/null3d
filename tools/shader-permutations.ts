@@ -16,12 +16,12 @@
 // Against `bun run dev`, give `--page-root /examples/` and `--base` its HTTPS address, which is
 // `https://localhost:5174` by default or one above `NULL3D_PORT`.
 // `--pages demos` runs every demo of `examples/demos.ts` in hold mode at each quality preset on
-// both GPU paths, and then live, where it advances the scene and presses every button of a
+// each GPU path, and then live, where it advances the scene and presses every button of a
 // showcase scene's controls HUD, so the words those states turn on reach the list. It also runs
-// the null3D half of every comparison with three.js live at each preset on both paths, because a
+// the null3D half of every comparison with three.js live at each preset on each path, because a
 // website ships the comparisons from the same list. Pages of a
 // project's own are named with repeated `--page <path>` arguments instead, which record in hold mode
-// at each preset on both GPU paths, and a page that the run drives through its states with
+// at each preset on each GPU path, and a page that the run drives through its states with
 // `--live <path>`. `--scroll` scrolls each live page to its end. `--live-ms` sets how long each live
 // page draws before its recording ends, in milliseconds. It takes fifteen seconds by default. A
 // state that arrives with time, such as an idle camera that turns a mesh into a level of detail's
@@ -36,7 +36,7 @@ import { readExtraWords, recordTargets, recordWords } from '../packages/cli/src/
 import { writeWordList } from '../packages/cli/src/shader-words.js';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing.ts';
 import { HTTP_PORT } from '../tests/lib/server.ts';
-import { exampleTargets } from './example-record-targets.ts';
+import { EXAMPLES_WORD_LIST, exampleTargets } from './example-record-targets.ts';
 
 const args = process.argv.slice(2);
 const value = (name: string): string | undefined => {
@@ -47,7 +47,7 @@ const all = (name: string): string[] =>
 	args.flatMap((arg, at) => (arg === name ? [args[at + 1] ?? ''] : []));
 // The examples preview serves HTTPS on the shared HTTP port, which NULL3D_PORT moves.
 const base = value('--base') ?? `https://localhost:${HTTP_PORT}`;
-const out = value('--out') ?? 'examples/shader-permutations.txt';
+const out = value('--out') ?? EXAMPLES_WORD_LIST;
 // The page that runs a demo: the examples preview serves it at the root, and the repository's dev
 // server at its own path.
 const pageRoot = value('--page-root') ?? '/';

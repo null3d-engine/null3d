@@ -161,9 +161,9 @@ afterAll(() => {
 });
 
 describe('parseVerifyArgs', () => {
-	it('checks every page on both GPU paths by default', () => {
+	it('checks every page on each GPU path by default', () => {
 		const options = parseVerifyArgs([]);
-		expect([options.live, options.tiers]).toEqual([['/'], ['webgpu', 'webgl2']]);
+		expect([options.live, options.tiers]).toEqual([['/'], ['webgpu', 'compat', 'webgl2']]);
 		expect([options.settleMs, options.maxMs, options.timeoutMs, options.scrollDwell]).toEqual([
 			5_000, 60_000, 120_000, 0,
 		]);
@@ -209,7 +209,7 @@ describe('parseVerifyArgs', () => {
 			/path from the server's root/,
 		);
 		expect(() => parseVerifyArgs(['--base', 'localhost:5173'])).toThrow(/--base takes an address/);
-		expect(() => parseVerifyArgs(['--gpu', 'metal'])).toThrow(/webgpu or webgl2/);
+		expect(() => parseVerifyArgs(['--gpu', 'metal'])).toThrow(/webgpu, compat, webgl2/);
 		expect(() => parseVerifyArgs(['--gpu', ','])).toThrow(/names no GPU path/);
 	});
 
@@ -285,6 +285,7 @@ describe('runVerify', () => {
 		const run = await verifyStubs([], { '/': { lacks: 'webgpu', engineAfterMs: 50 } });
 		expect(run.lines).toEqual([
 			'SKIPPED / on webgpu: this browser offers no WebGPU adapter',
+			'SKIPPED / on compat: this browser offers no WebGPU adapter',
 			'OK      / on webgl2',
 			'Every page drew with the words of the shader list on the GPU paths that this device starts. Each SKIPPED line names a path that it cannot start.',
 		]);

@@ -20,6 +20,7 @@ import {
 } from '../gpu/variants';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { EarlyStart, Tier } from '../render/renderer';
+import type { GltfWorkerHost } from '../scene/gltf';
 import { awaitLater } from '../shared/await-later';
 import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
@@ -332,6 +333,10 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		else waiter.reject(new Error(message.message ?? 'the page read no pixel'));
 	} else if (message.type === 'wgsl') {
 		runner?.updateShaders(message.updates);
+	} else if (message.type === 'gltf-port') {
+		gltfHost()?.port(message.port);
+	} else if (message.type === 'gltf-failed') {
+		gltfHost()?.failed(message.message);
 	} else if (message.type === 'inspect') {
 		// The inspection channel is a development build's: a release build answers that it has none.
 		try {
@@ -420,6 +425,20 @@ async function runSwap(message: { id: number; url: string; data?: string }): Pro
 function endEarlyAddons(): void {
 	earlyAddons?.stop();
 	earlyAddons = undefined;
+}
+
+/** The key under which the glTF loader's module holds the way to its worker's port. */
+const GLTF_HOST = Symbol.for('null3d.gltfWorkerHost');
+
+/**
+ * The way to the glTF worker's port, which the loader's module registers when it loads. The page
+ * starts that worker, since it owns the thread that outlives the engine, and hands this thread the
+ * port through it.
+ */
+function gltfHost(): { port(port: MessagePort): void; failed(message: string): void } | undefined {
+	// A type-only import from the loader keeps the loader, and its worker, out of this thread's
+	// start: the loader loads on the first model.
+	return (globalThis as { [GLTF_HOST]?: GltfWorkerHost })[GLTF_HOST];
 }
 
 /** Destroys the device of an early start that no renderer took. */

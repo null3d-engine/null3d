@@ -5513,9 +5513,21 @@ impl FrameGraph {
         let two_step = self.two_step_runs();
         self.final_pass
             .prepare(list, arena, &inputs, made, !two_step)?;
+        // The first of the two steps takes only the vignette of high dynamic range color: the
+        // built-in table grades display color, which the second step holds.
+        let hdr = self.scene_color.is_hdr();
+        let first_grading = Grading {
+            grade: None,
+            vignette: grading.vignette.filter(|_| hdr),
+            lut: None,
+            sharpen: None,
+        };
         // The still build uploads and binds in every frame alike, whether the view is still or
         // not, so a view that becomes still changes only the commands that the comparison leaves
-        // out. It draws in one step at any render scale, without bloom or an outline.
+        // out. It draws without bloom or an outline. At the whole canvas's render scale it draws
+        // the whole pass into the canvas. Below it, it draws the first of the two steps in that
+        // step's place, and the second step scales it up and grades it as it does a moving frame:
+        // the still build has no upscale of its own.
         if self.still_declared {
             let still = FinalInputs {
                 color: self.accumulate_textures()[1],
@@ -5523,8 +5535,14 @@ impl FrameGraph {
                 outline: None,
                 tone_mask: None,
                 fold: None,
+                grading: if two_step {
+                    first_grading
+                } else {
+                    inputs.grading
+                },
                 ..inputs
             };
+            self.still_pass.set_resolves(two_step);
             self.still_pass.prepare(list, arena, &still, made, true)?;
         }
         if !self.two_step_declared {
@@ -5535,15 +5553,8 @@ impl FrameGraph {
         // color at the render size, with the bloom, and the second scales it up to the canvas, with
         // the grading, the sharpening and the outline. The vignette darkens high dynamic range color
         // in the first step and display color in the second.
-        let hdr = self.scene_color.is_hdr();
         let first = FinalInputs {
-            grading: Grading {
-                // The built-in table grades display color, which the second step holds.
-                grade: None,
-                vignette: grading.vignette.filter(|_| hdr),
-                lut: None,
-                sharpen: None,
-            },
+            grading: first_grading,
             // The first step skips the tone curve where the mask marks a surface that keeps its
             // display color. The outline's line itself is painted in the second step. The step
             // reads the mask only once the declared graph holds that read.
@@ -6854,6 +6865,9 @@ impl FrameGraph {
                             Role::Final | Role::FinalBloom if self.two_step_runs() => {
                                 self.final_pass.record_present(list)?
                             }
+                            Role::Output | Role::OutputBloom if self.accumulate_on => {
+                                self.still_pass.record(list, false)?
+                            }
                             Role::Final => self.final_pass.record(list, false)?,
                             Role::FinalBloom => self.final_pass.record(list, true)?,
                             Role::FinalStill => self.still_pass.record(list, false)?,
@@ -7002,10 +7016,13 @@ impl FrameGraph {
             (Role::Bloom(step), Some(bloom)) => bloom.draws(usize::from(step)),
             // The first step runs below the whole canvas's scale, and at it while the sketch
             // sharpens, which reads the display color that the step draws.
-            (Role::Output | Role::OutputBloom, _) => self.two_step_runs() && !self.accumulate_on,
-            // A still view draws its accumulated color in place of the final pass.
-            (Role::Final | Role::FinalBloom, _) => !self.accumulate_on,
-            (Role::Accumulate | Role::FinalStill, _) => self.accumulate_on,
+            // A still view draws its accumulated color in place of the final pass: in one step at
+            // the whole canvas's render scale, and below it in the first of the two steps, which
+            // the second step scales up.
+            (Role::Output | Role::OutputBloom, _) => self.two_step_runs(),
+            (Role::Final | Role::FinalBloom, _) => !self.accumulate_on || self.two_step_runs(),
+            (Role::FinalStill, _) => self.accumulate_on && !self.two_step_runs(),
+            (Role::Accumulate, _) => self.accumulate_on,
             (Role::FogLight(parity), _) => self
                 .fog_pass
                 .as_ref()
