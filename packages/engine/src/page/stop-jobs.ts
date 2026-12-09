@@ -16,11 +16,36 @@ import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 
 /**
- * How long stopping the engine waits for its job workers and the worker that draws to stop. A
- * thread that has not answered by then could still run in the engine's memory, so the page keeps
- * no memory for the next engine after such a stop (D-98).
+ * How long stopping the engine waits for its job workers and the sketch worker to stop. A thread
+ * that has not answered by then could still run in the engine's memory, so the page keeps no memory
+ * for the next engine after such a stop (D-98). The worker that keeps the canvas has a limit of its
+ * own, `DRAWING_STOP_LIMIT_MS`.
  */
 export const STOP_TIMEOUT_MS = 2_000;
+
+/**
+ * How long stopping the engine waits for the worker that keeps the canvas. On WebGL2 its answer
+ * waits for the GPU to finish the frames that it was given, which took up to 2.8 s on CI's
+ * SwiftShader. This limit is more than ten times that. A worker that has not answered by then, as on
+ * a hung GPU, ends, and no engine can draw on its canvas again.
+ */
+export const DRAWING_STOP_LIMIT_MS = 30_000;
+
+/** Resolves once `work` settles, or after `ms`, whichever comes first: true when `work` settled. */
+export async function settleWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const settled = await Promise.race([
+		work.then(
+			() => true,
+			() => true,
+		),
+		new Promise<boolean>((resolve) => {
+			timer = setTimeout(() => resolve(false), ms);
+		}),
+	]);
+	clearTimeout(timer);
+	return settled;
+}
 
 /**
  * Sets the job system's stop flag, then wakes every job worker that waits for work, as the core's

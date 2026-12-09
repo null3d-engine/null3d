@@ -231,6 +231,7 @@ The owner set these rules. [D-52](.dev/decisions/D-52-intent-parity.md) gives th
 7. Every demo and showcase scene is a model of good visuals for other projects. Work on one's look or behavior may show a better way to use the engine, or a pitfall. The same change then adds that guidance to the docs and the skills, as part of done, not as a follow-up ([Branches and parallel work](.dev/pull-requests.md#guidance-from-demos-and-showcase-scenes)).
 8. The develop skill's `references/e2e-testing.md` and `references/scene-testing.md` are the guides to browser tests of an app. A branch that changes what they rely on updates them: `engine.firstFrame`, `window.__null3dHold`, the URL switches, the plugin's server setup or `NULL3D_ENGINE_SHADERS`.
 9. Every scene ships with a progress loader; [Loading screens](docs/guides/loading-screens.md#the-progress-loader) gives the phases, the main bar and its sub-bars, the failure and reset cases, the accessibility duties and the tests.
+10. A change that adds a feature updates the docs pages that describe it, and it also checks the README. Ask whether the README needs a new keyword, link, bullet point or mention for the feature, and add what it needs in the same change. The `Docs-Checked:` trailer says what the README got, or why it needs nothing.
 
 ## Writing docs
 

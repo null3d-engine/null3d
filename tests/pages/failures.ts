@@ -34,6 +34,17 @@
 //   than one engine has. Once the canvas leaves the page, no worker stays, and in the modes where a
 //   worker drew, a later engine on the canvas fails with E1419.
 // - two-live: a second engine on the canvas of a running one fails with E1419.
+// - slow-stop: the test rewrites the render worker's script so that its thread is busy for longer
+//   than the other workers' stop limit before it answers the stop, as a WebGL2 context's release
+//   is while a slow GPU finishes its frames. The page destroys an engine and starts another on the
+//   same canvas, which must draw. It reports how long the destroy took.
+// - silent-stop: the test rewrites the render worker's script so that it never answers the stop, as
+//   a worker whose GPU hangs. The page destroys an engine and, without waiting, starts another on
+//   the same canvas, then one more after the destroy resolves. It reports how long the destroy and
+//   the waiting start took, and how each start ended.
+// - setup-retry: an engine whose sketch's setup throws fails its start, and the page retries at
+//   once on the same canvas with a sketch that works, which must draw. The worker that held the
+//   canvas still runs after such a failure and answers the stop, so the canvas stays usable.
 // - after-destroy: a sketch on the page's thread calls the engine after destroy(), and again once
 //   a second engine runs: both calls fail with E1420.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -427,6 +438,51 @@ run('failures', async () => {
 		const frames = await framesDrawn(first);
 		await first.destroy();
 		return { code, frames };
+	}
+	if (which === 'setup-retry') {
+		const failing = new URL('./sketches/failing-setup-sketch.ts', import.meta.url);
+		const firstError = await createEngine({ canvas, sketch: failing }).then(
+			async (engine) => {
+				await engine.destroy();
+				return 'the start whose setup throws resolved';
+			},
+			(error: EngineError) => error.message,
+		);
+		const retry = await started();
+		const frames = await framesDrawn(retry);
+		await retry.destroy();
+		return { firstError, frames };
+	}
+	if (which === 'slow-stop') {
+		const first = await started();
+		const stopping = performance.now();
+		await first.destroy();
+		const stopMs = performance.now() - stopping;
+		const second = await started();
+		const frames = await framesDrawn(second);
+		await second.destroy();
+		return { stopMs, frames };
+	}
+	if (which === 'silent-stop') {
+		const first = await started();
+		const startedAt = performance.now();
+		const outcome = (engine: Promise<Engine>) =>
+			engine.then(
+				async (engine) => {
+					await engine.destroy();
+					return 'started';
+				},
+				(error: EngineError) => error.message,
+			);
+		const stopping = first.destroy().then(() => performance.now() - startedAt);
+		const waiting = outcome(createEngine({ canvas, sketch })).then((message) => ({
+			message,
+			ms: performance.now() - startedAt,
+		}));
+		const stopMs = await stopping;
+		const waited = await waiting;
+		const later = await outcome(createEngine({ canvas, sketch }));
+		return { stopMs, waitedMs: waited.ms, waiting: waited.message, later };
 	}
 	if (which === 'after-destroy') {
 		const first = await started();

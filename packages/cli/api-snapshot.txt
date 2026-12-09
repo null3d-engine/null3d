@@ -176,6 +176,23 @@ null3d assets impostor <arguments>
 	--out: string
 	--texels: string
 	--views: string
+null3d assets lightmap direction <arguments>
+	--help, -h: boolean = false
+	--lights: string
+	--no-range-cut: boolean = false
+	--size: string
+	--uv: string = "1"
+null3d assets lightmap encode <arguments>
+	--direction: string
+	--direction-axis: string
+	--direction-file: string
+	--encoding: string = "rgb8"
+	--gltf: string
+	--help, -h: boolean = false
+	--percentile: string = "99.9"
+	--radiance-file: string
+	--target: string = "0.9"
+	--uv: string = "1"
 null3d assets lightmap-diff <arguments>
 	--angle: string = "5"
 	--help, -h: boolean = false

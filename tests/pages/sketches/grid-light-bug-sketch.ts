@@ -41,7 +41,11 @@ function heights(): Uint8Array {
 }
 
 export default defineSketch<GridLightBugData>(
-	({ scene, materials, geometry, textures, data, page }) => {
+	({ scene, materials, geometry, textures, quality, data, page }) => {
+		// The page compares its own frames, so the frame-budget governor must not change the render
+		// scale between two of them. On a slow software GPU it steps the scale down and back, and
+		// each step moves the lit edges of the sphere and the floor.
+		quality.set({ governor: false });
 		const chosen = data?.material ?? 'plain';
 		const grid = data?.grid !== false;
 		const area = data?.area === true;
