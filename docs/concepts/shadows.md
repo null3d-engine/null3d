@@ -228,6 +228,12 @@ The lighting check names such a light with W1447. It applies when the light stan
 
 `?view=shadows-local` shows the shadow coverage of every spot and point light on each surface. Rings and speckles then show where a surface that nothing else shadows darkens itself. Raise the light's `bias` and `normalBias`, or move the light further from the surface.
 
+Every shadow map holds the faces of a closed mesh that point away from the light. The light shines through those faces on a material with `diffuseTransmission`. They also make the edge of a smooth-shaded mesh's light, where its flat faces turn away first. On such faces, the surface would compare with its own copy in the map.
+
+So where a mesh's triangle faces away from the light, the biases do not apply. The surface moves along the triangle's own normal by one to about five texels of the map, until the whole filter clears its copy. A coarse mesh then keeps an even light, with no light or dark cell per face. With tiles of 1,024 texels, a texel covers about 2 mm at 1 m from a point light.
+
+A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
+
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 
 <details>
@@ -324,7 +330,9 @@ The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` 
 
 A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps them when a light stops casting, so a light whose shadows turn off and on again does not make the atlas again. It goes when no light casts shadows and no light names a hero.
 
-Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four.
+Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first.
+
+A point light takes a block of six tiles that starts at a multiple of six. So Medium's 8 tiles hold one point light, High's 16 hold two, and Ultra's 24 hold four. WebGL2 and compatibility mode run Medium at most. So with `pointLightShadows` on, they shadow one point light, unless `shadowTiles` asks for more.
 
 Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
 
