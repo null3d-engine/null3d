@@ -46,11 +46,22 @@
 			"hot-reload.spec.ts": 2,
 			"later-groups.spec.ts": 3,
 			"lens-cost.spec.ts": 1,
-			"lightmap-channels-webgl2.spec.ts": 5,
-			"lightmap-channels-webgpu-compat.spec.ts": 1,
-			"lightmap-channels-webgpu.spec.ts": 1,
+			"lightmap-channels-materials-webgl2.spec.ts": 1,
+			"lightmap-channels-materials-webgpu-compat.spec.ts": 1,
+			"lightmap-channels-materials-webgpu.spec.ts": 1,
+			"lightmap-channels-share-webgl2.spec.ts": 1,
+			"lightmap-channels-share-webgpu-compat.spec.ts": 1,
+			"lightmap-channels-share-webgpu.spec.ts": 1,
 			"lightmap-debug.spec.ts": 3,
-			"local-shadow-near.spec.ts": 1,
+			"local-shadow-near-front-webgl2.spec.ts": 1,
+			"local-shadow-near-front-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-front-webgpu.spec.ts": 1,
+			"local-shadow-near-known-webgl2.spec.ts": 1,
+			"local-shadow-near-known-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-known-webgpu.spec.ts": 1,
+			"local-shadow-near-other-webgl2.spec.ts": 1,
+			"local-shadow-near-other-webgpu-compat.spec.ts": 1,
+			"local-shadow-near-other-webgpu.spec.ts": 1,
 			"lod-cost.spec.ts": 1,
 			"ocean-ablation.spec.ts": 2,
 			"ocean-cost.spec.ts": 2,
@@ -3006,17 +3017,26 @@
 			"lighting-cost.spec.ts": {
 				"the lighting check and report, over boxes that only lamps light": 0
 			},
-			"lightmap-channels-webgl2.spec.ts": {
-				"a held page refuses the probe on webgl2": 15,
-				"the lit channels and the probe agree on webgl2": 780
+			"lightmap-channels-materials-webgl2.spec.ts": {
+				"the materials' channels agree with the probe on webgl2": 612
 			},
-			"lightmap-channels-webgpu-compat.spec.ts": {
-				"a held page refuses the probe on webgpu-compat": 19,
-				"the lit channels and the probe agree on webgpu-compat": 780
+			"lightmap-channels-materials-webgpu-compat.spec.ts": {
+				"the materials' channels agree with the probe on webgpu-compat": 738
 			},
-			"lightmap-channels-webgpu.spec.ts": {
-				"a held page refuses the probe on webgpu": 19,
-				"the lit channels and the probe agree on webgpu": 780
+			"lightmap-channels-materials-webgpu.spec.ts": {
+				"the materials' channels agree with the probe on webgpu": 900
+			},
+			"lightmap-channels-share-webgl2.spec.ts": {
+				"a held page refuses the probe on webgl2": 10,
+				"the weight and the share of the channels agree with the probe on webgl2": 150
+			},
+			"lightmap-channels-share-webgpu-compat.spec.ts": {
+				"a held page refuses the probe on webgpu-compat": 10,
+				"the weight and the share of the channels agree with the probe on webgpu-compat": 282
+			},
+			"lightmap-channels-share-webgpu.spec.ts": {
+				"a held page refuses the probe on webgpu": 10,
+				"the weight and the share of the channels agree with the probe on webgpu": 480
 			},
 			"lightmap-cost.spec.ts": {
 				"plain and directional light maps on compat, timed in turns": 0,
@@ -3077,16 +3097,32 @@
 				"without a switch, the first drawn frame holds every map, on webgl2": 2,
 				"without a switch, the first drawn frame holds every map, on webgpu": 4
 			},
-			"local-shadow-near.spec.ts": {
-				"a local light close to a curved surface shadows only itself, the front cases, on webgl2": 52,
-				"a local light close to a curved surface shadows only itself, the front cases, on webgpu": 144,
-				"a local light close to a curved surface shadows only itself, the front cases, on webgpu-compat": 87,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgl2": 9,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu": 24,
-				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu-compat": 20,
-				"a local light close to a curved surface shadows only itself, the other cases, on webgl2": 55,
-				"a local light close to a curved surface shadows only itself, the other cases, on webgpu": 129,
+			"local-shadow-near-front-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgl2": 52
+			},
+			"local-shadow-near-front-webgpu-compat.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgpu-compat": 87
+			},
+			"local-shadow-near-front-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the front cases, on webgpu": 144
+			},
+			"local-shadow-near-known-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgl2": 9
+			},
+			"local-shadow-near-known-webgpu-compat.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu-compat": 20
+			},
+			"local-shadow-near-known-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the known shadows, on webgpu": 24
+			},
+			"local-shadow-near-other-webgl2.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the other cases, on webgl2": 55
+			},
+			"local-shadow-near-other-webgpu-compat.spec.ts": {
 				"a local light close to a curved surface shadows only itself, the other cases, on webgpu-compat": 84
+			},
+			"local-shadow-near-other-webgpu.spec.ts": {
+				"a local light close to a curved surface shadows only itself, the other cases, on webgpu": 129
 			},
 			"lod-cost.spec.ts": {
 				"levels of detail on compat at high, timed on and off": 0,
@@ -5044,5 +5080,14 @@
 				"a sketch changes the pixel ratio cap during play on webgpu, sketch on the main thread": 4
 			}
 		}
-	}
+	},
+	"pinned": [
+		{
+			"project": "chromium-swiftshader",
+			"file": "lightmap-channels-materials-webgpu.spec.ts",
+			"title": "the materials' channels agree with the probe on webgpu",
+			"seconds": 900,
+			"reason": "the page ran past fifteen minutes on a slow CI machine, which killed it at the job limit before it finished; its sibling materials pages took 10.2 and 12.3 minutes on that run, so the split models it above them"
+		}
+	]
 }
