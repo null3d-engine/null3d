@@ -7,6 +7,7 @@ import {
 } from '../lib/content-security-policy.ts';
 import { ENGINE_MODES, type EngineResult, engineProblems } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 // The engine starts under the strict Content-Security-Policy that a WebAssembly app usually sends:
 // every file from the page's own origin, WebAssembly allowed, and no other code. The production
@@ -22,7 +23,7 @@ async function withPolicy(page: Page, policy: string): Promise<string[]> {
 	page.on('console', (message) => {
 		if (/Content.Security.Policy/i.test(message.text())) violations.push(message.text());
 	});
-	await page.route('**/*', async (route) => {
+	await routeUntilEnded(page, '**/*', async (route) => {
 		const response = await route.fetch();
 		await route.fulfill({
 			response,
@@ -33,7 +34,7 @@ async function withPolicy(page: Page, policy: string): Promise<string[]> {
 }
 
 // The engine's files may still be on their way when a test ends, and their routes then fail.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test.afterEach(({ page }) => endRoutes(page));
 
 for (const mode of ENGINE_MODES)
 	test(

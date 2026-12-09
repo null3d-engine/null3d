@@ -1,6 +1,7 @@
 // Runs code in every thread of the engine in Playwright's browser, before the engine's own code: the
 // test serves each of the engine's scripts with the code as its first lines.
 import type { APIResponse, Page, Route } from '@playwright/test';
+import { endRoutes, routeUntilEnded } from './routes.ts';
 
 /** Fetches a routed request's response, again when the dev server drops the connection. */
 async function fetchOnce(route: Route, tries = 3): Promise<APIResponse> {
@@ -26,7 +27,7 @@ const ENGINE_SCRIPT = /\/(packages\/engine\/src|assets)\/[^?]*\.(js|ts)(\?|$)/;
  * once the page's result is in.
  */
 export async function prefixEngineScripts(page: Page, code: string): Promise<void> {
-	await page.context().route(ENGINE_SCRIPT, async (route) => {
+	await routeUntilEnded(page.context(), ENGINE_SCRIPT, async (route) => {
 		const response = await fetchOnce(route);
 		const type = response.headers()['content-type'] ?? '';
 		if (!type.includes('javascript')) return route.fulfill({ response });
@@ -35,8 +36,8 @@ export async function prefixEngineScripts(page: Page, code: string): Promise<voi
 }
 
 /** Serves the scripts as they are again. The page may still load files, which the test ignores. */
-export function restoreEngineScripts(page: Page): Promise<void> {
-	return page.context().unrouteAll({ behavior: 'ignoreErrors' });
+export function restoreEngineScripts(page: Page): void {
+	endRoutes(page);
 }
 
 /**
