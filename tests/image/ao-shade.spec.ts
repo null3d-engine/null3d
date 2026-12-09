@@ -1,14 +1,15 @@
 // How much ambient occlusion darkens its test scene, measured against the scene without it, on every
 // tier. References that hold a fault keep the image comparison from catching it, so these tests
 // measure the shade itself:
-// - At the image's last row and column. The horizon step rebuilds each surface's normal from the
-//   depths beside it. At the corner's right and bottom edges, a neighbor outside the corner reads
-//   the edge texel's own depth and position, and leaves no direction to build a normal or a slope
-//   from: the image then shows dark dots along its bottom row and right column. Occlusion must
+// - At the image's edges, top, bottom, left and right. The horizon step rebuilds each surface's
+//   normal from the depths beside it. A neighbor outside the corner reads the edge texel's own
+//   depth, and at the right and bottom edges its position too, leaving no direction to build a
+//   normal or a slope from: the image then shows dark dots along those edges. Occlusion must
 //   darken the edge pixels about as much as the pixels one in from the edge.
-// - On open stretches of the floor and the wall, which nothing hides, and at the large sphere's
-//   contact with the floor. A flat surface must not occlude itself, at any texel size, and a round
-//   contact must keep the shade that three.js's GTAOPass gives it.
+// - On open stretches of the floor and the wall, which nothing hides, at the full and the scaled
+//   render sizes, and at the large sphere's contact with the floor. A flat surface must not
+//   occlude itself, at any texel size, and a round contact must keep the shade that the denoise
+//   gives it.
 // - Beside the shapes' edges and on the blue bar's front. The denoise's taps must keep to each
 //   surface: a tap that takes a different share of each surface beside an edge leaves a comb of
 //   dots, and a tolerance from a surface's plane in world units takes a face in front of the wall,
@@ -33,6 +34,8 @@ const JUMP = 24;
 
 /** The occlusion images that cover the whole canvas, and the scene without occlusion. */
 const OCCLUDED = ['ao-default', 'ao-wide', 'ao-custom'];
+/** The runs whose occlusion steps are larger: at a quarter of the render size, and at half. */
+const SCALED = ['ao-quarter', 'ao-scale-50'];
 const PLAIN = 'ao-off';
 
 /** An area of the 640 x 360 picture, from its top left corner to its bottom right, inclusive. */
@@ -108,16 +111,20 @@ function light(image: Image, x: number, y: number): number {
 
 /**
  * The edge pixels that occlusion darkens by more than `JUMP` beyond the pixel one in from the
- * edge, as `x,y`: along the bottom row, then down the right column.
+ * edge, as `x,y`: along the top and bottom rows, then down the left and right columns.
  */
 function edgeDots(plain: Image, occluded: Image): string[] {
 	const { width, height } = occluded;
 	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
 	const dots: string[] = [];
-	for (let x = 0; x < width; x++)
+	for (let x = 0; x < width; x++) {
+		if (darkening(x, 0) - darkening(x, 1) > JUMP) dots.push(`${x},0`);
 		if (darkening(x, height - 1) - darkening(x, height - 2) > JUMP) dots.push(`${x},${height - 1}`);
-	for (let y = 0; y < height; y++)
+	}
+	for (let y = 0; y < height; y++) {
+		if (darkening(0, y) - darkening(1, y) > JUMP) dots.push(`0,${y}`);
 		if (darkening(width - 1, y) - darkening(width - 2, y) > JUMP) dots.push(`${width - 1},${y}`);
+	}
 	return dots;
 }
 
@@ -252,6 +259,14 @@ for (const tier of TIERS) {
 			const contact = at(SPHERE_CONTACT);
 			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeGreaterThanOrEqual(least);
 			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeLessThanOrEqual(most);
+		}
+		// The scaled runs' occlusion steps are larger, so a flat surface has more chance to occlude
+		// itself there. The contact's shade belongs to the full-size run's settings.
+		for (const name of SCALED) {
+			const occluded = await imageOf(page, pathOf(name, tier));
+			const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
+			expect.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`).toBeLessThanOrEqual(OPEN_MOST);
+			expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
 		}
 	});
 
