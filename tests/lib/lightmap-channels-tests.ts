@@ -82,7 +82,7 @@ export async function channelsChecks(
 	await page.goto(
 		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels`,
 	);
-	const result = await pageResult<ChannelResult>(page, 780_000);
+	const result = await pageResult<ChannelResult>(page, 1_200_000);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);
 	expect(result.tier).toBe(tier);

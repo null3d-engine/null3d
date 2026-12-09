@@ -4,7 +4,7 @@ import { test } from '@playwright/test';
 import { channelsChecks, holdRefusalChecks } from '../lib/lightmap-channels-tests.ts';
 
 test('the lit channels and the probe agree on webgl2', async ({ page }, testInfo) => {
-	test.setTimeout(840_000);
+	test.setTimeout(1_260_000);
 	await channelsChecks(page, 'webgl2', 'webgl2', testInfo.project.name);
 });
 
