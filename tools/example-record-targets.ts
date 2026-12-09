@@ -22,8 +22,8 @@ export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
 const RECORD_QUERY: Readonly<Record<string, string>> = { island: '&walkers=18' };
 
 /**
- * Every demo of the examples page, held at each preset and live, on both GPU paths; then the null3D
- * half of every comparison, live at each preset on both paths. A comparison runs without its
+ * Every demo of the examples page, held at each preset and live, on each GPU path; then the null3D
+ * half of every comparison, live at each preset on each path. A comparison runs without its
  * walkthrough at its held frame's count. The preset matters there: it changes the bits that a
  * material asks for, such as the shadows that it receives.
  */

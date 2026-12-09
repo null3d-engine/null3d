@@ -30,6 +30,7 @@ describe('recordTargets', () => {
 		const targets = recordTargets({ live: ['/'], scroll: true });
 		expect(targets).toEqual([
 			{ path: '/?gpu=webgpu', live: true, scroll: true },
+			{ path: '/?gpu=compat', live: true, scroll: true },
 			{ path: '/?gpu=webgl2', live: true, scroll: true },
 		]);
 	});
@@ -226,7 +227,7 @@ describe('parseRecordArgs', () => {
 			/one --live/,
 		);
 		expect(() => parseRecordArgs(['--gpu', 'webgl2'])).toThrow(/go with --manual/);
-		expect(() => parseRecordArgs(['--manual', '--gpu', 'metal'])).toThrow(/webgpu or webgl2/);
+		expect(() => parseRecordArgs(['--manual', '--gpu', 'metal'])).toThrow(/webgpu, compat, webgl2/);
 		expect(() => parseRecordArgs(['--manual', '--preset', 'max'])).toThrow(/low, medium/);
 	});
 

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
+import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -294,6 +295,9 @@ describe('the runs of a test', () => {
 		for (const demoRun of demoRuns) {
 			expect(demoRun.wordList).toBe('examples/shader-permutations.txt');
 			expect(demoRun.path).toContain('&permutations=record&');
+			// The list's recording covers every GPU path that a demo test draws on, so a word that
+			// the test finds and the list lacks is a recording's fault, not a path that it skips.
+			expect(RECORD_GPUS as readonly string[]).toContain(demoRun.tier);
 		}
 	});
 
