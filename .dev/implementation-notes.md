@@ -1329,6 +1329,10 @@ Safari 26 does work for each WebGPU frame that no GPU timestamp covers. It shows
 - The wake-up timer cannot help callbacks that come less than about 4.5 ms apart. Its delay rounds to 0, so it fires before the thread sleeps. Such callbacks set no timer. Without a frame cap, the worker set one on each of its thousands of callbacks a second. Chrome's callbacks on a 240 Hz or faster display follow the display, so the timer did nothing there either.
 - Safari writes no timestamps, or stale ones, for a pass without work. The GPU timer's start mark therefore dispatches one invocation that does nothing.
 
+- The refresh meter (`render/refresh.ts`) averages the intervals within 40% of their median. Chrome's callbacks on a Mac's 120 Hz screen come 6.3 to 10.3 ms apart, around a mean of the period. A late callback's long interval is made up by shorter ones after it.
+- A window that drops only the long side reads the display fast. With a window of a fifth, the readings on that screen ran from 120 to 132 Hz. A worker's reading off the list then counted as Safari's timer. The metrics took the page's rate for the engine's life, and the frames held to the page's period while the worker's readings missed the list.
+- 40% keeps both sides of that jitter. It still drops an interval that skipped a refresh. It also drops the single intervals among a slow thread's doubled ones, which a window of half the median takes in. `render/refresh.test.ts` holds all three cases.
+
 ## Safari's WebGL2 path
 
 Safari runs WebGL2 in its GPU process, through ANGLE on Metal. A call that returns a value waits until that process has run every call before it. `fenceSync` is such a call. The completion tracker places a fence at the end of each frame, so the render worker waits there until Safari has run the frame's calls. Any wait inside Safari then shows in the render worker's time per frame. [WebGL call times](benchmarks.md#webgl-call-times) finds the call that waits.

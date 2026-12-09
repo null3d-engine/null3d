@@ -89,7 +89,7 @@ The check came out `not measured` for #783, #788 and #789, and on main's build t
 
 Cause: the comparison dropped every run whose measured refresh rate was not exactly the most common rate of its page (`selectRuns` in `bench/lib/compare.ts`).
 
-- The engine measures the rate from the mean interval of 32 frame callbacks near their median. It reports a common display rate only within 3% of it, so a reading of 124 Hz stays as measured.
+- The engine measured the rate from the mean interval of 32 frame callbacks within a fifth of their median. It reports a common display rate only within 3% of a mean. On that screen a late callback's long interval fell out of the window. The shorter ones after it stayed, so the mean came out short.
 - During the checks, the readings on the 120 Hz screen ran from 120 to 132 Hz, never lower.
 - In one check of 3 rounds, S6's baseline and new runs read 126 and 125, 129 and 131, and 129 and 120 Hz. The rule took 129 Hz as the page's rate. It kept the baseline's last two runs alone, so no round had a run of both builds.
 - In the same check, S4's runs read 126 and 120, 129 and 132, and 120 and 120 Hz. One round kept both builds.
@@ -127,4 +127,14 @@ Options rejected:
 - **Snap each reading to the nearest common display rate.** 132 Hz lies nearer 144 than 120. A reading of the 120 Hz screen would then count as another display.
 - **Pair the rounds by rate.** The two runs of one round read different rates on one screen too, such as 126 and 120 Hz. The round would still drop.
 - **Drop the rule.** A run at 60 Hz, from a screen that saved power, would then sit beside runs at 120 Hz.
-- **Snap the engine's reading more widely.** The comparison must hold whatever the reading's jitter. The reading also sets the quality governor's target and the stats overlay's figure, which work as they are.
+- **Snap the engine's reading more widely.** 132 Hz lies as near 144 as 120, so a wider snap cannot place it. The meter's bias is the fault, so the meter keeps both sides of the jitter now (below). The comparison still allows for a reading that jitters.
+
+The engine's reading is a fault of its own, beyond the check. The rate that the thread that draws measures feeds these parts:
+
+- `render/loop.ts`: a drawing worker whose reading matches no listed display rate counts as Safari's timer for the engine's life. Its metrics then hold the page's rate, and its frames hold to the page's measured period (`FramePacer.holdToDisplay`) while its readings miss the list. A reading of 124 Hz or more in Chrome set that off. The same reading sets the wake-up timer's delay before the next callback.
+- `quality/governor.ts` (`budgetUs`, `followRefresh`) and `sketch/runner.ts` with `sketch/preset-check.ts` (`raiseTarget`): the governor's budget and the preset check's target follow the rate, capped at 60 frames a second by default. Under the cap a 127 Hz reading changes nothing. A page with `targetFps: 'display'`, or a cap above 120, got a budget up to 10% tighter than its screen's.
+- `debug/overlay.ts` and `debug/stats-panel.ts` show the rate, and `debug.frameStats()` reports it as `refreshHz`, which the benchmarks record.
+
+So the meter (`render/refresh.ts`) averages the intervals within 40% of the median, not a fifth. A late callback's long interval and the shorter ones that make up for it then both count. A skipped refresh's doubled interval still falls out. So do the single intervals among a slow thread's doubled ones, which a window of half the median would take in.
+
+The unit test of Chrome's pattern read 127 Hz with the old window and reads 120 with the new one ([Implementation notes](../implementation-notes.md#safaris-frame-path)).

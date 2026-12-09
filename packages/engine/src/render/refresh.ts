@@ -1,6 +1,9 @@
 // Measures the display's refresh rate from the times of frame callbacks. The browser calls them once
 // per refresh, so most intervals are the refresh period, jittering around it; the rare longer ones
-// come from a busy thread. The meter averages the intervals near the median. It keeps intervals in
+// come from a busy thread, and skip whole refreshes. The meter averages the intervals near the
+// median. A late callback's long interval and the shorter ones after it add up to whole periods,
+// so the window keeps both sides of the jitter: one that dropped the long side alone would read the
+// display fast. It keeps intervals in
 // whole microseconds, so the work it does once per sample set, too rarely for the browser to
 // optimize, makes no number objects. Safari runs a worker's frame callbacks from a timer instead,
 // whose rate matches no display's, and the meter says when that is so. A meter can also take chosen
@@ -8,8 +11,12 @@
 
 /** Callback intervals a meter keeps unless it is given another count. */
 const SAMPLES = 32;
-/** Intervals within a fifth of the median count toward the period; the rest are outliers. */
-const NEAR_MEDIAN_DIVISOR = 5;
+/**
+ * Intervals within this share of the median, in percent, count toward the period; the rest are
+ * outliers. A late callback's jitter stays inside it, while an interval that skipped a refresh, or
+ * a single one among the doubled intervals of a thread that draws every other refresh, falls out.
+ */
+const NEAR_MEDIAN_PERCENT = 40;
 /** The longest interval the meter keeps, in microseconds: longer ones are pauses, not refreshes. */
 const LONGEST_INTERVAL = 1_000_000;
 /** Refresh rates that displays run at; a measurement this close to one reports that rate. */
@@ -108,7 +115,7 @@ export class RefreshMeter {
 		let near = 0;
 		for (let k = 0; k < samples; k++) {
 			const interval = this.sorted[k] as number;
-			if (Math.abs(interval - median) * NEAR_MEDIAN_DIVISOR > median) continue;
+			if (Math.abs(interval - median) * 100 > median * NEAR_MEDIAN_PERCENT) continue;
 			sum += interval;
 			near++;
 		}

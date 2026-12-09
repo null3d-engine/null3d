@@ -24,6 +24,27 @@ describe('RefreshMeter', () => {
 		expect(feed(new RefreshMeter(), intervals)).toBe(144);
 	});
 
+	it("keeps a late callback's long interval with the shorter ones that make up for it", () => {
+		// Chrome on a Mac's 120 Hz screen: frame intervals from 6.3 to 10.3 ms whose mean is the
+		// period. A long one now and then is made up by two a little shorter, and a window that drops
+		// the long ones alone read 124 to 132 Hz.
+		const period = 1000 / 120;
+		const late = 10.2;
+		const early = period - (late - period) / 2;
+		const intervals = [
+			...Array.from({ length: 6 }, () => [late, early, early]).flat(),
+			...Array(14).fill(period),
+		];
+		expect(feed(new RefreshMeter(), intervals)).toBe(120);
+	});
+
+	it('keeps the single intervals out of a thread that mostly draws every other refresh', () => {
+		const intervals = Array.from({ length: 32 }, (_, i) =>
+			i % 2 === 0 || i % 7 === 0 ? 16.6 : 8.4,
+		);
+		expect(feed(new RefreshMeter(), intervals)).toBe(60);
+	});
+
 	it('ignores the long intervals of a busy thread', () => {
 		const intervals = Array.from({ length: 32 }, (_, i) => (i % 3 === 0 ? 2000 / 144 : 1000 / 144));
 		expect(feed(new RefreshMeter(), intervals)).toBe(144);
