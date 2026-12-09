@@ -20,10 +20,12 @@ import { recordedWords } from './shader-words.js';
 export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
 
 /**
- * The GPU paths to record. Each path's builds list bits that the other's do not, such as the morph
- * targets of WebGL2 and the instance index of WebGPU, and one list serves every device.
+ * The GPU paths to record. Each path's builds list bits that the others' do not, such as the morph
+ * targets of WebGL2 and the instance index of WebGPU. WebGPU's compatibility mode, which a device
+ * without full WebGPU draws with, lacks some of WebGPU's features, so its builds ask for words of
+ * their own. One list serves every device.
  */
-export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'webgl2']);
+export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'compat', 'webgl2']);
 
 /** How long to wait after a HUD pick before the next one, in ms, so its frames ask for the word. */
 const PICK_MS = 600;
@@ -258,8 +260,8 @@ export async function waitForStableWords(
 	let changed = start;
 	for (;;) {
 		const found = await page.evaluate(() => {
-			const recorded = /** @type {{ __null3dPermutations?: number[] }} */ (globalThis);
-			return recorded.__null3dPermutations?.length ?? 0;
+			const recorded = /** @type {{ __null3dPermutationsHeard?: number[] }} */ (globalThis);
+			return recorded.__null3dPermutationsHeard?.length ?? 0;
 		});
 		const now = Date.now();
 		if (found !== count) {

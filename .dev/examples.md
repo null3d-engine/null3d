@@ -105,7 +105,7 @@ In hold mode the engine runs no check, and the preset follows the device's kind.
 
 ## The examples' shader list
 
-The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on both GPU paths, because a preset changes the bits that a material asks for, such as the shadows that it receives. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
+The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on each GPU path, because a preset changes the bits that a material asks for, such as the shadows that it receives. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
 
 ```sh
 NULL3D_SHADER_PERMUTATIONS= bun run examples:build
@@ -114,6 +114,14 @@ bun tools/shader-permutations.ts --pages demos
 ```
 
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+
+A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
+
+Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.
+
+Each demo's image test now records the words that its held frame asks for, and fails on a word that the examples' list lacks. So a demo that gains a word fails its test until the list is recorded again.
+
+The recorder also runs WebGPU's compatibility mode, which a device without full WebGPU draws with. That mode lacks some of WebGPU's features, so its builds ask for words of their own. The impostors demo at High, held and live, asks for `0x01080010` there and on neither other path. A recording of 210 compatibility pages on an M5 Max found that word alone. The demo tests found it first, on CI's software GPU.
 
 The shader build of a checkout takes a list too, and then compiles only those words:
 

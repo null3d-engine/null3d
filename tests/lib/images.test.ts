@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
+import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -30,8 +31,10 @@ import {
 	referenceFileProblems,
 	referenceOf,
 	runIn,
+	runWordList,
 	sharedReferenceProblems,
 	TOLERANCE,
+	unlistedWordProblems,
 	writePng,
 } from './images.ts';
 import type { ItemResult } from './runs.ts';
@@ -269,6 +272,55 @@ describe('the runs of a test', () => {
 		// A test that names its own preset draws with it alone.
 		expect(run('grid-compat').path).toBe('/pages/grid.html?gpu=compat&preset=low');
 		expect(run('grid-compat').mode).toBeUndefined();
+	});
+
+	it('records the words of a test that names a shader list, and of every demo', () => {
+		const [listed] = imageRuns([
+			{
+				name: 'listed',
+				sketch: 'sketches/boxes.ts',
+				hold: 1,
+				tiers: ['webgl2'],
+				wordList: 'a.txt',
+			},
+		]);
+		expect(listed?.path).toBe(
+			'/tests/pages/image.html?gpu=webgl2&hold=1&preset=high&permutations=record&size=320x180&sketch=/sketches/boxes.ts',
+		);
+		expect(listed?.wordList).toBe('a.txt');
+		expect(run('grid-webgl2').path).not.toContain('permutations=record');
+		const demoTests = new Set(DEMOS.map((demo) => `demo-${demo.name}`));
+		const demoRuns = IMAGE_RUNS.filter((r) => demoTests.has(r.test));
+		expect(new Set(demoRuns.map((r) => r.test)).size).toBe(DEMOS.length);
+		for (const demoRun of demoRuns) {
+			expect(demoRun.wordList).toBe('examples/shader-permutations.txt');
+			expect(demoRun.path).toContain('&permutations=record&');
+			// The list's recording covers every GPU path that a demo test draws on, so a word that
+			// the test finds and the list lacks is a recording's fault, not a path that it skips.
+			expect(RECORD_GPUS as readonly string[]).toContain(demoRun.tier);
+		}
+	});
+
+	it('names each word that a page asks for and its list lacks', () => {
+		expect(unlistedWordProblems('a.txt', [0x10, 0x03000010], [0x10])).toEqual([
+			'the page asks for the permutation word 0x03000010, which a.txt lacks, so a build with that list draws without it. Record the list again, as .dev/examples.md says under "The examples\' shader list".',
+		]);
+		// The word with the top bit set reads as an unsigned number on both sides.
+		expect(unlistedWordProblems('a.txt', [0x80000000 | 0], [0x80000000])).toEqual([]);
+	});
+
+	it("reads a run's shader list from the repository root, from the folder that the tests run in", () => {
+		const before = process.cwd();
+		try {
+			// The picture tests run in tests/, where the list's own path names no file.
+			process.chdir(join(REPO_ROOT, 'tests'));
+			const words = runWordList('examples/shader-permutations.txt');
+			expect(words).toContain(0);
+			expect(words).toContain(0x03000010);
+			expect(() => runWordList('examples/no-such-list.txt')).toThrow('not in the repository');
+		} finally {
+			process.chdir(before);
+		}
 	});
 
 	it("adds a test's SwiftShader switches, and the flat sky's step count, only where SwiftShader draws", () => {

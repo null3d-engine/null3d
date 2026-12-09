@@ -10,7 +10,7 @@ const params = targets.map((target) => ({
 	query: new URLSearchParams(target.path.slice(target.path.indexOf('?') + 1)),
 }));
 
-test('the recording holds every demo at each preset on both GPU paths, and live', () => {
+test('the recording holds every demo at each preset on each GPU path, and live', () => {
 	for (const demo of DEMOS)
 		for (const gpu of RECORD_GPUS) {
 			const pages = params.filter(
@@ -30,7 +30,7 @@ test('the recording holds every demo at each preset on both GPU paths, and live'
 
 // A website ships the comparisons from the examples' list too, so a word that only a comparison asks
 // for must reach it: a material whose word the list lacks draws nothing.
-test("the recording runs every comparison's null3D half at each preset on both GPU paths", () => {
+test("the recording runs every comparison's null3D half at each preset on each GPU path", () => {
 	for (const comparison of COMPARISONS)
 		for (const gpu of RECORD_GPUS)
 			for (const preset of RECORD_PRESETS)
