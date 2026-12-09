@@ -169,7 +169,15 @@ fn rebuilt_normal(texel: vec2i, center: vec3f) -> vec3f {
     if below_error < above_error {
         up = center - position_at(texel + vec2i(0, 1));
     }
-    return normalize(cross(across, up));
+    let found = cross(across, up);
+    let span = length(found);
+    // A corner with no neighbor across an axis leaves the cross product no direction, so the
+    // normal is undefined and the occlusion would darken the picture without bound. The surface
+    // then faces the camera, as far as the depth can say.
+    if !(span > 0.0) {
+        return toward_camera(center, settings.projection);
+    }
+    return found / span;
 }
 
 /// The view-space position of the surface under the sample at `view`, at the sample's own place on
@@ -210,6 +218,12 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let depth = depth_at(texel);
     if depth <= 0.0 {
         // The far plane, where no surface hides the sky or the sun.
+        return vec4f(1.0, 0.0, 0.0, 1.0);
+    }
+    // A steps' corner one texel wide has no neighbor across that axis, so the normal and the
+    // search have no direction there. Such a picture keeps its light rather than darkening whole.
+    let size = vec2i(settings.corners.zw);
+    if size.x < 2 || size.y < 2 {
         return vec4f(1.0, 0.0, 0.0, 1.0);
     }
     let center = position_at(texel);
