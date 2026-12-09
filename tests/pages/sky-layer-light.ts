@@ -13,8 +13,12 @@ const FOV = 40;
 const DISTANCE = 6;
 const MIRROR: [number, number] = [-1.2, 0];
 const ROUGH: [number, number] = [1.2, 0];
-/** The captures of each stretch: enough for a map's refresh, its light, and a settle. */
-const CAPTURES = 32;
+/**
+ * The captures of each stretch: enough for a map's refresh, the blend of its levels into the map,
+ * and a settle. A refresh and its blend take 20 frames each, and a capture can take more than one
+ * of the engine's frames, so a stretch spans well over 40 frames.
+ */
+const CAPTURES = 48;
 /** A pixel of the sky alone, above the spheres, which the layer covers as soon as it draws. */
 const SKY: [number, number] = [20, 20];
 /** How long the page waits, after its last capture, for the sketch's answers about what it draws with. */
