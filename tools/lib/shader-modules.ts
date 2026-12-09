@@ -494,19 +494,20 @@ export function templateTables(root: string): TemplateTable[] {
 }
 
 /**
- * A hash of the inputs that every project's shader compile may read: the compiler's sources, the
- * library modules, the templates' WGSL and the manifest's template tables. An engine entry shader
- * that no template marks is not one of them, so a change to it keeps the compiled entries that the
- * Vite plugin holds. The manifest enters as its template tables alone, so a new engine shader's
- * table does not compile a project's shaders again.
+ * A hash of the inputs that every project's shader compile may read: the compiler's sources, every
+ * shader in the shader folder, and the manifest's template tables. The compiler embeds all of the
+ * shaders, so a change to any of them, an engine entry shader included, moves the hash and the Vite
+ * plugin's held entries compile again. The manifest enters as its template tables alone, so a new
+ * shader's table does not compile a project's shaders again.
  */
 export function compilerInputStamp(root: string): string {
 	const files = [...templateTables(root).map(({ file }) => `${SHADER_FOLDER}/${file}`)];
-	filesBelow(root, `${SHADER_FOLDER}/lib`, files);
+	filesBelow(root, SHADER_FOLDER, files);
 	if (existsSync(join(root, COMPILER_WASM_CRATE))) filesBelow(root, COMPILER_WASM_CRATE, files);
+	const unique = [...new Set(files)].sort();
 	return hashOf(
 		compilerStamp(root),
-		...files.sort().flatMap((file) => [file, readFileSync(join(root, file))]),
+		...unique.flatMap((file) => [file, readFileSync(join(root, file))]),
 		...templateTables(root).flatMap(({ name, text }) => [`shaders.${name}`, text]),
 	);
 }

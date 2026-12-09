@@ -10,6 +10,14 @@ import { INPUT_OFF_NOTES } from '../sketch/input-off';
 
 /** Text that only the debug drawing code holds: the warning past a frame's limit of lines. */
 const DRAWING_CODE = 'debug lines. This frame left out';
+/** Text that only the light-map switches hold: the refusal of a metal environment mode. */
+const SWITCH_CODE = 'debug.metalEnvironment() got';
+/** Text that only the pixel probe holds: its verdict for a light map under the black threshold. */
+const PROBE_CODE = 'near-black radiance';
+/** Text that only the reading of `createEngine`'s `debug` option holds: its refusal. */
+const START_OPTION_CODE = 'true or false as lightMaps and lightMapDirections';
+/** Text that only the reading of the light-map address switches holds: the metal switch's name. */
+const ADDRESS_SWITCH_CODE = 'metal-env';
 
 describe('the release build of the sketch runner', () => {
 	let release: Built;
@@ -25,6 +33,13 @@ describe('the release build of the sketch runner', () => {
 	it('holds none of the debug drawing code', () => {
 		expect(holds(development, DRAWING_CODE)).toBe(true);
 		expect(holds(release, DRAWING_CODE)).toBe(false);
+		expect(holds(development, SWITCH_CODE)).toBe(true);
+		expect(holds(release, SWITCH_CODE)).toBe(false);
+	});
+
+	it('holds none of the pixel probe', () => {
+		expect(holds(development, PROBE_CODE)).toBe(true);
+		expect(holds(release, PROBE_CODE)).toBe(false);
 	});
 
 	it('holds none of the notes of input that the page does not write', () => {
@@ -55,5 +70,15 @@ describe('the release build of a page', () => {
 	it("holds none of the thread's record of the add-ons that checked their version", () => {
 		expect(holds(development, 'null3d.addonsChecked')).toBe(true);
 		expect(holds(release, 'null3d.addonsChecked')).toBe(false);
+	});
+
+	it("holds none of the reading of the engine's debug start option", () => {
+		expect(holds(development, START_OPTION_CODE)).toBe(true);
+		expect(holds(release, START_OPTION_CODE)).toBe(false);
+	});
+
+	it('holds none of the reading of the light-map address switches', () => {
+		expect(holds(development, ADDRESS_SWITCH_CODE)).toBe(true);
+		expect(holds(release, ADDRESS_SWITCH_CODE)).toBe(false);
 	});
 });

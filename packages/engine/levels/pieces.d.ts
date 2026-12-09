@@ -2,36 +2,36 @@
 // planner is plain JavaScript, so that Node runs it as it stands in the asset tool.
 
 /** The fewest triangles of one list for it to get pieces whatever draws it. */
-export const PIECE_LIST_MIN_TRIANGLES: number;
+export const PIECE_LIST_MIN_TRIANGLES: 32768;
 /** The fewest triangles of a smaller list for it to get facing pieces. */
-export const FACING_LIST_MIN_TRIANGLES: number;
+export const FACING_LIST_MIN_TRIANGLES: 1024;
 /** The fewest triangles that a smaller list's copies hold together for it to get facing pieces. */
-export const FACING_DRAWN_MIN_TRIANGLES: number;
+export const FACING_DRAWN_MIN_TRIANGLES: 65536;
 /** A list whose triangles face one way by this much lies like a ground or a wall. */
-export const ONE_WAY_FACING: number;
+export const ONE_WAY_FACING: 0.7;
 /** The facing groups of a smaller list. */
-export const FACING_GROUPS: number;
+export const FACING_GROUPS: 6;
 /** The least share of a smaller list's triangles that its cones drop, for it to keep its pieces. */
-export const FACING_MIN_SHARE: number;
+export const FACING_MIN_SHARE: 0.25;
 /** The triangles that one piece aims to hold. */
-export const PIECE_TRIANGLES: number;
+export const PIECE_TRIANGLES: 4096;
 /** The fewest pieces of one list. */
-export const PIECE_MIN: number;
+export const PIECE_MIN: 8;
 /** The most pieces of one list. */
-export const PIECE_MAX: number;
+export const PIECE_MAX: 16;
 /** The most facing groups of one list: more pieces than this split the groups by space. */
-export const PIECE_FACINGS: number;
+export const PIECE_FACINGS: 14;
 /** The numbers of each piece's bounds: its sphere's centre and radius, its cone's axis and cutoff. */
-export const PIECE_BOUNDS: number;
+export const PIECE_BOUNDS: 8;
 
 /** The most triangles of one group of a piece. */
-export const GROUP_TRIANGLES: number;
+export const GROUP_TRIANGLES: 128;
 /** The most vertices that one group uses: the most that meshoptimizer's clusterizer takes. */
-export const GROUP_VERTICES: number;
+export const GROUP_VERTICES: 256;
 /** The fewest triangles of a list with pieces for its pieces to split into groups. */
-export const GROUP_LIST_MIN_TRIANGLES: number;
+export const GROUP_LIST_MIN_TRIANGLES: 4096;
 /** How much the clusterizer weighs a group's spread of facings against its size in space. */
-export const GROUP_CONE_WEIGHT: number;
+export const GROUP_CONE_WEIGHT: 0.25;
 
 /**
  * The groups of a list's pieces: the list's triangles in group order, which keeps each piece's

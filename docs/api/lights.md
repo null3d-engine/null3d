@@ -175,7 +175,7 @@ export default defineSketch(({ scene, time }) => {
 
 - Any number of hemisphere lights add up. The engine sums them on the CPU into the ambient light and one color per world axis. So each pixel pays three multiply-adds, however many lights there are, and the same with none.
 - `setIntensity`, `setColor` (the sky color) and `setGroundColor` take effect in the next frame. Turning the light turns its sky.
-- An environment's light adds to the hemisphere lights' light. The environment's `intensity` and a material's `envIntensity` scale only the environment's light, never a hemisphere light's. This holds for every environment: a file's, the built-in room and the sky's.
+- An environment's light adds to the hemisphere lights' light. The environment's `intensity` and a material's `envIntensity` scale the environment's light, never a hemisphere light's. `envIntensity` also scales the reflection probes' light. This holds for every environment: a file's, the built-in room and the sky's.
 - The occlusion map and ambient occlusion darken a hemisphere light's light, as they darken an ambient light's.
 - Scene passes and reflection passes draw with the hemisphere lights too.
 

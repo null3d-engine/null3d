@@ -60,6 +60,13 @@ function fakeScene() {
 			return 0;
 		},
 		destroyBatch: () => 0,
+		beginFrame: () => 0,
+		updateTransforms: () => 0,
+		// The batch update clears every batch's dirty rows.
+		updateBatches: () => {
+			for (let id = 1; id <= batches; id++) batchDirty(id).fill(0);
+			return 0;
+		},
 		lastErrorCode: () => 0,
 		lastErrorDetail: () => 0,
 	};
@@ -320,6 +327,18 @@ describe('unmarked writes to static batch rows', () => {
 		fewer.positions[3 * 3] = 1;
 		gone.destroy();
 		expect(batchFrame()).toBeUndefined();
+	});
+
+	test("rows that the setup wrote before a query keep their marks through the query's update", () => {
+		const { scene, createBatch, batchFrame } = fakeScene();
+		const batch = createBatch();
+		batch.positions[2 * 3 + 1] = 5;
+		scene.settleWorld();
+		expect(batchFrame()).toBeUndefined();
+		batch.positions[2 * 3 + 1] = 6;
+		expect(batchFrame()).toStartWith(
+			'E1110: row 2 of an instance batch of 4 rows changed without markDirty.',
+		);
 	});
 });
 

@@ -1,8 +1,10 @@
 // The budget report of an optimized model: what it draws, what it downloads and what its textures
 // take in GPU memory on each family of devices.
+import { MOBILE_TEXTURE_MEMORY_MIB } from '@null3d/engine/quality-presets';
 import { fullChain, ktx2Format, textureBytes } from '@null3d/engine/texture-memory';
 import { counted } from '../text.js';
 import { BLOCK } from './images.js';
+import { lightUvLines } from './light-uv-check.js';
 
 /** @import { Document, Mesh, Node } from '@gltf-transform/core' */
 /** @import { BakeSkip, TextureRecord } from './textures.js' */
@@ -11,6 +13,7 @@ import { BLOCK } from './images.js';
 /** @import { MeshLevels } from './levels.js' */
 /** @import { ClusterSummary } from './clusters.js' */
 /** @import { DrawBucket, ShaderList } from './shaders.js' */
+/** @import { LightUvReport } from './light-uv-check.js' */
 
 /**
  * @typedef {object} TextureGroup Textures of one size, format and color space. The engine keeps
@@ -71,12 +74,17 @@ import { BLOCK } from './images.js';
  *   A texture whose sides are not whole blocks counts as uncompressed in each.
  * @property {number} textureMs The CPU time that the texture encodes took.
  * @property {number} ms The time the whole model took.
+ * @property {string[]} [droppedExtensions] The extensions that the input names and the output
+ *   does not: the tool cannot keep data it does not understand, so it names each one.
+ * @property {number[]} [droppedExtras] The input texture entries whose extras the output has no
+ *   entry for, as one texture serves every entry that names one image.
  * @property {{ permutations: string[], features: string[] }} shaders The permutation bits and the
  *   first-use shader files that the model's draws need, which the tool records with the file.
  * @property {DrawBucket[]} buckets The pipeline keys that the model's draws need, most objects
  *   first. Every object that draws with one key shares one pipeline.
  * @property {PresetWarning[]} budgetWarnings The quality presets whose texture memory budget the
  *   model's textures pass.
+ * @property {LightUvReport} [lightUvs] The light UV check, when the command ran it.
  */
 
 /**
@@ -377,7 +385,8 @@ function drawn(doc) {
 /**
  * The presets whose texture memory budget the textures pass. Phones and tablets run Low and
  * Medium, where the textures take their ETC2 or ASTC bytes; computers run High and Ultra, where
- * they take their BC7 bytes.
+ * they take their BC7 bytes. A phone's or a tablet's budget stops at `MOBILE_TEXTURE_MEMORY_MIB`,
+ * as the engine's own setting does.
  *
  * @param {{ etc2: number, bc7: number, rgba8: number }} memory
  * @returns {PresetWarning[]}
@@ -387,7 +396,8 @@ export function budgetWarnings(memory) {
 	const warnings = [];
 	PRESET_NAMES.forEach((preset, k) => {
 		const figure = k < 2 ? 'etc2' : 'bc7';
-		const limitMiB = /** @type {number} */ (PRESET_TEXTURE_MEMORY_MIB[k]);
+		const budget = /** @type {number} */ (PRESET_TEXTURE_MEMORY_MIB[k]);
+		const limitMiB = figure === 'etc2' ? Math.min(budget, MOBILE_TEXTURE_MEMORY_MIB) : budget;
 		const bytes = memory[figure];
 		if (bytes > limitMiB * MIB) warnings.push({ preset, limitMiB, bytes, figure });
 	});
@@ -534,7 +544,7 @@ export function shownBytes(bytes) {
  *
  * @param {number} count
  */
-const meshes = (count) => `${count} ${count === 1 ? 'mesh' : 'meshes'}`;
+const meshes = (count) => counted(count, 'mesh', 'meshes');
 
 /** The most meshes without a blocker whose reasons the terminal lists. */
 const LISTED_REASONS = 5;
@@ -712,6 +722,7 @@ export function reportLines(report) {
 		.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
 	if (parts.length > 0) lines.push(`  merged copies: ${parts.join(', ')}`);
 	lines.push(...spatialLines(report.spatial));
+	if (report.lightUvs) lines.push(...lightUvLines(report.lightUvs));
 	if (report.textures.length > 0) {
 		const m = report.textureMemory;
 		lines.push(
@@ -723,6 +734,14 @@ export function reportLines(report) {
 	lines.push(...textureNotes(report));
 	lines.push(...stageLines(report));
 	lines.push(...shaderLines(report));
+	if (report.droppedExtensions && report.droppedExtensions.length > 0)
+		lines.push(
+			`  dropped extensions: ${report.droppedExtensions.join(', ')}, which the tool does not understand; their data is not in the output`,
+		);
+	if (report.droppedExtras && report.droppedExtras.length > 0)
+		lines.push(
+			`  dropped extras: ${report.droppedExtras.map((index) => `textures[${index}]`).join(', ')}, since one texture serves every entry that names one image`,
+		);
 	return lines;
 }
 

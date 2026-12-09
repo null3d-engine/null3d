@@ -22,6 +22,7 @@ const BATCH = 16;
 export default defineSketch(({ scene, geometry, materials, page }) => {
 	const camera = scene.createPerspectiveCamera({ position: [0, 6, 12], target: [0, 0, 0] });
 	scene.setActiveCamera(camera);
+	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	const stone = materials.standard({ color: '#8a8f99' });
 	const box = geometry.box();
 	for (let i = 0; i < 20; i++)
