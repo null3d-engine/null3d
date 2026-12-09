@@ -5,7 +5,9 @@
 // On the WebGPU tiers the view also rests with GPU occlusion culling on, on the indirect draws
 // where the culling runs: its check of what the culling saves keeps its mode and copies nothing
 // while the view holds still, since a trial or a copy records other commands, and a view that
-// changes never rests.
+// changes never rests. Below the whole canvas's render scale the resting view still shows the
+// scene: the still build draws the first of the two steps, which the second scales up, so the
+// bars and the box light a share of the frame as they do at the whole scale.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -15,6 +17,7 @@ interface StillResult {
 	rested: boolean;
 	restFrames?: number;
 	restMs?: number;
+	lit?: number;
 	drewAfterChange: boolean;
 	restedAgain: boolean;
 	restAgainFrames?: number;
@@ -25,6 +28,8 @@ interface StillResult {
  * comparison waits for, and a margin for the frames that the first pipelines take to build.
  */
 const REST_FRAMES = 64 + 2 + 30;
+/** The least share of the resting frame that the bars and the box light. */
+const LIT_SHARE = 0.01;
 
 const CASES = [
 	{ gpu: 'webgpu', switches: '' },
@@ -32,6 +37,9 @@ const CASES = [
 	{ gpu: 'webgl2', switches: '' },
 	{ gpu: 'webgpu', switches: '&occlusion=on&direct=off' },
 	{ gpu: 'compat', switches: '&occlusion=on&direct=off' },
+	{ gpu: 'webgpu', switches: '&scale=0.95' },
+	{ gpu: 'compat', switches: '&scale=0.95' },
+	{ gpu: 'webgl2', switches: '&scale=0.95' },
 ] as const;
 
 for (const { gpu, switches } of CASES) {
@@ -47,6 +55,7 @@ for (const { gpu, switches } of CASES) {
 		expect(result.error).toBeUndefined();
 		expect(result.rested).toBe(true);
 		expect(result.restFrames).toBeLessThanOrEqual(REST_FRAMES);
+		expect(result.lit).toBeGreaterThan(LIT_SHARE);
 		expect(result.drewAfterChange).toBe(true);
 		expect(result.restedAgain).toBe(true);
 		expect(result.restAgainFrames).toBeLessThanOrEqual(REST_FRAMES);

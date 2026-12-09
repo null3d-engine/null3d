@@ -42,7 +42,7 @@ for (const mode of THREADED_MODES)
 		await withoutWaitAsync(page);
 		await page.goto(`warm-up.html?gpu=webgl2&${mode.query}&check=fresh&builds=fresh`);
 		const result = await pageResult<WarmUpResult & { error?: string }>(page, 30_000);
-		await restoreWaitAsync(page);
+		restoreWaitAsync(page);
 		expect(result.error).toBeUndefined();
 		expect(result.reusedCheck).toBe(false);
 		expect(warmUpProblems(result, 'webgl2')).toEqual([]);

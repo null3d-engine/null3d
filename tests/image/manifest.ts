@@ -46,6 +46,7 @@ import { GLASS_IMAGE } from '../../bench/scenes/transparency.ts';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
 import type { DepthMode } from '../../packages/engine/src/page/switches.ts';
+import { EXAMPLES_WORD_LIST } from '../../tools/example-record-targets.ts';
 import type { EngineModeName } from '../lib/engine-checks.ts';
 import {
 	ALL_MODES,
@@ -3848,6 +3849,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			name: `demo-${demo.name}`,
 			sketch: `examples/${sketchPath(demo)}`,
 			hold: demo.hold,
+			// The website ships every demo with the examples' list, so each word that the held frame
+			// asks for must be in it.
+			wordList: EXAMPLES_WORD_LIST,
 			...(switches.length > 0 && { switches }),
 			...(demo.hdr === false && { expect: { hdr: false } }),
 			...(demo.timeoutSeconds !== undefined && { timeoutSeconds: demo.timeoutSeconds }),

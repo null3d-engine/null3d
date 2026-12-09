@@ -43,8 +43,9 @@ function figureText(preset: string, c: Comparison): string {
 }
 
 /**
- * The check's result. It is not measured when a page of the plan has no GPU times from both builds,
- * as in a browser without a GPU timer. It is not judged when the benchmark pages changed between
+ * The check's result. It is not measured when a page of the plan has too few rounds with GPU times
+ * from both builds: in a browser without a GPU timer, or when the comparison dropped the runs of
+ * most rounds. It is not judged when the benchmark pages changed between
  * the two commits, so the builds draw different work. Otherwise it fails when a page's GPU time is
  * slower than the comparison's rule allows and no Bench-Expected trailer names it.
  */
@@ -71,7 +72,9 @@ export function gpuCheckResult(
 	const status: GpuCheckStatus =
 		missing.length > 0 ? 'not measured' : changed ? 'not judged' : slower ? 'failed' : 'passed';
 	const notes = [
-		...(missing.length > 0 ? [`no GPU time from both builds on ${missing.join(', ')}`] : []),
+		...(missing.length > 0
+			? [`too few rounds with GPU time from both builds on ${missing.join(', ')}`]
+			: []),
 		...(changed ? ['the benchmark pages changed between the commits'] : []),
 	];
 	return {

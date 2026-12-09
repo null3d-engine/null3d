@@ -6,12 +6,20 @@
 //! for the sky. The map then fills in stages, one draw-list command each ([`Op::SkyMapStep`]). The
 //! thread that draws plans what each stage does, and the map knows only how many there are: the
 //! first stages draw the sky into the generator's chain of levels, the next ones filter the map's
-//! levels from the chain for their roughness, a few faces each, and the last stage copies every
-//! level into the texture at once. Until that copy, frames draw with the map as it was. The first fill records every stage in
-//! one frame, so the first frame that draws with the map already has its light. A later change of
-//! the sky refreshes the map one stage a frame, so no frame waits for the whole map. A change that
-//! comes while a refresh runs waits for it to end, and then starts the next one with the sky as it
-//! is then.
+//! levels from the chain for their roughness, a few faces each, and the last stage hands the
+//! finished levels over. The first fill records every stage in one frame, and its last stage copies
+//! every level into the texture at once, so the first frame that draws with the map already has its
+//! light. A later change of the sky refreshes the map one stage a frame, so no frame waits for the
+//! whole map. A change that comes while a refresh runs waits for it to end, and then starts the next
+//! one with the sky as it is then.
+//!
+//! A refresh's last stage puts the new levels beside the texture instead, and frames draw with the
+//! map as it was. From the frame after, one blend step a frame moves every level of the texture an
+//! even share of the way to the new levels, so after as many steps as a fill has stages the texture
+//! holds them exactly. The reflections of a sun that moves in every frame then change by a small
+//! amount each frame, never by a whole refresh at once. The next fill may run while a blend does,
+//! since a blend writes only the texture; it cannot hand over sooner than the blend's last step, and
+//! that step records first in its frame.
 //!
 //! A map redraws only for a change that shows: its sun turning more than half a degree, one of its
 //! color values drifting by a fiftieth, or its clouds drifting a tenth of a cell of their pattern.
@@ -20,8 +28,10 @@
 //! never keeps a sun that stopped short of a step.
 //!
 //! The map's diffuse light comes from the CPU ([`crate::sky_light`]), worked out when a fill
-//! starts. Frames take it in the frame of the last stage, with the map's new levels, so the diffuse
-//! light and the reflections change together.
+//! starts. A fill hands its light over with its levels, and the light that frames draw then eases
+//! from the one that they drew before to it by the same share as the blend's steps, so the diffuse
+//! light and the reflections move together. The new light enters at the hand-over, never when its
+//! capture lands, so no frame steps ahead of the levels that it explains.
 //!
 //! A sky layer that an add-on draws over the background reaches a map too: its WGSL is built into
 //! the shader that draws the sky into the map's cube faces, so the map's texels hold the layer that
@@ -29,8 +39,9 @@
 //! CPU's model of the core sky: the map's last stage sums a level of them onto the nine spherical
 //! harmonics coefficients, and the GPU's read of that small target lands them in engine memory a
 //! frame or two later. So the light a layer gives costs one small draw and one read for each fill,
-//! never a frame, and it matches the reflections because it is measured from them. Until the first
-//! read lands, the map keeps the CPU's model of the core sky, so no frame loses its light.
+//! never a frame, and it matches the reflections because it is measured from them. A fill takes the
+//! light of its own capture as it hands over, so the ease starts from the light on screen. Until the
+//! first read lands, the map keeps the CPU's model of the core sky, so no frame loses its light.
 //!
 //! A map of the physical sky (D-143) reads the physical sky's panorama in place of the analytic
 //! sky's model: its stages name the panorama's texture. Its fill starts only in a frame whose
@@ -393,10 +404,103 @@ struct SkyMap {
     light: usize,
     /// The frame's clock when the shown fill started, which a layer's refresh counts from.
     filled_at: f32,
+    /// The blend from the levels that frames drew with to the shown fill's, while one runs.
+    blend: Option<Blend>,
     /// The fills that a layer's light has not yet answered since it last landed, up to
     /// [`LAYER_RETRIES`], and the frames since the shown fill ended, up to [`LAYER_GRACE`].
     retries: u8,
     since: u8,
+}
+
+/// A blend of a map's levels into a fill's new ones, which runs one step a frame from the frame
+/// that the fill hands its levels over in.
+#[derive(Clone, Copy, Debug)]
+struct Blend {
+    /// The diffuse light and its factor that frames drew with when the fill handed its levels over.
+    from: Sh,
+    gain: f32,
+    /// The step that this frame lands: 0 in the hand-over's frame, which changes nothing yet, up
+    /// to the map's stages, which lands the new levels whole.
+    step: u32,
+}
+
+/// The number of the stage that lands step `step` of a blend in a map of `stages` stages. A fill's
+/// stages come first, so a blend's stages follow them: step 0 hands the fill's new levels over.
+pub fn blend_stage(stages: u32, step: u32) -> u32 {
+    stages + step
+}
+
+impl SkyMap {
+    /// The shown fill's diffuse light and the factor of its light. A map that a sky layer drew takes
+    /// the light that its own texels gave, which the fill took once its capture landed.
+    fn target(&self) -> Option<(Sh, f32)> {
+        let (sky, _, light) = self.shown?;
+        Some((light, sky.gain()))
+    }
+
+    /// The diffuse light and the factor that frames draw with: the shown fill's, reached by
+    /// straight steps from the light that frames drew with when the fill handed over, the same
+    /// share of the way as the levels that the blend has landed.
+    fn eased(&self) -> Option<(Sh, f32)> {
+        let (light, gain) = self.target()?;
+        let Some(Blend {
+            from,
+            gain: from_gain,
+            step,
+        }) = self.blend
+        else {
+            return Some((light, gain));
+        };
+        let t = (step as f32 / self.stages as f32).min(1.0);
+        let mut mixed = from;
+        for (m, l) in mixed.iter_mut().flatten().zip(light.iter().flatten()) {
+            *m += (l - *m) * t;
+        }
+        Some((mixed, from_gain + (gain - from_gain) * t))
+    }
+
+    /// Hands `fill`'s levels over: frames from now on draw with its light, which eases in from the
+    /// light that the frame before drew with over the blend's steps. A map that a sky layer drew
+    /// takes the light of `captured`, which the fill's own texels gave, once it landed; without one
+    /// it keeps the CPU model `sh`, so no frame loses its light.
+    ///
+    /// The ease starts from the light on screen rather than the newest capture: a capture for the
+    /// fill that just handed over can land during the fill or a later one while a blend runs, and
+    /// the light that explains the levels that frames already draw must not step to it.
+    fn hand_over(
+        &mut self,
+        fill: (MapSky, Option<SkyLayer>, Sh),
+        captured: Option<Sh>,
+        clock: f32,
+    ) {
+        let drawn = self.eased();
+        let (sky, layer, sh) = fill;
+        let light = match layer {
+            Some(_) => captured.unwrap_or(sh),
+            None => sh,
+        };
+        self.shown = Some((sky, layer, light));
+        self.blend = drawn.map(|(from, gain)| Blend {
+            from,
+            gain,
+            step: 0,
+        });
+        self.filled_at = clock;
+    }
+
+    /// Takes a capture that landed since the frame before. One that lands while no fill runs
+    /// belongs to the fill whose levels frames draw with: the map's light becomes it now. One that
+    /// lands during a fill waits for that fill's hand-over, so the light never steps ahead of the
+    /// levels that it explains. A capture names a layer's light, so only a shown fill with a layer
+    /// takes it.
+    fn landed(&mut self, landed: Option<Sh>) {
+        let (Some(light), None) = (landed, self.fill) else {
+            return;
+        };
+        if let Some((_, Some(_), shown)) = &mut self.shown {
+            *shown = light;
+        }
+    }
 }
 
 /// The coefficients of the light that a map's fills capture on the GPU, when an add-on draws a sky
@@ -618,6 +722,7 @@ impl SkyMaps {
                 fill: None,
                 light: self.lights.len(),
                 filled_at: 0.0,
+                blend: None,
                 retries: 0,
                 since: 0,
             });
@@ -637,17 +742,7 @@ impl SkyMaps {
     /// part of the map, so the light and the reflections hold the same sky.
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
-        map.shown.map(|(sky, layer, sh)| {
-            let light = match layer {
-                Some(_) => self
-                    .lights
-                    .get(map.light)
-                    .and_then(LightCapture::light)
-                    .unwrap_or(sh),
-                None => sh,
-            };
-            (light, sky.gain())
-        })
+        map.eased()
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -656,6 +751,7 @@ impl SkyMaps {
         for map in &mut self.maps {
             map.shown = None;
             map.fill = None;
+            map.blend = None;
         }
         for light in &mut self.lights {
             light.reset_gpu();
@@ -749,15 +845,26 @@ impl SkyMaps {
             };
             // A capture that landed since the frame before becomes the map's light, whether or not
             // this frame fills it.
-            light.take();
+            let landed = light.take();
             if light.valid {
                 map.retries = 0;
             }
             let Some((id, _, generator)) = textures.generated_cube(map.texture) else {
                 map.shown = None;
                 map.fill = None;
+                map.blend = None;
                 continue;
             };
+            map.landed(landed);
+            // A blend lands its next step before a fill's stage, so a fill that hands over in this
+            // frame finds the blend before it ended.
+            if let Some(blend) = &mut map.blend {
+                blend.step += 1;
+                push_blend(list, id, generator, blend_stage(map.stages, blend.step))?;
+                if blend.step >= map.stages {
+                    map.blend = None;
+                }
+            }
             let due = map.shown.is_none_or(|(shown, shown_layer, _)| {
                 start_fill(&shown, &sky, settled)
                     || start_layer_fill(shown_layer, map.filled_at, clock, layer)
@@ -810,17 +917,26 @@ impl SkyMaps {
                 light.waited += 1;
                 continue;
             }
+            // A fill takes at least as many frames as a blend has steps, and the blend's last step
+            // records before this, so a hand-over never meets a blend that runs.
+            let refresh = map.shown.is_some();
+            debug_assert!(!(refresh && last == copy && map.blend.is_some()));
             light.waited = 0;
             for stage in first..=last {
                 let capture = match captured && stage == map.capture {
                     true => Some(&mut *light),
                     false => None,
                 };
+                // A refresh's last stage hands the new levels over, as the first step of a blend.
+                let number = match refresh && stage == copy {
+                    true => blend_stage(map.stages, 0),
+                    false => stage,
+                };
                 push_stage(
                     list,
                     id,
                     generator,
-                    stage,
+                    number,
                     &sky,
                     layer,
                     clock,
@@ -832,8 +948,7 @@ impl SkyMaps {
                 )?;
             }
             map.fill = if last == copy {
-                map.shown = Some((sky, layer, sh));
-                map.filled_at = clock;
+                map.hand_over((sky, layer, sh), light.light(), clock);
                 None
             } else {
                 Some((last + 1, sky, layer, sh))
@@ -841,6 +956,16 @@ impl SkyMaps {
         }
         Ok(())
     }
+}
+
+/// Records the stage `stage` of a blend of the sky map in cube texture `id`, which generator
+/// `generator` holds. The step moves the texture's levels toward the ones that the fill handed over,
+/// so it names no sky.
+fn push_blend(list: &mut DrawList, id: u32, generator: u32, stage: u32) -> Result<(), RecordError> {
+    let mut words = [0u32; STEP_WORDS];
+    words[..3].copy_from_slice(&[id, generator, stage]);
+    list.push(Op::SkyMapStep, &words)?;
+    Ok(())
 }
 
 /// Records stage `stage` of the sky map in cube texture `id`, which generator `generator` holds:
@@ -960,6 +1085,149 @@ mod tests {
     /// Puts a float at a word of a capture's target, as the GPU writes it.
     fn write_word(capture: &mut LightCapture, word: usize, value: f32) {
         capture.words[word * 4..][..4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// Puts every coefficient of `light` at a capture's target, as the GPU writes them.
+    fn write_light(capture: &mut LightCapture, light: Sh) {
+        for (k, rgb) in light.iter().enumerate() {
+            for (c, value) in rgb.iter().enumerate() {
+                write_word(capture, k * LIGHT_TEXEL + c, *value);
+            }
+        }
+    }
+
+    /// The diffuse light of every coefficient, `value` in each channel.
+    const fn sh(value: f32) -> Sh {
+        [[value; 3]; LIGHT_COEFFICIENTS]
+    }
+
+    /// The sky of the tests' maps, with their one layer.
+    fn sky_with_layer() -> (MapSky, Option<SkyLayer>) {
+        let layer = SkyLayer {
+            template: 7,
+            map: 9,
+            opacity: 1.0,
+            sun: 0.2,
+            refresh: 0.0,
+        };
+        (MapSky::analytic(Sky::default()), Some(layer))
+    }
+
+    /// A shown map of `stages` stages whose light frames draw with is `light`.
+    fn shown_map(stages: u32, light: Sh) -> SkyMap {
+        let (sky, layer) = sky_with_layer();
+        SkyMap {
+            texture: Handle::from_raw(1),
+            stages,
+            capture: stages - 3,
+            shown: Some((sky, layer, light)),
+            fill: None,
+            light: 0,
+            filled_at: 0.0,
+            blend: None,
+            retries: 0,
+            since: 0,
+        }
+    }
+
+    /// The light that frames draw with stays the shown fill's while a refresh runs, even once the
+    /// refresh's own capture has landed. The capture reaches the screen at the hand-over, with the
+    /// levels that it explains: the ease starts from the light that was on screen.
+    #[test]
+    fn a_capture_that_lands_during_a_fill_waits_for_the_hand_over() {
+        let stages = 20;
+        let on_screen = sh(1.0);
+        let captured = sh(4.0);
+        let (sky, layer) = sky_with_layer();
+        let texture = Handle::from_raw(1);
+        let mut maps = SkyMaps::default();
+        maps.add(texture, stages, stages - 3);
+        maps.maps[0].shown = Some((sky, layer, on_screen));
+        maps.maps[0].fill = Some((1, sky, layer, on_screen));
+
+        // The refresh's capture lands in engine memory, as the GPU's read does between frames.
+        write_light(&mut maps.lights[0], captured);
+        assert_eq!(maps.lights[0].take(), Some(captured), "the capture landed");
+        assert_eq!(
+            maps.light(texture),
+            Some((on_screen, 1.0)),
+            "the light on screen holds until the hand-over"
+        );
+    }
+
+    /// The ease starts from the light on screen, not from a layer capture that landed for the
+    /// fill that is handing over. The capture can land during the fill, and the light that explains
+    /// the levels that frames still draw must hold until the hand-over.
+    #[test]
+    fn a_hand_over_starts_the_ease_from_the_light_on_screen() {
+        let stages = 20;
+        let on_screen = sh(1.0);
+        let captured = sh(4.0);
+        let mut map = shown_map(stages, on_screen);
+        let (sky, layer) = sky_with_layer();
+
+        // The refresh runs, and its capture lands while frames still draw the fill before it.
+        let mut capture = LightCapture::new();
+        write_light(&mut capture, captured);
+        let landed = capture.take().expect("the capture landed");
+        assert_eq!(landed, captured);
+        map.fill = Some((1, sky, layer, on_screen));
+        map.landed(Some(landed));
+        assert_eq!(
+            map.eased(),
+            Some((on_screen, 1.0)),
+            "the light on screen holds through the fill"
+        );
+
+        // The hand-over takes the captured light, and the ease starts from the light on screen.
+        map.hand_over((sky, layer, on_screen), Some(captured), 3.0);
+        assert_eq!(
+            map.blend.expect("a refresh eases").from,
+            on_screen,
+            "the ease starts from the light on screen, not the new capture"
+        );
+        assert_eq!(map.target(), Some((captured, 1.0)));
+
+        // Each frame moves an even share of the whole change, and the last lands the new light.
+        let share = (captured[0][0] - on_screen[0][0]) / stages as f32;
+        let mut before = map.eased().expect("the map draws").0;
+        for frame in 1..=stages {
+            map.blend.as_mut().expect("the ease runs").step += 1;
+            let now = map.eased().expect("the map draws").0;
+            let step = now[0][0] - before[0][0];
+            assert!(
+                (step - share).abs() <= share.abs() * 1e-3,
+                "frame {frame} of the ease moves {step}, not {share}"
+            );
+            before = now;
+        }
+        assert_eq!(map.eased().expect("the map draws").0, captured);
+    }
+
+    /// A layer capture that lands after its fill handed over lights the scene at once: the copy's
+    /// wait ran out, or the fill was the map's first. A capture that lands during a fill waits for
+    /// the hand-over, so the light never steps ahead of the levels.
+    #[test]
+    fn a_capture_that_lands_after_its_fill_lights_the_shown_map() {
+        let stages = 20;
+        let on_screen = sh(1.0);
+        let captured = sh(4.0);
+        let mut map = shown_map(stages, on_screen);
+
+        // No fill runs, so the landed capture is the shown fill's own read: the map takes it now.
+        map.landed(Some(captured));
+        assert_eq!(map.eased(), Some((captured, 1.0)));
+
+        // With a fill in progress, a landing belongs to that fill and waits for its hand-over.
+        let (sky, layer) = sky_with_layer();
+        map.shown.as_mut().expect("the map is shown").2 = on_screen;
+        map.fill = Some((1, sky, layer, on_screen));
+        map.landed(Some(captured));
+        assert_eq!(
+            map.eased(),
+            Some((on_screen, 1.0)),
+            "a fill's capture waits for its hand-over"
+        );
     }
 
     /// A capture that moved only its last coefficient still lands. The change test covers every

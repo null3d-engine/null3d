@@ -5,9 +5,11 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use common::World;
 use null3d_gpu::caps::Capabilities;
-use null3d_gpu::drawlist::{Op, format, template};
+use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
@@ -229,6 +231,66 @@ fn a_still_view_rests_below_the_whole_canvas_and_with_fxaa() {
         rest(&mut webgl2, &mut webgl2_device);
         holds(&mut webgl2, &mut webgl2_device, 8);
     }
+}
+
+/// The permutation of each render pipeline that a frame's commands create, by the pipeline's id.
+fn note_pipelines(commands: &[(Op, Vec<u32>)], permutations: &mut HashMap<u32, u32>) {
+    for (op, operands) in commands {
+        if *op == Op::CreateRenderPipeline {
+            permutations.insert(operands[0], operands[2]);
+        }
+    }
+}
+
+/// The permutations of the pipelines that a frame's last render pass into the canvas draws with.
+fn canvas_permutations(commands: &[(Op, Vec<u32>)], permutations: &HashMap<u32, u32>) -> Vec<u32> {
+    let begin = commands
+        .iter()
+        .rposition(|(op, operands)| {
+            *op == Op::BeginRenderPass && (operands[0] == 0 || operands[1] == 0)
+        })
+        .expect("a frame draws into the canvas");
+    commands[begin..]
+        .iter()
+        .take_while(|(op, _)| *op != Op::EndRenderPass)
+        .filter(|(op, _)| *op == Op::SetPipeline)
+        .map(|(_, operands)| permutations[&operands[0]])
+        .collect()
+}
+
+/// Steps a still view below the whole canvas until it rests, and checks that each frame that
+/// blends draws the canvas with the upscale: the history holds color at the render size, in the
+/// corner of a target of the canvas's size, which a build without the upscale leaves black.
+fn scales_its_still_color_up<B: FrameBuilder>(mut world: World<B>) {
+    world.render_scale = RenderScale::from_thousandths(950);
+    let mut device = device();
+    let mut permutations = HashMap::new();
+    let mut blended = 0;
+    for _ in 0..REST_FRAMES {
+        let commands = step(&mut world, &mut device);
+        note_pipelines(&commands, &mut permutations);
+        if world.renderer.still().rests() {
+            break;
+        }
+        if world.renderer.still().samples() < 2 {
+            continue;
+        }
+        blended += 1;
+        let drawn = canvas_permutations(&commands, &permutations);
+        assert!(
+            !drawn.is_empty() && drawn.iter().all(|p| p & permutation::UPSCALE != 0),
+            "a frame that blends below the whole canvas scales its color up into the canvas"
+        );
+    }
+    assert!(blended > 0, "the view blends before it rests");
+    assert!(world.renderer.still().rests(), "the view rests");
+}
+
+#[test]
+fn a_still_view_below_the_whole_canvas_scales_its_color_up() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    scales_its_still_color_up(webgpu);
+    scales_its_still_color_up(webgl2);
 }
 
 fn moving_camera_never_blends<B: FrameBuilder>(mut world: World<B>) {

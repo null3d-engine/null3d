@@ -11,7 +11,7 @@ const COMMANDS = {
 		load: () => import('./shaders/record.js'),
 	},
 	verify: {
-		summary: 'Checks a production build against its shader list, on both GPU paths',
+		summary: 'Checks a production build against its shader list, on each GPU path',
 		load: () => import('./shader-verify.js'),
 	},
 };
