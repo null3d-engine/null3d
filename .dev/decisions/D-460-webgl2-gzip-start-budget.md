@@ -40,3 +40,7 @@ in every lit build, about 600 bytes gzip per grid-carrying program, and the scen
   and passes the shader manifest's build budget.
 - Trim another feature out of the start: the lighting report is already loaded on first use. The
   post pipeline cannot move without an API change.
+
+## The own-face shadow move: 457 KB
+
+The move off a receiver's own face, for spot, point and sun lights ([D-16](D-16-moving-casters-and-bias.md#a-triangle-that-faces-away-from-the-sun)), adds code to every lit build. After it joined main at 1adf082a8, the pipelined WebGL2 start measured 465,646 bytes after gzip, 750 bytes over 454 KB, and the start that draws on the main thread 464,633. The figure rises to 457 KB (467,968), which leaves about 2 KB for another machine's build, under the owner's standing ruling that a start budget rises without waiting for the owner. No trim pays it back yet; the trims of [D-14](D-14-js-budget.md#trims-still-owed) are the place for one.

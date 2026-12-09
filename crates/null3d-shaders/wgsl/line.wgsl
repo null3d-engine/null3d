@@ -197,7 +197,7 @@ fn lit_color(m: Material, base: vec3f, relative: vec3f) -> vec3f {
         sun.diffuse += fill.diffuse;
         sun.specular += fill.specular;
     }
-    let clustered = clustered_light(pbr, relative, normal, normal, normal, compensation);
+    let clustered = clustered_light(pbr, relative, normal, normal, normal, normal, compensation);
 
     let ambient = indirect_diffuse(pbr, ambient_light(normal), dfg);
     let direct = sun.diffuse + sun.specular + clustered.diffuse + clustered.specular;

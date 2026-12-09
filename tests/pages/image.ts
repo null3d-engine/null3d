@@ -2,8 +2,8 @@
 // frame, with the depth mode that the engine drew and the messages that the sketch posted. ?sketch= names the sketch module from the
 // server's root, with the sketch's own query after it, and ?size= gives the canvas in pixels, such
 // as 320x180. ?transparent starts the engine with a transparent canvas, ?antialias= with an
-// anti-aliasing mode, ?shadowTileSize= with a size of the shadow atlas's tiles, and
-// ?pointLightShadows with point light shadows on. The engine reads its own switches: ?hold= the
+// anti-aliasing mode, ?shadowTileSize= with a size of the shadow atlas's tiles, ?shadowTiles= with
+// a count of them, and ?pointLightShadows with point light shadows on. The engine reads its own switches: ?hold= the
 // sketch time, ?gpu= the tier, ?depth= the WebGL2 depth mode, ?hdr=off, ?half=, and the thread
 // mode's switches.
 import { createEngine, type EngineOptions, type HoldResult } from '@null3d/engine';
@@ -58,6 +58,7 @@ run('image', async () => {
 		transparent: params.has('transparent'),
 		antialias: (params.get('antialias') ?? undefined) as EngineOptions['antialias'],
 		shadowTileSize: params.has('shadowTileSize') ? Number(params.get('shadowTileSize')) : undefined,
+		shadowTiles: params.has('shadowTiles') ? Number(params.get('shadowTiles')) : undefined,
 		pointLightShadows: params.has('pointLightShadows') || undefined,
 		morphTargets: params.has('morphTargets') ? Number(params.get('morphTargets')) : undefined,
 		cloudSteps: params.has('cloudSteps') ? Number(params.get('cloudSteps')) : undefined,
