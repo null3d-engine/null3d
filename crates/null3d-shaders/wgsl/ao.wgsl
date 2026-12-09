@@ -10,11 +10,12 @@
 //   writes how open the surface is, with the normal. It also marches the sun's contact shadows
 //   through the depth copy. It writes the occlusion, the normal's x and y, and the contact shadows.
 //   The normal faces the camera, so its z follows from x and y.
-// - `denoise` is three.js's PoissonDenoiseShader: a blur over a disk of taps that keeps the taps on
-//   the pixel's own surface, by their occlusion, their distance from its plane and their normal. It
-//   writes the occlusion beside the depth, which the opaque pass reads (null3d::gtao). The same
-//   taps blur the contact shadows, kept to the surface by its plane and normal alone, which
-//   smooths the noise of the march's start without bleeding across an object's edge.
+// - `denoise` blurs over the 5 x 5 texels around each texel, with the weights of three.js's
+//   PoissonDenoiseShader: it keeps the taps on the pixel's own surface, by their occlusion, their
+//   distance from its plane and their normal. It writes the occlusion beside the depth, which the
+//   opaque pass reads (null3d::gtao). The same taps blur the contact shadows, kept to the surface
+//   by its plane and normal alone, which smooths the noise of the march's start without bleeding
+//   across an object's edge.
 //
 // When only contact shadows draw, the same steps run: the horizon step skips the horizon search,
 // and the denoise writes no occlusion.
@@ -51,7 +52,7 @@ struct Settings {
     /// three.js's scale, the slices around the view, the steps along each slice, and 1 while the
     /// denoise copies screen-space reflections' ray lengths, else 0.
     shape: vec4f,
-    /// The denoise's luma, depth and normal phi, and its radius in texels of the steps.
+    /// The denoise's luma and normal phi, and two spares.
     denoise: vec4f,
     /// xyz: the unit direction toward the sun, in view space. w: how far contact shadows reach, in
     /// meters.
@@ -76,12 +77,10 @@ struct Settings {
 @group(0) @binding(3) var reflections: texture_2d_array<f32>;
 
 const PI: f32 = 3.141592653589793;
-/// The taps of the denoise's disk, and its rings: three.js's defaults.
-const DENOISE_TAPS: i32 = 16;
-const DENOISE_RINGS: f32 = 2.0;
 /// The side of three.js's magic square, whose numbers turn each pixel's slices.
 const NOISE_SIZE: i32 = 5;
-/// The slope error of a neighbor outside the steps' corner, which no neighbor inside it reaches.
+/// The slope error or depth gap of a neighbor outside the steps' corner, which no neighbor inside
+/// it reaches.
 const OUTSIDE: f32 = 1e30;
 
 /// The number at `cell` of three.js's 5 x 5 magic square, from 1 to 25, by the rule that its
@@ -173,20 +172,31 @@ fn rebuilt_normal(texel: vec2i, center: vec3f) -> vec3f {
     return normalize(cross(across, up));
 }
 
-/// The view-space position of the surface under the sample at `view`, as three.js finds it: at the
-/// sample's own place on the screen, with the depth of the texel under it. A flat surface then
-/// keeps its samples on the search's line, and does not hide itself.
-fn surface_under(view: vec3f) -> vec3f {
+/// The view-space position of the surface under the sample at `view`, at the sample's own place on
+/// the screen, so a flat surface keeps its samples on the search's line. The copy holds each
+/// texel's depth at one point of its area. From there to the sample's place, the depth follows
+/// `slope`, the change of the searching texel's depth per unit of texture coordinates
+/// (`depth_slope`). Depth values change linearly across the screen over a flat surface, so the
+/// surface's own samples land on it, and it does not hide itself. A surface at a grazing angle,
+/// such as a level sea far from the camera, changes depth by a meter or more across one texel:
+/// read at the texel's one depth, half its samples would lie off it toward the camera and occlude
+/// it, by an amount that changes with the texels' size and so with the render scale. A sample on
+/// another surface moves by at most one texel's worth of the searching surface's slope.
+fn surface_under(view: vec3f, slope: vec2f) -> vec3f {
     let clip = settings.projection * vec4f(view, 1.0);
     let ndc = clip.xy / clip.w;
     let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let texel = vec2i(floor(uv * settings.corners.zw));
-    return view_position(uv, depth_at(texel), settings.inverse_projection);
+    let held = depth_at(texel);
+    // The far plane holds no surface, so its depth stays as the copy holds it.
+    let depth = select(held + dot(slope, uv - texel_uv(texel)), held, held <= 0.0);
+    return view_position(uv, depth, settings.inverse_projection);
 }
 
 /// How far one side's horizon rises with the sample at `offset` from the surface, three.js's step.
-fn raise(horizon: f32, center: vec3f, to_view: vec3f, offset: vec3f, falloff: f32) -> f32 {
-    let delta = surface_under(center + offset) - center;
+/// `slope` is the searching texel's depth slope (`surface_under`).
+fn raise(horizon: f32, center: vec3f, to_view: vec3f, offset: vec3f, falloff: f32, slope: vec2f) -> f32 {
+    let delta = surface_under(center + offset, slope) - center;
     if abs(delta.z) >= settings.horizon.y {
         return horizon;
     }
@@ -204,7 +214,8 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     let center = position_at(texel);
     let normal = rebuilt_normal(texel, center);
-    let contact = contact_light(texel, depth);
+    let slope = depth_slope(texel, depth);
+    let contact = contact_light(texel, depth, slope);
     if settings.march.z <= 0.0 {
         return vec4f(1.0, normal.xy, contact);
     }
@@ -232,8 +243,8 @@ fn horizon(@builtin(position) position: vec4f) -> @location(0) vec4f {
             let reach = radius * pow(f32(step + 1) / f32(steps), exponent);
             let offset = direction * reach;
             let fall = mix(1.0, 2.0 / f32(step + 2), falloff);
-            horizons.x = raise(horizons.x, center, to_view, offset, fall);
-            horizons.y = raise(horizons.y, center, to_view, -offset, fall);
+            horizons.x = raise(horizons.x, center, to_view, offset, fall, slope);
+            horizons.y = raise(horizons.y, center, to_view, -offset, fall, slope);
         }
         let sines = sqrt(1.0 - horizons * horizons);
         let nx = dot(normal_in_slice, slice_tangent);
@@ -274,10 +285,16 @@ fn unpacked_normal(xy: vec2f) -> vec3f {
     return vec3f(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 }
 
-/// three.js's Poisson denoise of the horizon step's occlusion at `texel`, whose copied depth is
-/// `depth`, then the same disk's blur of its contact shadows. The contact shadows' taps keep to the
-/// surface by their distance from its plane, within a share of its distance from the camera, and
-/// by their normal. Each is 1 where it does not draw, and at the far plane.
+/// The denoise of the horizon step's occlusion at `texel`, whose copied depth is `depth`, then the
+/// same taps' blur of its contact shadows. It reads the 5 x 5 texels around `texel`, which hold
+/// each of the magic square's turns once, so on an even surface the horizon step's noise averages
+/// out whole. three.js's Poisson denoise blurs over a disk twice as wide, turned at each texel by a
+/// matrix that is no rotation: it squeezes the disk toward a line whose direction changes from
+/// texel to texel, so beside an edge each texel takes a different share of the other surface, and
+/// the blur leaves a comb of dots along the edge. The taps keep to the surface by their distance
+/// from its plane, within a share of its distance from the camera (`SURFACE_PLANE`), and by their
+/// normal, with three.js's phi; the occlusion's taps also by how close their occlusion lies. Each
+/// is 1 where it does not draw, and at the far plane.
 fn blurred(texel: vec2i, depth: f32) -> vec2f {
     let draws = vec2f(settings.march.z, settings.march.x) > vec2f(0.0);
     if depth <= 0.0 || !any(draws) {
@@ -286,40 +303,36 @@ fn blurred(texel: vec2i, depth: f32) -> vec2f {
     let found = horizon_at(texel);
     let center = position_at(texel);
     let normal = unpacked_normal(found.yz);
-    let contact_phi = CONTACT_PLANE * -center.z;
-    // Interleaved gradient noise turns the disk at each texel, where three.js reads a noise texture.
-    let noise = gradient_noise(texel);
-    let swing = vec2f(sin(noise * 2.0 * PI), cos(noise * 2.0 * PI));
-    // three.js's matrix from its noise, as its shader builds it.
-    let turn = mat2x2f(swing.x, -swing.y, swing.x, swing.y);
+    let plane_phi = SURFACE_PLANE * -center.z;
     let luma_phi = settings.denoise.x;
-    let depth_phi = settings.denoise.y;
-    let normal_phi = settings.denoise.z;
-    let radius = settings.denoise.w;
+    let normal_phi = settings.denoise.y;
     var sums = found.xw;
     var totals = vec2f(1.0);
-    for (var tap = 0; tap < DENOISE_TAPS; tap++) {
-        let angle = 2.0 * PI * DENOISE_RINGS * f32(tap) / f32(DENOISE_TAPS);
-        let spread = f32(tap) / f32(DENOISE_TAPS - 1);
-        let offset = turn * (vec2f(cos(angle), sin(angle)) * (1.0 + spread * (radius - 1.0)));
-        let other = texel + vec2i(floor(offset + 0.5));
+    for (var tap = 0; tap < NOISE_SIZE * NOISE_SIZE; tap++) {
+        let other = texel + vec2i(tap % NOISE_SIZE, tap / NOISE_SIZE) - NOISE_SIZE / 2;
+        if all(other == texel) {
+            continue;
+        }
         let held = horizon_at(other);
         let normal_weight = pow(max(dot(normal, unpacked_normal(held.yz)), 0.0), normal_phi);
         let luma_weight = max(1.0 - abs(held.x - found.x) / luma_phi, 0.0);
         let plane = abs(dot(center - position_at(other), normal));
-        let depth_weight = max(1.0 - plane / depth_phi, 0.0);
-        let contact_weight = max(1.0 - plane / contact_phi, 0.0);
-        let weights = vec2f(luma_weight * depth_weight, contact_weight) * normal_weight;
+        let plane_weight = max(1.0 - plane / plane_phi, 0.0);
+        let weights = vec2f(luma_weight, 1.0) * plane_weight * normal_weight;
         sums += held.xw * weights;
         totals += weights;
     }
     return select(vec2f(1.0), sums / totals, draws);
 }
 
-/// How far from a surface's plane the blur of its contact shadows still takes a tap, as a share of
-/// the surface's distance from the camera. A tap on a small object above the surface, such as a
-/// pebble on the ground, lies further out, so its shadow does not bleed onto the object.
-const CONTACT_PLANE: f32 = 0.01;
+/// How far from a surface's plane the denoise still takes a tap, as a share of the surface's
+/// distance from the camera. A share keeps the blur on one surface at every scale of scene and
+/// distance. A tap on a small object above the surface, such as a pebble on the ground, lies
+/// further out, so neither its occlusion nor its shadow bleeds onto the object. The same holds for
+/// a face that stands in front of a wall and faces the same way, such as a box's front before the
+/// wall behind it. three.js's fixed tolerance of 2 world units takes that face's taps in a scene of
+/// a few meters, so the wall's occlusion spreads onto the box and the box's light onto the wall.
+const SURFACE_PLANE: f32 = 0.01;
 /// The share of the march's reach, at its far end, over which a hit's shadow fades out, so each
 /// contact shadow ends softly rather than at a hard line.
 const CONTACT_FADE: f32 = 0.5;
@@ -346,22 +359,41 @@ fn clip_uv(clip: vec4f) -> vec2f {
 /// The change of the copied depth per unit of texture coordinates at `texel`, whose copied depth is
 /// `depth`. On each axis it takes the neighbour whose depth is nearer, so a surface's edge does not
 /// bend it. Depth values change linearly across the screen over a flat surface, so this predicts
-/// the depth of the surface between the copy's points.
+/// the depth of the surface between the copy's points. Each axis divides by the distance to the
+/// neighbour it took. At the corner's edges the neighbour inside the corner speaks for the surface:
+/// a neighbour outside it reads the edge texel's own depth and stands for the edge texel's own
+/// pixel, so it would always look nearer and leave no distance to divide by.
 fn depth_slope(texel: vec2i, depth: f32) -> vec2f {
+    let last = vec2i(settings.corners.zw) - 1;
     let x = vec2i(1, 0);
     let y = vec2i(0, 1);
     let left = depth - depth_at(texel - x);
     let right = depth_at(texel + x) - depth;
     let up = depth - depth_at(texel - y);
     let down = depth_at(texel + y) - depth;
-    let across = select(right, left, abs(left) < abs(right));
-    let along = select(down, up, abs(up) < abs(down));
-    return vec2f(across, along) / (texel_uv(texel + x + y) - texel_uv(texel));
+    let left_gap = select(abs(left), OUTSIDE, texel.x <= 0);
+    let right_gap = select(abs(right), OUTSIDE, texel.x >= last.x);
+    let up_gap = select(abs(up), OUTSIDE, texel.y <= 0);
+    let down_gap = select(abs(down), OUTSIDE, texel.y >= last.y);
+    let uv = texel_uv(texel);
+    let across = select(
+        right / (texel_uv(texel + x).x - uv.x),
+        left / (uv.x - texel_uv(texel - x).x),
+        left_gap < right_gap,
+    );
+    let along = select(
+        down / (texel_uv(texel + y).y - uv.y),
+        up / (uv.y - texel_uv(texel - y).y),
+        up_gap < down_gap,
+    );
+    // A corner one texel across or down has no neighbour on that axis, and so no slope along it.
+    return select(vec2f(0.0), vec2f(across, along), last > vec2i(0));
 }
 
-/// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth`, past
-/// its contact shadows: 1 for all of it, and 1 where contact shadows do not draw.
-fn contact_light(texel: vec2i, depth: f32) -> f32 {
+/// The share of the sun that reaches the surface at `texel`, whose copied depth is `depth` and
+/// whose depth slope is `slope` (`depth_slope`), past its contact shadows: 1 for all of it, and 1
+/// where contact shadows do not draw.
+fn contact_light(texel: vec2i, depth: f32, slope: vec2f) -> f32 {
     let steps = u32(settings.march.x);
     if steps == 0u || depth <= 0.0 {
         return 1.0;
@@ -381,7 +413,6 @@ fn contact_light(texel: vec2i, depth: f32) -> f32 {
     let depths = vec2f(near.z / near.w, far.z / far.w);
     let thickness = settings.march.y;
     let bias = CONTACT_BIAS * -start.z;
-    let slope = depth_slope(texel, depth);
     let jitter = gradient_noise(texel);
     // Every texel runs the same steps, as the step count comes from the settings: a loop whose
     // count differs between the pixels of a work group runs wrongly on Adreno 830's driver.

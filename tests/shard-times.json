@@ -4,7 +4,7 @@
 			"abort.spec.ts": 3,
 			"addon-tasks.spec.ts": 1,
 			"animation.spec.ts": 1,
-			"ao-edges.spec.ts": 2,
+			"ao-shade.spec.ts": 2,
 			"assets.spec.ts": 3,
 			"batch-uncull.spec.ts": 1,
 			"beam-steady.spec.ts": 2,
@@ -123,10 +123,16 @@
 				"the animator switches a layer with an inertial transition, single-threaded": 4,
 				"the animator switches a layer with an inertial transition, sketch on the main thread": 4
 			},
-			"ao-edges.spec.ts": {
+			"ao-shade.spec.ts": {
 				"ambient occlusion draws no dark dots along the bottom row and right column on compat": 14,
 				"ambient occlusion draws no dark dots along the bottom row and right column on webgl2": 16,
-				"ambient occlusion draws no dark dots along the bottom row and right column on webgpu": 31
+				"ambient occlusion draws no dark dots along the bottom row and right column on webgpu": 31,
+				"ambient occlusion keeps a picture one or two pixels high lit on compat": 21,
+				"ambient occlusion keeps a picture one or two pixels high lit on webgl2": 14,
+				"ambient occlusion keeps a picture one or two pixels high lit on webgpu": 24,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on compat": 21,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on webgl2": 16,
+				"ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on webgpu": 23
 			},
 			"assets.spec.ts": {
 				"the sketch loads files and makes textures, on webgl2, drawing on the main thread": 2,
