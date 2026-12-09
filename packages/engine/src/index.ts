@@ -5,14 +5,21 @@ export type {
 	Debug,
 	DebugGridOptions,
 	DebugLightOptions,
+	DebugMetalEnvironment,
+	DebugStartOptions,
 	DebugView,
 	DebugViewName,
+	PixelProbe,
+	PixelProbeEnvironment,
+	PixelProbeMap,
+	PixelProbeVerdict,
 } from './debug/debug';
 export type { FrameStats, FrameStatsStep, FrameStatsThread } from './debug/stats';
 export type { StatsCorner, StatsOverlayOptions } from './debug/stats-options';
 export type { EngineDebugView } from './debug/view-names';
 export { EngineError } from './errors/engine-error';
 export type { ErrorCode } from './errors/fixes';
+export type { EngineWarning, WarningCode } from './errors/warnings';
 export type { ShaderFeature } from './generated/shader-features';
 export type { DrawPathReason } from './gpu/webgpu/draw-path-probe';
 /**
@@ -141,7 +148,17 @@ export type {
 	SkyLayerValues,
 	SkyOptions,
 } from './scene/background';
-export type { LightMapData, LightMapEncoding } from './scene/baked-light';
+export type {
+	LightMapAxisStats,
+	LightMapData,
+	LightMapDirectionStats,
+	LightMapEncoding,
+	LightMapMemory,
+	LightMapMetadata,
+	LightMapPayloadStats,
+	LightMapRadianceStats,
+	LightMapReport,
+} from './scene/baked-light';
 export type { ChunkRowData, ChunkRowWriter } from './scene/chunk-rows';
 export type { ColorInput } from './scene/color';
 export type { CacheStore, DerivedCache } from './scene/derived-cache';
@@ -212,6 +229,13 @@ export {
 export type { LightImagePixels } from './scene/light-images';
 export type { BakeProbesOptions, LightProbeGridOptions } from './scene/light-probes';
 export { bakeProbes, LightProbeGridData, ProbeBake } from './scene/light-probes';
+export type {
+	LightingCheck,
+	LightingReport,
+	LightingReportMaterial,
+	LightingReportMesh,
+	LightPath,
+} from './scene/lighting';
 export type {
 	LineBatch,
 	LineMaterial,
@@ -329,6 +353,7 @@ export type {
 	MapUvTransforms,
 	Material,
 	MaterialFeatures,
+	MaterialName,
 	MaterialOptions,
 	Materials,
 	MeshArrays,

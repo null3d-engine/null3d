@@ -211,6 +211,12 @@ export interface CoreGlue extends CoreErrors {
 	/** Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. */
 	setMemoryMaximum(mib: number): void;
 	/**
+	 * The bytes that a large request can still take under the memory's declared maximum: the
+	 * maximum less the static part, the heap's reserve for small requests and what the allocations
+	 * hold now. -1 for a memory without a maximum.
+	 */
+	heapRoom(): number;
+	/**
 	 * For a test: with `fill`, fills the heap until a small request spends its reserve. Without it,
 	 * frees what the fills took, as a page frees memory. Returns whether the reserve is spent.
 	 */
@@ -643,6 +649,38 @@ export interface CoreGlue extends CoreErrors {
 	 * the frame being recorded may still draw them.
 	 */
 	materialsWaiting(): number;
+	/**
+	 * The address of a live material's row, `SIZE_MATERIAL_BYTES` bytes that the `MATERIAL_PARAM_*`
+	 * codes place, as the sketch last set them, or 0 for a material that is not live. Read it before
+	 * the next call into the engine, which may move the row.
+	 */
+	materialRow(material: number): number;
+	/** A live material's `MATERIAL_FEATURE_*` bits, or 0 for a material that is not live. */
+	materialFeatures(material: number): number;
+	/**
+	 * What the pair of a mesh and a material, by engine ids, takes light from, whatever debug view
+	 * draws: the `PAIR_LIGHT_*` bits, or 0 for a pair that no pipeline draws.
+	 */
+	pairLight(mesh: number, material: number): number;
+	/**
+	 * 1 when the range of the light in row `light` meets the world bounding sphere of the object
+	 * `handle`, as the last transform update placed both, else 0. A light without a range reaches
+	 * every object.
+	 */
+	lightReaches(light: number, handle: number): number;
+	/**
+	 * The gap in meters from the point or spot light in row `light` to the world bounding sphere of
+	 * the object `handle`, as the last transform update placed both, and 0 when the light lies
+	 * inside it. Answers -1 when the light is of another kind or the object is gone.
+	 */
+	shadowGap(light: number, handle: number): number;
+	/** The radius in meters of the world bounding sphere of the object `handle`, or 0 when gone. */
+	worldRadius(handle: number): number;
+	/**
+	 * 1 when a reflection probe at an intensity above 0 lights some of the world bounding sphere of
+	 * the object `handle`, as the last transform update placed it, else 0.
+	 */
+	probesReach(handle: number): number;
 	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
 	 * `mipmaps` has the GPU make the mip levels; without it, `levels` is the mip levels that its data
@@ -1361,6 +1399,13 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setDebugView(view: number): number;
 	/**
+	 * Forces the values of every material row that the GPU reads, from the next frame on, by the
+	 * bits of `DEBUG_ROWS_*` in `switches`: light-map intensity 0, no light-map direction, and every
+	 * metal's environment strength 0 or at least 1. 0 gives the GPU the materials' own values. The
+	 * core's rows keep the sketch's values.
+	 */
+	setDebugRows(switches: number): number;
+	/**
 	 * Draws every mesh of the main pass with the material whose id is `material` in place of its
 	 * own, or with its own materials with 0, from the next frame on.
 	 */
@@ -1520,6 +1565,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'drawListWords',
 	'updateMemoryRegister',
 	'setMemoryMaximum',
+	'heapRoom',
 	'fillHeapForTest',
 	'memoryAreas',
 	'reserveDebugLines',
@@ -1601,6 +1647,13 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'moveMaterialUser',
 	'materialsTaken',
 	'materialsWaiting',
+	'materialRow',
+	'materialFeatures',
+	'pairLight',
+	'lightReaches',
+	'shadowGap',
+	'worldRadius',
+	'probesReach',
 	'createTexture',
 	'createVolumeTexture',
 	'createCubeTexture',
@@ -1754,6 +1807,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',
+	'setDebugRows',
 	'setOverrideMaterial',
 	'setDecalLayers',
 	'initAnimations',

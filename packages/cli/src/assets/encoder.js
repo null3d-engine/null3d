@@ -7,8 +7,9 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
-import { centerMask, gutterChanged, gutterShare, islandMasks, padIslands } from './padding.js';
+import { centerMask, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
+import { seamMeasure, wrapOf } from './seams.js';
 
 /** @import { Pixels } from './images.js' */
 /** @import { CoverageGroup } from './padding.js' */
@@ -161,6 +162,20 @@ function transcoderFolder() {
 /** The bytes of a KTX2 file's header up to its height. */
 const KTX2_SIZE_END = 28;
 
+/** The bytes of a KTX2 file's header up to its level count. */
+const KTX2_LEVELS_END = 44;
+
+/**
+ * The mip levels that a KTX2 file stores, at least one: a count of 0 asks the reader to make them.
+ *
+ * @param {Uint8Array} ktx2
+ */
+function storedLevels(ktx2) {
+	if (ktx2.byteLength < KTX2_LEVELS_END) return 1;
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	return Math.max(1, view.getUint32(40, true));
+}
+
 /**
  * The width and height of a KTX2 file's top level, from its header, or 0 x 0 for a file too short
  * to hold them.
@@ -251,30 +266,38 @@ async function sourcePixels(bytes, mimeType) {
  * @param {TextureKind} kind
  * @param {number} width The texture's width.
  * @param {number} height The texture's height.
- * @returns {{ pixels: Pixels, gutter: number | null, mask?: Uint8Array }} The texture's pixels,
- *   the share of the source's texels that are gutter, and the texture's island mask; the share
- *   is null with no triangles or no island texel.
+ * @returns {{ pixels: Pixels, gutter: number | null, mask?: Uint8Array, islands?: Uint8Array }}
+ *   The texture's pixels, the share of the source's texels that are gutter, and the texture's
+ *   fill and island masks; the share is null with no triangles or no island texel.
  */
 function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const { islands, mask } = islandMasks(job.coverage, image, job.mimeType !== 'image/png');
+	const { islands, mask, first } = islandMasks(job.coverage, image, job.codec);
 	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	// Island texels that the fill does not copy keep their colors: at the source's size from the
 	// source, and at another size from the island texels under them. At another size, only the
-	// texels whose centers the triangles cover there count as island.
-	let keep = shrunk.image === image ? islands : shrunk.mask;
+	// texels whose centers the triangles cover there count as island, and the shrink has left out
+	// the dark texels that the fill would give the island's colors first.
+	const same = shrunk.image === image;
+	let keep = same ? islands : shrunk.mask;
 	let from = shrunk.image;
-	if (shrunk.image !== image && islands.some((island, t) => island === 1 && mask[t] === 0)) {
+	if (!same && islands.some((island, t) => island === 1 && mask[t] === 0)) {
 		const whole = resizeIslands(image, islands, width, height, srgb);
 		const centers = centerMask(job.coverage, width, height);
 		keep = whole.mask.map((island, t) => island & /** @type {number} */ (centers[t]));
 		from = whole.image;
 	}
-	padIslands(shrunk.image, { islands: keep, mask: shrunk.mask }, job.padding, kind, from);
-	return { pixels: shrunk.image, gutter: gutterShare(islands) ?? 1, mask: shrunk.mask };
+	const masks = { islands: keep, mask: shrunk.mask, first: same ? first : undefined };
+	padIslands(shrunk.image, masks, job.padding, kind, from);
+	return {
+		pixels: shrunk.image,
+		gutter: gutterShare(islands) ?? 1,
+		mask: shrunk.mask,
+		islands: keep,
+	};
 }
 
 /**
@@ -306,15 +329,13 @@ export async function texturePixels(job) {
 /**
  * The top level of a KTX2 input with its gutter filled, at the texture's size, or why the input
  * should stay as it is: the transcoder cannot read it, it holds sRGB colors where the slot reads
- * linear values or the other way round, or the fill changes too little of its gutter to pay for
- * a second encode, as in a texture that the tool padded before.
+ * linear values or the other way round, or its fill leaves no texel that a mip level would show
+ * beside an island. A padding mark in the file never decides; the pixels do.
  *
  * @param {TextureJob} job
  * @returns {Promise<ReturnType<typeof textureFrom> | string>}
  */
 async function ktx2Texture(job) {
-	const marked = paddingMark(job.bytes);
-	if (marked > 0 && marked >= (job.padding ?? 0)) return 'the tool padded it before';
 	let decoded;
 	try {
 		decoded = await decodeKtx2(job.bytes);
@@ -330,9 +351,18 @@ async function ktx2Texture(job) {
 			? source.data.slice()
 			: resizeImage(source, width, height, srgb).data;
 	const texture = textureFrom(source, job);
-	if (!texture.mask || !gutterChanged(before, texture.pixels.data, texture.mask, width))
-		return 'padding changes too little of it';
-	return texture;
+	if (!texture.mask || !texture.islands) return 'no triangle reads it, or texture padding is off';
+	const seam = seamMeasure(
+		{ width, height, data: before },
+		texture.pixels,
+		texture.islands,
+		job.padding ?? 0,
+		/** @type {import('./padding.js').ImageFormat} */ (job.unbakedCodec ?? job.codec),
+		storedLevels(job.bytes),
+		wrapOf(/** @type {CoverageGroup[]} */ (job.coverage)),
+		job.kind,
+	);
+	return seam.dark > 0 ? texture : 'no dark texel between its islands needs a second encode';
 }
 
 /**

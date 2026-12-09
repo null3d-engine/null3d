@@ -1074,6 +1074,16 @@
       "detect": "\\balphaHash\\s*[:=]"
     },
     {
+      "id": "mat-name",
+      "category": "Materials",
+      "three": "material.name",
+      "status": "changed",
+      "target": "materials.standard({ name }), and the same option on every material; material.name reads it",
+      "notes": "The name is fixed when the material is created, so an assignment after it becomes the `name` option. A glTF file's material keeps the file's name, as `GLTFLoader` gives it. The scene's lighting report, its warnings and its errors show the name, and a material without one shows as `material <n>`.",
+      "docs": "api/materials",
+      "detect": "\\bmaterial\\.name\\s*="
+    },
+    {
       "id": "mat-wireframe",
       "category": "Materials",
       "three": "material.wireframe = true",
@@ -1183,7 +1193,7 @@
       "three": "material.lightMap / lightMapIntensity, with the light map texture's offset and repeat",
       "status": "changed",
       "target": "materials.standard({ lightMap, lightMapIntensity, lightMapOffset, lightMapRepeat }), and material.setMaps({ lightMap }) on a material that exists",
-      "notes": "The light map adds baked light to the ambient light, times `lightMapIntensity`. The texture's offset and repeat become `lightMapOffset` and `lightMapRepeat`, which `set` changes. Where three.js assigns `material.lightMap`, call `material.setMaps({ lightMap })`: the material changes in place, and no new one takes a place. The engine computes `uv × repeat + offset` for the light map alone, and the other maps keep their transform. A material with a clear coat, a sheen, iridescence or anisotropy takes no light map.",
+      "notes": "The light map adds baked light to the ambient light, times `lightMapIntensity`. The texture's offset and repeat become `lightMapOffset` and `lightMapRepeat`, which `set` changes. Where three.js assigns `material.lightMap`, call `material.setMaps({ lightMap })`: the material changes in place, and no new one takes a place. The engine computes `uv × repeat + offset` for the light map alone, and the other maps keep their transform. As in three.js, a light-mapped surface also takes the environment's diffuse light; `environmentDiffuse: false` drops it and keeps the reflections. A map that bakes a crevice near black can give every texel a least light with `lightMapMinRadiance`, in the units of the file's decoded radiance, which has no three.js counterpart. A material with a clear coat, a sheen, iridescence or anisotropy takes no light map.",
       "details": "Load the map with `uvSet: 1` where three.js sets its channel to 1, or with `assets.loadLightMap(url, { uvSet: 1 })` for a split baked light file.",
       "docs": "api/materials",
       "detect": "\\blightMap(Intensity)?\\b"
@@ -1613,8 +1623,8 @@
       "category": "Helpers and debugging",
       "three": "three.js's Inspector add-on or developer tools extension, or code that walks scene.children to find an object while debugging",
       "status": "changed",
-      "target": "?inspect on the page in a development build; engine.inspect(call, args) from page code; bunx @null3d/cli mcp for a coding agent",
-      "notes": "The `?inspect` panel lists the scene as a tree and outlines the object that you select. It shows and changes the object's transform, and a mesh's base color, roughness, metalness and opacity. A change lasts until the page reloads, so copy the final values into the sketch. All three work in a development build only, because a production build leaves the channel out.",
+      "target": "?inspect on the page in a development build; engine.inspect(call, args) from page code; debug.probePixel(x, y) in a sketch; bunx @null3d/cli mcp for a coding agent",
+      "notes": "The `?inspect` panel lists the scene as a tree and outlines the object that you select. It shows and changes the object's transform, and a mesh's base color, roughness, metalness and opacity. A change lasts until the page reloads, so copy the final values into the sketch. `debug.probePixel` reports what one pixel draws: the light map's radiance and direction, the weight and the environment's share, and the light path, with a verdict that names why a surface is dark. All three work in a development build only, because a production build leaves the channel out.",
       "details": "`engine.inspect` runs the same calls from code, and the page answers capture itself with `{ png, bytes }`. The MCP server gives a coding agent the same calls, frame captures and the frame figures. A held page or a replay opens no panel.",
       "docs": "guides/debugging",
       "detect": "__THREE_DEVTOOLS__|from\\s+['\"][^'\"]*/inspector/Inspector(\\.js)?['\"]"

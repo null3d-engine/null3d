@@ -41,6 +41,12 @@ Without lights, a standard material draws black, apart from its emissive color. 
 
 Every material on this page draws on WebGPU, WebGPU's compatibility mode and WebGL2.
 
+## Material names
+
+Every create call takes a `name`, and `material.name` gives it. The scene's [lighting report](scene.md#the-lighting-report), its warnings and its errors show it, so a test can find a material by its name. The name is fixed when the material is created.
+
+A material from a model file takes the file's name for it. A material without a name shows as `material <n>`, with its number among the engine's materials.
+
 <details>
 <summary>Technical details: how the GPU paths differ</summary>
 
@@ -69,14 +75,16 @@ Roughness and metalness.
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
 | `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
+| `lightMapMinRadiance` | 0 or more | 0 | The least light that the light map's texels draw, in the file's decoded light. It lifts a bake's darkest texels without a re-bake |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start |
 | `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch |
 | `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Change it with a light map of the other kind that [`setMaps`](#changing-the-maps) gives |
 | `ior` | 1 or more | 1.5 | The index of refraction of the non-metallic part. It sets how much light the surface reflects head on |
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
-| `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
+| `envIntensity` | 0 or more | 1 | The factor of the light around the surface: the scene environment's light and the reflection probes' light, their reflections and their diffuse light alike. It multiplies the intensity that `scene.setEnvironment` gives. It does not scale the light probe grid |
 | `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. |
+| `environmentDiffuse` | `true` or `false` | `true` | Whether the surface takes the diffuse light of the environment, the reflection probes and the light probe grid. `false` drops it and keeps their reflections, for a surface whose light map holds that light. It keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which `quality.set({ bounceRays: 0 })` turns off. See [Indoor metals](../guides/baked-light-data.md#indoor-metals) |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](material-layers.md#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
@@ -164,9 +172,25 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 A mesh without a second set gives its first set to such a map.
 
-A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates.
+A light map adds baked light to the ambient light. A bake often places its light map on each mesh with its own scale and offset, which `lightMapOffset` and `lightMapRepeat` give; the other maps keep their coordinates. A light map's file scale takes a number of the material's row beside the map's transforms, which grew the row from 592 bytes to 608.
 
-A directional light map also stores the light's direction at each texel. Give the map's `directionTexture` as `lightMapDirection`. That is the light map's own texture, and the material's normal map bends the baked light, so relief faces the light of the bake and turns away from it. The direction sits in the texture's second mip level, at half the radiance's sides, and the engine reads the radiance at level 0 alone. `assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
+A light map lights the diffuse color alone, so a metal takes nothing from it. By default, a light-mapped surface also takes the diffuse light of the environment and the probes. three.js does the same. `environmentDiffuse: false` drops that diffuse light and keeps the reflections, so the map's light does not count twice.
+
+The option keeps the [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), which is not the environment's light. Where the bake holds the room's bounced light, the bounce light adds it a second time. Where that shows, turn it off for the page with `quality.set({ bounceRays: 0 })`.
+
+[Indoor metals](../guides/baked-light-data.md#indoor-metals) shows a room lit this way.
+
+A directional light map also stores the light's direction at each texel. Give the map's `directionTexture`, which is the light map's own texture, as `lightMapDirection`. The material's normal map then bends the baked light, so relief faces the light of the bake and turns away from it.
+
+A direction below the surface or of zero length does not darken the light. The weight is `(1 + s·u) / (1 + n·u)`. Here `n` is the mesh's unit normal.
+
+With flat shading it is the triangle's face normal, and on a double-sided back face it is turned toward the camera. The shaded normal after the normal map is `s`.
+
+The stored direction is `d`. Its mirror into the mesh's hemisphere is `m`. The lean of `m` toward `n`, when `d` is shorter than a quarter of unit length, is `v`. The unit vector `u` is `v` divided by its length.
+
+[The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the steps. The direction sits in the texture's second mip level, at half the radiance's sides, and the engine reads the radiance at level 0 alone.
+
+`assets.loadLightMap` reads a directional map from a [baked light file](../guides/baked-light-data.md). A material made from a model for Needle's viewer takes that model's light maps with their RGBM decode.
 
 A normal map takes its frame from the mesh's tangents when the mesh has them, as `geometry.fromArrays` with `computeTangents` makes them. Otherwise the shader finds the frame from how the positions and the coordinates change between pixels.
 
@@ -186,7 +210,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 
 Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
 
@@ -212,7 +236,7 @@ floor.set({ lightMapRepeat: [0.5, 0.5], lightMapOffset: [0.5, 0] });
 
 It takes the maps of the Texture maps table and `lightMapDirection`. The bump map, the displacement map and `parallax` stay as the material was created. The other maps follow the rules of a new material, so the material draws as one created with them would:
 
-- A light map's `scale` multiplies the material's `lightMapIntensity`. A light map with another scale keeps the intensity that you gave.
+- A light map's `scale` multiplies the material's `lightMapIntensity`. A light map with another scale keeps the intensity that you gave. It also keeps `lightMapMinRadiance`, which counts in the file's decoded light and is written again divided by the new scale.
 - A light map that goes takes its direction with it, unless the call gives a direction too. The light map's placement and decode stay in the material for the next light map.
 - A map that comes to fill a slot takes its own entry of `mapUvTransforms`, or else `uvTransform`.
 - Some maps need a feature that a material gets only at creation. A layer's map needs its layer: a coat, sheen, iridescence or anisotropy. A `transmissionMap` or `thicknessMap` needs `transmission`, and the diffuse transmission maps need `diffuseTransmission`. Create the material with the feature, even as `clearcoat: 0`, to change such a map later.
@@ -258,6 +282,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
 | `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `name` | All | `material <n>` | The material's name, which `material.name` gives and the lighting report shows. See [Material names](#material-names) |
 | `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
 A material with `vertexColors` draws a mesh without colors in its base color alone. The kind of material, standard or unlit, is fixed too.

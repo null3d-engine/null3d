@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
+import {
+	directionLevelSize,
+	lightMapMemory,
+	NEAR_BLACK_RADIANCE,
+} from '../../baked-light/stats.js';
+import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -9,6 +15,8 @@ import {
 	BACKGROUND_VALUE_SUN_POSITION,
 	TEXTURE_FORMAT_HALF_FLOAT,
 	TEXTURE_STAT_MAX_SIZE,
+	TEXTURE_STAT_MEMORY_BUDGET,
+	TEXTURE_STAT_MEMORY_FLOOR,
 	TEXTURE_STAT_TEXTURE_BYTES,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
@@ -17,6 +25,7 @@ import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
 import { Environment } from './environment';
+import { toHalfFloat } from './half-float';
 import { LightProbeGridData } from './light-probes';
 import { CoreMemory } from './memory';
 import { ResidencyGroups } from './residency';
@@ -93,8 +102,11 @@ function fakeTextures() {
 	const datas: TextureData[] = [];
 	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
+	// The texture memory as a load sees it: no budget.
+	const memory = { budgetBytes: 0 };
 	const textures = {
 		residency: new ResidencyGroups(),
+		memory,
 		maxSize: 4096,
 		useDefaultCacheStore() {},
 		cacheNamespace: async () => undefined,
@@ -139,17 +151,61 @@ function fakeTextures() {
 		setImage(texture: Texture, image: ImageBitmap, premultiplied: number) {
 			set.push([texture, image, premultiplied]);
 		},
+		memoryFloorBytes: () => 0,
 	} as unknown as Textures;
-	return { textures, made, reloads, set, datas, dataLevels, volumes };
+	return { textures, made, reloads, set, datas, dataLevels, volumes, memory };
+}
+
+/**
+ * The metadata of a light map whose payloads are `radiance.bin` and, with `direction`, a direction
+ * file at the radiance's size, `direction.bin`.
+ */
+function lightMapJson(
+	width: number,
+	height: number,
+	encoding: 'rgb8' | 'rgba16float',
+	{ direction = false }: { direction?: boolean } = {},
+): string {
+	return JSON.stringify({
+		format: 'null3d.baked-light',
+		version: 2,
+		kind: 'light-map',
+		width,
+		height,
+		encoding,
+		radianceFile: 'radiance.bin',
+		...(direction ? { directionFile: 'direction.bin' } : {}),
+	});
+}
+
+/** A direction payload of `texels` texels that each point straight up. */
+function unitDirections(texels: number): Uint8Array {
+	const bytes = new Uint8Array(texels * 3);
+	for (let at = 1; at < bytes.length; at += 3) bytes[at] = 127;
+	return bytes;
+}
+
+/** The model makers of a loader whose engine memory has `room` bytes left under its maximum. */
+function roomFor(room: number): ModelMakers {
+	return { core: { glue: { heapRoom: () => room } } } as unknown as ModelMakers;
+}
+
+/** Fails a question about a texture that the stand-in core does not hold. */
+function notLive(texture: number): never {
+	throw new Error(`texture ${texture} is not live`);
 }
 
 /**
  * The engine's own textures over a core that stands in for the engine core, with room for one
- * texture of `side` texels a side and its levels. The core counts each texture's bytes as the
- * engine core does: every level that it holds, at four bytes a texel, or eight for half floats.
+ * texture of `side` texels a side and its levels, and a texture memory budget of `budget` bytes,
+ * or none for 0. The core counts each texture's bytes as the engine core does: every level that
+ * it holds, at four bytes a texel, or eight for half floats. Its textures come from data, which
+ * the budget never shrinks, so its memory floor is their sum. As the engine core does, it fails a
+ * question about a texture that was destroyed, and never gives its handle to another texture.
  */
-function stubbedTextures(side: number) {
+function stubbedTextures(side: number, budget = 0) {
 	const bytes = new Map<number, number>();
+	let handles = 0;
 	const glue = {
 		createTexture: (
 			width: number,
@@ -159,7 +215,7 @@ function stubbedTextures(side: number) {
 			_mips: boolean,
 			levels: number,
 		) => {
-			const handle = bytes.size + 1;
+			const handle = ++handles;
 			const texel = format === TEXTURE_FORMAT_HALF_FLOAT ? 8 : 4;
 			let total = 0;
 			for (let k = 0; k < levels; k++)
@@ -168,12 +224,20 @@ function stubbedTextures(side: number) {
 			return handle;
 		},
 		setTextureData: () => 1024,
+		destroyTexture: (texture: number) => {
+			bytes.delete(texture);
+			return 0;
+		},
 		textureStat: (field: number, texture: number) =>
 			field === TEXTURE_STAT_TEXTURE_BYTES
-				? (bytes.get(texture) ?? 0)
+				? (bytes.get(texture) ?? notLive(texture))
 				: field === TEXTURE_STAT_MAX_SIZE
 					? side
-					: 0,
+					: field === TEXTURE_STAT_MEMORY_BUDGET
+						? budget
+						: field === TEXTURE_STAT_MEMORY_FLOOR
+							? [...bytes.values()].reduce((sum, held) => sum + held, 0)
+							: 0,
 		lastErrorCode: () => 0,
 		lastErrorDetail: () => 0,
 	} as unknown as CoreGlue;
@@ -253,6 +317,16 @@ describe('assets', () => {
 		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
 		expect(await codeOf(model.loadGltf('/model.gltf', { priority: -200 }))).toStartWith(
 			'E1208: assets.loadGltf() got the priority -200: give a whole number from -128 to 127.',
+		);
+		expect(fetched).toEqual([]);
+	});
+
+	test("a model's light-map check that is no mode throws E1208 before it downloads", async () => {
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		fetched.length = 0;
+		const loud = 'loud' as unknown as 'warn';
+		expect(await codeOf(model.loadGltf('/model.gltf', { lightMapUvCheck: loud }))).toStartWith(
+			`E1208: assets.loadGltf() got the lightMapUvCheck "loud": give 'warn', 'error' or 'off'.`,
 		);
 		expect(fetched).toEqual([]);
 	});
@@ -1019,6 +1093,242 @@ describe('baked light files', () => {
 		expect(fetched).toHaveLength(0);
 	});
 
+	test('refuses a report or a directionCheck that it does not know, before it downloads', async () => {
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		const report = 'yes' as unknown as boolean;
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { report }))).toBe(
+			'E1208: assets.loadLightMap() got the report yes: give true or false.',
+		);
+		const directionCheck = 'loud' as unknown as 'warn';
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { directionCheck }))).toBe(
+			`E1208: assets.loadLightMap() got the directionCheck "loud": give 'warn', 'error' or 'off'.`,
+		);
+		expect(fetched).toHaveLength(0);
+	});
+
+	test('gives the metadata with the members it does not read, and the report it asks for', async () => {
+		const answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"kind": "light-map",',
+			'"kind": "light-map",\n\t"sourceRoomSha256": "c0ffee",\n\t"bake": { "samples": 512 },',
+		);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const plain = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+			);
+			expect(plain.metadata).toMatchObject({
+				format: 'null3d.baked-light',
+				width: 2,
+				sourceRoomSha256: 'c0ffee',
+				bake: { samples: 512 },
+			});
+			expect(Object.isFrozen(plain.metadata.bake)).toBe(true);
+			expect(plain.report).toBeUndefined();
+			expect(plain.warnings).toEqual([]);
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			// The fixture's four texels are lit, and its one direction texel points up.
+			expect(map.report?.file.radiance).toEqual({
+				width: 2,
+				height: 2,
+				texels: 4,
+				zero: 0,
+				zeroShare: 0,
+				enclosed: 0,
+				minRadiance: NEAR_BLACK_RADIANCE,
+				nearBlack: 0,
+				nearBlackShare: 0,
+				nonFinite: 0,
+			});
+			expect(map.report?.loaded.direction).toMatchObject({
+				width: 1,
+				height: 1,
+				zero: 0,
+				lengthMin: 127,
+				y: { min: 127, max: 127, mean: 127 },
+			});
+			expect(map.report?.memory).toMatchObject({
+				radianceLevelBytes: 16,
+				directionLevelBytes: 4,
+				gpuBytes: 20,
+			});
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("counts the near-black texels in the report, at the module's line, with no warning", async () => {
+		const answers: Answers = served();
+		// Bytes 7 and 8 on every channel, byte 7 on blue alone, and a lit texel. The asset tool's
+		// lightmap-report test reads the same four texels.
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			7, 7, 7, 8, 8, 8, 0, 0, 7, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({
+					zero: 0,
+					minRadiance: NEAR_BLACK_RADIANCE,
+					nearBlack: 2,
+					nearBlackShare: 0.5,
+				});
+			expect(map.warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("counts the near-black texels after the map's scale", async () => {
+		const answers: Answers = served();
+		// At a scale of 4, byte 1 stays below the line, and bytes 4 and 2 rise above it. At scale 1
+		// all three lie below it.
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"scale": 1,',
+			'"scale": 4,',
+		);
+		answers['https://game.example/light/radiance.bin'] = new Uint8Array([
+			4, 4, 4, 1, 1, 1, 0, 0, 2, 200, 150, 100,
+		]);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 1, nearBlackShare: 0.25 });
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('counts a texel that is not finite in the report, without a warning', async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"encoding": "rgb8",',
+			'"encoding": "rgba16float",',
+		);
+		const bytes = new Uint8Array(4 * 8);
+		const words = new DataView(bytes.buffer);
+		for (let texel = 0; texel < 4; texel++) {
+			for (let channel = 0; channel < 3; channel++)
+				words.setUint16(texel * 8 + channel * 2, toHalfFloat(0.5), true);
+			words.setUint16(texel * 8 + 6, toHalfFloat(1), true);
+		}
+		// A NaN in the first texel, and an infinity in the second.
+		words.setUint16(0, 0x7e00, true);
+		words.setUint16(8, 0x7c00, true);
+		answers['https://game.example/light/radiance.bin'] = bytes;
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ report: true },
+			);
+			// A texel that is not finite is neither zero nor near-black, and the load warns of neither.
+			for (const stats of [map.report?.file.radiance, map.report?.loaded.radiance])
+				expect(stats).toMatchObject({ zero: 0, nearBlack: 0, nonFinite: 2 });
+			expect(map.warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('raises W1444 and W1445 from the metadata, before the payloads download', async () => {
+		serve({
+			'https://game.example/light/light-map.json': fixture('light-map').replace(
+				'"kind": "light-map",',
+				'"kind": "light-map",\n\t"proofOnly": true,',
+			),
+		});
+		const { textures } = fakeTextures();
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// The payloads are missing, so the load fails after the two warnings.
+			expect(
+				await codeOf(new Assets(textures, PAGE, roomFor(10)).loadLightMap('/light/light-map.json')),
+			).toStartWith('E1411');
+			const printed = warn.mock.calls.map((call) => String(call[0]));
+			expect(printed).toHaveLength(2);
+			expect(printed[0]).toBe(
+				'null3D W1444: proof-only light map; do not judge the venue: https://game.example/light/light-map.json. Its metadata sets proofOnly to true, which a bake leaves out of its final maps.',
+			);
+			expect(printed[1]).toStartWith(
+				'null3D W1445: light map https://game.example/light/light-map.json: its two levels need 20 bytes of engine memory, past the 10 bytes that the memory has left under its maximum, so the load can fail for lack of memory',
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('a development load lists W1441 for a zero direction under lit radiance', async () => {
+		const answers = served();
+		answers['https://game.example/light/direction.bin'] = Buffer.alloc(3);
+		serve(answers);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const map = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+			);
+			expect(map.warnings.map((warning) => warning.code)).toEqual(['W1441']);
+			expect(warn.mock.calls[0]?.[0]).toBe(`null3D W1441: ${map.warnings[0]?.message}`);
+			const off = await new Assets(fakeTextures().textures, PAGE).loadLightMap(
+				'/light/light-map.json',
+				{ directionCheck: 'off' },
+			);
+			expect(off.warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('directionCheck error refuses a map whose direction has a fault, with E1434', async () => {
+		const answers = served();
+		answers['https://game.example/light/direction.bin'] = Buffer.from([0, 90, 0]);
+		serve(answers);
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		expect(
+			await codeOf(assets.loadLightMap('/light/light-map.json', { directionCheck: 'error' })),
+		).toStartWith(
+			"E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: directionCheck 'error' refused it for W1442: 1 of 1 texels of its direction file are not unit vectors",
+		);
+	});
+
+	test("reads each payload name as an address from the metadata's, by the rule that the asset tool shares", async () => {
+		const answers: Answers = served();
+		answers['https://game.example/light/light-map.json'] = fixture('light-map')
+			.replace('"radiance.bin"', '"radiance.bin?v=2"')
+			.replace('"direction.bin"', '"/light/sub/../direction.bin"');
+		answers['https://game.example/light/radiance.bin?v=2'] = bytesOf('radiance.bin');
+		serve(answers);
+		await new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json');
+		expect(fetched).toContain('https://game.example/light/radiance.bin?v=2');
+		expect(fetched).toContain('https://game.example/light/direction.bin');
+		answers['https://game.example/light/light-map.json'] = fixture('light-map').replace(
+			'"radiance.bin"',
+			'"http://["',
+		);
+		serve(answers);
+		expect(
+			await codeOf(new Assets(fakeTextures().textures, PAGE).loadLightMap('/light/light-map.json')),
+		).toBe(
+			'E1434: assets.loadLightMap() could not read https://game.example/light/light-map.json: its file name "http://[" is not an address.',
+		);
+	});
+
 	test('reports each part of a split light map to onProgress', async () => {
 		const answers = served();
 		serve(answers);
@@ -1126,7 +1436,7 @@ describe('baked light files', () => {
 }
 `,
 			'https://game.example/light/large.bin': new Uint8Array(side * side * 3).fill(128),
-			'https://game.example/light/large-direction.bin': new Uint8Array(level * level * 3),
+			'https://game.example/light/large-direction.bin': unitDirections(level * level),
 		});
 		const { textures } = stubbedTextures(side);
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/large.json');
@@ -1135,8 +1445,177 @@ describe('baked light files', () => {
 		expect([map.texture.format, map.texture.colorSpace]).toEqual(['rgba8unorm', 'srgb']);
 		expect(map.texture.bytes / mib).toBe(80);
 		expect(map.texture.decodedBytes / mib).toBe(80);
+		expect(
+			lightMapMemory({
+				width: side,
+				height: side,
+				encoding: 'rgb8',
+				direction: true,
+				directionWidth: level,
+				directionHeight: level,
+			}).gpuBytes,
+		).toBe(map.texture.bytes);
 		expect(map.texture.bakeScale).toBe(0.261);
 		expect(map.directionTexture).toBe(map.texture);
+	});
+
+	test('the memory estimate gives the GPU bytes of the textures that the load makes', async () => {
+		const shapes = [
+			[5, 3],
+			[1, 1],
+			[1, 4],
+		] as const;
+		for (const [width, height] of shapes)
+			for (const encoding of ['rgb8', 'rgba16float'] as const)
+				for (const direction of [false, true]) {
+					const name = `${width}x${height}-${encoding}-${direction}`;
+					const texel = encoding === 'rgb8' ? 3 : 8;
+					serve({
+						[`https://game.example/light/${name}.json`]: lightMapJson(width, height, encoding, {
+							direction,
+						}),
+						'https://game.example/light/radiance.bin': new Uint8Array(width * height * texel).fill(
+							60,
+						),
+						'https://game.example/light/direction.bin': unitDirections(width * height),
+					});
+					const { textures } = stubbedTextures(8);
+					const map = await new Assets(textures, PAGE).loadLightMap(`/light/${name}.json`, {
+						padding: 0,
+					});
+					const made =
+						map.texture.bytes +
+						(map.directionTexture && map.directionTexture !== map.texture
+							? map.directionTexture.bytes
+							: 0);
+					const estimate = lightMapMemory({ width, height, encoding, direction, padding: 0 });
+					expect([name, estimate.gpuBytes]).toEqual([name, made]);
+					// The engine's public texture figures agree, level by level.
+					const format = encoding === 'rgb8' ? 'rgba8unorm' : 'rgba16float';
+					const [levelWidth, levelHeight] = directionLevelSize(width, height);
+					expect(estimate.radianceLevelBytes).toBe(textureBytes(format, width, height, 1, 1));
+					if (direction)
+						expect(estimate.radianceLevelBytes + estimate.directionLevelBytes).toBe(
+							width > 1 || height > 1
+								? textureBytes(format, width, height, 1, 2)
+								: textureBytes(format, width, height, 1, 1) +
+										textureBytes(format, levelWidth, levelHeight, 1, 1),
+						);
+				}
+	});
+
+	test('W1445 measures the map against the texture memory budget that the textures report', async () => {
+		serve({
+			'https://game.example/light/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+			'https://game.example/light/radiance.bin': new Uint8Array(8 * 8 * 3).fill(60),
+			'https://game.example/light/direction.bin': unitDirections(8 * 8),
+		});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// Four bytes a texel at 8 x 8 and at 4 x 4: 256 and 64 bytes.
+			const over = await new Assets(
+				stubbedTextures(8, 300).textures,
+				PAGE,
+				roomFor(-1),
+			).loadLightMap('/light/budget.json');
+			expect(over.texture.bytes).toBe(320);
+			expect(over.warnings.map((warning) => warning.code)).toEqual(['W1445']);
+			expect(over.warnings[0]?.message).toContain(
+				'its levels take 320 bytes of GPU memory, past the texture memory budget of 300 bytes, which drops no level of a light map',
+			);
+			// A budget that holds the map, and an engine memory without a maximum, raise nothing.
+			for (const budget of [320, 0]) {
+				const fits = await new Assets(
+					stubbedTextures(8, budget).textures,
+					PAGE,
+					roomFor(-1),
+				).loadLightMap('/light/budget.json');
+				expect(fits.warnings).toEqual([]);
+			}
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('W1445 weighs the textures that the budget cannot shrink against it, until each is destroyed', async () => {
+		serve({
+			'https://game.example/light/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+			'https://game.example/light/plain.json': lightMapJson(8, 8, 'rgb8'),
+			'https://game.example/light/radiance.bin': new Uint8Array(8 * 8 * 3).fill(60),
+			'https://game.example/light/direction.bin': unitDirections(8 * 8),
+			'https://game.example/elsewhere/budget.json': lightMapJson(8, 8, 'rgb8', { direction: true }),
+		});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// A directional map takes 320 bytes and a plain one 256, so two pass a budget of 500
+			// that each fits alone.
+			const { textures } = stubbedTextures(8, 500);
+			const assets = new Assets(textures, PAGE, roomFor(-1));
+			const first = await assets.loadLightMap('/light/budget.json');
+			expect(first.warnings).toEqual([]);
+			const second = await assets.loadLightMap('/light/budget.json');
+			expect(second.warnings.map((warning) => warning.code)).toEqual(['W1445']);
+			expect(second.warnings[0]?.message).toContain(
+				'its levels take 320 bytes of GPU memory, and the textures that the engine holds, at the fewest levels that the budget can leave them, and the light maps that it is loading take 320 bytes more, 640 bytes in all, past the texture memory budget of 500 bytes',
+			);
+			// A destroyed map gives its bytes back, and a map without a direction counts as one.
+			first.texture.destroy();
+			second.texture.destroy();
+			const plain = await assets.loadLightMap('/light/plain.json');
+			expect(plain.directionTexture).toBeUndefined();
+			expect(plain.warnings).toEqual([]);
+			const beside = await assets.loadLightMap('/light/budget.json');
+			expect(beside.warnings[0]?.message).toContain('take 256 bytes more, 576 bytes in all');
+			plain.texture.destroy();
+			beside.texture.destroy();
+			// So does a texture that the page makes from data, which the budget never shrinks.
+			const data = textures.fromData({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4) });
+			const after = await assets.loadLightMap('/light/budget.json');
+			expect(after.warnings[0]?.message).toContain('take 256 bytes more, 576 bytes in all');
+			data.destroy();
+			after.texture.destroy();
+			const third = await assets.loadLightMap('/light/budget.json');
+			expect(third.warnings).toEqual([]);
+			third.texture.destroy();
+			// A load in progress counts too, so of two loads at once only the later warns.
+			const together = await Promise.all([
+				assets.loadLightMap('/light/budget.json'),
+				assets.loadLightMap('/light/budget.json'),
+			]);
+			expect(together.map((map) => map.warnings.length)).toEqual([0, 1]);
+			for (const map of together) map.texture.destroy();
+			// A load whose payload is missing fails after its metadata, and gives its bytes back.
+			await expect(assets.loadLightMap('/elsewhere/budget.json')).rejects.toThrow();
+			expect((await assets.loadLightMap('/light/budget.json')).warnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('W1445 counts the levels of the loads in flight, so only the load past the room warns', async () => {
+		const answers: Answers = {};
+		for (const name of ['a', 'b', 'c'])
+			answers[`https://game.example/light/${name}.json`] = fixture('light-map');
+		serve(answers);
+		const { textures } = fakeTextures();
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			// Each map's levels take 20 bytes, and the engine memory has room for 50.
+			const assets = new Assets(textures, PAGE, roomFor(50));
+			const loads = await Promise.allSettled(
+				['a', 'b', 'c'].map((name) => assets.loadLightMap(`/light/${name}.json`)),
+			);
+			// The payloads are missing, so each load fails after its metadata's warnings.
+			expect(loads.map((load) => load.status)).toEqual(['rejected', 'rejected', 'rejected']);
+			const printed = warn.mock.calls.map((call) => String(call[0]));
+			expect(printed).toHaveLength(1);
+			expect(printed[0]).toContain(
+				'its two levels need 20 bytes of engine memory, and other light-map loads hold 40 bytes more until their uploads end, 60 bytes in all, past the 50 bytes that the memory has left under its maximum',
+			);
+			expect(printed[0]).toContain('https://game.example/light/c.json');
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('loads an rgba16float light map as a linear texture of half floats', async () => {
