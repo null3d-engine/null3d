@@ -2,7 +2,8 @@
 // from its start until the page says it has shown every state that it offers, then published on the
 // page where the tool that writes a narrowed build's list reads them. A thread that never answers
 // publishes nothing, so the tool refuses to write a partial list rather than let a page fail at run
-// time.
+// time. The words found so far go on a global of their own while the page runs, so a tool can wait
+// for a live page's set to stop growing without taking a partial set for the answer.
 
 /** The thread that draws in this mode: a worker, the sketch worker, or the page itself. */
 export type DrawingThread = 'render' | 'sketch' | 'page';
@@ -12,6 +13,8 @@ declare global {
 	interface Window {
 		/** The recorded permutation words, once the drawing thread has answered. */
 		__null3dPermutations?: number[];
+		/** The words that the drawing thread has found so far, which grow until it answers. */
+		__null3dPermutationsHeard?: number[];
 		/** Ends a live page's recording, so its tool reads the words once it has driven the page. */
 		__null3dStopRecording?: () => void;
 	}
@@ -29,12 +32,16 @@ export class PermutationRecording {
 	 */
 	answered(role: 'sketch' | 'render' | 'page', words: readonly number[]): void {
 		for (const word of words) this.add(word);
-		if (role === this.drawing) this.publish();
+		if (role === this.drawing) window.__null3dPermutations = this.sorted();
 	}
 
-	/** Takes a word as the drawing thread finds it, and publishes the growing set at once. */
+	/**
+	 * Takes a word as the drawing thread finds it, and shows the growing set at once. The set is not
+	 * the answer: a held frame's pipelines and a live page's later states add more words before the
+	 * drawing thread answers.
+	 */
 	heard(word: number): void {
-		if (this.add(word)) this.publish();
+		if (this.add(word)) window.__null3dPermutationsHeard = this.sorted();
 	}
 
 	/** Adds a word, and says whether it was new. */
@@ -44,8 +51,8 @@ export class PermutationRecording {
 		return !held;
 	}
 
-	/** Publishes the words gathered so far. A live page's set grows until its tool stops it. */
-	private publish(): void {
-		window.__null3dPermutations = [...this.words].sort((a, b) => a - b);
+	/** The words gathered so far, in order. */
+	private sorted(): number[] {
+		return [...this.words].sort((a, b) => a - b);
 	}
 }

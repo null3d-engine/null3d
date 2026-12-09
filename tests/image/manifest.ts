@@ -46,6 +46,7 @@ import { GLASS_IMAGE } from '../../bench/scenes/transparency.ts';
 import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
 import type { DepthMode } from '../../packages/engine/src/page/switches.ts';
+import { EXAMPLES_WORD_LIST } from '../../tools/example-record-targets.ts';
 import type { EngineModeName } from '../lib/engine-checks.ts';
 import {
 	ALL_MODES,
@@ -2143,6 +2144,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// Coarse smooth-shaded rings 2 cm from shadowed point lights: one lit through from behind, one
+	// lit from the front. The side that a light shines through is what the light's shadow holds, and
+	// must not shadow itself face by face. The coarse-shadows spec measures it against the scene
+	// without shadows. The two lights take 12 tiles, which the switch gives every tier.
+	{
+		name: 'coarse-shadows',
+		sketch: 'tests/pages/sketches/coarse-shadows-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+		switches: ['shadowTiles=12', 'shadowTileSize=1024', 'pointLightShadows'],
+	},
 	// Skinning: three characters skinned to chains of joints, each in another pose of one clip. The
 	// parity test compares the image with three.js's SkinnedMesh. Every tier skins them in the
 	// vertex shader of each pass. ?shadows stands them on a ground under a sun whose shadows must
@@ -3837,6 +3849,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			name: `demo-${demo.name}`,
 			sketch: `examples/${sketchPath(demo)}`,
 			hold: demo.hold,
+			// The website ships every demo with the examples' list, so each word that the held frame
+			// asks for must be in it.
+			wordList: EXAMPLES_WORD_LIST,
 			...(switches.length > 0 && { switches }),
 			...(demo.hdr === false && { expect: { hdr: false } }),
 			...(demo.timeoutSeconds !== undefined && { timeoutSeconds: demo.timeoutSeconds }),

@@ -10,6 +10,9 @@ import {
 	type RecordTarget,
 } from '../packages/cli/src/shader-record.js';
 
+/** The examples' shader list, from the repository root, which the website ships the demos with. */
+export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
+
 /**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and
  * whose own controls cannot reach that state. The island ships up to 18 skinned walkers, so its
@@ -19,8 +22,8 @@ import {
 const RECORD_QUERY: Readonly<Record<string, string>> = { island: '&walkers=18' };
 
 /**
- * Every demo of the examples page, held at each preset and live, on both GPU paths; then the null3D
- * half of every comparison, live at each preset on both paths. A comparison runs without its
+ * Every demo of the examples page, held at each preset and live, on each GPU path; then the null3D
+ * half of every comparison, live at each preset on each path. A comparison runs without its
  * walkthrough at its held frame's count. The preset matters there: it changes the bits that a
  * material asks for, such as the shadows that it receives.
  */

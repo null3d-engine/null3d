@@ -10,13 +10,18 @@
 //
 // A sky map runs in stages that the frame's own command encoder records (D-118), each a few faces
 // of its draws, as `skyStages` plans them. Its filtered levels gather in a buffer, and the last
-// stage copies them all into the map, so frames draw with the old levels until then. The map keeps its chain, its buffers and its bind groups between
-// stages and refreshes, and every stage reuses its descriptors, so a refresh allocates nothing of
-// its own.
+// stage of its first fill copies them all into the map. A refresh's last stage copies them into a
+// cube of new levels beside the map instead, and frames draw with the old levels. Each blend step
+// after it draws every level of the map a share of the way toward the new levels, and copies the
+// result into the map through the strip, one level after another. The map keeps its chain, its
+// buffers and its bind groups between stages and refreshes, and every stage reuses its
+// descriptors, so a refresh allocates nothing of its own.
 
 import type { ShaderVariant } from '../../generated/shaders';
 import type { GeneratorSource } from '../../shared/images';
 import {
+	blendShare,
+	blendStep,
 	CAPTURE_BYTES,
 	CAPTURE_FACE,
 	CAPTURE_TEXELS,
@@ -25,11 +30,13 @@ import {
 	type CloudShaders,
 	chainLevels,
 	environmentSteps,
+	firstBlend,
 	LAYER_BYTES,
 	LAYER_VALUES,
 	LAYER_WORD,
 	LIGHT_BUFFER_WORD,
 	levelOffsets,
+	SHARE_OFFSET,
 	SKY_BYTES,
 	SKY_FILTER,
 	type SkyFilter,
@@ -63,9 +70,11 @@ export interface CubeGenerator {
 	 * Records a stage of the sky map in `target` into `encoder`, as the draw list's `SkyMapStep`
 	 * command at `at` of `words` (and of `floats`, the same memory) names it, as `skyStages` plans
 	 * them: the first ones draw the sky of stage 0's settings into the chain, the next ones filter
-	 * the map's levels, and the last copies every level into the map. The map's first stage makes
-	 * what it keeps between stages, and counts its bytes in `memory`. A map of the physical sky
-	 * reads `panorama`, a 2D texture of 16-bit floats, in place of the analytic sky's settings.
+	 * the map's levels, and the last copies every level into the map. A stage past the plan is a
+	 * blend's step (`blendStep`). The map's first stage makes what it keeps between stages, and
+	 * counts its bytes in `memory`. A map of the physical sky reads `panorama`, a 2D texture of
+	 * 16-bit floats, in place of the analytic sky's settings. A capture that draws the frame again,
+	 * `replay`, skips a blend's steps, since the map holds that frame's step already.
 	 */
 	skyStage(
 		device: GPUDevice,
@@ -79,6 +88,7 @@ export interface CubeGenerator {
 		layer: ShaderVariant<Pipeline> | undefined,
 		readback: GPUBuffer | undefined,
 		noise: GPUTexture | undefined,
+		replay: boolean,
 	): void;
 	/**
 	 * Frees what the sky map in `target` keeps between its stages, if it is one, and takes its
@@ -93,6 +103,9 @@ const ALIGNMENT = 256;
 /** The cloud tier's step count as one word, written into a step's spare value without allocating. */
 const CLOUD_STEPS_SCRATCH = new Float32Array(1);
 
+/** A blend step's share, written into its steps' values without allocating. */
+const SHARE_SCRATCH = new Float32Array(1);
+
 /**
  * What a device keeps between maps: the pipelines, the bind group layouts of the steps that read a
  * cube, of the step that reads the panorama and of the step that draws the sky, and the samplers.
@@ -102,6 +115,8 @@ interface Kept {
 		cube: GPUBindGroupLayout;
 		panorama: GPUBindGroupLayout;
 		sky: GPUBindGroupLayout;
+		/** A sky map's levels and its refresh's new ones, which a blend reads. */
+		blend: GPUBindGroupLayout;
 		/** The sky's group and the layer's values, for the builds that draw a layer. */
 		layerSky: GPUBindGroupLayout;
 		/** The panorama's group and the layer's values. */
@@ -192,6 +207,15 @@ export function environmentGenerator(
 				label: 'environment sky',
 				entries: [uniforms, skySettings],
 			}),
+			blend: device.createBindGroupLayout({
+				label: 'environment blend',
+				entries: [
+					uniforms,
+					cube,
+					cubeSampler,
+					{ binding: 7, visibility: fragment, texture: { viewDimension: 'cube' } },
+				],
+			}),
 			// A layer's builds read the same values and add the layer's own: the core sky's cloud
 			// settings, the share of the sun that it hides, its opacity and its clock.
 			layerSky: device.createBindGroupLayout({
@@ -241,9 +265,12 @@ export function environmentGenerator(
 			cube: device.createPipelineLayout({ bindGroupLayouts: [layouts.cube] }),
 			panorama: device.createPipelineLayout({ bindGroupLayouts: [layouts.panorama] }),
 			sky: device.createPipelineLayout({ bindGroupLayouts: [layouts.sky] }),
+			blend: device.createPipelineLayout({ bindGroupLayouts: [layouts.blend] }),
 		};
 		const layoutOf = (name: Pipeline) =>
-			name === 'panorama' || name === 'sky' ? pipelineLayouts[name] : pipelineLayouts.cube;
+			name === 'panorama' || name === 'sky' || name === 'blend'
+				? pipelineLayouts[name]
+				: pipelineLayouts.cube;
 		const describe = (name: Pipeline): GPURenderPipelineDescriptor => ({
 			label: `environment ${name}`,
 			layout: layoutOf(name),
@@ -306,7 +333,7 @@ export function environmentGenerator(
 					: undefined,
 			};
 		}
-		const names: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky'];
+		const names: Pipeline[] = ['trace', 'blur', 'half', 'prefilter', 'panorama', 'sky', 'blend'];
 		if (!background) {
 			for (const name of names) made.pipelines[name] = device.createRenderPipeline(describe(name));
 			return [made, Promise.resolve()];
@@ -474,6 +501,7 @@ export function environmentGenerator(
 		layer,
 		readback,
 		noise,
+		replay,
 	) => {
 		let map = skyMaps.get(target);
 		if (!map) {
@@ -482,9 +510,11 @@ export function environmentGenerator(
 			memory.addTextures(map.textureBytes);
 			memory.addBuffers(map.bufferBytes);
 		}
+		const stage = words[at + 2] as number;
+		if (replay && blendStep(stage, map.stages) > 0) return;
 		const builds = layer && words[at + LAYER_WORD] !== 0 ? layer : undefined;
 		map.stage(encoder, {
-			stage: words[at + 2] as number,
+			stage,
 			settings: floats,
 			at: at + 4,
 			panorama,
@@ -537,6 +567,8 @@ interface SkyMap {
 	/** The GPU bytes of the textures and of the buffers that the map keeps. */
 	readonly textureBytes: number;
 	readonly bufferBytes: number;
+	/** The stages of a fill, which a blend's stages follow. */
+	readonly stages: number;
 	stage(encoder: GPUCommandEncoder, stage: SkyStage): void;
 	destroy(): void;
 }
@@ -570,6 +602,16 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 		device.createBuffer({ label, size: bytes, usage });
 	const copy = GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
 	const strip = buffer('sky chain texels', rowBytes(size) * size, copy);
+	// A refresh's new levels, which the blend's steps move the map's levels toward.
+	const fresh = device.createTexture({
+		label: 'sky map new levels',
+		size: [size, size, 6],
+		format: 'rgb9e5ufloat',
+		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		mipLevelCount: levels,
+		textureBindingViewDimension: 'cube',
+	});
+	const blendFrom = firstBlend(size, levels);
 	// The map's finished levels, one after another, until the last stage copies them into the map.
 	const offsets = levelOffsets(size, levels, rowBytes);
 	const finished = buffer('sky map texels', offsets[levels] as number, copy);
@@ -608,6 +650,15 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 			],
 		}),
 	};
+	const blendGroup = device.createBindGroup({
+		layout: layouts.blend,
+		entries: [
+			block,
+			{ binding: 1, resource: target.createView({ dimension: 'cube' }) },
+			{ binding: 2, resource: samplers.cube },
+			{ binding: 7, resource: fresh.createView({ dimension: 'cube' }) },
+		],
+	});
 	const pass: GPURenderPassDescriptor = {
 		colorAttachments: [{ view: staging.createView(), loadOp: 'clear', storeOp: 'store' }],
 	};
@@ -847,16 +898,68 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 			if (chaining) copyFaces(encoder, strip, 0, chain, step.level, first, faces);
 		}
 	};
+	/**
+	 * Lands step `step` of a blend: the hand-over at 0 copies the finished levels into the cube of
+	 * new levels, and each later step draws every level of the map its share of the way toward
+	 * them, then copies the drawn rows into the map through the strip, one level after another.
+	 */
+	const blend = (encoder: GPUCommandEncoder, step: number) => {
+		if (step === 0) {
+			for (let level = 0; level < levels; level++)
+				copyFaces(encoder, finished, offsets[level] as number, fresh, level, 0, 6);
+			return;
+		}
+		SHARE_SCRATCH[0] = blendShare(step, stages.length);
+		for (let level = 0; level < levels; level++)
+			device.queue.writeBuffer(
+				uniforms,
+				(blendFrom + level) * ALIGNMENT + SHARE_OFFSET,
+				SHARE_SCRATCH,
+			);
+		const render = encoder.beginRenderPass(pass);
+		render.setPipeline(pipelines.blend);
+		for (let level = 0; level < levels; level++) {
+			const k = blendFrom + level;
+			const { size: side, row } = steps[k] as Step;
+			render.setViewport(0, row, 6 * side, side, 0, 1);
+			dynamicOffset[0] = k * ALIGNMENT;
+			render.setBindGroup(0, blendGroup, dynamicOffset, 0, 1);
+			render.draw(3);
+		}
+		render.end();
+		for (let level = 0; level < levels; level++) {
+			const { size: side, row } = steps[blendFrom + level] as Step;
+			stagingOrigin.x = 0;
+			stagingOrigin.y = row;
+			stripSize.width = 6 * side;
+			stripSize.height = side;
+			toBuffer.buffer = strip;
+			toBuffer.offset = 0;
+			toBuffer.bytesPerRow = rowBytes(side);
+			encoder.copyTextureToBuffer(fromStaging, toBuffer, stripSize);
+			copyFaces(encoder, strip, 0, target, level, 0, 6);
+		}
+	};
 	let texels = 0;
 	for (let level = 0; level < chained; level++) texels += 6 * (size >> level) ** 2;
+	let freshTexels = 0;
+	for (let level = 0; level < levels; level++) freshTexels += 6 * (size >> level) ** 2;
 	return {
-		textureBytes: 4 * (texels + 6 * size * skyRows(size)),
+		textureBytes: 4 * (texels + freshTexels + 6 * size * skyRows(size)),
 		bufferBytes:
 			strip.size + finished.size + uniforms.size + sky.size + layerValues.size + captureStep.size,
+		stages: stages.length,
 		stage(
 			encoder,
 			{ stage, settings, at, panorama, layer, values, valuesAt, readback, noise, cloudSteps },
 		) {
+			const step = blendStep(stage, stages.length);
+			if (step >= 0) {
+				blend(encoder, step);
+				// A hand-over that the page named sums the map's light, as the copy would.
+				if (layer && readback) captureLight(encoder, layer, readback);
+				return;
+			}
 			const parts = stages[stage] as readonly SkyPart[];
 			if (stage === 0) {
 				device.queue.writeBuffer(sky, 0, settings, at, SKY_BYTES / 4);
@@ -877,6 +980,7 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 		destroy() {
 			for (const resource of [
 				chain,
+				fresh,
 				staging,
 				strip,
 				finished,

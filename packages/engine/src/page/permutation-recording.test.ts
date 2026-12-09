@@ -3,12 +3,15 @@ import { PermutationRecording } from './permutation-recording';
 
 /** The page's global, where a recording publishes its words. */
 const view = globalThis as unknown as {
-	window?: { __null3dPermutations?: number[] };
+	window?: Published;
 };
 
+/** The globals that a recording writes: the answer, and the words found so far. */
+type Published = { __null3dPermutations?: number[]; __null3dPermutationsHeard?: number[] };
+
 /** A stand-in for the page's window, which the recording publishes into. */
-function pageWindow(): { __null3dPermutations?: number[] } {
-	const window = {};
+function pageWindow(): Published {
+	const window: Published = {};
 	view.window = window;
 	return window;
 }
@@ -18,16 +21,21 @@ afterEach(() => {
 });
 
 describe('PermutationRecording', () => {
-	it('publishes each word as the drawing thread finds it', () => {
+	it('shows each word as the drawing thread finds it, apart from the answer', () => {
 		const window = pageWindow();
 		const recording = new PermutationRecording('render');
 		recording.heard(0x20);
-		expect(window.__null3dPermutations).toEqual([0x20]);
+		expect(window.__null3dPermutationsHeard).toEqual([0x20]);
 		recording.heard(0x10);
-		expect(window.__null3dPermutations).toEqual([0x10, 0x20]);
+		expect(window.__null3dPermutationsHeard).toEqual([0x10, 0x20]);
 		// The same word twice changes nothing.
 		recording.heard(0x20);
-		expect(window.__null3dPermutations).toEqual([0x10, 0x20]);
+		expect(window.__null3dPermutationsHeard).toEqual([0x10, 0x20]);
+		// A tool that waits for the answer must not take the first streamed word for it: a held
+		// frame read that way recorded one word of a scene's dozens.
+		expect(window.__null3dPermutations).toBeUndefined();
+		recording.answered('render', [0x40]);
+		expect(window.__null3dPermutations).toEqual([0x10, 0x20, 0x40]);
 	});
 
 	it("publishes the words that a stop gathers, including another thread's", () => {

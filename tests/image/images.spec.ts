@@ -6,6 +6,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
 import { watchConsole } from '../../packages/cli/src/page.js';
+import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import {
 	clearCandidate,
 	environmentNamed,
@@ -13,8 +14,10 @@ import {
 	imageProblems,
 	referenceDigest,
 	runIn,
+	runWordList,
 	sharedReferenceProblems,
 	tiersOf,
+	unlistedWordProblems,
 } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
 import { failureText, type ItemResult } from '../lib/runs.ts';
@@ -53,13 +56,25 @@ async function runProblems(
 		results.set(run.id, result);
 		const first = run.sameAs === undefined ? undefined : results.get(run.sameAs);
 		const found = result.ok
-			? imageProblems(run, result, place, first?.ok ? first : undefined)
+			? [
+					...imageProblems(run, result, place, first?.ok ? first : undefined),
+					...(await wordProblems(page, run)),
+				]
 			: [failureText(result)];
 		const where = run.mode?.name ?? run.tier;
 		for (const problem of [...found, ...pageErrors.splice(0)])
 			problems.push(`${where}: ${problem}`);
 	}
 	return problems;
+}
+
+/**
+ * The words that a run's page asked for and its shader list lacks, for a run that names a list. The
+ * page publishes its words once its held frame has drawn.
+ */
+async function wordProblems(page: Page, run: ImageRun): Promise<string[]> {
+	if (run.wordList === undefined) return [];
+	return unlistedWordProblems(run.wordList, await recordedWords(page), runWordList(run.wordList));
 }
 
 /** The switches that NULL3D_SWITCHES adds to every page, or none. */

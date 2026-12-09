@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, assets (including impostor, pad and audit), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, assets (including lightmap, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -1169,6 +1169,15 @@ The command reads PNG and JPEG images, and KTX2 files of Basis Universal data th
 
 The command exits with 1 when an island is at risk, when a base color map passes the `--fail-dark-share` limit, or when it cannot read the pixels of a texture that triangles read. It also exits with 1 when the model cannot be read. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
+### assets lightmap
+
+`assets lightmap` holds the commands that make a baked light map. `encode` turns a linear radiance OpenEXR, and an optional direction, into a version 2 light map. `direction` traces each texel's main light direction from a model's light map coordinates and its lights. [Baked light data](../guides/baked-light-data.md) gives the rules, the Cycles settings and the brightness rule.
+
+```bash
+bunx @null3d/cli assets lightmap direction public/models/hall.glb public/light/hall-direction.json --size 1024
+bunx @null3d/cli assets lightmap encode bake/hall.exr public/light/hall.json --gltf public/models/hall.glb --direction public/light/hall-direction.json
+```
+
 ### assets lightmap-report
 
 `assets lightmap-report` reads a light map as `assets.loadLightMap` reads it, and prints the load's figures. With models, it samples the map where each node of each model reads it, as the GPU does. It writes nothing but its report.
@@ -1483,7 +1492,7 @@ The JSON file holds the same figures, with each file, texture and model. The com
 
 ```mermaid
 flowchart LR
-    record["bunx @null3d/cli<br/>shaders record"] --> pages["Each page with<br/>?permutations=record:<br/>held at low and high,<br/>and live, on both GPU paths"]
+    record["bunx @null3d/cli<br/>shaders record"] --> pages["Each page with<br/>?permutations=record:<br/>held at low and high,<br/>and live, on each GPU path"]
     pages --> list["shader-permutations.txt:<br/>one word on each line"]
     list --> plugin["null3d({ shaders:<br/>{ list } })"]
     plugin --> build["A production build that<br/>copies only those builds"]
@@ -1503,8 +1512,8 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--base <url>` | The address of a server that serves the pages with a development build of the engine | The command starts the project's own Vite dev server in the current folder |
-| `--page <path>` | A page to record in hold mode, at the low and high presets on WebGPU and on WebGL2. Repeat it for each page. A path that names its own `hold=` time keeps it | `/`, when no `--live` page is named either |
-| `--live <path>` | A page to record live on both GPU paths. It draws until its word set stops growing, and the recorder presses every button of its controls HUD. Repeat it for each page | `/`, when no `--page` is named either |
+| `--page <path>` | A page to record in hold mode, at the low and high presets on WebGPU, in its compatibility mode and on WebGL2. Repeat it for each page. A path that names its own `hold=` time keeps it | `/`, when no `--live` page is named either |
+| `--live <path>` | A page to record live on each GPU path. It draws until its word set stops growing, and the recorder presses every button of its controls HUD. Repeat it for each page | `/`, when no `--page` is named either |
 | `--live-ms <ms>` | The least time each live page draws, in milliseconds. A state that arrives with time, such as an idle camera turning a mesh into a fading band, needs a longer time. It does not reach a state that waits for a visitor's action, which `--manual`, `--steps` or a browser test does | 15000 |
 | `--settle-ms <ms>` | How long the word set and the pipeline builds must stay unchanged before the recorder stops the page | 5000 |
 | `--max-ms <ms>` | The longest time a live page draws before the recorder stops it. It is at least `--live-ms` | 60000 |
@@ -1539,7 +1548,7 @@ So each level or mode can be recorded in a run of its own into one list. The lis
 0x00000020
 ```
 
-With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on both GPU paths at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own.
+With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on each GPU path at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own.
 
 A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/shader-builds.md#record-from-your-browser-tests) shows.
 
@@ -1566,7 +1575,7 @@ flowchart LR
     pages --> word["A missing word fails<br/>the check, with its page<br/>and path"]
 ```
 
-`shaders verify` builds your project for production with the shader list that the Vite plugin names ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It serves the build and drives each page on both GPU paths. The engine reports each word that the list lacks, and the command fails when a page asks for one. A missed word then fails in CI, not in front of a player.
+`shaders verify` builds your project for production with the shader list that the Vite plugin names ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It serves the build and drives each page on each GPU path: WebGPU, its compatibility mode and WebGL2. The engine reports each word that the list lacks, and the command fails when a page asks for one. A missed word then fails in CI, not in front of a player.
 
 A pipeline or pass whose word is missing is skipped, so the rest of the page still draws.
 

@@ -205,6 +205,11 @@ export type WorkerReply =
 	 */
 	| { type: 'recorded'; role: 'sketch' | 'render'; permutations: number[] }
 	/**
+	 * The sketch thread asks the page for a port to the glTF worker that it parses models in. The
+	 * page starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 */
+	| { type: 'gltf-worker' }
+	/**
 	 * A permutation word that the drawing thread's pipelines reached while it recorded, sent as it
 	 * arrives so a live page streams its growing set to the tool that records it.
 	 */
@@ -374,6 +379,14 @@ export type SketchWorkerMessage =
 	| { type: 'save-recording' }
 	/** Hot updates of the project's WGSL on the dev server, for the sketch's custom materials. */
 	| { type: 'wgsl'; updates: readonly WgslUpdate[] }
+	/**
+	 * The page starts the glTF worker that parses models off the sketch's frames, and hands this
+	 * thread a port to it through `gltf-port`. That worker belongs to the page, which outlives the
+	 * engine: a worker that a worker starts can leave its parent attached when both stop together.
+	 */
+	| { type: 'gltf-port'; port: MessagePort }
+	/** The page's glTF worker did not start, so the loads that wait for a parse fail. */
+	| { type: 'gltf-failed'; message: string }
 	/**
 	 * The job workers that started, by index, which the on-demand loader sends its tasks to. A
 	 * worker whose script or its core did not load is absent, and takes no task.

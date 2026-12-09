@@ -17,6 +17,8 @@ export const ASSET_FORMATS_URL = new URL('../../dist/assets.wasm', import.meta.u
  * @property {() => number} environment
  * @property {() => number} blocker
  * @property {() => number} clip
+ * @property {() => number} lightmap_encode
+ * @property {() => number} lightmap_direction
  * @property {() => number} response
  * @property {() => number} response_length
  */
@@ -106,6 +108,207 @@ export function meshBvh(positions, indices) {
 		(m) => m.mesh_bvh(),
 		meshRequest([positions.length / 3, indices.length], positions, indices),
 	);
+}
+
+/**
+ * A mesh as the light map's two tools take it: each vertex's position, normal and light map
+ * coordinates, and three vertex indices for each triangle.
+ *
+ * @typedef {object} LightMapMesh
+ * @property {Float32Array} positions Three floats for each vertex.
+ * @property {Float32Array} normals Three floats for each vertex, or all zeros for a mesh that
+ *   holds none.
+ * @property {Float32Array} uvs Two floats for each vertex.
+ * @property {Uint32Array} indices Three vertices for each triangle.
+ */
+
+/**
+ * @typedef {object} LightMapEncodeSettings
+ * @property {'rgb8' | 'rgba16float'} encoding
+ * @property {number} percentile The percentile of the atlas's brightest channel that the target maps to.
+ * @property {number} target The normalised value that the percentile maps to, from 0 to 1.
+ * @property {'y-up' | 'z-up'} [directionAxis] The frame of a direction EXR.
+ * @property {{ width: number, height: number }} [rawDirection] The size of the direction tool's
+ *   raw bytes, instead of an EXR.
+ * @property {boolean} [clampDirection] False to leave a direction unclamped; true by default.
+ */
+
+/**
+ * @typedef {object} LightMapEncodeResult
+ * @property {number} width The radiance's texels across.
+ * @property {number} height The radiance's texels down.
+ * @property {number} directionWidth The direction's texels across, or 0 without a direction.
+ * @property {number} directionHeight The direction's texels down, or 0 without a direction.
+ * @property {number} scale The factor that a decoded value multiplies by to give the EXR's value.
+ * @property {number} percentile The atlas's value at the chosen percentile, in linear light.
+ * @property {Uint8Array} radiance The radiance payload, three or eight bytes for each texel.
+ * @property {Uint8Array} direction The direction payload, three signed bytes for each texel.
+ */
+
+/**
+ * Encodes a light map's payloads from a linear radiance EXR and an optional direction, through the
+ * engine core. See `crates/null3d-assets-wasm/src/lightmap.rs` for the request and the rules.
+ *
+ * @param {Uint8Array} radiance The radiance EXR.
+ * @param {Uint8Array | undefined} direction A direction EXR or the direction tool's raw bytes.
+ * @param {LightMapMesh} mesh
+ * @param {LightMapEncodeSettings} settings
+ * @returns {LightMapEncodeResult}
+ */
+export function lightmapEncode(radiance, direction, mesh, settings) {
+	const vertices = mesh.positions.length / 3;
+	const triangles = mesh.indices.length / 3;
+	const directionBytes = direction ?? new Uint8Array(0);
+	const raw = settings.rawDirection;
+	const flags =
+		(raw ? 1 : 0) |
+		(settings.directionAxis === 'z-up' ? 2 : 0) |
+		(settings.clampDirection === false ? 4 : 0);
+	const at = 40;
+	const request = new Uint8Array(
+		at + radiance.byteLength + directionBytes.byteLength + vertices * 32 + triangles * 12,
+	);
+	const view = new DataView(request.buffer);
+	view.setUint32(0, radiance.byteLength, true);
+	view.setUint32(4, directionBytes.byteLength, true);
+	view.setUint32(8, vertices, true);
+	view.setUint32(12, triangles, true);
+	view.setUint32(16, settings.encoding === 'rgb8' ? 0 : 1, true);
+	view.setUint32(20, flags, true);
+	view.setUint32(24, raw?.width ?? 0, true);
+	view.setUint32(28, raw?.height ?? 0, true);
+	view.setFloat32(32, settings.percentile, true);
+	view.setFloat32(36, settings.target, true);
+	request.set(radiance, at);
+	request.set(directionBytes, at + radiance.byteLength);
+	let offset = at + radiance.byteLength + directionBytes.byteLength;
+	for (let vertex = 0; vertex < vertices; vertex++) {
+		for (let axis = 0; axis < 3; axis++)
+			view.setFloat32(
+				offset + axis * 4,
+				/** @type {number} */ (mesh.positions[vertex * 3 + axis]),
+				true,
+			);
+		for (let axis = 0; axis < 3; axis++)
+			view.setFloat32(
+				offset + 12 + axis * 4,
+				/** @type {number} */ (mesh.normals[vertex * 3 + axis] ?? 0),
+				true,
+			);
+		for (let axis = 0; axis < 2; axis++)
+			view.setFloat32(
+				offset + 24 + axis * 4,
+				/** @type {number} */ (mesh.uvs[vertex * 2 + axis]),
+				true,
+			);
+		offset += 32;
+	}
+	for (let index = 0; index < mesh.indices.length; index++) {
+		view.setUint32(offset + index * 4, /** @type {number} */ (mesh.indices[index]), true);
+	}
+	const bytes = respond((m) => m.lightmap_encode(), request);
+	const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const width = header.getUint32(0, true);
+	const height = header.getUint32(4, true);
+	const directionWidth = header.getUint32(8, true);
+	const directionHeight = header.getUint32(12, true);
+	const radianceLength = width * height * (settings.encoding === 'rgb8' ? 3 : 8);
+	return {
+		width,
+		height,
+		directionWidth,
+		directionHeight,
+		scale: header.getFloat32(16, true),
+		percentile: header.getFloat32(20, true),
+		radiance: bytes.subarray(24, 24 + radianceLength),
+		direction: bytes.subarray(24 + radianceLength),
+	};
+}
+
+/**
+ * A light of the direction tool.
+ *
+ * @typedef {object} LightMapLight
+ * @property {'directional' | 'point' | 'spot' | 'area'} type
+ * @property {[number, number, number]} position
+ * @property {[number, number, number]} direction The direction that the light points.
+ * @property {[number, number, number]} color
+ * @property {number} intensity
+ * @property {number} [range] The distance where the light ends, or 0 for none.
+ * @property {number} [innerConeAngle] For a spot light, in radians.
+ * @property {number} [outerConeAngle] For a spot light, in radians.
+ * @property {number} [width] For an area light.
+ * @property {number} [height] For an area light.
+ * @property {number} [samples] The samples along each side of an area light; 2 by default.
+ */
+
+/**
+ * Traces each covered texel's main light direction, through the engine core.
+ *
+ * @param {LightMapMesh} mesh
+ * @param {readonly LightMapLight[]} lights
+ * @param {number} width
+ * @param {number} height
+ * @returns {Uint8Array} Three signed bytes for each texel.
+ */
+export function lightmapDirection(mesh, lights, width, height) {
+	const vertices = mesh.positions.length / 3;
+	const triangles = mesh.indices.length / 3;
+	const request = new Uint8Array(24 + vertices * 32 + triangles * 12 + lights.length * 80);
+	const view = new DataView(request.buffer);
+	view.setUint32(0, vertices, true);
+	view.setUint32(4, triangles, true);
+	view.setUint32(8, lights.length, true);
+	view.setUint32(12, width, true);
+	view.setUint32(16, height, true);
+	let offset = 24;
+	for (let vertex = 0; vertex < vertices; vertex++) {
+		for (let axis = 0; axis < 3; axis++)
+			view.setFloat32(
+				offset + axis * 4,
+				/** @type {number} */ (mesh.positions[vertex * 3 + axis]),
+				true,
+			);
+		for (let axis = 0; axis < 3; axis++)
+			view.setFloat32(
+				offset + 12 + axis * 4,
+				/** @type {number} */ (mesh.normals[vertex * 3 + axis] ?? 0),
+				true,
+			);
+		for (let axis = 0; axis < 2; axis++)
+			view.setFloat32(
+				offset + 24 + axis * 4,
+				/** @type {number} */ (mesh.uvs[vertex * 2 + axis]),
+				true,
+			);
+		offset += 32;
+	}
+	for (let index = 0; index < mesh.indices.length; index++)
+		view.setUint32(offset + index * 4, /** @type {number} */ (mesh.indices[index]), true);
+	offset += mesh.indices.length * 4;
+	const kinds = ['directional', 'point', 'spot', 'area'];
+	for (const light of lights) {
+		const kind = kinds.indexOf(light.type);
+		if (kind < 0) throw new Error(`the light has the unknown type "${light.type}"`);
+		view.setUint32(offset, kind, true);
+		const floats = [
+			...light.position,
+			...light.direction,
+			...light.color,
+			light.intensity,
+			light.range ?? 0,
+			light.innerConeAngle ?? 0,
+			light.outerConeAngle ?? 0,
+			light.width ?? 0,
+			light.height ?? 0,
+		];
+		floats.forEach((value, k) => {
+			view.setFloat32(offset + 4 + k * 4, value, true);
+		});
+		view.setUint32(offset + 64, light.samples ?? 2, true);
+		offset += 80;
+	}
+	return respond((m) => m.lightmap_direction(), request);
 }
 
 /**

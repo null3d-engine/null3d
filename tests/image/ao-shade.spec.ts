@@ -1,0 +1,309 @@
+// How much ambient occlusion darkens its test scene, measured against the scene without it, on every
+// tier. References that hold a fault keep the image comparison from catching it, so these tests
+// measure the shade itself:
+// - At the image's edges, top, bottom, left and right. The horizon step rebuilds each surface's
+//   normal from the depths beside it. A neighbor outside the corner reads the edge texel's own
+//   depth, and at the right and bottom edges its position too, leaving no direction to build a
+//   normal or a slope from: the image then shows dark dots along those edges. Occlusion must
+//   darken the edge pixels about as much as the pixels one in from the edge.
+// - On open stretches of the floor and the wall, which nothing hides, at the full and the scaled
+//   render sizes, and at the large sphere's contact with the floor. A flat surface must not
+//   occlude itself, at any texel size, and a round contact must keep the shade that the denoise
+//   gives it.
+// - Beside the shapes' edges and on the blue bar's front. The denoise's taps must keep to each
+//   surface: a tap that takes a different share of each surface beside an edge leaves a comb of
+//   dots, and a tolerance from a surface's plane in world units takes a face in front of the wall,
+//   so the wall's occlusion spreads onto the bar's front.
+// - In a picture one or two pixels high, whose occlusion steps are one texel down, so a texel has
+//   no neighbor below or above to take a depth slope from. Without a guard the slope divides 0 by
+//   0, and SwiftShader's WebGL2 darkened the picture by up to 77 levels.
+import { expect, type Page, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+import { IMAGE_RUNS } from './manifest.ts';
+
+test.describe.configure({ mode: 'parallel' });
+
+const TIERS = ['webgpu', 'compat', 'webgl2'];
+
+/**
+ * How much more occlusion may darken an edge pixel than the pixel one in from the edge, as the
+ * mean of its channels out of 255. A dot darkened by 40 to 120 more; a soft edge of occlusion
+ * moves by a few.
+ */
+const JUMP = 24;
+
+/** The occlusion images that cover the whole canvas, and the scene without occlusion. */
+const OCCLUDED = ['ao-default', 'ao-wide', 'ao-custom'];
+/** The runs whose occlusion steps are larger: at a quarter of the render size, and at half. */
+const SCALED = ['ao-quarter', 'ao-scale-50'];
+const PLAIN = 'ao-off';
+
+/** An area of the 640 x 360 picture, from its top left corner to its bottom right, inclusive. */
+interface Area {
+	x0: number;
+	y0: number;
+	x1: number;
+	y1: number;
+}
+
+/** Floor in front of the shapes, and wall above them, beyond the reach of every shape's shade. */
+const OPEN_FLOOR: Area = { x0: 250, y0: 250, x1: 500, y1: 290 };
+const OPEN_WALL: Area = { x0: 220, y0: 15, x1: 520, y1: 80 };
+/** The line where the large sphere meets the floor, and the floor just in front of it. */
+const SPHERE_CONTACT: Area = { x0: 318, y0: 198, x1: 354, y1: 205 };
+
+/**
+ * The most that occlusion may darken an open stretch of floor or wall, as a share of its light. A
+ * surface that occludes itself darkened them by 0.7 to 0.8%.
+ */
+const OPEN_MOST = 0.002;
+
+/**
+ * The bounds of the large sphere's contact shade, as a share of the light there, for each of the
+ * scene's settings. three.js's GTAOPass darkens the same area by 8.6% and 14.3%, and the shipped
+ * denoise keeps about two thirds of that, so the bounds follow the shipped look rather than
+ * three.js's.
+ */
+const CONTACT: Record<string, [number, number]> = {
+	'ao-default': [0.05, 0.08],
+	'ao-wide': [0.08, 0.12],
+};
+
+/** The low pictures' sizes, and the most that occlusion may darken any pixel of them. */
+const LOW_SIZES = ['160x1', '160x2'];
+const LOW_MOST = 24;
+
+interface Frame {
+	error?: string;
+	width: number;
+	height: number;
+	pixels: string;
+}
+
+interface Image {
+	width: number;
+	height: number;
+	pixels: Uint8Array;
+}
+
+async function imageOf(page: Page, path: string): Promise<Image> {
+	await page.goto(path);
+	const frame = await pageResult<Frame>(page, 60_000);
+	expect(frame.error).toBeUndefined();
+	return {
+		width: frame.width,
+		height: frame.height,
+		pixels: new Uint8Array(Buffer.from(frame.pixels, 'base64')),
+	};
+}
+
+/** The page of a manifest test on a tier, drawn at `size` pixels when given. */
+function pathOf(name: string, tier: string, size?: string): string {
+	const run = IMAGE_RUNS.find((r) => r.test === name && r.tier === tier);
+	if (!run) throw new Error(`the manifest has no ${name} run on ${tier}`);
+	return size ? run.path.replace(/([?&]size=)[^&]*/, `$1${size}`) : run.path;
+}
+
+/** The mean of a pixel's channels, out of 255. */
+function light(image: Image, x: number, y: number): number {
+	const i = 4 * (y * image.width + x);
+	return ((image.pixels[i] ?? 0) + (image.pixels[i + 1] ?? 0) + (image.pixels[i + 2] ?? 0)) / 3;
+}
+
+/**
+ * The edge pixels that occlusion darkens by more than `JUMP` beyond the pixel one in from the
+ * edge, as `x,y`: along the top and bottom rows, then down the left and right columns.
+ */
+function edgeDots(plain: Image, occluded: Image): string[] {
+	const { width, height } = occluded;
+	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
+	const dots: string[] = [];
+	for (let x = 0; x < width; x++) {
+		if (darkening(x, 0) - darkening(x, 1) > JUMP) dots.push(`${x},0`);
+		if (darkening(x, height - 1) - darkening(x, height - 2) > JUMP) dots.push(`${x},${height - 1}`);
+	}
+	for (let y = 0; y < height; y++) {
+		if (darkening(0, y) - darkening(1, y) > JUMP) dots.push(`0,${y}`);
+		if (darkening(width - 1, y) - darkening(width - 2, y) > JUMP) dots.push(`${width - 1},${y}`);
+	}
+	return dots;
+}
+
+/** The mean share of its light that occlusion takes from each pixel of `area`. */
+function shade(plain: Image, occluded: Image, area: Area): number {
+	let sum = 0;
+	let count = 0;
+	for (let y = area.y0; y <= area.y1; y++)
+		for (let x = area.x0; x <= area.x1; x++) {
+			const lit = light(plain, x, y);
+			sum += (lit - light(occluded, x, y)) / Math.max(lit, 1);
+			count++;
+		}
+	return sum / count;
+}
+
+/**
+ * How much more occlusion may darken a pixel of the wall than its own surface's pixels two away on
+ * every line through it, in levels of the mean of its channels. A dot of the comb is darker by 6
+ * to 15; the occlusion's soft falloff and its noise stay under 5.
+ */
+const DOT = 5;
+
+/**
+ * Where the dots lay, as [left, top, right, bottom] in pixels, inclusive: the wall beside the blue
+ * bar's long sides, and the wall above the green box's top and above the bar's top, two rows clear
+ * of each edge so that its contact shade, which three.js draws too, stays out. The places where
+ * three surfaces meet, such as the bar's top corners and its foot, stay out: occlusion gathers into
+ * a point there, as it should.
+ */
+const WALL_NEAR_EDGES: readonly (readonly [number, number, number, number])[] = [
+	[400, 122, 470, 185],
+	[245, 92, 300, 99],
+	[424, 106, 452, 117],
+];
+
+/** Whether two pixels of the scene without occlusion show one surface: the same color within 4. */
+function sameSurface(plain: Image, x: number, y: number, u: number, v: number): boolean {
+	const i = 4 * (y * plain.width + x);
+	const j = 4 * (v * plain.width + u);
+	for (let c = 0; c < 3; c++)
+		if (Math.abs((plain.pixels[i + c] ?? 0) - (plain.pixels[j + c] ?? 0)) > 4) return false;
+	return true;
+}
+
+/**
+ * The pixels in `WALL_NEAR_EDGES` that occlusion darkens by more than `DOT` beyond the pixels of
+ * their own surface two away, on any line across, down or along either diagonal whose both ends
+ * stay on that surface, as `x,y`. Beside a shape only the line along its edge keeps both ends on
+ * the wall, so one such line is enough; a dot of the comb is darker than its line. A line with
+ * one end off the surface runs toward the edge, where occlusion falls away toward the shape;
+ * three.js's GTAOPass darkens the wall row beside a box's top by the same share, so a gradient
+ * along such a line is a contact, no dot.
+ */
+function edgeShapeDots(plain: Image, occluded: Image): string[] {
+	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
+	const dots: string[] = [];
+	for (const [left, top, right, bottom] of WALL_NEAR_EDGES)
+		for (let y = top; y <= bottom; y++)
+			for (let x = left; x <= right; x++) {
+				let lightest = Number.NEGATIVE_INFINITY;
+				let lines = 0;
+				for (const [dx, dy] of [
+					[1, 0],
+					[0, 1],
+					[1, 1],
+					[1, -1],
+				] as const) {
+					const ends = [1, -1].map((k) => [x + 2 * k * dx, y + 2 * k * dy] as const);
+					if (!ends.every(([u, v]) => sameSurface(plain, x, y, u, v))) continue;
+					lines++;
+					const mean = ends.reduce((sum, [u, v]) => sum + darkening(u, v), 0) / ends.length;
+					lightest = Math.max(lightest, mean);
+				}
+				if (lines >= 1 && darkening(x, y) - lightest > DOT) dots.push(`${x},${y}`);
+			}
+	return dots;
+}
+
+/**
+ * The rows of the blue bar's front that the test reads, and a pixel in the middle of its front,
+ * whose color marks the front's pixels.
+ */
+const BAR_ROWS = [130, 180] as const;
+const BAR_MIDDLE = [432, 150] as const;
+
+/**
+ * How much more occlusion darkens the three pixels of the bar's front at each side of a row than
+ * the pixels between them, in levels, over the rows: about 3 when the wall's occlusion spreads onto
+ * the front, and none when the front keeps its own.
+ */
+function barFrontSpread(plain: Image, occluded: Image): number {
+	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
+	const [mx, my] = BAR_MIDDLE;
+	let edges = 0;
+	let middles = 0;
+	let rows = 0;
+	for (let y = BAR_ROWS[0]; y <= BAR_ROWS[1]; y++) {
+		const front: number[] = [];
+		for (let x = mx - 40; x <= mx + 40; x++) if (sameSurface(plain, mx, my, x, y)) front.push(x);
+		if (front.length < 12) continue;
+		const sides = [...front.slice(0, 3), ...front.slice(-3)];
+		const middle = front.slice(4, -4);
+		edges += sides.reduce((sum, x) => sum + darkening(x, y), 0) / sides.length;
+		middles += middle.reduce((sum, x) => sum + darkening(x, y), 0) / middle.length;
+		rows++;
+	}
+	expect(rows, "the bar's front lies in the rows that the test reads").toBeGreaterThan(40);
+	return (edges - middles) / rows;
+}
+
+for (const tier of TIERS) {
+	test(`ambient occlusion draws no dark dots at the image's edges on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		const plain = await imageOf(page, pathOf(PLAIN, tier));
+		for (const name of OCCLUDED) {
+			const dots = edgeDots(plain, await imageOf(page, pathOf(name, tier)));
+			expect.soft(dots, `${name} on ${tier}: dark dots at the edges`).toEqual([]);
+		}
+	});
+
+	test(`ambient occlusion leaves open floor and wall unshaded and shades a sphere's contact on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await imageOf(page, pathOf(PLAIN, tier));
+		for (const [name, [least, most]] of Object.entries(CONTACT)) {
+			const occluded = await imageOf(page, pathOf(name, tier));
+			const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
+			expect.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`).toBeLessThanOrEqual(OPEN_MOST);
+			expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
+			const contact = at(SPHERE_CONTACT);
+			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeGreaterThanOrEqual(least);
+			expect.soft(contact, `${name} on ${tier}: sphere contact`).toBeLessThanOrEqual(most);
+		}
+		// The scaled runs' occlusion steps are larger, so a flat surface has more chance to occlude
+		// itself there. The contact's shade belongs to the full-size run's settings.
+		for (const name of SCALED) {
+			const occluded = await imageOf(page, pathOf(name, tier));
+			const at = (area: Area) => Number(shade(plain, occluded, area).toFixed(4));
+			expect.soft(at(OPEN_FLOOR), `${name} on ${tier}: open floor`).toBeLessThanOrEqual(OPEN_MOST);
+			expect.soft(at(OPEN_WALL), `${name} on ${tier}: open wall`).toBeLessThanOrEqual(OPEN_MOST);
+		}
+	});
+
+	test(`ambient occlusion keeps a picture one or two pixels high lit on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		for (const size of LOW_SIZES) {
+			const plain = await imageOf(page, pathOf(PLAIN, tier, size));
+			const occluded = await imageOf(page, pathOf('ao-wide', tier, size));
+			let darkest = 0;
+			for (let y = 0; y < plain.height; y++)
+				for (let x = 0; x < plain.width; x++)
+					darkest = Math.max(darkest, light(plain, x, y) - light(occluded, x, y));
+			expect
+				.soft(darkest, `ao-wide at ${size} on ${tier}: darkest pixel`)
+				.toBeLessThanOrEqual(LOW_MOST);
+		}
+	});
+
+	test(`ambient occlusion draws no dots beside the shapes and keeps the bar's front its own on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		const plain = await imageOf(page, pathOf(PLAIN, tier));
+		for (const name of ['ao-default', 'ao-wide']) {
+			const occluded = await imageOf(page, pathOf(name, tier));
+			expect
+				.soft(edgeShapeDots(plain, occluded), `${name} on ${tier}: dots beside the shapes`)
+				.toEqual([]);
+			expect
+				.soft(
+					barFrontSpread(plain, occluded),
+					`${name} on ${tier}: the wall's occlusion on the bar's front`,
+				)
+				.toBeLessThan(1.5);
+		}
+	});
+}

@@ -43,6 +43,11 @@ const COMMANDS = {
 			'Compares two light maps as the engine draws them: payload sizes, zero shares, the radiance texels that got darker or lighter, the directions that turned',
 		load: () => import('./assets/lightmap-diff.js'),
 	},
+	lightmap: {
+		summary:
+			'Encodes a baked light map from a linear EXR, and traces its main light direction from the light map coordinates and the lights',
+		load: () => import('./assets/lightmap.js'),
+	},
 	'texture-audit': {
 		summary:
 			"Measures the space between a model's UV islands in each texture, and names the islands that its black would give dark seams",

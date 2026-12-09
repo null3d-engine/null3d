@@ -219,6 +219,23 @@ describe('timeOfDay', () => {
 		}
 	});
 
+	test('hands the analytic light from the sun to the moon at sunset with no jump', () => {
+		// Steps of a tenth of a minute across sunset and sunrise: the sun's light and its glow in the
+		// fog go out before the moon takes over, so neither value jumps where the sun meets the horizon.
+		for (const [start, end] of [
+			[17.8, 18.2],
+			[5.8, 6.2],
+		] as const) {
+			let before = timeOfDay(start);
+			for (let h = start + 1 / 600; h <= end; h += 1 / 600) {
+				const day = timeOfDay(h);
+				expect(Math.abs(day.light.intensity - before.light.intensity)).toBeLessThan(0.01);
+				expect(Math.abs(day.fog.sunGlow - before.fog.sunGlow)).toBeLessThan(0.05);
+				before = day;
+			}
+		}
+	});
+
 	test('changes the physical values with no jump as the day passes', () => {
 		// Steps of 2 minutes through dusk and dawn: each value changes by a small share.
 		for (const [start, end] of [

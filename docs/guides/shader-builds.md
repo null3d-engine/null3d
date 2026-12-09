@@ -24,7 +24,7 @@ Build such an app without a list. The build copies the whole set, and each page 
 
 An app whose content is all in the build can ship a list. Keep the list complete:
 
-- Run `bunx @null3d/cli shaders verify` against the production build with the list. It drives every page on both GPU paths and fails when the engine reports a missing word. [Check the production build](#check-the-production-build) shows the command.
+- Run `bunx @null3d/cli shaders verify` against the production build with the list. It drives every page on each GPU path and fails when the engine reports a missing word. [Check the production build](#check-the-production-build) shows the command.
 - Run your browser tests against the production build with the list too. A missing word leaves the pipeline or pass without its shader, and the engine reports the word. [Record from your browser tests](#record-from-your-browser-tests) shows how the same tests can write the list.
 - Record again after you add a feature, a material or a level. The dev server also warns about a word that the list lacks, as [When the list lacks a word](#when-the-list-lacks-a-word) says.
 
@@ -36,9 +36,9 @@ An app whose content is all in the build can ship a list. Keep the list complete
 bunx @null3d/cli shaders record --page / --live /
 ```
 
-A held page (`--page`) loads in hold mode at the low and high quality presets, on WebGPU and on WebGL2. A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index.
+A held page (`--page`) loads in hold mode at the low and high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index. A device without full WebGPU draws in compatibility mode, which lacks some of WebGPU's features, so its builds ask for words of their own.
 
-A live page (`--live`) loads on both GPU paths and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
+A live page (`--live`) loads on each GPU path and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
 
 Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
 
@@ -81,7 +81,7 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 bunx @null3d/cli shaders record --manual --gpu webgl2 --preset high
 ```
 
-Run it on both GPU paths at the low and high presets, as the automatic run records them. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
+Run it on each GPU path at the low and high presets, as the automatic run records them. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
 
 A reload or a link to another page starts a new recording, and the command says so. Record each page in a run of its own: each run adds to the list.
 
@@ -103,7 +103,7 @@ test('plays the first level', async ({ page }) => {
 
 The `saveRecordedWords` call ends the page's recording, waits until the engine publishes its words, and adds them to the list. With `{ replace: true }` it writes them alone. The page must run a development build, such as the dev server. A production build ignores the recording switch, unless the plugin's `urlSwitches` option is on.
 
-Run the tests on both GPU paths at the low and high presets, as the switches in the address above do for one of them.
+Run the tests on each GPU path at the low and high presets, as the switches in the address above do for one of them.
 
 The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) gives the setup.
 
@@ -186,7 +186,7 @@ null3D: engine template 7 asks for the permutation word 0x00000010, which the sh
 
 ### Check the production build
 
-`shaders verify` builds your project for production with its shader list, serves the build, and drives each page on both GPU paths ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It fails when the engine reports a word that the list lacks:
+`shaders verify` builds your project for production with its shader list, serves the build, and drives each page on each GPU path ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It fails when the engine reports a word that the list lacks:
 
 ```sh
 bunx @null3d/cli shaders verify --live / --live /game.html --steps ./steps.mjs

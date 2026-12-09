@@ -58,6 +58,8 @@ The website's repository holds this repository as a git submodule, pinned to the
 4. Sets the environment variable `VITE_NULL3D_SAMPLES_BASE` to the folder of the sample files, such as `./samples/`, and copies them there with `copyNamedSamples` from `tools/lib/samples.ts`, which copies every file that the demos name.
 5. Sends the isolation headers, for example with a Cloudflare Pages `_headers` file, as [hosting](../docs/getting-started/hosting.md) says.
 
+A live comparison (`runComparison` in `examples/compare-page.ts`) moves between its own addresses, for an engine switch or a walkthrough step, with `location.replace`. So one run is one history entry, and the browser's Back leaves the run in one step. The website's close button depends on it. It returns to the comparison's page with one Back, and the next Back reaches the gallery. `examples/compare/history.test.ts` fails when the page adds a history entry.
+
 Until the first npm release, the website builds the engine from the submodule instead: `bun install` and `bun run build` in the submodule, then the same config with the repository's `sourceResolve`.
 
 `bun run test:packages` checks this path in CI. Once its fresh project has passed the `test` command and built for production, it copies `examples/` into the project, where a submodule would sit. Beside it, it writes a page of its own layout that imports only the list and `startDemo`, and builds that page against the packed tarballs, with `VITE_NULL3D_SAMPLES_BASE` set. That build runs while the production build's start checks do. Then the instances and security camera demos must start from the build, and so must Factory in each engine. Those make their content in code, so the check needs no sample files.
@@ -103,7 +105,7 @@ In hold mode the engine runs no check, and the preset follows the device's kind.
 
 ## The examples' shader list
 
-The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on both GPU paths, because a preset changes the bits that a material asks for, such as the shadows that it receives. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
+The repository records the list of its examples with its own script, which runs the same recorder over every demo and over the null3D half of every comparison with three.js. The website ships both from this one list, so a page that the recording skips asks for words that the list lacks. A material whose shading word the list lacks draws nothing, while its shadows, which draw with another word, stay. A material that places its own vertices draws its depth prepass with its shading word too, so the engine's warning may name the prepass build. The comparisons run live at each preset on each GPU path, because a preset changes the bits that a material asks for, such as the shadows that it receives. `tools/example-record-targets.ts` lists the pages, and its test checks that every demo and every comparison is there.
 
 ```sh
 NULL3D_SHADER_PERMUTATIONS= bun run examples:build
@@ -112,6 +114,14 @@ bun tools/shader-permutations.ts --pages demos
 ```
 
 The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+
+A recording shows the words that it has found so far on `__null3dPermutationsHeard`. It puts the answer on `__null3dPermutations` only when the drawing thread answers, and the recorder waits for the answer. Both once shared one global, so the recorder took a held frame's first streamed word for the whole answer.
+
+Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.
+
+Each demo's image test now records the words that its held frame asks for, and fails on a word that the examples' list lacks. So a demo that gains a word fails its test until the list is recorded again.
+
+The recorder also runs WebGPU's compatibility mode, which a device without full WebGPU draws with. That mode lacks some of WebGPU's features, so its builds ask for words of their own. The impostors demo at High, held and live, asks for `0x01080010` there and on neither other path. A recording of 210 compatibility pages on an M5 Max found that word alone. The demo tests found it first, on CI's software GPU.
 
 The shader build of a checkout takes a list too, and then compiles only those words:
 
@@ -378,6 +388,12 @@ A three.js frame that draws nothing is not a frame. While WebGPURenderer cannot 
 
 A live three.js run starts at its first frame that draws, as a null3D run starts at its first frame. three.js can still build shaders after `compileAsync`: Night town's WebGPURenderer can draw its first frame more than 6 s after it starts. A warm-up and a 6 s measurement then fall inside that wait, and every fixed count gives no frame. So the worker posts `drawn` at its first frame with draws, and `startComparison` resolves only then. A three.js run that never draws never starts, and the page's time limit ends it as a failure. `three-worker.test.ts` guards this wiring too.
 
+The driver builds each GPU program on the GPU at its first use. With the browser's shader cache cold, that held three.js's first frames for 5 to 11 s in Brave and Chrome on a Mac. The guided ramp then measured no frame at its first two counts and ended at once.
+
+So a live three.js run draws two warm-up frames and waits for the GPU to finish them before it posts `started`. WebGPU waits on its queue and WebGL 2 on a fence, for at most 60 s.
+
+`rampComparison` also waits for frames to flow before its first step, measuring a second at a time for at most 30 s (`waitForFrames` in `examples/lib/ramp.ts`). The first of those seconds is the last second of its 2 s warm-up, so a run whose frames flow starts no later. Both engines go through it, so a ramp never measures a GPU build as a count that drew nothing.
+
 Time comparisons in the pinned Chrome for Testing, the Chrome version that people run. Playwright's Chromium 153 fails to build one of three.js's render-to-texture pipelines for Night town on WebGPU. Its shader compiler gives: "renderPipeline_RTT_57: An error occurred while generating Tint IR. error: swizzle view instruction still has usages after lowering". three.js then draws the town without that pass. The installed Chrome 155 builds the same pipeline with no error. Chromium 153 also takes about 90 s to the first frame of null3D's WebGL2 Night town at 300 lights or more. At 120 lights it takes 1 s. Chrome 155 takes 1 to 2 s at every count, with each effect alone and with all of them. So the timing scripts open the pinned Chrome for Testing (`chromeForTesting()` from `tests/lib/chrome-for-testing.ts`), and each record names the browser's version. Check a record's errors before using its figure.
 
 A ramp judges the scene's update rate, by the owner's ruling ([D-158](decisions/D-158-growable-animation-table.md)). The page can measure the display rate from its own animation frames. But Chrome can slow those frames while null3D draws from its workers at the full rate. A ramp that judged the display rate would read a rate the engine did not keep. A frozen scene could still report a high figure. null3D measures completed updates: `updatedFps` counts frames whose scene update ran to its end, and `updateErrors` counts frames whose update threw. A frame whose update threw still presents, so a presented rate hides it. The owner set the floor at 20 fps. A step whose update failed stops the ramp at once with a scene error, whatever frame rate the engine presents.
@@ -486,7 +502,7 @@ These five demos show public features that need a demo of their own: a day that 
 
 The rules that these demos follow, and why:
 
-- `timeOfDay` makes a new object on each call. So the time of day demo calls it only when the hour moves on by three minutes: 4 to 20 calls a second, fewest at dawn and dusk. Its clouds hold still. The sky's light refreshes after each change of the sky, one step a frame, so drifting clouds would cost a step in every frame.
+- The time of day and light shafts demos move the hour in every frame, and write each frame's settings into one object from `emptyTimeOfDay()`. Both once rounded the hour, to three and two minutes, because `timeOfDay` then made a new object on each call. The sun, its shadows and the shafts in the fog stood still and then jumped by half a degree or more of sun every 7 to 26 frames, most clearly at a slow pointer. Their clouds hold still. The sky's light refreshes after each change of the sky, one step a frame, so drifting clouds would cost a step in every frame.
 - The lighthouse's beams are open cones with a custom material: added light that fades from the lamp outward and toward the cone's edges. The material's base color is black, so the sun lights nothing on them. Its reflection is black too, and it takes no fog. Additive blending adds everything that a surface shows. So a cone that reflects the sky or takes the fog's color shows as a faint disc. It shows when the cone points at the camera, even with the lamp off.
 - The depth of field demo works at the real size of a chess board, in meters, because the blur follows a real lens. At f/1.8 and 85 mm, a few centimeters out of focus blur well. Low draws no depth of field, so the demo sets `dofSamples` to 16 there, again after each change of preset. Its aperture has six blades, so the string lights' discs show soft hexagon corners. Their blur reaches about 12 texels of the half-size image, so the gather's soft edge rounds the corners off. The largest blur is 0.03. A largest blur of 0.05 makes sharper corners, but spreads the taps so far apart that the discs and the near pieces turn grainy.
 - A points batch has no transform, so the galaxy turns by writing its positions. It splits the stars into 48 rings, works out one cosine and one sine per ring, and turns each star by its ring's pair. The rings sway ahead and back around a slow turn of the whole galaxy. A turn that differed by ring for ever would wind the arms up into rings within a minute. The batch is dynamic, so it uploads every star in every frame.
@@ -1262,3 +1278,37 @@ These points set the look:
 - One leaf texture serves three slots: its color as the base color map, its alpha as the diffuse transmission map, which lets less light through the veins, and so the veins show dark against the sun.
 - The lantern's lamp has an intensity of 0.4. Inside a sphere of 0.2 m, a brighter lamp turns the paper white.
 - The tulips' petals lean out at most 0.6 radians, so they open as cups. With the leaves' lean, up to 1.05 radians, they lie flat like umbrellas.
+
+## The subsurface demo (M2-EX36)
+
+The subsurface demo shows light under the surface of wax candles, a jade knot and a soap egg by candlelight ([D-153](decisions/D-153-subsurface-and-translucency.md)). A tea light that casts shadows moves on a scripted loop, and the pointer can lead it.
+
+- The loop passes through the jade knot, one of the demo's best moments (the owner's ruling). Its light threads a gap of the knot and never enters the tube. A shadowed point light inside a closed caster lights nothing outside it ([Shadows](../docs/concepts/shadows.md#which-objects-cast-and-receive)).
+- The first loop put the light inside the tube twice and inside the soap egg once in each 25 s. The whole room went dark and bright again in single frames.
+- The gap is narrow: the light keeps about 5 mm from the tube, at a height of 5.5 cm. A change of a few millimeters in that height, the loop or the knot's place takes the light into the jade again.
+- The pointer can lead the tea light anywhere on the table. A guard (`TeaLightGuard` in `candles.ts`) keeps the light out of the jade, the soap and the candles in every frame.
+- Each solid is a set of tubes around segments: the knot's center line, the egg's axis and each candle's axis. The light moves in 2 mm steps and slides along any tube that it meets.
+- A push straight out of a solid would jump the light to the far side as the pointer crossed the solid's middle. So the guard keeps the light's place from frame to frame.
+- The light heads straight for its goal while nothing stands between them. A straight slide alone can stop in the knot's hole, or in a hollow of the knot's slice at the light's height. The goal then lies beyond the wall.
+- So when a solid stands in the way, the light follows a route over a grid of 2 mm cells. A route passes only through cells whose centers keep half a cell's diagonal from every solid. A straight move between two such cells that touch then stays clear.
+- The light heads for the furthest cell of its route in sight, up to 32 cells ahead, and so rounds a solid smoothly.
+- A goal inside a solid gives way to the nearest place outside it, which a route also reaches. The grid covers the pointer area and every solid's whole place on the table, because that place can lie just outside the area.
+- A route counts cells outward from its end and stops a few cells past the light. It counts again only when its end moves more than 8 cells, or when it stops leading the light nearer.
+- In Bun on an M3 Max at a load average of 58, the guard takes under 0.1 ms in 99 of 100 frames. It takes up to about 1.4 ms in 999 of 1,000. A count across the whole table takes the longest frames.
+- A slide ends with the step that reaches its goal. When a solid holds the goal, the push puts that step back on the surface. Each further step would land there again and gain only the goal's depth in the solid.
+- Before this rule, a goal 1e-9 m inside a solid stalled one call of the guard. The call took 1.4 s (a candle) to 9.8 s (the jade). That was in Bun 1.4.3 on the M3 Max at a load average of about 75. The demo's eased pointer reaches such depths now and then.
+- With the rule, the same calls take at most 8 ms. A test in `path.test.ts` times a goal a hair inside the soap, the jade and each candle.
+- The test of whether a tube holds a place and the push out of it share one helper. When they summed the offset's squares in two ways, rounding made them disagree on a band about 2e-11 m wide at each surface. A goal in that band counted as free, but its last step was pushed out. So the light never reached it, and the follow loop ran all 1,024 legs in each frame, up to 1.5 ms.
+- A test holds goals on the very edge of the soap and each candle, 64 rays round each. Before the shared helper, 53 of those goals were missed by about 2.3e-11 m.
+- In a frame the light travels as far as its goal moved, plus 0.5 m/s to catch up. So it glides after a solid held it back.
+- The guard keeps the light from the candles by the tea light's radius, so that its cup rests against the wax. The cup itself can still cut into the jade and the soap, as on the loop.
+- With no pointer, as in hold mode and the picture tests, the guard leaves the scripted loop as it is. A jump in scene time starts the light again from the loop.
+- `examples/subsurface/path.test.ts` checks the loop: the light keeps 4 mm from the tube and the egg, and passes through the knot.
+- The tests step the pointer's easing with the shared helper's own step, `PointerEase` in `examples/lib/interact.ts`, as the demo does.
+- Three tests hold the pointer for 3 s over each place of a 2 cm grid over the pointer area. They run at 24, 60 and 144 frames a second. The light must end within 2 mm of the place, or of the nearest place outside the solids.
+- With straight slides alone, 573 of those 6,348 runs ended more than 1 cm short, the worst 55 cm. With the routes, the worst ends 0.8 mm short.
+- Other tests point once and let the pointer rest, and sweep the pointer across the table in rows 1 cm apart.
+- In every frame the light must keep its margin, and move at most 0.6 m/s faster than its goal. It must end back on its loop.
+- Without the guard, the pointer takes the light 14 mm into the jade, to the middle of its tube. It takes it 41 mm into the soap and 58 mm into a candle.
+- The 4 mm margin keeps a small change to the loop, the light's height or the knot's place from taking the light inside.
+- The near clip of the shadow views does not matter for these solids. It is a thousandth of the range, 3 mm here. The solids draw one side, so their shadows hold only their far sides.

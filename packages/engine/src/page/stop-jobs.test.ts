@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { stopJobWorkers, waitForJobWorkersToLeave, yieldJobWorkers } from './stop-jobs';
+import {
+	settleWithin,
+	stopJobWorkers,
+	waitForJobWorkersToLeave,
+	yieldJobWorkers,
+} from './stop-jobs';
 
 /** Where the test's job system keeps its wake word, its stop flag and its yield word. */
 const WAKE = 64;
@@ -108,5 +113,23 @@ describe('yieldJobWorkers', () => {
 		end();
 		expect(yielding()).toBe(0);
 		expect(wake()).toBe(0);
+	});
+});
+
+describe('settleWithin', () => {
+	it('resolves when the work settles before the limit', async () => {
+		const started = performance.now();
+		expect(await settleWithin(Promise.resolve(), 1_000)).toBe(true);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
+	it('resolves at the limit when the work never settles', async () => {
+		const started = performance.now();
+		expect(await settleWithin(new Promise(() => {}), 20)).toBe(false);
+		expect(performance.now() - started).toBeGreaterThanOrEqual(15);
+	});
+
+	it('resolves when the work fails', async () => {
+		expect(await settleWithin(Promise.reject(new Error('the worker failed')), 1_000)).toBe(true);
 	});
 });
