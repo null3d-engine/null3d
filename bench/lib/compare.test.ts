@@ -22,12 +22,12 @@ import {
 	PAGE_SOURCES,
 	type PlanPage,
 	pageName,
-	pageRefreshHz,
 	qualityLines,
 	REFRESH_SHARE,
 	RULES,
 	type Rule,
 	readExpectedChanges,
+	refreshGroup,
 	roundNoise,
 	roundOrder,
 	runQualities,
@@ -161,7 +161,7 @@ describe('bad runs', () => {
 		expect(dropped).toEqual([
 			{
 				run: at120,
-				reason: "it measured a refresh rate of 120 Hz, more than 10% from the page's 60 Hz",
+				reason: 'it measured a refresh rate of 120 Hz, not the 60 Hz of most runs of its page',
 			},
 		]);
 	});
@@ -211,27 +211,40 @@ describe('bad runs', () => {
 	});
 });
 
-describe("a page's refresh rate", () => {
-	test('is the median of the largest group of rates within the share of one of them', () => {
+describe("a page's refresh group", () => {
+	test('is the largest group of rates within the share above its slowest', () => {
 		expect(REFRESH_SHARE).toBe(0.1);
-		expect(pageRefreshHz([120, 124, 126, 60])).toBe(124);
-		expect(pageRefreshHz([120, 121])).toBe(121);
-		expect(pageRefreshHz([])).toBeNull();
+		expect(refreshGroup([126, 60, 120, 124])).toEqual([120, 124, 126]);
+		expect(refreshGroup([121, 120])).toEqual([120, 121]);
+		expect(refreshGroup([])).toEqual([]);
 	});
 
 	test('takes the faster group of two as large, as a screen that saves power slows down', () => {
-		expect(pageRefreshHz([60, 61, 120, 124])).toBe(122);
-		expect(pageRefreshHz([120, 144])).toBe(144);
+		expect(refreshGroup([60, 61, 120, 124])).toEqual([120, 124]);
+		expect(refreshGroup([120, 144])).toEqual([144]);
 	});
 
 	test('keeps the common display rates apart that a screen switches between', () => {
 		for (const [slow, fast] of [
 			[60, 120],
+			[90, 100],
 			[100, 120],
 			[120, 144],
 			[144, 165],
 		] as const)
-			expect(pageRefreshHz([slow, slow, fast])).toBe(slow);
+			expect(refreshGroup([slow, slow, fast])).toEqual([slow, slow]);
+	});
+
+	test('never joins two displays through a rate between them', () => {
+		expect(refreshGroup([120, 120, 132, 144])).toEqual([120, 120, 132]);
+		expect(refreshGroup([120, 132, 144, 144])).toEqual([132, 144, 144]);
+		const runs = [120, 132, 144].map((refreshHz, k) => run('new', k + 1, result(1, { refreshHz })));
+		const { kept, refreshHz } = selectRuns([
+			...runs,
+			run('baseline', 1, result(1, { refreshHz: 144 })),
+		]);
+		expect(refreshHz).toEqual({ 's1 null3d-webgpu': 144 });
+		expect(kept.map((r) => r.result.stats?.refreshHz)).toEqual([132, 144, 144]);
 	});
 });
 
@@ -732,7 +745,7 @@ describe('the report', () => {
 			'A run in a browser that times the GPU also gives the median GPU time per frame. The change',
 		);
 		expect(text).toContain(
-			"Refresh rate: 60 Hz on every page. Dropped runs: new s1 null3d-webgpu round 4 (it measured a refresh rate of 30 Hz, more than 10% from the page's 60 Hz).",
+			'Refresh rate: 60 Hz on every page. Dropped runs: new s1 null3d-webgpu round 4 (it measured a refresh rate of 30 Hz, not the 60 Hz of most runs of its page).',
 		);
 		expect(text).toContain(
 			'- `Bench-Expected: s1/null3d-webgpu/busiest-thread: culling tests every box`',

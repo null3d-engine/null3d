@@ -133,8 +133,8 @@ export interface RunSelection {
 	kept: BuildRun[];
 	dropped: DroppedRun[];
 	/**
-	 * For each page, by its scene and page kind, the display refresh rate of its runs (see
-	 * `pageRefreshHz`), or null when none measured one.
+	 * For each page, by its scene and page kind, the display refresh rate of its runs: the median
+	 * of their `refreshGroup`, rounded to a whole hertz, or null when none measured one.
 	 */
 	refreshHz: Record<string, number | null>;
 }
@@ -143,41 +143,42 @@ export interface RunSelection {
 export const pageName = ({ scene, kind }: { scene: string; kind: string }) => `${scene} ${kind}`;
 
 /**
- * How far a run's measured refresh rate may lie from its page's rate, as a share of the page's rate,
- * and still count as the same display. The engine measures the rate from the times of the frame
- * callbacks, and on one display those readings jitter by several per cent around its rate. A
- * display that really changed its rate moves much further, as a Mac's screen that halves its rate
- * to save power, or another screen of the next common rate. .dev/benchmarks.md gives the readings.
+ * How far apart, as a share of the slower, the measured refresh rates of one display may lie. The
+ * engine measures the rate from the times of the frame callbacks, and on one display those readings
+ * jitter by several per cent around its rate. A display that really changed its rate moves much
+ * further, as a Mac's screen that halves its rate to save power, or another screen of the next
+ * common rate. .dev/benchmarks.md gives the readings.
  */
 export const REFRESH_SHARE = 0.1;
 
-const sameDisplay = (hz: number, pageHz: number) => Math.abs(hz - pageHz) <= pageHz * REFRESH_SHARE;
-
 /**
- * The refresh rate of a page's runs: the median of the largest group of rates that lie within
- * `REFRESH_SHARE` of one of them, rounded to a whole hertz. Of two groups as large, the one of the
- * faster rate wins, as a power-saving screen slows the callbacks and never speeds them. Null for an
- * empty list.
+ * The rates of a page's runs that count as one display, sorted: the largest group of rates that
+ * lie between one of them and `REFRESH_SHARE` above it. A group spans that share at most, so a
+ * rate between two displays' never joins them. Of two groups as large, the one of the faster rate
+ * wins, as a power-saving screen slows the callbacks and never speeds them.
  */
-export function pageRefreshHz(rates: readonly number[]): number | null {
-	let group: number[] = [];
-	let anchor = 0;
-	for (const rate of rates) {
-		const near = rates.filter((hz) => sameDisplay(hz, rate));
-		if (near.length > group.length || (near.length === group.length && rate > anchor)) {
-			group = near;
-			anchor = rate;
+export function refreshGroup(rates: readonly number[]): number[] {
+	const sorted = [...rates].sort((a, b) => a - b);
+	let first = 0;
+	let size = 0;
+	let end = 0;
+	for (let start = 0; start < sorted.length; start++) {
+		const slowest = sorted[start] as number;
+		while (end < sorted.length && (sorted[end] as number) <= slowest * (1 + REFRESH_SHARE)) end++;
+		if (end - start >= size) {
+			first = start;
+			size = end - start;
 		}
 	}
-	return group.length > 0 ? Math.round(median(group)) : null;
+	return sorted.slice(first, first + size);
 }
 
 /**
  * Leaves out the runs that cannot be compared: a run that failed or measured no frames, and a run
- * whose engine measured another display refresh rate than most runs of its page did. The CPU time
- * per frame changes with the refresh rate. A rate within `REFRESH_SHARE` of the page's counts as the same display. A run that did not measure the
- * rate stays. The rate is found per page, because a software GPU slows the frame callbacks of some
- * pages and not others.
+ * whose engine measured a display refresh rate outside the `refreshGroup` of its page's runs. The
+ * CPU time per frame changes with the refresh rate. A run that did not measure the rate stays. The
+ * rate is found per page, because a software GPU slows the frame callbacks of some pages and not
+ * others.
  */
 export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 	const dropped: DroppedRun[] = [];
@@ -191,22 +192,29 @@ export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 		if (reason !== null) dropped.push({ run, reason });
 		return reason === null;
 	});
+	const groups = new Map<string, number[]>();
+	for (const run of runs) groups.set(pageName(run), []);
+	for (const run of measured) {
+		const hz = run.result.stats?.refreshHz;
+		if (hz != null) groups.get(pageName(run))?.push(hz);
+	}
 	const refreshHz: Record<string, number | null> = {};
-	for (const run of runs) refreshHz[pageName(run)] ??= null;
-	for (const page of Object.keys(refreshHz))
-		refreshHz[page] = pageRefreshHz(
-			measured
-				.filter((run) => pageName(run) === page)
-				.map((run) => run.result.stats?.refreshHz)
-				.filter((hz): hz is number => hz != null),
-		);
+	for (const [page, rates] of groups) {
+		const group = refreshGroup(rates);
+		groups.set(page, group);
+		refreshHz[page] = group.length > 0 ? Math.round(median(group)) : null;
+	}
 	const kept = measured.filter((run) => {
 		const hz = run.result.stats?.refreshHz;
-		const pageHz = refreshHz[pageName(run)];
-		if (hz == null || pageHz == null || sameDisplay(hz, pageHz)) return true;
+		const group = groups.get(pageName(run)) ?? [];
+		const slowest = group[0];
+		const fastest = group.at(-1);
+		if (hz == null || slowest === undefined || fastest === undefined) return true;
+		if (hz >= slowest && hz <= fastest) return true;
+		const rates = slowest === fastest ? `${slowest} Hz` : `${slowest} to ${fastest} Hz`;
 		dropped.push({
 			run,
-			reason: `it measured a refresh rate of ${hz} Hz, more than ${REFRESH_SHARE * 100}% from the page's ${pageHz} Hz`,
+			reason: `it measured a refresh rate of ${hz} Hz, not the ${rates} of most runs of its page`,
 		});
 		return false;
 	});

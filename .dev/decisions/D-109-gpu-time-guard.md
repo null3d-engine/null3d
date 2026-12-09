@@ -96,17 +96,18 @@ Cause: the comparison dropped every run whose measured refresh rate was not exac
 
 The rule guards CPU time per frame, which changes with the display's real rate. Runs at 120 and at 144 Hz differed by about 10% for both engines ([Benchmarks](../benchmarks.md#what-a-report-measures)). A Mac's screen that saves power halves its rate. Neither is a few hertz of jitter on one screen.
 
-Decision: a run counts as on its page's display when its rate lies within 10% of the page's rate.
+Decision: a run counts as on its page's display when its rate lies in the page's refresh group (`refreshGroup`).
 
-- The page's rate is the median of the largest group of the runs' rates that lie within 10% of one of them. Of two groups as large, the faster one wins, as before.
-- 10% holds every reading of the 120 Hz screen, and keeps 60, 100, 120, 144 and 165 Hz apart. It merges 165 and 180 Hz, which lie 9% apart.
+- The group is the largest set of the runs' rates that lie between one of them and 10% above it. The page's rate is the group's median. Of two groups as large, the faster one wins, as before.
+- 10% holds every reading of the 120 Hz screen. A group spans 10% at most, so a reading between two displays never joins them. A first version took the rates within 10% of one rate, a span of 20%. A review found that 120, 132 and 144 Hz then made one group, at a page rate of 132 Hz.
+- The group keeps 60, 90, 100, 120, 144 and 165 Hz apart. It merges 165 and 180 Hz, 48 and 50 Hz, and 72 and 75 Hz, which lie less than 10% apart.
 
 The replay took the 24 comparisons of the GPU check's pages that the checkouts on a Mac with an Apple GPU held. Each ran S4 and S6 on WebGPU, in 3 to 6 rounds, so they hold 360 runs on 48 pages. Each comparison's `runs.json` went through both rules' run selection and `compareBuilds`.
 
 | Rule | Runs dropped | Pages with fewer than 2 rounds of both builds |
 | --- | --- | --- |
 | The exact most common rate | 66 of 360 | 12 of 48 |
-| Within 10% of the page's rate | 0 of 360 | 0 of 48 |
+| In the page's refresh group | 0 of 360 | 0 of 48 |
 
 Four runs of the check then timed main's build against itself, two with main's rule and two with the new one. They ran on a Mac with an Apple GPU (M5 Max) in Chrome 156.0.8078.80 on WebGPU, its window parked on its 120 Hz screen. Each run took 3 rounds of 4 s of warm-up and 4 s measured, at Medium and at High: 24 runs. Each held the shared GPU lock and started at a 5-minute load under 18.
 
@@ -135,15 +136,42 @@ The engine's reading is a fault of its own, beyond the check. The rate that the 
 - `quality/governor.ts` (`budgetUs`, `followRefresh`) and `sketch/runner.ts` with `sketch/preset-check.ts` (`raiseTarget`): the governor's budget and the preset check's target follow the rate, capped at 60 frames a second by default. Under the cap a 127 Hz reading changes nothing. A page with `targetFps: 'display'`, or a cap above 120, got a budget up to 10% tighter than its screen's.
 - `debug/overlay.ts` and `debug/stats-panel.ts` show the rate, and `debug.frameStats()` reports it as `refreshHz`, which the benchmarks record.
 
-So the meter (`render/refresh.ts`) averages the intervals within 40% of the median, not a fifth. A late callback's long interval and the shorter ones that make up for it then both count. A skipped refresh's doubled interval still falls out. So do the single intervals among a slow thread's doubled ones, which a window of half the median would take in.
+So the meter (`render/refresh.ts`) now keeps both sides of the jitter.
 
-The unit test of Chrome's pattern read 127 Hz with the old window and reads 120 with the new one ([Implementation notes](../implementation-notes.md#safaris-frame-path)).
+- It first averages the intervals within a fifth of the median, as before.
+- When the intervals follow each other, as in the thread that draws, it then splits them in order into runs of up to 4 intervals. A run ends when its time lies within 15% of a period of a whole number of periods.
+- The meter divides the runs' time by the periods they span, twice: with the average's period, then with the first pass's.
+- A late callback's long interval and the shorter ones after it join one run, and their jitter cancels out. An interval of another length joins no run that ends on the period, and drops out.
+- The page thread's display meter takes intervals that do not follow each other, so it only averages them.
 
-A temporary probe counted the drawing worker's pacing on the same Mac in Chrome 156, on its 120 Hz screen. It drew S4 at High on WebGPU from the dev server, with the governor off, in four page loads of 30 s per window. The loads alternated between the windows, under the GPU lock, at a 5-minute load of 7 to 10.
+The unit test of Chrome's pattern read 127 Hz with the old meter and reads 120 with the new one ([Implementation notes](../implementation-notes.md#safaris-frame-path)).
 
-| Window | Worker readings off the list | Loads turned timer-driven | Holds started | Frames refused, each a skipped refresh |
+A first version of this fix widened the average to 40% of the median instead. A review simulated the meters on 12,800 intervals per pattern, in sessions of 20 readings (about 5 s). The wide average took in a neighbouring rate's intervals too, and read between two display rates. The table counts the sessions with a reading off the list, which turns a drawing worker timer-driven for the engine's life.
+
+| Pattern | Average of a fifth | Average of 40% | Runs |
+| --- | --- | --- | --- |
+| 120 Hz, callbacks 0 to 2 ms late | 3 of 20 | 0 of 20 | 0 of 20 |
+| 144 Hz, callbacks 0 to 2 ms late | 16 of 20 | 0 of 20 | 3 of 20 |
+| 165 Hz, callbacks 0 to 2 ms late | 18 of 20 | 0 of 20 | 9 of 20 |
+| 240 Hz, callbacks 0 to 2 ms late | 20 of 20 | 18 of 20 | 20 of 20 |
+| 120 Hz, 0 to 2 ms late, 1 refresh in 10 skipped | 10 of 20 | 0 of 20 | 1 of 20 |
+| 144 Hz, frames every 2 or 3 refreshes | 0 of 20 | 20 of 20 | 0 of 20 |
+| 120 Hz, frames every 4 refreshes, 1 in 5 every 5 | 0 of 20 | 20 of 20 | 0 of 20 |
+| A screen that switches between 90 and 60 Hz | 0 of 20 | 16 of 20 | 0 of 20 |
+| A screen that switches between 120 and 90 Hz | 0 of 20 | 14 of 20 | 0 of 20 |
+| A screen that switches between 60 and 48 Hz | 5 of 20 | 17 of 20 | 5 of 20 |
+
+- The meter of runs trips in no more sessions than the average of a fifth in any display pattern of the simulation. Safari's worker timer still trips in every session, as it should.
+- At 240 Hz, 2 ms of lateness is half a period, and every meter trips in most sessions.
+- The simulation fed each meter callback times on a display's refreshes, with random lateness, skipped refreshes, slow cadences, rate switches and Safari's timer. The unit tests hold the 144 Hz worker and two screen switches.
+
+A temporary probe counted the drawing worker's pacing on the same Mac in Chrome 156, on its 120 Hz screen. It drew S4 at High on WebGPU from the dev server, with the governor off, in four page loads of 30 s per meter. The loads alternated between the meters, under the GPU lock, at a 5-minute load of 7 to 10.
+
+| Meter | Worker readings off the list | Loads turned timer-driven | Holds started | Frames refused, each a skipped refresh |
 | --- | --- | --- | --- | --- |
-| A fifth of the median | 25 of 372, at 124 to 131 Hz | 3 of 4 | 30 | 18 of 11,979 |
-| 40% of the median | 0 of 372 | 0 of 4 | 0 | 0 of 11,979 |
+| Average of a fifth | 25 of 372, at 124 to 131 Hz | 3 of 4 | 30 | 18 of 11,979 |
+| Average of 40% | 0 of 372 | 0 of 4 | 0 | 0 of 11,979 |
+
+The probe has not yet run on the meter of runs.
 
 The GPU check of the fix read 120 Hz in all 12 runs of the new build. The baseline read 124 Hz in 2 of its 12 runs: `GPU-Checked: c3cd7940e..19bb1cf82 passed`.
