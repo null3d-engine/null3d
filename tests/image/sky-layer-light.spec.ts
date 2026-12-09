@@ -76,6 +76,7 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[])
 			error?: string;
 			tier: string;
 			frames: Capture[];
+			stretches: { stretch: number; captures: number; settled: boolean }[];
 			start: Record<string, unknown>;
 			states: string[];
 		}>(page, STALL_MS);
@@ -100,6 +101,13 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[])
 			report(WITH),
 			report(AFTER),
 		].join('\n');
+		// Each stretch ends once both places have taken its change and hold still, or at the page's
+		// limit, so a stretch that never settled names itself before any color check.
+		for (const stretch of result.stretches)
+			expect(
+				stretch.settled,
+				`stretch ${stretch.stretch} did not settle: after ${stretch.captures} captures the mirror or the rough sphere had not moved from the stretch before, or still changed\n${detail}`,
+			).toBe(true);
 		const places = ['mirror', 'rough'] as const;
 		const greens: Record<(typeof places)[number], [number, number, number]> = {
 			mirror: [0, 0, 0],
