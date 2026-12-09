@@ -6,7 +6,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { readSwitches } from '../../bench/lib/parity.ts';
 import { watchConsole } from '../../packages/cli/src/page.js';
-import { readWordList, recordedWords } from '../../packages/cli/src/shader-words.js';
+import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import {
 	clearCandidate,
 	environmentNamed,
@@ -14,6 +14,7 @@ import {
 	imageProblems,
 	referenceDigest,
 	runIn,
+	runWordList,
 	sharedReferenceProblems,
 	tiersOf,
 	unlistedWordProblems,
@@ -73,7 +74,7 @@ async function runProblems(
  */
 async function wordProblems(page: Page, run: ImageRun): Promise<string[]> {
 	if (run.wordList === undefined) return [];
-	return unlistedWordProblems(run.wordList, await recordedWords(page), readWordList(run.wordList));
+	return unlistedWordProblems(run.wordList, await recordedWords(page), runWordList(run.wordList));
 }
 
 /** The switches that NULL3D_SWITCHES adds to every page, or none. */

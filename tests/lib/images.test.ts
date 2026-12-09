@@ -30,6 +30,7 @@ import {
 	referenceFileProblems,
 	referenceOf,
 	runIn,
+	runWordList,
 	sharedReferenceProblems,
 	TOLERANCE,
 	unlistedWordProblems,
@@ -302,6 +303,20 @@ describe('the runs of a test', () => {
 		]);
 		// The word with the top bit set reads as an unsigned number on both sides.
 		expect(unlistedWordProblems('a.txt', [0x80000000 | 0], [0x80000000])).toEqual([]);
+	});
+
+	it("reads a run's shader list from the repository root, from the folder that the tests run in", () => {
+		const before = process.cwd();
+		try {
+			// The picture tests run in tests/, where the list's own path names no file.
+			process.chdir(join(REPO_ROOT, 'tests'));
+			const words = runWordList('examples/shader-permutations.txt');
+			expect(words).toContain(0);
+			expect(words).toContain(0x03000010);
+			expect(() => runWordList('examples/no-such-list.txt')).toThrow('not in the repository');
+		} finally {
+			process.chdir(before);
+		}
 	});
 
 	it("adds a test's SwiftShader switches, and the flat sky's step count, only where SwiftShader draws", () => {

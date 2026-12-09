@@ -36,6 +36,7 @@ import {
 } from '../../packages/cli/src/compare.js';
 import { REPORTED_TIERS } from '../../packages/cli/src/page.js';
 import { readPng, writePng } from '../../packages/cli/src/png.js';
+import { readWordList } from '../../packages/cli/src/shader-words.js';
 import {
 	ENGINE_MODES,
 	type EngineMode,
@@ -352,6 +353,17 @@ export function unlistedWordProblems(
 			(word) =>
 				`the page asks for the permutation word 0x${(word >>> 0).toString(16).padStart(8, '0')}, which ${wordList} lacks, so a build with that list draws without it. Record the list again, as .dev/examples.md says under "The examples' shader list".`,
 		);
+}
+
+/**
+ * The words of the shader list that a run names, from the repository root, whatever folder the
+ * tests run in. Throws when the list is missing, since an empty list would fail every word, and a
+ * reader that took a missing file for an empty list would hide the wrong path.
+ */
+export function runWordList(wordList: string): number[] {
+	const file = join(REPO_ROOT, wordList);
+	if (!existsSync(file)) throw new Error(`the shader list ${wordList} is not in the repository`);
+	return readWordList(file);
 }
 
 /**
