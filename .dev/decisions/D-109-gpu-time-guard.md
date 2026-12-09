@@ -138,3 +138,12 @@ The engine's reading is a fault of its own, beyond the check. The rate that the 
 So the meter (`render/refresh.ts`) averages the intervals within 40% of the median, not a fifth. A late callback's long interval and the shorter ones that make up for it then both count. A skipped refresh's doubled interval still falls out. So do the single intervals among a slow thread's doubled ones, which a window of half the median would take in.
 
 The unit test of Chrome's pattern read 127 Hz with the old window and reads 120 with the new one ([Implementation notes](../implementation-notes.md#safaris-frame-path)).
+
+A temporary probe counted the drawing worker's pacing on the same Mac in Chrome 156, on its 120 Hz screen. It drew S4 at High on WebGPU from the dev server, with the governor off, in four page loads of 30 s per window. The loads alternated between the windows, under the GPU lock, at a 5-minute load of 7 to 10.
+
+| Window | Worker readings off the list | Loads turned timer-driven | Holds started | Frames refused, each a skipped refresh |
+| --- | --- | --- | --- | --- |
+| A fifth of the median | 25 of 372, at 124 to 131 Hz | 3 of 4 | 30 | 18 of 11,979 |
+| 40% of the median | 0 of 372 | 0 of 4 | 0 | 0 of 11,979 |
+
+The GPU check of the fix read 120 Hz in all 12 runs of the new build. The baseline read 124 Hz in 2 of its 12 runs: `GPU-Checked: c3cd7940e..19bb1cf82 passed`.

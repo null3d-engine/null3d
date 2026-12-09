@@ -1332,6 +1332,9 @@ Safari 26 does work for each WebGPU frame that no GPU timestamp covers. It shows
 - The refresh meter (`render/refresh.ts`) averages the intervals within 40% of their median. Chrome's callbacks on a Mac's 120 Hz screen come 6.3 to 10.3 ms apart, around a mean of the period. A late callback's long interval is made up by shorter ones after it.
 - A window that drops only the long side reads the display fast. With a window of a fifth, the readings on that screen ran from 120 to 132 Hz. A worker's reading off the list then counted as Safari's timer. The metrics took the page's rate for the engine's life, and the frames held to the page's period while the worker's readings missed the list.
 - 40% keeps both sides of that jitter. It still drops an interval that skipped a refresh. It also drops the single intervals among a slow thread's doubled ones, which a window of half the median takes in. `render/refresh.test.ts` holds all three cases.
+- A probe counted the drawing worker's pacing in S4 at High on WebGPU, from the dev server. It ran in Chrome 156 on a Mac's 120 Hz screen. It ran four page loads of 30 s with each window, alternating, at a 5-minute load under 11.
+- With a fifth, 25 of 372 worker readings missed the list, at 124 to 131 Hz. The worker turned timer-driven in 3 of 4 loads, the pacer started a hold 30 times, and it refused 18 frames. Each refusal left a gap of two refreshes between drawn frames.
+- With 40%, every reading was 120 Hz. The worker never turned timer-driven, and the pacer held and refused nothing ([D-109](decisions/D-109-gpu-time-guard.md#the-refresh-rate-of-a-run)).
 
 ## Safari's WebGL2 path
 
