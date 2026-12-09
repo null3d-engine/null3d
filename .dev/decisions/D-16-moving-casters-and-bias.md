@@ -445,6 +445,8 @@ WebGL2 reads every comparison sampler at level 0 with `texture()`, at the textur
 
 Spot and point lights: where the mesh's triangle faces away from the light, the receiver moves along the triangle's normal, turned toward the light, by option 1 of [A triangle that faces away from a spot or point light](#a-triangle-that-faces-away-from-a-spot-or-point-light). The move is one texel of the tile times the cosine of the angle off the tile's axis, times the filter's reach (1, 2 or 3 texels) times the face's tilt across the tile's image, plus the casters' move, plus a margin of one texel. That is one to about five texels. The biases do not apply there. The margin is one texel, not half, as it leaves fewer slivers on a finer mesh and no light in the cube's shadow.
 
+The shader cannot see whether a mesh casts shadows, so a receiver that casts none takes the move as well and its lookup shifts with it by the same few texels. On a translucent surface that casts no shadow, the transmitted light's shade can therefore sit a few texels off its own face at an oblique light. Telling the two apart needs a per-object flag that the shader does not have.
+
 The sun: where the mesh's triangle, turned toward the camera, faces away from the sun, the receiver takes the same move in the cascade's or the hero tile's texels, and the filter compares each texel with the receiver's own depth, with no plane ([A triangle that faces away from the sun](#a-triangle-that-faces-away-from-the-sun)). A material that draws both faces keeps the biases for every light, and the receiver plane for the sun.
 
 ### The receiver's plane comes from the mesh's triangle
