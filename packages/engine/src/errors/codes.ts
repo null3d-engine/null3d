@@ -189,14 +189,14 @@ const DOCS = {
 			'A call received a setting that it does not have, or a value that the setting does not take. A tone mapping that the engine does not know, or a grading control outside its range, are examples.',
 		example: `E1213: post.set() got the tone mapping "filmic", which is not 'agx', 'agx-punchy', 'neutral', 'aces' or 'none'.`,
 		details:
-			'`post.set()` refuses a tone mapping that the engine does not know, a negative exposure, and a grading control outside its range.\n\n`assets.builtinEnvironment()` refuses a name that no built-in environment has.\n\n`assets.registerGltfExtension()` refuses a handler that names no extension, that another handler reads, or that returns a part without a mesh or a material.\n\n`createEngine()` refuses sketch data that is not plain JSON data, or that takes more than 64 KiB as JSON.\n\n`post.addEffect()` refuses a ninth effect, since at most 8 run at once, and a `bloomLevel` outside 0 to 9, or a level on WGSL that never calls `effectBloom`.\n\n`engine.registerVideo()` refuses a name that is empty or that another video holds, and a value that is not a video element. It refuses a `maxSize` outside 1 to 4,096, and a negative `frameRate`.\n\n`createDirectionalLight()` and the other light calls refuse an `intensityUnit` that their kind of light does not take, and `setHeroShadow()` refuses a value that is not an object.\n\n`engine.resident()`, on the page and in the sketch, refuses options that are not an object, and any option, since a wait for a residency group takes none.',
+			'`post.set()` refuses a tone mapping that the engine does not know, a negative exposure, and a grading control outside its range.\n\n`assets.builtinEnvironment()` refuses a name that no built-in environment has.\n\n`assets.registerGltfExtension()` refuses a handler that names no extension, that another handler reads, or that returns a part without a mesh or a material.\n\n`createEngine()` refuses sketch data that is not plain JSON data, or that takes more than 64 KiB as JSON.\n\n`post.addEffect()` refuses a ninth effect, since at most 8 run at once, and a `bloomLevel` outside 0 to 9, or a level on WGSL that never calls `effectBloom`.\n\n`engine.registerVideo()` refuses a name that is empty or that another video holds, and a value that is not a video element. It refuses a `maxSize` outside 1 to 4,096, and a negative `frameRate`.\n\n`createDirectionalLight()` and the other light calls refuse an `intensityUnit` that their kind of light does not take, and `setHeroShadow()` refuses a value that is not an object.\n\n`engine.resident()`, on the page and in the sketch, refuses options that are not an object, and any option, since a wait for a residency group takes none.\n\n`debug.probePixel()` refuses in a release build, and on a held or paused page, where it cannot draw the channel frames it reads.',
 		detailsSummary: 'some of the calls and settings that raise it',
 		see: ['api/materials', 'guides/video-textures'],
 	},
 	E1214: {
 		title: 'Invalid sketch option',
 		cause:
-			'defineSketch() received an option out of its range. fixedRate must be a number above 0, and maxFixedSteps a whole number of 1 or more. downloads must be an array of file addresses: an empty string, or a string that is not an address, fails. The engine checks the options before it runs the setup function.',
+			"defineSketch() received an option out of its range. fixedRate must be a number above 0, and maxFixedSteps a whole number of 1 or more. downloads must be an array of file addresses: an empty string, or a string that is not an address, fails. lightingCheck must be 'warn', 'error' or 'off'. The engine checks the options before it runs the setup function.",
 		example: 'E1214: defineSketch() got 0 for fixedRate.',
 	},
 	E1215: {
@@ -418,7 +418,7 @@ const DOCS = {
 		example:
 			'E1406: the threaded engine core did not download from /assets/null3d_bg-3f9c1a2b.wasm: HTTP 404.',
 		details:
-			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |',
+			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a baked light file | its reader |\n| a light map load that checks its payloads | the light map checks |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |\n| `scene.lightingReport()`, or the lighting check where it runs | the lighting rules |',
 		detailsSummary: 'the files that load on first use',
 	},
 	E1407: {
@@ -608,7 +608,7 @@ const DOCS = {
 	E1434: {
 		title: 'Baked light file not read',
 		cause:
-			'assets.loadLightProbeGrid() or assets.loadLightMap() downloaded a file that this engine cannot read as baked light data. The file may not be JSON, may have the wrong format marker, version or kind, or may have a field whose size does not match the counts or size that the file gives. The message names the fault.',
+			"assets.loadLightProbeGrid() or assets.loadLightMap() downloaded a file that this engine cannot read as baked light data. The file may not be JSON, may have the wrong format marker, version or kind, or may have a field whose size does not match the counts or size that the file gives. A light map loaded with directionCheck: 'error' is also refused when its direction has a fault: zero-length texels where the file's radiance is lit, or a file of zero-length texels alone (W1441), or texels that are not unit vectors (W1442). The message names the fault, and for a direction fault its warning code.",
 		example:
 			'E1434: assets.loadLightProbeGrid() could not read https://example.com/light/grid.json: its version is 2, and a probe grid takes version 1.',
 		see: ['guides/baked-light-data'],
@@ -642,6 +642,14 @@ const DOCS = {
 			"The page compares each worker's ready reply with its own build. Every worker reports the version of its own script, and a worker that runs a copy of the core also reports the core's version. A script or a core of another version fails, and so does a worker that reports no script version, as an older worker does.\n\nWhen the sketch runs on the page, the page compares the version that its own core reports. Each thread's copy of the version module claims the thread's build under a symbol on the thread's global object. A second build in that thread throws as the module loads, so the module that imports it does not load. The sketch module loads by a dynamic import, so the engine reports that failure as the start's error. Two copies of one version are allowed. A build from before this claim writes none, so a page that pairs it with this build in one thread can pass the claim.",
 		detailsSummary: 'where the engine compares versions',
 		see: ['getting-started/install', 'guides/debugging'],
+	},
+	E1439: {
+		title: 'Lighting check failed',
+		cause:
+			"The scene's lighting check, which `lightingCheck: 'error'` in the options of `defineSketch()` sets, found a lighting fault. Either no light path reaches a visible mesh, so it draws black (W1446), or a mesh's light map reads texture coordinates that the mesh lacks (W1443), or a shadow-casting spot or point light stands within 1 m of a large surface that receives shadows (W1447). A fault that the check finds when the setup ends fails the start. A later fault, after a change, reaches `onSketchError`. The message names the mesh or the light, the warning code and the cause.",
+		example:
+			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal, so it takes nothing from its light map, and no environment, probe or scene light reaches it. Give it an environment or a probe with an envIntensity above 0, a scene light that reaches it, a light map on a material with a diffuse color, or an emissive or unlit material.',
+		see: ['api/scene', 'api/sketch'],
 	},
 	E1501: {
 		title: 'Render space full',

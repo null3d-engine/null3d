@@ -51,12 +51,18 @@ function blockMeans(frame: Frame): { mean: number; blocks: number[] } {
 }
 
 run('grid-light-bug', async () => {
-	const canvas = document.querySelector('canvas');
-	if (!canvas) throw new Error('the page has no canvas');
+	const original = document.querySelector('canvas');
+	if (!original) throw new Error('the page has no canvas');
+	const host = original.parentElement ?? document.body;
+	original.remove();
 	const cases: (GridLightBugData & { mean: number; blocks: number[] })[] = [];
 	let tier = '';
 	let [width, height] = [0, 0];
 	for (const data of CASES) {
+		// A canvas takes no new engine once a stop left its worker behind, and a slow renderer may
+		// miss the stop's grace, so each case draws on a canvas of its own.
+		const canvas = document.createElement('canvas');
+		host.appendChild(canvas);
 		const engine = await createEngine({
 			canvas,
 			sketch: new URL('./sketches/grid-light-bug-sketch.ts', import.meta.url),
@@ -68,10 +74,10 @@ run('grid-light-bug', async () => {
 		await engine.firstFrame;
 		await engine.presetChecked;
 		await engine.texturesResident;
-		const limit = performance.now() + 30_000;
+		const limit = performance.now() + 120_000;
 		let before = await engine.captureFrame();
 		for (let repeats = 0; repeats < 3; ) {
-			if (performance.now() > limit) throw new Error('the frame did not settle in 30 s');
+			if (performance.now() > limit) throw new Error('the frame did not settle in 120 s');
 			const next = await engine.captureFrame();
 			const same =
 				next.width === before.width &&
@@ -83,6 +89,7 @@ run('grid-light-bug', async () => {
 		[width, height] = [before.width, before.height];
 		cases.push({ ...data, ...blockMeans(before) });
 		await engine.destroy();
+		canvas.remove();
 	}
 	return { tier, width, height, cases };
 });

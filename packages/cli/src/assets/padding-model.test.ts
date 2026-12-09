@@ -150,13 +150,15 @@ const untransformed = ({ offset: [ox, oy], scale: [sx, sy] }: Transform, u: numb
 
 /**
  * Writes a model of one quad for each island, whose texture coordinates cover the island, with a
- * material that reads the given maps, and returns its path.
+ * material that reads the given maps, and returns its path. With `files`, the model is a glTF
+ * file whose buffer and images are files beside it, which the reader gives as Node buffers.
  */
 async function writeModel(
 	name: string,
 	islands: Island[],
 	maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile },
 	transform?: Transform,
+	{ files = false }: { files?: boolean } = {},
 ) {
 	const doc = new Document();
 	const buffer = doc.createBuffer();
@@ -181,8 +183,12 @@ async function writeModel(
 		type: 'VEC3' | 'VEC2' | 'SCALAR',
 		array: Float32Array<ArrayBuffer> | Uint16Array<ArrayBuffer>,
 	) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
-	const texture = (name: string, { bytes, mimeType }: ImageFile) =>
-		doc.createTexture(name).setImage(bytes).setMimeType(mimeType);
+	const texture = (map: string, { bytes, mimeType }: ImageFile) =>
+		doc
+			.createTexture(map)
+			.setImage(bytes)
+			.setMimeType(mimeType)
+			.setURI(files ? `${name}-${map}.${mimeType.split('/')[1]}` : '');
 	const material = doc.createMaterial('islands').setBaseColorTexture(texture('base', maps.base));
 	if (transform) {
 		const info = material.getBaseColorTextureInfo();
@@ -208,8 +214,14 @@ async function writeModel(
 		.setMaterial(material);
 	const mesh = doc.createMesh('quads').addPrimitive(primitive);
 	doc.createScene().addChild(doc.createNode('quads').setMesh(mesh));
-	const path = join(scratch, `${name}.glb`);
 	const io = new NodeIO().registerExtensions([KHRTextureBasisu, KHRTextureTransform]);
+	if (files) {
+		const path = join(scratch, `${name}.gltf`);
+		buffer.setURI(`${name}.bin`);
+		await io.write(path, doc);
+		return path;
+	}
+	const path = join(scratch, `${name}.glb`);
 	writeFileSync(path, await io.writeBinary(doc));
 	return path;
 }
@@ -403,6 +415,66 @@ describe('texture padding', () => {
 		expect(record.gutter).toBeCloseTo(GUTTER, 6);
 	});
 
+	/**
+	 * Optimizes the islands with the right edge of one moved past the 16-bit step below the
+	 * centers of a column of texels, by a share of a step. Gives the edge's column as floats and
+	 * once rounded to the 16 bits that the output stores. Also gives the column's texels in the
+	 * output, along the island's rows, that are at most half as bright as the island.
+	 */
+	async function besideEdge(name: string, index: number, column: number, past: number) {
+		const steps = 65535;
+		const edge = (Math.floor(((column + 0.5) / SIDE) * steps) + past) / steps;
+		const island = ISLANDS[index] as Island;
+		const quads = ISLANDS.map((other) =>
+			other === island ? { ...island, wide: edge - island.u } : other,
+		);
+		const path = await writeModel(name, quads, { base: islandPng(ISLANDS) });
+		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		const { out, srgb } = await transcodeLevel(ktx2, 0);
+		const bright = brightness(island.color, srgb);
+		const dark = [];
+		for (let y = island.v * SIDE + 4; y < (island.v + island.size) * SIDE - 4; y++) {
+			const t = (y * SIDE + column) * 4;
+			if (brightness(out.subarray(t, t + 3), srgb) <= bright / 2) dark.push(y);
+		}
+		return { float: edge * SIDE, stored: (Math.round(edge * steps) / steps) * SIDE, dark };
+	}
+
+	it('marks the islands at the texture coordinates that the output stores', async () => {
+		// The second island's right edge lies past the centers of the next column of texels as
+		// floats, and short of them once rounded. That column is black in the source. The output's
+		// triangles do not cover its centers, so the fill must give it the island's color.
+		const { float, stored, dark } = await besideEdge('rounded-edge', 1, 224, 0.4);
+		expect(float).toBeGreaterThan(224.5);
+		expect(stored).toBeLessThan(224.5);
+		expect(dark).toEqual([]);
+	});
+
+	it('fills a black column whose centers only the rounded island edge covers', async () => {
+		// The first island's right edge lies short of the centers of the next column as floats,
+		// and past them once rounded. That column is black in the source, outside the source's own
+		// island. The output's triangles cover its centers, so the fill must give it the island's
+		// color.
+		const { float, stored, dark } = await besideEdge('rounded-edge-out', 0, 96, 0.55);
+		expect(float).toBeLessThan(96.5);
+		expect(stored).toBeGreaterThan(96.5);
+		expect(dark).toEqual([]);
+	});
+
+	it('pads around the islands that the triangles cover before simplification', async () => {
+		// Halving the sample's triangles moves the outlines of its islands along their seams. A
+		// model in a run pads around the islands that the run's read finds before any
+		// simplification, so a model alone must too.
+		const path = join(
+			import.meta.dir,
+			'../../../../tests/pages/assets/models/sources/khronos/IridescenceSuzanne/IridescenceSuzanne.glb',
+		);
+		const noise = async (simplify: number) =>
+			textureFile(await optimizeModel(path, { ...DEFAULT_OPTIONS, simplify }, encode), 'noise')
+				.record.uri;
+		expect(await noise(0.5)).toBe(await noise(1));
+	});
+
 	it('keeps the color of a thin dark island, whose texels all lie on its edge', async () => {
 		// A dark stripe 1.4 texels wide between white islands, in a JPEG: no texel of the stripe has
 		// all four corners covered.
@@ -529,6 +601,41 @@ describe('texture padding', () => {
 		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
 	});
 
+	it('keeps each KTX2 page of a model whose images are files beside it whole', async () => {
+		// The reader gives such images as Node buffers, and a buffer's slice shares its memory, so
+		// a thread's job must take a copy and leave the model's own image whole.
+		const model = await padded;
+		const ktx2Of = (name: string) =>
+			({ bytes: textureFile(model, name).ktx2, mimeType: 'image/ktx2' }) as const;
+		const maps = { base: ktx2Of('base'), normal: ktx2Of('normal'), orm: ktx2Of('orm') };
+		const path = await writeModel('kept-files', ISLANDS, maps, undefined, { files: true });
+		const again = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		for (const [name, { bytes }] of Object.entries(maps)) {
+			const out = textureFile(again, name);
+			expect(out.record).toMatchObject({ kind: 'kept' });
+			expect(Buffer.from(out.ktx2).equals(Buffer.from(bytes))).toBe(true);
+		}
+	});
+
+	it('bakes the metal-rough map of a model whose KTX2 images are files beside it', async () => {
+		// Each map's gutter is black, so each encodes again. The normal map's job goes to a thread
+		// before the metal-rough map's, which carries the same normal map file for its bake.
+		const path = await writeModel(
+			'bake-files',
+			ISLANDS,
+			{
+				base: await islandKtx2(ISLANDS, 'color', 'etc1s'),
+				normal: await islandKtx2(ISLANDS, 'normal', 'uastc', NORMAL),
+				orm: await islandKtx2(ISLANDS, 'data', 'uastc', ORM),
+			},
+			undefined,
+			{ files: true },
+		);
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(model, 'orm').record.baked).toBe(true);
+		expect(model.report.unbaked).toEqual([]);
+	});
+
 	it('keeps its own baked metal-rough map on a second run, still counted as baked', async () => {
 		const model = await padded;
 		const ktx2Of = (name: string) =>
@@ -589,16 +696,11 @@ describe('texture padding', () => {
 	});
 
 	it('keeps the format of a KTX2 input that it encodes again', async () => {
-		const path = await writeModel('etc1s-normal', ISLANDS, {
-			base: islandPng(ISLANDS),
-			normal: await islandKtx2(ISLANDS, 'normal', 'etc1s', NORMAL),
+		const path = await writeModel('etc1s-color', ISLANDS, {
+			base: await islandKtx2(ISLANDS, 'color', 'etc1s'),
 		});
 		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, textureQuality: 'high' }, encode);
-		expect(textureFile(model, 'normal').record).toMatchObject({
-			kind: 'normal',
-			codec: 'etc1s',
-			padding: 8,
-		});
+		expect(textureFile(model, 'base').record).toMatchObject({ codec: 'etc1s', padding: 8 });
 	});
 
 	it('names a material whose KTX2 metal-rough map it keeps without the roughness bake', async () => {

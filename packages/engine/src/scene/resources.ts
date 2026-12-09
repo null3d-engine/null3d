@@ -75,6 +75,7 @@ import {
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
+	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
@@ -99,7 +100,9 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
+	MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
+	MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
 	MATERIAL_PARAM_LIGHT_MAP_SCALE,
 	MATERIAL_PARAM_MAP_UV,
@@ -561,9 +564,22 @@ export class MeshGeometry {
 			this.automaticOff = true;
 			this.dropBuilt(call);
 		}
+		const layout = this.vertexLayout();
+		const vertices = count ?? layout.count - start;
+		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+	}
+
+	/** @internal The mesh's vertex format: the `VERTEX_*` bits of the attributes that it has. */
+	get vertexFormat(): number {
+		return this.vertexLayout().format;
+	}
+
+	/** The vertex count and format, which the engine core gives once and which never change. */
+	private vertexLayout(): VertexLayout {
 		let layout = this.layout;
 		if (layout === undefined) {
 			const { glue } = this.core;
+			const id = this.id;
 			layout = {
 				count: glue.meshVertexCount(id),
 				format: glue.meshFormat(id),
@@ -571,8 +587,7 @@ export class MeshGeometry {
 			};
 			this.layout = layout;
 		}
-		const vertices = count ?? layout.count - start;
-		updateVertices(this.core, id, layout, name, values, start, vertices, call);
+		return layout;
 	}
 
 	/** @internal Marks the mesh destroyed, once the engine core freed it. */
@@ -1924,6 +1939,14 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	lightMapIntensity?: number;
 	/**
+	 * The least light that a light map's texels draw, in the units of the file's decoded light:
+	 * linear, 0 or more, and 0 by default. Every texel below it draws this value, before
+	 * `lightMapIntensity` and the direction's weight. A bake should lift its own darkest texels;
+	 * this is the renderer's guarantee for a map that cannot be baked again. It applies only above
+	 * 0, so a half-float map's small negative texels draw as they do without it.
+	 */
+	lightMapMinRadiance?: number;
+	/**
 	 * Where a light map's texture coordinates start: the engine adds it to the coordinates after
 	 * `lightMapRepeat` scales them. A bake places each light map on a mesh with its own scale and
 	 * offset, apart from the other maps. It takes two numbers. The default leaves the coordinates
@@ -1963,17 +1986,27 @@ export interface StandardValues extends MaterialOptions {
 	 */
 	specularColor?: ColorInput;
 	/**
-	 * The factor of the scene environment's light on the surface, 0 or more. It multiplies the
-	 * intensity that `scene.setEnvironment` gives. The default is 1.
+	 * The factor of the light around the surface, 0 or more: the scene environment's light and the
+	 * reflection probes' light, their reflections and their diffuse light alike. It multiplies the
+	 * intensity that `scene.setEnvironment` gives. It does not scale the light probe grid. The
+	 * default is 1.
 	 */
 	envIntensity?: number;
 	/**
 	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
 	 * their boxes: their reflections and their diffuse light. False leaves the surface the
 	 * environment's light alone, for a surface that should not show a room's reflection, such as a
-	 * matte painted panel or a surface whose light map holds the room's light.
+	 * matte painted panel.
 	 */
 	probeReflections?: boolean;
+	/**
+	 * True, the default, takes the diffuse light of the environment, the reflection probes and the
+	 * light probe grid, as three.js does. False drops that diffuse light and keeps their reflection,
+	 * for a surface whose light map already holds the light of the room: the map then gives its
+	 * diffuse light alone, and a room's probe still gives it a gloss. It keeps the screen-space
+	 * bounce light, which `quality.set({ bounceRays: 0 })` turns off.
+	 */
+	environmentDiffuse?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */
 	uvTransform?: UvTransform;
 	/**
@@ -2333,11 +2366,25 @@ export type MapChanges = {
 };
 
 /**
+ * The name that a material's create call can give it.
+ *
+ * @category api/materials
+ */
+export interface MaterialName {
+	/**
+	 * The material's name, which `material.name` gives, and which the scene's lighting report, its
+	 * warnings and its errors show. It is fixed when the material is created. A material without
+	 * one is named `material <n>`, with its number among the engine's materials.
+	 */
+	name?: string;
+}
+
+/**
  * The options of `materials.standard` besides its texture maps. Custom materials take them too.
  *
  * @category api/materials
  */
-export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
+export interface StandardBaseOptions extends StandardValues, MaterialFeatures, MaterialName {
 	/**
 	 * Lights each triangle with one normal, the normal of its face, so the mesh looks faceted. It
 	 * is fixed when the material is created. The default is false.
@@ -2395,10 +2442,12 @@ export interface DecalValues
 		StandardValues,
 		| 'alphaCutoff'
 		| 'lightMapIntensity'
+		| 'lightMapMinRadiance'
 		| 'lightMapOffset'
 		| 'lightMapRepeat'
 		| 'lightMapDecode'
 		| 'probeReflections'
+		| 'environmentDiffuse'
 		| 'transmission'
 		| 'thickness'
 		| 'dispersion'
@@ -2430,14 +2479,15 @@ export interface DecalValues
  */
 export interface DecalOptions
 	extends DecalValues,
-		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'> {}
+		Omit<StandardMaps, 'lightMap' | 'transmissionMap' | 'thicknessMap'>,
+		MaterialName {}
 
 /**
  * Options of `materials.unlit`.
  *
  * @category api/materials
  */
-export interface UnlitOptions extends UnlitValues, MaterialFeatures {
+export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialName {
 	/**
 	 * A color map, in sRGB, whose color multiplies `color`. It is fixed when the material is
 	 * created, and meshes need texture coordinates to show it.
@@ -2457,7 +2507,7 @@ export interface ShadowCatcherValues extends MaterialOptions {}
  *
  * @category api/materials
  */
-export interface ShadowCatcherOptions extends ShadowCatcherValues {
+export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName {
 	/** Draws both faces of each triangle. Back faces light as if they faced the camera. The default is false. */
 	doubleSided?: boolean;
 	/** False to write no depth, so the surface hides nothing behind it. The default is true. */
@@ -2677,6 +2727,7 @@ type Ranged =
 	| 'emissiveIntensity'
 	| 'aoMapIntensity'
 	| 'lightMapIntensity'
+	| 'lightMapMinRadiance'
 	| 'specularIntensity'
 	| 'envIntensity'
 	| 'transmission'
@@ -2700,6 +2751,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['emissiveIntensity', Number.POSITIVE_INFINITY],
 	['aoMapIntensity', Number.POSITIVE_INFINITY],
 	['lightMapIntensity', Number.POSITIVE_INFINITY],
+	['lightMapMinRadiance', Number.POSITIVE_INFINITY],
 	['specularIntensity', 1],
 	['envIntensity', Number.POSITIVE_INFINITY],
 	['transmission', 1],
@@ -2727,6 +2779,7 @@ const RANGED_NAMES: readonly string[] = [
 	'emissive intensity',
 	'aoMapIntensity',
 	'lightMapIntensity',
+	'light map least radiance',
 	'specularIntensity',
 	'envIntensity',
 	'transmission',
@@ -3064,6 +3117,18 @@ function skipsLayerMap(options: StandardOptions, key: keyof StandardMaps): boole
 	return false;
 }
 
+/**
+ * The name that a create call's `options` give the material, or empty. A development build throws
+ * E1213 for a name that is not a string.
+ */
+function nameOf(options: MaterialName, call: string): string {
+	const { name } = options;
+	if (name === undefined) return '';
+	if (DEV && typeof name !== 'string')
+		throw new EngineError('E1213', `${call}() got the name ${String(name)}: give a string.`);
+	return name;
+}
+
 /** True when `options` give the material layers above its base. */
 function hasLayers(options: StandardOptions): boolean {
 	return (
@@ -3280,6 +3345,18 @@ function writeValues(
 			if (DEV) warnLightMapStrength(strength, id, call);
 			numbers[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			numbers[0] = scaled.bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
+		}
+	}
+	if ('lightMapMinRadiance' in values) {
+		const value = values.lightMapMinRadiance;
+		if (value !== undefined) {
+			scaled.lightMapMinRadiance[0] = value;
+			// The row holds the floor divided by the scale, since the shader multiplies the sample
+			// by the scale. A scale of 0 draws no light, so it holds no floor.
+			numbers[0] = scaled.bakeScale > 0 ? value / scaled.bakeScale : 0;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
 		}
 	}
 	if ('specularIntensity' in values) {
@@ -3296,21 +3373,12 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_ENV_INTENSITY, call);
 		}
 	}
-	if ('probeReflections' in values) {
-		const value = values.probeReflections;
-		if (value !== undefined) {
-			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, value ? 0 : 1);
-			core.check(status, call, undefined, true);
-		}
-	}
-	if ('lightMapDecode' in values) {
-		const value = values.lightMapDecode;
-		if (value !== undefined) {
-			const rgbm = value === 'rgbm' ? 1 : 0;
-			const status = core.glue.setMaterialFlag(id, MATERIAL_FLAG_LIGHT_MAP_RGBM, rgbm);
-			core.check(status, call, undefined, true);
-		}
-	}
+	if (values.probeReflections !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_NO_PROBES, !values.probeReflections, call);
+	if (values.environmentDiffuse !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE, !values.environmentDiffuse, call);
+	if (values.lightMapDecode !== undefined)
+		sendFlag(core, id, MATERIAL_FLAG_LIGHT_MAP_RGBM, values.lightMapDecode === 'rgbm', call);
 	if ('transmission' in values) {
 		const value = values.transmission;
 		if (value !== undefined) {
@@ -3532,6 +3600,11 @@ function sendValue(core: CoreMemory, id: number, param: number, call: string): v
 	core.check(core.glue.setMaterialValue(id, param), call, undefined, true);
 }
 
+/** Sets or clears the bit `flag` of material `id`'s row flags. */
+function sendFlag(core: CoreMemory, id: number, flag: number, on: boolean, call: string): void {
+	core.check(core.glue.setMaterialFlag(id, flag, on ? 1 : 0), call, undefined, true);
+}
+
 /**
  * The core's parameter of each standard value that `setUniform` writes by name: the numbers and the
  * colors that a sketch changes in every frame. A value that takes more than one parameter, as the
@@ -3551,6 +3624,7 @@ const ONE_VALUE_PARAMS: ReadonlyMap<string, number> = new Map<string, number>([
 	['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
 	['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
 	['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
+	['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
 	['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],
 	['envIntensity', MATERIAL_PARAM_ENV_INTENSITY],
 	['transmission', MATERIAL_PARAM_TRANSMISSION],
@@ -3655,7 +3729,16 @@ function sendOneNumber(
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
 		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
+	if (param === MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE) {
+		const numbers = core.callValues();
+		scaled.lightMapMinRadiance[0] = numbers[0] as number;
+		numbers[0] = scaled.bakeScale > 0 ? (numbers[0] as number) / scaled.bakeScale : 0;
+	}
 	sendValue(core, id, param, call);
+	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
+		core.callValues()[0] = scaled.bakeScale;
+		sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
+	}
 }
 
 /**
@@ -3694,14 +3777,15 @@ function writeOneValue(
 
 /**
  * Something that holds the bake's scale of a material's light map, the factor of its radiance,
- * and the light map intensity that a sketch last gave, before the scale, in a one-slot array: the
- * material, or a record of both while the material is created. The scale is not the light map's
- * repeat, which stretches its texture coordinates. `setMaps` writes the intensity again with a new
- * map's scale.
+ * and the light map intensity and least radiance that a sketch last gave, before the scale, in a
+ * one-slot array each: the material, or a record of them while the material is created. The scale
+ * is not the light map's repeat, which stretches its texture coordinates. `setMaps` writes the
+ * intensity and the least radiance again with a new map's scale.
  */
 interface BakeScaled {
 	readonly bakeScale: number;
 	readonly lightMapIntensity: Float64Array;
+	readonly lightMapMinRadiance: Float64Array;
 }
 
 /**
@@ -3788,10 +3872,13 @@ const INSPECTOR_NUMBERS = [
 	'ior',
 	'specularIntensity',
 	'envIntensity',
+	'clearcoat',
+	'transmission',
+	'diffuseTransmission',
 ] as const;
 
 /** The value of each of those numbers where a material's options leave it out. */
-const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1] as const;
+const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1, 0, 0, 0] as const;
 
 /**
  * The linear value of a specular color option in `out`, or none when it is not set. Its three
@@ -4432,6 +4519,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** The name that errors from `setUniform` give the call, made once. */
 	protected readonly oneCall: string;
 
+	/** @internal True while the material takes the environment's diffuse light, for the pixel probe. */
+	environmentDiffuse = true;
+	/** @internal True while the material reflects a reflection probe's light, for the pixel probe. */
+	probeReflections = true;
+
 	/**
 	 * @internal How far the material's displacement moves vertices at most, in the mesh's units,
 	 * which grows the bounds of objects with it: the farthest it has moved them, or 0.
@@ -4477,11 +4569,30 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	readonly lightMapIntensity = new Float64Array(1).fill(1);
 
 	/**
+	 * @internal The least radiance that the material's light map draws, before the bake's scale and
+	 * the light map intensity, which a sketch last gave, so a light map of another scale writes the
+	 * row's floor again. It sits in a typed array for the same reason as the intensity.
+	 */
+	readonly lightMapMinRadiance = new Float64Array(1);
+
+	/**
 	 * @internal What `setMaps` reads of a standard material or a decal: its options as created, with
 	 * the maps and transforms of later calls, its feature bits and whether it has layers. Other
 	 * materials have none.
 	 */
 	mapState: MapState | undefined;
+
+	/** @internal The name that the material's create call or its model file gave it, or empty. */
+	givenName = '';
+
+	/**
+	 * @internal What the material takes light from, as the lighting check last read it from the
+	 * engine core's row, or -1 before its first read.
+	 */
+	lightingBits = -1;
+
+	/** @internal True while the lighting check holds the material in its list of changed materials. */
+	lightingStale = false;
 
 	/** The displacement map's scale and bias, which `set` changes one at a time, where it has one. */
 	private displacement: [number, number] | undefined;
@@ -4501,6 +4612,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal The alpha mode and the blending that the inspector shows. */
 	declare private inspectorAlphaMode: string;
 	declare private inspectorBlending: string;
+	/** @internal The sheen colour as linear RGB, where a call gave it. */
+	declare private inspectorSheen: Float64Array | undefined;
+	declare private inspectorSheenGiven: boolean;
+	/** @internal True when the material reads the mesh's vertex colours. */
+	declare private inspectorVertexColors: boolean;
+	/** @internal The light map's own repeat and offset, as the inspector read them. */
+	declare private inspectorMapPlacement: [number, number, number, number];
 
 	/**
 	 * Where each map sits on the texture coordinates, as `set` last gave them: for every slot, the
@@ -4539,6 +4657,42 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		return this.liveId !== 0;
 	}
 
+	/**
+	 * The material's name: the one that its create call or its model file gave, or `material <n>`,
+	 * with its number among the engine's materials. The scene's lighting report, its warnings and
+	 * its errors show it.
+	 */
+	get name(): string {
+		return this.givenName !== '' ? this.givenName : `material ${this.place}`;
+	}
+
+	/**
+	 * @internal The light map that the material draws, or undefined. Only standard materials and
+	 * decals take one, and a material's layers take its slot.
+	 */
+	get drawnLightMap(): Texture | undefined {
+		const state = this.mapState;
+		return state !== undefined && !state.layered ? state.options.lightMap : undefined;
+	}
+
+	/** @internal True when the material draws its light map with a direction. */
+	get drawnLightMapDirection(): boolean {
+		const state = this.mapState;
+		return state !== undefined && drawnDirection(state.options, state.layered) !== undefined;
+	}
+
+	/**
+	 * @internal Puts the material on the lighting check's list of changed materials, once, while a
+	 * check watches them. The check reads its row again before the next frame. It allocates nothing
+	 * once the list has grown, so a value that changes in every frame costs a flag's test.
+	 */
+	noteLighting(): void {
+		const maker = this.maker;
+		if (maker === undefined || !maker.lightingWatched || this.lightingStale) return;
+		this.lightingStale = true;
+		maker.lightingStale.push(this);
+	}
+
 	/** @internal The editable values that the inspector shows for this material. */
 	values(): Readonly<Record<string, unknown>> {
 		const out: Record<string, unknown> = {};
@@ -4552,6 +4706,13 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 				out[INSPECTOR_NUMBERS[k] as string] = numbers[k] as number;
 		out.alphaMode = this.inspectorAlphaMode ?? 'opaque';
 		out.blending = this.inspectorBlending ?? 'normal';
+		if (this.inspectorSheenGiven) out.sheenColor = hexOf(this.inspectorSheen as Float64Array);
+		if (this.inspectorVertexColors) out.vertexColors = true;
+		const placement = this.inspectorMapPlacement;
+		if (placement !== undefined) {
+			out.lightMapRepeat = [placement[0], placement[1]];
+			out.lightMapOffset = [placement[2], placement[3]];
+		}
 		return out;
 	}
 
@@ -4599,6 +4760,40 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorAlphaMode = 'opaque';
 		if (creation.blending !== undefined) this.inspectorBlending = creation.blending;
 		else if (defaults) this.inspectorBlending = 'normal';
+		const sheenColor = (values as StandardValues).sheenColor;
+		if (sheenColor !== undefined) {
+			if (this.inspectorSheen === undefined) this.inspectorSheen = new Float64Array(3);
+			writeLinearColor(this.inspectorSheen, sheenColor, 'a material');
+			this.inspectorSheenGiven = true;
+		} else if (defaults) {
+			this.inspectorSheen = new Float64Array(3);
+			this.inspectorSheenGiven = true;
+		}
+		const vertexColors = (values as MaterialFeatures).vertexColors;
+		if (vertexColors !== undefined) this.inspectorVertexColors = vertexColors;
+		else if (defaults) this.inspectorVertexColors = false;
+		const repeat = values.lightMapRepeat;
+		const offset = values.lightMapOffset;
+		if (repeat !== undefined || offset !== undefined) {
+			const placement = this.inspectorMapPlacement ?? [1, 1, 0, 0];
+			if (repeat !== undefined) {
+				placement[0] = repeat[0];
+				placement[1] = repeat[1];
+			}
+			if (offset !== undefined) {
+				placement[2] = offset[0];
+				placement[3] = offset[1];
+			}
+			this.inspectorMapPlacement = placement;
+		} else if (defaults) this.inspectorMapPlacement ??= [1, 1, 0, 0];
+		// The pixel probe reads the two switches that say what the material takes from the light
+		// around it, which no number holds.
+		const environmentDiffuse = (values as StandardValues).environmentDiffuse;
+		if (environmentDiffuse !== undefined) this.environmentDiffuse = environmentDiffuse;
+		else if (defaults) this.environmentDiffuse = true;
+		const probeReflections = (values as StandardValues).probeReflections;
+		if (probeReflections !== undefined) this.probeReflections = probeReflections;
+		else if (defaults) this.probeReflections = true;
 	}
 
 	/** @internal The engine core's id. Throws E1101 once the material is destroyed or a swap freed it. */
@@ -4656,6 +4851,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		writeMapUvTransforms(core, id, values.mapUvTransforms, this.owners, call);
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
+		this.noteLighting();
 	}
 
 	/**
@@ -4757,8 +4953,15 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			if (DEV) warnLightMapStrength(strength, id, call);
 			core.callValues()[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
+			// The least radiance keeps its own units, so the row takes it divided by the new scale.
+			core.callValues()[0] =
+				bakeScale > 0 ? (this.lightMapMinRadiance[0] as number) / bakeScale : 0;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, call);
+			core.callValues()[0] = bakeScale;
+			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
 		}
 		state.options = next;
+		this.noteLighting();
 	}
 
 	/**
@@ -4844,6 +5047,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	sendNumber(name: string): void {
 		const { core } = this;
+		this.noteLighting();
 		if (COLOR_VALUES.has(name))
 			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number, this);
 		else sendOneNumber(core, this.id, this.oneCall, name, this);
@@ -4852,6 +5056,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
 		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this);
+		this.noteLighting();
 	}
 
 	/**
@@ -4861,6 +5066,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 */
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		const { core } = this;
+		this.noteLighting();
 		if (typeof value === 'number') {
 			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
 			core.callValues()[0] = Math.max(0, Math.min(value, most));
@@ -4969,6 +5175,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (DEV) strengthWarned.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
+		this.noteLighting();
 	}
 
 	/**
@@ -5055,6 +5262,13 @@ class ShaderMaterial extends Material<ShaderValues> {
 export class Materials {
 	/** The materials that this made and that a destroy has not freed. */
 	private readonly made = new Set<Material>();
+	/**
+	 * @internal True while the scene's lighting check runs, which reads the rows of the materials
+	 * that changed since its last run.
+	 */
+	lightingWatched = false;
+	/** @internal The materials whose values or maps changed since the lighting check last ran. */
+	readonly lightingStale: Material[] = [];
 
 	/** @internal */
 	constructor(
@@ -5099,8 +5313,10 @@ export class Materials {
 		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;
+		material.lightMapMinRadiance[0] = made.lightMapMinRadiance;
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
@@ -5135,6 +5351,7 @@ export class Materials {
 		features: number;
 		bakeScale: number;
 		lightMapIntensity: number;
+		lightMapMinRadiance: number;
 	} {
 		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
 		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
@@ -5193,6 +5410,7 @@ export class Materials {
 		const scaled = {
 			bakeScale: options.lightMap?.bakeScale ?? 1,
 			lightMapIntensity: new Float64Array(1).fill(1),
+			lightMapMinRadiance: new Float64Array(1),
 		};
 		const values = {
 			...options,
@@ -5225,6 +5443,7 @@ export class Materials {
 			features,
 			bakeScale: scaled.bakeScale,
 			lightMapIntensity,
+			lightMapMinRadiance: scaled.lightMapMinRadiance[0] as number,
 		};
 	}
 
@@ -5392,36 +5611,41 @@ export class Materials {
 		// A production build draws such a material without the light through it, as it has no
 		// builds for it.
 		const diffuseTransmission = translucent ? options.diffuseTransmission : undefined;
-		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity } = this.createId(
-			shading,
-			{
-				...options,
-				// A production build draws such a material at its cutoff, as it has no builds of the
-				// hash or of alpha to coverage.
-				alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
-				alphaToCoverage: alpha ? options.alphaToCoverage : false,
-				diffuseTransmission,
-				subsurfaceRadius: undefined,
-			},
-			call,
-			layered,
-			(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
-				(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
-				(alpha || compiled.functions.includes('coverage') ? MATERIAL_FEATURE_CASTER_COVERAGE : 0) |
-				(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
-			options.swayDistance ?? 0,
-			(options as InternalShaderOptions).singleLayer === true,
-		);
+		const { id, wholeOnly, facesBoth, bakeScale, lightMapIntensity, lightMapMinRadiance } =
+			this.createId(
+				shading,
+				{
+					...options,
+					// A production build draws such a material at its cutoff, as it has no builds of the
+					// hash or of alpha to coverage.
+					alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
+					alphaToCoverage: alpha ? options.alphaToCoverage : false,
+					diffuseTransmission,
+					subsurfaceRadius: undefined,
+				},
+				call,
+				layered,
+				(sceneDepth ? MATERIAL_FEATURE_SCENE_DEPTH : 0) |
+					(builds(compiled, PERMUTATION_MOTION) ? MATERIAL_FEATURE_MOVING_VERTICES : 0) |
+					(alpha || compiled.functions.includes('coverage')
+						? MATERIAL_FEATURE_CASTER_COVERAGE
+						: 0) |
+					(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
+				options.swayDistance ?? 0,
+				(options as InternalShaderOptions).singleLayer === true,
+			);
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
+		material.givenName = nameOf(options, call);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;
 		material.bakeScale = bakeScale;
 		material.lightMapIntensity[0] = lightMapIntensity;
+		material.lightMapMinRadiance[0] = lightMapMinRadiance;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
 		const { core } = this;
 		writeUniforms(core, id, uniforms, uniformValues, call);

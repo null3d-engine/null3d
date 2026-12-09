@@ -3,6 +3,7 @@
 // page loads the renderer only when it draws itself, and the sketch runner and the scene API only
 // when it runs the sketch itself: in the single-threaded build, and with sketchThread: 'main'.
 
+import type { DebugStartOptions } from '../debug/debug';
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
@@ -174,6 +175,7 @@ import {
 } from './stop-jobs';
 import {
 	type DepthMode,
+	debugStartOf,
 	type GpuSwitch,
 	jobWorkerCount,
 	type LatencyMode,
@@ -473,6 +475,14 @@ export interface EngineOptions {
 	 * has started. Without a handler, the error also reaches the console.
 	 */
 	onSketchError?: (error: Error) => void;
+	/**
+	 * The debug view and switches that a development build starts with, before the sketch's setup,
+	 * so a page can map its own address names to them. Each address switch wins over the value
+	 * that it sets: `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=`. A release
+	 * build ignores it. A switch that is not true or false, a view that is not a name, or a metal
+	 * mode other than `'material'`, `'off'` or `'on'` fails with E1213.
+	 */
+	debug?: DebugStartOptions;
 	/**
 	 * Called when a worker's script did not load before the worker's first message, and the engine
 	 * started a second copy of it. The fault comes and goes, so the engine recovers on its own: the
@@ -1384,6 +1394,11 @@ interface WorkerEvents {
 	quality(update: QualityUpdate): void;
 	/** The sketch asked to show or hide the stats overlay, or to change its options. */
 	stats(show: StatsRequest): void;
+	/**
+	 * Reads a pixel of the next frame that the thread that draws reads back, for the development
+	 * build's pixel probe, or rejects with why it could not.
+	 */
+	probePixel?: (x: number, y: number) => Promise<[number, number, number, number]>;
 	/** The table and slot in the label tables of a label's id, or a slot of -1 once it has none. */
 	labelSlot: LabelSlotSender;
 	/** The sketch thread asked for this many job workers, as its parallel work grew. */
@@ -1588,6 +1603,24 @@ export class EngineWorker {
 					case 'stats':
 						events.stats(reply.show);
 						return;
+					case 'probe-pixel': {
+						// The pixel probe reads a pixel of the next frame that the thread that draws
+						// reads back. An answer that arrives after a new engine started finds no waiter.
+						const answer = (
+							pixel: [number, number, number, number] | undefined,
+							message?: string,
+						) => this.send({ type: 'probe-pixel-reply', id: reply.id, pixel, message });
+						const read = events.probePixel;
+						if (read === undefined) {
+							answer(undefined, 'the page reads no frame here');
+							return;
+						}
+						read(reply.x, reply.y).then(
+							(pixel) => answer(pixel),
+							(error) => answer(undefined, messageOf(error)),
+						);
+						return;
+					}
 					case 'label':
 						events.labelSlot(reply.id, reply.table, reply.slot, reply.generation);
 						return;
@@ -2455,6 +2488,31 @@ interface StartModes {
  * Starts the engine with the page's switches. With a hold time or a replay, it resolves once the
  * last frame is read back, and publishes it.
  */
+/**
+ * The pixel that a point of the canvas names in a captured frame: `x` and `y` are CSS pixels from
+ * the canvas's top-left corner, as the engine's picks take them, and the frame holds the drawing
+ * buffer's pixels, which a device pixel ratio scales.
+ */
+function capturedPixel(
+	frame: CapturedFrame,
+	x: number,
+	y: number,
+	canvas: HTMLCanvasElement,
+): [number, number, number, number] {
+	const across =
+		canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : (globalThis.devicePixelRatio ?? 1);
+	const down = canvas.clientHeight > 0 ? frame.height / canvas.clientHeight : across;
+	const px = Math.min(frame.width - 1, Math.max(0, Math.floor(x * across)));
+	const py = Math.min(frame.height - 1, Math.max(0, Math.floor(y * down)));
+	const at = (py * frame.width + px) * 4;
+	return [
+		frame.pixels[at] ?? 0,
+		frame.pixels[at + 1] ?? 0,
+		frame.pixels[at + 2] ?? 0,
+		frame.pixels[at + 3] ?? 0,
+	];
+}
+
 async function startEngine(
 	options: EngineOptions,
 	switches: Switches,
@@ -2508,6 +2566,7 @@ async function startEngine(
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const optionCheck = presetCheckOption(options.presetCheck);
 	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
 		antialias: options.antialias,
@@ -2765,8 +2824,14 @@ async function startEngine(
 	let replayResult: ReplayResult | undefined;
 	/** The calls that wait for the session's recording, which the sketch thread answers together. */
 	const recordingWaiters: ((bytes: Uint8Array | undefined) => void)[] = [];
+	/** The frame readback that the sketch's pixel probe asks for, once the engine can read one. */
+	let probeFrame: ((x: number, y: number) => Promise<[number, number, number, number]>) | undefined;
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,
+		probePixel: (x, y) =>
+			probeFrame === undefined
+				? Promise.reject(new Error('the engine reads no frame yet'))
+				: probeFrame(x, y),
 		sketchError: onSketchError,
 		failure: onFailure,
 		assetProgress: (phase, done, total, figures, group) => {
@@ -3763,6 +3828,10 @@ async function startEngine(
 					twoStepProbe: DEV && switches.twoStep,
 					loadFrames: switches.loadFrames,
 					showStats: events.stats,
+					probePixel: (x, y) =>
+						probeFrame === undefined
+							? Promise.reject(new Error('the engine reads no frame yet'))
+							: probeFrame(x, y),
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
 					textureProgress: (
@@ -3789,7 +3858,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				switches.view,
+				debugStart,
 			);
 			// In hold mode, a replay and a recording the sketch module loads only now, after the runner
 			// seeded the random numbers. The renderer starts before the setup, so a warm-up in the
@@ -3841,7 +3910,7 @@ async function startEngine(
 				holdScript,
 				replay,
 				record,
-				debugView: switches.view,
+				debug: debugStart,
 				quality,
 				maxTargetFps: maxTarget,
 				threads: engineThreads,
@@ -3932,6 +4001,28 @@ async function startEngine(
 			if (reply?.type === 'captured-image') return reply.image;
 			throw captureFailure(reply);
 		};
+		/**
+		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A
+		 * held or paused page draws no frame, so every read would give the frame that it holds, and
+		 * the probe refuses rather than answer a channel it never drew.
+		 */
+		const probePixelAt = async (
+			x: number,
+			y: number,
+		): Promise<[number, number, number, number]> => {
+			if (held !== undefined)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; a held page draws the frame it holds and no channel frame.',
+				);
+			if (Atomics.load(slots, Slot.Paused) !== 0)
+				throw new EngineError(
+					'E1213',
+					'debug.probePixel() needs a live frame; the engine is paused and draws no channel frame.',
+				);
+			return capturedPixel(await capture(), x, y, options.canvas);
+		};
+		probeFrame = probePixelAt;
 		const stopped = () => Atomics.load(slots, Slot.Running) === 0;
 
 		/**

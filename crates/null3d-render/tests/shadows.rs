@@ -639,14 +639,14 @@ fn standard_and_custom_materials_receive_shadows_and_unlit_ones_do_not() {
         template::INSTANCED_STANDARD_MAPS,
         template::CUSTOM_FIRST,
     ] {
-        let receiving = settings.receiving(key(lit));
+        let receiving = settings.receiving(key(lit), true);
         assert_eq!(
             receiving.permutation,
             permutation::VERTEX_COLOR | permutation::RECEIVE_SHADOWS
         );
     }
     for unlit in [template::INSTANCED_UNLIT, template::INSTANCED_UNLIT_MAP] {
-        assert_eq!(settings.receiving(key(unlit)), key(unlit));
+        assert_eq!(settings.receiving(key(unlit), true), key(unlit));
     }
 }
 

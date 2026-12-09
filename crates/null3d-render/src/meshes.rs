@@ -138,11 +138,36 @@ impl Page {
     /// without them.
     #[inline(always)]
     pub fn uv(&self, v: u32) -> Option<[f32; 2]> {
-        let ty = vertex::type_of(self.format, vertex::UV0_LOCATION)?;
-        let at = v as usize * vertex::stride(self.format) as usize
-            + vertex::offset(self.format, vertex::UV0_LOCATION)? as usize;
+        let (ty, at) = self.attribute(v, vertex::UV0_LOCATION)?;
         let size = ty.bytes() as usize;
         Some([0, 1].map(|c| ty.decode(&self.vertices[at + c * size..])))
+    }
+
+    /// The second texture coordinates of vertex `v`, as shaders read them, or `None` for a format
+    /// without them.
+    #[inline(always)]
+    pub fn uv1(&self, v: u32) -> Option<[f32; 2]> {
+        let (ty, at) = self.attribute(v, vertex::UV0_LOCATION + 1)?;
+        let size = ty.bytes() as usize;
+        Some([0, 1].map(|c| ty.decode(&self.vertices[at + c * size..])))
+    }
+
+    /// The normal of vertex `v`, as shaders read it, or `None` for a format without one.
+    #[inline(always)]
+    pub fn normal(&self, v: u32) -> Option<[f32; 3]> {
+        let (ty, at) = self.attribute(v, vertex::NORMAL)?;
+        let size = ty.bytes() as usize;
+        Some([0, 1, 2].map(|c| ty.decode(&self.vertices[at + c * size..])))
+    }
+
+    /// The type and the byte offset in `vertices` of vertex `v`'s attribute at `location`, or
+    /// `None` for a format without it.
+    #[inline(always)]
+    fn attribute(&self, v: u32, location: usize) -> Option<(vertex::Type, usize)> {
+        let ty = vertex::type_of(self.format, location)?;
+        let at = v as usize * vertex::stride(self.format) as usize
+            + vertex::offset(self.format, location)? as usize;
+        Some((ty, at))
     }
 
     /// Bytes of the page's vertex buffer and index buffer, whose writes are whole 4-byte words.
@@ -295,17 +320,49 @@ impl Triangles for MeshTriangles<'_> {
 
     #[inline(always)]
     fn triangle_uv(&self, i: u32) -> Option<[[f32; 2]; 3]> {
+        let (page, at, base) = self.corners_of(i)?;
+        let mut corners = [[0.0; 2]; 3];
+        for (c, uv) in corners.iter_mut().enumerate() {
+            *uv = page.uv(u32::from(page.indices[at + c]) + base)?;
+        }
+        Some(corners)
+    }
+
+    #[inline(always)]
+    fn triangle_uv1(&self, i: u32) -> Option<[[f32; 2]; 3]> {
+        let (page, at, base) = self.corners_of(i)?;
+        let mut corners = [[0.0; 2]; 3];
+        for (c, uv) in corners.iter_mut().enumerate() {
+            *uv = page.uv1(u32::from(page.indices[at + c]) + base)?;
+        }
+        Some(corners)
+    }
+
+    #[inline(always)]
+    fn triangle_normal(&self, i: u32) -> Option<[[f32; 3]; 3]> {
+        let (page, at, base) = self.corners_of(i)?;
+        let mut normals = [[0.0; 3]; 3];
+        for (c, normal) in normals.iter_mut().enumerate() {
+            *normal = page.normal(u32::from(page.indices[at + c]) + base)?;
+        }
+        Some(normals)
+    }
+}
+
+impl MeshTriangles<'_> {
+    /// The page of triangle `i`, its first index in the page's indices, and the page's base vertex.
+    #[inline(always)]
+    fn corners_of(&self, i: u32) -> Option<(&Page, usize, u32)> {
         let mut local = i;
         for part in self.parts {
             let triangles = part.index_count / 3;
             if local < triangles {
                 let page = &self.pages[part.page as usize];
-                let at = (part.first_index + local * 3) as usize;
-                let mut corners = [[0.0; 2]; 3];
-                for (c, uv) in corners.iter_mut().enumerate() {
-                    *uv = page.uv(u32::from(page.indices[at + c]) + part.base_vertex)?;
-                }
-                return Some(corners);
+                return Some((
+                    page,
+                    (part.first_index + local * 3) as usize,
+                    part.base_vertex,
+                ));
             }
             local -= triangles;
         }

@@ -4,7 +4,6 @@
 // file gives the same pixels on every machine, and then the same encoded texture.
 import { createHash } from 'node:crypto';
 import { BLOCK as ENGINE_BLOCK } from '@null3d/engine/texture-memory';
-import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
 import { imageAllowance } from './image-allowance.js';
@@ -209,29 +208,26 @@ export function decodeImage(bytes, mimeType) {
 /**
  * A decoded PNG image as RGBA8 pixels.
  *
- * @param {import('fast-png').DecodedPng} png
+ * @param {import('../png.js').PngImage} png
  * @returns {Pixels}
  */
 export function pngPixels(png) {
-	const { width, height } = png;
+	const { width, height, channels, depth, palette } = png;
 	const count = width * height;
 	const out = new Uint8Array(count * 4);
-	if (png.palette) {
-		const rgb = convertIndexedToRgb(png);
-		const channels = rgb.length / count;
+	const values = unpacked(png.data, width * channels, height, depth);
+	if (palette) {
+		const colors = new Uint8Array(palette.length * 4);
+		for (const [k, color] of palette.entries())
+			colors.set(color.length === 4 ? color : [...color, 255], k * 4);
 		for (let i = 0; i < count; i++) {
-			for (let c = 0; c < 3; c++) out[i * 4 + c] = /** @type {number} */ (rgb[i * channels + c]);
-			out[i * 4 + 3] = channels === 4 ? /** @type {number} */ (rgb[i * 4 + 3]) : 255;
+			const k = /** @type {number} */ (values[i]);
+			if (k >= palette.length)
+				throw new Error('the PNG file names a palette color that its palette lacks');
+			out.set(colors.subarray(k * 4, k * 4 + 4), i * 4);
 		}
 		return { width, height, data: out };
 	}
-	const { channels, depth } = png;
-	const values = unpacked(
-		/** @type {Uint8Array | Uint16Array} */ (png.data),
-		width * channels,
-		height,
-		depth,
-	);
 	const max = 2 ** depth - 1;
 	/** @param {number} v */
 	const byte = (v) => (depth === 8 ? v : depth === 16 ? v >> 8 : Math.round((v * 255) / max));

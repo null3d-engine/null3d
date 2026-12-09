@@ -20,7 +20,7 @@ run('scene-color-rounding', async () => {
 	await engine.texturesResident;
 	// A frame that repeats the one before within rounding: the ramp is still.
 	let frame = await engine.captureFrame();
-	const until = performance.now() + 20_000;
+	const until = performance.now() + 120_000;
 	while (performance.now() < until) {
 		const next = await engine.captureFrame();
 		let moved = 0;

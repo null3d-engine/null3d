@@ -22,8 +22,10 @@ The grid samples through a separate pair of templates, `probe_grid` and `probe_g
 from `lit.wgsl` with the `PROBE_GRID` def. `probe_template` in `probe_shading.rs` returned the
 plain template whenever a draw's permutation carried a bit the grid templates did not build:
 
-    NO_PROBE_BUILD = AREA_LIGHTS | TRANSMISSION | LOD_FADE | WEIGHTED | COAT_SHEEN | BUMP
-        | DISPLACEMENT | PARALLAX
+```
+NO_PROBE_BUILD = AREA_LIGHTS | TRANSMISSION | LOD_FADE | WEIGHTED | COAT_SHEEN | BUMP
+    | DISPLACEMENT | PARALLAX
+```
 
 When the scene holds any rectangle or tube light, `AreaShading::key` adds `AREA_LIGHTS` to every lit
 and standard-maps draw, whatever the light's range. `frame.rs` applied the area key before the grid

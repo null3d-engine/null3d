@@ -108,6 +108,13 @@ pub struct QueryHit {
     /// or `None` for a hit on a mesh with no first texture coordinate set, and for a hit on a
     /// sprite, a point or a line.
     pub uv: Option<[f32; 2]>,
+    /// The second texture coordinates at the hit, blended across the hit triangle's three corners,
+    /// or `None` for a hit on a mesh with no second set, and for a hit on a sprite, a point or a
+    /// line.
+    pub uv1: Option<[f32; 2]>,
+    /// The mesh's interpolated vertex normal at the hit, in the world, or `None` for a hit on a
+    /// mesh without vertices' normals, and for a hit on a sprite, a point or a line.
+    pub mesh_normal: Option<[f32; 3]>,
 }
 
 impl QueryHit {
@@ -121,6 +128,8 @@ impl QueryHit {
             normal: [0.0; 3],
             back_facing: false,
             uv: None,
+            uv1: None,
+            mesh_normal: None,
         }
     }
 }
@@ -324,6 +333,30 @@ fn blend_uv(corners: [[f32; 2]; 3], weights: [f32; 2]) -> [f32; 2] {
     let [u, v] = weights;
     let first = 1.0 - u - v;
     std::array::from_fn(|k| first * corners[0][k] + u * corners[1][k] + v * corners[2][k])
+}
+
+/// The unit normal in the world at a hit, from the triangle's three corner normals, which
+/// `corners` gives in the order of [`Triangles::triangle`], blended by `weights`, the barycentric
+/// weights of its second and third corners. The matrix's inverse transpose turns the blended
+/// normal, as it turns a face's, and the result is normalized.
+#[inline(always)]
+fn blend_normal(m: &Affine, corners: [[f32; 3]; 3], weights: [f32; 2]) -> [f32; 3] {
+    let [u, v] = weights;
+    let first = 1.0 - u - v;
+    let blended: [f64; 3] = std::array::from_fn(|k| {
+        f64::from(first * corners[0][k] + u * corners[1][k] + v * corners[2][k])
+    });
+    let column = |k: usize| [m[k], m[4 + k], m[8 + k]].map(f64::from);
+    let (a0, a1, a2) = (column(0), column(1), column(2));
+    let (c0, c1, c2) = (cross(a1, a2), cross(a2, a0), cross(a0, a1));
+    let w: [f64; 3] =
+        std::array::from_fn(|k| c0[k] * blended[0] + c1[k] * blended[1] + c2[k] * blended[2]);
+    let len = dot(w, w).sqrt();
+    if len > 0.0 {
+        w.map(|x| (x / len) as f32)
+    } else {
+        [0.0; 3]
+    }
 }
 
 impl SceneQueries {
@@ -664,6 +697,8 @@ impl SceneQueries {
         let mut normal = [0.0; 3];
         let mut back_facing = false;
         let mut uv = None;
+        let mut uv1 = None;
+        let mut mesh_normal = None;
         match self.item(view, hit.id, u32::MAX) {
             Some(Target::Mesh(item)) => {
                 if let Some(mesh) = view.meshes.mesh(item.mesh) {
@@ -673,6 +708,14 @@ impl SceneQueries {
                         .barycentric
                         .zip(mesh.triangle_uv(hit.triangle))
                         .map(|(weights, corners)| blend_uv(corners, weights));
+                    uv1 = hit
+                        .barycentric
+                        .zip(mesh.triangle_uv1(hit.triangle))
+                        .map(|(weights, corners)| blend_uv(corners, weights));
+                    mesh_normal = hit
+                        .barycentric
+                        .zip(mesh.triangle_normal(hit.triangle))
+                        .map(|(weights, corners)| blend_normal(item.matrix, corners, weights));
                 }
             }
             Some(Target::Row { shape, .. }) => {
@@ -689,6 +732,8 @@ impl SceneQueries {
             normal,
             back_facing,
             uv,
+            uv1,
+            mesh_normal,
         }
     }
 

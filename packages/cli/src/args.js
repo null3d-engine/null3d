@@ -65,6 +65,43 @@ export function readArguments(args, config, positionals) {
 }
 
 /**
+ * `args` with each bare `--<name>` written as `--<name>=<bare>`, so an option whose value may be
+ * left out never takes the next argument as its value. A bare option that one of `values` follows
+ * is refused, since it reads as that value given without an equals sign.
+ *
+ * @param {readonly string[]} args
+ * @param {string} name The option's name, without its dashes.
+ * @param {string} bare The value that the bare option stands for.
+ * @param {readonly string[]} values The values that the option takes.
+ */
+export function optionalValue(args, name, bare, values) {
+	const option = `--${name}`;
+	const end = args.indexOf('--');
+	return args.map((arg, k) => {
+		if (arg !== option || (end !== -1 && k > end)) return arg;
+		const next = args[k + 1];
+		if (next !== undefined && values.includes(next))
+			throw new UsageError(
+				`write ${option}=${next}, with an equals sign: a bare ${option} means ${option}=${bare}, and the argument after it is not its value`,
+			);
+		return `${option}=${bare}`;
+	});
+}
+
+/**
+ * A share from an option's text: a number from 0 to 1, such as 0.01 for one per cent.
+ *
+ * @param {string} option The option's name, such as `--fail-black-share`.
+ * @param {string} text
+ * @param {string} example
+ */
+export function readShare(option, text, example) {
+	const share = text.trim() === '' ? Number.NaN : Number(text);
+	if (Number.isFinite(share) && share >= 0 && share <= 1) return share;
+	throw new UsageError(`${option} takes a share from 0 to 1, such as ${example}, not "${text}"`);
+}
+
+/**
  * A number of seconds from an option's text: at least 0, or above 0 when `above` is set.
  *
  * @param {string} option The option's name, such as `--time`.

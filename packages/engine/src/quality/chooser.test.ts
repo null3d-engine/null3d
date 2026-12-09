@@ -238,7 +238,7 @@ describe('presetCapped', () => {
 
 describe('textureMemoryCap', () => {
 	it('caps phones and tablets at half the texture memory at which a tablet closed the tab', () => {
-		expect(MOBILE_TEXTURE_MEMORY_MIB).toBe(2016 / 2);
+		expect(MOBILE_TEXTURE_MEMORY_MIB).toBe(1008);
 		expect(textureMemoryCap('phone')).toBe(1008);
 		expect(textureMemoryCap('tablet')).toBe(1008);
 		expect(textureMemoryCap('desktop')).toBe(Number.POSITIVE_INFINITY);

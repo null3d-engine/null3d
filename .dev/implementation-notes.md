@@ -526,6 +526,7 @@ The opcode numbers that M2 tasks need are reserved (M2-E1), so lanes that work a
 - The package build strips members marked `@internal` from the type declarations (`--stripInternal`). Users then do not see the engine's own methods, such as the label projection of `ctx.ui` (review R3, R3-13). The build fails if a declaration still holds an `@internal` tag.
 - A class that only the engine makes marks its constructor `@internal`. Stripping it would leave the class constructible with no arguments, so the build writes `protected constructor();` in its place. Protected, not private, so that the engine's own subclasses still type check.
 - A member that an add-on reads must not carry `@internal`, even when the engine also reads it. Type check resolves the engine's source, where the member exists, and passes; the package build compiles against the built declarations, and `--stripInternal` has removed it, so `bun run test:packages` fails with `TS2339`. The compute draw's `counts` and `instances` are the case: an add-on's compute pass writes both, so both are public and say so in their doc comments. A build that type checks the repository and compiles a fresh project against the tarball is the pair that catches this.
+- Some plain JavaScript modules ship with a hand-written declaration file beside them, such as the level planner and the baked light figures, so that Node runs them as they stand. A test takes each pair from the engine's list of shipped files and checks that both export the same values, and that each value's type fits both ways. A constant declares its value, as the module's `const` gives it, not `number`. The test file also plants faults that the check must find.
 - The internal entry point that tests import (`src/internal.ts`) leaves the package. The tarball check fails if it returns (review R8, R8-10).
 
 ## One list, not two
@@ -660,7 +661,7 @@ The shader compiler is the shader crate built as a WebAssembly module. Build too
 - The formats that the engine also reads come from its Rust core, through the `null3d-assets-wasm` crate. It is built like the shader compiler. It imports nothing, and a request and its response pass through its memory. The build drops names and skips wasm-opt. `bun run build` writes it to `packages/cli/dist/assets.wasm`, and `formats.js` loads it.
 - The tool stores positions as 14-bit integers. The transform that turns them back into meters goes into the node, the instances or a new child node. For a skinned mesh it goes into the skin's inverse bind matrices, since glTF ignores a skinned mesh's node. So the position accessor's min and max of a skinned mesh count integer steps, not meters. A box made from them is wrong: the tool's Knight would get a `prefab.bounds` about 16,000 units wide, against 2.4 m for the source file.
 - So the parser boxes each skinned copy as its joints place it at rest (`skinnedRest` in `gltf-animation.ts`). Each vertex moves by its joints' skinning matrices, blended by its weights, as the skinning passes move it. three.js's `SkinnedMesh.computeBoundingBox` does the same in the current pose. The box then holds the model in meters, whether or not the file is quantized. It costs one blended matrix per vertex, once per file, in the glTF worker. `skins.test.ts` checks that the Knight's boxes match before and after the tool. Culling of skinned objects does not use the box: each frame, it bounds them with joint spheres moved by the posed skinning matrices. Instance batches draw a skinned mesh with no matrix, so they take the main joint's skinning matrix at rest, as [D-93](decisions/D-93-skinned-meshes-in-batches.md) says.
-- Every PNG that the command-line tool reads goes through `decodePngFile` in `png.js`. fast-png hands each image data chunk to fflate's streaming inflater in one piece, and that inflater writes wrong bytes past the first 512 KiB of output when the piece is large. A 1024 × 1024 RGB picture saved with one 2.6 MB data chunk then decodes with garbled rows from row 170 down, while fflate's one-call inflater and zlib read it right. fflate 0.8.2 and 0.8.3 both fail. `splitImageData` cuts every data chunk over 64 KiB into chunks of 64 KiB with their own checks, and pieces of that size inflate right. PNGs that fast-png writes itself do not show the fault, so a unit test checks only the split.
+- Every PNG that the command-line tool reads goes through `decodePngFile` in `png.js`. The inflater that fast-png 8.0.0 uses checks its room only at the start of a deflate block and before each copy. A long run of literal bytes in one block then loses its end, which broke one PNG each in SheenChair, ToyCar and ClearcoatWicker. So the reader inflates with zlib, undoes the row filters in place and reads the palette itself, and fast-png only writes PNG files.
 - glTF-Transform drops extensions that it does not know. `lod-extension.js` teaches it `MSFT_lod`, and a new extension that the tool writes needs the same.
 - The Vite plugin imports `@null3d/cli/assets` with a specifier in a variable, so neither TypeScript nor Vite resolves it until a project imports a model with `?optimized`.
 - `bun run test:shader-compiler` runs the shader crate's build tests with `NULL3D_SHADER_COMPILER` set. Each build then runs again through the module in Bun, and both results must match. Plain `cargo test` skips that step, so a module built from older code cannot fail it. The same command runs the Vite plugin's WGSL tests, which build small projects with Vite. CI runs its parts, `test:shader-compiler:build`, `test:shader-compiler:plugin` and `test:shader-compiler:pack`, in jobs of their own ([D-218](decisions/D-218-efficient-ci-jobs.md)).
@@ -1456,6 +1457,11 @@ glass's paragraphs and one file at 2.1%.
   constant's line differs.
 - No library module gains a module constant that every build would carry. A constant of an imported
   module lands in every build, whether it reads it or not, while unused functions do not.
+- A library function that a template's code calls takes and returns no struct. A build writes an
+  imported module's functions first, and a WebGL2 build passes a struct as numbered values named
+  `param_` and `local_`. Such a function then renumbers every later function in the builds that hold
+  it. With struct arguments, the parallax march of `lib/material_maps.wgsl` grew the WebGL2
+  displacement tables by 38% after Brotli.
 
 Check a shader change's cost with `bun tools/build-wasm.ts --check-size --base <commit before it>`.
 To see why a file grew, load one build's text from the old module and from the new one, from each
@@ -1489,7 +1495,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,532 GLSL builds and 25,796 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 66,996 GLSL builds and 25,906 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1497,6 +1503,18 @@ template adds 50 GLSL and 17 WGSL builds (M2-EX25). The reflections' two full-sc
 pyramid's reduce and the trace, add two more on each target. The reflection probes' template
 (D-149) adds one on each target. It holds one variant for each target and no free bits, because its
 three pipelines differ by entry point rather than by def.
+
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add 144
+GLSL and 18 WGSL builds. The parallax variants of the template that binds a material's maps make 64
+and 8 of them. The two lit-channel templates of the same record's pixel probe add 320 GLSL and 92 WGSL builds.
+They carry the bits that place a pair's vertices and bend its normal, so the channel draws that
+much of the lit shading through its own builds, and the parallax variant of the maps template binds
+the parallax layout. Both stay in `shaders.ts`, where only development builds import them. A pair with an area
+light, a coat and sheen, a vertex colour, light through it, weighted blending, row values or an
+alpha test draws the channel without that feature's light: covering every lit bit, with the two
+probe-grid entries, would take the manifest from 66,996 and 25,906 builds to 136,436 and 52,966,
+adding 69,440 GLSL and 27,060 WGSL builds, and would make about 4.3 GB of shader text in the one
+development module. The record states the limit and the first-use family that would lift it.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
 adds to both counts. The figure is a count of the manifest and its bit table, not of files on disk.
@@ -1543,6 +1561,18 @@ transmission, and its three mask shapes multiply the transmission words. The lev
 the `DEBUG_VIEW_LEVELS` and `LOD_FADE` bits to the debug view template: 192 GLSL builds and 48 WGSL
 builds. That template stays in `shaders.ts`, where only development builds import it, so a release
 page downloads none of those builds.
+
+The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add two
+templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL builds and 2 WGSL
+builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds.
+
+Half of the maps template's builds are its parallax variants. They hold the `DISPLACEMENT` and
+`PARALLAX` bits and bind the maps group of the parallax layout, as the standard material's parallax
+caster builds do.
+
+The parallax variants also run the standard material's parallax march, so they share no source
+with the plain builds. They grow the development module `shaders.ts` by about 670 KB, or 38 KB
+after gzip.
 
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.
