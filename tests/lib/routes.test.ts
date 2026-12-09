@@ -5,17 +5,17 @@ import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '../..');
 
-/** The browser test code that the repository tracks: specs, their helpers and the benchmarks. */
-function browserTestFiles(): string[] {
-	return execFileSync('git', ['ls-files', 'tests', 'bench', '*.spec.ts'], { cwd: ROOT })
+/** Every script that the repository tracks, which holds each browser test and its helpers. */
+function scriptFiles(): string[] {
+	return execFileSync('git', ['ls-files', '*.ts', '*.js', '*.mjs'], { cwd: ROOT })
 		.toString()
 		.split('\n')
-		.filter((path) => path.endsWith('.ts') && path !== 'tests/lib/routes.test.ts');
+		.filter((path) => path !== '' && path !== 'tests/lib/routes.test.ts');
 }
 
 describe('request routes in browser tests', () => {
 	it('end through endRoutes, never by unrouting, which can wait for good on a worker that is ending', () => {
-		const unrouting = browserTestFiles().filter((path) =>
+		const unrouting = scriptFiles().filter((path) =>
 			/\.unroute(All)?\(/.test(readFileSync(join(ROOT, path), 'utf8')),
 		);
 		expect(unrouting).toEqual([]);
