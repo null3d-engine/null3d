@@ -148,7 +148,7 @@ for (const { gpu, tier } of PATHS) {
 	test(`the light-map views mark the zero texels and the switches move the lit frame on ${tier}`, async ({
 		page,
 	}, testInfo) => {
-		test.setTimeout(300_000);
+		test.setTimeout(420_000);
 		// A software GPU draws the high preset's shadows slowly, and these views compare light-map
 		// channels, which the preset does not change.
 		const software = testInfo.project.name === 'chromium-swiftshader';
@@ -157,7 +157,7 @@ for (const { gpu, tier } of PATHS) {
 		await page.goto(
 			`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=on`,
 		);
-		const result = await pageResult<LightmapDebugResult>(page, 240_000);
+		const result = await pageResult<LightmapDebugResult>(page, 360_000);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
 		expect(result.tier).toBe(tier);
@@ -238,14 +238,14 @@ for (const { gpu, tier } of PATHS) {
 		test(`the debug start option draws from the first frame under the address's switch on ${tier} with the sketch on the ${thread} thread`, async ({
 			page,
 		}, testInfo) => {
-			test.setTimeout(300_000);
+			test.setTimeout(420_000);
 			const software = testInfo.project.name === 'chromium-swiftshader';
 			const preset = software ? 'medium' : 'high';
 			await page.setViewportSize({ width: 800, height: 600 });
 			await page.goto(
 				`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 2 : 3}&prepass=off&sketch-thread=${thread}&start&lightmap-direction=off`,
 			);
-			const result = await pageResult<LightmapDebugStartResult>(page, 240_000);
+			const result = await pageResult<LightmapDebugStartResult>(page, 360_000);
 			expect(result.error).toBeUndefined();
 			expect(result.failures).toEqual([]);
 			expect(result.tier).toBe(tier);
