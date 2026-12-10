@@ -222,7 +222,7 @@ It gives the mesh's and the shading normals, the guarded direction and its weigh
 | Field | What it holds |
 | --- | --- |
 | `radiance` | The light map's light at the point, in linear light, after the engine's padding, the material's map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's scale, before the material's `lightMapIntensity`, and before any least-radiance floor that the frame applies |
-| `leastRadiance` | The material's least radiance for its light map, in the map's decoded light, as the lit shader applies it. It is 0 when the material draws the map as the file holds it, or when the file's scale is 0, which draws no light. It is null where the probe cannot sample the map |
+| `leastRadiance` | The material's least radiance for its light map, in the map's decoded light, as the lit shader applies it. It is 0 when the material draws the map as the file holds it, or when the light map's bake scale is 0, an `rgb8` file at scale 0, which draws no light. It is null where the probe cannot sample the map |
 | `flooredRadiance` | The light map's radiance after the least-radiance floor, which the lit shader multiplies by `lightMapIntensity`. It equals `radiance` when the material sets no floor, and it is null where the probe cannot sample the map |
 | `direction` | The stored direction as the GPU reads it, after the filter's blend |
 | `meshNormal`, `shadingNormal` | The mesh's interpolated normal, and the normal after the normal map and the guard's other inputs, which the lit channel draws |

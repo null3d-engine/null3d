@@ -326,7 +326,14 @@ run('lightmap-regression', async () => {
 	// The least radiance lifts the map's zero and near-black blocks on each route that a sketch
 	// can give it. It runs before the probe and the grid add light of their own.
 	const floors: Record<string, Record<string, Block>> = {};
-	for (const name of ['floor:create', 'floor:set', 'floor:uniform', 'floor:scale4', 'floor:half4'])
+	for (const name of [
+		'floor:create',
+		'floor:set',
+		'floor:uniform',
+		'floor:venue',
+		'floor:scale4',
+		'floor:half4',
+	])
 		floors[name] = blocks(await show(name));
 	// A block of small negative radiance in the half-float map: without the option it draws as it does
 	// without a least radiance, and with it the floor lifts it.

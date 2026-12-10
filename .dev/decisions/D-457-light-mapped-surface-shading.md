@@ -49,8 +49,9 @@ changing the default look?
   intensity and the direction's weight. A material created with the option writes the floor at
   creation, and every later write sends it again, whatever the map's file scale.
 - A light map's report counts the texels at or below the byte-8 floor apart from the near-black
-  ones. It takes the venue's calibrated line as `minRadiance`. A dim exposure can draw the byte-8
-  step black, so a map that passes the default near-black line can still show black patches.
+  ones. The count judges the stored encoding step, since the map's scale multiplies both values. It
+  takes the venue's calibrated line as `minRadiance`. A dim exposure can draw the byte-8 step black,
+  so a map that passes the default near-black line can still show black patches.
 - The pixel probe reports the material's least radiance and the radiance after it. It names
   near-black radiance from the floored value. A texel that the frame lifts is then not a cause that
   the probe gives for a dark surface.

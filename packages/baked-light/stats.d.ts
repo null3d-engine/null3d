@@ -72,7 +72,7 @@ export interface RadianceStats extends RadianceZeros {
 	 * light of sRGB byte 8: the file's dimmest step that the encoder writes as light. The map's
 	 * scale multiplies both values, so the count is of the stored step. At a dim exposure these
 	 * texels can draw black, so a report counts them apart from the near-black ones. The zero
-	 * texels and the near-black ones count too, and at scale 0 every texel counts.
+	 * texels and the near-black ones count too, and at scale 0 every finite texel counts.
 	 */
 	readonly dimmest: number;
 	/** `dimmest` as a share of `texels`, from 0 to 1. */

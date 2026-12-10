@@ -240,6 +240,17 @@ export default defineSketch(
 		byMessage['floor:create'] = floorCreate;
 		byMessage['floor:set'] = floorSet;
 		byMessage['floor:uniform'] = floorUniform;
+		// The venue's shape: the create option, the two switches that its baked materials set, and
+		// the later `setUniform` that its workaround calls.
+		const floorVenue = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: FLOOR,
+			probeReflections: false,
+			envIntensity: 0,
+		});
+		floorVenue.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:venue'] = floorVenue;
 		byMessage['floor:scale4'] = materials.standard({
 			...matte,
 			lightMap: scaled.texture,

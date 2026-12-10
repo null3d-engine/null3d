@@ -404,8 +404,8 @@ export async function probePixel(
 		);
 		radiance = [out[0], out[1], out[2]];
 		// The shader lifts each channel to the material's least radiance, which counts in the map's
-		// decoded light. Zero leaves the texel as it is, so a half-float map keeps its dark values. A
-		// file at scale 0 draws no light, so the row holds no floor and the frame applies none.
+		// decoded light. Zero leaves the texel as it is, so a half-float map keeps its dark values. An
+		// rgb8 file at scale 0 has a bake scale of 0: it draws no light, so the row holds no floor.
 		leastRadiance =
 			material && material.bakeScale > 0 ? (material.lightMapMinRadiance[0] as number) : 0;
 		flooredRadiance =

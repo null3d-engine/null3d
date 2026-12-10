@@ -163,6 +163,10 @@ for (const { gpu, tier } of PATHS)
 			'the radiance below the black threshold',
 		);
 		expect(floorBelowBlack?.verdict).toBe('near-black radiance');
+		expect(
+			Math.max(...((floorBelowBlack?.pixel ?? [0, 0, 0]) as number[]).slice(0, 3)),
+			'the pixel below the black threshold',
+		).toBeLessThanOrEqual(DITHER);
 
 		// A file at scale 0 draws no light, so the frame applies no floor: the probe reports none and
 		// names the stored radiance.

@@ -324,6 +324,7 @@ for (const { gpu, tier } of PATHS)
 			'floor:create',
 			'floor:set',
 			'floor:uniform',
+			'floor:venue',
 			'floor:scale4',
 			'floor:half4',
 		]);
