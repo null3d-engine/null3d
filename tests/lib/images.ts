@@ -573,9 +573,15 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 	// The mean bound comes from a spread measured between two runs. Only the two environments
 	// have one; a device's own references compare by their share until a device run measures
 	// theirs (D-464).
+	const borrowed = run.reference.test !== run.test || run.reference.tier !== run.tier;
 	const tolerance =
 		own && !('device' in place)
-			? ownTolerance
+			? borrowed
+				? {
+						...ownTolerance,
+						maxMeanDifference: Math.max(ownTolerance.maxMeanDifference, BORROWED_MEAN_DIFFERENCE),
+					}
+				: ownTolerance
 			: {
 					...(own ? ownTolerance : run.deviceTolerance),
 					maxMeanDifference: run.deviceTolerance.maxMeanDifference,
@@ -1224,6 +1230,15 @@ const platformName = () => (process.platform === 'darwin' ? 'macOS' : process.pl
  * nothing broke, and CI's own run at a tenth of a per cent is the judge.
  */
 export const LOCAL_SOFTWARE_TOLERANCE = 0.01;
+
+/**
+ * The mean difference that a picture borrowing another picture's reference allows. A copy, such as
+ * a custom material that keeps the standard look or a second form of the same light, draws the same
+ * scene by another path, and a picture whose reference was drawn on another tier takes the tiers'
+ * paths. The difference measured 1.1 to 2.1 levels on a Mac's GPU across the copies and the
+ * tier-sharing pictures, so the bound takes 3; the share still catches a real change.
+ */
+export const BORROWED_MEAN_DIFFERENCE = 3;
 
 /**
  * The mean difference that a local software run allows: as much as the widened share of pixels

@@ -10,6 +10,7 @@ import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
+	BORROWED_MEAN_DIFFERENCE,
 	borrowedRun,
 	type CandidateFacts,
 	ciRunOf,
@@ -400,12 +401,12 @@ describe('the reference of a run', () => {
 		expect(referenceOf(copied, REAL).tolerance).toEqual({
 			threshold,
 			maxDiffRatio: 0.5,
-			maxMeanDifference,
+			maxMeanDifference: BORROWED_MEAN_DIFFERENCE,
 		});
 		expect(referenceOf(copied, swiftShader).tolerance).toEqual({
 			threshold,
 			maxDiffRatio: 0.75,
-			maxMeanDifference,
+			maxMeanDifference: BORROWED_MEAN_DIFFERENCE,
 		});
 		expect(referenceOf(run('boxes-compat-pipelined'), swiftShader).tolerance).toEqual(TOLERANCE);
 	});

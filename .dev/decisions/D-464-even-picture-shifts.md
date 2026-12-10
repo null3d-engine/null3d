@@ -84,6 +84,10 @@ see, and every change of a dither step would fail every picture.
   failure names the channel, its mean difference and the bound.
 - A local software run off Linux widens the bound to the widened share's whole range, 2.55
   levels, as it widens the share: CI's Linux run judges that set.
+- A picture that borrows another picture's reference takes a three-level mean bound: a copy, such
+  as a custom material that keeps the standard look, and a picture whose reference was drawn on
+  another tier. Their paths differ by 1.1 to 2.1 levels on a Mac's GPU, and their share still
+  catches a real change.
 - Other browsers and devices compare with the Mac's references with no mean bound for now. No
   device run has measured their spread, and the Mac's own run catches a shift of the references
   they share. A device's own references, such as the `linux` set that Firefox and Safari draw,
