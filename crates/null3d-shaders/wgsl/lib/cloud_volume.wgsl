@@ -55,9 +55,9 @@ const CLOUD_EXTINCTION: f32 = 9.0;
 const CLOUD_SCATTERING: f32 = 1.6;
 
 /// The share of the light that reaches an opaque cloud which the march reflects: the extinction
-/// absorbs nine times the light that the scattering adds. A sky that feeds the march its own
-/// radiance, as the physical sky does, scales the light by the reciprocal so an opaque cloud
-/// reflects the light it stands in, as the flat layer does.
+/// removes nine units per unit of density while the scattering adds 1.6. A sky that feeds the
+/// march its own radiance, as the physical sky does, scales the light by the reciprocal so an
+/// opaque cloud reflects the light it stands in, as the flat layer does.
 const CLOUD_REFLECTANCE: f32 = CLOUD_SCATTERING / CLOUD_EXTINCTION;
 
 /// A number from 0 to 1 for a whole-number seed, mixed so neighbouring seeds differ.

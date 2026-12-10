@@ -44,9 +44,10 @@ that never draws them from paying?
   flat layer, driven by the same settings. The lights, the shadows and the fog therefore keep the
   meaning that a page's settings had: the sun's and moon's light on the clouds, the cloud's shade
   overhead and the air's fade at the horizon.
-- **Each sky feeds the march light on its own scale.** The march's extinction absorbs nine times the
-  light its scattering adds, so an opaque cloud reflects `CLOUD_REFLECTANCE` of the light it takes
-  in. The analytic sky's own light is large enough that its march stays bright at that reflectance.
+- **Each sky feeds the march light on its own scale.** The march's extinction removes nine units of
+  light per unit of density while its scattering adds 1.6, so an opaque cloud reflects
+  `CLOUD_REFLECTANCE` of the light it takes in. The analytic sky's own light is large enough that
+  its march stays bright at that reflectance.
   The physical sky feeds the march its own radiance, the light of the scene rather than a model
   value, so `sky_volume_physical.wgsl` and `sky_volume_panorama.wgsl` scale it by the reciprocal.
   Without it the physical clouds reflect a fifth of their light and draw dark over the bright sky;

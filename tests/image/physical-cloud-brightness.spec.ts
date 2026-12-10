@@ -36,7 +36,7 @@ const MOST = 1.15;
  */
 const LEAST_CHANGED = 0.02;
 
-/** The share of the pixels whose red, green or blue moves by more than `step` between two frames. */
+/** The share of the pixels whose red, green or blue moves by more than `step` levels between frames. */
 function changedShare(a: Frame, b: Frame, step: number): number {
 	const aPixels = new Uint8Array(Buffer.from(a.pixels, 'base64'));
 	const bPixels = new Uint8Array(Buffer.from(b.pixels, 'base64'));
@@ -97,7 +97,7 @@ test('physical clouds: the march draws as bright as the flat layer', async ({ pa
 	const layer = skyBrightness(layerFrame);
 	const volume = skyBrightness(marchFrame);
 	const ratio = volume / layer;
-	const changed = changedShare(layerFrame, marchFrame, 2 / 255);
+	const changed = changedShare(layerFrame, marchFrame, 2);
 	console.log(
 		`PHYSICALCLOUDS flat ${layer.toFixed(2)}, march ${volume.toFixed(2)}, ratio ${ratio.toFixed(3)}, changed ${changed.toFixed(3)}`,
 	);
