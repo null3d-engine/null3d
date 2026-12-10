@@ -48,6 +48,18 @@ fn cloud_phase(cos_theta: f32) -> f32 {
     return 0.4 + 0.6 * pow(max(cos_theta, 0.0), 8.0);
 }
 
+/// The extinction at each step, as a multiple of a cloud's density.
+const CLOUD_EXTINCTION: f32 = 9.0;
+
+/// The light that a step adds, as a multiple of the density and the step's length.
+const CLOUD_SCATTERING: f32 = 1.6;
+
+/// The share of the light that reaches an opaque cloud which the march reflects: the extinction
+/// absorbs nine times the light that the scattering adds. A sky that feeds the march its own
+/// radiance, as the physical sky does, scales the light by the reciprocal so an opaque cloud
+/// reflects the light it stands in, as the flat layer does.
+const CLOUD_REFLECTANCE: f32 = CLOUD_SCATTERING / CLOUD_EXTINCTION;
+
 /// A number from 0 to 1 for a whole-number seed, mixed so neighbouring seeds differ.
 fn cloud_hash(seed: u32) -> f32 {
     var h = seed * 747796405u + 2891336453u;
@@ -121,9 +133,9 @@ fn cloud_march(
                 let edge = body * (1.0 - body) * 4.0;
                 let silver = edge * 0.5;
                 let lit = ambient + sun * (0.6 + silver) + moon * (0.6 + silver);
-                let extinction = amount * 9.0;
+                let extinction = amount * CLOUD_EXTINCTION;
                 let absorbed = exp(-extinction * step_length);
-                scattered += transmittance * lit * amount * step_length * 1.6;
+                scattered += transmittance * lit * amount * step_length * CLOUD_SCATTERING;
                 transmittance *= absorbed;
                 depth += amount * step_length;
                 if transmittance < 0.02 {

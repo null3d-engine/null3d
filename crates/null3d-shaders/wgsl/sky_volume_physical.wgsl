@@ -11,7 +11,7 @@
 #import null3d::tonemap
 #import null3d::backdrop::box_corner
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, PI}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march}
+#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march, CLOUD_REFLECTANCE}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -58,12 +58,16 @@ fn light_at_camera(toward: vec3f, light: f32) -> vec3f {
 @fragment
 fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
+    // The march reflects CLOUD_REFLECTANCE of the light that reaches an opaque cloud, and the
+    // analytic sky's light is scaled for that. The physical sky's light is its own radiance, so it
+    // takes the reciprocal to keep a cloud as bright as the flat layer.
+    let reflectance = 1.0 / CLOUD_REFLECTANCE;
     let light = CloudLight(
         values.sun.xyz,
-        light_at_camera(values.sun.xyz, values.sun.w) * 0.22,
+        light_at_camera(values.sun.xyz, values.sun.w) * (0.22 * reflectance),
         values.moon.xyz,
-        light_at_camera(values.moon.xyz, values.moon.w) * 0.22,
-        sky_view(vec3f(0.0, 1.0, 0.0)),
+        light_at_camera(values.moon.xyz, values.moon.w) * (0.22 * reflectance),
+        sky_view(vec3f(0.0, 1.0, 0.0)) * reflectance,
     );
     let field =
         CloudField(
