@@ -41,10 +41,11 @@
 //!   height, and the percentile and target as floats. The radiance EXR, the direction (an EXR or
 //!   the tool's raw bytes), and the mesh follow. The mesh holds eight floats for each vertex,
 //!   its position, normal and light map coordinates, then three indices for each triangle. The
-//!   response starts with six words: the radiance's width and height, the direction's width and
-//!   height, the scale and the percentile's value. The radiance payload follows, then the
-//!   direction's. The flags set bit 0 for a raw direction, bit 1 for a direction in Blender's
-//!   Z-up frame, and bit 2 to leave a direction unclamped.
+//!   response starts with eight words: the radiance's width and height, the direction's width and
+//!   height, the scale, the percentile's value, the file's floor and the atlas's peak. The radiance
+//!   payload follows,
+//!   then the direction's. The flags set bit 0 for a raw direction, bit 1 for a direction in
+//!   Blender's Z-up frame, and bit 2 to leave a direction unclamped.
 //! - `lightmap_direction()` traces each covered texel's main light direction (see
 //!   [`lightmap::direction_bytes`]). The request is five little-endian 32-bit words and a reserved
 //!   sixth: the vertex count, the triangle count, the light count, the width, the height and 0. The

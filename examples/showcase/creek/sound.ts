@@ -31,10 +31,19 @@ const CROWN_SPREAD = 2.5;
 const RUSTLE_NEAR = 4;
 /** The distance to a crown, in meters, past which its leaves are not heard. */
 const RUSTLE_FAR = 30;
-/** The wind's speed, in meters a second, at which the wind and the leaves reach their full level. */
-const FULL_WIND = 11;
-/** How long the wind's speed takes to follow the camera's, as a time constant in seconds. */
-const AIR_TIME = 0.28;
+/**
+ * The wind's speed at the camera, in meters a second, at which the wind and the leaves reach their
+ * full level. A long gust's peak at the camera's height reaches it, and the breeze between gusts
+ * stays well under it, so the sound swells with each gust and falls back in the calm.
+ */
+const FULL_WIND = 9;
+/** How long the sound takes to follow a rising wind, as a time constant in seconds. */
+const AIR_RISE_TIME = 0.25;
+/**
+ * How long the sound takes to follow a falling wind, as a time constant in seconds: longer than a
+ * rise, so a gust's roar dies away after the air has calmed, as the far trees still toss.
+ */
+const AIR_FALL_TIME = 0.9;
 /**
  * The creek's tone under the surface, where the water keeps its low rumble and loses its splash,
  * as a filter cutoff of a few hundred hertz.
@@ -121,8 +130,8 @@ export function createCreekSound(ctx: SketchContext, camera: Camera, wind: Wind)
 	const eye = new Float64Array(3);
 	const flow: [number, number, number] = [0, 0, 0];
 	// The air's speed at the camera jumps as the camera moves through the field's gusts, and a tone
-	// that followed it frame by frame made the whole mix brighten and darken with the walk. It now
-	// follows over about half a second.
+	// that followed it frame by frame would brighten and darken the whole mix with the walk. It
+	// follows over a fraction of a second as a gust comes in, and over about a second as it dies.
 	let airSpeed = Number.NaN;
 	let wasUnderwater = false;
 	return {
@@ -132,7 +141,8 @@ export function createCreekSound(ctx: SketchContext, camera: Camera, wind: Wind)
 			const sampled = Math.hypot(flow[0], flow[2]);
 			// The step is the share of the gap that a time constant crosses in this frame, so a fast
 			// display settles the wind as slowly as a slow one.
-			const follow = 1 - Math.exp(-Math.max(0, dt) / AIR_TIME);
+			const settle = sampled > airSpeed ? AIR_RISE_TIME : AIR_FALL_TIME;
+			const follow = 1 - Math.exp(-Math.max(0, dt) / settle);
 			airSpeed = Number.isNaN(airSpeed) ? sampled : airSpeed + (sampled - airSpeed) * follow;
 			const strength = Math.min(1, airSpeed / FULL_WIND);
 			// Under the surface the creek's own water fills the ears, muffled, as water carries its lows

@@ -13,6 +13,7 @@ Some null3D packages ship code from other projects, as the original file or as a
 | Package | Third-party code | License | Where | Notices |
 | --- | --- | --- | --- | --- |
 | `@null3d/engine` | 13 projects, among them Basis Universal, Draco, meshoptimizer and three.js. See [The engine](#the-engine). | Apache License 2.0, BSD 3-Clause and MIT | `vendor/`, the shader modules, `panorama-worker.js`, `dist/wasm` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/baked-light` | None, its own code | None | `payload.js`, `stats.js`, `half-float.js` and `placement.js` | None |
 | `@null3d/cli` | Basis Universal, ufbx, three.js and the asset module's crates. See [The tools](#the-tools). | Apache License 2.0, BSD 3-Clause and MIT | `vendor/`, `dist/assets.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/vite-plugin` | naga, naga_oil and the shader compiler's crates, and the engine shaders it embeds. See [The tools](#the-tools). | MIT, Apache License 2.0, BSD 3-Clause and Zlib | `dist/shader-compiler.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/controls` | three.js 0.186.1, the math and the option names of its controls | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |

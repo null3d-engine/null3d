@@ -25,6 +25,8 @@ export const PROJECTS = [
 	'tests/lib/fuzz',
 	'packages/engine',
 	'packages/engine/tsconfig.test.json',
+	'packages/baked-light',
+	'packages/baked-light/tsconfig.test.json',
 	'packages/controls',
 	'packages/controls/tsconfig.test.json',
 	'packages/geometry',

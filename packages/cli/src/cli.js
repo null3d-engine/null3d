@@ -26,6 +26,11 @@ const COMMANDS = {
 		summary: "Runs the engine's gates on one add-on package, as a listing does",
 		load: () => import('./check-addon.js'),
 	},
+	'lighting-report': {
+		summary:
+			"Reads the project page's lighting report in a headless browser, and fails for a fault that the scene's lighting check names",
+		load: () => import('./lighting-report.js'),
+	},
 	create: {
 		summary: 'Makes a new project from a template, with an AGENTS.md and an agent hook',
 		load: () => import('./create.js'),

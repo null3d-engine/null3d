@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { directionLevelSize, lightMapMemory, NEAR_BLACK_RADIANCE } from '@null3d/baked-light/stats';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
-import {
-	directionLevelSize,
-	lightMapMemory,
-	NEAR_BLACK_RADIANCE,
-} from '../../baked-light/stats.js';
 import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';

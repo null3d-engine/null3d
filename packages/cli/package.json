@@ -60,6 +60,7 @@
 		"@gltf-transform/core": "4.5.1",
 		"@gltf-transform/extensions": "4.5.1",
 		"@modelcontextprotocol/sdk": "1.32.2",
+		"@null3d/baked-light": "workspace:*",
 		"@null3d/engine": "workspace:*",
 		"@null3d/impostors": "workspace:*",
 		"draco3d": "1.5.7",

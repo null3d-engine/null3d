@@ -158,6 +158,23 @@ describe('the field in WebAssembly', () => {
 			expect(Math.abs((fromWasm[i] as number) - (fromTs[i] as number))).toBeLessThan(1e-4);
 	});
 
+	test('gives the long gusts that the TypeScript form gives, at every time of the schedule', () => {
+		const settings = state({ gustStrength: 0, swirl: 0, speed: 1, surgeStrength: 8, seed: 3 });
+		const places = new Float32Array([5, 100, 2, -30, 0, 12]);
+		const ring = new Float32Array(16);
+		let gusty = 0;
+		// Every three quarters of a second over a minute, which crosses several gusts and calms.
+		for (let step = 0; step < 80; step++) {
+			const time = 0.25 + step * 0.75;
+			const fromWasm = moduleAir(settings, ring, time, places);
+			const fromTs = mirrorAir(settings, createPushRing().slots, time, places);
+			for (let i = 0; i < places.length; i++)
+				expect(Math.abs((fromWasm[i] as number) - (fromTs[i] as number))).toBeLessThan(1e-3);
+			if (Math.hypot(fromTs[0] as number, fromTs[2] as number) > 3) gusty++;
+		}
+		expect(gusty).toBeGreaterThan(10);
+	});
+
 	test('takes the most places that one ask names', () => {
 		const settings = state();
 		const places = new Float32Array(3 * MAX_PLACES);

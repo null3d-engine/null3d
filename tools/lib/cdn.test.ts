@@ -9,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	statSync,
+	utimesSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,6 +85,22 @@ describe('the CDN build', () => {
 		expect(cdnSourcesHash(changed)).not.toBe(first);
 	});
 
+	it("hashes only a shared package's JavaScript, so a declaration edit copies nothing", () => {
+		const root = checkout('export {};\n');
+		const shared = join(root, 'packages/baked-light');
+		mkdirSync(shared, { recursive: true });
+		writeFileSync(join(shared, 'payload.js'), 'export {};\n');
+		writeFileSync(join(shared, 'payload.d.ts'), 'export {};\n');
+		const first = cdnSourcesHash(root);
+		// A declaration is not shipped, so changing it changes no file of the build.
+		const later = new Date(Date.now() + 60_000);
+		utimesSync(join(shared, 'payload.d.ts'), later, later);
+		expect(cdnSourcesHash(root)).toBe(first);
+		// A module is shipped, so changing it asks for a copy.
+		utimesSync(join(shared, 'payload.js'), later, later);
+		expect(cdnSourcesHash(root)).not.toBe(first);
+	});
+
 	it('names both entry points inside the folder', () => {
 		expect(CDN_DEV_ENTRY).toBe('lib-dev/index.js');
 	});
@@ -102,13 +119,7 @@ describe('the CDN build', () => {
 				if (folder !== 'src') imported.add(folder);
 			}
 		}
-		expect([...imported].sort()).toEqual([
-			'baked-light',
-			'levels',
-			'quality',
-			'textures',
-			'vendor',
-		]);
+		expect([...imported].sort()).toEqual(['levels', 'quality', 'textures', 'vendor']);
 		for (const folder of imported) expect(CDN_FOLDERS).toContain(folder);
 	});
 
@@ -147,6 +158,8 @@ describe('package imports in the add-ons', () => {
 		expect(entries['@null3d/impostors']).toBe('addons/impostors/lib/index.js');
 		expect(entries['@null3d/wind']).toBe('addons/wind/lib/index.js');
 		expect(entries['@null3d/engine/levels-planner']).toBe('levels/planner.js');
+		expect(entries['@null3d/baked-light/payload']).toBe('packages/baked-light/payload.js');
+		expect(entries['@null3d/baked-light/stats']).toBe('packages/baked-light/stats.js');
 	});
 
 	it('makes the engine and other add-ons relative, and leaves other text alone', () => {

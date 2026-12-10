@@ -572,7 +572,7 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 			: undefined) ?? run.tolerance;
 	// The mean bound comes from a spread measured between two runs. Only the two environments
 	// have one; a device's own references compare by their share until a device run measures
-	// theirs (D-464).
+	// theirs (D-465).
 	const borrowed = run.reference.test !== run.test || run.reference.tier !== run.tier;
 	const tolerance =
 		own && !('device' in place)

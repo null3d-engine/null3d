@@ -1,0 +1,307 @@
+// The public API of @null3d/baked-light.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only.
+// Such a class shows no constructor, since no user code can call it, unless a declaration
+// names its value with `typeof`. Members marked @internal, and private members other than a
+// constructor, are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/baked-light/half-float
+//   @null3d/baked-light/payload
+//   @null3d/baked-light/placement
+//   @null3d/baked-light/stats
+
+// Entry point @null3d/baked-light/half-float
+
+export declare function halfToFloat(half: number): number;
+export declare function toHalfFloat(value: number): number;
+
+// Entry point @null3d/baked-light/payload
+
+export declare const BAKED_LIGHT_FORMAT: 'null3d.baked-light';
+export declare const DEFAULT_LIGHT_MAP_PADDING: 8;
+export declare const DIRECTION_BYTES: 3;
+export declare const KNOWN_FEATURES: Set<string>;
+export declare const LIGHT_MAP_LONGEST_SIDE: 4096;
+export declare const LIGHT_MAP_VERSION: 2;
+export type LightMapEncoding = 'rgb8' | 'rgba16float';
+
+export interface LightMapFile {
+	readonly directionFile: string | undefined;
+	readonly directionHeight: number;
+	readonly directionWidth: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly kind: 'light-map';
+	readonly metadata: {
+		readonly [member: string]: unknown;
+	};
+	readonly radianceFile: string;
+	readonly scale: number;
+	readonly width: number;
+}
+
+export interface LightMapLevels {
+	readonly direction: Int8Array | undefined;
+	readonly directionHeight: number;
+	readonly directionWidth: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly radiance: Uint8Array;
+	readonly scale: number;
+	readonly width: number;
+}
+
+export interface LightMapMemory {
+	readonly directionLevelBytes: number;
+	readonly engineBytes: number;
+	readonly gpuBytes: number;
+	readonly hostBytes: number;
+	readonly peakBytes: number;
+	readonly radianceLevelBytes: number;
+}
+
+export interface LightMapShape {
+	readonly direction: boolean;
+	readonly directionHeight?: number;
+	readonly directionWidth?: number;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly measures?: boolean;
+	readonly padding?: number;
+	readonly scale?: number;
+	readonly width: number;
+}
+
+export interface RadiancePayload {
+	readonly bytes: Uint8Array;
+	readonly encoding: LightMapEncoding;
+	readonly height: number;
+	readonly scale?: number;
+	readonly width: number;
+}
+
+export declare function bakedLightKind(file: Record<string, unknown>, wanted?: 'light-map' | 'probe-grid'): 'light-map' | 'probe-grid';
+export declare function bakedLightObject(text: string): Record<string, unknown>;
+export declare function clamp(value: number, least: number, most: number): number;
+export declare function directionLevelSize(width: number, height: number): [number, number];
+export declare function directionSrgbBytes(): Uint8Array;
+export declare function directionSrgbTable(): Uint8Array;
+export declare function enclosedCountBytes(width: number): number;
+export declare function halfWord(bytes: Uint8Array, at: number): number;
+export declare function lightMapMemory(map: LightMapShape): LightMapMemory;
+export declare function lightMapShape(file: LightMapFile, padding: number, measures: boolean): LightMapShape;
+export declare function markZeroRadiance(radiance: RadiancePayload, zeros: Uint8Array): number;
+export declare function number(values: ArrayLike<number>, at: number): number;
+export declare function payloadAddress(name: string, metadata: URL | string): URL;
+export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
+export declare function readLightMap(text: string): LightMapFile;
+export declare function readLightMapObject(file: Record<string, unknown>): LightMapFile;
+export declare function readLightMapPayloads(file: LightMapFile, radiance: ArrayBuffer, direction?: ArrayBuffer, directionSize?: readonly [number, number], padding?: number): LightMapLevels;
+export declare function requireFeatures(file: Record<string, unknown>): void;
+export declare function requirePayloadSize(file: LightMapFile, payload: 'direction' | 'radiance', bytes: number): void;
+export declare function requireSize(bytes: ArrayLike<number>, width: number, height: number, size: number, name: string): void;
+export declare function requireVersion(file: Record<string, unknown>, kind: string, current: number, oldest?: number): void;
+export declare function runsInRow(width: number): number;
+export declare function signedByte(values: Int8Array, at: number): number;
+export declare function srgbLinearTable(): Float64Array;
+export declare function u8(values: Uint8Array, at: number): number;
+
+// Entry point @null3d/baked-light/placement
+
+export interface LightMapPlacement {
+	readonly offset: readonly [number, number];
+	readonly repeat: readonly [number, number];
+}
+
+export interface NeedleLightMap {
+	index: number;
+	offset: [number, number];
+	scale: [number, number];
+}
+
+export declare function needleLightMap(extension: unknown): NeedleLightMap | undefined;
+
+export declare function needlePlacement(lightMap: {
+	readonly offset: readonly [number, number];
+	readonly scale: readonly [number, number];
+}): LightMapPlacement;
+
+// Entry point @null3d/baked-light/stats
+
+export interface AxisStats {
+	readonly max: number;
+	readonly mean: number;
+	readonly min: number;
+}
+
+export { BAKED_LIGHT_FORMAT } from '@null3d/baked-light/payload';
+export { DEFAULT_LIGHT_MAP_PADDING } from '@null3d/baked-light/payload';
+export declare const DIRECTION_TOLERANCE: 2;
+export declare const DIRECTION_UNIT: 127;
+
+export interface DirectionDiff {
+	readonly becameZero: number;
+	readonly changed: number;
+	readonly changedShare: number;
+	readonly compared: number;
+	readonly maxAngle: number;
+	readonly resampled: boolean;
+	readonly stoppedZero: number;
+	readonly texels: number;
+}
+
+export interface DirectionDiffMap {
+	readonly direction: DirectionPayload;
+	readonly radiance: RadiancePayload;
+}
+
+export interface DirectionPayload {
+	readonly bytes: Int8Array;
+	readonly height: number;
+	readonly width: number;
+}
+
+export interface DirectionStats {
+	readonly down: number;
+	readonly height: number;
+	readonly lengthMax: number;
+	readonly lengthMin: number;
+	readonly offUnit: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly x: AxisStats;
+	readonly y: AxisStats;
+	readonly z: AxisStats;
+	readonly zero: number;
+	readonly zeroUnderLit: number;
+}
+
+export { LightMapEncoding } from '@null3d/baked-light/payload';
+export { LightMapFile } from '@null3d/baked-light/payload';
+
+export interface LightMapFinding {
+	readonly all?: boolean;
+	readonly code: 'W1440' | 'W1441' | 'W1442';
+	readonly of: number;
+	readonly texels: number;
+}
+
+export interface LightMapFindingFigures {
+	readonly fileDirection?: DirectionStats;
+	readonly loadedDirection?: DirectionStats;
+	readonly loadedRadiance?: RadianceZeros;
+}
+
+export { LightMapLevels } from '@null3d/baked-light/payload';
+export { LightMapMemory } from '@null3d/baked-light/payload';
+
+export interface LightMapPayloads {
+	readonly direction?: DirectionPayload;
+	readonly radiance: RadiancePayload;
+}
+
+export interface LightMapReport {
+	readonly file: LightMapStats;
+	readonly loaded: LightMapStats;
+	readonly memory: LightMapMemory;
+}
+
+export { LightMapShape } from '@null3d/baked-light/payload';
+
+export interface LightMapStats {
+	readonly direction: DirectionStats | undefined;
+	readonly radiance: RadianceStats;
+}
+
+export declare const NEAR_BLACK_RADIANCE: number;
+
+export interface RadianceDiff {
+	readonly changed: number;
+	readonly changedShare: number;
+	readonly compared: number;
+	readonly comparedMeanChange: number;
+	readonly darker: number;
+	readonly lighter: number;
+	readonly meanChange: number;
+	readonly nonFinite: {
+		readonly after: number;
+		readonly before: number;
+	};
+	readonly resampled: boolean;
+	readonly texels: number;
+}
+
+export interface RadianceDiffMap {
+	readonly file: RadiancePayload;
+	readonly loaded?: RadiancePayload;
+}
+
+export { RadiancePayload } from '@null3d/baked-light/payload';
+
+export interface RadianceStats extends RadianceZeros {
+	readonly minRadiance: number;
+	readonly nearBlack: number;
+	readonly nearBlackShare: number;
+	readonly nonFinite: number;
+}
+
+export interface RadianceZeros {
+	readonly enclosed: number;
+	readonly height: number;
+	readonly texels: number;
+	readonly width: number;
+	readonly zero: number;
+	readonly zeroShare: number;
+}
+
+export declare const SHORT_DIRECTION: 0.25;
+
+export type Vec3Out = {
+	[index: number]: number;
+	readonly length: number;
+};
+
+export interface ZeroRegion {
+	readonly bottom: number;
+	readonly left: number;
+	readonly right: number;
+	readonly texels: number;
+	readonly top: number;
+}
+
+export interface ZeroRegions {
+	readonly enclosed: number;
+	readonly labels: Int32Array;
+	readonly regions: readonly ZeroRegion[];
+}
+
+export declare function bilinearTexels(width: number, height: number, u: number, v: number): [number, number, number, number, number, number];
+export declare function bilinearTexelsAt(width: number, height: number, x: number, y: number): [number, number, number, number, number, number];
+export declare function directionDiff(before: DirectionDiffMap, after: DirectionDiffMap, thresholdDegrees: number): DirectionDiff;
+export { directionLevelSize } from '@null3d/baked-light/payload';
+export { directionSrgbBytes } from '@null3d/baked-light/payload';
+export declare function directionStats(direction: DirectionPayload, litRadiance?: RadiancePayload): DirectionStats;
+export declare function directionWeight(out: Vec3Out, stored: ArrayLike<number>, normal: ArrayLike<number>, shading: ArrayLike<number>): number;
+export declare function lightMapFindings(figures: LightMapFindingFigures): LightMapFinding[];
+export { lightMapMemory } from '@null3d/baked-light/payload';
+export declare function lightMapReport(shape: LightMapShape, file: LightMapPayloads, loaded?: LightMapPayloads, minRadiance?: number): LightMapReport;
+export { lightMapShape } from '@null3d/baked-light/payload';
+export declare function lightMapStats(radiance: RadiancePayload, direction?: DirectionPayload, litRadiance?: RadiancePayload, minRadiance?: number): LightMapStats;
+export { markZeroRadiance } from '@null3d/baked-light/payload';
+export declare function nearBlack(red: number, green: number, blue: number, minRadiance?: number): boolean;
+export { payloadAddress } from '@null3d/baked-light/payload';
+export declare function radianceDiff(before: RadianceDiffMap, after: RadianceDiffMap, thresholdSteps: number): RadianceDiff;
+export declare function radianceStats(radiance: RadiancePayload, minRadiance?: number): RadianceStats;
+export { radianceTexelBytes } from '@null3d/baked-light/payload';
+export declare function radianceZeros(radiance: RadiancePayload): RadianceZeros;
+export { readLightMap } from '@null3d/baked-light/payload';
+export { readLightMapPayloads } from '@null3d/baked-light/payload';
+export { requirePayloadSize } from '@null3d/baked-light/payload';
+export declare function sampleDirection<T extends Vec3Out>(out: T, direction: DirectionPayload, u: number, v: number, encoding?: LightMapEncoding): T;
+export declare function sampleDirectionAt<T extends Vec3Out>(out: T, direction: DirectionPayload, x: number, y: number, encoding?: LightMapEncoding): T;
+export declare function sampleRadiance<T extends Vec3Out>(out: T, radiance: RadiancePayload, u: number, v: number): T;
+export declare function sampleRadianceAt<T extends Vec3Out>(out: T, radiance: RadiancePayload, x: number, y: number): T;
+export declare function zeroRegions(radiance: RadiancePayload): ZeroRegions;

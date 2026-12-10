@@ -198,12 +198,15 @@ describe('particle buffers', () => {
 				gust: [1, 8, 2, 6],
 				swirl: [0.5, 0.25, 0.5, 0],
 				sent: [1, 2, 3, 4],
+				surge: [6, 13, 4.5, 1.25],
 			},
 		} as unknown as ParticleWindField;
 		particles.setWind(field, 1.5);
 		expect([...values.slice(128, 144)]).toEqual([
 			2, 0.5, 0.25, 1, 1, 8, 2, 6, 0.5, 0.25, 0.5, 0, 1, 2, 3, 4,
 		]);
+		// The long gusts sit in the slot after the flags.
+		expect([...values.slice(44, 48)]).toEqual([6, 13, 4.5, 1.25]);
 		// The texture's newest layer, then the 1 that says the system reads a field.
 		expect([values[144], values[145]]).toEqual([1, 1]);
 		expect([values[148], values[149], values[150]]).toEqual([3, 4, 64]);
@@ -211,6 +214,7 @@ describe('particle buffers', () => {
 		expect(marks.at(-1)).toEqual([-1]);
 		particles.setWind(undefined, 1.5);
 		expect(values[145]).toBe(0);
+		expect([...values.slice(44, 48)]).toEqual([0, 0, 0, 0]);
 		expect(particles.frame[4]).toBe(0);
 	});
 
@@ -289,7 +293,7 @@ describe('the emitter', () => {
 	test('the settings land where the core reads them, with the rows of bursts and sub-emitters', () => {
 		const b = configured();
 		const floats = b.emitterFloats();
-		expect(floats).toBe(88 + (2 + 1) * 4 + 72);
+		expect(floats).toBe(88 + (2 + 1) * 4 + 76);
 		expect(b.blocks).toEqual([floats]);
 		expect(b.configured).toEqual([1]);
 		const block = b.core.f64(EMITTER, floats);

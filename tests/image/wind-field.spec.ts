@@ -8,6 +8,10 @@
 // reads. Its cards work their air out from the steady field at each vertex, so the traveling gust
 // and the swirl must move them between the two times as well. A fallback that gave the reader the
 // grid's stand-in texture, or no air, would leave the cards where they were.
+//
+// The last pairs hold the frozen page at one time, with a long gust and without, with the grid and
+// with none. The grid holds no long gust: each reader adds it over the grid's air or the steady
+// field. A reader that lost the gust's settings, or dropped it on either path, draws its control.
 import { expect, type Page, test } from '@playwright/test';
 import type { ImageRun } from '../lib/images.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -24,8 +28,13 @@ interface Frame {
 /** The longest that one page may take to draw its image, for the field's first shader builds. */
 const PAGE_MS = 120_000;
 
-/** The pages that the test draws for each run: two times, with the gust, without it, and with no grid. */
-const PAGES_PER_RUN = 6;
+/**
+ * The pages that the test draws for each run: two times, with the gust, without it, and with no
+ * grid, then the frozen page at one time with a long gust and without, with the grid and with none.
+ */
+const PAGES_PER_RUN = 10;
+/** The long gust's strength that the last pairs name, in meters a second. */
+const SURGE = 6;
 
 /** Each pixel's red, green and blue, from 0 to 1. */
 async function imageOf(page: Page, path: string): Promise<Float32Array> {
@@ -62,7 +71,7 @@ function pair(name: string, run: ImageRun): ImageRun {
  * address, so the page's sketch switch takes them after a query mark that the switch value encodes.
  * A sketch that already has one takes the mark for a second.
  */
-function variant(run: ImageRun, hold: number, frozen: boolean, grid = true): string {
+function variant(run: ImageRun, hold: number, frozen: boolean, grid = true, surge = 0): string {
 	let path = run.path.replace(/hold=[0-9.]+/, `hold=${hold}`);
 	const add = (name: string): void => {
 		path = path.replace(/sketch=([^&]+)/, (_match, sketch: string) =>
@@ -72,6 +81,7 @@ function variant(run: ImageRun, hold: number, frozen: boolean, grid = true): str
 	add('still%3D1');
 	if (frozen) add('frozen%3D1');
 	if (!grid) add('box%3D0');
+	if (surge > 0) add(`surge%3D${surge}`);
 	return path;
 }
 
@@ -98,8 +108,21 @@ test('wind-field: a gust moves the cards, and a frozen field does not', async ({
 			await imageOf(page, variant(pair('wind-cards-later', run), 1.6, false, false)),
 			8 / 255,
 		);
+		// The long gust blows fully at this time, on a frozen page whose air would otherwise stand.
+		const later = pair('wind-cards-later', run);
+		const surged = changed(
+			await imageOf(page, variant(later, 1.6, true)),
+			await imageOf(page, variant(later, 1.6, true, true, SURGE)),
+			8 / 255,
+		);
+		const surgedNoGrid = changed(
+			await imageOf(page, variant(later, 1.6, true, false)),
+			await imageOf(page, variant(later, 1.6, true, false, SURGE)),
+			8 / 255,
+		);
 		console.log(
-			`${run.id}: moved ${moved.toFixed(5)} frozen ${frozen.toFixed(5)} no grid ${noGrid.toFixed(5)}`,
+			`${run.id}: moved ${moved.toFixed(5)} frozen ${frozen.toFixed(5)} no grid ${noGrid.toFixed(5)} ` +
+				`long gust ${surged.toFixed(5)} long gust with no grid ${surgedNoGrid.toFixed(5)}`,
 		);
 		// A gust that crosses the field moves a fair share of the cards, while the frozen page holds
 		// every other thing still and cannot move one. Both pages stop the body at the same second
@@ -121,5 +144,15 @@ test('wind-field: a gust moves the cards, and a frozen field does not', async ({
 		expect
 			.soft(noGrid, `${run.id}: the steady field moves far more than a frozen field`)
 			.toBeGreaterThan(frozen * 4 + 0.01);
+		// A long gust adds its strength to the frozen page's steady wind at every card, so it leans
+		// most of them further than the control does. The three paths measure 0.29824, 0.28794 and
+		// 0.29853 of the channels changed on a Mac's GPU, with the grid and without it alike, so
+		// the floor sits under half of the smallest. A reader that lost the gust reads 0.
+		expect
+			.soft(surged, `${run.id}: a long gust leans the cards over the grid`)
+			.toBeGreaterThan(0.14);
+		expect
+			.soft(surgedNoGrid, `${run.id}: a long gust leans the cards with no grid`)
+			.toBeGreaterThan(0.14);
 	}
 });

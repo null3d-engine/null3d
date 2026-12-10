@@ -189,8 +189,11 @@ null3d assets lightmap encode <arguments>
 	--encoding: string = "rgb8"
 	--gltf: string
 	--help, -h: boolean = false
+	--min-radiance: string = "0"
+	--page-mask: string, repeatable
 	--percentile: string = "99.9"
 	--radiance-file: string
+	--require-unique-uvs: boolean = false
 	--target: string = "0.9"
 	--uv: string = "1"
 null3d assets lightmap-diff <arguments>
@@ -202,6 +205,8 @@ null3d assets lightmap-diff <arguments>
 	--root: string
 	--threshold: string = "0.5"
 null3d assets lightmap-report
+	--fail-below-surface: string
+	--fail-near-black: string
 	--help, -h: boolean = false
 	--map: string
 	--map-index: string = "0"
@@ -209,6 +214,9 @@ null3d assets lightmap-report
 	--min-radiance: string
 	--offset: string = "0,0"
 	--padding: string
+	--placement: string
+	--position: string
+	--quaternion: string
 	--report: string
 	--root: string
 	--scale: string = "1,1"
@@ -254,7 +262,14 @@ null3d assets texture-audit <arguments>
 	--report: string
 	--texture-padding: string
 null3d assets uv-audit <arguments>
+	--direction-size: string = "0"
 	--help, -h: boolean = false
+	--margin: string = "4"
+	--max-pairs: string = "50"
+	--out: string
+	--page: boolean = false
+	--page-size: string = "2048"
+	--repair: boolean = false
 	--report: string
 	--set: string = "1"
 	--strict: boolean = false
@@ -285,6 +300,13 @@ null3d check-addon <arguments>
 null3d create <arguments>
 	--help, -h: boolean = false
 	--template: string = "empty"
+null3d lighting-report
+	--allow: string
+	--check: string = "error"
+	--help, -h: boolean = false
+	--page: string = "/"
+	--report: string
+	--timeout: string = "60"
 null3d mcp
 	--connect: string
 	--gpu: string

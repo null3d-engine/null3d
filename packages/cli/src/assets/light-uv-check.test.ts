@@ -16,7 +16,7 @@ import {
 import { MSFTLod } from './lod-extension.js';
 import { collapsedTriangle, decodedValues, drawnCorners } from './mesh-reader.js';
 import { glTFIO } from './pipeline.js';
-import type { UvAuditReport } from './uv-audit.js';
+import type { UvSingleReport } from './uv-page.js';
 
 // Each optimize run starts worker threads, which takes seconds on a busy machine or a CI runner.
 setDefaultTimeout(scaledBudget(60_000));
@@ -479,7 +479,7 @@ describe('assets optimize --check-light-uvs', () => {
 			const report = join(scratch, `${path.split('/').at(-2)}-audit.json`);
 			log.mockClear();
 			expect(await assets(['uv-audit', path, '--strict', '--report', report])).toBe(0);
-			return JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+			return JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		};
 		const output = await audits(join(scratch, 'checked', 'venue.glb'));
 		const audited = await audits(input);

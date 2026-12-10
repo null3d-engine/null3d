@@ -13,7 +13,7 @@ import {
 	lightMapFindings,
 	lightMapReport,
 	radianceZeros,
-} from '../../baked-light/stats.js';
+} from '@null3d/baked-light/stats';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import {
 	type BakedLightMapData,

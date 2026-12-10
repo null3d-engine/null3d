@@ -6,29 +6,21 @@
 // points below the surface, the samples outside 0 to 1, the meshes without the set, and the holes
 // that each node samples. Nothing is written but the report.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
-import { needleLightMap, needlePlacement } from '@null3d/engine/light-map-placement';
+import { basename, dirname, extname, resolve } from 'node:path';
+import { needleLightMap, needlePlacement } from '@null3d/baked-light/placement';
 import {
 	bilinearTexelsAt,
 	DEFAULT_LIGHT_MAP_PADDING,
-	directionLevelSize,
 	directionWeight,
-	lightMapFindings,
-	lightMapReport,
-	lightMapShape,
 	NEAR_BLACK_RADIANCE,
 	nearBlack,
-	payloadAddress,
-	readLightMap,
-	readLightMapPayloads,
 	SHORT_DIRECTION,
 	sampleDirectionAt,
 	sampleRadianceAt,
-	zeroRegions,
-} from '@null3d/engine/light-map-stats';
+} from '@null3d/baked-light/stats';
 import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
-import { hasOwnAddress, lightMapText, pagePlace, shownPageName, withShownNames } from './audit.js';
+import { counted, shownPath, whole } from '../text.js';
+import { figure, mapOptions, readMap, reasonOf, significantPercent } from './light-map-file.js';
 import {
 	areaCorners,
 	drawnPrimitives,
@@ -40,7 +32,8 @@ import { glTFIO, modelJson, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { Document, Node } from '@gltf-transform/core' */
-/** @import { DirectionPayload, LightMapFile, LightMapReport, LightMapStats, RadiancePayload, ZeroRegion } from '@null3d/engine/light-map-stats' */
+/** @import { LightMapStats, RadiancePayload, ZeroRegion } from '@null3d/baked-light/stats' */
+/** @import { Hole, MapNote, MapReport, ReadMap } from './light-map-file.js' */
 
 const OPTIONS = /** @type {const} */ ({
 	map: { type: 'string' },
@@ -52,6 +45,11 @@ const OPTIONS = /** @type {const} */ ({
 	padding: { type: 'string', default: String(DEFAULT_LIGHT_MAP_PADDING) },
 	scale: { type: 'string', default: '1,1' },
 	offset: { type: 'string', default: '0,0' },
+	placement: { type: 'string' },
+	position: { type: 'string' },
+	quaternion: { type: 'string' },
+	'fail-near-black': { type: 'string' },
+	'fail-below-surface': { type: 'string' },
 	root: { type: 'string' },
 	report: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
@@ -99,6 +97,18 @@ bake did. Without a normal map the shader gives the direction no weight, so a di
 surface changes nothing there. Points and lines are left out, and so are texel centers more than
 one map's width or height beyond its edge.
 
+--placement rotates each mesh's normals into the frame that the sketch places it in, so a model
+that a page places at another angle is judged as it draws. The file is JSON with an optional
+default and maps keyed by node name, mesh name or model path, each a position of three numbers and
+a quaternion of four, x, y, z then w. --position and --quaternion give one placement to every mesh
+of every model. A placement's position is recorded but changes no normal: the stored direction is
+in world space and a translation leaves it alone.
+
+For each model the report also gives the shader's weight over the judged samples: the weight with
+the mesh's own normal, which is 1 without a normal map, and the weight that a normal map's relief
+can reach, from 0 to 2 / (1 + n.u), where u is the guarded direction. A model whose greatest weight
+stays at 1 shows the bake's light but no relief.
+
 The holes are listed worst first, in print and in the JSON report alike: the holes that samples
 touch first, then the larger, at most ${LISTED_HOLES}, with a count of the rest.
 
@@ -140,6 +150,13 @@ Options:
   --padding <texels>      The load's padding, as assets.loadLightMap takes it (${DEFAULT_LIGHT_MAP_PADDING})
   --scale <u,v>           The coordinates' scale for nodes without a Needle placement (1,1)
   --offset <u,v>          The coordinates' offset for nodes without a Needle placement (0,0)
+  --placement <file.json> A JSON file of world placements, keyed by node, mesh or model path
+  --position <x,y,z>      The world position of every mesh, when the models are placed by hand
+  --quaternion <x,y,z,w>  The world rotation of every mesh, with --position
+  --fail-near-black <share>      Exit with 1 when a model's share of near-black samples is more
+                                 than this, from 0 to 1
+  --fail-below-surface <share>   Exit with 1 when a model's share of stored directions below the
+                                 surface is more than this, from 0 to 1
   --root <folder>         The folder that stands for the site's root; it must hold the map. Without
                           it, a page named from the root, such as /light/page.bin, fails, and any
                           other name is read from the map's folder on disk, where a name that
@@ -158,9 +175,25 @@ Options:
  * @property {number} padding
  * @property {[number, number]} scale
  * @property {[number, number]} offset
+ * @property {[number, number, number]} position The world position that every mesh takes.
+ * @property {[number, number, number, number]} quaternion The world rotation that every mesh takes.
+ * @property {string} [placementFile] A JSON file of per-node, per-mesh or per-model placements.
+ * @property {number} [failNearBlack] A model's near-black share above which the command fails.
+ * @property {number} [failBelowSurface] A model's below-surface share above which it fails.
+ * @property {(model: string, node: string, mesh: string) => MeshPlacement | null} [placements] The
+ *   resolver that `lightmapReport` builds from the placement file and the options.
  * @property {string} [root] The folder that stands for the site's root, when the user names it.
+ * @property {string} [modelPath] The model whose nodes a sample reads, which its placements name.
  * @property {string} [report]
  * @property {boolean} help
+ */
+
+/**
+ * Where a mesh is placed in the scene's frame.
+ *
+ * @typedef {object} MeshPlacement
+ * @property {[number, number, number]} position
+ * @property {[number, number, number, number]} quaternion The rotation, x, y, z then w.
  */
 
 /**
@@ -176,6 +209,35 @@ function pair(text, option) {
 	if (parts.length !== 2 || parts.some((part) => part === '') || !values.every(Number.isFinite))
 		throw new UsageError(`${option} takes two numbers written u,v, not "${text}"`);
 	return [/** @type {number} */ (values[0]), /** @type {number} */ (values[1])];
+}
+
+/**
+ * `count` finite numbers written with commas, or a UsageError that names the option.
+ *
+ * @param {string} text
+ * @param {string} option
+ * @param {number} count
+ * @returns {number[]}
+ */
+function numbers(text, option, count) {
+	const parts = text.split(',').map((part) => part.trim());
+	const values = parts.map(Number);
+	if (parts.length !== count || parts.some((part) => part === '') || !values.every(Number.isFinite))
+		throw new UsageError(`${option} takes ${count} numbers written with commas, not "${text}"`);
+	return values.map((value) => /** @type {number} */ (value));
+}
+
+/**
+ * A share from 0 to 1, or a UsageError that names the option.
+ *
+ * @param {string} text
+ * @param {string} option
+ */
+function shareOption(text, option) {
+	const value = Number(text);
+	if (text.trim() === '' || !(value >= 0 && value <= 1))
+		throw new UsageError(`${option} takes a share from 0 to 1, not "${text}"`);
+	return value;
 }
 
 /**
@@ -196,6 +258,8 @@ export function parseLightmapReportArgs(args) {
 		padding: DEFAULT_LIGHT_MAP_PADDING,
 		scale: /** @type {[number, number]} */ ([1, 1]),
 		offset: /** @type {[number, number]} */ ([0, 0]),
+		position: /** @type {[number, number, number]} */ ([0, 0, 0]),
+		quaternion: /** @type {[number, number, number, number]} */ ([0, 0, 0, 1]),
 		help: values.help,
 	};
 	if (values.help) return parsed;
@@ -221,6 +285,9 @@ export function parseLightmapReportArgs(args) {
 	const threshold = Number(values.threshold);
 	if (values.threshold.trim() === '' || !(threshold >= 0 && threshold <= 1))
 		throw new UsageError(`--threshold takes a share from 0 to 1, not "${values.threshold}"`);
+	const placementFile = values.placement === undefined ? undefined : resolve(values.placement);
+	if (placementFile !== undefined && !/\.json$/i.test(placementFile))
+		throw new UsageError(`--placement must name a .json file, not "${values.placement}"`);
 	const map = resolve(values.map);
 	return {
 		...parsed,
@@ -231,82 +298,26 @@ export function parseLightmapReportArgs(args) {
 		threshold,
 		scale: pair(values.scale, '--scale'),
 		offset: pair(values.offset, '--offset'),
+		position:
+			values.position === undefined
+				? parsed.position
+				: /** @type {[number, number, number]} */ (numbers(values.position, '--position', 3)),
+		quaternion:
+			values.quaternion === undefined
+				? parsed.quaternion
+				: /** @type {[number, number, number, number]} */ (
+						numbers(values.quaternion, '--quaternion', 4)
+					),
+		...(placementFile !== undefined && { placementFile }),
+		...(values['fail-near-black'] !== undefined && {
+			failNearBlack: shareOption(values['fail-near-black'], '--fail-near-black'),
+		}),
+		...(values['fail-below-surface'] !== undefined && {
+			failBelowSurface: shareOption(values['fail-below-surface'], '--fail-below-surface'),
+		}),
 		...mapOptions(values, [map]),
 	};
 }
-
-/**
- * The options that the light-map commands share: the near-black line, the load's padding, the
- * folder that stands for the site's root, which must hold each map, and the JSON report's file.
- *
- * @param {{ 'min-radiance'?: string, padding: string, root?: string, report?: string }} values
- * @param {readonly string[]} maps The metadata files, as absolute paths.
- * @returns {{ minRadiance: number, padding: number, root?: string, report?: string }}
- */
-export function mapOptions(values, maps) {
-	const given = values['min-radiance'];
-	const minRadiance = given === undefined ? NEAR_BLACK_RADIANCE : Number(given);
-	if (given !== undefined && (given.trim() === '' || !(minRadiance >= 0 && minRadiance < Infinity)))
-		throw new UsageError(
-			`--min-radiance takes linear radiance, a finite number of 0 or more, not "${given}"`,
-		);
-	const padding = Number(values.padding);
-	if (values.padding.trim() === '' || !Number.isInteger(padding) || padding < 0)
-		throw new UsageError(`--padding takes a whole number of 0 or more, not "${values.padding}"`);
-	if (values.report !== undefined && !/\.json$/i.test(values.report))
-		throw new UsageError(`--report must name a .json file, not "${values.report}"`);
-	const root = values.root === undefined ? undefined : resolve(values.root);
-	for (const map of root === undefined ? [] : maps) {
-		const fromRoot = relative(/** @type {string} */ (root), map);
-		if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot))
-			throw new UsageError(
-				`--root must name a folder that holds ${maps.length === 1 ? 'the map' : 'both maps'}, not "${values.root}"`,
-			);
-	}
-	return {
-		minRadiance,
-		padding,
-		...(root !== undefined && { root }),
-		...(values.report !== undefined && { report: resolve(values.report) }),
-	};
-}
-
-/**
- * A hole of W1440, an enclosed zero region of the loaded radiance, by its place in the walk's list,
- * with the samples that touch it and the nodes whose samples do.
- *
- * @typedef {ZeroRegion & { hole: number, samples: number, nodes: string[] }} Hole
- */
-
-/**
- * A fault or a warning of the map.
- *
- * @typedef {object} MapNote
- * @property {string | null} code The engine's warning code, or null for a file that it refuses.
- * @property {string} message
- */
-
-/**
- * The map's part of the report.
- *
- * @typedef {object} MapReport
- * @property {string} path
- * @property {{ width: number, height: number, encoding: string, scale: number, directionWidth: number, directionHeight: number, radianceFile: string, directionFile: string | null } | null} file
- *   The metadata, or null for a file that the engine refuses. A page's name longer than a message
- *   shows, such as an inline page's, is cut to its start and its length.
- * @property {number} padding
- * @property {number} minRadiance The near-black line, in linear light after the file's scale.
- * @property {[number, number] | null} directionLevel The sides of the direction level that the
- *   load makes, or null without a direction.
- * @property {LightMapReport | null} figures The load's report, as `report: true` gives it, at the
- *   near-black line of the command.
- * @property {{ count: number, texels: number, listed: Hole[], more: number, cut: boolean }} holes
- *   W1440's holes: how many, their texels, those listed worst first, the count of the rest, and
- *   whether the list leaves any out.
- * @property {MapNote[]} faults What makes the map fail: a refusal, an unreadable page, W1441 or
- *   W1442.
- * @property {MapNote[]} warnings W1440 and W1444, which do not fail it.
- */
 
 /**
  * Where a node reads the map.
@@ -328,6 +339,7 @@ export function mapOptions(values, maps) {
  * @property {boolean} hidden True when KHR_node_visibility hides it.
  * @property {number} copies The copies that it draws: more than 1 with EXT_mesh_gpu_instancing.
  * @property {Placement} placement
+ * @property {MeshPlacement | null} world The world placement that rotated its normals, or null.
  * @property {number} triangles The triangles of all its copies.
  * @property {number} samples
  * @property {number} zero The samples whose radiance is exactly zero.
@@ -345,6 +357,14 @@ export function mapOptions(values, maps) {
  * @property {number} belowHalf The judged samples whose cosine is below -0.5.
  * @property {number} belowHalfShare
  * @property {number} turned The judged samples whose direction the shader's guard turns.
+ * @property {number} afterBelow The judged samples whose guarded direction still lies below the
+ *   surface, which the guard leaves at 0.
+ * @property {number | null} weight The shader's weight with the mesh's own normal: 1 for a judged
+ *   sample, or null without one.
+ * @property {number | null} weightMin The least weight that a normal map can reach: 0 with a judged
+ *   sample, or null without one.
+ * @property {number | null} weightMax The greatest weight that a normal map can reach at the judged
+ *   normals, `2 / (1 + n.u)` with `u` the guarded direction, or null without a judged sample.
  * @property {boolean} normalMap True when a material of its mesh has a normal map.
  * @property {number} outside The samples outside 0 to 1.
  * @property {number} outsideTriangles The triangles with a corner outside 0 to 1.
@@ -364,10 +384,12 @@ export function mapOptions(values, maps) {
  * @property {string} path
  * @property {string | null} error Why it could not be read, or null.
  * @property {NodeReport[]} nodes
- * @property {{ samples: number, zero: number, nearBlack: number, judged: number, below: number, belowHalf: number, outside: number }} totals
+ * @property {{ samples: number, zero: number, nearBlack: number, judged: number, below: number, belowHalf: number, outside: number, afterBelow: number, weight: number | null, weightMin: number | null, weightMax: number | null }} totals
  * @property {string[]} fallbackMeshes The meshes that lack the set and read their first one.
  * @property {string[]} missingMeshes The meshes that have neither set.
  * @property {LeftOut[]} leftOut The nodes that it leaves out, by the light map index that they name.
+ * @property {string[]} fails The thresholds that it passes, or none.
+ * @property {boolean} pass True when no fail threshold is crossed.
  */
 
 /**
@@ -397,218 +419,17 @@ export function mapOptions(values, maps) {
  */
 
 /**
- * A light map read as the engine's loader reads it, with what sampling needs.
- *
- * @typedef {object} ReadMap
- * @property {MapReport} report
- * @property {RadiancePayload} [fileRadiance] The radiance file.
- * @property {DirectionPayload} [fileDirection] The direction file.
- * @property {RadiancePayload} [radiance] The loaded radiance level.
- * @property {DirectionPayload} [direction] The loaded direction level.
- * @property {Int32Array} [labels] The hole of each loaded radiance texel, or -1.
- * @property {readonly ZeroRegion[]} regions
- * @property {{ radiance: number, direction: number | null }} [payloadBytes] The bytes of the
- *   radiance file and of the direction file, or null without one.
- */
-
-/** @param {unknown} error */
-const reasonOf = (error) => (error instanceof Error ? error.message : String(error));
-
-/** The site whose addresses `fromSiteRoot` reads a page's name against. */
-const PLACEHOLDER_SITE = 'https://root.invalid';
-
-/**
- * True when a page's name starts at its site's root, such as `/light/page.bin`: where it lands
- * depends on the root, which the map's own folder does not give. A name with an address of its own
- * is another site's, never the root's. Any other name is read from two folders of different names,
- * each deeper than the name can climb, so a name from the root lands at one place from both, and
- * any other name of the site lands inside each folder.
- *
- * @param {string} name
- */
-function fromSiteRoot(name) {
-	if (hasOwnAddress(name)) return false;
-	const [first, second] = ['a', 'b'].map(
-		(folder) =>
-			payloadAddress(name, `${PLACEHOLDER_SITE}/${`${folder}/`.repeat(name.length + 1)}map.json`)
-				.pathname,
-	);
-	return first === second;
-}
-
-/**
- * The bytes of a light map's page, found by the engine's rule from the metadata's address, or read
- * from an inline page's name.
- *
- * @param {string} name
- * @param {string} path The metadata file.
- * @param {string | undefined} root The folder that stands for the site's root, when known. Without
- *   it, a name from the root is a fault, and any other name is read from the map's own folder.
- * @param {string} key The metadata member that names it.
- * @returns {ArrayBuffer}
- */
-function pageBytes(name, path, root, key) {
-	if (root === undefined && fromSiteRoot(name))
-		throw new Error(
-			`its ${key} ${name} is named from the site's root; give --root, the folder that stands for the site's root`,
-		);
-	const place = pagePlace(name, path, root ?? parse(path).root);
-	if ('address' in place)
-		throw new Error(
-			`its ${key} is served from another site, at ${shownPageName(name)}, so the command cannot read it`,
-		);
-	let bytes;
-	if ('bytes' in place) bytes = place.bytes;
-	else
-		try {
-			bytes = readFileSync(place.file);
-		} catch (error) {
-			throw new Error(`its ${key} ${name} cannot be read: ${reasonOf(error)}`);
-		}
-	return /** @type {ArrayBuffer} */ (
-		bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-	);
-}
-
-/**
- * Reads a light map as the engine's loader does, and measures it at the near-black line
- * `minRadiance`. Each fault that the loader refuses becomes a fault of the report, never a throw.
- *
- * @param {string} path
- * @param {number} padding
- * @param {number} [minRadiance]
- * @param {string} [root] The folder that stands for the site's root. Without it, a page named from
- *   the root is a fault, and any other name is read from the map's own folder.
- * @returns {ReadMap}
- */
-export function readMap(path, padding, minRadiance = NEAR_BLACK_RADIANCE, root = undefined) {
-	/** @type {MapReport} */
-	const report = {
-		path,
-		file: null,
-		padding,
-		minRadiance,
-		directionLevel: null,
-		figures: null,
-		holes: { count: 0, texels: 0, listed: [], more: 0, cut: false },
-		faults: [],
-		warnings: [],
-	};
-	/** @type {ReadMap} */
-	const read = { report, regions: [] };
-	/** @param {string} message */
-	const refuse = (message) => {
-		report.faults.push({ code: null, message });
-		return read;
-	};
-	/** @type {LightMapFile} */
-	let file;
-	try {
-		file = readLightMap(lightMapText(readFileSync(path)));
-	} catch (error) {
-		return refuse(reasonOf(error));
-	}
-	report.file = {
-		width: file.width,
-		height: file.height,
-		encoding: file.encoding,
-		scale: file.scale,
-		directionWidth: file.directionWidth,
-		directionHeight: file.directionHeight,
-		radianceFile: shownPageName(file.radianceFile),
-		directionFile: file.directionFile === undefined ? null : shownPageName(file.directionFile),
-	};
-	if (file.metadata.proofOnly === true)
-		report.warnings.push({
-			code: 'W1444',
-			message: 'its metadata marks it proofOnly: a proof bake, whose light is not the final one',
-		});
-	let radianceBytes;
-	let directionBytes;
-	try {
-		radianceBytes = pageBytes(file.radianceFile, path, root, 'radianceFile');
-		if (file.directionFile !== undefined)
-			directionBytes = pageBytes(file.directionFile, path, root, 'directionFile');
-	} catch (error) {
-		return refuse(reasonOf(error));
-	}
-	const level = directionLevelSize(file.width, file.height);
-	let levels;
-	try {
-		levels = readLightMapPayloads(file, radianceBytes, directionBytes, level, padding);
-	} catch (error) {
-		return refuse(withShownNames(reasonOf(error), [file.radianceFile, file.directionFile]));
-	}
-	const { width, height, encoding, scale } = file;
-	const fileRadiance = { bytes: new Uint8Array(radianceBytes), width, height, encoding, scale };
-	const fileDirection = directionBytes && {
-		bytes: new Int8Array(directionBytes),
-		width: file.directionWidth,
-		height: file.directionHeight,
-	};
-	read.fileRadiance = fileRadiance;
-	if (fileDirection) read.fileDirection = fileDirection;
-	read.payloadBytes = {
-		radiance: radianceBytes.byteLength,
-		direction: directionBytes ? directionBytes.byteLength : null,
-	};
-	read.radiance = { bytes: levels.radiance, width, height, encoding, scale };
-	if (levels.direction) {
-		read.direction = {
-			bytes: levels.direction,
-			width: levels.directionWidth,
-			height: levels.directionHeight,
-		};
-		report.directionLevel = [levels.directionWidth, levels.directionHeight];
-	}
-	const figures = lightMapReport(
-		lightMapShape(file, padding, true),
-		{ radiance: fileRadiance, ...(fileDirection && { direction: fileDirection }) },
-		{ radiance: read.radiance, ...(read.direction && { direction: read.direction }) },
-		minRadiance,
-	);
-	report.figures = figures;
-	if (figures.file.radiance.nonFinite > 0)
-		report.faults.push({
-			code: null,
-			message: `its radiance page holds ${whole(figures.file.radiance.nonFinite)} of ${whole(figures.file.radiance.texels)} texels with a channel that is not finite, such as a NaN or an infinity`,
-		});
-	const found = zeroRegions(read.radiance);
-	read.labels = found.labels;
-	read.regions = found.regions;
-	report.holes.count = found.regions.length;
-	report.holes.texels = found.enclosed;
-	for (const finding of lightMapFindings({
-		loadedRadiance: figures.loaded.radiance,
-		...(figures.file.direction && { fileDirection: figures.file.direction }),
-		...(figures.loaded.direction && { loadedDirection: figures.loaded.direction }),
-	})) {
-		const part = `${whole(finding.texels)} of ${whole(finding.of)}`;
-		if (finding.code === 'W1440')
-			report.warnings.push({
-				code: finding.code,
-				message: `${part} radiance texels are exactly zero in ${counted(found.regions.length, 'hole')} that lit texels enclose after the padding`,
-			});
-		else if (finding.code === 'W1441')
-			report.faults.push({
-				code: finding.code,
-				message: finding.all
-					? 'its direction file holds only zero-length texels'
-					: `${part} texels of the direction level have zero length where the file's radiance is lit`,
-			});
-		else
-			report.faults.push({
-				code: finding.code,
-				message: `${part} texels of the direction file are not unit vectors: lengths ${steps(figures.file.direction?.lengthMin ?? 0)} to ${steps(figures.file.direction?.lengthMax ?? 0)} steps`,
-			});
-	}
-	return read;
-}
-
-/**
  * A node's state while its samples are counted.
  *
  * @typedef {NodeReport & { touched: Map<number, number>, copyCount: number }} NodeState
+ */
+
+/**
+ * A node's state while its samples are counted, before the weight extremes are finalised:
+ * they run from the end of the range until a node without a judged sample takes null. The sampling
+ * function fills this form, and the model report finalises it into {@link NodeReport}.
+ *
+ * @typedef {NodeState & { weightMax: number }} NodeSamples
  */
 
 /**
@@ -733,6 +554,133 @@ function nodeMap(jsonNode, args) {
 }
 
 /**
+ * A placement entry of a placement file, or a UsageError that names the fault.
+ *
+ * @param {unknown} value
+ * @param {string} where
+ * @returns {MeshPlacement}
+ */
+function placementEntry(value, where) {
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		throw new UsageError(`${where} of the placement file is not an object`);
+	const entry = /** @type {Record<string, unknown>} */ (value);
+	/**
+	 * Reads a placement's member as three numbers, or the fallback when it is absent.
+	 *
+	 * @param {string} member
+	 * @param {[number, number, number]} fallback
+	 * @returns {[number, number, number]}
+	 */
+	const tripleOf = (member, fallback) => {
+		const given = entry[member];
+		if (given === undefined) return fallback;
+		if (
+			!Array.isArray(given) ||
+			given.length !== 3 ||
+			!given.every((number) => typeof number === 'number' && Number.isFinite(number))
+		)
+			throw new UsageError(`${where}'s ${member} of the placement file is not three numbers`);
+		return /** @type {[number, number, number]} */ (given);
+	};
+	const rotation = entry.quaternion;
+	if (
+		!Array.isArray(rotation) ||
+		rotation.length !== 4 ||
+		!rotation.every((number) => typeof number === 'number' && Number.isFinite(number))
+	)
+		throw new UsageError(`${where}'s quaternion of the placement file is not four numbers`);
+	const length = Math.hypot(...rotation);
+	if (!Number.isFinite(length) || length < 1e-9)
+		throw new UsageError(
+			`${where}'s quaternion of the placement file is not a finite, non-zero rotation`,
+		);
+	return {
+		position: tripleOf('position', [0, 0, 0]),
+		quaternion: /** @type {[number, number, number, number]} */ (rotation.map((n) => n / length)),
+	};
+}
+
+/**
+ * A group of placements of a placement file, keyed by name.
+ *
+ * @param {unknown} value
+ * @param {string} where
+ * @returns {Map<string, MeshPlacement>}
+ */
+function placementGroup(value, where) {
+	if (value === undefined) return new Map();
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		throw new UsageError(`${where} of the placement file is not an object`);
+	const group = new Map();
+	for (const [key, entry] of Object.entries(value))
+		group.set(key, placementEntry(entry, `the ${where} entry "${key}"`));
+	return group;
+}
+
+/**
+ * Reads a placement file, and gives the placement that a mesh takes: the first of its node's, its
+ * mesh's, its model's path and its model's file name, then the file's default. A file with no such
+ * entry gives null.
+ *
+ * @param {string} file
+ * @returns {(model: string, node: string, mesh: string) => MeshPlacement | null}
+ */
+export function readPlacements(file) {
+	let text;
+	try {
+		text = readFileSync(file, 'utf8');
+	} catch (error) {
+		throw new UsageError(`--placement ${shownPath(file)} cannot be read: ${reasonOf(error)}`);
+	}
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		throw new UsageError(`--placement ${shownPath(file)} is not JSON`);
+	}
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		throw new UsageError(`--placement ${shownPath(file)} does not hold a JSON object`);
+	const file_ = /** @type {Record<string, unknown>} */ (value);
+	const nodes = placementGroup(file_.nodes, 'nodes');
+	const meshes = placementGroup(file_.meshes, 'meshes');
+	const models = placementGroup(file_.models, 'models');
+	const fallback =
+		file_.default === undefined ? null : placementEntry(file_.default, 'the default');
+	return (model, node, mesh) =>
+		nodes.get(node) ??
+		meshes.get(mesh) ??
+		models.get(model) ??
+		models.get(basename(model)) ??
+		fallback;
+}
+
+/**
+ * Rotates each unit vector of `normals`, three values each, by a placement's quaternion, and gives
+ * a new array.
+ *
+ * @param {Float32Array} normals
+ * @param {[number, number, number, number]} quaternion
+ * @returns {Float32Array}
+ */
+function rotateNormals(normals, quaternion) {
+	const [qx, qy, qz, qw] = quaternion;
+	const out = new Float32Array(normals.length);
+	for (let at = 0; at < normals.length; at += 3) {
+		const x = /** @type {number} */ (normals[at]);
+		const y = /** @type {number} */ (normals[at + 1]);
+		const z = /** @type {number} */ (normals[at + 2]);
+		// v' = v + 2w (q x v) + 2 q x (q x v)
+		const tx = 2 * (qy * z - qz * y);
+		const ty = 2 * (qz * x - qx * z);
+		const tz = 2 * (qx * y - qy * x);
+		out[at] = x + qw * tx + (qy * tz - qz * ty);
+		out[at + 1] = y + qw * ty + (qz * tx - qx * tz);
+		out[at + 2] = z + qw * tz + (qx * ty - qy * tx);
+	}
+	return out;
+}
+
+/**
  * The length of the first three values of `values`.
  *
  * @param {Float64Array} values
@@ -766,12 +714,14 @@ export function sampleModel(doc, json, map, args) {
 	const acrossDirection = direction ? direction.width / width : 1;
 	const downDirection = direction ? direction.height / height : 1;
 	const minRadiance = map.report.minRadiance;
+	const modelPath = args.modelPath ?? '';
+	const placementOf = args.placements ?? (() => null);
 	const root = doc.getRoot();
 	/** @type {Map<Node, number>} */
 	const nodeIndex = new Map(root.listNodes().map((node, index) => [node, index]));
 	const meshIndex = new Map(root.listMeshes().map((mesh, index) => [mesh, index]));
 	const jsonNodes = Array.isArray(json?.nodes) ? json.nodes : [];
-	/** @type {Map<Node, NodeState>} */
+	/** @type {Map<Node, NodeSamples>} */
 	const states = new Map();
 	/** @type {Map<Node, ReturnType<typeof nodeMap>>} */
 	const reads = new Map();
@@ -824,6 +774,7 @@ export function sampleModel(doc, json, map, args) {
 				hidden,
 				copies: 0,
 				placement: read.placement,
+				world: placementOf(modelPath, node.getName(), mesh.getName()),
 				triangles: 0,
 				samples: 0,
 				zero: 0,
@@ -838,6 +789,10 @@ export function sampleModel(doc, json, map, args) {
 				belowHalf: 0,
 				belowHalfShare: 0,
 				turned: 0,
+				afterBelow: 0,
+				weight: null,
+				weightMin: null,
+				weightMax: -Infinity,
 				normalMap: false,
 				outside: 0,
 				outsideTriangles: 0,
@@ -869,7 +824,11 @@ export function sampleModel(doc, json, map, args) {
 			continue;
 		}
 		const coordinates = uvs;
-		const normals = direction ? worldNormals(primitive, matrix) : null;
+		const worldNormalsOf = direction ? worldNormals(primitive, matrix) : null;
+		const normals =
+			worldNormalsOf && record.world
+				? rotateNormals(worldNormalsOf, record.world.quaternion)
+				: worldNormalsOf;
 		const corners = areaCorners(primitive);
 		const [sx, sy] = record.placement.repeat;
 		const [ox, oy] = record.placement.offset;
@@ -943,9 +902,14 @@ export function sampleModel(doc, json, map, args) {
 				for (let k = 0; k < 3; k++) normal[k] = /** @type {number} */ (normal[k]) / normalLength;
 				record.judged++;
 				if (length < SHORT_DIRECTION) record.short++;
-				// Without a normal map the shading normal is the mesh's, so the guard's weight is 1
-				// and only the direction that it gives tells whether it turned the stored one.
+				// Without a normal map the shading normal is the mesh's, so the shader's weight is 1.
+				// A normal map can raise it up to 2 / (1 + n.u), where u is the guarded direction, so
+				// the greatest reach over the judged samples is the range's ceiling.
 				directionWeight(turned, stored, normal, normal);
+				const guarded = dotOf(turned, normal);
+				if (guarded < -1e-9) record.afterBelow++;
+				const relief = 2 / (1 + Math.min(guarded, 1));
+				if (relief > record.weightMax) record.weightMax = relief;
 				if (length === 0) {
 					record.turned++;
 					return;
@@ -993,10 +957,24 @@ async function sampleModels(map, args) {
 			path,
 			error: null,
 			nodes: [],
-			totals: { samples: 0, zero: 0, nearBlack: 0, judged: 0, below: 0, belowHalf: 0, outside: 0 },
+			totals: {
+				samples: 0,
+				zero: 0,
+				nearBlack: 0,
+				judged: 0,
+				below: 0,
+				belowHalf: 0,
+				outside: 0,
+				afterBelow: 0,
+				weight: null,
+				weightMin: null,
+				weightMax: null,
+			},
 			fallbackMeshes: [],
 			missingMeshes: [],
 			leftOut: [],
+			fails: [],
+			pass: true,
 		};
 		models.push(model);
 		let doc;
@@ -1009,7 +987,7 @@ async function sampleModels(map, args) {
 		if (!map.radiance) continue;
 		let sampled;
 		try {
-			sampled = sampleModel(doc, modelJson(path), map, args);
+			sampled = sampleModel(doc, modelJson(path), map, { ...args, modelPath: path });
 		} catch (error) {
 			model.error = reasonOf(error);
 			continue;
@@ -1024,6 +1002,14 @@ async function sampleModels(map, args) {
 			node.nearBlackShare = share(node.nearBlack, node.samples);
 			node.belowShare = share(node.below, node.judged);
 			node.belowHalfShare = share(node.belowHalf, node.judged);
+			if (node.judged === 0) {
+				node.weight = null;
+				node.weightMin = null;
+				node.weightMax = null;
+			} else {
+				node.weight = 1;
+				node.weightMin = 0;
+			}
 			node.holesTouched = touched.size;
 			node.holes = worstHoles(touched.keys(), map.regions, () => true, LISTED_HOLES).map(
 				(hole) => ({ hole, samples: /** @type {number} */ (touched.get(hole)) }),
@@ -1038,15 +1024,15 @@ async function sampleModels(map, args) {
 				);
 			if (node.zeroShare > args.threshold)
 				node.fails.push(
-					`${whole(node.zero)} of its ${whole(node.samples)} samples (${percent(node.zeroShare)}) are exactly zero, more than ${line}`,
+					`${whole(node.zero)} of its ${whole(node.samples)} samples (${significantPercent(node.zeroShare)}) are exactly zero, more than ${line}`,
 				);
 			if (node.nearBlackShare > args.threshold)
 				node.fails.push(
-					`${whole(node.nearBlack)} of its ${whole(node.samples)} samples (${percent(node.nearBlackShare)}) are near-black, more than ${line}`,
+					`${whole(node.nearBlack)} of its ${whole(node.samples)} samples (${significantPercent(node.nearBlackShare)}) are near-black, more than ${line}`,
 				);
 			if (node.belowHalfShare > args.threshold)
 				node.fails.push(
-					`${whole(node.belowHalf)} of its ${whole(node.judged)} samples with a direction (${percent(node.belowHalfShare)}) are below -0.5, more than ${line}`,
+					`${whole(node.belowHalf)} of its ${whole(node.judged)} samples with a direction (${significantPercent(node.belowHalfShare)}) are below -0.5, more than ${line}`,
 				);
 			model.nodes.push(node);
 			for (const key of /** @type {const} */ ([
@@ -1057,9 +1043,37 @@ async function sampleModels(map, args) {
 				'below',
 				'belowHalf',
 				'outside',
+				'afterBelow',
 			]))
 				model.totals[key] += node[key];
+			const totals = model.totals;
+			/**
+			 * @param {'weightMin'} least
+			 * @param {'weightMax'} most
+			 */
+			const fold = (least, most) => {
+				const a = node[least];
+				const b = node[most];
+				if (a === null || b === null) return;
+				const floor = totals[least];
+				const ceiling = totals[most];
+				totals[least] = floor === null ? a : Math.min(floor, a);
+				totals[most] = ceiling === null ? b : Math.max(ceiling, b);
+			};
+			fold('weightMin', 'weightMax');
 		}
+		model.totals.weight = model.totals.judged > 0 ? 1 : null;
+		const nearBlack = share(model.totals.nearBlack, model.totals.samples);
+		const below = share(model.totals.below, model.totals.judged);
+		if (args.failNearBlack !== undefined && nearBlack > args.failNearBlack)
+			model.fails.push(
+				`${significantPercent(nearBlack)} of its samples are near-black, more than --fail-near-black ${exactPercent(args.failNearBlack)}`,
+			);
+		if (args.failBelowSurface !== undefined && below > args.failBelowSurface)
+			model.fails.push(
+				`${significantPercent(below)} of its judged samples store a direction below the surface, more than --fail-below-surface ${exactPercent(args.failBelowSurface)}`,
+			);
+		model.pass = model.fails.length === 0;
 	}
 	return models;
 }
@@ -1138,7 +1152,27 @@ function listHoles(map, models) {
  */
 export async function lightmapReport(args) {
 	const map = readMap(args.map, args.padding, args.minRadiance, args.root);
-	const models = await sampleModels(map, args);
+	const fromFile = args.placementFile === undefined ? null : readPlacements(args.placementFile);
+	const [qx, qy, qz, qw] = args.quaternion;
+	const length = Math.hypot(qx, qy, qz, qw);
+	if (!Number.isFinite(length) || length < 1e-9)
+		throw new UsageError('--quaternion must be a finite, non-zero rotation');
+	const global =
+		qx === 0 && qy === 0 && qz === 0 && qw === 1 && args.position.every((value) => value === 0)
+			? null
+			: {
+					position: args.position,
+					quaternion: /** @type {[number, number, number, number]} */ ([
+						qx / length,
+						qy / length,
+						qz / length,
+						qw / length,
+					]),
+				};
+	const models = await sampleModels(map, {
+		...args,
+		placements: (model, node, mesh) => fromFile?.(model, node, mesh) ?? global,
+	});
 	listHoles(map, models);
 	/** @type {string[]} */
 	const failures = [];
@@ -1146,6 +1180,7 @@ export async function lightmapReport(args) {
 		failures.push(`${shownPath(args.map)}: ${fault.code ? `${fault.code}: ` : ''}${fault.message}`);
 	for (const model of models) {
 		if (model.error) failures.push(`${shownPath(model.path)}: ${model.error}`);
+		for (const reason of model.fails) failures.push(`${shownPath(model.path)}: ${reason}`);
 		for (const node of model.nodes)
 			for (const reason of node.fails)
 				failures.push(`${shownPath(model.path)} ${node.name}: ${reason}`);
@@ -1198,28 +1233,12 @@ function namedIndexes(groups) {
  */
 const indexText = (index) => JSON.stringify(index) ?? String(index);
 
-/** @param {number} n */
-export const whole = (n) => n.toLocaleString('en-US');
-
-/**
- * A share as a percentage, with three significant digits.
- *
- * @param {number} value
- */
-export const percent = (value) => `${value === 0 ? '0' : Number((value * 100).toPrecision(3))}%`;
-
 /**
  * A share as a percentage with every digit that it holds, for a threshold that the user gave.
  *
  * @param {number} value
  */
 const exactPercent = (value) => `${Number((value * 100).toPrecision(12))}%`;
-
-/** @param {number} length */
-const steps = (length) => length.toFixed(1);
-
-/** @param {number} value A radiance or a length, shown with three significant digits. */
-export const figure = (value) => `${Number(value.toPrecision(3))}`;
 
 /** @param {[number, number]} values */
 const shownPair = (values) =>
@@ -1248,8 +1267,10 @@ export function lightmapReportLines(report) {
 		const direction = file.directionFile
 			? `, direction ${file.directionWidth} x ${file.directionHeight}${map.directionLevel ? ` (loaded at ${map.directionLevel[0]} x ${map.directionLevel[1]})` : ''}`
 			: ', no direction';
+		const floor =
+			file.minRadiance === null ? '' : `, recorded floor ${figure(file.minRadiance)} linear`;
 		lines.push(
-			`${shownPath(map.path)}: ${file.encoding} ${file.width} x ${file.height}, scale ${file.scale}${direction}, padding ${map.padding}, near-black below ${figure(map.minRadiance)} linear`,
+			`${shownPath(map.path)}: ${file.encoding} ${file.width} x ${file.height}, scale ${file.scale}${direction}${floor}, padding ${map.padding}, near-black below ${figure(map.minRadiance)} linear`,
 		);
 	}
 	const figures = map.figures;
@@ -1262,7 +1283,7 @@ export function lightmapReportLines(report) {
 				: '';
 		/** @param {LightMapStats} stats */
 		const radianceText = (stats) =>
-			`${percent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${percent(stats.radiance.nearBlackShare)} near-black${stats.radiance.nonFinite > 0 ? `, ${whole(stats.radiance.nonFinite)} not finite` : ''}`;
+			`${significantPercent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${significantPercent(stats.radiance.nearBlackShare)} near-black${stats.radiance.nonFinite > 0 ? `, ${whole(stats.radiance.nonFinite)} not finite` : ''}`;
 		lines.push(
 			`  file: ${radianceText(inFile)}, ${whole(inFile.radiance.enclosed)} zero texels enclosed${directionText(inFile)}`,
 			`  loaded: ${radianceText(loaded)}, ${whole(loaded.radiance.enclosed)} zero texels enclosed in ${counted(map.holes.count, 'hole')}${directionText(loaded)}`,
@@ -1288,9 +1309,14 @@ export function lightmapReportLines(report) {
 			continue;
 		}
 		const t = model.totals;
+		const weight =
+			t.weight === null
+				? ''
+				: `; weight ${figure(t.weight)} with the mesh's normal, ${figure(/** @type {number} */ (t.weightMin))} to ${figure(/** @type {number} */ (t.weightMax))} with a normal map`;
 		lines.push(
-			`${shownPath(model.path)}: ${set}, ${counted(model.nodes.length, 'node')}, ${whole(t.samples)} samples: ${percent(share(t.zero, t.samples))} exactly zero, ${percent(share(t.nearBlack, t.samples))} near-black; of ${whole(t.judged)} with a direction, ${percent(share(t.below, t.judged))} below the surface and ${percent(share(t.belowHalf, t.judged))} below -0.5; ${whole(t.outside)} outside 0 to 1`,
+			`${shownPath(model.path)}: ${set}, ${counted(model.nodes.length, 'node')}, ${whole(t.samples)} samples: ${significantPercent(share(t.zero, t.samples))} exactly zero, ${significantPercent(share(t.nearBlack, t.samples))} near-black; of ${whole(t.judged)} with a direction, ${significantPercent(share(t.below, t.judged))} below the surface and ${significantPercent(share(t.belowHalf, t.judged))} below -0.5, ${whole(t.afterBelow)} still below after the guard; ${whole(t.outside)} outside 0 to 1${weight}`,
 		);
+		if (model.fails.length > 0) lines.push(`  verdict: fails, ${model.fails.join('; ')}`);
 		if (model.fallbackMeshes.length > 0)
 			lines.push(
 				`  W1443: ${model.fallbackMeshes.join(', ')} ${model.fallbackMeshes.length === 1 ? 'has' : 'have'} no ${set} and ${model.fallbackMeshes.length === 1 ? 'reads' : 'read'} TEXCOORD_0 in its place, as the engine does`,
@@ -1309,21 +1335,25 @@ export function lightmapReportLines(report) {
 				placement.source === 'NEEDLE_components'
 					? `NEEDLE_components light map ${placement.index}, scale ${shownPair(placement.repeat)}, offset ${shownPair(placement.offset)}`
 					: `the options' scale ${shownPair(placement.repeat)}, offset ${shownPair(placement.offset)}`;
+			const world = node.world
+				? `, placed in the world at ${node.world.position.map((value) => Number(value.toPrecision(6))).join(' ')}, rotated ${node.world.quaternion.map((value) => Number(value.toPrecision(6))).join(' ')}`
+				: '';
 			const marks = [
 				node.hidden && 'hidden',
 				node.copies > 1 && `${whole(node.copies)} copies`,
 				node.normalMap && 'normal map',
 			].filter(Boolean);
 			lines.push(
-				`  ${node.name} (mesh ${node.mesh}${marks.length > 0 ? `, ${marks.join(', ')}` : ''}): placed by ${placed}; ${whole(node.samples)} samples of ${counted(node.triangles, 'triangle')}`,
+				`  ${node.name} (mesh ${node.mesh}${marks.length > 0 ? `, ${marks.join(', ')}` : ''}): placed by ${placed}${world}; ${whole(node.samples)} samples of ${counted(node.triangles, 'triangle')}`,
 			);
 			const parts = [
-				`${percent(node.zeroShare)} exactly zero (${whole(node.zero)})`,
-				`${percent(node.nearBlackShare)} near-black (${whole(node.nearBlack)})${node.leastLength === null ? '' : `, whose least direction length is ${figure(node.leastLength)}`}`,
+				`${significantPercent(node.zeroShare)} exactly zero (${whole(node.zero)})`,
+				`${significantPercent(node.nearBlackShare)} near-black (${whole(node.nearBlack)})${node.leastLength === null ? '' : `, whose least direction length is ${figure(node.leastLength)}`}`,
 			];
 			if (node.judged > 0)
 				parts.push(
-					`${percent(node.belowShare)} below the surface (${whole(node.below)}), ${percent(node.belowHalfShare)} below -0.5 (${whole(node.belowHalf)}), ${whole(node.short)} shorter than ${SHORT_DIRECTION} of a unit vector, ${whole(node.turned)} turned by the guard`,
+					`${significantPercent(node.belowShare)} below the surface (${whole(node.below)}), ${significantPercent(node.belowHalfShare)} below -0.5 (${whole(node.belowHalf)}), ${whole(node.short)} shorter than ${SHORT_DIRECTION} of a unit vector, ${whole(node.turned)} turned by the guard, ${whole(node.afterBelow)} still below after it`,
+					`weight ${figure(/** @type {number} */ (node.weight))} with the mesh's normal, ${figure(/** @type {number} */ (node.weightMin))} to ${figure(/** @type {number} */ (node.weightMax))} with a normal map`,
 				);
 			if (node.outside > 0 || node.outsideTriangles > 0)
 				parts.push(
@@ -1341,7 +1371,7 @@ export function lightmapReportLines(report) {
 	}
 	if (report.models.length > 0)
 		lines.push(
-			'The shares count texels of the map, not area on the screen. The direction is in world space: the cosines assume that the sketch places each model as the bake did.',
+			'The shares count texels of the map, not area on the screen. The direction is in world space: the cosines assume that the sketch places each model as the bake did, and --placement or --position and --quaternion give the placement when it does not.',
 		);
 	lines.push(
 		report.pass

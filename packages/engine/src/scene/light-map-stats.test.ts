@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { realpathSync } from 'node:fs';
-import { srgbLinearTable } from '../../baked-light/payload.js';
-import type * as stats from '../../baked-light/stats.js';
+import { srgbLinearTable } from '@null3d/baked-light/payload';
+import type * as stats from '@null3d/baked-light/stats';
 import {
 	bilinearTexels,
 	bilinearTexelsAt,
@@ -28,7 +28,7 @@ import {
 	sampleRadiance,
 	sampleRadianceAt,
 	zeroRegions,
-} from '../../baked-light/stats.js';
+} from '@null3d/baked-light/stats';
 import type {
 	LightMapAxisStats,
 	LightMapDirectionStats,
@@ -73,7 +73,7 @@ test('a tool imports the module by its package name', async () => {
 test('the shared modules import only each other, and the half floats nothing, so Node runs them as they stand', async () => {
 	/** The modules that a shared module's code imports, without the type comments. */
 	const imports = async (name: string) => {
-		const text = await Bun.file(new URL(`../../baked-light/${name}`, import.meta.url)).text();
+		const text = await Bun.file(new URL(`../../../baked-light/${name}`, import.meta.url)).text();
 		// The type annotations name the declaration files in comments, which load nothing.
 		const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 		expect(code).not.toMatch(/\brequire\(|\bimport\s*\(/);

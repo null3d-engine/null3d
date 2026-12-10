@@ -1,4 +1,4 @@
-# D-464: A picture also fails on an even shift of its colors
+# D-465: A picture also fails on an even shift of its colors
 
 Status: decided and built. `packages/cli/src/compare.js` bounds each channel's mean difference,
 and the image harness and `bunx @null3d/cli test` both judge by it. Task: the picture-shift fix.

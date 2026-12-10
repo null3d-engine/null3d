@@ -4,8 +4,10 @@ Run it with Blender 5.3 or newer, headless:
 
     blender --background --python tools/lightmap-bake/bake.py -- <output folder>
 
-It writes `radiance.exr`, a 32-bit linear OpenEXR of the light that falls on a white floor, and
-`model.gltf`, the floor and its light map coordinates. The light stands over one corner of the floor,
+It writes `radiance.exr`, a 32-bit OpenEXR of the light that falls on a white floor, and
+`model.gltf`, the floor and its light map coordinates. The EXR holds scene-linear radiance, not a
+display-encoded value: the script saves the bake buffer itself, so a reader that takes the file's
+values as linear gets the light that the bake measured. The light stands over one corner of the floor,
 so the brightest texel is at that corner's texture coordinates. That makes the fixture prove the row
 order that the encoder reads: the first payload row is the row a glTF mesh samples at v = 0.
 
@@ -91,15 +93,16 @@ floor.select_set(True)
 bpy.context.view_layer.objects.active = floor
 bpy.ops.object.bake(type="DIFFUSE")
 
-# Save the EXR at 32 bits, which keeps the light's range.
+# Save the EXR at 32 bits, which keeps the light's range. The image holds linear radiance, and the
+# file must hold those values as they are. Blender's plain image save runs the display transform, so
+# the file would hold sRGB-encoded values that a reader takes for linear; save_render writes the
+# buffer itself, and an EXR is scene-linear whatever the view transform is.
 scene.render.image_settings.file_format = "OPEN_EXR"
 scene.render.image_settings.color_mode = "RGB"
 scene.render.image_settings.color_depth = "32"
 scene.render.image_settings.exr_codec = "ZIP"
 exr = os.path.join(output, "radiance.exr")
-image.filepath_raw = exr
-image.file_format = "OPEN_EXR"
-image.save()
+image.save_render(exr, scene=scene)
 
 # Export the floor and both UV maps as one embedded glTF.
 gltf = os.path.join(output, "model.glb")

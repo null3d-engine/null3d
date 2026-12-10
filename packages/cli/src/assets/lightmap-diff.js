@@ -10,13 +10,13 @@ import {
 	DIRECTION_UNIT,
 	directionDiff,
 	radianceDiff,
-} from '@null3d/engine/light-map-stats';
+} from '@null3d/baked-light/stats';
 import { readArguments, UsageError } from '../args.js';
-import { counted, shownPath } from '../text.js';
-import { figure, mapOptions, percent, readMap, whole } from './lightmap-report.js';
+import { counted, shownPath, whole } from '../text.js';
+import { figure, mapOptions, readMap, significantPercent } from './light-map-file.js';
 
-/** @import { DirectionDiff, RadianceDiff } from '@null3d/engine/light-map-stats' */
-/** @import { MapNote, MapReport, ReadMap } from './lightmap-report.js' */
+/** @import { DirectionDiff, RadianceDiff } from '@null3d/baked-light/stats' */
+/** @import { MapNote, MapReport, ReadMap } from './light-map-file.js' */
 
 /** The default radiance threshold, in steps of the sRGB curve. */
 const THRESHOLD_STEPS = '0.5';
@@ -288,7 +288,7 @@ function mapLines(name, map) {
 			: ', no direction';
 	const lines = [
 		`${name} ${shownPath(map.path)}: ${file.encoding} ${file.width} x ${file.height} of ${whole(map.radianceBytes)} bytes, scale ${file.scale}${direction}`,
-		`  ${percent(map.zeroShare ?? 0)} of ${whole(file.width * file.height)} radiance texels exactly zero, ${percent(map.nearBlackShare ?? 0)} near-black${map.directionLength ? `; direction lengths ${figure(map.directionLength.min)} to ${figure(map.directionLength.max)} of a unit vector` : ''}`,
+		`  ${significantPercent(map.zeroShare ?? 0)} of ${whole(file.width * file.height)} radiance texels exactly zero, ${significantPercent(map.nearBlackShare ?? 0)} near-black${map.directionLength ? `; direction lengths ${figure(map.directionLength.min)} to ${figure(map.directionLength.max)} of a unit vector` : ''}`,
 	];
 	if (map.nonFinite) lines.push(`  ${whole(map.nonFinite)} of its radiance texels are not finite`);
 	for (const note of map.faults)
@@ -321,7 +321,7 @@ export function lightmapDiffLines(report) {
 			`the new map's radiance is ${newFile.width} x ${newFile.height} and the old ${oldFile.width} x ${oldFile.height}: it is read at the old map's texel centers, after its padding. A hole that the padding fills reads as its fill, as it draws: each map's zero share and W1440 count still show it`,
 		);
 	lines.push(
-		`radiance, a change past ${figure(report.thresholdSteps)} steps of the sRGB curve: ${percent(radiance.changedShare)} of ${whole(radiance.compared)} compared texels changed (${whole(radiance.changed)}), ${whole(radiance.darker)} darker and ${whole(radiance.lighter)} lighter`,
+		`radiance, a change past ${figure(report.thresholdSteps)} steps of the sRGB curve: ${significantPercent(radiance.changedShare)} of ${whole(radiance.compared)} compared texels changed (${whole(radiance.changed)}), ${whole(radiance.darker)} darker and ${whole(radiance.lighter)} lighter`,
 		`  mean change in linear light: ${signed(radiance.meanChange)} over the changed texels, ${signed(radiance.comparedMeanChange)} over every compared texel`,
 	);
 	if (radiance.nonFinite.before > 0 || radiance.nonFinite.after > 0)
@@ -342,7 +342,7 @@ export function lightmapDiffLines(report) {
 			`the new map's direction is ${newFile.directionWidth} x ${newFile.directionHeight} and the old ${oldFile.directionWidth} x ${oldFile.directionHeight}: it is read at the old direction's texel centers`,
 		);
 	lines.push(
-		`direction, a turn past ${figure(report.angle)} degrees: ${percent(direction.changedShare)} of ${whole(direction.compared)} compared texels changed (${whole(direction.changed)}), of which ${whole(direction.becameZero)} became zero and ${whole(direction.stoppedZero)} stopped being zero; the largest turn ${figure(direction.maxAngle)} degrees`,
+		`direction, a turn past ${figure(report.angle)} degrees: ${significantPercent(direction.changedShare)} of ${whole(direction.compared)} compared texels changed (${whole(direction.changed)}), of which ${whole(direction.becameZero)} became zero and ${whole(direction.stoppedZero)} stopped being zero; the largest turn ${figure(direction.maxAngle)} degrees`,
 	);
 	return lines;
 }

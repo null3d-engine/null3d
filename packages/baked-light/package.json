@@ -1,0 +1,55 @@
+{
+	"name": "@null3d/baked-light",
+	"version": "0.2.8",
+	"description": "The dependency-free baked-light format contract that null3D's engine and asset tool share: the light-map payload reader, its figures, the half-float conversions and a model's light-map placement.",
+	"license": "MIT OR Apache-2.0",
+	"author": "Ramesh Nair (https://hiddentao.com)",
+	"homepage": "https://github.com/null3d-engine/null3d#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/null3d-engine/null3d.git",
+		"directory": "packages/baked-light"
+	},
+	"bugs": {
+		"url": "https://github.com/null3d-engine/null3d/issues"
+	},
+	"keywords": [
+		"null3d",
+		"light-map",
+		"baked-light",
+		"3d"
+	],
+	"type": "module",
+	"exports": {
+		"./payload": {
+			"types": "./payload.d.ts",
+			"default": "./payload.js"
+		},
+		"./stats": {
+			"types": "./stats.d.ts",
+			"default": "./stats.js"
+		},
+		"./half-float": {
+			"types": "./half-float.d.ts",
+			"default": "./half-float.js"
+		},
+		"./placement": {
+			"types": "./placement.d.ts",
+			"default": "./placement.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"*.js",
+		"*.d.ts",
+		"LICENSE-MIT",
+		"LICENSE-APACHE"
+	],
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"prepack": "bun ../../tools/build-package.ts baked-light"
+	}
+}

@@ -131,6 +131,9 @@ export function meshBvh(positions, indices) {
  * @property {{ width: number, height: number }} [rawDirection] The size of the direction tool's
  *   raw bytes, instead of an EXR.
  * @property {boolean} [clampDirection] False to leave a direction unclamped; true by default.
+ * @property {number} [minRadiance] The least light that a covered texel decodes to, in linear
+ *   light after the file's scale. The encoder's own near-black floor applies too, and the greater
+ *   one wins.
  */
 
 /**
@@ -141,6 +144,10 @@ export function meshBvh(positions, indices) {
  * @property {number} directionHeight The direction's texels down, or 0 without a direction.
  * @property {number} scale The factor that a decoded value multiplies by to give the EXR's value.
  * @property {number} percentile The atlas's value at the chosen percentile, in linear light.
+ * @property {number} floor The least light that a covered texel decodes to, in linear light after
+ *   the file's scale: the effective floor that the encoder applied.
+ * @property {number} peak The greatest channel value over the covered texels, in linear light: 0
+ *   for an atlas with no lit texel.
  * @property {Uint8Array} radiance The radiance payload, three or eight bytes for each texel.
  * @property {Uint8Array} direction The direction payload, three signed bytes for each texel.
  */
@@ -164,7 +171,7 @@ export function lightmapEncode(radiance, direction, mesh, settings) {
 		(raw ? 1 : 0) |
 		(settings.directionAxis === 'z-up' ? 2 : 0) |
 		(settings.clampDirection === false ? 4 : 0);
-	const at = 40;
+	const at = 44;
 	const request = new Uint8Array(
 		at + radiance.byteLength + directionBytes.byteLength + vertices * 32 + triangles * 12,
 	);
@@ -179,6 +186,7 @@ export function lightmapEncode(radiance, direction, mesh, settings) {
 	view.setUint32(28, raw?.height ?? 0, true);
 	view.setFloat32(32, settings.percentile, true);
 	view.setFloat32(36, settings.target, true);
+	view.setFloat32(40, settings.minRadiance ?? 0, true);
 	request.set(radiance, at);
 	request.set(directionBytes, at + radiance.byteLength);
 	let offset = at + radiance.byteLength + directionBytes.byteLength;
@@ -220,8 +228,10 @@ export function lightmapEncode(radiance, direction, mesh, settings) {
 		directionHeight,
 		scale: header.getFloat32(16, true),
 		percentile: header.getFloat32(20, true),
-		radiance: bytes.subarray(24, 24 + radianceLength),
-		direction: bytes.subarray(24 + radianceLength),
+		floor: header.getFloat32(24, true),
+		peak: header.getFloat32(28, true),
+		radiance: bytes.subarray(32, 32 + radianceLength),
+		direction: bytes.subarray(32 + radianceLength),
 	};
 }
 

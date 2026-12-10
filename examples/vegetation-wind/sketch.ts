@@ -2,9 +2,11 @@
 // birches and firs, bushes and ferns are made in code (./planting.ts, ./crowns.ts, ./plants.ts), and
 // each kind's material reads the field at every copy's root (../lib/sway.ts). The bend grows toward
 // each plant's tips, so trunks stay firm while crowns and fronds move, and each kind bends as its
-// stiffness lets it. The meadow's grass comes from the grass add-on and bends in the same air. The
-// wind's bearing sweeps slowly and its strength rises and falls, so the grove lifts and settles as
-// it does in a real breeze. The sliders set the strength and the bearing, and Hold stills the air.
+// stiffness lets it. The meadow's grass comes from the grass add-on and bends in the same air. In
+// Gusts, long gusts blow over a light breeze, each hard from a heading of its own for a few seconds:
+// the grove leans with it, overshoots, and swings back past rest as it calms. In Sway, the wind's
+// bearing sweeps slowly and its strength rises and falls. The sliders set the strength and the
+// bearing, and Hold stills the air.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createGrass } from '@null3d/grass';
 import { createWind } from '@null3d/wind';
@@ -12,11 +14,11 @@ import { interact } from '../lib/interact';
 import { createSway } from '../lib/sway';
 import type { woodTexture } from '../lib/trees';
 import { BIRCH_LEAF, leafAtlas, NEEDLES, OAK_LEAF } from './crowns';
-import { applyWindControl, postWindHud, type WindControls } from './hud';
+import { applyWindControl, blowWind, postWindHud, setGusts, type WindControls } from './hud';
 import { land, landArrays, plantStand } from './planting';
 import { fernTexture, meadowTexture } from './plants';
 
-/** Meters a second at the field's top, at the strongest of the sweep. */
+/** Meters a second at the field's top, at the strongest of the sweep or of a gust. */
 const GUST = 7;
 /** The distance from the camera out to which the plants sway, in meters. */
 const SWAY_DISTANCE = 90;
@@ -60,7 +62,8 @@ export default defineSketch(async (ctx) => {
 
 	// The wind: one field for the whole page. Each kind bends as its build lets it: an oak's trunk
 	// is stiff and its crown moves, a birch is whippy, a fir barely gives, and a fern's frond bends
-	// along its whole length. The leaves flutter on top of the bend.
+	// along its whole length. The leaves flutter on top of the bend. After a gust, tall trees swing
+	// back slowly and small plants quickly.
 	const wind = createWind(ctx, { camera, box: 160 });
 	const sway = createSway(ctx, { wind, swayDistance: SWAY_DISTANCE });
 	const leafy = { perSize: true, cutout: true } as const;
@@ -72,9 +75,24 @@ export default defineSketch(async (ctx) => {
 			sway: 0.016,
 			stiffness: 1.7,
 			rustle: 0.004,
+			spring: 0.5,
 		}),
-		fir: sway.material({ ...leafy, map: needles, sway: 0.006, stiffness: 2.4, rustle: 0.0015 }),
-		bush: sway.material({ ...leafy, map: oakLeaves, sway: 0.02, stiffness: 1.5, rustle: 0.005 }),
+		fir: sway.material({
+			...leafy,
+			map: needles,
+			sway: 0.006,
+			stiffness: 2.4,
+			rustle: 0.0015,
+			spring: 0.4,
+		}),
+		bush: sway.material({
+			...leafy,
+			map: oakLeaves,
+			sway: 0.02,
+			stiffness: 1.5,
+			rustle: 0.005,
+			spring: 0.9,
+		}),
 		fern: sway.material({
 			...leafy,
 			map: frond,
@@ -82,6 +100,7 @@ export default defineSketch(async (ctx) => {
 			sway: 0.03,
 			stiffness: 1.4,
 			rustle: 0.006,
+			spring: 1.3,
 		}),
 	});
 	// The meadow's grass bends in the same air. The grass add-on keeps its tufts on the GPU, and
@@ -98,14 +117,18 @@ export default defineSketch(async (ctx) => {
 		swayDistance: SWAY_DISTANCE,
 	});
 
-	// The wind's own state: its strength in meters a second, its bearing in degrees, and whether it
-	// is held still. The panel posts these.
-	const controls: WindControls = { power: GUST, bearing: 35, still: false };
+	// The wind's own state: its kind, its strength in meters a second, its bearing in degrees, and
+	// whether it is held still. The panel posts these, and the long gusts follow them. The breeze
+	// blows away from the camera, so the gusts, which turn to its two sides in turn, lean the grove
+	// left and right on screen.
+	const controls: WindControls = { kind: 'gusts', power: GUST, bearing: 270, still: false };
 	const postHud = () => postWindHud(page, controls);
+	setGusts(wind, controls);
 	page.onMessage((name, value) => {
 		const next = applyWindControl(controls, name, value);
 		if (next === controls) return;
 		Object.assign(controls, next);
+		setGusts(wind, controls);
 		postHud();
 	});
 
@@ -113,13 +136,7 @@ export default defineSketch(async (ctx) => {
 	return {
 		onUpdate(dt) {
 			view.update(dt);
-			// The set bearing turns slowly and the set strength breathes, so the crowns lift and
-			// settle rather than holding one lean. A held wind stands still.
-			const sweep = (controls.bearing * Math.PI) / 180 + time.now * 0.13;
-			const strength = controls.still
-				? 0
-				: controls.power * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time.now * 0.7)));
-			wind.setBase(strength, sweep);
+			blowWind(wind, controls, time.now);
 			wind.update();
 			sway.update();
 			grass.setWindLayer(wind.field);

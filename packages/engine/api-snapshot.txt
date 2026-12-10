@@ -1976,6 +1976,7 @@ export interface ParticleWindField {
 		readonly base: readonly number[];
 		readonly gust: readonly number[];
 		readonly sent: readonly number[];
+		readonly surge: readonly number[];
 		readonly swirl: readonly number[];
 	};
 	readonly origin: readonly [number, number];
