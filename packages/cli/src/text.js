@@ -30,6 +30,13 @@ export function shownPath(file, cwd = process.cwd()) {
  */
 export const percent = (share, decimals = 3) => `${(100 * share).toFixed(decimals)}%`;
 
+/**
+ * A whole number with its thousands separators, such as `1,234`.
+ *
+ * @param {number} n
+ */
+export const whole = (n) => n.toLocaleString('en-US');
+
 /** The short names of the image types that the asset reports print. */
 const IMAGE_TYPE_NAMES = new Map([
 	['image/png', 'PNG'],

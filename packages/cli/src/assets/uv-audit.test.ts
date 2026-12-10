@@ -10,7 +10,9 @@ import { parseGltf, readContainer } from '../../../engine/src/scene/gltf-parse.t
 import { run as assets } from '../assets.js';
 import { MODE } from './mesh-reader.js';
 import { glTFIO } from './pipeline.js';
-import type { UvAuditReport } from './uv-audit.js';
+import { auditUvs, meshTriangles } from './uv-overlap.js';
+import type { UvAuditReport, UvSingleReport } from './uv-page.js';
+import { auditPage, chartTriangleCount } from './uv-page.js';
 
 const log = spyOn(console, 'log').mockImplementation(() => {});
 const error = spyOn(console, 'error').mockImplementation(() => {});
@@ -162,7 +164,10 @@ describe('assets uv-audit', () => {
 		expect(lines[0]).toMatch(
 			/faults\.glb: TEXCOORD_1 of 7 meshes, 19 triangles: 1 without area, 10 overlapping, 2 with a corner outside 0 to 1$/,
 		);
-		expect(lines.slice(1, 8).map((line) => line.trim().split(' ')[0])).toEqual([
+		const summaries = lines
+			.slice(1)
+			.filter((line) => /^ {2}\S/.test(line) && !line.startsWith('  without '));
+		expect(summaries.map((line) => line.trim().split(' ')[0])).toEqual([
 			'offset',
 			'outside',
 			'stacked',
@@ -176,7 +181,7 @@ describe('assets uv-audit', () => {
 		);
 		expect(out).toContain('  without TEXCOORD_1: no-set');
 		expect(out).toContain(`report written to ${report}`);
-		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		const mesh = (name: string) => json.meshes.find((m) => m.name === name)!;
 		expect(json.set).toBe(1);
 		expect(json.pass).toBe(true);
@@ -273,7 +278,7 @@ describe('assets uv-audit', () => {
 		});
 		const report = join(scratch, 'engine.json');
 		expect((await audit(path, '--report', report)).code).toBe(0);
-		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		expect(json.totals).toMatchObject({ triangles: 9, collapsed: 1 });
 		expect(json.meshes.find((m) => m.name === 'stitched')).toMatchObject({
 			triangles: 4,
@@ -323,7 +328,7 @@ describe('assets uv-audit', () => {
 		await new NodeIO().write(path, doc);
 		const report = join(scratch, 'edge.json');
 		expect((await audit(path, '--report', report)).code).toBe(0);
-		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		expect(json.totals).toMatchObject({ triangles: 1, collapsed: 1 });
 		const url = 'https://example.com/edge.glb';
 		const data = parseGltf(
@@ -399,7 +404,7 @@ describe('assets uv-audit', () => {
 			// About a second on an idle machine; a test of each corner against each triangle around
 			// it takes tens of seconds.
 			expect(performance.now() - start).toBeLessThan(scaledBudget(5_000));
-			const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+			const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 			// Each middle lies inside a triangle around it, and no corner lies inside one.
 			expect(json.meshes[0]).toMatchObject({
 				triangles: count,
@@ -431,7 +436,7 @@ describe('assets uv-audit', () => {
 		});
 		const report = join(scratch, 'crossing.json');
 		expect((await audit(path, '--report', report)).code).toBe(0);
-		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		expect(json.meshes.find((m) => m.name === 'crossing')).toMatchObject({
 			overlapping: 2,
 			cornersInside: 0,
@@ -479,7 +484,7 @@ describe('assets uv-audit', () => {
 		});
 		const report = join(scratch, 'pokes.json');
 		expect((await audit(path, '--report', report)).code).toBe(0);
-		const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+		const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 		expect(json.meshes.find((m) => m.name === 'pokes')).toMatchObject({
 			triangles: 2 * columns * rows,
 			overlapping: 2 * columns * rows,
@@ -526,7 +531,7 @@ describe('assets uv-audit', () => {
 			// About a second on an idle machine; a test of each pair of slivers that a cell lists
 			// takes minutes.
 			expect(performance.now() - start).toBeLessThan(scaledBudget(5_000));
-			const json = JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport;
+			const json = JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport;
 			expect(json.meshes.find((m) => m.name === 'fan')).toMatchObject({
 				triangles: sides,
 				overlapping: 0,
@@ -553,6 +558,15 @@ describe('assets uv-audit', () => {
 		expect((await audit(path, '--report', 'out.txt')).err).toContain(
 			'--report must name a .json file',
 		);
+		error.mockClear();
+		expect((await audit(path, '--out', join(scratch, 'unasked.glb'))).err).toContain(
+			'--out needs --repair',
+		);
+		error.mockClear();
+		const missing = join(scratch, 'missing-model.glb');
+		const failed = await audit(path, missing);
+		expect(failed.err).toContain('missing-model.glb');
+		expect(failed.err).not.toContain('faults.glb');
 	});
 
 	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {
@@ -567,10 +581,523 @@ describe('assets uv-audit', () => {
 		const reportOf = async (path: string) => {
 			const report = `${path}.json`;
 			expect((await audit(path, '--report', report)).code).toBe(0);
-			return { ...(JSON.parse(readFileSync(report, 'utf8')) as UvAuditReport), model: '' };
+			return { ...(JSON.parse(readFileSync(report, 'utf8')) as UvSingleReport), model: '' };
 		};
 		const ext = await reportOf(older);
 		expect(await reportOf(newer)).toEqual(ext);
 		expect(ext.totals.triangles).toBe(19);
+	});
+
+	it('does not read positions for the per-model audit, and counts chart triangles without values', () => {
+		let positionReads = 0;
+		const uv = {
+			getArray: () => new Float32Array([0, 0, 1, 0, 1, 1]),
+			getNormalized: () => false,
+		};
+		const position = {
+			getArray: () => {
+				positionReads++;
+				return new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0]);
+			},
+			getNormalized: () => false,
+			getCount: () => 3,
+		};
+		const withChart = {
+			getMode: () => MODE.triangles,
+			getIndices: () => null,
+			getAttribute: (name: string) =>
+				name === 'TEXCOORD_1' ? uv : name === 'POSITION' ? position : null,
+		};
+		const withoutChart = {
+			getMode: () => MODE.triangles,
+			getIndices: () => null,
+			getAttribute: (name: string) => (name === 'POSITION' ? position : null),
+		};
+		const asLine = {
+			getMode: () => MODE.lines,
+			getIndices: () => null,
+			getAttribute: (name: string) => (name === 'TEXCOORD_1' ? uv : null),
+		};
+		const mesh = {
+			getName: () => 'fake',
+			listPrimitives: () => [withChart, withoutChart, asLine],
+			listParents: () => [],
+		};
+		const doc = { getRoot: () => ({ listMeshes: () => [mesh] }) };
+		auditUvs(doc as unknown as Parameters<typeof auditUvs>[0], 'fake.glb', 1, false);
+		expect(positionReads).toBe(0);
+		expect(chartTriangleCount(mesh as unknown as Parameters<typeof chartTriangleCount>[0], 1)).toBe(
+			1,
+		);
+		meshTriangles(mesh as unknown as Parameters<typeof meshTriangles>[0], 1, { positions: true });
+		expect(positionReads).toBe(1);
+	});
+
+	it("caps a crowded page's weld search, and reports the cap", async () => {
+		const left = await model('weld-left', { chart: [{ corners: quad(0.1, 0.1, 0.5, 0.5) }] });
+		const right = await model('weld-right', { chart: [{ corners: quad(0.1, 0.1, 0.5, 0.5) }] });
+		const io = await glTFIO();
+		const docs = [
+			{ path: left, doc: await io.read(left) },
+			{ path: right, doc: await io.read(right) },
+		];
+		const report = auditPage(docs, 1, {
+			strict: false,
+			page: false,
+			pageSize: 2048,
+			directionSize: 0,
+			margin: 4,
+			maxPairs: 50,
+			weldTestLimit: 1,
+		});
+		expect(report.page.weldsCapped).toBe(true);
+	});
+
+	it('keeps the single-model and multi-model report shapes apart', async () => {
+		const one = await model('shape-one', { chart: [{ corners: quad(0.05, 0.05, 0.4, 0.4) }] });
+		const singleFile = join(scratch, 'shape-single.json');
+		expect((await audit(one, '--report', singleFile)).code).toBe(0);
+		const single = JSON.parse(readFileSync(singleFile, 'utf8')) as UvAuditReport;
+		expect('meshes' in single).toBe(true);
+		expect('models' in single).toBe(false);
+		if ('meshes' in single) {
+			expect(single.model).toBe(one);
+			expect(single.totals.triangles).toBe(2);
+			expect(single.meshes).toHaveLength(1);
+		}
+		const two = await model('shape-two', { chart: [{ corners: quad(0.6, 0.6, 0.95, 0.95) }] });
+		const multiFile = join(scratch, 'shape-multi.json');
+		expect((await audit(one, two, '--report', multiFile)).code).toBe(0);
+		const multi = JSON.parse(readFileSync(multiFile, 'utf8')) as UvAuditReport;
+		expect('models' in multi).toBe(true);
+		expect('meshes' in multi).toBe(false);
+		if ('models' in multi) {
+			expect(multi.models).toHaveLength(2);
+			expect(multi.models.map((entry) => entry.model)).toEqual([one, two]);
+		}
+	});
+});
+
+/** A model whose one mesh is drawn by `copies` nodes at the same place. */
+async function stackedModel(name: string, corners: number[][], copies: number): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const primitive = doc
+		.createPrimitive()
+		.setAttribute(
+			'POSITION',
+			doc
+				.createAccessor()
+				.setType('VEC3')
+				.setArray(new Float32Array(corners.flatMap(([u, v]) => [u ?? 0, v ?? 0, 0])))
+				.setBuffer(buffer),
+		)
+		.setAttribute(
+			'TEXCOORD_1',
+			doc
+				.createAccessor()
+				.setType('VEC2')
+				.setArray(new Float32Array(corners.flat()))
+				.setBuffer(buffer),
+		);
+	const mesh = doc.createMesh('stacked').addPrimitive(primitive);
+	const scene = doc.createScene();
+	for (let k = 0; k < copies; k++) scene.addChild(doc.createNode(`copy-${k}`).setMesh(mesh));
+	const path = join(scratch, `${name}.glb`);
+	await new NodeIO().write(path, doc);
+	return path;
+}
+
+/** A model whose one triangle set has the given UV corners and 3D positions. */
+async function positionedModel(
+	name: string,
+	corners: number[][],
+	positions: number[][],
+): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const primitive = doc
+		.createPrimitive()
+		.setAttribute(
+			'POSITION',
+			doc
+				.createAccessor()
+				.setType('VEC3')
+				.setArray(new Float32Array(positions.flat()))
+				.setBuffer(buffer),
+		)
+		.setAttribute(
+			'TEXCOORD_1',
+			doc
+				.createAccessor()
+				.setType('VEC2')
+				.setArray(new Float32Array(corners.flat()))
+				.setBuffer(buffer),
+		);
+	doc
+		.createScene()
+		.addChild(doc.createNode(`${name}-node`).setMesh(doc.createMesh(name).addPrimitive(primitive)));
+	const path = join(scratch, `${name}.glb`);
+	await new NodeIO().write(path, doc);
+	return path;
+}
+
+describe('the page', () => {
+	it('localises overlap pairs, collapsed triangles and triangles outside 0 to 1', async () => {
+		const path = await faults();
+		const file = join(scratch, 'localised.json');
+		expect((await audit(path, '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		const mesh = (name: string) => json.meshes.find((entry: any) => entry.name === name);
+		expect(mesh('offset').overlapPairsTotal).toBeGreaterThan(0);
+		const firstPair = mesh('offset').overlapPairs[0];
+		expect(typeof firstPair.a).toBe('number');
+		expect(typeof firstPair.b).toBe('number');
+		expect(firstPair.area).toBeGreaterThan(0);
+		expect(firstPair.bounds).toHaveLength(4);
+		expect(mesh('flat').collapsedTriangles).toEqual([2]);
+		expect(mesh('outside').outsideTriangles).toEqual([0, 1]);
+	});
+
+	it('checks a shared page across models, and fails --strict for a cross-model overlap', async () => {
+		const left = await model('page-left', { chart: [{ corners: quad(0, 0, 0.5, 0.5) }] });
+		const right = await model('page-right', { chart: [{ corners: quad(0.25, 0.25, 0.75, 0.75) }] });
+		const file = join(scratch, 'cross.json');
+		const { code } = await audit(left, right, '--strict', '--report', file);
+		expect(code).toBe(1);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.crossPairsTotal).toBeGreaterThan(0);
+		expect(json.page.crossPairs[0].a.model).toBe(left);
+		expect(json.page.crossPairs[0].b.model).toBe(right);
+	});
+
+	it("checks one model's meshes as a page under --page", async () => {
+		const path = await model('shared-page', {
+			a: [{ corners: quad(0, 0, 0.5, 0.5) }],
+			b: [{ corners: quad(0.25, 0.25, 0.75, 0.75) }],
+		});
+		const alone = join(scratch, 'alone.json');
+		expect((await audit(path, '--report', alone)).code).toBe(0);
+		expect((JSON.parse(readFileSync(alone, 'utf8')) as any).page.crossPairsTotal).toBe(0);
+		const shared = join(scratch, 'shared.json');
+		expect((await audit(path, '--page', '--strict', '--report', shared)).code).toBe(1);
+		expect((JSON.parse(readFileSync(shared, 'utf8')) as any).page.crossPairsTotal).toBeGreaterThan(
+			0,
+		);
+	});
+
+	it('names a mesh that two nodes draw at one place', async () => {
+		const path = await stackedModel('stacked-page', quad(0.1, 0.1, 0.5, 0.5), 2);
+		const file = join(scratch, 'stacked.json');
+		const { code, out } = await audit(path, '--strict', '--report', file);
+		expect(code).toBe(1);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.stacked).toHaveLength(1);
+		expect(json.page.stacked[0]).toMatchObject({ copies: 2, mesh: 'stacked' });
+		// The default single-model run still prints the page section with the stacked copy.
+		expect(out).toContain('stacked:');
+	});
+
+	it('records one pair, with its full bounds, for two triangles with the same corners', async () => {
+		const triangle = [
+			[0.2, 0.2],
+			[0.8, 0.2],
+			[0.8, 0.8],
+		];
+		const path = await model('duplicate-triangles', {
+			chart: [{ corners: [...triangle, ...triangle] }],
+		});
+		const file = join(scratch, 'duplicate-triangles.json');
+		expect((await audit(path, '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		const mesh = json.meshes.find((entry: any) => entry.name === 'chart');
+		expect(mesh.overlapPairsTotal).toBe(1);
+		expect(mesh.overlapPairs).toHaveLength(1);
+		const bounds = mesh.overlapPairs[0].bounds;
+		expect(bounds[0]).toBeCloseTo(0.2, 6);
+		expect(bounds[1]).toBeCloseTo(0.2, 6);
+		expect(bounds[2]).toBeCloseTo(0.8, 6);
+		expect(bounds[3]).toBeCloseTo(0.8, 6);
+	});
+
+	it('records one cross pair, with full texel bounds, for a triangle shared by two models', async () => {
+		const triangle = [
+			[0.2, 0.2],
+			[0.8, 0.2],
+			[0.8, 0.8],
+		];
+		const left = await model('same-triangle-left', { chart: [{ corners: triangle }] });
+		const right = await model('same-triangle-right', { chart: [{ corners: triangle }] });
+		const file = join(scratch, 'same-triangle.json');
+		expect((await audit(left, right, '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.crossPairsTotal).toBe(1);
+		expect(json.page.crossPairs).toHaveLength(1);
+		expect(json.page.crossPairs[0].texelBounds).toEqual([409, 409, 1639, 1639]);
+	});
+
+	it('records no pair for two identical collinear triangles', async () => {
+		const line = [
+			[0.2, 0.2],
+			[0.5, 0.5],
+			[0.8, 0.8],
+		];
+		const path = await model('collinear-duplicate', {
+			chart: [{ corners: [...line, ...line] }],
+		});
+		const file = join(scratch, 'collinear-duplicate.json');
+		expect((await audit(path, '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		const mesh = json.meshes.find((entry: any) => entry.name === 'chart');
+		expect(mesh.collapsed).toBe(2);
+		expect(mesh.overlapPairsTotal).toBe(0);
+	});
+
+	it('stops filling the margin grid on a page-covering chart and reports the cap', async () => {
+		const covered = quad(0, 0, 1, 1);
+		const corners = Array.from({ length: 400 }, () => covered).flat();
+		const path = await model('page-covering', { chart: [{ corners }] });
+		const file = join(scratch, 'page-covering.json');
+		const { code, out } = await audit(path, '--page', '--report', file);
+		expect(code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.marginCapped).toBe(true);
+		expect(out).toContain('some pairs untested');
+	});
+
+	it('treats a UV corner shared at one 3D place by two meshes as a neighbour', async () => {
+		const path = await model('two-mesh-neighbour', {
+			a: [
+				{
+					corners: [
+						[0.2, 0.2],
+						[0.4, 0.2],
+						[0.3, 0.4],
+					],
+				},
+			],
+			b: [
+				{
+					corners: [
+						[0.2, 0.2],
+						[0.1, 0.2],
+						[0.2, 0.1],
+					],
+				},
+			],
+		});
+		const file = join(scratch, 'two-mesh-neighbour.json');
+		expect((await audit(path, '--page', '--strict', '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.weldsTotal).toBe(0);
+	});
+
+	it('measures the least gap between charts in texels at the shipped size', async () => {
+		const left = await model('margin-left', { chart: [{ corners: quad(0, 0, 0.4, 0.4) }] });
+		const right = await model('margin-right', {
+			chart: [{ corners: quad(0.4005, 0, 0.8, 0.4) }],
+		});
+		const tight = join(scratch, 'tight.json');
+		// A gap of 0.0005 of the unit square is 1.024 texels at 2048, below two.
+		expect((await audit(left, right, '--strict', '--margin', '2', '--report', tight)).code).toBe(1);
+		const tightJson = JSON.parse(readFileSync(tight, 'utf8')) as any;
+		expect(tightJson.page.marginViolations).toBeGreaterThan(0);
+		expect(tightJson.page.worstMargin).toBeLessThan(2);
+		const open = join(scratch, 'open.json');
+		expect((await audit(left, right, '--strict', '--margin', '0.5', '--report', open)).code).toBe(
+			0,
+		);
+		// The same gap is 0.512 texels on a 1024 direction page, so the coarser size catches it.
+		const coarse = join(scratch, 'coarse.json');
+		expect(
+			(
+				await audit(
+					left,
+					right,
+					'--strict',
+					'--margin',
+					'2',
+					'--direction-size',
+					'1024',
+					'--report',
+					coarse,
+				)
+			).code,
+		).toBe(1);
+		const coarseJson = JSON.parse(readFileSync(coarse, 'utf8')) as any;
+		expect(coarseJson.page.marginSize).toBe(1024);
+		expect(coarseJson.page.marginViolations).toBeGreaterThan(0);
+	});
+
+	it('counts two touching charts that share no corner as a zero gap', async () => {
+		// The upper triangle's bottom edge and the lower triangle's top edge lie on one line, with
+		// no shared UV corner and no shared area.
+		const upper = await model('touch-upper', {
+			chart: [
+				{
+					corners: [
+						[0.2, 0.2],
+						[0.4, 0.2],
+						[0.3, 0.4],
+					],
+				},
+			],
+		});
+		const lower = await model('touch-lower', {
+			chart: [
+				{
+					corners: [
+						[0.25, 0.2],
+						[0.35, 0.2],
+						[0.3, 0.1],
+					],
+				},
+			],
+		});
+		const file = join(scratch, 'touch.json');
+		expect((await audit(upper, lower, '--strict', '--report', file)).code).toBe(1);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		// The pair is a gap, not an overlap or a weld either.
+		expect(json.page.crossPairsTotal).toBe(0);
+		expect(json.page.weldsTotal).toBe(0);
+		expect(json.page.worstMargin).toBe(0);
+		expect(json.page.marginViolations).toBeGreaterThan(0);
+	});
+
+	it('reports a UV corner shared at different 3D places as a weld', async () => {
+		const weld = await positionedModel(
+			'weld',
+			[
+				[0.2, 0.2],
+				[0.4, 0.2],
+				[0.3, 0.4],
+				[0.2, 0.2],
+				[0.1, 0.2],
+				[0.2, 0.1],
+			],
+			[
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+				[10, 0, 0],
+				[11, 0, 0],
+				[10, 1, 0],
+			],
+		);
+		const file = join(scratch, 'weld.json');
+		expect((await audit(weld, '--page', '--strict', '--report', file)).code).toBe(1);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.page.weldsTotal).toBeGreaterThan(0);
+		// The zero-area UV touch is a weld, not an overlap.
+		expect(json.meshes[0].overlapping).toBe(0);
+		// The same UV corner at one 3D place is a legitimate neighbour, not a weld.
+		const neighbour = await positionedModel(
+			'neighbour',
+			[
+				[0.2, 0.2],
+				[0.4, 0.2],
+				[0.3, 0.4],
+				[0.2, 0.2],
+				[0.1, 0.2],
+				[0.2, 0.1],
+			],
+			[
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+				[0, 0, 0],
+				[-1, 0, 0],
+				[0, -1, 0],
+			],
+		);
+		const ok = join(scratch, 'neighbour.json');
+		expect((await audit(neighbour, '--page', '--strict', '--report', ok)).code).toBe(0);
+		const okJson = JSON.parse(readFileSync(ok, 'utf8')) as any;
+		expect(okJson.page.weldsTotal).toBe(0);
+	});
+
+	it('treats two triangles that share a 3D edge with no shared area as neighbours', async () => {
+		// The first two corners are the same UVs at the same 3D places; the third corners are on
+		// opposite sides of the shared edge, so the triangles share no area.
+		const path = await positionedModel(
+			'shared-edge',
+			[
+				[0.2, 0.2],
+				[0.4, 0.2],
+				[0.3, 0.4],
+				[0.2, 0.2],
+				[0.4, 0.2],
+				[0.3, 0.0],
+			],
+			[
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, -1, 0],
+			],
+		);
+		const file = join(scratch, 'shared-edge.json');
+		expect((await audit(path, '--page', '--strict', '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.meshes[0].overlapping).toBe(0);
+		expect(json.page.weldsTotal).toBe(0);
+		expect(json.page.marginViolations).toBe(0);
+	});
+
+	it('does not excuse an overlap that shares one 3D vertex', async () => {
+		// The second triangle shares the first corner's UV and 3D place, and lies inside the first:
+		// the shared vertex must not make the pair a legitimate neighbour.
+		const path = await positionedModel(
+			'shared-vertex-overlap',
+			[
+				[0.2, 0.2],
+				[0.8, 0.2],
+				[0.5, 0.8],
+				[0.2, 0.2],
+				[0.35, 0.25],
+				[0.3, 0.35],
+			],
+			[
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+				[0, 0, 0],
+				[2, 0, 0],
+				[0, 2, 0],
+			],
+		);
+		const file = join(scratch, 'shared-vertex-overlap.json');
+		expect((await audit(path, '--strict', '--page', '--report', file)).code).toBe(1);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.meshes[0].overlapping).toBeGreaterThan(0);
+		expect(json.meshes[0].overlapPairsTotal).toBeGreaterThan(0);
+		// The pair is an overlap, not a weld, even though it shares one UV corner.
+		expect(json.page.weldsTotal).toBe(0);
+	});
+
+	it('repairs a free overlapping triangle, and reports what it moved', async () => {
+		const path = await model('repair', {
+			chart: [
+				{
+					corners: [
+						[0.2, 0.2],
+						[0.4, 0.2],
+						[0.3, 0.4],
+						[0.25, 0.25],
+						[0.45, 0.25],
+						[0.35, 0.45],
+					],
+				},
+			],
+		});
+		const out = join(scratch, 'repaired.glb');
+		const file = join(scratch, 'repair.json');
+		expect((await audit(path, '--repair', '--out', out, '--report', file)).code).toBe(0);
+		const json = JSON.parse(readFileSync(file, 'utf8')) as any;
+		expect(json.repair.moved).toHaveLength(1);
+		expect(json.moved).toBeUndefined();
+		expect(json.repair.remaining.overlapping).toBe(0);
 	});
 });

@@ -14,6 +14,7 @@ import { UsageError } from '../args.js';
 import { runSubcommand } from '../subcommands.js';
 import { counted, shownPath } from '../text.js';
 import {
+	areaCorners,
 	drawnCorners,
 	drawnPrimitives,
 	vertexUvs,
@@ -89,18 +90,24 @@ function primitiveName(drawn) {
  * triangle. A primitive without the set still casts shadows, with its coordinates outside the
  * atlas, so a wall that carries no light map blocks the light; its node is named in `skipped`.
  *
+ * A hidden face still holds its chart's texels, and a bake wrote them; leaving it out of the mask
+ * would mask the face's share of the page and let a visible face sample another surface's light. The
+ * direction tracer, which casts a shadow with every drawn triangle, leaves a hidden face out, so
+ * callers choose with `includeHidden`.
+ *
  * @param {import('@gltf-transform/core').Document} doc
  * @param {0 | 1} set
+ * @param {{ includeHidden?: boolean }} [options]
  * @returns {LightMapMesh & { skipped: string[] }}
  */
-export function modelMesh(doc, set) {
+export function modelMesh(doc, set, { includeHidden = false } = {}) {
 	const positions = [];
 	const normals = [];
 	const uvs = [];
 	const indices = [];
 	const skipped = [];
 	for (const drawn of drawnPrimitives(doc)) {
-		if (drawn.hidden) continue;
+		if (drawn.hidden && !includeHidden) continue;
 		const place = worldPositions(drawn.primitive, drawn.matrix);
 		if (!place) continue;
 		let uv = vertexUvs(drawn.primitive, set);
@@ -130,6 +137,36 @@ export function modelMesh(doc, set) {
 		indices: Uint32Array.from(indices),
 		skipped,
 	};
+}
+
+/**
+ * The chart owners of one or more models, as `uniqueUvFaults` reads them: the triangles of each
+ * primitive that a node draws and that carries the set, walked once per primitive, not once per
+ * drawn copy. A mesh that no node draws is no chart, a primitive without the set is an occluder,
+ * and a point, line or stitched join draws no triangle, so none of them counts.
+ *
+ * @param {import('@gltf-transform/core').Document[]} docs
+ * @param {0 | 1} set
+ * @returns {{ uvs: Float32Array, indices: Uint32Array }}
+ */
+export function chartMesh(docs, set) {
+	const uvs = [];
+	const indices = [];
+	const seen = new Set();
+	let base = 0;
+	for (const doc of docs) {
+		for (const drawn of drawnPrimitives(doc)) {
+			const primitive = drawn.primitive;
+			if (seen.has(primitive)) continue;
+			const uv = vertexUvs(primitive, set);
+			if (!uv) continue;
+			seen.add(primitive);
+			for (let at = 0; at < uv.length; at++) uvs.push(uv[at]);
+			for (const corner of areaCorners(primitive)) indices.push(base + corner);
+			base += uv.length / 2;
+		}
+	}
+	return { uvs: Float32Array.from(uvs), indices: Uint32Array.from(indices) };
 }
 
 /**

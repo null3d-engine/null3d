@@ -270,6 +270,8 @@ export interface BuiltFile {
 export const ENGINE_SOURCE = 'packages/engine/src/';
 /** The engine package's folder, whose vendored scripts the parts may hold too. */
 const ENGINE_PACKAGE = 'packages/engine/';
+/** The workspace packages beside the engine, whose modules the engine's parts may hold. */
+const SHARED_PACKAGE = 'packages/';
 
 export interface EnginePart {
 	/** The part's name in the report. */
@@ -994,10 +996,12 @@ export function findEngineParts(
 ): Map<string, BuiltFile> {
 	const found = new Map<string, BuiltFile>();
 	// A part's module is relative to the engine's source, or to the package for one of the
-	// package's vendored scripts, such as the baked-light figures that the asset tool shares.
+	// package's vendored scripts, such as the baked-light figures that the asset tool shares, or to
+	// the shared packages beside it.
 	const holds = (file: BuiltFile, module: string) =>
 		file.sources.includes(posix.join(ENGINE_SOURCE, module)) ||
-		file.sources.includes(posix.join(ENGINE_PACKAGE, module));
+		file.sources.includes(posix.join(ENGINE_PACKAGE, module)) ||
+		file.sources.includes(posix.join(SHARED_PACKAGE, module));
 	for (const part of parts) {
 		if (part.loadedBy) continue;
 		const matches = files.filter((file) => holds(file, part.module));

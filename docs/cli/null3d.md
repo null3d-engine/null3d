@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, assets (including lightmap, impostor, pad and audit), shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -30,6 +30,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | [`bench start`](#bench-start) | Time a page's start under phone and desktop profiles, from the engine's readiness marks. |
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
+| [`lighting-report`](#lighting-report) | Read the scene's lighting report in a headless browser, and fail for a lighting fault. |
 | [`assets`](#assets) | Optimize and convert models and textures, bake impostor atlases, and audit a model's images. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
@@ -700,6 +701,32 @@ The gate fails when it cannot measure the page, such as on a page that runs no e
 
 On the software GPU, the page's animation frames outrun the engine's drawn frames, so the figure there is lower than on a real GPU.
 
+## lighting-report
+
+`lighting-report` opens your project's page in a headless browser and reads the scene's lighting report after the scene settles ([lighting-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/lighting-report.js)). It starts the project's own Vite dev server in the current folder, so the page must start the engine as it loads, with no click. It fails the run for a fault that the engine's lighting check names.
+
+```sh
+bunx @null3d/cli lighting-report --check error --report lighting.json
+```
+
+The command judges three codes:
+
+- W1446: a visible mesh that no light path reaches, so it draws black.
+- W1443: a mesh whose light map reads a set of texture coordinates that the mesh lacks.
+- W1447: a shadow-casting spot or point light that stands within 1 m of a large shadow receiver.
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--page <path>` | The page to open, from the server's root | `/` |
+| `--timeout <seconds>` | How long the page may take to settle and give its report | 60 |
+| `--check <mode>` | `error`, `warn` or `off`: what a fault does, as the engine's `lightingCheck` option takes | `error` |
+| `--allow <file.json>` | The meshes that are intentionally unlit, which W1446 does not fail | No mesh is allowed |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+With `--check error`, the run fails for a fault. The `warn` mode prints the faults and passes, and `off` judges nothing and prints no fault line. `--allow` holds `{ "meshes": [...] }`, and each name is a mesh name that the report gives. It suppresses W1446 alone. W1443 and W1447 stay faults, because a missing coordinate set and a shadow light too close to geometry are not a choice.
+
+The report gives the environment, the reflection probes and the probe grid. It gives the visible meshes, the meshes with no light path, the materials, the warnings, the allowed warnings and the faults. The scene's [`lightingReport()`](../api/scene.md#the-lighting-report) call gives the same report inside the page. The `lightingCheck` option of `defineSketch` gives it there too.
+
 ## assets
 
 The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js), [uv-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/uv-audit.js), [texture-audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/texture-audit.js), [lightmap-report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-report.js), [lightmap-diff.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/lightmap-diff.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
@@ -751,7 +778,9 @@ Use it for a mesh that spreads small parts over a large space, such as a city's 
 
 It exits with 1 when a model fails, after it writes the others. A model that requires `KHR_meshopt_compression` fails: the tool reads it, but would write it back under the older `EXT_meshopt_compression` name. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`. [What assets optimize preserves](#what-assets-optimize-preserves) says what each step keeps.
 
-`assets env` makes an environment map from an equirectangular HDR image, a Radiance (`.hdr`) or OpenEXR (`.exr`) file. The output is one KTX2 file. It holds a cube map with a level for each roughness, filtered as the engine's materials reflect light. It also holds nine spherical harmonics coefficients of the diffuse light.
+`assets env` makes an environment map from an equirectangular HDR image, a Radiance (`.hdr`) or OpenEXR (`.exr`) file. The image holds scene-linear radiance. The output is one KTX2 file. It holds a cube map with a level for each roughness, filtered as the engine's materials reflect light.
+
+It also holds nine spherical harmonics coefficients of the diffuse light.
 
 ```sh
 bunx @null3d/cli assets env hdri/venice_sunset_2k.hdr public/env/venice.ktx2 --size 512
@@ -835,6 +864,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 - Every set of texture coordinates stays, with its number. A set whose values all lie from 0 to 1 takes 16-bit integers. Its steps are 1/65,535, a sixteenth of a texel on a 4,096 map. A set with a value outside that range keeps its 32-bit floats.
 - A set also keeps its floats when 16-bit steps would collapse one of its triangles. A light map chart can be narrower than one step, such as the chart of a thin cable at a low texel density.
 - A mesh and its levels of detail store each set in one form. The engine draws a level only when its vertices take the base mesh's forms.
+- Without simplification, a mesh keeps its vertex and index counts. The tool still reorders its vertices for the GPU's vertex cache, so it rewrites the index arrays. A tool that maps coordinates across the step must match vertices by 3D position, never by index.
 - Texture padding writes only the texels between UV islands. The texels inside each island keep their colors, up to the loss of the KTX2 encoding and the resize that `--max-texture-size` asks for.
 - Material factors stay as the file gives them. Equal materials merge into one, which has the factors of each copy.
 - A level of detail draws fewer triangles over the base mesh's vertices, with the base mesh's texture coordinates. A simplified triangle can join corners that lie on one line in the light map, so a level may hold collapsed light map triangles.
@@ -1029,39 +1059,79 @@ The command exits with 1 when a limit fails, an image passes the black or dark s
 
 ### assets uv-audit
 
-`assets uv-audit` measures one set of a model's texture coordinates, mesh by mesh, as a light map reads them. It reads the coordinates as the file stores them, with no texture transform. It writes nothing but its report.
+`assets uv-audit` measures one set of a model's texture coordinates, mesh by mesh, as a light map reads them. It reads the coordinates as the file stores them, with no texture transform. It writes nothing but its report, unless `--repair` writes a model.
+
+Give it one model, or every model that shares one page:
 
 ```sh
 bunx @null3d/cli assets uv-audit models/venue.glb --strict
-bunx @null3d/cli assets uv-audit models/venue.glb --set 0 --report uv-audit.json
+bunx @null3d/cli assets uv-audit models/hall.glb models/annex.glb --report uv-audit.json
+bunx @null3d/cli assets uv-audit models/hall.glb --page --strict
 ```
+
+Two or more models make one shared page. `--page` gives one model the same check. Without them, the command measures each model alone.
 
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--set <0\|1>` | The set of texture coordinates to measure | 1, the set that a bake usually gives its light map |
-| `--strict` | Exits with 1 when a triangle has no area or overlaps another. For set 1, a corner outside 0 to 1 fails too | Exits with 0 when the model reads |
+| `--page` | Checks one model's meshes as one shared page, not each alone | Each model is measured alone |
+| `--page-size <texels>` | The shipped radiance page's size on each side. It sets the texel bounds and the density, and the margin's scale | 2048 |
+| `--direction-size <texels>` | The shipped direction page's size, when it differs from the radiance's | The radiance size |
+| `--margin <texels>` | The least gap between charts, in texels at the coarser shipped size | 4 |
+| `--max-pairs <n>` | The most pairs or triangle indices that the report lists for each mesh | 50 |
+| `--repair` | Nudges one triangle of each overlapping pair, up to `--max-pairs` pairs for each mesh, and writes the repaired model. It needs `--out` and one model | No repair |
+| `--out <file.glb>` | The repaired model's file | No file |
+| `--strict` | Exits with 1 when a mesh fails, or when the page has a fault | Exits with 0 when the models read |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
 
 For each mesh with the set, the report gives these facts:
 
 - The set's bounds: the least and greatest u and v of its triangles' corners.
-- The triangles with a corner outside 0 to 1. A light map does not repeat, so set 1 fails for them under `--strict`. Set 0 may repeat a texture.
-- The triangles without area, by the engine's light map check, as [What assets optimize preserves](#what-assets-optimize-preserves) gives it.
-- The triangles that overlap another triangle of the mesh by more than one 16-bit step. A corner or the middle of one lies inside the other, or the two cross. Two overlapping triangles take their light from the same texels.
+- The triangles with a corner outside 0 to 1, and their indices. Set 1 fails for them under `--strict`, because a light map does not repeat. Set 0 may repeat a texture.
+- The triangles without area, and their indices. The test is the engine's light map check, as [What assets optimize preserves](#what-assets-optimize-preserves) gives it.
+- The overlapping pairs, worst first. Each pair gives its two triangle indices, the area it shares in texels at `--page-size`, and the shared part's texel bounds.
 - The share of corners that lie inside another triangle of the mesh.
-- The area that the triangles cover, as a share of the unit square. Each triangle counts, so overlaps count more than once.
+- The area that the triangles cover, as a share of the unit square, and the texels that each triangle takes at `--page-size`.
 
 The meshes with the largest share of faulty triangles come first. The report names the meshes without the set. It reads triangle lists, strips and fans, and leaves out points and lines. It also leaves out a triangle that names one vertex twice, since such a triangle draws nothing.
 
-The overlap test compares the triangles of one mesh. It does not compare two meshes. Triangles with the same corners overlap each other, such as those of stacked charts.
+A hidden face is measured too, because it still holds its chart's texels.
 
-Long slivers that cross near their ends overlap too, though no corner and no middle lies inside the other. A sliver that is at most about two steps wide counts only by its corners and its middle.
+The pair search marks a triangle when a corner or the middle of another lies inside it, or when two edges cross. A marked pair counts when the area it shares is above 1e-12 of the unit square. Long slivers that cross near their ends overlap too, though no corner and no middle lies inside the other.
+
+A crossing pair whose shared sliver is thinner than the inside margin, about one step of a 16-bit set, is not found. Give such charts a wider gutter. Two overlapping triangles take their light from the same texels.
+
+Every model also gets this check:
+
+- A mesh that two nodes draw at one place. Such copies collide by construction.
+
+A shared page adds these checks:
+
+- A pair of triangles in different meshes or models that share atlas area. The report gives each pair's model, mesh and triangle indices, its shared texels and its texel bounds.
+- A UV corner that two triangles share at different 3D places is a weld. A seam joined two surfaces onto one point, so one face samples the other's light. An overlap is never listed as a weld.
+- The least gap between charts, in texels at the shipped page size. A gap below `--margin` fails under `--strict`, unless the pair is two legitimate neighbours. A pair that shares atlas area is an overlap, which the overlap check reports. Every other pair below `--margin`, including one at a zero gap, is a margin violation.
+
+A neighbour is recognised by 3D position, not by UV index. Two triangles of one model are legitimate neighbours when they share a 3D edge, even across meshes of one model. A zero-area touch at one 3D place is legitimate too.
+
+A single shared vertex does not make a pair that shares atlas area legitimate; that pair is an overlap. Triangles of different models are never compared, because their stored positions are in different frames.
+
+The margin is judged at the coarser of the radiance and direction sizes. A gap of 4 texels at 2048 is 2 texels at 1024. So `--direction-size 1024` judges the same chart gap at half the texels. Without it, the radiance size is the only size.
+
+A very crowded page may stop the pair search before it tests every pair. The report then says that it left pairs uncounted, and its pair count is a lower bound.
+
+A crowded page may also stop the margin search. The report then says that it left some pairs untested.
+
+`--repair` moves one triangle of each overlapping pair by the least axis-aligned move that clears the other triangle by `--margin` at `--page-size`. It handles at most `--max-pairs` pairs for each mesh, the same cap as the report's list. It leaves a triangle alone when another triangle shares its vertices, because the move would move the neighbour too. The report counts the triangles that it left, and gives the remaining overlaps.
+
+The detection report is made before the repair, so a move never hides a fault from it. The exit code judges the detection pass, so under `--strict` a repaired overlap still exits with 1.
 
 The command reads what `assets optimize` writes: `EXT_meshopt_compression` buffers, and 16-bit normalized integers as fractions from 0 to 1. Integers that are not normalized read as whole numbers, so their triangles lie outside 0 to 1. A light map reads them the same way, since it takes no texture transform.
 
 The test of area reads the integers as the file stores them, as the engine's check does. So a triangle on the edge of the test gets the engine's answer.
 
-The command exits with 1 when the model cannot be read, and under `--strict` when a triangle fails. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name, whose data and fields it shares.
+The JSON report puts the page's cross pairs, stacked copies, welds and gap figures under `page`. Its `modelCount` gives the models that the page holds. A report of one model also holds `model`, `meshes`, `missing` and `totals`. A report of several models holds `models`, with one entry for each.
+
+The command exits with 1 when a model cannot be read, and under `--strict` when a mesh or the page fails. It reads a file that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name, whose data and fields it shares.
 
 ### assets texture-audit
 
@@ -1171,12 +1241,47 @@ The command exits with 1 when an island is at risk, when a base color map passes
 
 ### assets lightmap
 
-`assets lightmap` holds the commands that make a baked light map. `encode` turns a linear radiance OpenEXR, and an optional direction, into a version 2 light map. `direction` traces each texel's main light direction from a model's light map coordinates and its lights. [Baked light data](../guides/baked-light-data.md) gives the rules, the Cycles settings and the brightness rule.
+`assets lightmap` holds the commands that make a baked light map. The `encode` command turns a scene-linear radiance OpenEXR, and an optional direction, into a version 2 light map. The `direction` command traces each texel's main light direction from a model's light map coordinates and its lights. [Baked light data](../guides/baked-light-data.md) gives the rules, the Cycles settings and the brightness rule.
 
 ```bash
 bunx @null3d/cli assets lightmap direction public/models/hall.glb public/light/hall-direction.json --size 1024
 bunx @null3d/cli assets lightmap encode bake/hall.exr public/light/hall.json --gltf public/models/hall.glb --direction public/light/hall-direction.json
 ```
+
+The `encode` command reads a 32-bit EXR whose values are scene-linear radiance. It takes those values as linear light directly, so a display-encoded file, such as an sRGB save, encodes every texel too dark.
+
+The command normalises the atlas once: it maps the chosen percentile of each texel's brightest channel to the target. The file's `scale` gives the EXR's value back. Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line. The `--min-radiance` floor raises that least light when the floor is higher.
+
+The scale is bounded by the atlas's peak, not by the floor. A floor below the peak therefore keeps the page's variation.
+
+When the mapping would leave the peak above 1, the peak sets the scale, and the percentile maps below the target. The command then says that the peak set the scale. When the percentile drove the scale, it prints the target mapping.
+
+An atlas with no lit texel takes the floor as its scale, so its file decodes to the floor. A floor at or above the atlas's brightest covered value fails the command, because it would flatten every texel. The message names the floor and the brightest value.
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--gltf <model>` | The model whose light map coordinates mask the atlas | Required, unless a `--page-mask` names the charts |
+| `--page-mask <model>` | A model whose charts mask a shared page. Give it once for each model. It replaces `--gltf` as the mask, and `--gltf` may be left out | `--gltf` gives the mask |
+| `--min-radiance <linear>` | The least light that a covered texel decodes to, in linear light after the file's `scale`, above 0. A floor at or above the atlas's brightest covered value fails the command | 0, which leaves the near-black floor |
+| `--require-unique-uvs` | Refuses a page whose charts overlap or have no area, before quantization, and lists the overlapping pairs | No check |
+| `--direction <file>` | A direction EXR, or the metadata file that `assets lightmap direction` wrote | No direction |
+| `--direction-axis <frame>` | `y-up` or `z-up`: the frame that a direction EXR's axes use | Required with an EXR |
+| `--uv <0\|1>` | The set of coordinates that the bake placed the map on | 1 |
+| `--encoding <rgb8\|rgba16float>` | The radiance payload's format | `rgb8` |
+| `--percentile <0-100>` and `--target <0-1>` | The atlas normalisation | 99.9 and 0.9 |
+| `--radiance-file <name>` and `--direction-file <name>` | The payload names that the metadata records | Names from the output file |
+
+The metadata records the file's effective floor as `minRadiance`, in linear light after the file's `scale`, which is the unit that `lightMapMinRadiance` takes. The light-map report prints it as the recorded floor.
+
+The command writes the payload names beside the metadata and records each source file's SHA-256 under extras. A page mask is recorded as `extras.sources.pageMask`, with each file and hash. A `--page-mask` given twice is one chart owner, not two.
+
+A page mask includes hidden faces. A hidden face still holds its chart's texels, and a bake wrote them. Leaving it out would mask the face's share of the page, and a visible face could sample another surface's light.
+
+The `--require-unique-uvs` check judges chart owners. A primitive with the set counts once, however many GPU instances draw it. A mesh that no node draws, a point or line primitive, and a stitched join whose triangle names one vertex twice are left out. A primitive without the set is an occluder, and the check leaves it out.
+
+`assets lightmap direction` reads the model's `KHR_lights_punctual` lights, or a light list with `--lights`, and writes a metadata file and a direction payload. It reads no EXR. The direction payload holds three signed bytes for each texel.
+
+The direction tracer casts a shadow with every drawn triangle. It leaves out a hidden face, so a hidden wall does not block the light. The encoder's mask keeps that face, because its chart holds texels that a bake wrote.
 
 ### assets lightmap-report
 
@@ -1197,8 +1302,19 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 | `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
 | `--padding <texels>` | The load's `padding` | 8 |
 | `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
+| `--placement <file.json>` | A JSON file of world placements, keyed by node, mesh or model path, with a default | Every mesh keeps the frame that the bake used |
+| `--position <x,y,z>` | The world position of every mesh, when the models are placed by hand | 0,0,0 |
+| `--quaternion <x,y,z,w>` | The world rotation of every mesh, with `--position` | No rotation |
+| `--fail-near-black <share>` | Exits with 1 when a model's share of near-black samples is above this | No gate |
+| `--fail-below-surface <share>` | Exits with 1 when a model's share of stored directions below the surface is above this | No gate |
 | `--root <folder>` | The folder that stands for the site's root. It must hold the map | A page named from the site's root fails. Any other name is read from the map's folder |
 | `--report <file.json>` | Also writes the report as a JSON file | No file |
+
+The `--placement` option rotates each mesh's normals into the frame that the sketch places it in. A model that a page turns is then judged as it draws.
+
+The file is JSON with optional `nodes`, `meshes` and `models` groups and a `default`. Each entry holds a `quaternion` of four, x, y, z then w, and an optional `position` of three numbers. A mesh takes its node's entry first, then its mesh's, then its model's path or file name, then the default.
+
+The `--position` and `--quaternion` options give one placement to every mesh. A placement's position is recorded but changes no normal, because a translation leaves the stored world direction alone. A quaternion of zero length, or one whose length overflows, is refused.
 
 For the map, the report gives these figures:
 
@@ -1206,6 +1322,7 @@ For the map, the report gives these figures:
 - The radiance texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float payload holds one, and the command fails the map for it.
 - The holes of W1440: zero texels that lit texels enclose after the padding.
 - The direction's faults, W1441 and W1442.
+- The floor that the metadata records as `minRadiance`, in linear light after its `scale`, when the file gives one.
 - The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
 
 `lightMapMinRadiance` on the material lifts each channel below the floor to it, in the same decoded units. The share counts a texel by its largest channel.
@@ -1222,16 +1339,21 @@ For each model and each of its nodes, the report gives these figures:
 
 - The share of samples that are exactly zero, and the share that are near-black.
 - The least direction length over the near-black samples, as a share of a unit vector. The shader leans a direction shorter than a quarter toward the normal.
-- The share of samples whose stored direction, made unit length, has a negative cosine with the mesh's normal, and the share below -0.5. It also counts the samples that the shader's guard turns.
+- The share of samples whose stored direction, made unit length, has a negative cosine with the mesh's normal, and the share below -0.5. It also counts the samples that the shader's guard turns. The guard mirrors every direction below the surface, so the count of judged samples still below it is 0 by construction.
+- The `weight` figure, which is the shader's weight with the mesh's own normal: 1 without a normal map. The `weightMin` value is 0, the least weight a normal map can reach. The `weightMax` value is the greatest weight a normal map can reach, 2 / (1 + n.u), where u is the guarded direction. A model whose `weightMax` stays at 1 shows the bake's light but no relief.
 - The samples outside 0 to 1, which read the map's edge.
 - The meshes without the set that `--uv` names, as W1443 names them.
 - The holes that the node's samples touch. A texel touches a sample when the filter gives it a weight above zero.
+
+For each model, the report gives the near-black share over all its samples and the below-surface share over its judged samples. The `--fail-near-black` and `--fail-below-surface` options turn a share above their value into a failure for that model. The report prints the verdict of each model that fails, and the command exits with 1 when any model fails.
 
 The samples are the centers of the map's texels inside each triangle, and each triangle's centroid. A center on an edge that two triangles share counts once. The radiance is filtered at level 0 after the padding, and the direction is read at the level that the load makes. So the shares count texels of the map, not area on the screen.
 
 The command reads a model that requires `KHR_meshopt_compression` as `assets pad` does, under the older `EXT_meshopt_compression` name.
 
-The direction is in world space. The cosines therefore assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it. The option `--map-index` names the index of the map that it measures.
+The direction is in world space. The cosines therefore assume that the sketch places each model as the bake did. A node's placement comes from its `NEEDLE_components` renderer, as the engine reads it, and the report names it. A world placement comes from `--placement`, or from `--position` and `--quaternion`, and rotates the mesh's normals before the cosines.
+
+The option `--map-index` names the index of the map that it measures.
 
 The report leaves out a node that names another light map index. It lists such nodes by index, with a count. A node whose index draws no map is left out too, as -1, 1.5 or "0" is. The options `--scale` and `--offset` place only the nodes whose Needle data names no index.
 
@@ -1243,6 +1365,7 @@ The command exits with 1 in these cases:
 - No node of the models reads `--map`, while some name a light map index. The message names the indexes that they name.
 - A node's mesh lacks the set that `--uv` names (W1443). The node draws the wrong light, and the scene's strict lighting check refuses it. Pass `--uv 0` for a map on the first set.
 - A node's share of exact-zero, near-black or below -0.5 samples is more than `--threshold`. A share equal to it passes.
+- A model's near-black share is more than `--fail-near-black`, or its below-surface share is more than `--fail-below-surface`. A share equal to the value passes.
 
 W1440 and W1444 are warnings, which leave the exit code at 0. The command raises no W1445: it prints the map's memory, and `assets budget` judges it against the page's. It raises no W1446 either, since that needs the scene's lights. The page's lighting check raises it.
 

@@ -4,7 +4,7 @@
 // light map's payloads with the shared statistics module, and the scene gives the material, the
 // environment and the reflection probe at the point.
 
-import { directionWeight, sampleDirection, sampleRadiance } from '../../baked-light/stats.js';
+import { directionWeight, sampleDirection, sampleRadiance } from '@null3d/baked-light/stats';
 import {
 	DEBUG_VIEW_ENVIRONMENT_SHARE,
 	DEBUG_VIEW_LIGHT_MAP_WEIGHT,

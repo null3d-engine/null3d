@@ -37,7 +37,7 @@ The command's sub-commands:
 - [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 - [`pad`](../cli/null3d.md#assets-pad): fills the space between UV islands in a finished model's textures.
 - [`audit`](#audit-the-images-of-your-models): lists the images of your models and checks them against a budget file.
-- [`uv-audit`](../cli/null3d.md#assets-uv-audit): measures a model's light map coordinates, mesh by mesh: triangles without area, overlaps and corners outside 0 to 1.
+- [`uv-audit`](../cli/null3d.md#assets-uv-audit): measures the light map coordinates of one model, or of every model on a shared page. It names the triangles without area and the overlapping pairs. It also names the corners outside 0 to 1, a welded corner, a stacked copy and the least gap between charts. Its `--repair` moves at most `--max-pairs` pairs for each mesh, and its JSON report keeps the page's figures under `page`.
 - [`texture-audit`](../cli/null3d.md#assets-texture-audit): measures the space between UV islands in each texture of a model, and names the islands that black or another color there would give seams.
 
 ## Optimize a model
@@ -290,7 +290,9 @@ The engine shares the texture too. Models that name one texture file hold one te
 
 The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
 
-`assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
+`assets optimize` reorders each mesh's vertices for the GPU's vertex cache, so it rewrites the index arrays. A tool that maps light map coordinates or another vertex stream across the step must match vertices by 3D position, never by index.
+
+It pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
 
 It runs the same fill on the same islands. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
 
@@ -633,7 +635,7 @@ A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes nor
 
 ## Environment maps
 
-The `assets env` command turns an HDR image of the light around a point into an environment map ([env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [prefilter.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-assets-wasm/src/environment/prefilter.rs)). Metal and glossy surfaces reflect it, and every surface takes its diffuse light. The image is an equirectangular Radiance (`.hdr`) or OpenEXR (`.exr`) file, such as those of [Poly Haven](https://polyhaven.com/hdris):
+The `assets env` command turns an HDR image of the light around a point into an environment map ([env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [prefilter.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-assets-wasm/src/environment/prefilter.rs)). Metal and glossy surfaces reflect it, and every surface takes its diffuse light. The image is an equirectangular Radiance (`.hdr`) or OpenEXR (`.exr`) file, such as those of [Poly Haven](https://polyhaven.com/hdris). It holds scene-linear radiance:
 
 ```sh
 bunx @null3d/cli assets env hdri/venice_sunset_2k.hdr public/env/venice.ktx2

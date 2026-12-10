@@ -15,7 +15,7 @@
 // The module imports only its sibling modules of the glTF worker and the plain-JS light-map
 // placement that the asset tool shares, so the worker's bundle holds no engine code.
 
-import { needleLightMap } from '../../baked-light/placement.js';
+import { needleLightMap } from '@null3d/baked-light/placement';
 import { FILE_LIMITS, FileBudget, type FileLimits, imageSize, imageTooLarge } from './file-limits';
 import {
 	type AnimationData,

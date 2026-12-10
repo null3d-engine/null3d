@@ -11,7 +11,7 @@
 // table (`@null3d/engine/quality-presets`) draws on each graphics API.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { DEFAULT_LIGHT_MAP_PADDING, lightMapMemory } from '@null3d/engine/light-map-stats';
+import { DEFAULT_LIGHT_MAP_PADDING, lightMapMemory } from '@null3d/baked-light/stats';
 import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '@null3d/engine/quality-presets';
 import { fullChain, ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { readArguments, UsageError } from '../args.js';
@@ -741,7 +741,7 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  *
  * @typedef {object} LightMapRecord
  * @property {string} path Its metadata file's path from the root.
- * @property {import('@null3d/engine/light-map-stats').LightMapMemory} memory
+ * @property {import('@null3d/baked-light/stats').LightMapMemory} memory
  */
 
 /**

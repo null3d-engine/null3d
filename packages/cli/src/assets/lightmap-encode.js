@@ -11,6 +11,7 @@ import { counted, shownPath } from '../text.js';
 import { lightmapEncode } from './formats.js';
 import {
 	bytesText,
+	chartMesh,
 	extension,
 	line,
 	modelMesh,
@@ -24,15 +25,19 @@ import {
 	writeLightMap,
 } from './lightmap.js';
 import { GENERATOR, glTFIO, readModelToInspect } from './pipeline.js';
+import { uniqueUvFaults } from './uv-overlap.js';
 
 const OPTIONS = /** @type {const} */ ({
 	direction: { type: 'string' },
 	'direction-axis': { type: 'string' },
 	gltf: { type: 'string' },
+	'page-mask': { type: 'string', multiple: true },
 	uv: { type: 'string', default: '1' },
 	encoding: { type: 'string', default: 'rgb8' },
 	percentile: { type: 'string', default: '99.9' },
 	target: { type: 'string', default: '0.9' },
+	'min-radiance': { type: 'string', default: '0' },
+	'require-unique-uvs': { type: 'boolean', default: false },
 	'radiance-file': { type: 'string' },
 	'direction-file': { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
@@ -40,17 +45,34 @@ const OPTIONS = /** @type {const} */ ({
 
 export const HELP = `Usage: bunx @null3d/cli assets lightmap encode <radiance.exr> <output.json> --gltf <model> [options]
 
-Makes a version 2 light map from a linear radiance EXR. The model's light map coordinates give the
-chart mask, so texels outside a chart stay zero and the loader's padding fills the gutter. The
-atlas is normalised once: the percentile of each texel's brightest channel maps to the target, and
-the file's scale gives the EXR's value back when the engine multiplies it. Every covered texel keeps
-at least the light of sRGB byte 8, above the engine's near-black line.
+Makes a version 2 light map from a linear radiance EXR. The EXR must hold scene-linear radiance:
+its values are taken as linear light, so a display-encoded file, such as a PNG-like sRGB save,
+encodes every texel too dark. The model's light map coordinates give the chart mask, so texels
+outside a chart stay zero and the loader's padding fills the gutter. The atlas is normalised once:
+the percentile of each texel's brightest channel maps to the target, and the file's scale gives the
+EXR's value back when the engine multiplies it. When the percentile's mapping would leave the
+atlas's peak above 1, the peak sets the scale instead, and the percentile then maps below the
+target. An atlas with no lit texel takes the floor as its scale, so its file decodes to the floor.
+Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line, or
+the --min-radiance floor when that is higher. A floor at or above the atlas's brightest texel is
+refused, because it would flatten every texel to one value.
 
 The output is a metadata file, a radiance payload and, with a direction, a direction payload. The
 tool writes payload names beside the metadata and records the source files' SHA-256 under extras.
+The metadata records the file's effective floor as minRadiance, in the decoded units that the
+loader's lightMapMinRadiance takes.
+
+A page that several models share masks from every chart owner: give --page-mask once for each
+model, and the atlas keeps a texel only where one of their charts covers it. The occluder scene
+stays separate for assets lightmap direction.
 
 Options:
   --gltf <model>            The .glb or .gltf model whose light map coordinates mask the atlas
+  --page-mask <model>       A model whose meshes are chart owners on a shared page; give it once
+                            for each model. It replaces --gltf as the mask, and --gltf may be left out
+  --min-radiance <linear>   The least light that a covered texel decodes to, in linear light after
+                            the file's scale, above 0 (0, which leaves the near-black floor)
+  --require-unique-uvs      Refuse a page whose charts overlap or have no area
   --direction <file>        A direction EXR, or the metadata file that assets lightmap direction wrote
   --direction-axis <frame>  y-up or z-up: the frame that a direction EXR's axes use (required with an EXR)
   --uv <0|1>                The set of coordinates that the bake placed the map on (1)
@@ -72,11 +94,14 @@ export function parseEncodeArgs(args) {
 			help: true,
 			radiance: '',
 			output: '',
-			gltf: '',
+			gltf: undefined,
+			pageMasks: /** @type {string[]} */ ([]),
 			uv: /** @type {0 | 1} */ (0),
 			encoding: /** @type {'rgb8' | 'rgba16float'} */ ('rgb8'),
 			percentile: 0,
 			target: 0,
+			minRadiance: 0,
+			requireUnique: false,
 			direction: undefined,
 			axis: undefined,
 			radianceFile: undefined,
@@ -92,13 +117,18 @@ export function parseEncodeArgs(args) {
 		throw new UsageError(`its radiance must be an .exr file, not ${shownPath(radiance)}`);
 	if (extension(output) !== '.json')
 		throw new UsageError(`its output must be a .json file, not ${shownPath(output)}`);
-	const gltf = values.gltf;
-	if (!gltf) throw new UsageError('it needs --gltf <model>, which gives the chart mask');
+	const pageMasks = (values['page-mask'] ?? []).map((mask) => resolve(mask));
+	const gltf = values.gltf ? resolve(values.gltf) : undefined;
+	if (!gltf && pageMasks.length === 0)
+		throw new UsageError(
+			'it needs --gltf <model> or --page-mask <model>, which gives the chart mask',
+		);
 	const encoding = values.encoding;
 	if (encoding !== 'rgb8' && encoding !== 'rgba16float')
 		throw new UsageError(`--encoding takes rgb8 or rgba16float, not "${encoding}"`);
 	const percentile = numberOption(values.percentile, '--percentile', 0, 100);
 	const target = numberOption(values.target, '--target', 1e-6, 1);
+	const minRadiance = numberOption(values['min-radiance'], '--min-radiance', 0, Number.MAX_VALUE);
 	const direction = values.direction ? resolve(values.direction) : undefined;
 	const axis = values['direction-axis'];
 	if (axis !== undefined && axis !== 'y-up' && axis !== 'z-up')
@@ -107,16 +137,82 @@ export function parseEncodeArgs(args) {
 		help: false,
 		radiance,
 		output,
-		gltf: resolve(gltf),
+		gltf,
+		pageMasks,
 		uv: uvSet(values.uv),
 		encoding: /** @type {'rgb8' | 'rgba16float'} */ (encoding),
 		percentile,
 		target,
+		minRadiance,
+		requireUnique: values['require-unique-uvs'],
 		direction,
 		axis: /** @type {'y-up' | 'z-up' | undefined} */ (axis),
 		radianceFile: values['radiance-file'],
 		directionFile: values['direction-file'],
 	};
+}
+
+/**
+ * Combines the masks of several models into one page: every chart owner contributes its vertices
+ * and triangles, and each model's indices move past the vertices before it, so a shared page masks
+ * from all of them.
+ *
+ * @param {(import('./formats.js').LightMapMesh & { skipped: string[] })[]} pieces
+ * @returns {import('./formats.js').LightMapMesh & { skipped: string[] }}
+ */
+function combinedMask(pieces) {
+	const positions = [];
+	const normals = [];
+	const uvs = [];
+	const indices = [];
+	const skipped = [];
+	let base = 0;
+	for (const piece of pieces) {
+		for (const value of piece.positions) positions.push(value);
+		for (const value of piece.normals) normals.push(value);
+		for (const value of piece.uvs) uvs.push(value);
+		for (const index of piece.indices) indices.push(base + index);
+		base += piece.positions.length / 3;
+		for (const name of piece.skipped) skipped.push(name);
+	}
+	if (indices.length === 0)
+		throw new UsageError('the page masks draw no triangle with the light map coordinates');
+	return {
+		positions: Float32Array.from(positions),
+		normals: Float32Array.from(normals),
+		uvs: Float32Array.from(uvs),
+		indices: Uint32Array.from(indices),
+		skipped,
+	};
+}
+
+/**
+ * The clause that says how the percentile maps, or which bound set the scale. The value is the one
+ * the payload stores: a percentile below the floor is lifted to it first. An atlas whose peak is 0
+ * holds no lit texel.
+ *
+ * @param {{ percentile: number, floor: number, scale: number, peak: number }} result
+ * @param {number} target
+ * @param {number} percentile
+ */
+export function mappingText(result, target, percentile) {
+	// The percentile's texels may be lifted to the floor before they are written, so the printed
+	// value is the one the payload stores, not the pre-lift normalised value. The lift applies even
+	// when the percentile drove the scale: the scale keeps the target mapping, but the floor lifts
+	// every texel below it.
+	const targetScale = result.percentile / target;
+	const stored = Math.max(result.percentile, result.floor) / result.scale;
+	const drove = targetScale >= result.peak && targetScale >= result.floor;
+	const scaleSetter =
+		result.floor > result.peak && result.floor > targetScale ? 'the floor' : 'the peak';
+	const lifted = result.percentile < result.floor;
+	if (result.peak === 0)
+		return `the covered atlas holds no lit texel, so the floor at ${result.floor.toPrecision(4)} linear set the scale`;
+	const at = `the ${percentile} percentile at ${result.percentile.toPrecision(4)}`;
+	const storedText = `${lifted ? 'is lifted to the floor and maps to' : 'maps to'} ${Number(stored.toPrecision(4))}`;
+	if (drove)
+		return lifted ? `${at} ${storedText}, not the ${target} target` : `${at} maps to ${target}`;
+	return `${scaleSetter} set the scale, so ${at} ${storedText}, not the ${target} target`;
 }
 
 /**
@@ -131,8 +227,23 @@ export async function run(args) {
 		console.log(HELP);
 		return 0;
 	}
-	const { radiance, output, gltf, uv, encoding, percentile, target, direction } = parsed;
+	const {
+		radiance,
+		output,
+		gltf,
+		pageMasks,
+		uv,
+		encoding,
+		percentile,
+		target,
+		minRadiance,
+		requireUnique,
+		direction,
+	} = parsed;
 	const start = performance.now();
+	// A page mask given twice is one chart owner, not two: reading the file twice would make two
+	// primitive objects that the uniqueness check then reports as overlapping.
+	const masks = [...new Set(pageMasks)];
 	const radianceBytes = new Uint8Array(readFileSync(radiance));
 	let directionBytes;
 	let rawDirection;
@@ -157,14 +268,50 @@ export async function run(args) {
 		}
 	}
 	const io = await glTFIO();
-	const doc = await readModelToInspect(io, gltf);
-	const mesh = modelMesh(doc, uv);
+	const documents =
+		masks.length > 0
+			? await Promise.all(masks.map(async (mask) => readModelToInspect(io, mask)))
+			: [await readModelToInspect(io, /** @type {string} */ (gltf))];
+	const mesh =
+		masks.length > 0
+			? combinedMask(documents.map((doc) => modelMesh(doc, uv, { includeHidden: true })))
+			: modelMesh(/** @type {import('@gltf-transform/core').Document} */ (documents[0]), uv, {
+					includeHidden: true,
+				});
+	if (requireUnique) {
+		// The check judges chart owners, not drawn copies or occluders: an instanced mesh is one
+		// chart, and a primitive without the set is no chart at all.
+		const faults = uniqueUvFaults(chartMesh(documents, uv));
+		if (faults.overlapping > 0 || faults.collapsed > 0) {
+			const problems = [
+				faults.overlapping > 0 &&
+					`${faults.overlapping} triangle${faults.overlapping === 1 ? '' : 's'} overlaps another`,
+				faults.collapsed > 0 &&
+					`${faults.collapsed} triangle${faults.collapsed === 1 ? '' : 's'} has no area`,
+			].filter(Boolean);
+			const pairs = faults.pairs
+				.map(
+					(pair) =>
+						`triangles ${pair.a} and ${pair.b} share ${Number(pair.area.toPrecision(3))} of the unit square`,
+				)
+				.join('; ');
+			const chartSource =
+				masks.length > 0
+					? `the page masks ${masks.map((mask) => shownPath(mask)).join(', ')}`
+					: shownPath(/** @type {string} */ (gltf));
+			console.error(
+				`${chartSource}: the charts are not unique, so a face would sample another face's light: ${problems.join(', ')}${pairs ? `; ${pairs}${faults.pairsTotal > faults.pairs.length ? `, and ${faults.pairsTotal - faults.pairs.length} more pairs` : ''}` : ''}`,
+			);
+			return 1;
+		}
+	}
 	let result;
 	try {
 		result = lightmapEncode(radianceBytes, directionBytes, mesh, {
 			encoding,
 			percentile,
 			target,
+			minRadiance,
 			directionAxis,
 			rawDirection,
 		});
@@ -177,17 +324,23 @@ export async function run(args) {
 	const stemName = stem(output);
 	const radianceName = parsed.radianceFile ?? `${stemName}-radiance.bin`;
 	const directionName = parsed.directionFile ?? `${stemName}-direction.bin`;
-	/** @type {Record<string, { file: string, sha256: string }>} */
+	/** @type {Record<string, unknown>} */
 	const records = {
 		radiance: {
 			file: recordedName(radiance),
 			sha256: sha256(radianceBytes),
 		},
-		gltf: {
+	};
+	if (gltf !== undefined)
+		records.gltf = {
 			file: recordedName(gltf),
 			sha256: sha256(readFileSync(gltf)),
-		},
-	};
+		};
+	if (masks.length > 0)
+		records.pageMask = masks.map((mask) => ({
+			file: recordedName(mask),
+			sha256: sha256(readFileSync(mask)),
+		}));
 	if (direction !== undefined)
 		records.direction = {
 			file: recordedName(direction),
@@ -202,6 +355,7 @@ export async function run(args) {
 		height: result.height,
 		encoding,
 		scale: result.scale,
+		minRadiance: result.floor,
 	};
 	if (result.directionWidth > 0) {
 		metadata.directionWidth = result.directionWidth;
@@ -221,8 +375,9 @@ export async function run(args) {
 	);
 	const seconds = ((performance.now() - start) / 1000).toFixed(1);
 	line(`${shownPath(radiance)} to ${shownPath(output)}, in ${seconds} s`);
+	const mapping = mappingText(result, target, percentile);
 	line(
-		`  radiance: ${result.width} x ${result.height} texels, ${encoding}, scale ${result.scale.toPrecision(6)}; the ${percentile} percentile at ${result.percentile.toPrecision(4)} maps to ${target}`,
+		`  radiance: ${result.width} x ${result.height} texels, ${encoding}, scale ${result.scale.toPrecision(6)}, floor ${result.floor.toPrecision(4)} linear; ${mapping}`,
 	);
 	line(
 		result.directionWidth > 0

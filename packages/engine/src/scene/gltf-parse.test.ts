@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { needleLightMap, needlePlacement } from '@null3d/baked-light/placement';
 import {
 	armBuilder,
 	blenderMorphBuilder,
@@ -16,7 +17,6 @@ import {
 	shipBuilder,
 	specularBuilder,
 } from '../../../../tests/pages/lib/gltf-files';
-import { needleLightMap, needlePlacement } from '../../baked-light/placement.js';
 import { FileBudget } from './file-limits';
 import {
 	CLUSTERS_VERSION,

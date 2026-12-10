@@ -10,6 +10,7 @@ import { engineVersion } from './shader-cache.ts';
  * this list out of the optimizer and resolves it to one copy.
  */
 export const NULL3D_PACKAGE_IDS: readonly string[] = [
+	'@null3d/baked-light',
 	'@null3d/cli',
 	'@null3d/controls',
 	'@null3d/engine',

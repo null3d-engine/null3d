@@ -2,7 +2,7 @@
 // metadata file and its payloads, from a function that gives each texel's light.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toHalfFloat } from '../../packages/engine/baked-light/half-float.js';
+import { toHalfFloat } from '@null3d/baked-light/half-float';
 
 export interface LightMapSpec {
 	width: number;

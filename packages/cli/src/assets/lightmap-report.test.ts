@@ -8,10 +8,8 @@ import {
 	EXTMeshoptCompression,
 	KHRNodeVisibility,
 } from '@gltf-transform/extensions';
-import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
-import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
-import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
-import { srgbLinearTable } from '../../../engine/baked-light/payload.js';
+import { halfToFloat, toHalfFloat } from '@null3d/baked-light/half-float';
+import { srgbLinearTable } from '@null3d/baked-light/payload';
 import {
 	directionLevelSize,
 	type LightMapFile,
@@ -23,13 +21,15 @@ import {
 	readLightMap,
 	readLightMapPayloads,
 	SHORT_DIRECTION,
-} from '../../../engine/baked-light/stats.js';
+} from '@null3d/baked-light/stats';
+import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
+import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { run as assets } from '../assets.js';
+import { readMap } from './light-map-file.js';
 import {
 	LISTED_HOLES,
 	LISTED_NODES,
 	type LightmapReport,
-	readMap,
 	triangleSamples,
 	worstHoles,
 } from './lightmap-report.js';
@@ -962,6 +962,141 @@ describe('the direction', () => {
 		const model = await writeModel('middle', [{ name: 'middle', corners: dot(0.5, 0.5, 0.01) }]);
 		const { report: result } = await report('--map', map, '--mesh', model);
 		expect(nodeOf(result, 'middle')).toMatchObject({ judged: 1, short: 1, turned: 1, below: 0 });
+	});
+
+	it('checks the direction in the frame that --quaternion and a placement file give', async () => {
+		const map = directed('up-frame', [0, 0, 127]);
+		const model = await writeModel('frame-up', [
+			{ name: 'up', corners: quad(0, 0, 1, 1), normal: [0, 0, 1] },
+		]);
+		const asBaked = await report('--map', map, '--mesh', model, '--threshold', '1');
+		expect(nodeOf(asBaked.report, 'up')).toMatchObject({ judged: 18, below: 0 });
+		// Half a turn about x takes the mesh's normal to -z, so the stored direction lies below it.
+		const turned = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+			'--quaternion',
+			'1,0,0,0',
+		);
+		expect(nodeOf(turned.report, 'up')).toMatchObject({ judged: 18, below: 18 });
+		expect(nodeOf(turned.report, 'up')?.world?.quaternion).toEqual([1, 0, 0, 0]);
+		const placements = join(scratch, 'placements.json');
+		writeFileSync(
+			placements,
+			JSON.stringify({
+				nodes: { up: { position: [1, 2, 3], quaternion: [1, 0, 0, 0] } },
+			}),
+		);
+		const fromFile = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+			'--placement',
+			placements,
+		);
+		expect(nodeOf(fromFile.report, 'up')).toMatchObject({ judged: 18, below: 18 });
+		expect(nodeOf(fromFile.report, 'up')?.world?.position).toEqual([1, 2, 3]);
+	});
+
+	it('refuses a quaternion whose normalised length is not finite', async () => {
+		const map = directed('huge-quaternion', [0, 0, 127]);
+		const model = await writeModel('huge-quaternion', [
+			{ name: 'up', corners: quad(0, 0, 1, 1), normal: [0, 0, 1] },
+		]);
+		expect(
+			await report('--map', map, '--mesh', model, '--quaternion', '1e308,1e308,1e308,1e308'),
+		).toMatchObject({ code: 1 });
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain('finite, non-zero rotation');
+		const placements = join(scratch, 'huge-quaternion.json');
+		writeFileSync(
+			placements,
+			JSON.stringify({
+				nodes: { up: { quaternion: [1e308, 1e308, 1e308, 1e308] } },
+			}),
+		);
+		expect(await report('--map', map, '--mesh', model, '--placement', placements)).toMatchObject({
+			code: 1,
+		});
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain('finite, non-zero rotation');
+	});
+
+	it('reports the weight that the shader gives with the mesh normal and with a normal map', async () => {
+		const model = await writeModel('flat-up', [
+			{ name: 'up', corners: quad(0, 0, 1, 1), normal: [0, 0, 1] },
+		]);
+		// A direction in the plane of the mesh's normal: the guard leaves it, the shader's weight is
+		// 1, and a normal map's relief can reach twice the light.
+		const flat = await report(
+			'--map',
+			directed('in-plane', [127, 0, 0]),
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+		);
+		expect(nodeOf(flat.report, 'up')).toMatchObject({ weight: 1, weightMin: 0 });
+		expect(nodeOf(flat.report, 'up')?.weightMax).toBeGreaterThan(1.9);
+		// A direction straight up the normal gives a normal map no relief.
+		const along = await report(
+			'--map',
+			directed('along', [0, 0, 127]),
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+		);
+		expect(nodeOf(along.report, 'up')).toMatchObject({ weight: 1, weightMin: 0 });
+		expect(nodeOf(along.report, 'up')?.weightMax).toBeCloseTo(1, 3);
+	});
+
+	it('fails a model over --fail-near-black and --fail-below-surface, and passes one under', async () => {
+		const map = directed('below-line', [0, 0, -127]);
+		const model = await writeModel('below-line', [
+			{ name: 'up', corners: quad(0, 0, 1, 1), normal: [0, 0, 1] },
+		]);
+		const under = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+			'--fail-below-surface',
+			'1',
+		);
+		expect(under.code).toBe(0);
+		const over = await report(
+			'--map',
+			map,
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+			'--fail-below-surface',
+			'0.5',
+		);
+		expect(over.code).toBe(1);
+		expect(over.report?.models[0]?.fails.join(' ')).toContain('below the surface');
+		const dark = writeMap('dark-line', { width: 4, height: 4, lit: () => [4, 4, 4] });
+		const near = await report(
+			'--map',
+			dark,
+			'--mesh',
+			model,
+			'--threshold',
+			'1',
+			'--fail-near-black',
+			'0.5',
+		);
+		expect(near.code).toBe(1);
+		expect(near.report?.models[0]?.fails.join(' ')).toContain('near-black');
 	});
 });
 

@@ -315,7 +315,7 @@ fn percentile(values: &mut [f32], percentile: f32) -> Option<f32> {
 /// When the request breaks its layout, the EXR is not one the reader takes, the mesh does not cover
 /// a texel, a radiance value is negative or not finite, or an option is out of range.
 pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
-    let header = request.get(..40).ok_or("the request has no header")?;
+    let header = request.get(..44).ok_or("the request has no header")?;
     let radiance_len = word_at(header, 0)? as usize;
     let direction_len = word_at(header, 4)? as usize;
     let vertices = word_at(header, 8)? as usize;
@@ -326,6 +326,7 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
     let raw_height = word_at(header, 28)? as usize;
     let target_percentile = f32::from_bits(word_at(header, 32)?);
     let target = f32::from_bits(word_at(header, 36)?);
+    let min_radiance = f32::from_bits(word_at(header, 40)?);
     if encoding > 1 {
         return Err(format!(
             "the request names the unknown encoding {encoding}; it takes 0 for rgb8 or 1 for rgba16float"
@@ -339,11 +340,16 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
     if target <= 0.0 || !target.is_finite() {
         return Err(format!("the target {target} is not a number above 0"));
     }
+    if !min_radiance.is_finite() || min_radiance < 0.0 {
+        return Err(format!(
+            "the minimum radiance {min_radiance} is not a number of 0 or more"
+        ));
+    }
     let mesh_bytes = vertices
         .checked_mul(32)
         .and_then(|v| triangles.checked_mul(12).and_then(|i| v.checked_add(i)))
         .ok_or("the request's counts are too large")?;
-    let expected = 40usize
+    let expected = 44usize
         .checked_add(radiance_len)
         .and_then(|v| v.checked_add(direction_len))
         .and_then(|v| v.checked_add(mesh_bytes))
@@ -354,7 +360,7 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
             request.len()
         ));
     }
-    let at = 40;
+    let at = 44;
     let radiance_exr = &request[at..at + radiance_len];
     let direction_bytes = &request[at + radiance_len..at + radiance_len + direction_len];
     let mesh = read_mesh(
@@ -396,6 +402,19 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
             }
         }
     }
+    // The greatest channel value over the covered texels. A floor at or above it would lift every
+    // texel to the same value and lose the bake, so the encoder refuses such a floor.
+    let peak = radiance
+        .iter()
+        .enumerate()
+        .filter(|(texel, _)| covered[*texel] != 0)
+        .map(|(_, value)| value[0].max(value[1]).max(value[2]))
+        .fold(0.0f32, f32::max);
+    if min_radiance > 0.0 && peak > 0.0 && min_radiance >= peak {
+        return Err(format!(
+            "the minimum radiance {min_radiance} is at or above the atlas's brightest texel {peak}, so it would flatten every texel to one value"
+        ));
+    }
     let mut brightest: Vec<f32> = radiance
         .iter()
         .enumerate()
@@ -403,17 +422,17 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
         .map(|(_, value)| value[0].max(value[1]).max(value[2]))
         .collect();
     let brightest = percentile(&mut brightest, target_percentile).unwrap_or(0.0);
-    // A dark bake must still hold the floor: a scale below it could not store the least light in an
-    // 8-bit value, so the peak then maps below the target.
-    let floor = floor_linear();
-    let scale = if brightest > 0.0 {
-        (brightest / target).max(floor)
-    } else {
-        1.0
-    };
+    // The floor is the least light that the loader must read from a covered texel, in the file's
+    // decoded units: the encoder's own byte-8 floor and the caller's minimum both apply, and the
+    // greater one wins. The scale keeps the atlas's peak inside the normalised range, so the peak,
+    // not the floor, is the usual lower bound. The floor still bounds it, so an atlas with no lit
+    // texel decodes to the floor rather than to 1. A floor below the peak then maps below 1 and
+    // the bake keeps its variation.
+    let floor_decoded = floor_linear().max(min_radiance);
+    let scale = (brightest / target).max(peak).max(floor_decoded);
     // The floor is in the file's decoded units, so the normalised value needs it divided by the
     // scale that the engine multiplies back.
-    let floor = (floor / scale).min(1.0);
+    let floor = (floor_decoded / scale).min(1.0);
     let table = srgb_table();
     let texel_bytes = if encoding == 0 { 3 } else { 8 };
     let mut out = vec![0u8; width * height * texel_bytes];
@@ -454,10 +473,29 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
             out[at..at + 3].copy_from_slice(&byte);
         } else {
             let at = texel * 8;
+            let widest = if linear[1] > linear[0] { 1 } else { 0 };
+            let widest = if linear[2] > linear[widest] {
+                2
+            } else {
+                widest
+            };
+            let mut bits = [0u16; 3];
             for channel in 0..3 {
-                let bits = f16::from_f32(linear[channel]).to_bits();
-                out[at + channel * 2] = bits as u8;
-                out[at + channel * 2 + 1] = (bits >> 8) as u8;
+                bits[channel] = f16::from_f32(linear[channel]).to_bits();
+            }
+            // Rounding to half can take a floored texel below the floor at a high scale, where the
+            // normalised floor is smaller than the smallest half subnormal and rounds to zero. The
+            // widest channel then takes the least half that clears the floor, so a covered texel is
+            // never a zero hole.
+            let least = f16::from_f32(floor).to_bits();
+            let least = if floor > 0.0 { least.max(1) } else { least };
+            if bits[widest] < least {
+                bits[widest] = least;
+            }
+            for (channel, half) in bits.iter().enumerate() {
+                let at = at + channel * 2;
+                out[at] = *half as u8;
+                out[at + 1] = (*half >> 8) as u8;
             }
             let one = f16::from_f32(1.0).to_bits();
             out[at + 6] = one as u8;
@@ -466,7 +504,7 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
     }
     let (direction_width, direction_height, direction) =
         encode_direction(&mesh, direction_bytes, flags, raw_width, raw_height)?;
-    let mut response = Vec::with_capacity(24 + out.len() + direction.len());
+    let mut response = Vec::with_capacity(32 + out.len() + direction.len());
     for word in [
         width as u32,
         height as u32,
@@ -474,6 +512,8 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
         direction_height as u32,
         scale.to_bits(),
         brightest.to_bits(),
+        floor_decoded.to_bits(),
+        peak.to_bits(),
     ] {
         response.extend(word.to_le_bytes());
     }
@@ -861,6 +901,30 @@ mod tests {
         radiance: &[[f32; 3]],
         direction: &[u8],
         raw: Option<(usize, usize)>,
+        min_radiance: f32,
+    ) -> Vec<u8> {
+        encode_request_with(radiance, direction, raw, min_radiance, 0)
+    }
+
+    /// The same request with an explicit encoding: 0 for rgb8, 1 for rgba16float.
+    fn encode_request_with(
+        radiance: &[[f32; 3]],
+        direction: &[u8],
+        raw: Option<(usize, usize)>,
+        min_radiance: f32,
+        encoding: u32,
+    ) -> Vec<u8> {
+        encode_request_full(radiance, direction, raw, min_radiance, encoding, 99.9)
+    }
+
+    /// The same request with an explicit encoding and percentile.
+    fn encode_request_full(
+        radiance: &[[f32; 3]],
+        direction: &[u8],
+        raw: Option<(usize, usize)>,
+        min_radiance: f32,
+        encoding: u32,
+        percentile: f32,
     ) -> Vec<u8> {
         let (width, height) = (2usize, 2usize);
         let channels = ::exr::prelude::SpecificChannels::rgb(|at: ::exr::prelude::Vec2<usize>| {
@@ -897,12 +961,13 @@ mod tests {
             direction.len() as u32,
             4,
             2,
-            0,
+            encoding,
             flags,
             raw_width as u32,
             raw_height as u32,
-            99.9f32.to_bits(),
+            percentile.to_bits(),
             0.9f32.to_bits(),
+            min_radiance.to_bits(),
         ] {
             request.extend(word.to_le_bytes());
         }
@@ -925,12 +990,13 @@ mod tests {
             [0.3, 0.3, 0.3],
             [4.0, 4.0, 4.0],
         ];
-        let response = encode_bytes(&encode_request(&radiance, &[], None)).expect("an encoded map");
+        let response =
+            encode_bytes(&encode_request(&radiance, &[], None, 0.0)).expect("an encoded map");
         let word = |at: usize| u32::from_le_bytes(response[at..at + 4].try_into().unwrap());
         let scale = f32::from_bits(word(16));
         // The 99.9th percentile of four values is the largest.
         assert!((scale - 4.0 / 0.9).abs() < 1e-4, "{scale}");
-        let radiance_bytes = &response[24..24 + 2 * 2 * 3];
+        let radiance_bytes = &response[32..32 + 2 * 2 * 3];
         // A decoded channel times the scale gives the EXR's value back within one 8-bit step.
         for (texel, expected) in radiance.iter().enumerate() {
             for channel in 0..3 {
@@ -953,8 +1019,9 @@ mod tests {
             [0.5, 0.5, 0.5],
             [0.5, 0.5, 0.5],
         ];
-        let response = encode_bytes(&encode_request(&radiance, &[], None)).expect("an encoded map");
-        let radiance_bytes = &response[24..24 + 2 * 2 * 3];
+        let response =
+            encode_bytes(&encode_request(&radiance, &[], None, 0.0)).expect("an encoded map");
+        let radiance_bytes = &response[32..32 + 2 * 2 * 3];
         let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
         let dark = srgb_table()[radiance_bytes[0] as usize] * scale;
         assert!(dark >= floor_linear() * 0.99, "{dark}");
@@ -968,7 +1035,8 @@ mod tests {
             [0.3, 0.3, 0.3],
             [0.4, 0.4, 0.4],
         ];
-        let message = encode_bytes(&encode_request(&radiance, &[], None)).expect_err("a refusal");
+        let message =
+            encode_bytes(&encode_request(&radiance, &[], None, 0.0)).expect_err("a refusal");
         assert!(message.contains("negative"), "{message}");
     }
 
@@ -978,8 +1046,8 @@ mod tests {
         let direction = [0u8, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0, 0];
         let radiance = [[1.0, 1.0, 1.0]; 4];
         let response =
-            encode_bytes(&encode_request(&radiance, &direction, Some((2, 2)))).expect("a map");
-        let at = 24 + 2 * 2 * 3;
+            encode_bytes(&encode_request(&radiance, &direction, Some((2, 2)), 0.0)).expect("a map");
+        let at = 32 + 2 * 2 * 3;
         assert_eq!(&response[at..at + 3], &[0, 0, 0]);
         // A downward direction on a surface whose normal points up is mirrored upward.
         assert_eq!(response[at + 3], 0);
@@ -1116,15 +1184,153 @@ mod tests {
             [18.0, 18.0, 18.0],
             [18.0, 18.0, 18.0],
         ];
-        let response = encode_bytes(&encode_request(&radiance, &[], None)).expect("a map");
+        let response = encode_bytes(&encode_request(&radiance, &[], None, 0.0)).expect("a map");
         let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
-        let bytes = &response[24..24 + 12];
+        let bytes = &response[32..32 + 12];
         let table = srgb_table();
         let dark = table[bytes[0] as usize] * scale;
         assert!(
             dark >= floor_linear(),
             "the dark texel decodes to {dark} at scale {scale}, byte {}",
             bytes[0]
+        );
+    }
+
+    #[test]
+    fn the_encoder_refuses_a_floor_at_or_above_the_peak() {
+        let radiance = [[1.0, 1.0, 1.0]; 4];
+        let message =
+            encode_bytes(&encode_request(&radiance, &[], None, 2.0)).expect_err("a refusal");
+        assert!(
+            message.contains("at or above the atlas's brightest"),
+            "{message}"
+        );
+        assert!(message.contains("2"), "{message}");
+        assert!(message.contains("1"), "{message}");
+        // Equality flattens too, so it is refused as well.
+        let equal =
+            encode_bytes(&encode_request(&radiance, &[], None, 1.0)).expect_err("a refusal");
+        assert!(
+            equal.contains("at or above the atlas's brightest"),
+            "{equal}"
+        );
+    }
+
+    #[test]
+    fn a_floor_inside_the_peak_keeps_the_bake_variation() {
+        // The least texel sets the percentile, and the floor sits above it but below the peak, so
+        // the peak, not the floor, sets the scale.
+        let radiance = [
+            [0.5, 0.5, 0.5],
+            [1.0, 1.0, 1.0],
+            [2.0, 2.0, 2.0],
+            [4.0, 4.0, 4.0],
+        ];
+        let response =
+            encode_bytes(&encode_request_full(&radiance, &[], None, 3.0, 0, 0.0)).expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        assert!(
+            (scale - 4.0).abs() < 1e-5,
+            "the peak sets the scale: {scale}"
+        );
+        let bytes = &response[32..32 + 12];
+        let table = srgb_table();
+        // The dark texel clears the floor without saturating, and the peak stays white.
+        let dark = table[bytes[0] as usize] * scale;
+        assert!(dark >= 3.0 * 0.99, "the dark texel decodes to {dark}");
+        assert!(bytes[0] < 255, "the dark texel is saturated: {}", bytes[0]);
+        assert_eq!(bytes[9], 255, "the peak texel is not white");
+    }
+
+    #[test]
+    fn the_encoder_accepts_a_floor_inside_the_peak() {
+        let radiance = [
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ];
+        let response = encode_bytes(&encode_request(&radiance, &[], None, 0.5)).expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let bytes = &response[32..32 + 12];
+        let dark = srgb_table()[bytes[0] as usize] * scale;
+        assert!(dark >= 0.5 * 0.99, "the dark texel decodes to {dark}");
+    }
+
+    #[test]
+    fn a_lit_atlas_with_a_zero_percentile_uses_the_peak() {
+        // The least texel is black, but the atlas holds light: the peak sets the scale, so the
+        // peak keeps its full value and the black texel keeps the byte-8 floor.
+        let radiance = [
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ];
+        let response =
+            encode_bytes(&encode_request_full(&radiance, &[], None, 0.0, 0, 0.0)).expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let peak = f32::from_bits(u32::from_le_bytes(response[28..32].try_into().unwrap()));
+        assert!(
+            (scale - 1.0).abs() < 1e-6,
+            "the peak sets the scale: {scale}"
+        );
+        assert!(
+            (peak - 1.0).abs() < 1e-6,
+            "the atlas holds a lit texel: {peak}"
+        );
+        let bytes = &response[32..32 + 12];
+        let table = srgb_table();
+        let lit = table[bytes[3] as usize] * scale;
+        assert!((lit - 1.0).abs() < 1e-6, "the lit texel decodes to {lit}");
+        let dark = table[bytes[0] as usize] * scale;
+        assert!(
+            dark >= floor_linear() * 0.99,
+            "the dark texel decodes to {dark}"
+        );
+    }
+
+    #[test]
+    fn a_black_atlas_decodes_to_the_requested_floor() {
+        let radiance = [[0.0, 0.0, 0.0]; 4];
+        let response =
+            encode_bytes(&encode_request_full(&radiance, &[], None, 5.0, 0, 99.9)).expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let floor = f32::from_bits(u32::from_le_bytes(response[24..28].try_into().unwrap()));
+        let peak = f32::from_bits(u32::from_le_bytes(response[28..32].try_into().unwrap()));
+        assert!(
+            (scale - 5.0).abs() < 1e-6,
+            "the floor sets the scale: {scale}"
+        );
+        assert!((floor - 5.0).abs() < 1e-6, "the floor is recorded: {floor}");
+        assert_eq!(peak, 0.0, "the atlas holds no lit texel");
+        let bytes = &response[32..32 + 12];
+        let decoded = srgb_table()[bytes[0] as usize] * scale;
+        assert!(
+            (decoded - 5.0).abs() < 0.02,
+            "the black texel decodes to {decoded}"
+        );
+    }
+
+    #[test]
+    fn a_half_float_texel_is_never_a_zero_hole() {
+        // A black texel beside a peak of 100,000 gives a scale above 81,600, where the normalised
+        // floor is smaller than the smallest half subnormal and rounds to zero bits.
+        let radiance = [
+            [0.0, 0.0, 0.0],
+            [100_000.0, 100_000.0, 100_000.0],
+            [100_000.0, 100_000.0, 100_000.0],
+            [100_000.0, 100_000.0, 100_000.0],
+        ];
+        let response =
+            encode_bytes(&encode_request_with(&radiance, &[], None, 0.0, 1)).expect("a map");
+        let at = 32;
+        let red = u16::from_le_bytes(response[at..at + 2].try_into().unwrap());
+        let green = u16::from_le_bytes(response[at + 2..at + 4].try_into().unwrap());
+        let blue = u16::from_le_bytes(response[at + 4..at + 6].try_into().unwrap());
+        assert!(
+            red > 0 || green > 0 || blue > 0,
+            "the floored texel wrote the zero half words {red}, {green}, {blue}"
         );
     }
 

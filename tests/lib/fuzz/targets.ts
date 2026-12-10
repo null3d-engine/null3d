@@ -10,10 +10,6 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readUfbx } from '../../../packages/cli/src/assets/fbx.js';
-import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-files.js';
-import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
-import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
 import {
 	directionDiff,
 	directionStats,
@@ -24,7 +20,11 @@ import {
 	radianceStats,
 	sampleDirection,
 	sampleRadiance,
-} from '../../../packages/engine/baked-light/stats.js';
+} from '@null3d/baked-light/stats';
+import { readUfbx } from '../../../packages/cli/src/assets/fbx.js';
+import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-files.js';
+import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
+import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
 import {
 	directionLevelSize,
 	type LightMapChecks,
