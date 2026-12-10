@@ -159,6 +159,12 @@ interface ImageTestSettings {
 	/** How far an image from another browser or device may stray from the real-GPU references. */
 	deviceTolerance?: Partial<Tolerance>;
 	/**
+	 * How far a device's own drawing may stray from the reference that the device keeps, on top of
+	 * `tolerance`, for a rasterizer whose rounding differs between the machines of that device's
+	 * class. The test's comment gives the measured spread and names the run that showed it.
+	 */
+	deviceReferenceTolerance?: Partial<Tolerance>;
+	/**
 	 * Browsers that cannot draw this test's picture, by the name the device record gives, such as
 	 * `Firefox`. The test's own comment says why and names the run that showed it. A run on such a
 	 * browser skips the picture and reports the skip, so one browser's rasteriser limit does not
@@ -284,6 +290,8 @@ export interface ImageRun {
 	/** The tolerance against SwiftShader's references, where it differs from `tolerance`. */
 	swiftShaderTolerance?: Tolerance;
 	deviceTolerance: Tolerance;
+	/** The tolerance against a device's own reference, where the test measures one. */
+	deviceReferenceTolerance?: Tolerance;
 	/** The run of the test's first mode on the same tier, whose pixels every other mode must match. */
 	sameAs?: string;
 	/** The switches that the run adds on SwiftShader alone, as `runIn` adds them. */
@@ -417,6 +425,13 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 					swiftShaderTolerance: { ...TOLERANCE, ...test.tolerance, ...test.swiftShaderTolerance },
 				}),
 				deviceTolerance: { ...DEVICE_TOLERANCE, ...test.deviceTolerance },
+				...(test.deviceReferenceTolerance && {
+					deviceReferenceTolerance: {
+						...TOLERANCE,
+						...test.tolerance,
+						...test.deviceReferenceTolerance,
+					},
+				}),
 				...(test.without && { without: test.without }),
 				...(index > 0 && { sameAs: idOf(modes[0]) }),
 				swiftShaderSwitches: swiftShaderSwitchesOf(test),
@@ -570,22 +585,29 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 		('environment' in place && place.environment === 'chromium-swiftshader'
 			? run.swiftShaderTolerance
 			: undefined) ?? run.tolerance;
-	// The mean bound comes from a spread measured between two runs. Only the two environments
-	// have one; a device's own references compare by their share until a device run measures
-	// theirs (D-465).
+	// The mean bound comes from a spread measured between two runs. Only the two environments and
+	// a device that records its own spread have one (D-465).
 	const borrowed = run.reference.test !== run.test || run.reference.tier !== run.tier;
-	const tolerance =
-		own && !('device' in place)
-			? borrowed
-				? {
-						...ownTolerance,
-						maxMeanDifference: Math.max(ownTolerance.maxMeanDifference, BORROWED_MEAN_DIFFERENCE),
-					}
-				: ownTolerance
-			: {
-					...(own ? ownTolerance : run.deviceTolerance),
-					maxMeanDifference: run.deviceTolerance.maxMeanDifference,
-				};
+	let tolerance: Tolerance;
+	if (own && !('device' in place)) {
+		tolerance = borrowed
+			? {
+					...ownTolerance,
+					maxMeanDifference: Math.max(ownTolerance.maxMeanDifference, BORROWED_MEAN_DIFFERENCE),
+				}
+			: ownTolerance;
+	} else if (own) {
+		// A device's own reference takes the spread that the test measured between the machines of
+		// that device's class. A test that measured none keeps the device's unbounded mean.
+		tolerance = {
+			...ownTolerance,
+			...run.deviceReferenceTolerance,
+			maxMeanDifference:
+				run.deviceReferenceTolerance?.maxMeanDifference ?? run.deviceTolerance.maxMeanDifference,
+		};
+	} else {
+		tolerance = run.deviceTolerance;
+	}
 	const reference = { file, others, tolerance };
 	if (!own && 'device' in place)
 		return {

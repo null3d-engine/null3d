@@ -81,6 +81,17 @@ const FAR_OUT_TOLERANCE = { threshold: 0, maxDiffRatio: 0.00005 };
 const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
 
 /**
+ * How far the Linux device's held frame may stray from its own reference. Firefox on CI's Linux
+ * machines draws with llvmpipe under a virtual display, and llvmpipe chooses its texture filtering
+ * path from the CPU's SIMD features. GitHub's hosted machines differ in those features, so the
+ * facades' anisotropic textures filter a little differently on each one. Two runs of commit
+ * 25bba4905 drew frames whose scene state and camera were identical, differing in 0.641% of the
+ * pixels, with red moving 0.92 levels on average; the default 0.100% share failed the second. A
+ * change of the picture moves far more: the cloud fix moved blue by 5.33 levels on average.
+ */
+const LLVMPIPE_DEVICE_REFERENCE_TOLERANCE = { maxDiffRatio: 0.01, maxMeanDifference: 2 };
+
+/**
  * The switch of tests that compare exact colors with another test's references, such as a scene far
  * out against its image at the origin. Half precision rounds colors differently, by one step in
  * most changed pixels, so these tests keep full precision even when a run turns half precision on
@@ -4006,6 +4017,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 					swiftShaderSwitches: [`count=${comparison.swiftShaderHoldCount}`],
 				}),
 				...(comparison.imageDevices?.[engine] && { devices: comparison.imageDevices[engine] }),
+				...(comparison.imageDevices?.[engine]?.includes('linux') && {
+					deviceReferenceTolerance: LLVMPIPE_DEVICE_REFERENCE_TOLERANCE,
+				}),
 			};
 			// A comparison that draws another's scene holds the same frame: its test shares that
 			// comparison's references.
