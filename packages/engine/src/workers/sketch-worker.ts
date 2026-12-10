@@ -34,6 +34,7 @@ import {
 	jobAsker,
 	setJobTasks,
 } from '../shared/task-host';
+import type { TaskWorkerHost } from '../shared/tasks';
 import type { TextureProgressFigures } from '../shared/texture-progress';
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
@@ -346,6 +347,10 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		panoramaHost()?.port(message.port);
 	} else if (message.type === 'panorama-failed') {
 		panoramaHost()?.failed(message.message);
+	} else if (message.type === 'task-port') {
+		taskHost()?.port(message.port);
+	} else if (message.type === 'task-failed') {
+		taskHost()?.failed(message.message);
 	} else if (message.type === 'inspect') {
 		// The inspection channel is a development build's: a release build answers that it has none.
 		try {
@@ -461,6 +466,14 @@ const PANORAMA_HOST = Symbol.for('null3d.panoramaWorkerHost');
 function panoramaHost(): PanoramaWorkerHost | undefined {
 	// As for the glTF loader: the panorama loader loads on the first HDR file.
 	return (globalThis as { [PANORAMA_HOST]?: PanoramaWorkerHost })[PANORAMA_HOST];
+}
+
+/** The key under which the on-demand loader's module holds the way to the task worker's port. */
+const TASK_HOST = Symbol.for('null3d.taskWorkerHost');
+
+/** The way to the task worker's port, which the loader's module registers when it loads. */
+function taskHost(): TaskWorkerHost | undefined {
+	return (globalThis as { [TASK_HOST]?: TaskWorkerHost })[TASK_HOST];
 }
 
 /** Destroys the device of an early start that no renderer took. */

@@ -1414,6 +1414,12 @@ interface WorkerEvents {
 	 * starts that worker and ends it, so it belongs to a thread that outlives the engine.
 	 */
 	panoramaWorker?(): void;
+	/**
+	 * The sketch thread asked for a port to the task worker that runs its tasks where no job worker
+	 * takes them. The page starts that worker and ends it, so it belongs to a thread that outlives
+	 * the engine.
+	 */
+	taskWorker?(): void;
 	/** A worker's script did not load, so the engine started a second copy from the same address. */
 	workerRestart?(role: string, script: string): void;
 	/** What a timed script's steps gave, after the sketch thread performed them in a hold. */
@@ -1643,6 +1649,9 @@ export class EngineWorker {
 						return;
 					case 'panorama-worker':
 						events.panoramaWorker?.();
+						return;
+					case 'task-worker':
+						events.taskWorker?.();
 						return;
 					case 'hold-script':
 						events.holdScript?.(reply.result);
@@ -2195,6 +2204,14 @@ function newPanoramaWorker(): Worker {
 	return new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
 		type: 'module',
 		name: 'null3d-panorama',
+	});
+}
+
+/** Constructs the page's task worker, in the form that bundlers read. */
+function newTaskWorker(): Worker {
+	return new Worker(new URL('../workers/task-worker.ts', import.meta.url), {
+		type: 'module',
+		name: 'null3d-tasks',
 	});
 }
 
@@ -2868,12 +2885,13 @@ async function startEngine(
 	 */
 	const startSharedWorker = (
 		start: () => Worker,
+		portType: 'gltf-port' | 'panorama-port' | 'task-port',
 		portOf: (
 			port: MessagePort,
-		) => Extract<SketchWorkerMessage, { type: 'gltf-port' | 'panorama-port' }>,
+		) => Extract<SketchWorkerMessage, { type: 'gltf-port' | 'panorama-port' | 'task-port' }>,
 		failedOf: (
 			message: string,
-		) => Extract<SketchWorkerMessage, { type: 'gltf-failed' | 'panorama-failed' }>,
+		) => Extract<SketchWorkerMessage, { type: 'gltf-failed' | 'panorama-failed' | 'task-failed' }>,
 		remember: (worker: Worker) => void,
 		forget: (worker: Worker) => void,
 	): void => {
@@ -2891,7 +2909,7 @@ async function startEngine(
 		}
 		remember(worker);
 		const channel = new MessageChannel();
-		worker.postMessage({ type: portOf(channel.port1).type, port: channel.port1 }, [channel.port1]);
+		worker.postMessage({ type: portType, port: channel.port1 }, [channel.port1]);
 		sketch.send(portOf(channel.port2), [channel.port2]);
 		watchWorkerError(worker, (message) => {
 			worker.terminate();
@@ -2977,6 +2995,7 @@ async function startEngine(
 			gltfHelper = undefined;
 			startSharedWorker(
 				newGltfWorker,
+				'gltf-port',
 				(port) => ({ type: 'gltf-port', port }),
 				(message) => ({ type: 'gltf-failed', message }),
 				(worker) => {
@@ -2992,6 +3011,7 @@ async function startEngine(
 			panoramaHelper = undefined;
 			startSharedWorker(
 				newPanoramaWorker,
+				'panorama-port',
 				(port) => ({ type: 'panorama-port', port }),
 				(message) => ({ type: 'panorama-failed', message }),
 				(worker) => {
@@ -2999,6 +3019,22 @@ async function startEngine(
 				},
 				(worker) => {
 					if (panoramaHelper === worker) panoramaHelper = undefined;
+				},
+			);
+		},
+		taskWorker: () => {
+			taskHelper?.terminate();
+			taskHelper = undefined;
+			startSharedWorker(
+				newTaskWorker,
+				'task-port',
+				(port) => ({ type: 'task-port', port }),
+				(message) => ({ type: 'task-failed', message }),
+				(worker) => {
+					taskHelper = worker;
+				},
+				(worker) => {
+					if (taskHelper === worker) taskHelper = undefined;
 				},
 			);
 		},
@@ -3177,6 +3213,11 @@ async function startEngine(
 	 * for the same reason as the glTF worker.
 	 */
 	let panoramaHelper: Worker | undefined;
+	/**
+	 * The task worker that runs the sketch thread's tasks where no job worker takes them. The page
+	 * starts it and ends it for the same reason as the glTF worker.
+	 */
+	let taskHelper: Worker | undefined;
 	/** The job workers that got the core, which a stop waits for. */
 	let jobsWithCore: readonly EngineWorker[] = [];
 	// While the browser measures the page's memory, this engine's idle job workers run their
@@ -3360,12 +3401,14 @@ async function startEngine(
 				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
 				canvasAnswer ? settleWithin(canvasAnswer, DRAWING_STOP_LIMIT_MS) : true,
 			]);
-			// The glTF and panorama workers belong to the page, which outlives this engine, so the
-			// stop ends them here rather than from the sketch thread that asked for them.
+			// The glTF, panorama and task workers belong to the page, which outlives this engine, so
+			// the stop ends them here rather than from the sketch thread that asked for them.
 			gltfHelper?.terminate();
 			gltfHelper = undefined;
 			panoramaHelper?.terminate();
 			panoramaHelper = undefined;
+			taskHelper?.terminate();
+			taskHelper = undefined;
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
 			// close both ends and let go of the channels.

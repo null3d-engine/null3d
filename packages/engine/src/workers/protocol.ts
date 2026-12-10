@@ -215,6 +215,12 @@ export type WorkerReply =
 	 */
 	| { type: 'panorama-worker' }
 	/**
+	 * The sketch thread asks the page for a port to the task worker that runs its tasks where no
+	 * job worker takes them. The page starts that worker and ends it, so it belongs to a thread
+	 * that outlives the engine.
+	 */
+	| { type: 'task-worker' }
+	/**
 	 * A permutation word that the drawing thread's pipelines reached while it recorded, sent as it
 	 * arrives so a live page streams its growing set to the tool that records it.
 	 */
@@ -401,6 +407,14 @@ export type SketchWorkerMessage =
 	| { type: 'panorama-port'; port: MessagePort }
 	/** The page's panorama worker did not start, so the loads that wait for a read fail. */
 	| { type: 'panorama-failed'; message: string }
+	/**
+	 * The page starts the task worker that runs the thread's tasks where no job worker takes them,
+	 * and hands this thread a port to it through `task-port`. That worker belongs to the page,
+	 * which outlives the engine.
+	 */
+	| { type: 'task-port'; port: MessagePort }
+	/** The page's task worker did not start, so the tasks that wait fail. */
+	| { type: 'task-failed'; message: string }
 	/**
 	 * The job workers that started, by index, which the on-demand loader sends its tasks to. A
 	 * worker whose script or its core did not load is absent, and takes no task.

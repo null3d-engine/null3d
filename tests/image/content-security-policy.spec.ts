@@ -103,8 +103,8 @@ const WORKER_RUNS = 20;
 /**
  * Starts `path` in fresh browser contexts, as each test starts its own, and gives back the workers
  * that no close event reached once the page published its result, which it does after `destroy()`
- * resolved, and the names of every worker that started. `keeps` names a worker that the engine
- * keeps for the next engine.
+ * resolved, and the runs that did not start the worker that `expects` names. `keeps` names a worker
+ * that the engine keeps for the next engine.
  *
  * A worker that stays alight holds its thread and its memory for the rest of the page's life, and a
  * command that reaches its session can wait with no time limit. Each run starts its own context
@@ -116,19 +116,26 @@ async function leakedAfterStop(
 	baseURL: string,
 	path: string,
 	keeps: (name: string) => boolean,
-): Promise<{ leaked: string[]; started: string[] }> {
+	expects?: { name: string; match: (name: string) => boolean },
+	/** Serves no job worker's script, so the sketch thread falls back to the task worker. */
+	blockJobWorkers = false,
+	/** Ignores the engine's own reports, as the failed job workers make them. */
+	allowEngineErrors = false,
+): Promise<{ leaked: string[]; missing: string[] }> {
 	/** The workers that were still open when `destroy()` had resolved, by run. */
 	const leaked: string[] = [];
-	const started = new Set<string>();
+	/** The runs in which the worker that `expects` names did not start. */
+	const missing: string[] = [];
 	for (let run = 0; run < WORKER_RUNS; run++) {
 		const context = await browser.newContext({ baseURL });
 		const page = await context.newPage();
 		const violations = await withPolicy(page, STRICT_POLICY_WITH_DATA);
+		// Registered after the policy's route, so it answers a job worker's script first.
+		if (blockJobWorkers) await page.route(/job-worker[^/]*\.js$/, (route) => route.abort());
 		const workers: { name: string; closed?: number }[] = [];
 		page.on('worker', (worker) => {
 			const entry: { name: string; closed?: number } = { name: workerName(worker) };
 			workers.push(entry);
-			started.add(entry.name);
 			worker.on('close', () => {
 				entry.closed = Date.now();
 			});
@@ -136,7 +143,12 @@ async function leakedAfterStop(
 		await page.goto(path);
 		const result = await pageResult<{ error?: string }>(page, 60_000);
 		expect(result.error).toBeUndefined();
-		expect(violations).toEqual([]);
+		const reported = allowEngineErrors
+			? violations.filter((message) => !message.startsWith('EngineError: '))
+			: violations;
+		expect(reported).toEqual([]);
+		if (expects && !workers.some((worker) => expects.match(worker.name)))
+			missing.push(`run ${run}: no ${expects.name} worker`);
 		const open = () => workers.filter((w) => w.closed === undefined && !keeps(w.name));
 		const until = Date.now() + 5_000;
 		while (open().length > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
@@ -150,42 +162,67 @@ async function leakedAfterStop(
 		endRoutes(context);
 		await context.close();
 	}
-	return { leaked, started: [...started].sort() };
+	return { leaked, missing };
 }
 
 /** The worker that holds the canvas stays for the next engine, which draws on it. */
 const keepsCanvas = (name: string) => /render-worker/.test(name);
 
+const sketchWorker = { name: 'sketch', match: (name: string) => /sketch-worker/.test(name) };
+const panoramaWorker = { name: 'panorama', match: (name: string) => /panorama-worker/.test(name) };
+const taskWorker = { name: 'task', match: (name: string) => /task-worker/.test(name) };
+
 test('a stopped engine ends every worker except the one that keeps its canvas, pipelined', async ({
 	browser,
 }) => {
 	test.setTimeout(10 * 60_000);
-	const { leaked, started } = await leakedAfterStop(
+	const { leaked, missing } = await leakedAfterStop(
 		browser,
 		baseURLOf(),
 		'ktx2-files.html?gpu=webgl2&decoders',
 		keepsCanvas,
+		sketchWorker,
 	);
-	expect(started.some((name) => /sketch-worker/.test(name))).toBe(true);
+	expect(missing).toEqual([]);
 	expect(leaked).toEqual([]);
 });
 
 /**
- * The sketch thread reads an HDR file through a panorama worker. The thread starts that worker as
- * its child, so a stop that ends both can leave the thread attached in Chrome, as the glTF worker
- * once did. The page owns the worker now, and stops it with the engine.
+ * The sketch thread reads an HDR file through a panorama worker. A worker that the thread starts
+ * is its child, so a stop that ends both can leave the thread attached in Chrome, as the glTF
+ * worker once did. The page owns the worker now, and stops it with the engine.
  */
-test('a stopped engine ends the panorama worker that its sketch thread started, pipelined', async ({
+test('a stopped engine ends the panorama worker that read its HDR file, pipelined', async ({
 	browser,
 }) => {
 	test.setTimeout(10 * 60_000);
-	const { leaked, started } = await leakedAfterStop(
+	const { leaked, missing } = await leakedAfterStop(
 		browser,
 		baseURLOf(),
 		'ktx2-files.html?gpu=webgl2&decoders&environment',
 		keepsCanvas,
+		panoramaWorker,
 	);
-	expect(started.some((name) => /panorama-worker/.test(name))).toBe(true);
+	expect(missing).toEqual([]);
+	expect(leaked).toEqual([]);
+});
+
+/**
+ * In low-latency mode the sketch worker keeps the canvas, so it outlives the engine that read the
+ * HDR file. The page still ends the panorama worker, and the sketch worker stays for the next one.
+ */
+test('a stopped engine ends the panorama worker but keeps its canvas, low latency', async ({
+	browser,
+}) => {
+	test.setTimeout(10 * 60_000);
+	const { leaked, missing } = await leakedAfterStop(
+		browser,
+		baseURLOf(),
+		'ktx2-files.html?gpu=webgl2&decoders&environment&latency=low',
+		(name) => /sketch-worker/.test(name),
+		panoramaWorker,
+	);
+	expect(missing).toEqual([]);
 	expect(leaked).toEqual([]);
 });
 
@@ -195,12 +232,33 @@ test('a stopped engine ends the panorama worker that its sketch thread started, 
  */
 test('a stopped engine ends every worker, single-threaded', async ({ browser }) => {
 	test.setTimeout(10 * 60_000);
-	const { leaked, started } = await leakedAfterStop(
+	const { leaked, missing } = await leakedAfterStop(
 		browser,
 		baseURLOf(),
 		'ktx2-files.html?gpu=webgl2&decoders&threads=off',
 		() => false,
+		taskWorker,
 	);
-	expect(started.some((name) => /task-worker/.test(name))).toBe(true);
+	expect(missing).toEqual([]);
+	expect(leaked).toEqual([]);
+});
+
+/**
+ * A pipelined page starts a task worker on the sketch thread only where no job worker takes the
+ * thread's tasks. Serving no job worker's script reaches that path, as a browser that refuses the
+ * workers does. The page owns and ends the task worker; the engine reports the failed job workers.
+ */
+test('a stopped engine ends the task worker that ran its tasks, pipelined', async ({ browser }) => {
+	test.setTimeout(10 * 60_000);
+	const { leaked, missing } = await leakedAfterStop(
+		browser,
+		baseURLOf(),
+		'ktx2-files.html?gpu=webgl2&decoders',
+		keepsCanvas,
+		taskWorker,
+		true,
+		true,
+	);
+	expect(missing).toEqual([]);
 	expect(leaked).toEqual([]);
 });
