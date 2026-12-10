@@ -426,6 +426,20 @@ describe('the reference of a run', () => {
 		});
 	});
 
+	it("takes the spread that a device's machines measured between them", () => {
+		const [measured] = imageRuns([
+			{
+				...(TESTS[2] as ImageTest),
+				deviceReferenceTolerance: { maxDiffRatio: 0.01, maxMeanDifference: 2 },
+			},
+		]);
+		expect(referenceOf(measured as ImageRun, IPAD)).toEqual({
+			file: 'ipad/webgpu/grid.png',
+			others: [],
+			tolerance: { ...TOLERANCE, maxDiffRatio: 0.01, maxMeanDifference: 2 },
+		});
+	});
+
 	it('is the references of another device with the same GPU, for a device that shares them', () => {
 		const [shared] = imageRuns([
 			{ ...(TESTS[0] as ImageTest), tiers: ['webgl2'], devices: ['sm-s926b', 'sm-s921b'] },
