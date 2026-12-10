@@ -170,8 +170,9 @@ run('lightmap-debug', async () => {
 		}
 		return before;
 	};
-	// Sends each message to the sketch, waits until it has answered each, and reads the frame.
-	const after = async (...messages: string[]): Promise<Frame> => {
+	// Sends each message to the sketch and waits until it has answered each. A message that only
+	// changes the scene needs no frame of its own: the next capture draws the change.
+	const send = async (...messages: string[]): Promise<void> => {
 		for (const message of messages) {
 			const answered = settled + 1;
 			engine.postToSketch(message);
@@ -183,6 +184,10 @@ run('lightmap-debug', async () => {
 			const failure = failures[0];
 			if (failure !== undefined) throw new Error(`the sketch failed: ${failure}`);
 		}
+	};
+	// Sends each message to the sketch, waits until it has answered each, and reads the frame.
+	const after = async (...messages: string[]): Promise<Frame> => {
+		await send(...messages);
 		return steady();
 	};
 
@@ -316,7 +321,7 @@ run('lightmap-debug', async () => {
 			};
 		}
 		if (channelsPart !== '1') {
-			await after('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
+			await send('material:mapped', 'environment:room', 'light:off', 'grid:off', 'view:lit');
 			// The materials' checks compare the grid's share with the environment's, so this part
 			// reads that share too.
 			const shareOnly = await probeAt(shareX, shareRow);
@@ -324,15 +329,15 @@ run('lightmap-debug', async () => {
 			// The grid's light joins the total but not the numerator.
 			const gridOnlyFrame = await after('environment:off', 'grid:on', 'view:environment-share');
 			const gridOnly = await probeAt(shareX, shareRow);
-			await after('view:lit');
+			await send('view:lit');
 			const gridRoom = await after('environment:room', 'view:environment-share');
 			const gridRoomShare = await probeAt(shareX, shareRow);
 			// A metal takes no grid diffuse light, so the probe does not name the grid for it.
 			const metalGrid = await (async () => {
-				await after('material:metal', 'view:environment-share');
+				await send('material:metal', 'view:environment-share');
 				return probeAt(shareX, shareRow);
 			})();
-			await after('view:lit', 'grid:off', 'environment:off', 'material:mapped');
+			await send('view:lit', 'grid:off', 'environment:off', 'material:mapped');
 			channels.grid = {
 				only: gridOnly.environmentShare,
 				onlyByte: framePixel(gridOnlyFrame, shareX, shareRow)[0],
@@ -350,7 +355,7 @@ run('lightmap-debug', async () => {
 			const holeAt = Math.floor(maskFrame.height * 0.8);
 			const solidAt = Math.floor(maskFrame.height * 0.2);
 			const maskProbe = await probeAt(shareX, holeAt);
-			await after('view:lit');
+			await send('view:lit');
 			channels.mask = {
 				litHole: framePixel(maskLit, shareX, holeAt),
 				hole: framePixel(maskFrame, shareX, holeAt),
@@ -362,14 +367,14 @@ run('lightmap-debug', async () => {
 			// shows what the probe read.
 			const coatFrame = await after('material:coat', 'environment:room', 'view:environment-share');
 			const coatProbe = await probeAt(shareX, shareRow);
-			await after('view:lit');
+			await send('view:lit');
 			const vertexFrame = await after(
 				'material:vertex',
 				'environment:room',
 				'view:environment-share',
 			);
 			const vertexProbe = await probeAt(shareX, shareRow);
-			await after('view:lit', 'light:off', 'environment:off');
+			await send('view:lit', 'light:off', 'environment:off');
 			channels.coat = {
 				share: coatProbe.environmentShare,
 				byte: framePixel(coatFrame, shareX, shareRow)[0],
@@ -383,9 +388,9 @@ run('lightmap-debug', async () => {
 
 			// A sheen, light through the surface and weighted blending each name their limit.
 			const limitProbe = async (message: string) => {
-				await after(message, 'environment:room', 'view:environment-share');
+				await send(message, 'environment:room', 'view:environment-share');
 				const probe = await probeAt(shareX, shareRow);
-				await after('view:lit');
+				await send('view:lit');
 				return probe;
 			};
 			channels.sheen = { limits: (await limitProbe('material:sheen')).limits };
@@ -393,15 +398,15 @@ run('lightmap-debug', async () => {
 			channels.weighted = { limits: (await limitProbe('material:weighted')).limits };
 
 			// A batch row with values of its own, which the channel's build leaves out.
-			await after('material:mapped', 'environment:off', 'view:lightmap-weight', 'batch:on');
+			await send('material:mapped', 'environment:off', 'view:lightmap-weight', 'batch:on');
 			const rowProbe = await probeAt(shareX, shareRow);
-			await after('batch:off', 'view:lit');
+			await send('batch:off', 'view:lit');
 			channels.rowValues = { limits: rowProbe.limits };
 
 			// A parallax pair draws its channel and reports a weight.
 			const parallaxFrame = await after('material:parallax', 'view:lightmap-weight');
 			const parallaxProbe = await probeAt(shareX, shareRow);
-			await after('view:lit');
+			await send('view:lit');
 			channels.parallax = {
 				weight: parallaxProbe.weight,
 				byte: framePixel(parallaxFrame, shareX, shareRow)[0],
@@ -413,12 +418,12 @@ run('lightmap-debug', async () => {
 			const placeY = Math.floor(sized.height * 0.7);
 			const placeX = Math.floor(sized.width * 0.7);
 			const shiftedX = Math.floor(sized.width * 0.6);
-			await after('material:mapped', 'view:lit');
+			await send('material:mapped', 'view:lit');
 			const mappedAtPlace = await probeAt(placeX, placeY);
 			const mappedAtShifted = await probeAt(shiftedX, placeY);
-			await after('material:placed');
+			await send('material:placed');
 			const placedAtPlace = await probeAt(placeX, placeY);
-			await after('material:mapped');
+			await send('material:mapped');
 			channels.placed = {
 				placed: placedAtPlace.radiance,
 				mappedAtShifted: mappedAtShifted.radiance,
@@ -432,8 +437,8 @@ run('lightmap-debug', async () => {
 				((LIGHT_MAP.patch.x + LIGHT_MAP.patch.w / 2) / LIGHT_MAP.width) * scaledView.width,
 				((LIGHT_MAP.patch.y + LIGHT_MAP.patch.h / 2) / LIGHT_MAP.height) * scaledView.height,
 			);
-			await after('view:lit');
-			const patchBox = pixelsOf(LIGHT_MAP.patch, TEXEL_PIXELS);
+			await send('view:lit');
+			const patchBox = pixelsOf(LIGHT_MAP.patch, Math.round(scaledView.width / LIGHT_MAP.width));
 			let scaledRed = 0;
 			for (let y = patchBox.y0; y < patchBox.y1; y++)
 				for (let x = patchBox.x0; x < patchBox.x1; x++)
@@ -456,7 +461,14 @@ run('lightmap-debug', async () => {
 			channels.paused = pausedError;
 		}
 		await engine.destroy();
-		return { tier: engine.capabilities.tier, channels, failures };
+		// The page's whole time, which the test holds to its budget so a slow page fails with its
+		// figure rather than at the job's clock.
+		return {
+			tier: engine.capabilities.tier,
+			channels,
+			failures,
+			pageMs: Math.round(performance.now()),
+		};
 	}
 
 	// The switches: each moves the lit frame, and giving it back restores the frame.
