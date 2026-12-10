@@ -44,6 +44,14 @@ that never draws them from paying?
   flat layer, driven by the same settings. The lights, the shadows and the fog therefore keep the
   meaning that a page's settings had: the sun's and moon's light on the clouds, the cloud's shade
   overhead and the air's fade at the horizon.
+- **Each sky feeds the march light on its own scale.** The march's extinction removes nine units of
+  light per unit of density while its scattering adds 1.6, so an opaque cloud reflects
+  `CLOUD_REFLECTANCE` of the light it takes in. The analytic sky's own light is large enough that
+  its march stays bright at that reflectance.
+  The physical sky feeds the march its own radiance, the light of the scene rather than a model
+  value, so `sky_volume_physical.wgsl` and `sky_volume_panorama.wgsl` scale it by the reciprocal.
+  Without it the physical clouds reflect a fifth of their light and draw dark over the bright sky;
+  the flat layer reflects nearly all of it, and the tier keeps that look.
 
 ## Data
 
@@ -69,6 +77,12 @@ light, and its edge is a cut line. The march gives the deck a height. A cloud's 
 light, its base stays in shade, and its edge breaks into billows. A light behind it rims that edge.
 The same settings put the cloud in the same place on both tiers. They give it the same size too, so
 the choice moves the look and not the scene.
+
+A cloud on either tier carries the same light. Over the top two-fifths of the physical clouds scene
+the march draws 0.94 of the flat layer's brightness on a Mac's WebGPU, and 0.32 without the
+reciprocal of the march's reflectance. `tests/image/physical-cloud-brightness.spec.ts` draws both
+and measures the ratio. A light that leaves the physical clouds dark then fails before any reference
+picture can record it.
 
 The tier's own cost is inside the High preset's budget on the devices measured. No effect is
 dropped to meet a frame budget. A device that cannot hold it lowers its preset, as the governor and

@@ -9,7 +9,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march}
+#import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march}
 
 struct Step {
     size: u32,
@@ -69,9 +69,18 @@ fn fs_panorama(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let center = (2.0 * at.texel + 1.0) / f32(params.size) - 1.0;
     let direction = normalize(face_direction(at.face, center.x, center.y));
     // The clouds' light is the sky's own color, brighter as their light, and the sky overhead
-    // lights them as it does the core sky's flat layer.
+    // lights them as it does the core sky's flat layer. The light is the panorama's own radiance,
+    // so it takes the reciprocal of the march's reflectance to keep the map's clouds as bright as
+    // the view's.
+    let reflectance = 1.0 / CLOUD_REFLECTANCE;
     let light =
-        CloudLight(vec3f(0.0, 1.0, 0.0), base * 1.4, vec3f(0.0, 1.0, 0.0), vec3f(0.0), base);
+        CloudLight(
+            vec3f(0.0, 1.0, 0.0),
+            base * (1.4 * reflectance),
+            vec3f(0.0, 1.0, 0.0),
+            vec3f(0.0),
+            base * reflectance,
+        );
     let field = CloudField(sky_settings.clouds, sky_settings.cloud_place.xy);
     let seed = bitcast<u32>(position.x) ^ (bitcast<u32>(position.y) << 16u);
     let clouds = cloud_march(direction, light, field, min(u32(params.cloud_steps), 16u), seed);
