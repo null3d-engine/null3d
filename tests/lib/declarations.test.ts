@@ -4,7 +4,7 @@ import { PACKAGES } from '../../tools/lib/packages.ts';
 import { declarationFaults } from './declarations.ts';
 
 const ENGINE = new URL('../../packages/engine/', import.meta.url);
-const BAKED_LIGHT = new URL('baked-light/', ENGINE);
+const BAKED_LIGHT = new URL('../../packages/baked-light/', import.meta.url);
 
 /** The engine's shipped modules that ship a declaration file beside them, by folder. */
 function declaredModules(): Map<string, string[]> {
@@ -36,6 +36,9 @@ test('each module that the engine ships with a declaration file declares what it
 	});
 	for (const [folder, names] of folders)
 		expect(declarationFaults(new URL(folder, ENGINE), names)).toEqual([]);
+	expect(declarationFaults(BAKED_LIGHT, ['half-float', 'payload', 'placement', 'stats'])).toEqual(
+		[],
+	);
 });
 
 test('the declaration check finds a wrong return type, a wrong constant and an export on one side alone', () => {

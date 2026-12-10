@@ -46,8 +46,9 @@ The format's own records and code:
 
 - [D-243](D-243-baked-light-format.md) gives the probe grid's members and the marker.
 - [D-412](D-412-split-baked-light-format.md) gives the light map's split payloads and `scale`.
-- `requireVersion` and `requireFeatures` in `packages/engine/baked-light/payload.js` apply the
-  rule. `KNOWN_FEATURES` names the features that this reader understands; it is empty today.
+- `requireVersion` and `requireFeatures` in `packages/baked-light/payload.js` apply the rule.
+  `packages/engine/baked-light/payload.js` is a one-line re-export shim. `KNOWN_FEATURES` names
+  the features that this reader understands; it is empty today.
 - `packages/engine/src/scene/baked-light.test.ts` checks a window with a previous major, an
   unknown required feature, an empty list and a list that is not names.
 

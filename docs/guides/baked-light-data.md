@@ -28,7 +28,7 @@ The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/
 
 A probe grid file is one JSON file with its coefficients in base64. A light map file is a small metadata file, with its radiance and direction texels in binary files beside it.
 
-A file is JSON. The reader and writer are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). Three members come first:
+A file is JSON. A probe grid's reader and writer are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). A light map's format contract and reader are in [`@null3d/baked-light/payload`](https://github.com/null3d-engine/null3d/blob/main/packages/baked-light/payload.js), which the engine uses. Three members come first:
 
 | Member | Value |
 | --- | --- |
@@ -114,6 +114,7 @@ A light map file is a small metadata file. It names two binary files beside it: 
 | `width`, `height` | The radiance's texels across and down: whole numbers of 1 or more |
 | `encoding` | `rgb8`, three bytes per texel in sRGB, or `rgba16float`, eight bytes per texel as little-endian half floats in linear light |
 | `scale` | Optional. The factor of each radiance channel's linear value, a finite number of 0 or more. The default is 1. An `rgb8` map applies it where materials sample the map. An `rgba16float` map stores its values times the factor |
+| `minRadiance` | Optional. The least light that a covered texel decodes to, in linear light after `scale`, as the encoder records it. The reader keeps it in `metadata` and applies nothing. `assets lightmap-report` prints it as the recorded floor |
 | `directionWidth`, `directionHeight` | Optional. The direction payload's texels across and down. The engine samples the payload to half the radiance's sides. The default is the radiance's `width` and `height` |
 | `radianceFile` | The radiance file's name, relative to the metadata file's address |
 | `directionFile` | Optional. The direction file's name, relative to the metadata file's address |
@@ -144,16 +145,27 @@ colour, so one bake lights every material that takes it.
    bake.
 3. Set the margin to about 4 texels. The encoder writes zero outside the chart, so it replaces
    the bake margin; the engine's load pads the chart's edge. The margin is therefore optional.
-4. Bake to a 32-bit float linear OpenEXR. The encoder reads the EXR's first row as the row that a
-   glTF mesh samples at v = 0, which is the image's top row. Blender's bake and its
-   glTF export already agree on that row. The fixture in `tests/pages/assets/light/lightmap-bake`
-   proves it: the light stands over one corner, and its brightest texel is in the first payload row.
+4. Bake to a 32-bit float OpenEXR that holds scene-linear radiance. The encoder takes the file's
+   values as linear light, so a display transform would encode every texel too dark. Blender's
+   `save_render` writes the bake buffer itself, and a plain image save runs the display transform.
+   The encoder reads the EXR's first row as the row that a glTF mesh samples at v = 0, which is
+   the image's top row. Blender's bake and its glTF export already agree on that row. The fixture
+   in `tests/pages/assets/light/lightmap-bake` proves it: the light stands over one corner, and its
+   brightest texel is in the first payload row.
 5. Encode the bake. The model's light map coordinates give the chart mask, and the command writes
    the metadata, the radiance payload and, with a direction, the direction payload:
 
 ```bash
 bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --gltf bake/model.glb
 ```
+
+   The mask keeps a hidden face's chart, because a bake wrote its texels. A `--min-radiance` floor
+   lifts the darkest covered texels. The scale is bounded by the atlas's peak, so a floor below the
+   peak keeps the page's variation.
+
+   An atlas with no lit texel takes the floor as its scale, so its file decodes to the floor. When
+   the peak sets the scale the command says so, and a floor at or above the peak is refused with
+   both values named.
 
 6. Blender cannot bake a light's direction. Trace it from the model's light map coordinates and
    the lights, then encode it with the radiance:
@@ -166,6 +178,26 @@ bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --
 The direction command reads the model's `KHR_lights_punctual` lights. A model with no such lights
 takes a small light list with `--lights`, whose lights are placeable by hand. The tracer casts a
 shadow with every drawn triangle, so a wall without light map coordinates still blocks the light.
+It leaves out a hidden face, so only drawn triangles cast shadows.
+
+### Which files hold linear light
+
+A file that holds scene-linear radiance stores the light's measured values. A display-encoded file
+stores values that a screen transform made for viewing. A reader that takes such bytes as linear
+encodes the light too dark. The tools split as this table shows:
+
+| Tool or file | What it reads or writes | Light that it holds |
+| --- | --- | --- |
+| `bunx @null3d/cli assets lightmap encode` | reads a radiance EXR and, with `--direction`, a direction EXR | scene-linear radiance and direction vectors; it writes `rgb8` or `rgba16float` payloads |
+| `bunx @null3d/cli assets lightmap direction` | reads a model and its lights; writes a metadata file and a direction payload | no EXR; three signed bytes for each direction texel |
+| `bunx @null3d/cli assets env` | reads a Radiance (`.hdr`) or OpenEXR (`.exr`) image | scene-linear radiance, which it filters into a KTX2 environment |
+| `bunx @null3d/cli assets lightmap-report` | reads a light map's metadata and payloads | `rgb8` sRGB bytes or `rgba16float` linear half floats; never an EXR |
+| `bunx @null3d/cli assets lightmap-diff` | reads two light maps' metadata and payloads | the same as the report; never an EXR |
+| `tools/lightmap-bake/bake.py` | writes `radiance.exr` with `save_render` | scene-linear radiance |
+
+The fixture folder also holds `radiance-srgb.exr`, the same bake saved through the display
+transform. It is a negative fixture: the test encodes it and checks that the result is far darker
+than the analytic light. A file saved that way is not a valid input.
 
 ### The brightness of a Cycles bake
 
@@ -269,9 +301,13 @@ Each also counts the radiance's texels with a channel that is not finite, such a
 
 `report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
 
-The figures come from `@null3d/engine/light-map-stats`. That module imports only files of its own folder, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
+The format contract is published as `@null3d/baked-light@0.2.8`. Its entry points are `@null3d/baked-light/payload`, `/stats`, `/half-float` and `/placement`. The package has no dependencies and needs no engine.
 
-The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `radianceZeros` gives the zero figures that W1440 reads, without the near-black count, which a development load leaves out. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. Its `lightMapShape` gives the sizes that the memory figures read.
+The engine's public subpaths `@null3d/engine/light-map-stats` and `@null3d/engine/light-map-placement` are unchanged. Its old module files re-export the package, so no existing user import changes. A CDN build needs no new import-map entry, because it rewrites the engine's package imports to relative addresses.
+
+The figures come from `@null3d/baked-light/stats`. The package depends on nothing outside itself, so a Node tool can import it to compute the same figures from the files. Its `lightMapReport` gives the report that a load gives.
+
+The module's `zeroRegions` lists the holes whose texels W1440 counts, each with its texels and span, and gives the hole of each texel. Its `radianceZeros` gives the zero figures that W1440 reads, without the near-black count, which a development load leaves out. Its `lightMapFindings` judges the figures by the loader's rules for W1440, W1441 and W1442. The file contract and its reader are in `@null3d/baked-light/payload`: its `lightMapShape` gives the sizes that the memory figures read.
 
 The module's `sampleRadiance` reads the radiance as the GPU's filter does, and `bilinearTexels` gives the four texels and the weights that the filter blends. Its `sampleDirection`, given the map's encoding, reads a direction as the shader does after the texture's rounding.
 
@@ -283,9 +319,11 @@ The module's `radianceDiff` compares two maps' radiance as the engine draws it. 
 
 A texel with a channel that is not finite does not compare, and the figures count it for each map. Its `directionDiff` compares two direction files over the texels under lit radiance. It counts the turns past a threshold and the texels that became or stopped being zero.
 
-The same module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
+The payload module holds the reader that the engine's loader uses. Its `readLightMap` reads a metadata file's text and refuses each file that `loadLightMap` refuses, with the same message. Its `readLightMapPayloads` gives the levels that the loader uploads: the padded radiance, and the direction padded and resampled. A tool that reads a map through them sees what the page sees.
 
-The module's `payloadAddress` finds a page as the loader does. It reads the page's name as an address from the metadata file's address. So a name may hold folders, a query or escapes, or be a whole address on another site.
+The payload module's `payloadAddress` finds a page as the loader does. It reads the page's name as an address from the metadata file's address. So a name may hold folders, a query or escapes, or be a whole address on another site.
+
+`@null3d/baked-light/half-float` holds `toHalfFloat` and `halfToFloat`, for a tool that writes an `rgba16float` page.
 
 ```ts
 const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1, report: true });
@@ -388,6 +426,19 @@ A bake meets this page's contract in brightness, not in exact zeros. Every texel
 A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the file's decoded units.
 
 The direction is a unit vector over the whole page that a face can sample. A shorter vector leans toward the mesh's normal, and one below the surface is mirrored into it. A broken direction then shades the relief from another side instead of turning the baked light off. [What the loader checks](#what-the-loader-checks) names the faults that break the contract.
+
+<details>
+<summary>Technical details: the tests that hold this contract</summary>
+
+`packages/cli/src/assets/lightmap.test.ts` checks the contract in CI, without Blender:
+
+- The Blender fixture encodes to a payload whose texel matches the analytic light of its point light.
+- The display-encoded fixture encodes far too dark, which proves that the reader takes the EXR as linear.
+- A conformance test builds a model with a known chart. It traces a direction from one point light, encodes the map with a floor, reports it, and reads it with the loader's own reader. The radiance clears the floor, and the direction follows the surface's normal.
+
+The last test ties the encoder, the report and the loader to one file. A change to any one breaks it.
+
+</details>
 
 ## The least light a map draws
 
@@ -492,6 +543,8 @@ A black patch that survives a change of scene light, probe grid and direction co
 | A light map lands in the wrong place on one mesh | The mesh lacks the map's second set of texture coordinates | W1443 | `scene.lightingReport()`; load the map with `uvSet: 0` when the bake used the first set |
 | A lit surface darkens twice under baked light | Shading is painted into the base color map | The texture audit's dark share; no warning code | [`assets texture-audit`](../cli/null3d.md#assets-texture-audit), and its `--fail-dark-share` |
 
+To run the scene's lighting check on the project's page, with no test code, run `bunx @null3d/cli lighting-report`. It opens the page headless, waits for the scene to settle, and fails the run for W1446, W1443 or W1447 ([lighting-report](../cli/null3d.md#lighting-report)).
+
 The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
 
 Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
@@ -557,7 +610,7 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - The texture keeps the file's bytes, and the material decodes its RGBM texels: each color is multiplied by the texel's alpha times 8, then the sRGB transfer turns it linear. The texture is read in linear color for that reason.
 - The map reads the second texture coordinates. A mesh without a second set reads its first, as Needle's viewer does.
 - The renderer's `lightmapScaleOffset` places the bake, and Needle's offset counts rows from the top, so the vertical offset flips in the engine.
-- The engine reads the renderer and its placement with `needleLightMap` and `needlePlacement` from `@null3d/engine/light-map-placement`. That module is plain JavaScript that imports nothing, so a Node tool can place the bake as the engine does.
+- The engine reads the renderer and its placement with `needleLightMap` and `needlePlacement` from `@null3d/baked-light/placement`. That module is plain JavaScript that imports nothing, so a Node tool can place the bake as the engine does. The engine re-exports it as `@null3d/engine/light-map-placement`, which keeps that address working.
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.

@@ -106,6 +106,13 @@ export const CDN_ADDONS: readonly string[] = [
 ];
 
 /**
+ * The workspace packages that the engine imports and that a page with no build step needs beside
+ * it, each under `packages/<name>/`. Their code names them by package name, which no page or
+ * worker resolves without a bundler, so the build makes those addresses relative.
+ */
+export const CDN_SHARED: readonly string[] = ['baked-light'];
+
+/**
  * The file beside the build folder that names the engine files it was made from, so a run whose
  * engine sources have not changed copies nothing. It stays outside the folder, which a page's host
  * publishes as it is.
@@ -140,6 +147,9 @@ export interface CdnOptions {
 	readonly urlSwitches?: boolean;
 }
 
+/** True for a file of code that a page or a worker loads as a module. */
+const isCode = (path: string) => path.endsWith('.js') || path.endsWith('.mjs');
+
 /**
  * A hash of the files that the build copies and of the sources that it compiles, so a second run
  * in the same checkout writes nothing. Sizes and times are enough: the compile rewrites every file
@@ -153,14 +163,16 @@ export function cdnSourcesHash(root: string): string {
 		const stat = statSync(file);
 		hash.update(`${path}\0${stat.size}\0${stat.mtimeMs}\n`);
 	};
-	const addFolder = (folder: string) => {
-		for (const path of walkFiles(root, folder)) addFile(path);
+	const addFolder = (folder: string, keep?: (path: string) => boolean) => {
+		for (const path of walkFiles(root, folder, keep)) addFile(path);
 	};
 	addFile('tools/lib/cdn.ts');
 	// The build compiles `lib` from the source, and copies the other folders as they are.
 	addFolder(`${ENGINE}/src`);
 	for (const folder of CDN_FOLDERS) if (folder !== 'lib') addFolder(`${ENGINE}/${folder}`);
 	addFile(`${ENGINE}/THIRD-PARTY-NOTICES.txt`);
+	// A shared package ships only its JavaScript, so its declarations and licence do not count.
+	for (const name of CDN_SHARED) addFolder(`packages/${name}`, isCode);
 	for (const name of CDN_ADDONS) {
 		addFolder(`packages/${name}/src`);
 		// The files that an add-on loads by address, such as the terrain builder's WebAssembly.
@@ -218,11 +230,12 @@ function filesUnder(dir: string): CdnFile[] {
  */
 export function packageEntries(root: string): Record<string, string> {
 	const entries: Record<string, string> = {};
-	for (const name of ['engine', ...CDN_ADDONS]) {
+	for (const name of ['engine', ...CDN_SHARED, ...CDN_ADDONS]) {
 		const manifest = JSON.parse(
 			readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'),
 		) as { exports?: Record<string, string | { default?: string }> };
-		const folder = name === 'engine' ? '' : `addons/${name}/`;
+		const folder =
+			name === 'engine' ? '' : CDN_SHARED.includes(name) ? `packages/${name}/` : `addons/${name}/`;
 		for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
 			const file = typeof target === 'string' ? target : target.default;
 			if (file === undefined || !file.endsWith('.js')) continue;
@@ -272,9 +285,6 @@ export function constantsDefined(text: string, values: ConstantValues): string {
 		(name) => `${values[name as keyof ConstantValues]}`,
 	);
 }
-
-/** True for a file of code that a page or a worker loads as a module. */
-const isCode = (path: string) => path.endsWith('.js') || path.endsWith('.mjs');
 
 /**
  * The folder of code that holds a file of the build: `lib` for the engine's and `addons/<name>/lib`
@@ -438,16 +448,39 @@ function copyAddon(
 			copyFileSync(file, join(to, wasm));
 		}
 	}
-	for (const path of walkFiles(to, ''))
-		if (path.endsWith('.js')) {
-			const file = join(to, path);
-			const before = readFileSync(file, 'utf8');
-			const after = packageImportsMadeRelative(before, `addons/${name}/${path}`, entries);
-			if (after !== before) writeFileSync(file, after);
-		}
+	rewritePackageImports(out, `addons/${name}`, entries);
 	for (const file of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.txt']) {
 		const source = existsSync(join(from, file)) ? join(from, file) : join(root, file);
 		if (existsSync(source)) copyFileSync(source, join(to, file));
+	}
+}
+
+/**
+ * Copies a shared package's JavaScript modules into the build at the place that its entries name.
+ * The declarations and the manifest stay out: a page runs only the modules.
+ */
+function copyShared(root: string, out: string, name: string): void {
+	const from = join(root, 'packages', name);
+	for (const path of walkFiles(from, '', isCode)) {
+		const to = join(out, 'packages', name, path);
+		mkdirSync(dirname(to), { recursive: true });
+		copyFileSync(join(from, path), to);
+	}
+}
+
+/** Makes the package imports of a folder of the build relative, as copyAddon does for an add-on. */
+function rewritePackageImports(
+	out: string,
+	folder: string,
+	entries: Readonly<Record<string, string>>,
+): void {
+	const dir = join(out, folder);
+	if (!existsSync(dir)) return;
+	for (const path of walkFiles(dir, '', isCode)) {
+		const file = join(dir, path);
+		const before = readFileSync(file, 'utf8');
+		const after = packageImportsMadeRelative(before, posix.join(folder, path), entries);
+		if (after !== before) writeFileSync(file, after);
 	}
 }
 
@@ -508,7 +541,11 @@ export async function buildCdn(
 	for (const folder of CDN_FOLDERS)
 		cpSync(join(engine, folder), join(out, folder), { recursive: true });
 	const entries = packageEntries(root);
+	for (const name of CDN_SHARED) copyShared(root, out, name);
 	for (const name of CDN_ADDONS) copyAddon(root, out, name, entries);
+	// The engine's code and its public subpath modules import a shared package by name, which no
+	// page or worker resolves without a bundler, so the build makes those addresses relative.
+	for (const folder of ['lib', 'baked-light']) rewritePackageImports(out, folder, entries);
 	splitEntries(
 		out,
 		{ __NULL3D_DEV__: false, __NULL3D_URL_SWITCHES__: urlSwitches },

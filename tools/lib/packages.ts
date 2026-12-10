@@ -123,6 +123,14 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 		],
 		repositoryOnly: ['internal.ts'],
 	},
+	// The light-map contract that the engine and the asset tool share. Its modules are plain
+	// JavaScript with declarations beside them, so a pack ships them as they stand.
+	'baked-light': {
+		compile: false,
+		shaders: false,
+		docs: false,
+		required: [],
+	},
 	'vite-plugin': {
 		compile: true,
 		shaders: false,

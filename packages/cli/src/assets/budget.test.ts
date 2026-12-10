@@ -31,11 +31,7 @@ import {
 	KHRDracoMeshCompression,
 	KHRTextureBasisu,
 } from '@gltf-transform/extensions';
-import {
-	DEFAULT_LIGHT_MAP_PADDING,
-	lightMapMemory,
-	readLightMap,
-} from '@null3d/engine/light-map-stats';
+import { DEFAULT_LIGHT_MAP_PADDING, lightMapMemory, readLightMap } from '@null3d/baked-light/stats';
 import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';

@@ -30,7 +30,7 @@ const COMMANDS = {
 	},
 	'uv-audit': {
 		summary:
-			"Measures a model's light map UVs, mesh by mesh: bounds, triangles outside 0 to 1, without area or overlapping",
+			"Measures a model's or a page's light map UVs: bounds, triangles outside 0 to 1, without area or overlapping, the overlapping pairs, the gaps between charts and the welded corners",
 		load: () => import('./assets/uv-audit.js'),
 	},
 	'lightmap-report': {

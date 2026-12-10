@@ -61,11 +61,12 @@ Docs pages carry no status or version labels, because the website shows them as 
 
 ## The npm packages
 
-Fourteen packages are public, and no package is private. Each one's `prepack` script runs `bun tools/build-package.ts <folder>`, which makes what its tarball holds besides the files that git keeps (`tools/lib/pack.ts`). Every tarball also holds both license files. The WebAssembly files come from `bun run build`, which runs first.
+Fifteen packages are public, and no package is private. Each one's `prepack` script runs `bun tools/build-package.ts <folder>`, which makes what its tarball holds besides the files that git keeps (`tools/lib/pack.ts`). Every tarball also holds both license files. The WebAssembly files come from `bun run build`, which runs first.
 
 | Package | What its tarball holds | What its pack step makes |
 | --- | --- | --- |
 | `@null3d/engine` | `lib/`, the built JavaScript and declarations, without the shader modules' JavaScript. Both WebAssembly builds in `dist/wasm/`, the KTX2 transcoder and the meshopt decoder in `vendor/`, the level planners in `levels/`, `THIRD-PARTY-NOTICES.txt`, and a copy of `docs/` | The shader modules, then `lib/` and the copy of the docs |
+| `@null3d/baked-light` | `payload.js`, `stats.js`, `half-float.js` and `placement.js`, plain JavaScript with a declaration file beside each | Nothing |
 | `@null3d/vite-plugin` | `lib/`, and the shader compiler in `dist/shader-compiler.wasm` | `lib/` |
 | `@null3d/controls` | `lib/` | The engine's `lib/`, whose declarations it reads, then its own |
 | `@null3d/geometry` | `lib/`, and `THIRD-PARTY-NOTICES.txt` with the three.js and earcut licences, which the Vite plugin adds to a build's notices. The plugin finds the file through the package's `./package.json` export, so the package keeps that export | The engine's `lib/`, whose declarations it reads, then its own |
@@ -174,7 +175,7 @@ In the dev server, Vite keeps the engine out of its prebundled copy of the contr
 
 ### The first version of a new package
 
-This is part of making 0.1.0. npm cannot publish a package's first version through trusted publishing. So the owner publishes the first version of `@null3d/engine`, `@null3d/vite-plugin`, `@null3d/controls`, `@null3d/geometry`, `@null3d/grass`, `@null3d/impostors`, `@null3d/particles`, `@null3d/splats`, `@null3d/terrain`, `@null3d/water`, `@null3d/wind`, `@null3d/sound` and `@null3d/three-compat` by hand. Each new add-on package, such as `@null3d/rapier`, needs the same steps. `@null3d/cli` is on npm at 0.0.0 already. A test in `tools/lib/release.test.ts` fails when a public package has no row in the table above or no command below.
+This is part of making 0.1.0. npm cannot publish a package's first version through trusted publishing. So the owner publishes the first version of `@null3d/engine`, `@null3d/baked-light`, `@null3d/vite-plugin`, `@null3d/controls`, `@null3d/geometry`, `@null3d/grass`, `@null3d/impostors`, `@null3d/particles`, `@null3d/splats`, `@null3d/terrain`, `@null3d/water`, `@null3d/wind`, `@null3d/sound` and `@null3d/three-compat` by hand. Each new add-on package, such as `@null3d/rapier`, needs the same steps. `@null3d/cli` is on npm at 0.0.0 already. A test in `tools/lib/release.test.ts` fails when a public package has no row in the table above or no command below.
 
 1. On a clean checkout of main, run `bun install` and `bun run build`.
 2. Run `bun tools/pack-packages.ts`, which writes the tarballs to `target/packages/`.
@@ -183,6 +184,7 @@ This is part of making 0.1.0. npm cannot publish a package's first version throu
 
    ```sh
    npm publish target/packages/null3d-engine-0.0.0.tgz --access public --provenance=false
+   npm publish target/packages/null3d-baked-light-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-vite-plugin-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-controls-0.0.0.tgz --access public --provenance=false
    npm publish target/packages/null3d-geometry-0.0.0.tgz --access public --provenance=false

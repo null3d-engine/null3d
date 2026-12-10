@@ -4,12 +4,6 @@
 		"allowJs": true,
 		"checkJs": true
 	},
-	"include": [
-		"bin/**/*.js",
-		"src/**/*.js",
-		"../engine/levels/*.js",
-		"../engine/quality/*.js",
-		"../engine/baked-light/*.js"
-	],
+	"include": ["bin/**/*.js", "src/**/*.js", "../engine/levels/*.js", "../engine/quality/*.js"],
 	"exclude": []
 }

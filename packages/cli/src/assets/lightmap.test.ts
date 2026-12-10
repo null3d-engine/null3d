@@ -3,14 +3,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { halfToFloat, toHalfFloat } from '../../../engine/baked-light/half-float.js';
+import { EXTMeshGPUInstancing, KHRNodeVisibility } from '@gltf-transform/extensions';
+import { halfToFloat, toHalfFloat } from '@null3d/baked-light/half-float';
 import {
+	DEFAULT_LIGHT_MAP_PADDING,
 	readLightMap,
 	readLightMapPayloads,
 	srgbLinearTable,
-} from '../../../engine/baked-light/payload.js';
+} from '@null3d/baked-light/payload';
+import { directionWeight, NEAR_BLACK_RADIANCE } from '@null3d/baked-light/stats';
 import { run as assets } from '../assets.js';
-import { directionStats } from './lightmap.js';
+import { readMap } from './light-map-file.js';
+import { directionStats, modelMesh } from './lightmap.js';
+import { mappingText } from './lightmap-encode.js';
 
 const log = spyOn(console, 'log').mockImplementation(() => {});
 const error = spyOn(console, 'error').mockImplementation(() => {});
@@ -41,16 +46,18 @@ function fixtureLight(x: number, y: number, channel: number): number {
 
 /**
  * A model with a flat quad whose light map coordinates cover `bounds`, and, when `occluder` is
- * true, a quad above it whose coordinates lie outside the atlas.
+ * true, a quad above it whose coordinates lie outside the atlas. An occluder with `occluderUvs`
+ * false carries no light map coordinates at all, as a wall that blocks light needs none.
  */
 async function writeModel(
 	name: string,
 	bounds: { min: [number, number]; max: [number, number] },
 	occluder = false,
+	occluderUvs = true,
 ): Promise<string> {
 	const doc = new Document();
 	const buffer = doc.createBuffer();
-	const quad = (y: number, uvs: number[], normals: number[]) => {
+	const quad = (y: number, uvs: number[], normals: number[], withUvs = true) => {
 		const positions = doc
 			.createAccessor()
 			.setType('VEC3')
@@ -71,12 +78,12 @@ async function writeModel(
 			.setType('SCALAR')
 			.setArray(new Uint32Array([0, 1, 2, 0, 2, 3]))
 			.setBuffer(buffer);
-		return doc
+		const primitive = doc
 			.createPrimitive()
 			.setAttribute('POSITION', positions)
 			.setAttribute('NORMAL', normal)
-			.setAttribute('TEXCOORD_1', uv)
 			.setIndices(indices);
+		return withUvs ? primitive.setAttribute('TEXCOORD_1', uv) : primitive;
 	};
 	const { min, max } = bounds;
 	const mesh = doc
@@ -84,10 +91,52 @@ async function writeModel(
 		.addPrimitive(
 			quad(0, [min[0], min[1], max[0], min[1], max[0], max[1], min[0], max[1]], [0, 1, 0]),
 		);
-	if (occluder) mesh.addPrimitive(quad(1, [2, 2, 2, 2, 2, 2, 2, 2], [0, 1, 0]));
+	if (occluder) mesh.addPrimitive(quad(1, [2, 2, 2, 2, 2, 2, 2, 2], [0, 1, 0], occluderUvs));
 	doc.createScene().addChild(doc.createNode().setMesh(mesh));
 	const file = join(scratch, name);
 	await new NodeIO().write(file, doc);
+	return file;
+}
+
+/** A model whose one chart mesh a single node draws at three places with EXT_mesh_gpu_instancing. */
+async function writeInstancedModel(name: string): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const positions = doc
+		.createAccessor()
+		.setType('VEC3')
+		.setArray(new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1]))
+		.setBuffer(buffer);
+	const uv = doc
+		.createAccessor()
+		.setType('VEC2')
+		.setArray(new Float32Array([0.2, 0.2, 0.8, 0.2, 0.8, 0.8, 0.2, 0.8]))
+		.setBuffer(buffer);
+	const indices = doc
+		.createAccessor()
+		.setType('SCALAR')
+		.setArray(new Uint32Array([0, 1, 2, 0, 2, 3]))
+		.setBuffer(buffer);
+	const primitive = doc
+		.createPrimitive()
+		.setAttribute('POSITION', positions)
+		.setAttribute('TEXCOORD_1', uv)
+		.setIndices(indices);
+	const mesh = doc.createMesh('instanced').addPrimitive(primitive);
+	const node = doc.createNode('instanced-node').setMesh(mesh);
+	const instancing = doc.createExtension(EXTMeshGPUInstancing);
+	const translations = doc
+		.createAccessor()
+		.setType('VEC3')
+		.setArray(new Float32Array([0, 0, 0, 2, 0, 0, 4, 0, 0]))
+		.setBuffer(buffer);
+	node.setExtension(
+		'EXT_mesh_gpu_instancing',
+		instancing.createInstancedMesh().setAttribute('TRANSLATION', translations),
+	);
+	doc.createScene().addChild(node);
+	const file = join(scratch, name);
+	await new NodeIO().registerExtensions([EXTMeshGPUInstancing]).write(file, doc);
 	return file;
 }
 
@@ -240,7 +289,39 @@ describe('assets lightmap direction', () => {
 
 describe('the Blender-made fixture', () => {
 	const folder = join(import.meta.dir, '../../../../tests/pages/assets/light/lightmap-bake');
-	it("re-encodes the committed EXR to the committed payload, and keeps the bake's row order", async () => {
+
+	/**
+	 * The bake's analytic light at a texel, as E/pi: the irradiance that the 200 W point light at
+	 * (0.8, 0.8, 1.5) gives a white floor 2 m across. The floor's v = 0 edge is +y, so texel (x, y)
+	 * centres at u = (x + 0.5) / 32, v = (y + 0.5) / 32, and the world place is (2u - 1, 1 - 2v).
+	 * Worked out from the geometry, never from a file.
+	 */
+	const analytic = (x: number, y: number): number => {
+		const at = [((x + 0.5) / 32) * 2 - 1, 1 - ((y + 0.5) / 32) * 2];
+		const [dx, dy, dz] = [(at[0] as number) - 0.8, (at[1] as number) - 0.8, -1.5];
+		const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		return ((200 / (4 * Math.PI * distance * distance)) * (1.5 / distance)) / Math.PI;
+	};
+
+	/** The texel that the bake lights brightest, over the floor corner below the light. */
+	const TEXEL = { x: 28, y: 3 };
+
+	/**
+	 * A payload texel's linear light: the sRGB byte decoded by the table and multiplied by the
+	 * file's scale, and the change that one more byte makes, both in linear light.
+	 */
+	function decoded(file: string, metadata: { radianceFile: string; width: number; scale: number }) {
+		const table = srgbLinearTable();
+		const payload = bytes(join(file, metadata.radianceFile));
+		const at = (TEXEL.y * metadata.width + TEXEL.x) * 3;
+		const byte = payload[at] as number;
+		return {
+			value: (table[byte] as number) * metadata.scale,
+			step: ((table[Math.min(255, byte + 1)] as number) - (table[byte] as number)) * metadata.scale,
+		};
+	}
+
+	it('holds linear radiance, so the encoded texel matches the analytic light', async () => {
 		const output = join(scratch, 'blender.json');
 		expect(
 			await assets([
@@ -253,20 +334,59 @@ describe('the Blender-made fixture', () => {
 			]),
 		).toBe(0);
 		const metadata = JSON.parse(readFileSync(output, 'utf8'));
-		const committed = JSON.parse(readFileSync(join(folder, 'light-map.json'), 'utf8'));
-		expect(metadata.scale).toBe(committed.scale);
-		expect([metadata.width, metadata.height, metadata.encoding]).toEqual([
-			committed.width,
-			committed.height,
-			committed.encoding,
-		]);
-		const encoded = bytes(join(scratch, metadata.radianceFile));
-		expect(Buffer.from(encoded).equals(readFileSync(join(folder, committed.radianceFile)))).toBe(
-			true,
+		const expected = analytic(TEXEL.x, TEXEL.y);
+		const encoded = decoded(scratch, metadata);
+		// The 8-bit file cannot store the analytic value exactly: the nearest byte is within half a
+		// step of it, at the file's scale, and the derivation is within a tenth of a percent.
+		expect(Math.abs(encoded.value - expected)).toBeLessThanOrEqual(
+			encoded.step * 0.51 + expected * 1e-3,
 		);
-		// The light stands over the floor's +x, +y corner, which a glTF model samples at v = 0, the
-		// first payload row. The Blender bake's brightest texel must therefore be in the top row at
-		// the right, not the bottom row: the reader and the encoder never turn the rows over.
+		// The committed payload holds the same light, so a stale fixture fails this check.
+		const committed = JSON.parse(readFileSync(join(folder, 'light-map.json'), 'utf8'));
+		const stored = decoded(folder, committed);
+		expect(Math.abs(stored.value - expected)).toBeLessThanOrEqual(
+			stored.step * 0.51 + expected * 1e-3,
+		);
+	});
+
+	it('shows the display-encoded mode: an sRGB-saved EXR encodes far too dark', async () => {
+		// The same bake saved through the display transform, as Blender's plain image save does. A
+		// reader takes its bytes as linear, so every value lands short of the analytic light.
+		const output = join(scratch, 'blender-srgb.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				join(folder, 'radiance-srgb.exr'),
+				output,
+				'--gltf',
+				join(folder, 'model.glb'),
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const expected = analytic(TEXEL.x, TEXEL.y);
+		const encoded = decoded(scratch, metadata);
+		expect(encoded.value).toBeLessThan(expected * 0.7);
+	});
+
+	it("keeps the bake's row order: the brightest texel is in the first payload row", async () => {
+		const output = join(scratch, 'blender-row.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				join(folder, 'radiance.exr'),
+				output,
+				'--gltf',
+				join(folder, 'model.glb'),
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const encoded = bytes(join(scratch, metadata.radianceFile));
+		// The light stands over the floor corner near the +y edge, which a glTF model samples at
+		// v = 0, the first payload row. Its texel lies just down that edge, at v = 0.1, so the bake's
+		// brightest texel is in the top quarter, at the right. A reader that turned the rows over
+		// would put it in the bottom quarter instead.
 		let brightest = { value: -1, x: 0, y: 0 };
 		for (let y = 0; y < metadata.height; y++) {
 			for (let x = 0; x < metadata.width; x++) {
@@ -279,7 +399,7 @@ describe('the Blender-made fixture', () => {
 				if (value > brightest.value) brightest = { value, x, y };
 			}
 		}
-		expect(brightest.y).toBe(0);
+		expect(brightest.y).toBeLessThan(metadata.height / 4);
 		expect(brightest.x).toBeGreaterThan(metadata.width / 2);
 	});
 	it('exports the light map on the second texture coordinate set', () => {
@@ -383,5 +503,710 @@ describe('light kinds and encodings', () => {
 			expect(
 				Math.abs(signed(encoded[at] as number) - signed(raw[at] as number)),
 			).toBeLessThanOrEqual(2);
+	});
+});
+
+/** A model whose light map coordinates are the given triangles, one primitive, no indices. */
+async function writeTriangles(name: string, triangles: number[][][]): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const corners = triangles.flat();
+	const position = doc
+		.createAccessor()
+		.setType('VEC3')
+		.setArray(new Float32Array(corners.flatMap(([u, v]) => [u ?? 0, v ?? 0, 0])))
+		.setBuffer(buffer);
+	const uv = doc
+		.createAccessor()
+		.setType('VEC2')
+		.setArray(new Float32Array(corners.flatMap(([u, v]) => [u ?? 0, v ?? 0])))
+		.setBuffer(buffer);
+	const primitive = doc
+		.createPrimitive()
+		.setAttribute('POSITION', position)
+		.setAttribute('TEXCOORD_1', uv);
+	doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
+	const file = join(scratch, name);
+	await new NodeIO().write(file, doc);
+	return file;
+}
+
+/** A mesh of one primitive to write into a model: its corners, mode, indices, and whether a node draws it. */
+interface PrimitiveSpec {
+	corners: number[][];
+	mode?: 0 | 1 | 4;
+	indices?: number[];
+	drawn?: boolean;
+}
+
+/** A model of the given primitives, each as a mesh that a node draws unless `drawn` is false. */
+async function writePrimitiveModel(name: string, primitives: PrimitiveSpec[]): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const scene = doc.createScene();
+	primitives.forEach((spec, index) => {
+		const primitive = doc
+			.createPrimitive()
+			.setAttribute(
+				'POSITION',
+				doc
+					.createAccessor()
+					.setType('VEC3')
+					.setArray(new Float32Array(spec.corners.flatMap(([u, v]) => [u ?? 0, v ?? 0, 0])))
+					.setBuffer(buffer),
+			)
+			.setAttribute(
+				'TEXCOORD_1',
+				doc
+					.createAccessor()
+					.setType('VEC2')
+					.setArray(new Float32Array(spec.corners.flatMap(([u, v]) => [u ?? 0, v ?? 0])))
+					.setBuffer(buffer),
+			);
+		if (spec.mode !== undefined) primitive.setMode(spec.mode);
+		if (spec.indices)
+			primitive.setIndices(
+				doc
+					.createAccessor()
+					.setType('SCALAR')
+					.setArray(new Uint32Array(spec.indices))
+					.setBuffer(buffer),
+			);
+		const mesh = doc.createMesh(`mesh-${index}`).addPrimitive(primitive);
+		if (spec.drawn !== false) scene.addChild(doc.createNode(`node-${index}`).setMesh(mesh));
+	});
+	const file = join(scratch, name);
+	await new NodeIO().write(file, doc);
+	return file;
+}
+
+describe('the encoder options', () => {
+	it('lifts every covered texel to --min-radiance and records the floor', async () => {
+		const model = await writeModel('floor.gltf', { min: [0.25, 0.25], max: [0.75, 0.75] });
+		const output = join(scratch, 'floor.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--min-radiance',
+				'0.5',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.minRadiance).toBeCloseTo(0.5, 6);
+		const radiance = bytes(join(scratch, metadata.radianceFile));
+		const table = srgbLinearTable();
+		for (let y = 9; y <= 27; y++) {
+			for (let x = 5; x <= 15; x++) {
+				const at = (y * 21 + x) * 3;
+				const most = Math.max(
+					radiance[at] as number,
+					radiance[at + 1] as number,
+					radiance[at + 2] as number,
+				);
+				expect(most).toBeGreaterThan(0);
+				expect((table[most] as number) * metadata.scale).toBeGreaterThanOrEqual(0.5 * 0.999);
+			}
+		}
+	});
+
+	it('refuses a page whose charts overlap or have no area under --require-unique-uvs', async () => {
+		const clean = await writeTriangles('unique-clean.gltf', [
+			[
+				[0.2, 0.2],
+				[0.8, 0.2],
+				[0.8, 0.8],
+			],
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-clean.json'),
+				'--gltf',
+				clean,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+		const triangle = [
+			[0.2, 0.2],
+			[0.8, 0.2],
+			[0.8, 0.8],
+		];
+		const overlap = await writeTriangles('unique-overlap.gltf', [triangle, triangle]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-overlap.json'),
+				'--gltf',
+				overlap,
+				'--require-unique-uvs',
+			]),
+		).toBe(1);
+		const message = String(error.mock.calls.at(-1)?.[0]);
+		expect(message).toContain('overlaps another');
+		// The refusal names the chart's model, not the radiance EXR beside it.
+		expect(message).toContain('unique-overlap.gltf');
+		expect(message).not.toContain('exr-none-half');
+		const collapsed = await writeTriangles('unique-collapsed.gltf', [
+			[
+				[0.2, 0.2],
+				[0.5, 0.5],
+				[0.8, 0.8],
+			],
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-collapsed.json'),
+				'--gltf',
+				collapsed,
+				'--require-unique-uvs',
+			]),
+		).toBe(1);
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain('has no area');
+	});
+
+	it('judges unique charts across instanced copies, not each drawn copy', async () => {
+		const model = await writeInstancedModel('unique-instanced.gltf');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-instanced.json'),
+				'--gltf',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+	});
+
+	it('leaves an occluder without the set out of the uniqueness check', async () => {
+		const model = await writeModel(
+			'unique-occluder.gltf',
+			{ min: [0.2, 0.2], max: [0.8, 0.8] },
+			true,
+			false,
+		);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-occluder.json'),
+				'--gltf',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+	});
+
+	it('leaves an undrawn mesh out of the uniqueness check', async () => {
+		const triangle = [
+			[0.2, 0.2],
+			[0.8, 0.2],
+			[0.8, 0.8],
+		];
+		const model = await writePrimitiveModel('unique-unused.gltf', [
+			{ corners: triangle },
+			{ corners: triangle, drawn: false },
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-unused.json'),
+				'--gltf',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+	});
+
+	it('leaves points and lines out of the uniqueness check', async () => {
+		const triangle = [
+			[0.2, 0.2],
+			[0.8, 0.2],
+			[0.8, 0.8],
+		];
+		for (const [name, mode] of [
+			['points', 0],
+			['lines', 1],
+		] as const) {
+			const model = await writePrimitiveModel(`unique-${name}.gltf`, [
+				{ corners: triangle },
+				{ corners: triangle, mode },
+			]);
+			expect(
+				await assets([
+					'lightmap',
+					'encode',
+					RADIANCE,
+					join(scratch, `unique-${name}.json`),
+					'--gltf',
+					model,
+					'--require-unique-uvs',
+				]),
+			).toBe(0);
+		}
+	});
+
+	it('leaves a stitched join that names a vertex twice out of the uniqueness check', async () => {
+		const model = await writePrimitiveModel('unique-stitch.gltf', [
+			{
+				corners: [
+					[0.2, 0.2],
+					[0.8, 0.2],
+					[0.8, 0.8],
+				],
+				indices: [0, 1, 2, 0, 0, 1],
+			},
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-stitch.json'),
+				'--gltf',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+	});
+
+	it('refuses an overlap that shares one 3D vertex under --require-unique-uvs', async () => {
+		const model = await writeTriangles('unique-shared-vertex.gltf', [
+			[
+				[0.2, 0.2],
+				[0.8, 0.2],
+				[0.5, 0.8],
+			],
+			[
+				[0.2, 0.2],
+				[0.35, 0.25],
+				[0.3, 0.35],
+			],
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-shared-vertex.json'),
+				'--gltf',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(1);
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain('overlaps another');
+	});
+
+	it('reads a page mask given twice as one chart owner', async () => {
+		const model = await writeTriangles('unique-mask-owner.gltf', [
+			[
+				[0.2, 0.2],
+				[0.8, 0.2],
+				[0.8, 0.8],
+			],
+		]);
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'unique-mask-twice.json'),
+				'--page-mask',
+				model,
+				'--page-mask',
+				model,
+				'--require-unique-uvs',
+			]),
+		).toBe(0);
+	});
+
+	it('refuses a --min-radiance floor at or above the atlas peak instead of flattening it', async () => {
+		const model = await writeModel('floor-peak.gltf', { min: [0, 0], max: [1, 1] });
+		const output = join(scratch, 'floor-peak.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--min-radiance',
+				'6000',
+			]),
+		).toBe(1);
+		expect(String(error.mock.calls.at(-1)?.[0])).toContain("at or above the atlas's brightest");
+	});
+
+	it('sets the scale from the peak when it drives, keeps the variation, and clears the floor', async () => {
+		// A chart over the left of the atlas leaves out its single 5,000 texel, so the peak is the
+		// wave's own maximum.
+		const model = await writeModel('floor-peak-scale.gltf', { min: [0, 0], max: [0.3, 1] });
+		const output = join(scratch, 'floor-peak-scale.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--percentile',
+				'0',
+				'--min-radiance',
+				'3.8',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const table = srgbLinearTable();
+		const radiance = bytes(join(scratch, metadata.radianceFile));
+		let covered = 0;
+		let saturated = 0;
+		for (let texel = 0; texel < metadata.width * metadata.height; texel++) {
+			const at = texel * 3;
+			const most = Math.max(
+				radiance[at] as number,
+				radiance[at + 1] as number,
+				radiance[at + 2] as number,
+			);
+			// A texel outside the chart stays exactly zero.
+			if (most === 0) continue;
+			covered++;
+			if (most === 255) saturated++;
+			// The floor lift writes the widest channel at or above the floor's decoded value.
+			expect((table[most] as number) * metadata.scale).toBeGreaterThanOrEqual(3.8 * 0.999);
+		}
+		expect(covered).toBeGreaterThan(0);
+		expect(saturated).toBeLessThan(covered);
+		// The atlas peak (~4.03) sets the scale, not the percentile's mapping (~3.76).
+		expect(metadata.scale).toBeGreaterThan(3.9);
+		expect(metadata.scale).toBeLessThan(4.1);
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		expect(printed).toContain('the peak set the scale');
+		expect(printed).not.toContain('the floor set the scale');
+		expect(printed).not.toContain('maps to 0.9 target');
+	});
+
+	it('describes the stored mapping, and never calls a lit atlas black', () => {
+		// A lit atlas whose percentile is 0: the peak sets the scale, not the all-black branch.
+		const lit = mappingText({ percentile: 0, floor: 0.002428, scale: 1, peak: 1 }, 0.9, 0);
+		expect(lit).toContain('the peak set the scale');
+		expect(lit).not.toContain('holds no lit texel');
+		// An all-black atlas: the floor sets the scale.
+		const black = mappingText({ percentile: 0, floor: 5, scale: 5, peak: 0 }, 0.9, 0);
+		expect(black).toContain('the covered atlas holds no lit texel');
+		expect(black).toContain('5.000 linear set the scale');
+		// A percentile below the floor prints the post-lift value that the payload stores.
+		const lifted = mappingText({ percentile: 0.3, floor: 1, scale: 2, peak: 2 }, 0.9, 0);
+		expect(lifted).toContain('is lifted to the floor and maps to 0.5');
+	});
+
+	it('uses the peak for a lit atlas whose percentile is zero, and leaves the peak unclamped', async () => {
+		const folder = join(import.meta.dir, '../../../../tests/pages/assets/light/lightmap-bake');
+		const output = join(scratch, 'lit-zero.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				join(folder, 'radiance.exr'),
+				output,
+				'--gltf',
+				join(folder, 'model.glb'),
+				'--percentile',
+				'0',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		// The atlas peak is 2.249; the percentile's own mapping would be about 0.341.
+		expect(metadata.scale).toBeCloseTo(2.249, 2);
+		const table = srgbLinearTable();
+		const payload = bytes(join(scratch, metadata.radianceFile));
+		let brightest = 0;
+		for (let at = 0; at < payload.length; at += 3)
+			brightest = Math.max(
+				brightest,
+				payload[at] as number,
+				payload[at + 1] as number,
+				payload[at + 2] as number,
+			);
+		expect(brightest).toBe(255);
+		// The peak decodes to its own value, so the scale did not clamp it.
+		expect((table[255] as number) * metadata.scale).toBeCloseTo(2.249, 2);
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		expect(printed).not.toContain('holds no lit texel');
+		expect(printed).toContain('the peak set the scale');
+	});
+
+	it('prints the post-lift mapping for a percentile below the floor', async () => {
+		const folder = join(import.meta.dir, '../../../../tests/pages/assets/light/lightmap-bake');
+		const output = join(scratch, 'lit-lifted.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				join(folder, 'radiance.exr'),
+				output,
+				'--gltf',
+				join(folder, 'model.glb'),
+				'--percentile',
+				'0',
+				'--min-radiance',
+				'1',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const table = srgbLinearTable();
+		const payload = bytes(join(scratch, metadata.radianceFile));
+		let covered = 0;
+		for (let at = 0; at < payload.length; at += 3) {
+			const most = Math.max(
+				payload[at] as number,
+				payload[at + 1] as number,
+				payload[at + 2] as number,
+			);
+			// A texel outside the chart stays exactly zero.
+			if (most === 0) continue;
+			covered++;
+			expect((table[most] as number) * metadata.scale).toBeGreaterThanOrEqual(1 * 0.999);
+		}
+		expect(covered).toBeGreaterThan(0);
+		// The percentile is below the floor, so the line prints the floor's stored value.
+		const stored = Number((1 / metadata.scale).toPrecision(4));
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		expect(printed).toContain(`is lifted to the floor and maps to ${stored}`);
+		expect(printed).not.toContain('holds no lit texel');
+	});
+
+	it('prints the post-lift value when the percentile drove the scale', async () => {
+		const folder = join(import.meta.dir, '../../../../tests/pages/assets/light/lightmap-bake');
+		const output = join(scratch, 'drove-lifted.json');
+		// The percentile's mapping sets the scale, but the floor lifts every covered texel above
+		// the target, so the line must print the stored value, not the target.
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				join(folder, 'radiance.exr'),
+				output,
+				'--gltf',
+				join(folder, 'model.glb'),
+				'--percentile',
+				'95',
+				'--min-radiance',
+				'2.248',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const table = srgbLinearTable();
+		const payload = bytes(join(scratch, metadata.radianceFile));
+		const stored = Number(((metadata.minRadiance as number) / metadata.scale).toPrecision(4));
+		const printed = log.mock.calls.map((call) => String(call[0])).join('\n');
+		expect(printed).toContain(`is lifted to the floor and maps to ${stored}`);
+		expect(printed).not.toContain('maps to 0.9 target');
+		// The payload holds the floor value: its widest byte decodes to at least the floor, within
+		// one sRGB step of it.
+		let widest = 0;
+		for (let at = 0; at < payload.length; at += 3)
+			widest = Math.max(
+				widest,
+				payload[at] as number,
+				payload[at + 1] as number,
+				payload[at + 2] as number,
+			);
+		const decoded = (table[widest] as number) * metadata.scale;
+		const step =
+			((table[Math.min(255, widest + 1)] as number) - (table[widest] as number)) * metadata.scale;
+		expect(decoded).toBeGreaterThanOrEqual(metadata.minRadiance * 0.999);
+		expect(decoded - metadata.minRadiance).toBeLessThanOrEqual(step + 1e-6);
+	});
+
+	it('reports the floor that the encoder recorded', async () => {
+		const model = await writeModel('floor-recorded.gltf', { min: [0.25, 0.25], max: [0.75, 0.75] });
+		const output = join(scratch, 'floor-recorded.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--min-radiance',
+				'0.5',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		const map = readMap(output, 8).report;
+		expect(map.file?.minRadiance).toBeCloseTo(metadata.minRadiance, 6);
+		expect(map.file?.minRadiance).toBeCloseTo(0.5, 6);
+	});
+
+	it('masks a shared page from every --page-mask model', async () => {
+		const left = await writeModel('page-left.gltf', { min: [0, 0], max: [0.3, 1] });
+		const right = await writeModel('page-right.gltf', { min: [0.7, 0], max: [1, 1] });
+		const output = join(scratch, 'page.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--page-mask',
+				left,
+				'--page-mask',
+				right,
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.extras.sources.pageMask).toHaveLength(2);
+		expect(metadata.extras.sources.gltf).toBeUndefined();
+		const radiance = bytes(join(scratch, metadata.radianceFile));
+		const lit = (x: number) => {
+			for (let y = 0; y < 37; y++) {
+				const at = (y * 21 + x) * 3;
+				if (radiance[at] || radiance[at + 1] || radiance[at + 2]) return true;
+			}
+			return false;
+		};
+		expect(lit(2)).toBe(true);
+		expect(lit(18)).toBe(true);
+		expect(lit(10)).toBe(false);
+	});
+});
+
+describe('the baked-light v2 contract', () => {
+	it('states the load-time ring, the near-black line, the direction guard and the weight', () => {
+		// The loader pads each lit island by this many texels unless a load names another ring.
+		expect(DEFAULT_LIGHT_MAP_PADDING).toBe(8);
+		// The near-black line is midway between the decodes of sRGB bytes 7 and 8.
+		const table = srgbLinearTable();
+		expect(NEAR_BLACK_RADIANCE).toBeCloseTo(((table[7] as number) + (table[8] as number)) / 2, 12);
+		// With the mesh's own normal the weight is 1, and the guard mirrors a direction below the
+		// surface into the surface's hemisphere.
+		const out = new Float64Array(3);
+		const normal = [0, 1, 0];
+		expect(directionWeight(out, [0, 1, 0], normal, normal)).toBeCloseTo(1, 12);
+		directionWeight(out, [0, -1, 0], normal, normal);
+		expect(out[1]).toBeCloseTo(1, 12);
+	});
+
+	it('encodes, reports and loads a page with a known chart, floor and direction', async () => {
+		const model = await writeModel('contract.gltf', { min: [0.25, 0.25], max: [0.75, 0.75] });
+		const lights = writeLights('contract-lights.json', [
+			{ type: 'point', position: [0, 2, 0], intensity: 10 },
+		]);
+		const direction = join(scratch, 'contract-direction.json');
+		expect(
+			await assets(['lightmap', 'direction', model, direction, '--size', '8', '--lights', lights]),
+		).toBe(0);
+		const output = join(scratch, 'contract.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--direction',
+				direction,
+				'--min-radiance',
+				'0.05',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.minRadiance).toBeCloseTo(0.05, 6);
+		// The loader reads the file as the engine does: the radiance at the chart's texel clears the
+		// floor, and the direction points up the surface's normal.
+		const file = readLightMap(readFileSync(output, 'utf8'));
+		if (file.directionFile === undefined)
+			throw new Error('the encoded light map names no direction file');
+		const radiance = bytes(join(scratch, file.radianceFile));
+		const signedDirection = bytes(join(scratch, file.directionFile));
+		const levels = readLightMapPayloads(
+			file,
+			radiance.buffer.slice(radiance.byteOffset, radiance.byteOffset + radiance.byteLength),
+			signedDirection.buffer.slice(
+				signedDirection.byteOffset,
+				signedDirection.byteOffset + signedDirection.byteLength,
+			),
+			[4, 4],
+			DEFAULT_LIGHT_MAP_PADDING,
+		);
+		const table = srgbLinearTable();
+		const at = (18 * 21 + 10) * 3;
+		expect((table[levels.radiance[at] as number] as number) * file.scale).toBeGreaterThanOrEqual(
+			0.05 * 0.999,
+		);
+		// The light stands over the chart's middle, so the direction at a texel beside it points up
+		// with a small lean toward the light.
+		const directionAt = (2 * 4 + 2) * 3;
+		expect(levels.direction?.[directionAt + 1]).toBeGreaterThan(100);
+		expect(Math.abs(levels.direction?.[directionAt] ?? 0)).toBeLessThanOrEqual(40);
+		// The report accepts the same page.
+		expect(
+			await assets(['lightmap-report', '--map', output, '--mesh', model, '--threshold', '1']),
+		).toBe(0);
+	});
+});
+
+describe('hidden geometry', () => {
+	/** A quad at height `y` with light map coordinates that cover the atlas. */
+	function quad(doc: Document, buffer: ReturnType<Document['createBuffer']>, y: number) {
+		const positions = doc
+			.createAccessor()
+			.setType('VEC3')
+			.setArray(new Float32Array([-1, y, -1, 1, y, -1, 1, y, 1, -1, y, 1]))
+			.setBuffer(buffer);
+		const uv = doc
+			.createAccessor()
+			.setType('VEC2')
+			.setArray(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]))
+			.setBuffer(buffer);
+		const indices = doc
+			.createAccessor()
+			.setType('SCALAR')
+			.setArray(new Uint32Array([0, 1, 2, 0, 2, 3]))
+			.setBuffer(buffer);
+		return doc
+			.createPrimitive()
+			.setAttribute('POSITION', positions)
+			.setAttribute('TEXCOORD_1', uv)
+			.setIndices(indices);
+	}
+
+	it('keeps a hidden face in the encode mask but out of the direction occluder', () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const scene = doc.createScene();
+		scene.addChild(
+			doc.createNode('floor').setMesh(doc.createMesh('floor').addPrimitive(quad(doc, buffer, 0))),
+		);
+		const visibility = doc.createExtension(KHRNodeVisibility);
+		const hidden = doc
+			.createNode('hidden')
+			.setMesh(doc.createMesh('hidden').addPrimitive(quad(doc, buffer, 1)));
+		hidden.setExtension('KHR_node_visibility', visibility.createVisibility().setVisible(false));
+		scene.addChild(hidden);
+		// The floor draws two triangles; the direction tracer leaves the hidden face out, and the
+		// encode mask keeps it so the bake's chart stays masked.
+		expect(modelMesh(doc, 1).indices.length / 3).toBe(2);
+		expect(modelMesh(doc, 1, { includeHidden: true }).indices.length / 3).toBe(4);
 	});
 });

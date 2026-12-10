@@ -6,8 +6,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-/** Packages that are not add-ons: the engine, and the tools that build or serve projects. */
-const NOT_ADDONS = new Set(['engine', 'cli', 'vite-plugin']);
+/** Packages that are not add-ons: the engine, the tools that build or serve projects, and the shared baked-light library. */
+const NOT_ADDONS = new Set(['engine', 'cli', 'vite-plugin', 'baked-light']);
 
 /** The constant that an add-on's `version.ts` exports. */
 const VERSION_CONSTANT = /export const VERSION = '[^']+';/;

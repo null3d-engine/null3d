@@ -29,7 +29,7 @@ import {
 	readLightMapObject,
 	requireFeatures,
 	requireVersion,
-} from '../../baked-light/payload.js';
+} from '@null3d/baked-light/payload';
 import type { CheckMode } from '../errors/checks';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
 import { FILE_LIMITS } from './file-limits';
@@ -51,7 +51,7 @@ export {
 	lightMapShape,
 	payloadAddress,
 	readLightMapPayloads,
-} from '../../baked-light/payload.js';
+} from '@null3d/baked-light/payload';
 
 /** The version of a probe-grid file, whose payloads are base64 in the JSON. */
 export const PROBE_GRID_VERSION = 1;

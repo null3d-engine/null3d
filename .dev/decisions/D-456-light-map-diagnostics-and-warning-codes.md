@@ -74,11 +74,12 @@ No picture changes. The warnings print to the console and the report is data.
 
 ## Decision
 
-- `packages/engine/baked-light/` holds the shared modules, each with a hand-written declaration
-  file. They ship like the level planner, and `@null3d/engine/light-map-stats` exports
-  `stats.js`. `payload.js` imports nothing and holds what every load needs: the sizes of texels
-  and levels, the dark-texel test, the memory of a load and the direction's sRGB table.
-  `stats.js` imports `payload.js` alone, gives its public parts too, and holds the figures:
+- `packages/baked-light/` holds the shared modules, each with a hand-written declaration file.
+  `packages/engine/baked-light/` holds a one-line re-export shim at each of their paths, and
+  `@null3d/engine/light-map-stats` exports `stats.js`. `payload.js` imports nothing and holds what
+  every load needs: the sizes of texels and levels, the dark-texel test, the memory of a load and
+  the direction's sRGB table. `stats.js` imports `payload.js` alone, gives its public parts too,
+  and holds the figures:
   - the zero radiance texels, and those in holes that lit texels enclose;
   - the direction's zero texels, its zero texels under lit radiance, its downward texels, its
     lengths, its texels off unit length by more than 2 steps, and each axis's range and mean;
@@ -86,7 +87,7 @@ No picture changes. The warnings print to the console and the report is data.
   - the report of a load, with the memory that it takes;
   - bilinear samples of either payload;
   - a JS copy of the shader's guarded direction weight.
-- A test checks each declaration file that the engine ships against its module both ways: the
+- A test checks each declaration file that the package ships against its module both ways: the
   values that each exports, and the types of each value. A second test plants faults in a copy of
   the files, which the check must find.
 - The memory's `hostBytes` counts every array that the load makes on the JavaScript heap, each at

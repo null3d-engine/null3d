@@ -2,9 +2,9 @@ import { afterAll, afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { toHalfFloat } from '@null3d/baked-light/half-float';
+import { srgbLinearTable } from '@null3d/baked-light/payload';
 import { type LightMapSpec, writeLightMap } from '../../../../tests/lib/light-map-files.ts';
-import { toHalfFloat } from '../../../engine/baked-light/half-float.js';
-import { srgbLinearTable } from '../../../engine/baked-light/payload.js';
 import { run as assets } from '../assets.js';
 import type { LightmapDiffReport } from './lightmap-diff.js';
 

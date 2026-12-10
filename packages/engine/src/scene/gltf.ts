@@ -16,7 +16,7 @@
 // first file into a file of its own, which every page would then download at its start. So the
 // caller hands it the engine's objects and error class.
 
-import { needlePlacement } from '../../baked-light/placement.js';
+import { needlePlacement } from '@null3d/baked-light/placement';
 import type { CheckMode } from '../errors/checks';
 import type { EngineError } from '../errors/engine-error';
 import {

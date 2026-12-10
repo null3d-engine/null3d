@@ -122,6 +122,9 @@
 	"scripts": {
 		"prepack": "bun ../../tools/build-package.ts engine"
 	},
+	"dependencies": {
+		"@null3d/baked-light": "workspace:*"
+	},
 	"devDependencies": {
 		"@types/three": "0.187.0",
 		"@webgpu/types": "0.1.74",

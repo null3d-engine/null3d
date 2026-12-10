@@ -17,7 +17,7 @@ import {
 	payloadAddress,
 	readLightMap,
 	requirePayloadSize,
-} from '@null3d/engine/light-map-stats';
+} from '@null3d/baked-light/stats';
 import { readArguments, readShare, UsageError } from '../args.js';
 import { counted, imageTypeName, percent, shownPath } from '../text.js';
 import { imageHeader } from './audit-image.js';
@@ -40,7 +40,7 @@ import { glTFIO } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { NodeIO } from '@gltf-transform/core' */
-/** @import { LightMapFile } from '@null3d/engine/light-map-stats' */
+/** @import { LightMapFile } from '@null3d/baked-light/stats' */
 /** @import { Codec } from './encoder.js' */
 /** @import { MeasureJob, Measures } from './audit-image.js' */
 /** @import { Budget, BudgetClass, ImageRule, Rules } from './budget-file.js' */

@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { readArguments, readShare, UsageError } from '../args.js';
-import { counted, imageTypeName, percent, shownPath } from '../text.js';
+import { counted, imageTypeName, percent, shownPath, whole } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
 import { transformOf, uvTriangles } from './mesh-reader.js';
 import {
@@ -335,9 +335,6 @@ const SHOWN_AT_RISK = 10;
 
 /** The pairs of closest islands that the printed report gives for each texture. */
 const SHOWN_CLOSEST = 3;
-
-/** @param {number} n */
-const whole = (n) => n.toLocaleString('en-US');
 
 /** @param {number} value */
 const shown = (value) => String(Number(value.toPrecision(4)));
