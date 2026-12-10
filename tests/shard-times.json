@@ -46,9 +46,9 @@
 			"hot-reload.spec.ts": 2,
 			"later-groups.spec.ts": 3,
 			"lens-cost.spec.ts": 1,
-			"lightmap-channels-materials-webgl2.spec.ts": 1,
-			"lightmap-channels-materials-webgpu-compat.spec.ts": 1,
-			"lightmap-channels-materials-webgpu.spec.ts": 1,
+			"lightmap-channels-materials-webgl2.spec.ts": 48,
+			"lightmap-channels-materials-webgpu-compat.spec.ts": 48,
+			"lightmap-channels-materials-webgpu.spec.ts": 48,
 			"lightmap-channels-share-webgl2.spec.ts": 1,
 			"lightmap-channels-share-webgpu-compat.spec.ts": 1,
 			"lightmap-channels-share-webgpu.spec.ts": 1,
@@ -3030,13 +3030,13 @@
 				"the lighting check and report, over boxes that only lamps light": 0
 			},
 			"lightmap-channels-materials-webgl2.spec.ts": {
-				"the materials' channels agree with the probe on webgl2": 612
+				"the materials' channels agree with the probe on webgl2": 162
 			},
 			"lightmap-channels-materials-webgpu-compat.spec.ts": {
-				"the materials' channels agree with the probe on webgpu-compat": 738
+				"the materials' channels agree with the probe on webgpu-compat": 204
 			},
 			"lightmap-channels-materials-webgpu.spec.ts": {
-				"the materials' channels agree with the probe on webgpu": 900
+				"the materials' channels agree with the probe on webgpu": 210
 			},
 			"lightmap-channels-share-webgl2.spec.ts": {
 				"a held page refuses the probe on webgl2": 10,
@@ -5116,14 +5116,5 @@
 				"a sketch changes the pixel ratio cap during play on webgpu, sketch on the main thread": 4
 			}
 		}
-	},
-	"pinned": [
-		{
-			"project": "chromium-swiftshader",
-			"file": "lightmap-channels-materials-webgpu.spec.ts",
-			"title": "the materials' channels agree with the probe on webgpu",
-			"seconds": 900,
-			"reason": "the page ran past fifteen minutes on a slow CI machine, which killed it at the job limit before it finished; its sibling materials pages took 10.2 and 12.3 minutes on that run, so the split models it above them"
-		}
-	]
+	}
 }
