@@ -2,7 +2,8 @@
 // its clouds from the physical sky's own radiance, whose scale differs from the analytic sky's, so a
 // light that the march's reflectance leaves unscaled draws the physical clouds dark over the bright
 // sky behind them. This spec draws the same scene twice, once with the flat layer and once with the
-// march, and measures the sky over the clouds. It needs no reference picture, so it judges the light
+// march, and measures the sky over the clouds. It also fails when the two frames match, so a page
+// that drew the flat layer twice cannot pass. It needs no reference picture, so it judges the light
 // rather than a stored frame that could have been drawn with the fault.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
@@ -28,6 +29,34 @@ const SKY_SHARE = 0.4;
  */
 const LEAST = 0.85;
 const MOST = 1.15;
+
+/**
+ * The least share of the sky's pixels that the march must move against the flat layer, so a page
+ * that drew the flat layer twice fails here rather than matching its own brightness.
+ */
+const LEAST_CHANGED = 0.02;
+
+/** The share of the pixels whose red, green or blue moves by more than `step` between two frames. */
+function changedShare(a: Frame, b: Frame, step: number): number {
+	const aPixels = new Uint8Array(Buffer.from(a.pixels, 'base64'));
+	const bPixels = new Uint8Array(Buffer.from(b.pixels, 'base64'));
+	const rows = Math.floor(a.height * SKY_SHARE);
+	let changed = 0;
+	let count = 0;
+	for (let y = 0; y < rows; y++) {
+		for (let x = 0; x < a.width; x++) {
+			const at = (y * a.width + x) * 4;
+			for (let c = 0; c < 3; c++) {
+				if (Math.abs((aPixels[at + c] ?? 0) - (bPixels[at + c] ?? 0)) > step) {
+					changed++;
+					break;
+				}
+			}
+			count++;
+		}
+	}
+	return changed / count;
+}
 
 /** The mean brightness of the top of a picture, where the sky over the clouds stands. */
 function skyBrightness(frame: Frame): number {
@@ -63,12 +92,16 @@ test('physical clouds: the march draws as bright as the flat layer', async ({ pa
 	test.setTimeout(2 * PAGE_MS);
 	expect(run.path).toContain('cloudSteps=32');
 	const flat = run.path.replace('cloudSteps=32', 'cloudSteps=0');
-	const layer = skyBrightness(await drawn(page, flat));
-	const volume = skyBrightness(await drawn(page, run.path));
+	const layerFrame = await drawn(page, flat);
+	const marchFrame = await drawn(page, run.path);
+	const layer = skyBrightness(layerFrame);
+	const volume = skyBrightness(marchFrame);
 	const ratio = volume / layer;
+	const changed = changedShare(layerFrame, marchFrame, 2 / 255);
 	console.log(
-		`PHYSICALCLOUDS flat ${layer.toFixed(2)}, march ${volume.toFixed(2)}, ratio ${ratio.toFixed(3)}`,
+		`PHYSICALCLOUDS flat ${layer.toFixed(2)}, march ${volume.toFixed(2)}, ratio ${ratio.toFixed(3)}, changed ${changed.toFixed(3)}`,
 	);
+	expect(changed).toBeGreaterThanOrEqual(LEAST_CHANGED);
 	expect(ratio).toBeGreaterThanOrEqual(LEAST);
 	expect(ratio).toBeLessThanOrEqual(MOST);
 });

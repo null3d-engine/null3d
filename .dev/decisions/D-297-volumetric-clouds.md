@@ -46,10 +46,11 @@ that never draws them from paying?
   overhead and the air's fade at the horizon.
 - **Each sky feeds the march light on its own scale.** The march's extinction absorbs nine times the
   light its scattering adds, so an opaque cloud reflects `CLOUD_REFLECTANCE` of the light it takes
-  in. The analytic sky's shaders scale their light for that reflectance; the physical sky feeds the
-  march its own radiance, so `sky_volume_physical.wgsl` and `sky_volume_panorama.wgsl` scale it by
-  the reciprocal. Without it the physical clouds reflect a fifth of their light and draw dark over
-  the bright sky; the flat layer reflects nearly all of it, and the tier keeps that look.
+  in. The analytic sky's own light is large enough that its march stays bright at that reflectance.
+  The physical sky feeds the march its own radiance, the light of the scene rather than a model
+  value, so `sky_volume_physical.wgsl` and `sky_volume_panorama.wgsl` scale it by the reciprocal.
+  Without it the physical clouds reflect a fifth of their light and draw dark over the bright sky;
+  the flat layer reflects nearly all of it, and the tier keeps that look.
 
 ## Data
 
