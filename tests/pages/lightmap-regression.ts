@@ -322,31 +322,37 @@ run('lightmap-regression', async () => {
 			((VIEW_HEIGHT / 2 - y) / VIEW_HEIGHT) * height,
 		];
 	}
-	await swaps('');
+	// The probe page reads no block of a frame, so it skips the captures that the block checks take.
+	// It draws only the material that each probe reads.
+	const asksProbe = new URLSearchParams(location.search).has('probe');
 	// The least radiance lifts the map's zero and near-black blocks on each route that a sketch
 	// can give it. It runs before the probe and the grid add light of their own.
 	const floors: Record<string, Record<string, Block>> = {};
-	for (const name of [
-		'floor:create',
-		'floor:set',
-		'floor:uniform',
-		'floor:venue',
-		'floor:scale4',
-		'floor:half4',
-	])
-		floors[name] = blocks(await show(name));
-	// A block of small negative radiance in the half-float map: without the option it draws as it does
-	// without a least radiance, and with it the floor lifts it.
 	const negatives: Record<string, Block> = {};
-	for (const name of ['negative:plain', 'negative:floor'])
-		negatives[name] = blocks(await show(name)).negative as Block;
-	// The map quad goes back to the map with its direction, which the grid's comparison reads.
-	await show('directional:half');
+	if (!asksProbe) {
+		await swaps('');
+		for (const name of [
+			'floor:create',
+			'floor:set',
+			'floor:uniform',
+			'floor:venue',
+			'floor:scale4',
+			'floor:half4',
+		])
+			floors[name] = blocks(await show(name));
+		// A block of small negative radiance in the half-float map: without the option it draws as it
+		// does without a least radiance, and with it the floor lifts it.
+		for (const name of ['negative:plain', 'negative:floor'])
+			negatives[name] = blocks(await show(name)).negative as Block;
+		// The map quad goes back to the map with its direction, which the grid's comparison reads.
+		await show('directional:half');
+	}
 	// The pixel probe draws the lit channels for a few frames, so only the page that asks for it
 	// runs it. The fixture still draws the half-float map with its direction and lights its metals
 	// with no environment, so the probe names each of the three faults before the room's probe
 	// arrives.
-	if (new URLSearchParams(location.search).has('probe')) {
+	if (asksProbe) {
+		await show('directional:half');
 		probes.zeroRadiance = await probeAt(texelPoint(TEXELS.zeroRadiance));
 		probes.opposed = await probeAt(texelPoint(TEXELS.opposed));
 		probes.metal = await probeAt(POINTS.metal);
@@ -358,7 +364,19 @@ run('lightmap-regression', async () => {
 		probes.floorBelowBlack = await probeAt(texelPoint(TEXELS.zeroRadiance));
 		await show('floor:zero-scale');
 		probes.zeroScale = await probeAt(texelPoint(TEXELS.zeroRadiance));
-		await show('directional:half');
+		await engine.destroy();
+		return {
+			tier: engine.capabilities.tier,
+			ready,
+			frames,
+			steps,
+			reliefs,
+			gridLights: {},
+			floors,
+			negatives,
+			probes,
+			failures,
+		};
 	}
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;

@@ -90,7 +90,9 @@ function expectVector(
 for (const { gpu, tier } of PATHS)
 	test(`the pixel probe names the fixture's faults on ${tier}`, async ({ page }) => {
 		test.setTimeout(180_000);
-		await page.setViewportSize({ width: 800, height: 600 });
+		// The probe reads points, not areas, so a small picture holds every probe's texel and costs a
+		// quarter of the pixels on a software renderer.
+		await page.setViewportSize({ width: 400, height: 300 });
 		await page.goto(`lightmap-regression.html?gpu=${gpu}&preset=high&scene-format=rgba16f&probe`);
 		const result = await pageResult<ProbeResult>(page, 170_000);
 		expect(result.error).toBeUndefined();
