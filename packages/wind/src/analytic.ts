@@ -1,11 +1,13 @@
 // The wind's analytic field: the air's velocity at a place and a time, with no state between
 // frames. The wind blows along a heading that is slower near the ground, a gust travels through it,
-// and a noise-built swirl curls the air without making it pile up. The pushes that a page makes add
+// long gusts blow hard for a few seconds at a time, each from a heading of its own, and a
+// noise-built swirl curls the air without making it pile up. The pushes that a page makes add
 // short-lived vortices behind a moving body.
 //
 // The field is incompressible by construction: its swirl is the curl of a stream function, a push is
-// a vortex, and a gust turns about its own center. Its divergence is therefore zero in the
-// continuum, and the tests check that the discrete form keeps it near zero.
+// a vortex, a gust turns about its own center, and a long gust blows the same at every place. Its
+// divergence is therefore zero in the continuum, and the tests check that the discrete form keeps it
+// near zero.
 //
 // The grid's compute shader and its WebGL2 form hold the same formula, and the noise functions
 // mirror the engine's `null3d::noise`, so both forms give the same numbers. A test reads the two
@@ -149,8 +151,8 @@ export function createPushRing(): PushRing {
 }
 
 /**
- * The steady settings that a reader works out beyond the box, as the three vectors that its shader
- * takes: the base wind, the gust and the swirl. A page gives them to a material once, and again
+ * The steady settings that a reader works out beyond the box, as the five vectors that its shader
+ * takes: the base wind, the gust, the swirl, the gust that a page sent, and the long gusts. A page gives them to a material once, and again
  * when `setBase` or one of the air's settings changes; a frame changes nothing here.
  *
  * @category api/wind
@@ -164,15 +166,21 @@ export interface WindReading {
 	readonly swirl: [number, number, number, number];
 	/** The gust a page sent: its ground place in x and z, its strength, and the time it was sent. */
 	readonly sent: [number, number, number, number];
+	/**
+	 * The long gusts: their strength in meters a second, the time from one to the next, how long
+	 * each holds, and how far each one's heading may turn from the wind's, in radians.
+	 */
+	readonly surge: [number, number, number, number];
 }
 
-/** Makes the three vectors of a reading from the field's settings. */
+/** Makes the five vectors of a reading from the field's settings. */
 export function createReading(state: FieldState): WindReading {
 	return {
 		base: [state.speed, state.heading, state.ground, state.seed],
 		gust: [state.gustStrength, state.gustRadius, state.gustWave, state.gustSpeed],
 		swirl: [state.swirl, state.swirlScale, state.swirlDrift, 0],
 		sent: [0, 0, 0, SENT_NONE],
+		surge: [state.surgeStrength, state.surgeEvery, state.surgeHold, state.surgeTurn],
 	};
 }
 
@@ -195,6 +203,10 @@ export function writeReading(state: FieldState, reading: WindReading): void {
 	reading.swirl[0] = state.swirl;
 	reading.swirl[1] = state.swirlScale;
 	reading.swirl[2] = state.swirlDrift;
+	reading.surge[0] = state.surgeStrength;
+	reading.surge[1] = state.surgeEvery;
+	reading.surge[2] = state.surgeHold;
+	reading.surge[3] = state.surgeTurn;
 }
 
 /**
@@ -225,8 +237,26 @@ export interface FieldState {
 	swirlScale: number;
 	/** How fast the swirl's pattern drifts, in meters a second. */
 	swirlDrift: number;
-	/** The seed of the swirl's pattern, so two pages may look different. */
+	/** The seed of the swirl's pattern and of the long gusts' times, so two pages may look different. */
 	seed: number;
+	/**
+	 * The long gusts' strength, in meters a second, which adds to the wind while a gust blows. Zero
+	 * sends none.
+	 */
+	surgeStrength: number;
+	/**
+	 * The time from one long gust to the next, in seconds. Each gust starts at a random moment of
+	 * its own slot of this length, so the calm between two gusts varies. A time shorter than the
+	 * longest gust and its calm stretches to them.
+	 */
+	surgeEvery: number;
+	/** How long a long gust holds its strength, in seconds; each gust holds up to 30% more or less. */
+	surgeHold: number;
+	/**
+	 * How far a long gust's heading may turn from the wind's, in radians. The gusts turn to the two
+	 * sides of the wind in turn, each by a random share of this from about a third to all of it.
+	 */
+	surgeTurn: number;
 }
 
 /** The height over which the air slows to the ground, in meters. */
@@ -241,6 +271,16 @@ export const GUST_SLOT = PUSH_SLOTS;
 export const RING_SLOTS = PUSH_SLOTS + 1;
 /** The distance over which the noise's curl is measured, in noise cells. */
 export const CURL_STEP = 0.02;
+/** How long a long gust takes to rise to its strength, in seconds. */
+export const SURGE_RISE = 1.2;
+/** How long a long gust takes to fall back to the steady wind, in seconds. */
+export const SURGE_FALL = 1.2;
+/** The least calm between two long gusts, in seconds. */
+export const SURGE_REST = 2;
+/** The share of the set hold by which one long gust's hold may differ, either way. */
+export const SURGE_SPREAD = 0.3;
+/** The least share of the turn by which a long gust's heading leaves the wind's. */
+export const SURGE_LEAST_TURN = 0.35;
 
 /** The settings that a page gets when it names none. */
 export function defaultFieldState(): FieldState {
@@ -257,6 +297,10 @@ export function defaultFieldState(): FieldState {
 		swirlScale: 0.06,
 		swirlDrift: 0.5,
 		seed: 0,
+		surgeStrength: 0,
+		surgeEvery: 13,
+		surgeHold: 4.5,
+		surgeTurn: 1.2,
 	};
 }
 
@@ -266,6 +310,86 @@ export function defaultFieldState(): FieldState {
  */
 export function profile(state: FieldState, y: number): number {
 	return 1 - state.ground * Math.exp(-Math.max(y, 0) / GROUND_HEIGHT);
+}
+
+/** The longest that one long gust and the calm after it last, in seconds. */
+function surgeLongest(state: FieldState): number {
+	return SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+}
+
+/**
+ * The time from one long gust's slot to the next, in seconds: the set time, or the longest gust and
+ * its calm when the set time is shorter. Each slot holds one gust.
+ */
+export function surgeCycle(state: FieldState): number {
+	return Math.max(state.surgeEvery, surgeLongest(state));
+}
+
+/**
+ * One long gust of the schedule, which `surgeOf` writes in place: the time it starts, how long it
+ * holds, and its heading in radians.
+ */
+export interface Surge {
+	start: number;
+	hold: number;
+	heading: number;
+}
+
+/**
+ * Writes the long gust of slot `k` into `out`. Its start within the slot, its hold and its heading
+ * come from integer hashes of the slot and the seed, which the shaders hash in the same way. The
+ * gusts blow from the two sides of the wind in turn, each at least about a third of the turn from
+ * it, so each gust comes from a new direction.
+ */
+export function surgeOf(state: FieldState, cycle: number, k: number, out: Surge): Surge {
+	const seed = Math.floor(state.seed);
+	const offset = toUnit(lattice(k, 1, seed));
+	const stretch = toUnit(lattice(k, 2, seed));
+	const veer = toUnit(lattice(k, 3, seed));
+	out.start = k * cycle + offset * (cycle - surgeLongest(state));
+	out.hold = state.surgeHold * (1 + SURGE_SPREAD * (2 * stretch - 1));
+	const side = (k & 1) === 0 ? 1 : -1;
+	out.heading =
+		state.heading + state.surgeTurn * side * (SURGE_LEAST_TURN + (1 - SURGE_LEAST_TURN) * veer);
+	return out;
+}
+
+/**
+ * How far a long gust has risen `age` seconds after it starts, from 0 to 1: a straight rise, the
+ * hold and a straight fall.
+ */
+export function surgeLevel(age: number, hold: number): number {
+	const rise = Math.min(1, Math.max(0, age / SURGE_RISE));
+	const fall = Math.min(1, Math.max(0, (SURGE_RISE + hold + SURGE_FALL - age) / SURGE_FALL));
+	return Math.min(rise, fall);
+}
+
+/** The long gust's pulse at time `t`: a slow noise from 0.8 to 1.2. */
+function surgeFlicker(state: FieldState, t: number): number {
+	const at = t * 1.3;
+	const whole = Math.floor(at);
+	const f = at - whole;
+	const seed = Math.floor(state.seed);
+	const a = toUnit(lattice(whole, 4, seed));
+	const b = toUnit(lattice(whole + 1, 4, seed));
+	return 0.8 + 0.4 * blend(a, b, f * f * (3 - 2 * f));
+}
+
+/** The gust that the velocity works out, kept so that a sample allocates nothing. */
+const scratchSurge: Surge = { start: 0, hold: 0, heading: 0 };
+
+/**
+ * The long gust's strength at time `t` in meters a second, with its heading written into
+ * `scratchSurge`. A slot's gust ends before the next slot starts, so only the gust of the time's
+ * own slot blows.
+ */
+function surgeStrengthAt(state: FieldState, t: number): number {
+	if (state.surgeStrength <= 0) return 0;
+	const cycle = surgeCycle(state);
+	const surge = surgeOf(state, cycle, Math.floor(t / cycle), scratchSurge);
+	const level = surgeLevel(t - surge.start, surge.hold);
+	if (level <= 0) return 0;
+	return level * state.surgeStrength * surgeFlicker(state, t);
 }
 
 /** The stream function of the swirl, in noise cells, at a place and a time. */
@@ -296,6 +420,13 @@ export function analyticVelocity(
 	const sin = Math.sin(state.heading);
 	let vx = cos * state.speed * height;
 	let vz = sin * state.speed * height;
+
+	// The long gust blows the same at every place.
+	const surge = surgeStrengthAt(state, t) * height;
+	if (surge !== 0) {
+		vx += Math.cos(scratchSurge.heading) * surge;
+		vz += Math.sin(scratchSurge.heading) * surge;
+	}
 
 	// The gust: a wave of turns that travels along the heading, so the air curls as it passes. The
 	// turns are rings about the gust's center and depend only on the distance to it, so a ring of

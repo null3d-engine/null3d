@@ -56,14 +56,15 @@ export interface WaterWind {
 	/** The field's box across the ground, in meters, or 0 for the steady field everywhere. */
 	readonly size: number;
 	/**
-	 * The air's steady settings, as the sampling function reads them: base, gust, swirl and the gust
-	 * that a page sent, whose born time changes when a page sends another.
+	 * The air's steady settings, as the sampling function reads them: base, gust, swirl, the gust
+	 * that a page sent, whose born time changes when a page sends another, and the long gusts.
 	 */
 	readonly air: {
 		readonly base: readonly number[];
 		readonly gust: readonly number[];
 		readonly swirl: readonly number[];
 		readonly sent: readonly number[];
+		readonly surge: readonly number[];
 	};
 }
 
@@ -405,27 +406,43 @@ function junctionTexture({ textures }: SketchContext, map: Junctions | undefined
 	});
 }
 
-/** The texture's texels that hold the field's steady settings and its sent gust. */
-const READING_TEXELS = 4;
+/** The texture's texels that hold the field's steady settings, its sent gust and its long gusts. */
+const READING_TEXELS = 5;
 
-/** The field's settings as the texture holds them: the air, the gust, the swirl and the sent gust. */
-function readingData(air: WaterWind['air']): Float32Array {
-	const data = new Float32Array(READING_TEXELS * 4);
-	data.set(air.base.slice(0, 4), 0);
-	data.set(air.gust.slice(0, 4), 4);
-	data.set(air.swirl.slice(0, 4), 8);
-	data.set(air.sent.slice(0, 4), 12);
-	return data;
+/**
+ * Writes one of the field's vectors into texel `k` of `out`, and answers whether it changed. The
+ * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
+ * a value that the texture rounds would look changed in every frame.
+ */
+function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+	let changed = false;
+	for (let c = 0; c < 4; c++) {
+		const n = Math.fround((v[c] ?? 0) as number);
+		if (out[k * 4 + c] !== n) {
+			out[k * 4 + c] = n;
+			changed = true;
+		}
+	}
+	return changed;
 }
 
-/** The texture that holds the field's settings: four texels of four numbers each. */
-function readingTexture(textures: Textures, air: WaterWind['air']): Texture {
-	return textures.fromData({
-		width: READING_TEXELS,
-		height: 1,
-		format: 'rgba16float',
-		data: readingData(air),
-	});
+/**
+ * Writes the field's settings into `out`, one vector to a texel: the air, the gust, the swirl, the
+ * sent gust and the long gusts. Answers whether any of them changed.
+ */
+function writeReading(air: WaterWind['air'], out: Float32Array): boolean {
+	// Each write runs, so a change to an early vector does not leave a later one behind.
+	const base = writeTexel(air.base, out, 0);
+	const gust = writeTexel(air.gust, out, 1);
+	const swirl = writeTexel(air.swirl, out, 2);
+	const sent = writeTexel(air.sent, out, 3);
+	const surge = writeTexel(air.surge, out, 4);
+	return base || gust || swirl || sent || surge;
+}
+
+/** The texture that holds the field's settings, from the numbers that `held` holds. */
+function readingTexture(textures: Textures, held: Float32Array): Texture {
+	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data: held });
 }
 
 /** A still field's textures, for water that names no wind field. */
@@ -443,10 +460,10 @@ function stillWind(textures: Textures): { wind: Texture; airSettings: Texture } 
 			data: new Float32Array(4),
 		}),
 		airSettings: textures.fromData({
-			width: 4,
+			width: READING_TEXELS,
 			height: 1,
 			format: 'rgba16float',
-			data: new Float32Array(16),
+			data: new Float32Array(READING_TEXELS * 4),
 		}),
 	};
 	STILL.set(textures, made);
@@ -502,7 +519,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const wind = options.wind;
 	const calm = stillWind(ctx.textures);
 	const windTexture = wind?.texture ?? calm.wind;
-	const airSettings = wind ? readingTexture(ctx.textures, wind.air) : calm.airSettings;
+	/** The field's settings as the texture holds them, so a change costs one upload. */
+	const held = new Float32Array(READING_TEXELS * 4);
+	if (wind) writeReading(wind.air, held);
+	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
 	const material = materials.shader({
 		color: '#ffffff',
 		roughness: 0.03,
@@ -557,8 +577,6 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	let every = 1;
 	// The reflection draws in every frame while the camera that it follows moves or turns.
 	const cadence = reflectionCadence(options.camera, (next) => render.setPassEvery(pass, next));
-	/** The sent gust's born time that the settings texture holds, so one gust costs one upload. */
-	let sentBorn = Number.NaN;
 	/** True while the `water-bounds` debug view draws. */
 	let debugBounds = false;
 	const host = new FeatureHost({
@@ -670,13 +688,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
 			if (wind) {
 				material.setUniform('windLayer', wind.texture.layer);
-				// A gust that a page sends travels through the steady field, which the settings carry.
-				// The texels go up when a gust is sent, not once a frame.
-				const sent = wind.air.sent;
-				if ((sent[3] as number) !== sentBorn) {
-					sentBorn = sent[3] as number;
-					airSettings.update(readingData(wind.air));
-				}
+				// The base wind, the long gusts and a sent gust reach the surface through the settings.
+				// The texels go up when any of them changes, not once a frame.
+				if (writeReading(wind.air, held)) airSettings.update(held);
 			}
 			// The lowest quality tier draws the reflection in every 16th frame at rest, and gives the
 			// budget back when it leaves. The host calls a feature only when a setting changes, so the

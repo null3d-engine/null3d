@@ -189,6 +189,10 @@ const EFFECTS = params.get('effects') === 'on';
  */
 const GUST_STRENGTH = Number(params.get('gust')) || 0;
 const GUST_SEND_AT = Number(params.get('gust-at')) || 0;
+/** The breeze between the long gusts, in meters a second at the field's top. */
+const AIR_BREEZE = 2.5;
+/** How much a long gust adds to the breeze, in meters a second at the field's top. */
+const AIR_GUST = 8;
 /**
  * A fixed view that the address names, as six numbers: the camera's place, then the point it looks
  * at. A picture of a part that the route passes only from afar, such as the steps, names one; the
@@ -404,8 +408,11 @@ export default defineSketch(async (ctx) => {
 		target: WIDE_LOOK,
 	});
 	scene.setActiveCamera(camera);
-	// The garden's one wind field. The falling leaves and the water read it.
-	const wind = createWind(ctx, { camera, box: 128 });
+	// The garden's one wind field. The plants, the falling leaves, the water and the sound read it.
+	// A light breeze blows between long gusts. Each gust blows hard for a few seconds from a heading
+	// of its own, so the trees lean with it and swing back as it calms, and the sound swells with it.
+	const wind = createWind(ctx, { camera, box: 128, air: { speed: AIR_BREEZE } });
+	wind.setSurges({ strength: AIR_GUST });
 	const target: [number, number, number] = [TARGET[0], TARGET[1], TARGET[2]];
 	/** A scratch place for the camera, which the gust control reads. */
 	const here: number[] = [0, 0, 0];
@@ -667,19 +674,10 @@ export default defineSketch(async (ctx) => {
 	controls.fitShadows();
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
-	/** The sketch time of the next gust that the air brings over the garden. */
-	let nextGust = 0;
 
 	return {
 		onUpdate(dt) {
 			const t = time.now;
-			// The air comes in waves: a gust rolls over the garden every several seconds, so the
-			// trees, the grass and the water's ripples move in swells rather than in a steady push.
-			if (t >= nextGust) {
-				camera.getPosition(here);
-				wind.gust([here[0] as number, here[2] as number], 5 + 4 * Math.sin(t * 1.7) ** 2);
-				nextGust = t + 7 + 4 * Math.sin(t * 0.9) ** 2;
-			}
 			// The address's gust goes in before the field steps, so the frame that draws carries it
 			// and the readers see its settings at once.
 			if (GUST_STRENGTH > 0 && !gustSent && t >= GUST_SEND_AT) {

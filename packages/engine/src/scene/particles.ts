@@ -182,12 +182,16 @@ export interface ParticleWindField {
 	readonly origin: readonly [number, number];
 	/** The box's width across the ground, in meters, or 0 for the steady field everywhere. */
 	readonly size: number;
-	/** The air's steady settings: the base wind, the gust, the swirl and the gust a page sent. */
+	/**
+	 * The air's steady settings: the base wind, the gust, the swirl, the gust a page sent and the
+	 * long gusts.
+	 */
 	readonly air: {
 		readonly base: readonly number[];
 		readonly gust: readonly number[];
 		readonly swirl: readonly number[];
 		readonly sent: readonly number[];
+		readonly surge: readonly number[];
 	};
 }
 
@@ -357,6 +361,7 @@ const F = {
 	windGust: 57,
 	windSwirl: 61,
 	windSent: 65,
+	windSurge: 69,
 } as const;
 
 /** The shape codes that the core reads. */
@@ -455,6 +460,7 @@ const V = {
 	blendFrames: 41,
 	additive: 42,
 	holdFrame: 43,
+	airSurge: 44,
 	colorOverLife: 48,
 	sizeOverLife: 112,
 	airBase: 128,
@@ -1079,25 +1085,23 @@ export class ParticleBuffer implements ViewHolder {
 		const b = this.block;
 		const e = this.emitterView;
 		// The emitter's block holds the field for its events' closed form, when the buffer has one.
-		const held = e.length >= F.windTime + 21;
+		const held = e.length >= F.windSurge + 4;
 		if (!field) {
 			b.fill(0, V.airBase, V.windBox + 4);
+			b.fill(0, V.airSurge, V.airSurge + 4);
 			this.frameValues[FRAME_WIND_TEXTURE] = 0;
-			if (held) e.fill(0, F.windTime, F.windTime + 21);
+			if (held) e.fill(0, F.windTime, F.windSurge + 4);
 			this.motion.windSpeed = 0;
 			this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
 			this.core.glue.markParticleValues(this.id);
 			return;
 		}
 		const { texture, origin, size, air } = field;
-		const vectors = [air.base, air.gust, air.swirl, air.sent];
-		for (let k = 0; k < 4; k++) {
-			const v = vectors[k] as readonly number[];
-			for (let c = 0; c < 4; c++) {
-				b[V.airBase + k * 4 + c] = (v[c] ?? 0) as number;
-				if (held) e[F.windBase + k * 4 + c] = (v[c] ?? 0) as number;
-			}
-		}
+		this.putAir(air.base, V.airBase, F.windBase, held);
+		this.putAir(air.gust, V.airGust, F.windGust, held);
+		this.putAir(air.swirl, V.airSwirl, F.windSwirl, held);
+		this.putAir(air.sent, V.airSent, F.windSent, held);
+		this.putAir(air.surge, V.airSurge, F.windSurge, held);
 		b[V.windField] = texture.layer;
 		b[V.windField + 1] = 1;
 		b[V.windBox] = origin[0];
@@ -1117,9 +1121,25 @@ export class ParticleBuffer implements ViewHolder {
 			Math.abs(air.base[0] ?? 0) +
 			Math.abs(air.gust[0] ?? 0) +
 			Math.abs(air.swirl[0] ?? 0) +
-			Math.abs(air.sent[2] ?? 0);
+			Math.abs(air.sent[2] ?? 0) +
+			// A long gust's pulse lifts it to a fifth above its strength.
+			1.2 * Math.abs(air.surge[0] ?? 0);
 		this.updateGrow(this.lastValues.size?.[1], this.lastValues.aspect);
 		this.core.glue.markParticleValues(this.id);
+	}
+
+	/**
+	 * Writes one of the air's vectors into the values at `value`, and into the emitter's block at
+	 * `fixed` when the block holds the field for its events.
+	 */
+	private putAir(v: readonly number[], value: number, fixed: number, held: boolean): void {
+		const b = this.block;
+		const e = this.emitterView;
+		for (let c = 0; c < 4; c++) {
+			const n = (v[c] ?? 0) as number;
+			b[value + c] = n;
+			if (held) e[fixed + c] = n;
+		}
 	}
 
 	/** @internal Writes every value's default, then `values`. */

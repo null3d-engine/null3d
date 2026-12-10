@@ -145,12 +145,16 @@ export function standPart(
 	return batch;
 }
 
-/** How a part sways: its bend per meter a second of wind, its stiffness and its leaves' flutter. */
+/**
+ * How a part sways: its bend per meter a second of wind, its stiffness, its leaves' flutter, and how
+ * fast it swings back after a long gust, in hertz.
+ */
 export interface SwayLook {
 	readonly sway: number;
 	readonly stiffness: number;
 	readonly rustle: number;
 	readonly roughness?: number;
+	readonly spring?: number;
 }
 
 /**

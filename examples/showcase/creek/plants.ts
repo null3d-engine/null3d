@@ -22,15 +22,17 @@ import {
 
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
- * near its root, and how far its leaves flutter. A pine bends as a stiff cantilever, and its wood
- * and its needle cards share the bend so the cards stay on their twigs; the cards flutter a little
- * on top. A maple's leaves bend with its wood and flutter more. The ground cover bends from its foot.
+ * near its root, how far its leaves flutter, and how fast it swings back after a long gust, in
+ * hertz. A tree bends as a stiff cantilever, and its wood and its leaf or needle cards share the
+ * bend and the swing so the cards stay on their twigs through a gust; the cards flutter on top,
+ * a maple's leaves more than a pine's needles. The ground cover bends from its foot and springs
+ * back fast.
  */
 const SWAY = {
-	wood: { sway: 0.008, stiffness: 2.2, rustle: 0, roughness: 1 },
-	needles: { sway: 0.008, stiffness: 2.2, rustle: 0.012, roughness: 0.7 },
-	leaves: { sway: 0.01, stiffness: 1.8, rustle: 0.02, roughness: 0.7 },
-	plant: { sway: 0.018, stiffness: 1.4, rustle: 0.01, roughness: 0.7 },
+	wood: { sway: 0.024, stiffness: 2.2, rustle: 0, roughness: 1, spring: 0.4 },
+	needles: { sway: 0.024, stiffness: 2.2, rustle: 0.012, roughness: 0.7, spring: 0.4 },
+	leaves: { sway: 0.024, stiffness: 2.2, rustle: 0.02, roughness: 0.7, spring: 0.4 },
+	plant: { sway: 0.018, stiffness: 1.4, rustle: 0.01, roughness: 0.7, spring: 1.1 },
 } as const;
 
 /**

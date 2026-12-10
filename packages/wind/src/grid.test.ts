@@ -164,7 +164,9 @@ describe('the sampling function', () => {
 		expect(readFileSync(fieldFile, 'utf8')).toContain('var wind: texture_2d_array<f32>;');
 		expect(canonical).toContain('textureSampleLevel(wind, windSampler');
 		// The grid's state gives the air back: the air across the ground, and its speed.
-		expect(canonical).toContain('return vec4f(state.r, 0.0, state.g, length(state.rg));');
+		// The grid holds no long gust, which blows the same everywhere, so the sample adds it.
+		expect(canonical).toContain('let across = state.rg + wind_surge(air);');
+		expect(canonical).toContain('return vec4f(across.x, 0.0, across.y, length(across));');
 		// A place outside the box, or a device that keeps no grid, reads the analytic far field.
 		expect(canonical).toContain('if (size > 0.0)');
 		expect(canonical).toContain('wind_steady(air, vec3f(world.x, WIND_FULL_HEIGHT, world.z))');

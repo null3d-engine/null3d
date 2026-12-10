@@ -22,6 +22,10 @@ export interface FieldState {
 	pushRadius: number;
 	seed: number;
 	speed: number;
+	surgeEvery: number;
+	surgeHold: number;
+	surgeStrength: number;
+	surgeTurn: number;
 	swirl: number;
 	swirlDrift: number;
 	swirlScale: number;
@@ -42,6 +46,7 @@ export interface Wind {
 	read(points: Float32Array, out: Float32Array): void;
 	sample(x: number, y: number, z: number, out: [number, number, number]): [number, number, number];
 	setBase(speed: number, heading: number): void;
+	setSurges(surges: WindSurges | null): void;
 	readonly settings: Readonly<Record<string, FeatureValue>>;
 	update(): void;
 }
@@ -64,7 +69,15 @@ export interface WindReading {
 	readonly base: [number, number, number, number];
 	readonly gust: [number, number, number, number];
 	readonly sent: [number, number, number, number];
+	readonly surge: [number, number, number, number];
 	readonly swirl: [number, number, number, number];
+}
+
+export interface WindSurges {
+	every?: number;
+	hold?: number;
+	strength: number;
+	turn?: number;
 }
 
 export declare function createWind(ctx: SketchContext, options: WindOptions): Wind;

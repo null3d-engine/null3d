@@ -13,6 +13,11 @@ import {
 	type Push,
 	profile,
 	RING_SLOTS,
+	SURGE_FALL,
+	SURGE_LEAST_TURN,
+	SURGE_REST,
+	SURGE_RISE,
+	SURGE_SPREAD,
 	value3,
 } from './analytic';
 
@@ -274,6 +279,101 @@ describe('the analytic field', () => {
 	});
 });
 
+describe('the long gusts', () => {
+	/** A field with only long gusts, so the air is the gusts alone. */
+	const gusty = (over: Partial<FieldState> = {}): FieldState =>
+		still({ speed: 0, surgeStrength: 8, heading: 0.4, ...over });
+	/** The gusts' air across the ground at a time, at the full height. */
+	const gustAt = (state: FieldState, t: number, x = 0, z = 0): [number, number] => {
+		const v = at(state, x, 100, z, t);
+		return [v[0], v[2]];
+	};
+	/** Each gust of two minutes, as the times it blew and its heading at its strongest. */
+	const gustsOf = (state: FieldState) => {
+		const found: { from: number; to: number; heading: number; strongest: number }[] = [];
+		let current: (typeof found)[number] | undefined;
+		for (let step = 0; step <= 2400; step++) {
+			const t = step * 0.05;
+			const [x, z] = gustAt(state, t);
+			const speed = Math.hypot(x, z);
+			if (speed > 0) {
+				current ??= { from: t, to: t, heading: 0, strongest: 0 };
+				current.to = t;
+				if (speed > current.strongest) {
+					current.strongest = speed;
+					current.heading = Math.atan2(z, x);
+				}
+			} else if (current) {
+				found.push(current);
+				current = undefined;
+			}
+		}
+		return found;
+	};
+
+	test('blow only when a page turns them on', () => {
+		const calm = still({ speed: 0 });
+		for (let t = 0; t < 60; t += 0.5) expect(gustAt(calm, t)).toEqual([0, 0]);
+	});
+
+	test('blow the same at every place, so the air keeps its volume', () => {
+		const state = gusty({ swirl: 1.6 });
+		const [gust] = gustsOf(gusty());
+		const t = ((gust?.from ?? 0) + (gust?.to ?? 0)) / 2;
+		const here = at(gusty(), 0, 100, 0, t);
+		const there = at(gusty(), 73, 100, -41, t);
+		expect(Math.hypot(here[0], here[2])).toBeGreaterThan(4);
+		expect(there[0]).toBeCloseTo(here[0], 9);
+		expect(there[2]).toBeCloseTo(here[2], 9);
+		for (let i = 0; i < 12; i++)
+			expect(Math.abs(divergence(state, [], i * 3.1, 1, -i * 2.3, t))).toBeLessThan(1e-3);
+	});
+
+	test('rise, hold and fall within their set times, with a calm between two', () => {
+		const state = gusty();
+		const gusts = gustsOf(state);
+		expect(gusts.length).toBeGreaterThanOrEqual(8);
+		const shortest = SURGE_RISE + state.surgeHold * (1 - SURGE_SPREAD) + SURGE_FALL;
+		const longest = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL;
+		for (const gust of gusts.slice(0, -1)) {
+			// The scan steps a twentieth of a second, and a gust's ends are zero, so its span reads
+			// up to a step short.
+			expect(gust.to - gust.from).toBeGreaterThan(shortest - 0.15);
+			expect(gust.to - gust.from).toBeLessThan(longest + 0.05);
+			// The pulse keeps a gust's strength from 0.8 to 1.2 of the set strength.
+			expect(gust.strongest).toBeGreaterThan(0.8 * state.surgeStrength);
+			expect(gust.strongest).toBeLessThanOrEqual(1.2 * state.surgeStrength + 1e-9);
+		}
+		for (let k = 1; k < gusts.length; k++) {
+			const calm = (gusts[k]?.from ?? 0) - (gusts[k - 1]?.to ?? 0);
+			expect(calm).toBeGreaterThan(SURGE_REST - 0.05);
+		}
+	});
+
+	test('each come from a heading of their own, within the set turn of the wind’s', () => {
+		const state = gusty();
+		const headings = gustsOf(state).map((gust) => gust.heading);
+		for (const heading of headings)
+			expect(Math.abs(heading - state.heading)).toBeLessThanOrEqual(state.surgeTurn + 1e-9);
+		const spread = Math.max(...headings) - Math.min(...headings);
+		expect(spread).toBeGreaterThan(state.surgeTurn * 0.8);
+		// Each gust blows from the other side of the wind than the one before, so two in a row
+		// always differ by at least twice the least share of the turn.
+		for (let i = 1; i < headings.length; i++)
+			expect(Math.abs((headings[i] ?? 0) - (headings[i - 1] ?? 0))).toBeGreaterThanOrEqual(
+				2 * SURGE_LEAST_TURN * state.surgeTurn - 1e-9,
+			);
+	});
+
+	test('follow the time and the seed, so a held frame shows the same gust', () => {
+		const state = gusty();
+		const [gust] = gustsOf(state);
+		const t = ((gust?.from ?? 0) + (gust?.to ?? 0)) / 2;
+		expect(gustAt(state, t)).toEqual(gustAt(gusty(), t));
+		expect(gustsOf(gusty({ seed: 5 }))[0]?.from).not.toBeCloseTo(gust?.from ?? 0, 1);
+	});
+});
+
 /** The forms that make an object, a closure or an iterator in a function that runs each frame. */
 const ALLOCATING: readonly (readonly [string, (node: ts.Node) => boolean])[] = [
 	['an object literal', ts.isObjectLiteralExpression],
@@ -296,6 +396,12 @@ function allocatingForms(): string[] {
 		'value3',
 		'profile',
 		'stream',
+		'surgeLongest',
+		'surgeCycle',
+		'surgeOf',
+		'surgeLevel',
+		'surgeFlicker',
+		'surgeStrengthAt',
 		'analyticVelocity',
 	]);
 	const found: string[] = [];

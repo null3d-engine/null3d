@@ -205,6 +205,7 @@ describe('the grass batches', () => {
 			gust: [1, 10, 0.4, 8],
 			swirl: [0.5, 20, 0.1, 0],
 			sent: [0, 0, 0, -1e9],
+			surge: [6, 13, 4.5, 1.2],
 		};
 		const wind = {
 			texture: { layer: 3 },
@@ -220,13 +221,13 @@ describe('the grass batches', () => {
 		expect(options.uniforms.windStrength).toBe(1);
 		expect(options.uniforms.windBox).toBe(128);
 		expect(options.textures.wind).toBe(wind.texture);
-		// The air's four vectors, the sent gust among them, travel as the reading texture the shader
-		// samples. The texture holds them as 16-bit floats, so the test rounds the expected values
-		// the same way.
-		const reading = uploads.find((upload) => upload.width === 4);
+		// The air's five vectors, the sent gust and the long gusts among them, travel as the reading
+		// texture the shader samples. The texture holds them as 16-bit floats, so the test rounds the
+		// expected values the same way.
+		const reading = uploads.find((upload) => upload.width === 5);
 		const data = (reading?.data ?? new Float32Array()) as Float32Array;
 		expect([...data]).toEqual([
-			...new Float32Array([...air.base, ...air.gust, ...air.swirl, ...air.sent]),
+			...new Float32Array([...air.base, ...air.gust, ...air.swirl, ...air.sent, ...air.surge]),
 		]);
 		grass.setWindLayer(wind);
 		expect(layers).toEqual([3]);
@@ -238,6 +239,7 @@ describe('the grass batches', () => {
 			gust: [1, 10, 0.4, 8],
 			swirl: [0.5, 20, 0.1, 0],
 			sent: [0, 0, 0, -1e9],
+			surge: [6, 13, 4.5, 1.2],
 		};
 		const wind = {
 			texture: { layer: 0 },
@@ -260,6 +262,11 @@ describe('the grass batches', () => {
 		// A frame that changes nothing writes nothing.
 		grass.setWindLayer(wind);
 		expect(updates.length).toBe(settled + 1);
+		// Turning the long gusts on reaches the blades too, in the settings' fifth texel.
+		air.surge[0] = 9;
+		grass.setWindLayer(wind);
+		expect(updates.length).toBe(settled + 2);
+		expect((updates.at(-1) as Float32Array)[16]).toBe(9);
 	});
 	test('the grass that names no field binds the slots and stands still', async () => {
 		const { ctx, materials, uploads } = context('high');

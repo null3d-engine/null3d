@@ -13,7 +13,7 @@
 // The block between the steady-field markers is byte for byte the same as the one in
 // `grid.fallback.wgsl` and in `shaders/field.wgsl`, and so is the solver's. A test compares them
 // and fails when one is edited alone. Each shader reads the state with its own `wind_read`.
-#import null3d::noise::{value3}
+#import null3d::noise::{lattice, to_unit, value3}
 
 /// The block that every compute and full-screen pass receives: the render and canvas sizes, the
 /// clock, the inverse projection, the pass's own values and its texture's size.
@@ -53,6 +53,16 @@ const WIND_SENT_LIFE: f32 = 8.0;
 /// air at this height, and a reader outside the grid's box works it out at the same height, so the
 /// two meet at the box's edge.
 const WIND_FULL_HEIGHT: f32 = 100.0;
+/// How long a long gust takes to rise to its strength, in seconds.
+const WIND_SURGE_RISE: f32 = 1.2;
+/// How long a long gust takes to fall back to the steady wind, in seconds.
+const WIND_SURGE_FALL: f32 = 1.2;
+/// The least calm between two long gusts, in seconds.
+const WIND_SURGE_REST: f32 = 2.0;
+/// The share of the set hold by which one long gust's hold may differ, either way.
+const WIND_SURGE_SPREAD: f32 = 0.3;
+/// The least share of the turn by which a long gust's heading leaves the wind's.
+const WIND_SURGE_LEAST_TURN: f32 = 0.35;
 
 /// The air's settings: its rule of place and time, the preset's gust and the swirl, and the gust
 /// that a page sends. The grid's pass takes the first three vectors from its values and solves a
@@ -80,6 +90,20 @@ struct WindAir {
     sentZ: f32,
     sentStrength: f32,
     sentBorn: f32,
+    /// The long gusts: their strength in meters a second, the time from one to the next in
+    /// seconds, how long each holds in seconds, and how far each one's heading may turn from the
+    /// wind's, in radians. A strength of zero sends none.
+    surgeStrength: f32,
+    surgeEvery: f32,
+    surgeHold: f32,
+    surgeTurn: f32,
+}
+
+/// One long gust of the schedule: the time it starts, how long it holds, and its heading.
+struct WindSurge {
+    start: f32,
+    hold: f32,
+    heading: f32,
 }
 
 /// The field's settings read from three value vectors: the air, the gust and the swirl.
@@ -103,6 +127,12 @@ fn wind_air(v0: vec4f, v1: vec4f, v2: vec4f) -> WindAir {
     air.sentZ = 0.0;
     air.sentStrength = 0.0;
     air.sentBorn = 0.0;
+    // The long gusts blow the same at every place, so the grid holds none: a reader adds them over
+    // the grid's air.
+    air.surgeStrength = 0.0;
+    air.surgeEvery = 0.0;
+    air.surgeHold = 0.0;
+    air.surgeTurn = 0.0;
     return air;
 }
 
@@ -136,14 +166,124 @@ fn wind_gust_wave(air: WindAir, center: vec2f, strength: f32, p: vec3f, height: 
     return vec3f((g.y / air.gustRadius) * envelope, 0.0, -(g.x / air.gustRadius) * envelope);
 }
 
+/// The longest that one long gust and the calm after it last, in seconds.
+fn wind_surge_longest(air: WindAir) -> f32 {
+    return WIND_SURGE_RISE + air.surgeHold * (1.0 + WIND_SURGE_SPREAD) + WIND_SURGE_FALL
+        + WIND_SURGE_REST;
+}
+
+/// The time from one long gust's slot to the next, in seconds: the set time, or the longest gust
+/// and its calm when the set time is shorter. Each slot holds one gust.
+fn wind_surge_cycle(air: WindAir) -> f32 {
+    return max(air.surgeEvery, wind_surge_longest(air));
+}
+
+/// The long gust of slot k. Its start within the slot, its hold and its heading come from
+/// integer hashes of the slot and the seed, so every reader works out the same gust. The gusts
+/// blow from the two sides of the wind in turn, each at least about a third of the turn from it,
+/// so each gust comes from a new direction.
+fn wind_surge_of(air: WindAir, cycle: f32, k: i32) -> WindSurge {
+    let seed = i32(floor(air.seed));
+    let offset = to_unit(lattice(vec3i(k, 1, seed)).x);
+    let stretch = to_unit(lattice(vec3i(k, 2, seed)).x);
+    let veer = to_unit(lattice(vec3i(k, 3, seed)).x);
+    var surge: WindSurge;
+    surge.start = f32(k) * cycle + offset * (cycle - wind_surge_longest(air));
+    surge.hold = air.surgeHold * (1.0 + WIND_SURGE_SPREAD * (2.0 * stretch - 1.0));
+    let side = select(-1.0, 1.0, (k & 1) == 0);
+    surge.heading = air.heading + air.surgeTurn * side * (WIND_SURGE_LEAST_TURN + (1.0 - WIND_SURGE_LEAST_TURN) * veer);
+    return surge;
+}
+
+/// How far a long gust has risen, from 0 to 1, an age in seconds after it starts: a straight rise,
+/// the hold and a straight fall.
+fn wind_surge_level(age: f32, hold: f32) -> f32 {
+    let rise = clamp(age / WIND_SURGE_RISE, 0.0, 1.0);
+    let fall = clamp((WIND_SURGE_RISE + hold + WIND_SURGE_FALL - age) / WIND_SURGE_FALL, 0.0, 1.0);
+    return min(rise, fall);
+}
+
+/// The long gust's pulse: a slow noise in time from 0.8 to 1.2, so a gust swells and eases while it
+/// holds.
+fn wind_surge_flicker(air: WindAir) -> f32 {
+    let at = air.time * 1.3;
+    let whole = floor(at);
+    let f = at - whole;
+    let seed = i32(floor(air.seed));
+    let a = to_unit(lattice(vec3i(i32(whole), 4, seed)).x);
+    let b = to_unit(lattice(vec3i(i32(whole) + 1, 4, seed)).x);
+    return 0.8 + 0.4 * mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+/// The long gusts' air across the ground, in meters a second. A gust blows the same at every
+/// place, so it adds no pile-up to the air. A slot's gust ends before the next slot starts, so only
+/// the gust of the time's own slot blows.
+fn wind_surge(air: WindAir) -> vec2f {
+    if (air.surgeStrength <= 0.0) {
+        return vec2f(0.0);
+    }
+    let cycle = wind_surge_cycle(air);
+    let surge = wind_surge_of(air, cycle, i32(floor(air.time / cycle)));
+    let level = wind_surge_level(air.time - surge.start, surge.hold);
+    if (level <= 0.0) {
+        return vec2f(0.0);
+    }
+    let strength = level * air.surgeStrength * wind_surge_flicker(air);
+    return vec2f(cos(surge.heading), sin(surge.heading)) * strength;
+}
+
+/// A damped spring's answer, an age in seconds after the air's slope changes by one: zero before
+/// the change, then a swing that dies away.
+fn wind_spring_kick(age: f32, decay: f32, swing: f32) -> f32 {
+    if (age <= 0.0) {
+        return 0.0;
+    }
+    return exp(-decay * age) * sin(swing * age) / swing;
+}
+
+/// How far a springy plant leads or trails the long gusts, as air across the ground in meters a
+/// second. A plant adds it to the air before it bends, so it overshoots as a gust arrives and
+/// swings back past rest as the gust dies. The frequency is the plant's own swing in hertz, and the
+/// damping its share of the damping that stops a swing at once. The gust rises and falls in
+/// straight lines, and a spring answers each bend of such a line with a swing of its own, so the
+/// swing comes from the gusts' times alone and needs no state. The swings of this slot's gust and
+/// the one before it may both still move.
+fn wind_surge_spring(air: WindAir, frequency: f32, damping: f32) -> vec2f {
+    if (air.surgeStrength <= 0.0 || frequency <= 0.0) {
+        return vec2f(0.0);
+    }
+    let omega = 6.2831853 * frequency;
+    let decay = damping * omega;
+    let swing = omega * sqrt(max(1.0 - damping * damping, 0.01));
+    let cycle = wind_surge_cycle(air);
+    let now = i32(floor(air.time / cycle));
+    let rise = 1.0 / WIND_SURGE_RISE;
+    let fall = 1.0 / WIND_SURGE_FALL;
+    var v = vec2f(0.0);
+    for (var back = 0; back < 2; back = back + 1) {
+        let surge = wind_surge_of(air, cycle, now - back);
+        let age = air.time - surge.start;
+        let top = WIND_SURGE_RISE + surge.hold;
+        let lead = rise * (wind_spring_kick(age - WIND_SURGE_RISE, decay, swing)
+            - wind_spring_kick(age, decay, swing))
+            + fall * (wind_spring_kick(age - top, decay, swing)
+            - wind_spring_kick(age - top - WIND_SURGE_FALL, decay, swing));
+        v += vec2f(cos(surge.heading), sin(surge.heading)) * lead;
+    }
+    return v * air.surgeStrength;
+}
+
 /// The wind's steady velocity at a world place, in meters a second: the base wind, the gust that
-/// travels through it, the swirl, and the gust that a page sent, which travels from its own place.
-/// A page's pushes reach readers only through the grid.
+/// travels through it, the long gusts, the swirl, and the gust that a page sent, which travels from
+/// its own place. A page's pushes reach readers only through the grid.
 fn wind_steady(air: WindAir, p: vec3f) -> vec3f {
     let height = wind_profile(air, p.y);
     let cosHeading = cos(air.heading);
     let sinHeading = sin(air.heading);
     var v = vec3f(cosHeading * air.speed * height, 0.0, sinHeading * air.speed * height);
+    let surge = wind_surge(air) * height;
+    v.x += surge.x;
+    v.z += surge.y;
 
     let travel = air.gustSpeed * air.time;
     v += wind_gust_wave(air, vec2f(cosHeading * travel, sinHeading * travel), air.gustStrength, p, height);

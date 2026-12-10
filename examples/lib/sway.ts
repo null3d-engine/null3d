@@ -15,7 +15,7 @@ export const SWAY_DISTANCE = 120;
  * the wind add-on's own test holds equal.
  */
 const swayShader = /* wgsl */ `
-#import null3d::noise::{value3}
+#import null3d::noise::{lattice, to_unit, value3}
 
 var colorMap: texture_2d<f32>;
 var wind: texture_2d_array<f32>;
@@ -51,6 +51,8 @@ struct Uniforms {
     normalMapOn: f32,
     // 1 scales the occlusion, the roughness and the metalness by the occlusion map's channels.
     ormMapOn: f32,
+    // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
+    spring: f32,
 }
 
 // <wind-steady>
@@ -64,6 +66,16 @@ const WIND_SENT_LIFE: f32 = 8.0;
 /// air at this height, and a reader outside the grid's box works it out at the same height, so the
 /// two meet at the box's edge.
 const WIND_FULL_HEIGHT: f32 = 100.0;
+/// How long a long gust takes to rise to its strength, in seconds.
+const WIND_SURGE_RISE: f32 = 1.2;
+/// How long a long gust takes to fall back to the steady wind, in seconds.
+const WIND_SURGE_FALL: f32 = 1.2;
+/// The least calm between two long gusts, in seconds.
+const WIND_SURGE_REST: f32 = 2.0;
+/// The share of the set hold by which one long gust's hold may differ, either way.
+const WIND_SURGE_SPREAD: f32 = 0.3;
+/// The least share of the turn by which a long gust's heading leaves the wind's.
+const WIND_SURGE_LEAST_TURN: f32 = 0.35;
 
 /// The air's settings: its rule of place and time, the preset's gust and the swirl, and the gust
 /// that a page sends. The grid's pass takes the first three vectors from its values and solves a
@@ -91,6 +103,20 @@ struct WindAir {
     sentZ: f32,
     sentStrength: f32,
     sentBorn: f32,
+    /// The long gusts: their strength in meters a second, the time from one to the next in
+    /// seconds, how long each holds in seconds, and how far each one's heading may turn from the
+    /// wind's, in radians. A strength of zero sends none.
+    surgeStrength: f32,
+    surgeEvery: f32,
+    surgeHold: f32,
+    surgeTurn: f32,
+}
+
+/// One long gust of the schedule: the time it starts, how long it holds, and its heading.
+struct WindSurge {
+    start: f32,
+    hold: f32,
+    heading: f32,
 }
 
 /// The field's settings read from three value vectors: the air, the gust and the swirl.
@@ -114,6 +140,12 @@ fn wind_air(v0: vec4f, v1: vec4f, v2: vec4f) -> WindAir {
     air.sentZ = 0.0;
     air.sentStrength = 0.0;
     air.sentBorn = 0.0;
+    // The long gusts blow the same at every place, so the grid holds none: a reader adds them over
+    // the grid's air.
+    air.surgeStrength = 0.0;
+    air.surgeEvery = 0.0;
+    air.surgeHold = 0.0;
+    air.surgeTurn = 0.0;
     return air;
 }
 
@@ -147,14 +179,124 @@ fn wind_gust_wave(air: WindAir, center: vec2f, strength: f32, p: vec3f, height: 
     return vec3f((g.y / air.gustRadius) * envelope, 0.0, -(g.x / air.gustRadius) * envelope);
 }
 
+/// The longest that one long gust and the calm after it last, in seconds.
+fn wind_surge_longest(air: WindAir) -> f32 {
+    return WIND_SURGE_RISE + air.surgeHold * (1.0 + WIND_SURGE_SPREAD) + WIND_SURGE_FALL
+        + WIND_SURGE_REST;
+}
+
+/// The time from one long gust's slot to the next, in seconds: the set time, or the longest gust
+/// and its calm when the set time is shorter. Each slot holds one gust.
+fn wind_surge_cycle(air: WindAir) -> f32 {
+    return max(air.surgeEvery, wind_surge_longest(air));
+}
+
+/// The long gust of slot k. Its start within the slot, its hold and its heading come from
+/// integer hashes of the slot and the seed, so every reader works out the same gust. The gusts
+/// blow from the two sides of the wind in turn, each at least about a third of the turn from it,
+/// so each gust comes from a new direction.
+fn wind_surge_of(air: WindAir, cycle: f32, k: i32) -> WindSurge {
+    let seed = i32(floor(air.seed));
+    let offset = to_unit(lattice(vec3i(k, 1, seed)).x);
+    let stretch = to_unit(lattice(vec3i(k, 2, seed)).x);
+    let veer = to_unit(lattice(vec3i(k, 3, seed)).x);
+    var surge: WindSurge;
+    surge.start = f32(k) * cycle + offset * (cycle - wind_surge_longest(air));
+    surge.hold = air.surgeHold * (1.0 + WIND_SURGE_SPREAD * (2.0 * stretch - 1.0));
+    let side = select(-1.0, 1.0, (k & 1) == 0);
+    surge.heading = air.heading + air.surgeTurn * side * (WIND_SURGE_LEAST_TURN + (1.0 - WIND_SURGE_LEAST_TURN) * veer);
+    return surge;
+}
+
+/// How far a long gust has risen, from 0 to 1, an age in seconds after it starts: a straight rise,
+/// the hold and a straight fall.
+fn wind_surge_level(age: f32, hold: f32) -> f32 {
+    let rise = clamp(age / WIND_SURGE_RISE, 0.0, 1.0);
+    let fall = clamp((WIND_SURGE_RISE + hold + WIND_SURGE_FALL - age) / WIND_SURGE_FALL, 0.0, 1.0);
+    return min(rise, fall);
+}
+
+/// The long gust's pulse: a slow noise in time from 0.8 to 1.2, so a gust swells and eases while it
+/// holds.
+fn wind_surge_flicker(air: WindAir) -> f32 {
+    let at = air.time * 1.3;
+    let whole = floor(at);
+    let f = at - whole;
+    let seed = i32(floor(air.seed));
+    let a = to_unit(lattice(vec3i(i32(whole), 4, seed)).x);
+    let b = to_unit(lattice(vec3i(i32(whole) + 1, 4, seed)).x);
+    return 0.8 + 0.4 * mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+
+/// The long gusts' air across the ground, in meters a second. A gust blows the same at every
+/// place, so it adds no pile-up to the air. A slot's gust ends before the next slot starts, so only
+/// the gust of the time's own slot blows.
+fn wind_surge(air: WindAir) -> vec2f {
+    if (air.surgeStrength <= 0.0) {
+        return vec2f(0.0);
+    }
+    let cycle = wind_surge_cycle(air);
+    let surge = wind_surge_of(air, cycle, i32(floor(air.time / cycle)));
+    let level = wind_surge_level(air.time - surge.start, surge.hold);
+    if (level <= 0.0) {
+        return vec2f(0.0);
+    }
+    let strength = level * air.surgeStrength * wind_surge_flicker(air);
+    return vec2f(cos(surge.heading), sin(surge.heading)) * strength;
+}
+
+/// A damped spring's answer, an age in seconds after the air's slope changes by one: zero before
+/// the change, then a swing that dies away.
+fn wind_spring_kick(age: f32, decay: f32, swing: f32) -> f32 {
+    if (age <= 0.0) {
+        return 0.0;
+    }
+    return exp(-decay * age) * sin(swing * age) / swing;
+}
+
+/// How far a springy plant leads or trails the long gusts, as air across the ground in meters a
+/// second. A plant adds it to the air before it bends, so it overshoots as a gust arrives and
+/// swings back past rest as the gust dies. The frequency is the plant's own swing in hertz, and the
+/// damping its share of the damping that stops a swing at once. The gust rises and falls in
+/// straight lines, and a spring answers each bend of such a line with a swing of its own, so the
+/// swing comes from the gusts' times alone and needs no state. The swings of this slot's gust and
+/// the one before it may both still move.
+fn wind_surge_spring(air: WindAir, frequency: f32, damping: f32) -> vec2f {
+    if (air.surgeStrength <= 0.0 || frequency <= 0.0) {
+        return vec2f(0.0);
+    }
+    let omega = 6.2831853 * frequency;
+    let decay = damping * omega;
+    let swing = omega * sqrt(max(1.0 - damping * damping, 0.01));
+    let cycle = wind_surge_cycle(air);
+    let now = i32(floor(air.time / cycle));
+    let rise = 1.0 / WIND_SURGE_RISE;
+    let fall = 1.0 / WIND_SURGE_FALL;
+    var v = vec2f(0.0);
+    for (var back = 0; back < 2; back = back + 1) {
+        let surge = wind_surge_of(air, cycle, now - back);
+        let age = air.time - surge.start;
+        let top = WIND_SURGE_RISE + surge.hold;
+        let lead = rise * (wind_spring_kick(age - WIND_SURGE_RISE, decay, swing)
+            - wind_spring_kick(age, decay, swing))
+            + fall * (wind_spring_kick(age - top, decay, swing)
+            - wind_spring_kick(age - top - WIND_SURGE_FALL, decay, swing));
+        v += vec2f(cos(surge.heading), sin(surge.heading)) * lead;
+    }
+    return v * air.surgeStrength;
+}
+
 /// The wind's steady velocity at a world place, in meters a second: the base wind, the gust that
-/// travels through it, the swirl, and the gust that a page sent, which travels from its own place.
-/// A page's pushes reach readers only through the grid.
+/// travels through it, the long gusts, the swirl, and the gust that a page sent, which travels from
+/// its own place. A page's pushes reach readers only through the grid.
 fn wind_steady(air: WindAir, p: vec3f) -> vec3f {
     let height = wind_profile(air, p.y);
     let cosHeading = cos(air.heading);
     let sinHeading = sin(air.heading);
     var v = vec3f(cosHeading * air.speed * height, 0.0, sinHeading * air.speed * height);
+    let surge = wind_surge(air) * height;
+    v.x += surge.x;
+    v.z += surge.y;
 
     let travel = air.gustSpeed * air.time;
     v += wind_gust_wave(air, vec2f(cosHeading * travel, sinHeading * travel), air.gustStrength, p, height);
@@ -192,9 +334,11 @@ fn wind_steady(air: WindAir, p: vec3f) -> vec3f {
 
 // <wind-sample>
 /// The air's steady settings as a reader holds them: the base wind in the first vector, the gust in
-/// the second, the swirl in the third and the gust that a page sent in the fourth, with the time
-/// that the reader's own frame gives.
-fn wind_reading(base: vec4f, gust: vec4f, swirl: vec4f, sent: vec4f, time: f32) -> WindAir {
+/// the second, the swirl in the third, the gust that a page sent in the fourth and the long gusts
+/// in the fifth, with the time that the reader's own frame gives.
+fn wind_reading(
+    base: vec4f, gust: vec4f, swirl: vec4f, sent: vec4f, surge: vec4f, time: f32,
+) -> WindAir {
     var air: WindAir;
     air.time = time;
     air.speed = base.x;
@@ -212,13 +356,18 @@ fn wind_reading(base: vec4f, gust: vec4f, swirl: vec4f, sent: vec4f, time: f32) 
     air.sentZ = sent.y;
     air.sentStrength = sent.z;
     air.sentBorn = sent.w;
+    air.surgeStrength = surge.x;
+    air.surgeEvery = surge.y;
+    air.surgeHold = surge.z;
+    air.surgeTurn = surge.w;
     return air;
 }
 
 /// The air at a world place: the wind across the ground in red and blue, the wind's rise in green,
 /// and its speed in alpha, at the height the field's texture holds it. Inside the box the grid's
-/// state gives it, with one read. Outside the box, and on a device that keeps no grid, the steady
-/// field gives it, so the air carries on past the box instead of holding the box's edge.
+/// state gives it, with one read, and the long gusts, which the grid does not hold, add to it.
+/// Outside the box, and on a device that keeps no grid, the steady field gives it, so the air
+/// carries on past the box instead of holding the box's edge.
 fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir) -> vec4f {
     if (size > 0.0) {
         let uv = (vec2f(world.x, world.z) - origin) / size;
@@ -226,7 +375,8 @@ fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir)
             // The grid keeps the air across the ground in red and green, the pressure in blue and
             // the step of its cycle in alpha.
             let state = textureSampleLevel(wind, windSampler, uv, layer, 0.0);
-            return vec4f(state.r, 0.0, state.g, length(state.rg));
+            let across = state.rg + wind_surge(air);
+            return vec4f(across.x, 0.0, across.y, length(across));
         }
     }
     let v = wind_steady(air, vec3f(world.x, WIND_FULL_HEIGHT, world.z));
@@ -236,6 +386,9 @@ fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir)
 
 /// The strongest wind that bends a plant further, in meters a second.
 const SWAY_TOP_SPEED: f32 = 14.0;
+/// A plant's share of the damping that would stop its swing at once: a plant swings back past rest
+/// two or three times after a long gust before it stands still.
+const SWAY_DAMPING: f32 = 0.2;
 
 fn vertexOffset(input: VertexInput) -> vec3f {
     if (material.windStrength <= 0.0) {
@@ -252,6 +405,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         textureLoad(airSettings, vec2i(1, 0), 0),
         textureLoad(airSettings, vec2i(2, 0), 0),
         textureLoad(airSettings, vec2i(3, 0), 0),
+        textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
     let air = wind_sample(
@@ -261,7 +415,15 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         i32(material.windLayer),
         reading,
     );
-    let across = air.xz;
+    // A plant springs about the long gusts: it overshoots as one arrives and swings back past rest
+    // as it dies. Each copy swings at a rate a little its own, so a wood does not swing in step.
+    // With no long gusts the swing is zero, so the copy's rate is not worked out.
+    var across = air.xz;
+    if (reading.surgeStrength > 0.0) {
+        let cell = vec3i(i32(floor(root.x * 4.0)), i32(floor(root.z * 4.0)), 7);
+        let rate = material.spring * (0.85 + 0.3 * to_unit(lattice(cell).x));
+        across += wind_surge_spring(reading, rate, SWAY_DAMPING);
+    }
     let speed = length(across);
     if (speed <= 1e-5) {
         return vec3f(0.0);
@@ -366,6 +528,11 @@ export interface SwayMaterialOptions {
 	readonly rustle?: number;
 	/** True scales the sway and the rustle by each copy's height scale, for a mesh 1 unit high. */
 	readonly perSize?: boolean;
+	/**
+	 * The plant's own swing after a long gust, in hertz: about 0.4 for a tall tree, 1 for a shrub
+	 * and 1.5 for a fern. 0 follows the air with no swing. The default is 0.45.
+	 */
+	readonly spring?: number;
 	/** False draws a mesh without vertex colors. */
 	readonly vertexColors?: boolean;
 	/** The surface's roughness, which an occlusion map's green channel scales. */
@@ -393,13 +560,14 @@ export function createSway(
 ): Sway {
 	const { materials, textures } = ctx;
 	const { wind, swayDistance = SWAY_DISTANCE } = options;
-	/** The sent gust's born time that the settings texture holds, so one gust costs one upload. */
-	let sentBorn = Number.NaN;
+	/** The field's settings as the texture holds them, so a change costs one upload. */
+	const held = new Float32Array(AIR_SETTINGS_TEXELS * 4);
+	writeAirSettings(wind.field.air, held);
 	const airSettings = textures.fromData({
-		width: 4,
+		width: AIR_SETTINGS_TEXELS,
 		height: 1,
 		format: 'rgba16float',
-		data: airSettingsData(wind.field.air),
+		data: held,
 	});
 	let white: Texture | undefined;
 	const make = (settings: SwayMaterialOptions) => {
@@ -432,6 +600,7 @@ export function createSway(
 				cutout: settings.cutout ? 1 : 0,
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,
+				spring: settings.spring ?? 0.45,
 			},
 		});
 	};
@@ -444,27 +613,43 @@ export function createSway(
 		},
 		update() {
 			for (const material of made) material.setUniform('windLayer', wind.field.texture.layer);
-			// A gust that a page sends travels through the steady field, which the settings carry. The
-			// texels go up when a gust is sent, not once a frame.
-			if ((wind.field.air.sent[3] as number) !== sentBorn) {
-				sentBorn = wind.field.air.sent[3] as number;
-				airSettings.update(airSettingsData(wind.field.air));
-			}
+			// The base wind, the long gusts and a sent gust reach the plants through the settings. The
+			// texels go up when any of them changes, not once a frame.
+			if (writeAirSettings(wind.field.air, held)) airSettings.update(held);
 		},
 	};
 }
 
-/** The data of the field's settings, four texels of four numbers each. */
-function airSettingsData(air: {
-	readonly base: readonly number[];
-	readonly gust: readonly number[];
-	readonly swirl: readonly number[];
-	readonly sent: readonly number[];
-}): Float32Array {
-	const data = new Float32Array(16);
-	data.set(air.base.slice(0, 4), 0);
-	data.set(air.gust.slice(0, 4), 4);
-	data.set(air.swirl.slice(0, 4), 8);
-	data.set(air.sent.slice(0, 4), 12);
-	return data;
+/**
+ * The texels of the field's settings: the base wind, the gust, the swirl, the sent gust and the
+ * long gusts.
+ */
+const AIR_SETTINGS_TEXELS = 5;
+
+/**
+ * Writes one of the field's vectors into texel `k` of `out`, and answers whether it changed. The
+ * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
+ * a value that the texture rounds would look changed in every frame.
+ */
+function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+	let changed = false;
+	for (let c = 0; c < 4; c++) {
+		const n = Math.fround((v[c] ?? 0) as number);
+		if (out[k * 4 + c] !== n) {
+			out[k * 4 + c] = n;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/** Writes the field's settings into `out`, and answers whether any of them changed. */
+function writeAirSettings(air: Wind['field']['air'], out: Float32Array): boolean {
+	// Each write runs, so a change to an early vector does not leave a later one behind.
+	const base = writeTexel(air.base, out, 0);
+	const gust = writeTexel(air.gust, out, 1);
+	const swirl = writeTexel(air.swirl, out, 2);
+	const sent = writeTexel(air.sent, out, 3);
+	const surge = writeTexel(air.surge, out, 4);
+	return base || gust || swirl || sent || surge;
 }
