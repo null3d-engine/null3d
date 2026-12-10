@@ -8,8 +8,8 @@ threshold. A change that moved every pixel a little stayed under the threshold e
 passed: the ambient occlusion pictures differed from their old references by 15 to 21 of 255
 levels per pixel on average, and no pixel counted. A picture now also fails when red, green or
 blue moves by more than one level per pixel on average. Two runs of one commit differ by at most
-0.12 levels on CI's software GPU and by 0.176 levels on a Mac's GPU. Every reference meets the bound
-in both sets.
+0.12 levels on CI's software GPU and by 0.17 levels on a Mac's GPU. The Mac set's moved references were drawn again; the software set follows
+CI's drawings.
 
 ## Question
 
@@ -62,11 +62,11 @@ The spread between two runs of one commit over the whole manifest:
 | Set | Pictures | Pictures that differ at all | Largest mean difference |
 | --- | --- | --- | --- |
 | Software, CI runs 48221585221 and 48227267500 | 1,836 | 6 | 0.119 (`compare-factory-threejs`, WebGL2: three.js's own page) |
-| Mac, two local runs | 942 | 10 | 0.176 (`compare-battle-threejs`, WebGPU: three.js's own page) |
+| Mac, two local runs | 1,826 | 30 | 0.172 (`compare-battle-threejs`, WebGPU: three.js's own page) |
 
 The figure of null3D's own pages between the two software runs is at most 0.0003 levels
 (`sprites-100k`). The other five pictures that differ are three.js's comparison pages. On the
-Mac the ten pictures that differ are the comparison pages too.
+Mac the thirty pictures that differ are the comparison pages too.
 
 How the data was produced: the Mac set with `NULL3D_TAKE_IMAGES=1 bun run --cwd tests test
 images.spec.ts` on a Mac's GPU in the pinned Chrome for Testing, with no other GPU run beside it
@@ -89,11 +89,14 @@ see, and every change of a dither step would fail every picture.
   they share. A device's own references, such as the `linux` set that Firefox and Safari draw,
   keep no mean bound either and compare by their share. A device run that records the figure sets
   their bound.
-- Every reference meets the bound in both sets. The Mac set passed all 1,515 pictures of one run
-  against its references; CI's Linux run judges the software set.
+- A reference that fails the bound is drawn again in the same change. The Mac set's 314 moved
+  pictures were drawn again here; CI's Linux run draws the software set's.
 
 ## Consequences
 
 - A change that moves a picture by more than one level on average needs new references, as a
   change that moves more than 0.1% of the pixels did.
 - A picture's facts and the review show the mean difference beside the share.
+- The parity tool keeps its share rule. It compares two engines' frames with each other rather
+  than a picture with its reference, so its figure needs its own spread measurement before it
+  takes a mean bound.

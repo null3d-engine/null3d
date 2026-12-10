@@ -24,7 +24,7 @@ import pixelmatch from 'pixelmatch';
  * an image passes while at most a thousandth of its pixels differ. That threshold lets a grey move
  * by 26 levels at every pixel unseen, so each channel's mean difference has a bound of its own:
  * one level, about the smallest even shift that shows, and eight times the largest difference
- * between two runs of one commit (.dev/decisions/D-463-even-picture-shifts.md).
+ * between two runs of one commit (.dev/decisions/D-464-even-picture-shifts.md).
  *
  * @type {Readonly<Tolerance>}
  */
