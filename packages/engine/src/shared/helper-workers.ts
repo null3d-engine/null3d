@@ -11,6 +11,25 @@ const thread = globalThis as { [STOPS]?: Set<() => void> };
 const stops = thread[STOPS] ?? new Set<() => void>();
 thread[STOPS] = stops;
 
+/** The key of the thread's page-hosted flag on its global object. */
+const HOSTED = Symbol.for('null3d.helperWorkersHosted');
+const hosted = globalThis as { [HOSTED]?: boolean };
+
+/**
+ * Says that this thread's page starts and ends the helper workers that the thread asks for, so a
+ * helper asks the page for a port rather than starting a worker of its own. A page starts a worker
+ * that a worker starts as that worker's child, and Chrome can leave the parent attached when a stop
+ * ends both. The sketch worker says this as it starts.
+ */
+export function hostHelperWorkers(): void {
+	hosted[HOSTED] = true;
+}
+
+/** True when this thread's page starts and ends its helper workers. */
+export function helpersAreHosted(): boolean {
+	return hosted[HOSTED] === true;
+}
+
 /** Registers how to stop a helper worker; returns a function that forgets it again. */
 export function onEngineStop(stop: () => void): () => void {
 	stops.add(stop);

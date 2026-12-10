@@ -21,9 +21,11 @@ import {
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { EarlyStart, Tier } from '../render/renderer';
 import type { GltfWorkerHost } from '../scene/gltf';
+import type { PanoramaWorkerHost } from '../scene/panorama';
 import { awaitLater } from '../shared/await-later';
 import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
+import { hostHelperWorkers } from '../shared/helper-workers';
 import { drawingSenders, ImageTable } from '../shared/images';
 import {
 	clearJobTasks,
@@ -128,6 +130,9 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 			() => {},
 		);
 	} else if (message.type === 'init') {
+		// The page starts and ends the helper workers that this thread's loaders ask for, so that
+		// none is a child of this worker.
+		hostHelperWorkers();
 		// Only a live start takes the module that loaded early: hold mode, a replay and a recording
 		// load it once the runner has seeded the thread's random numbers.
 		const live = message.hold === undefined && message.replay === undefined && !message.record;
@@ -337,6 +342,10 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		gltfHost()?.port(message.port);
 	} else if (message.type === 'gltf-failed') {
 		gltfHost()?.failed(message.message);
+	} else if (message.type === 'panorama-port') {
+		panoramaHost()?.port(message.port);
+	} else if (message.type === 'panorama-failed') {
+		panoramaHost()?.failed(message.message);
 	} else if (message.type === 'inspect') {
 		// The inspection channel is a development build's: a release build answers that it has none.
 		try {
@@ -439,6 +448,19 @@ function gltfHost(): { port(port: MessagePort): void; failed(message: string): v
 	// A type-only import from the loader keeps the loader, and its worker, out of this thread's
 	// start: the loader loads on the first model.
 	return (globalThis as { [GLTF_HOST]?: GltfWorkerHost })[GLTF_HOST];
+}
+
+/** The key under which the panorama loader's module holds the way to its worker's port. */
+const PANORAMA_HOST = Symbol.for('null3d.panoramaWorkerHost');
+
+/**
+ * The way to the panorama worker's port, which the loader's module registers when it loads. The
+ * page starts that worker, since it owns the thread that outlives the engine, and hands this thread
+ * the port through it.
+ */
+function panoramaHost(): PanoramaWorkerHost | undefined {
+	// As for the glTF loader: the panorama loader loads on the first HDR file.
+	return (globalThis as { [PANORAMA_HOST]?: PanoramaWorkerHost })[PANORAMA_HOST];
 }
 
 /** Destroys the device of an early start that no renderer took. */

@@ -1,4 +1,4 @@
-import { expect, type Page, test, type Worker } from '@playwright/test';
+import { type Browser, expect, type Page, test, type Worker } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
 import {
 	POLICY_WITHOUT_WASM,
@@ -90,27 +90,37 @@ function workerName(worker: Worker): string {
 	return worker.url().split('/').pop()?.split('?')[0] ?? worker.url();
 }
 
-/**
- * Stops the engine and checks that every worker that it started has ended. The worker that keeps the
- * canvas stays for the next engine; every other worker, the sketch worker among them, ends when the
- * engine stops. A worker that stays alight holds its thread and its memory for the rest of the
- * page's life, and a command that reaches its session can wait with no time limit.
- *
- * Each run starts its own browser context, as each test does, because the fault comes and goes on a
- * new context and a reused page rarely shows it: on the main before this fix, 17 of 41 runs left the
- * sketch worker attached. The check begins when the page publishes its result, which it does after
- * `destroy()` resolves.
- */
-test('a stopped engine ends every worker except the one that keeps its canvas, pipelined', async ({
-	browser,
-}) => {
-	test.setTimeout(10 * 60_000);
+/** The production build project's base URL, which its worker-close checks load pages from. */
+function baseURLOf(): string {
 	const baseURL = test.info().project.use.baseURL;
 	if (!baseURL) throw new Error('the production build project has no base URL');
+	return baseURL;
+}
+
+/** How many fresh browser contexts a worker-close check starts. */
+const WORKER_RUNS = 20;
+
+/**
+ * Starts `path` in fresh browser contexts, as each test starts its own, and gives back the workers
+ * that no close event reached once the page published its result, which it does after `destroy()`
+ * resolved, and the names of every worker that started. `keeps` names a worker that the engine
+ * keeps for the next engine.
+ *
+ * A worker that stays alight holds its thread and its memory for the rest of the page's life, and a
+ * command that reaches its session can wait with no time limit. Each run starts its own context
+ * because the fault comes and goes on a new context and a reused page rarely shows it: on the main
+ * before the glTF fix, 17 of 41 runs left the sketch worker attached.
+ */
+async function leakedAfterStop(
+	browser: Browser,
+	baseURL: string,
+	path: string,
+	keeps: (name: string) => boolean,
+): Promise<{ leaked: string[]; started: string[] }> {
 	/** The workers that were still open when `destroy()` had resolved, by run. */
 	const leaked: string[] = [];
-	const RUNS = 20;
-	for (let run = 0; run < RUNS; run++) {
+	const started = new Set<string>();
+	for (let run = 0; run < WORKER_RUNS; run++) {
 		const context = await browser.newContext({ baseURL });
 		const page = await context.newPage();
 		const violations = await withPolicy(page, STRICT_POLICY_WITH_DATA);
@@ -118,17 +128,16 @@ test('a stopped engine ends every worker except the one that keeps its canvas, p
 		page.on('worker', (worker) => {
 			const entry: { name: string; closed?: number } = { name: workerName(worker) };
 			workers.push(entry);
+			started.add(entry.name);
 			worker.on('close', () => {
 				entry.closed = Date.now();
 			});
 		});
-		await page.goto('ktx2-files.html?gpu=webgl2&decoders');
+		await page.goto(path);
 		const result = await pageResult<{ error?: string }>(page, 60_000);
 		expect(result.error).toBeUndefined();
 		expect(violations).toEqual([]);
-		// The worker that holds the canvas keeps it, and the next engine draws on it.
-		const kept = (name: string) => /render-worker/.test(name);
-		const open = () => workers.filter((w) => w.closed === undefined && !kept(w.name));
+		const open = () => workers.filter((w) => w.closed === undefined && !keeps(w.name));
 		const until = Date.now() + 5_000;
 		while (open().length > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
 		if (open().length > 0)
@@ -141,5 +150,57 @@ test('a stopped engine ends every worker except the one that keeps its canvas, p
 		endRoutes(context);
 		await context.close();
 	}
+	return { leaked, started: [...started].sort() };
+}
+
+/** The worker that holds the canvas stays for the next engine, which draws on it. */
+const keepsCanvas = (name: string) => /render-worker/.test(name);
+
+test('a stopped engine ends every worker except the one that keeps its canvas, pipelined', async ({
+	browser,
+}) => {
+	test.setTimeout(10 * 60_000);
+	const { leaked, started } = await leakedAfterStop(
+		browser,
+		baseURLOf(),
+		'ktx2-files.html?gpu=webgl2&decoders',
+		keepsCanvas,
+	);
+	expect(started.some((name) => /sketch-worker/.test(name))).toBe(true);
+	expect(leaked).toEqual([]);
+});
+
+/**
+ * The sketch thread reads an HDR file through a panorama worker. The thread starts that worker as
+ * its child, so a stop that ends both can leave the thread attached in Chrome, as the glTF worker
+ * once did. The page owns the worker now, and stops it with the engine.
+ */
+test('a stopped engine ends the panorama worker that its sketch thread started, pipelined', async ({
+	browser,
+}) => {
+	test.setTimeout(10 * 60_000);
+	const { leaked, started } = await leakedAfterStop(
+		browser,
+		baseURLOf(),
+		'ktx2-files.html?gpu=webgl2&decoders&environment',
+		keepsCanvas,
+	);
+	expect(started.some((name) => /panorama-worker/.test(name))).toBe(true);
+	expect(leaked).toEqual([]);
+});
+
+/**
+ * The single-threaded build runs the sketch on the page, which starts the task worker for the
+ * decoders. No worker keeps a canvas here, so a stopped engine ends every worker that it started.
+ */
+test('a stopped engine ends every worker, single-threaded', async ({ browser }) => {
+	test.setTimeout(10 * 60_000);
+	const { leaked, started } = await leakedAfterStop(
+		browser,
+		baseURLOf(),
+		'ktx2-files.html?gpu=webgl2&decoders&threads=off',
+		() => false,
+	);
+	expect(started.some((name) => /task-worker/.test(name))).toBe(true);
 	expect(leaked).toEqual([]);
 });

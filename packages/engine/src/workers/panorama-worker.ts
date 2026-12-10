@@ -16,9 +16,13 @@ export interface PanoramaRequest {
 /** The file's panorama and diffuse light, or why the readers refused it. */
 export type PanoramaAnswer = { id: number; read: PanoramaFile } | { id: number; error: string };
 
-self.onmessage = async (event: MessageEvent<PanoramaRequest>) => {
+/** The port that the page's sketch thread sends its requests through, once the start delivers it. */
+let port: MessagePort | undefined;
+
+/** Reads one request's file, and answers on the port that the request came through. */
+async function handle(event: MessageEvent<PanoramaRequest>): Promise<void> {
 	const { id, file, maxSide } = event.data;
-	const worker = self as unknown as Worker;
+	const worker = (port ?? self) as unknown as Worker;
 	try {
 		const read = await readPanorama(file, maxSide);
 		worker.postMessage({ id, read } satisfies PanoramaAnswer, [
@@ -29,4 +33,16 @@ self.onmessage = async (event: MessageEvent<PanoramaRequest>) => {
 		const reason = error instanceof Error ? error.message : String(error);
 		worker.postMessage({ id, error: reason } satisfies PanoramaAnswer);
 	}
+}
+
+self.onmessage = (
+	event: MessageEvent<PanoramaRequest | { type: 'panorama-port'; port: MessagePort }>,
+) => {
+	const data = event.data;
+	if ('type' in data && data.type === 'panorama-port') {
+		port = data.port;
+		port.onmessage = handle as (event: MessageEvent<unknown>) => void;
+		return;
+	}
+	void handle(event as MessageEvent<PanoramaRequest>);
 };

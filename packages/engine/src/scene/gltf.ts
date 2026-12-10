@@ -35,7 +35,7 @@ import {
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
 import { DEV } from '../shared/dev';
-import { onEngineStop } from '../shared/helper-workers';
+import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { importOnce } from '../shared/import-once';
 import { compileOnce, type WasmFile } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
@@ -246,8 +246,9 @@ class Parser {
 		private readonly stopped: () => void,
 		error: WasmError,
 	) {
-		if (typeof document === 'undefined') {
-			// A worker thread: ask the page for the port to the worker that it starts and ends.
+		if (helpersAreHosted()) {
+			// A worker thread whose page owns the helper workers: ask the page for the port to the
+			// worker that it starts and ends.
 			const ask = { type: 'gltf-worker' } satisfies WorkerReply;
 			self.postMessage(ask);
 			return;

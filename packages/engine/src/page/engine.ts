@@ -111,6 +111,7 @@ import type {
 	RendererSetup,
 	ShaderPreload,
 	SketchWorkerInit,
+	SketchWorkerMessage,
 	WorkerReply,
 } from '../workers/protocol';
 import { abortable } from './abortable';
@@ -1408,6 +1409,11 @@ interface WorkerEvents {
 	 * that worker and ends it, so it belongs to a thread that outlives the engine.
 	 */
 	gltfWorker?(): void;
+	/**
+	 * The sketch thread asked for a port to the panorama worker that reads its HDR files. The page
+	 * starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 */
+	panoramaWorker?(): void;
 	/** A worker's script did not load, so the engine started a second copy from the same address. */
 	workerRestart?(role: string, script: string): void;
 	/** What a timed script's steps gave, after the sketch thread performed them in a hold. */
@@ -1634,6 +1640,9 @@ export class EngineWorker {
 						return;
 					case 'gltf-worker':
 						events.gltfWorker?.();
+						return;
+					case 'panorama-worker':
+						events.panoramaWorker?.();
 						return;
 					case 'hold-script':
 						events.holdScript?.(reply.result);
@@ -2178,6 +2187,14 @@ function newGltfWorker(): Worker {
 	return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
 		type: 'module',
 		name: 'null3d-gltf',
+	});
+}
+
+/** Constructs the page's panorama worker, in the form that bundlers read. */
+function newPanoramaWorker(): Worker {
+	return new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
+		type: 'module',
+		name: 'null3d-panorama',
 	});
 }
 
@@ -2842,6 +2859,44 @@ async function startEngine(
 	const recordingWaiters: ((bytes: Uint8Array | undefined) => void)[] = [];
 	/** The frame readback that the sketch's pixel probe asks for, once the engine can read one. */
 	let probeFrame: ((x: number, y: number) => Promise<[number, number, number, number]>) | undefined;
+	/**
+	 * Starts a worker that the page owns, for a thread that outlives the engine, and hands that
+	 * thread a port to it. A worker that a worker starts is a child of that worker, and Chrome can
+	 * leave the parent attached when a stop ends both. `portOf` and `failedOf` make the messages
+	 * that deliver the port and report a failed start. `remember` keeps the worker for the stop.
+	 */
+	const startSharedWorker = (
+		start: () => Worker,
+		portOf: (
+			port: MessagePort,
+		) => Extract<SketchWorkerMessage, { type: 'gltf-port' | 'panorama-port' }>,
+		failedOf: (
+			message: string,
+		) => Extract<SketchWorkerMessage, { type: 'gltf-failed' | 'panorama-failed' }>,
+		remember: (worker: Worker | undefined) => void,
+	): void => {
+		const sketch = threads?.sketch;
+		// A start that has stopped asks for no worker: the sketch thread is ending.
+		if (!sketch || Atomics.load(slots, Slot.Running) === 0) return;
+		let worker: Worker;
+		try {
+			worker = startEngineWorker(start).worker;
+		} catch (error) {
+			// The browser refused the worker at once, as for an address it cannot read. The loads
+			// that wait for it fail rather than wait for a worker that never starts.
+			sketch.send(failedOf(messageOf(error)));
+			return;
+		}
+		remember(worker);
+		const channel = new MessageChannel();
+		worker.postMessage({ type: portOf(channel.port1).type, port: channel.port1 }, [channel.port1]);
+		sketch.send(portOf(channel.port2), [channel.port2]);
+		watchWorkerError(worker, (message) => {
+			worker.terminate();
+			remember(undefined);
+			sketch.send(failedOf(message || 'its script did not load'));
+		});
+	};
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,
 		probePixel: (x, y) =>
@@ -2918,31 +2973,26 @@ async function startEngine(
 		gltfWorker: () => {
 			gltfHelper?.terminate();
 			gltfHelper = undefined;
-			// A start that has stopped asks for no worker: the sketch thread is ending.
-			if (Atomics.load(slots, Slot.Running) === 0) return;
-			const sketch = threads?.sketch;
-			if (!sketch) return;
-			let worker: Worker;
-			try {
-				worker = startEngineWorker(newGltfWorker).worker;
-			} catch (error) {
-				// The browser refused the worker at once, as for an address it cannot read. The loads
-				// that wait for a parse fail rather than wait for a worker that never starts.
-				sketch.send({ type: 'gltf-failed', message: messageOf(error) });
-				return;
-			}
-			gltfHelper = worker;
-			const channel = new MessageChannel();
-			worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
-			sketch.send({ type: 'gltf-port', port: channel.port2 }, [channel.port2]);
-			watchWorkerError(worker, (message) => {
-				worker.terminate();
-				if (gltfHelper === worker) gltfHelper = undefined;
-				sketch.send({
-					type: 'gltf-failed',
-					message: message || 'its script did not load',
-				});
-			});
+			startSharedWorker(
+				newGltfWorker,
+				(port) => ({ type: 'gltf-port', port }),
+				(message) => ({ type: 'gltf-failed', message }),
+				(worker) => {
+					gltfHelper = worker;
+				},
+			);
+		},
+		panoramaWorker: () => {
+			panoramaHelper?.terminate();
+			panoramaHelper = undefined;
+			startSharedWorker(
+				newPanoramaWorker,
+				(port) => ({ type: 'panorama-port', port }),
+				(message) => ({ type: 'panorama-failed', message }),
+				(worker) => {
+					panoramaHelper = worker;
+				},
+			);
 		},
 		holdScript: (result) => {
 			scriptResult = result;
@@ -3114,6 +3164,11 @@ async function startEngine(
 	 * when a stop ends both.
 	 */
 	let gltfHelper: Worker | undefined;
+	/**
+	 * The panorama worker that reads the sketch thread's HDR files. The page starts it and ends it
+	 * for the same reason as the glTF worker.
+	 */
+	let panoramaHelper: Worker | undefined;
 	/** The job workers that got the core, which a stop waits for. */
 	let jobsWithCore: readonly EngineWorker[] = [];
 	// While the browser measures the page's memory, this engine's idle job workers run their
@@ -3297,10 +3352,12 @@ async function startEngine(
 				stopWorkers(allWorkers(threads), waitFor, canvasWorker),
 				canvasAnswer ? settleWithin(canvasAnswer, DRAWING_STOP_LIMIT_MS) : true,
 			]);
-			// The glTF worker belongs to the page, which outlives this engine, so the stop ends it here
-			// rather than from the sketch thread that asked for it.
+			// The glTF and panorama workers belong to the page, which outlives this engine, so the
+			// stop ends them here rather than from the sketch thread that asked for them.
 			gltfHelper?.terminate();
 			gltfHelper = undefined;
+			panoramaHelper?.terminate();
+			panoramaHelper = undefined;
 			// A channel's ports keep the engine's closures alive while they stay open: a port with a
 			// listener is a pending activity, which the page never collects. The engine has stopped, so
 			// close both ends and let go of the channels.

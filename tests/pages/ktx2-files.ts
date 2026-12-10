@@ -12,11 +12,14 @@ run('ktx2-files', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const progress: TextureProgressReport[] = [];
+	const sketch = params.has('decoders')
+		? new URL('./sketches/decoders-sketch.ts', import.meta.url)
+		: new URL('./sketches/ktx2-formats-sketch.ts', import.meta.url);
+	// The sketch's own options come from its address.
+	if (params.has('environment')) sketch.search = '?environment';
 	const engine = await createEngine({
 		canvas,
-		sketch: params.has('decoders')
-			? new URL('./sketches/decoders-sketch.ts', import.meta.url)
-			: new URL('./sketches/ktx2-formats-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 		onProgress: (stage, figures) => {
 			if ((stage === 'texture-decode' || stage === 'texture-upload') && figures)
