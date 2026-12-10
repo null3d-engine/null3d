@@ -2863,7 +2863,8 @@ async function startEngine(
 	 * Starts a worker that the page owns, for a thread that outlives the engine, and hands that
 	 * thread a port to it. A worker that a worker starts is a child of that worker, and Chrome can
 	 * leave the parent attached when a stop ends both. `portOf` and `failedOf` make the messages
-	 * that deliver the port and report a failed start. `remember` keeps the worker for the stop.
+	 * that deliver the port and report a failed start. `remember` keeps the worker for the stop, and
+	 * `forget` clears it only while that same worker is still the one remembered.
 	 */
 	const startSharedWorker = (
 		start: () => Worker,
@@ -2873,7 +2874,8 @@ async function startEngine(
 		failedOf: (
 			message: string,
 		) => Extract<SketchWorkerMessage, { type: 'gltf-failed' | 'panorama-failed' }>,
-		remember: (worker: Worker | undefined) => void,
+		remember: (worker: Worker) => void,
+		forget: (worker: Worker) => void,
 	): void => {
 		const sketch = threads?.sketch;
 		// A start that has stopped asks for no worker: the sketch thread is ending.
@@ -2893,7 +2895,7 @@ async function startEngine(
 		sketch.send(portOf(channel.port2), [channel.port2]);
 		watchWorkerError(worker, (message) => {
 			worker.terminate();
-			remember(undefined);
+			forget(worker);
 			sketch.send(failedOf(message || 'its script did not load'));
 		});
 	};
@@ -2980,6 +2982,9 @@ async function startEngine(
 				(worker) => {
 					gltfHelper = worker;
 				},
+				(worker) => {
+					if (gltfHelper === worker) gltfHelper = undefined;
+				},
 			);
 		},
 		panoramaWorker: () => {
@@ -2991,6 +2996,9 @@ async function startEngine(
 				(message) => ({ type: 'panorama-failed', message }),
 				(worker) => {
 					panoramaHelper = worker;
+				},
+				(worker) => {
+					if (panoramaHelper === worker) panoramaHelper = undefined;
 				},
 			);
 		},
