@@ -81,7 +81,7 @@ export const SWIFTSHADER: Environment = 'chromium-swiftshader';
  * S1's pixels, at box edges. Safari and Firefox on a Mac draw Chrome's images there. A test whose
  * scene covers little of its frame records a tighter tolerance, so a frame that lost it still fails.
  * The mean difference has no bound here yet: no device run has measured how far another GPU's
- * drawing sits from a Mac's on average, and the Mac's own run catches a shift of its references.
+ * drawing sits from a Mac's on average, and a run on a Mac's GPU catches a shift of its references.
  */
 export const DEVICE_TOLERANCE: Tolerance = {
 	...TOLERANCE,

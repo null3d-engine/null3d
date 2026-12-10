@@ -8,7 +8,7 @@ threshold. A change that moved every pixel a little stayed under the threshold e
 passed: the ambient occlusion pictures differed from their old references by 15 to 21 of 255
 levels per pixel on average, and no pixel counted. A picture now also fails when red, green or
 blue moves by more than one level per pixel on average. Two runs of one commit differ by at most
-0.12 levels on CI's software GPU and by 0.17 levels on a Mac's GPU. The Mac set's moved references were drawn again; the software set follows
+0.12 levels on CI's software GPU and by 0.17 levels on a Mac's GPU. The real-GPU set's moved references were drawn again; the software set follows
 CI's drawings.
 
 ## Question
@@ -65,12 +65,12 @@ The spread between two runs of one commit over the whole manifest:
 | Mac, two local runs | 1,826 | 30 | 0.172 (`compare-battle-threejs`, WebGPU: three.js's own page) |
 
 The figure of null3D's own pages between the two software runs is at most 0.0003 levels
-(`sprites-100k`). The other five pictures that differ are three.js's comparison pages. On the
+(`sprites-100k`). The other five pictures that differ are three.js's comparison pages. On a
 Mac the thirty pictures that differ are the comparison pages too.
 
 Both software runs ended in browser-shard timeouts, on the light-map channels pictures and the light-map debug pictures, which took their shards past the limit. Their drawn images are kept, and the figures come from those.
 
-How the data was produced: the Mac set with `NULL3D_TAKE_IMAGES=1 bun run --cwd tests test
+How the data was produced: the real-GPU set with `NULL3D_TAKE_IMAGES=1 bun run --cwd tests test
 images.spec.ts` on a Mac's GPU in the pinned Chrome for Testing, with no other GPU run beside it
 and a 5-minute load below 18 at the start; the software set from the two CI runs above, started
 by hand with `drawn-images=true`. Each drawing was compared with the reference its facts name.
@@ -93,12 +93,12 @@ see, and every change of a dither step would fail every picture.
 - An 8-bit path takes four levels: its tone mapping and quantization move the picture by 2.2 to
   3.2 levels on a Mac's GPU. The optimized asset set takes four as well, at 2.7 levels. Each
   reason sits beside its bound in `tests/image/manifest.ts`.
-- Other browsers and devices compare with the Mac's references with no mean bound for now. No
-  device run has measured their spread, and the Mac's own run catches a shift of the references
+- Other browsers and devices compare with the real-GPU references with no mean bound for now. No
+  device run has measured their spread, and a run on a Mac's GPU catches a shift of the references
   they share. A device's own references, such as the `linux` set that Firefox and Safari draw,
   keep no mean bound either and compare by their share. A device run that records the figure sets
   their bound.
-- A reference that fails the bound is drawn again in the same change. Of the Mac set's 314 moved
+- A reference that fails the bound is drawn again in the same change. Of the real-GPU set's 314 moved
   pictures, 290 now compare with a drawing again (239 reference files, and the copies that follow
   their owner's). The other 24 keep an earlier reference and pass under a bound this change raises
   for their measured paths. CI's Linux run draws the software set's.
