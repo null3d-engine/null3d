@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { needleLightMap, needlePlacement } from '@null3d/baked-light/placement';
 import {
+	BYTE8_RADIANCE,
 	bilinearTexelsAt,
 	DEFAULT_LIGHT_MAP_PADDING,
 	directionWeight,
@@ -64,16 +65,22 @@ export const LISTED_NODES = 20;
 export const HELP = `Usage: bunx @null3d/cli assets lightmap-report --map <map.json> [--mesh <model.glb>]... [options]
 
 Reads a light map in the engine's baked-light format as assets.loadLightMap reads it, and prints
-the load's report: the radiance texels that are exactly zero and those that are near-black, in the
-files and after the load's padding; the texels with a channel that is not finite; the holes that
-lit texels enclose after the padding (W1440); the direction's faults (W1441, W1442); and the GPU,
-engine and heap memory that the load takes.
+the load's report: the radiance texels that are exactly zero, those that are near-black and those
+at or below the byte-8 floor, in the files and after the load's padding; the texels with a channel
+that is not finite; the holes that lit texels enclose after the padding (W1440); the direction's
+faults (W1441, W1442); and the GPU, engine and heap memory that the load takes.
 
 A texel or a sample is near-black when its largest channel, in linear light after the file's
 scale, is below --min-radiance. The default lies midway between the decodes of sRGB bytes 7 and 8
 at scale 1, about ${NEAR_BLACK_RADIANCE.toPrecision(2)}, for both encodings, so byte 7 is near-black and byte 8 is not. The
 compare is strict: at a line above 0 the exact zeros are near-black too, and at --min-radiance 0
 nothing is. The exact zeros keep their own figure.
+
+A texel is at the byte-8 floor when its largest channel is at or below the light of sRGB byte 8,
+about ${BYTE8_RADIANCE.toPrecision(2)} linear at scale 1, times the file's scale: the dimmest step that clears the default
+near-black line. At a dim exposure that step, and everything below it, can still draw black, so a
+map can pass the near-black line and draw black patches. Give --min-radiance the calibrated line of
+the venue's exposure to count those texels as near-black.
 
 With models, it samples the map where each node of each model reads it, as the GPU does: the
 radiance with the bilinear filter at level 0 after the padding, and the direction at the level
@@ -1283,7 +1290,7 @@ export function lightmapReportLines(report) {
 				: '';
 		/** @param {LightMapStats} stats */
 		const radianceText = (stats) =>
-			`${significantPercent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${significantPercent(stats.radiance.nearBlackShare)} near-black${stats.radiance.nonFinite > 0 ? `, ${whole(stats.radiance.nonFinite)} not finite` : ''}`;
+			`${significantPercent(stats.radiance.zeroShare)} of ${whole(stats.radiance.texels)} radiance texels exactly zero, ${significantPercent(stats.radiance.nearBlackShare)} near-black, ${significantPercent(stats.radiance.dimmestShare)} at or below the byte-8 floor${stats.radiance.nonFinite > 0 ? `, ${whole(stats.radiance.nonFinite)} not finite` : ''}`;
 		lines.push(
 			`  file: ${radianceText(inFile)}, ${whole(inFile.radiance.enclosed)} zero texels enclosed${directionText(inFile)}`,
 			`  loaded: ${radianceText(loaded)}, ${whole(loaded.radiance.enclosed)} zero texels enclosed in ${counted(map.holes.count, 'hole')}${directionText(loaded)}`,

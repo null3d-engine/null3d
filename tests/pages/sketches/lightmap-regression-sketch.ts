@@ -10,8 +10,9 @@
 // map loads without padding, so the shader reads each fault as the file holds it. The half-float
 // copy also holds a block of small negative radiance, which an 8-bit map cannot hold: the least
 // radiance leaves it alone at 0 and lifts it to a floor above 0. Materials of the same map with a
-// least radiance show how the option lifts the two dark blocks, at creation and with `set` and
-// `setUniform`, and through a map of another bake's scale and its half-float copy.
+// least radiance show how the option lifts the two dark blocks, at creation on the map's own file
+// scale and with `set` and `setUniform`, and through a map of another bake's scale and its
+// half-float copy.
 //
 // The map quad draws two pixels for each radiance texel, four for each direction texel, from a
 // pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
@@ -222,10 +223,16 @@ export default defineSketch(
 		}
 		// The least radiance, on the routes that a sketch can give it: at creation, with `set` and
 		// with `setUniform`, and through a map of another scale in both encodings.
+		const floorCreate = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: FLOOR,
+		});
 		const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
 		floorSet.set({ lightMapMinRadiance: FLOOR });
 		const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
 		floorUniform.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:create'] = floorCreate;
 		byMessage['floor:set'] = floorSet;
 		byMessage['floor:uniform'] = floorUniform;
 		byMessage['floor:scale4'] = materials.standard({

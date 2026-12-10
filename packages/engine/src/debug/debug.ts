@@ -98,9 +98,21 @@ export interface PixelProbe {
 	 * The light map's radiance at the point, in linear light, after the engine's padding, the
 	 * material's map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's
 	 * scale, before `lightMapIntensity` and before any least-radiance floor, or null without a
-	 * light map.
+	 * light map. `flooredRadiance` gives the value after the floor, which the frame reads.
 	 */
 	radiance: [number, number, number] | null;
+	/**
+	 * The material's least radiance for its light map, in the map's decoded light, as the lit
+	 * shader applies it: 0 when the material draws the map as the file holds it, or null where the
+	 * probe cannot sample the map, including without a light map.
+	 */
+	leastRadiance: number | null;
+	/**
+	 * The light map's radiance after the material's least-radiance floor: the value that the lit
+	 * shader multiplies by `lightMapIntensity`. Equal to `radiance` when the material sets no floor,
+	 * or null where the probe cannot sample the map, including without a light map.
+	 */
+	flooredRadiance: [number, number, number] | null;
 	/**
 	 * The direction that the light map stores at the point, as the GPU reads it, or null without a
 	 * directional map.
@@ -201,17 +213,18 @@ export interface DebugLightOptions {
 export interface Debug {
 	/**
 	 * Reads what the frame shows at a point of the canvas, which the development build only draws:
-	 * the object and triangle under the point, the light map's radiance and direction there, the
-	 * guarded direction and its weight, the light around the surface, the material's maps, and the
-	 * pixel that the frame drew. `x` and `y` are CSS pixels from the canvas's top-left corner, as
+	 * the object and triangle under the point, the light map's radiance, the material's least
+	 * radiance and the radiance after it, the map's direction, the guarded direction and its weight,
+	 * the light around the surface, the material's maps, and the pixel that the frame drew. `x` and `y` are CSS pixels from the canvas's top-left corner, as
 	 * `scene.pick` takes them. The probe draws the lit channels for a few frames while it reads
 	 * them, so the view flickers; it reads up to eight frames, so probe a scene that holds still.
 	 * A development build keeps each light map's radiance payload in memory for it. A release
 	 * build, and a held or paused page, refuses the call with E1213.
 	 *
 	 * The answer's `verdict` names the first cause that the probe found for a dark surface: near
-	 * black radiance, a direction that opposes the normal, a metal that takes no light around it, a
-	 * mesh that lacks the light map's texture coordinates, or no light regime.
+	 * black radiance after the material's least-radiance floor, a direction that opposes the normal,
+	 * a metal that takes no light around it, a mesh that lacks the light map's texture coordinates,
+	 * or no light regime.
 	 *
 	 * The channel builds leave out some light that a frame draws. The answer's `limits` names each
 	 * such feature that the pair uses and the probe checks: an area light, a coat, a sheen, vertex

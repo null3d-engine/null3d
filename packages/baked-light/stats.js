@@ -71,6 +71,13 @@ export const NEAR_BLACK_RADIANCE =
 	(number(srgbLinearTable(), 7) + number(srgbLinearTable(), 8)) / 2;
 
 /**
+ * The light of an sRGB byte 8 texel at scale 1, in linear light: the dimmest step that clears the
+ * default near-black line, which the encoder writes so that no covered texel is unlit. At a dim
+ * exposure this step and everything below it can still draw black, so a report counts them apart.
+ */
+export const BYTE8_RADIANCE = number(srgbLinearTable(), 8);
+
+/**
  * True when a decoded radiance is near-black: its largest channel, in linear light after the map's
  * scale, is below `minRadiance`. The compare is strict, so a value on the line is not black, and at
  * a line of 0 nothing is. Every near-black count of the module and of its callers asks this.
@@ -95,7 +102,7 @@ const HALF_EXPONENT = 0x7c00;
  *
  * @param {import('./stats').RadiancePayload} radiance
  * @param {number} minRadiance
- * @returns {{ nearBlack: number, nonFinite: number }}
+ * @returns {{ nearBlack: number, nonFinite: number, dimmest: number }}
  */
 function radianceCounts(radiance, minRadiance) {
 	if (!(minRadiance >= 0 && minRadiance < Number.POSITIVE_INFINITY))
@@ -106,15 +113,22 @@ function radianceCounts(radiance, minRadiance) {
 	// A texel is black when each of its three channels is below the line, so a table of each byte's
 	// or half word's verdict counts it.
 	const black = blackTable(encoding, scale, minRadiance);
+	// A texel is at the floor when its largest channel is at or below the light of sRGB byte 8, the
+	// dimmest step that clears the default line. At a dim exposure those texels can draw black.
+	const floor = floorTable(encoding, scale);
 	let nearBlack = 0;
 	let nonFinite = 0;
+	let dimmest = 0;
 	if (encoding === 'rgb8') {
 		for (let texel = 0; texel < texels; texel++) {
 			const at = texel * 3;
-			nearBlack +=
-				u8(black, u8(bytes, at)) & u8(black, u8(bytes, at + 1)) & u8(black, u8(bytes, at + 2));
+			const red = u8(bytes, at);
+			const green = u8(bytes, at + 1);
+			const blue = u8(bytes, at + 2);
+			nearBlack += u8(black, red) & u8(black, green) & u8(black, blue);
+			dimmest += u8(floor, red) & u8(floor, green) & u8(floor, blue);
 		}
-		return { nearBlack, nonFinite };
+		return { nearBlack, nonFinite, dimmest };
 	}
 	for (let texel = 0; texel < texels; texel++) {
 		const at = texel * 8;
@@ -122,6 +136,7 @@ function radianceCounts(radiance, minRadiance) {
 		const green = halfWord(bytes, at + 2);
 		const blue = halfWord(bytes, at + 4);
 		nearBlack += u8(black, red) & u8(black, green) & u8(black, blue);
+		dimmest += u8(floor, red) & u8(floor, green) & u8(floor, blue);
 		if (
 			(red & HALF_EXPONENT) === HALF_EXPONENT ||
 			(green & HALF_EXPONENT) === HALF_EXPONENT ||
@@ -129,7 +144,7 @@ function radianceCounts(radiance, minRadiance) {
 		)
 			nonFinite++;
 	}
-	return { nearBlack, nonFinite };
+	return { nearBlack, nonFinite, dimmest };
 }
 
 /**
@@ -161,6 +176,36 @@ function blackTable(encoding, scale, minRadiance) {
 	}
 	blackTables.set(encoding, { scale, minRadiance, black });
 	return black;
+}
+
+/**
+ * The last table of channel verdicts that `floorTable` made for each encoding, with the scale that
+ * it judged, so the counts of one map's file and level share it.
+ *
+ * @type {Map<string, { scale: number, floor: Uint8Array }>}
+ */
+const floorTables = new Map();
+
+/**
+ * For each code of a channel of `encoding`, an sRGB byte or a half word, 1 when its decoded light
+ * times `scale` is at or below the light of sRGB byte 8 at that scale, and 0 otherwise.
+ *
+ * @param {import('./stats').LightMapEncoding} encoding
+ * @param {number} scale
+ * @returns {Uint8Array}
+ */
+function floorTable(encoding, scale) {
+	const made = floorTables.get(encoding);
+	if (made && made.scale === scale) return made.floor;
+	const bytes = encoding === 'rgb8';
+	const floor = new Uint8Array(bytes ? 256 : 65536);
+	const limit = BYTE8_RADIANCE * scale;
+	for (let code = 0; code < floor.length; code++) {
+		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
+		floor[code] = value <= limit ? 1 : 0;
+	}
+	floorTables.set(encoding, { scale, floor });
+	return floor;
 }
 
 /**
@@ -313,13 +358,15 @@ export function lightMapFindings({ loadedRadiance, fileDirection, loadedDirectio
 function measure(radiance, zeros, zero, direction, litZeros, litRadiance, minRadiance) {
 	const { width, height } = radiance;
 	const figures = direction && directionUnder(direction, litZeros, litRadiance);
-	const { nearBlack, nonFinite } = radianceCounts(radiance, minRadiance);
+	const { nearBlack, nonFinite, dimmest } = radianceCounts(radiance, minRadiance);
 	return {
 		radiance: {
 			...zeroFigures(width, height, zeros, zero),
 			minRadiance,
 			nearBlack,
 			nearBlackShare: nearBlack / (width * height),
+			dimmest,
+			dimmestShare: dimmest / (width * height),
 			nonFinite,
 		},
 		direction: figures,

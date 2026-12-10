@@ -215,13 +215,15 @@ It draws the lit channels for a few frames to read the weight and the environmen
 
 A reflection probe that captures during those frames records the channel that shows then, so call `probe.capture()` again after the probe. A call reads up to eight frames in a row. It reads the lit frame twice, so a channel frame that an earlier probe left in the pipeline is not mistaken for it. It then reads the pick, and each of the three channels twice. The readback does not cover a moving scene: the values come from different frames, so probe a still frame. It does not cover hold and paused modes either: every read returns the frame that the page holds, so the call refuses with [E1213](../errors/E1213.md).
 
-The answer gives the object's description and its batch row. It gives the hit triangle and point, and the light map's texture coordinates. It reports the radiance and the stored direction at the point.
+The answer gives the object's description and its batch row. It gives the hit triangle and point, and the light map's texture coordinates. It reports the radiance, the material's least radiance, the radiance after that floor, and the stored direction at the point.
 
 It gives the mesh's and the shading normals, the guarded direction and its weight. It gives the share of the light from the environment and the probes. It also gives the material's maps by slot, the light around the point, the frame's pixel, and a `verdict`.
 
 | Field | What it holds |
 | --- | --- |
 | `radiance` | The light map's light at the point, in linear light, after the engine's padding, the material's map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's scale, before the material's `lightMapIntensity`, and before any least-radiance floor that the frame applies |
+| `leastRadiance` | The material's least radiance for its light map, in the map's decoded light, as the lit shader applies it. It is 0 when the material draws the map as the file holds it, and null where the probe cannot sample the map |
+| `flooredRadiance` | The light map's radiance after the least-radiance floor, which the lit shader multiplies by `lightMapIntensity`. It equals `radiance` when the material sets no floor, and it is null where the probe cannot sample the map |
 | `direction` | The stored direction as the GPU reads it, after the filter's blend |
 | `meshNormal`, `shadingNormal` | The mesh's interpolated normal, and the normal after the normal map and the guard's other inputs, which the lit channel draws |
 | `guardedDirection`, `weight` | The direction after the mirror and the lean, and the weight that the frame drew, read from the `lightmap-weight` channel |
@@ -234,7 +236,7 @@ The `verdict` names the first cause that the probe found for a dark surface, in 
 
 | Verdict | When |
 | --- | --- |
-| `'near-black radiance'` | The stored radiance at the point, after the file's scale, is below the black threshold: the fixed linear decode of sRGB byte 8, about 0.0024. It is the map's stored light, before any least-radiance floor that the frame applies, so a floored map can show the frame light while the probe names this cause |
+| `'near-black radiance'` | The radiance that the frame reads at the point, after the material's least-radiance floor, is below the black threshold: the fixed linear decode of sRGB byte 8, about 0.0024. A texel that a floor lifts above the threshold is not this cause, so `radiance` can be below it while `flooredRadiance` clears it |
 | `'direction opposes the normal'` | The stored direction points below the surface: its dot product with the mesh's normal is below 0 |
 | `'metal with no environment'` | A metal whose `envIntensity` is 0, or whose scene has no environment or reflection probe that reaches the point |
 | `'mesh lacks the light map UV set'` | The light map reads the second texture coordinates, and the mesh has no second set |
@@ -244,7 +246,7 @@ A surface whose verdict is null has a light path that the probe does not fault. 
 
 A development build keeps each loaded light map's radiance payload beside the direction payload that it keeps anyway, so the probe can sample the map. That is 3 bytes a texel for an `rgb8` map and 8 for an `rgba16float` one, on top of the map's GPU texture. A scene that loads many light maps pays this memory in its development build only.
 
-The probe applies the material's light map transform, the map's own `lightMapRepeat` and `lightMapOffset`, and the file's scale, as the lit shader reads the texel. It reports the map's radiance before the material's `lightMapIntensity`.
+The probe applies the material's light map transform, the map's own `lightMapRepeat` and `lightMapOffset`, the file's scale and the material's least-radiance floor, as the lit shader reads the texel. It reports the floor's radiance before the material's `lightMapIntensity`.
 
 ### Views from add-ons
 

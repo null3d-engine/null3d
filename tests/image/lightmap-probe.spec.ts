@@ -3,7 +3,9 @@
 // direction, and the scene has no environment and no direct light. The probe reads the zero
 // radiance block, the second band's direction exactly against the surface, and a metal whose
 // environment strength is 0. It names each fault, gives the light map's values at the point, and
-// reads the weight and the environment's share back from the lit channels.
+// reads the weight and the environment's share back from the lit channels. A material that the
+// sketch created with the least radiance at the map's own file scale shows the stored black radiance,
+// the floor and the radiance after it, and the probe no longer names near-black radiance there.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -15,6 +17,8 @@ interface Probe {
 	point: [number, number, number];
 	uv: [number, number] | null;
 	radiance: [number, number, number] | null;
+	leastRadiance: number | null;
+	flooredRadiance: [number, number, number] | null;
 	direction: [number, number, number] | null;
 	meshNormal: [number, number, number] | null;
 	shadingNormal: [number, number, number] | null;
@@ -49,6 +53,8 @@ interface ProbeResult {
 
 /** The most that a channel of the zero block's radiance may hold: the black threshold's byte. */
 const BLACK_RADIANCE = 0.0025;
+/** The least radiance that the fixture's floored materials give, in the file's decoded light. */
+const FLOOR = 0.05;
 /** The largest step that the final pass's dither may move a probe's pixel by. */
 const DITHER = 2;
 /** The most that a normal read back from the 8-bit channel may differ from the drawn one. */
@@ -90,9 +96,11 @@ for (const { gpu, tier } of PATHS)
 		const zero = result.probes.zeroRadiance;
 		const opposed = result.probes.opposed;
 		const metal = result.probes.metal;
+		const floored = result.probes.floored;
 		expect(zero, 'the zero block probe').toBeDefined();
 		expect(opposed, 'the underside probe').toBeDefined();
 		expect(metal, 'the metal probe').toBeDefined();
+		expect(floored, 'the floored block probe').toBeDefined();
 
 		// Each probe picked a surface and sampled the map there.
 		for (const [name, probe] of Object.entries(result.probes)) {
@@ -117,6 +125,24 @@ for (const { gpu, tier } of PATHS)
 		expect(zero?.environmentShare).toBeLessThanOrEqual(DITHER / 255);
 		expect(Math.max(...((zero?.pixel ?? [0, 0, 0]) as number[]).slice(0, 3))).toBeLessThanOrEqual(
 			DITHER,
+		);
+		expect(zero?.leastRadiance).toBe(0);
+		expectVector(
+			zero?.flooredRadiance,
+			zero?.radiance ?? [0, 0, 0],
+			0,
+			'the zero block without a floor',
+		);
+
+		// The same texel on a material created with the least radiance at the map's file scale: the
+		// probe reports the stored black radiance, the floor and the floored radiance, the verdict no
+		// longer names near-black radiance, and the frame draws the floored light.
+		expect(floored?.leastRadiance).toBeCloseTo(FLOOR, 6);
+		expectVector(floored?.radiance, [0, 0, 0], BLACK_RADIANCE, 'the floored block stored radiance');
+		expectVector(floored?.flooredRadiance, [FLOOR, FLOOR, FLOOR], 0.000001, 'the floored radiance');
+		expect(floored?.verdict).not.toBe('near-black radiance');
+		expect(Math.max(...((floored?.pixel ?? [0, 0, 0]) as number[]).slice(0, 3))).toBeGreaterThan(
+			10,
 		);
 
 		// The second band's direction is exactly against the surface: the probe names it, reports the

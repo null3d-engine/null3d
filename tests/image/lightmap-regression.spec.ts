@@ -321,6 +321,7 @@ for (const { gpu, tier } of PATHS)
 		// The least radiance lifts the zero and near-black blocks to one level, given at creation,
 		// with set and with setUniform, and on a map of another scale and its half-float copy.
 		expect(Object.keys(result.floors)).toEqual([
+			'floor:create',
 			'floor:set',
 			'floor:uniform',
 			'floor:scale4',

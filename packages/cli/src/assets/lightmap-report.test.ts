@@ -232,7 +232,27 @@ describe('the map report', () => {
 			'holes, worst first: 2 of 2; give --mesh to find those that a mesh samples',
 		);
 		expect(out).toContain('hole 0: 1 texel, columns 2 to 2, rows 1 to 1');
-		expect(out).toContain('loaded: 6.25% of 32 radiance texels exactly zero, 6.25% near-black');
+		expect(out).toContain(
+			'loaded: 6.25% of 32 radiance texels exactly zero, 6.25% near-black, 6.25% at or below the byte-8 floor',
+		);
+	});
+
+	it('counts the texels at or below the byte-8 floor apart from the near-black ones', async () => {
+		// Byte 7 is near-black, byte 8 sits at the floor and byte 9 clears it.
+		const map = writeMap('floor-band', {
+			width: 4,
+			height: 1,
+			lit: (x) => {
+				const byte = [7, 8, 9, 200][x] ?? 0;
+				return [byte, byte, byte];
+			},
+		});
+		const { code, out, report: result } = await report('--map', map, '--padding', '0');
+		expect(code).toBe(0);
+		expect(result.map.figures?.loaded.radiance).toMatchObject({ nearBlack: 1, dimmest: 2 });
+		expect(out).toContain(
+			'loaded: 0% of 4 radiance texels exactly zero, 25% near-black, 50% at or below the byte-8 floor',
+		);
 	});
 
 	it('names the holes that remain after the padding, as W1440 does', async () => {

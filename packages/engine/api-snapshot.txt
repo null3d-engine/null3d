@@ -1366,6 +1366,8 @@ export interface LightMapPayloadStats {
 }
 
 export interface LightMapRadianceStats {
+	readonly dimmest: number;
+	readonly dimmestShare: number;
 	readonly enclosed: number;
 	readonly height: number;
 	readonly minRadiance: number;
@@ -2039,8 +2041,10 @@ export interface PixelProbe {
 	direction: [number, number, number] | null;
 	environment: PixelProbeEnvironment;
 	environmentShare: null | number;
+	flooredRadiance: [number, number, number] | null;
 	guardedDirection: [number, number, number] | null;
 	instance: number;
+	leastRadiance: null | number;
 	limits: string[];
 	maps: PixelProbeMap[];
 	meshNormal: [number, number, number] | null;
@@ -3611,6 +3615,7 @@ export interface AxisStats {
 }
 
 export declare const BAKED_LIGHT_FORMAT: 'null3d.baked-light';
+export declare const BYTE8_RADIANCE: number;
 export declare const DEFAULT_LIGHT_MAP_PADDING: 8;
 export declare const DIRECTION_TOLERANCE: 2;
 export declare const DIRECTION_UNIT: 127;
@@ -3762,6 +3767,8 @@ export interface RadiancePayload {
 }
 
 export interface RadianceStats extends RadianceZeros {
+	readonly dimmest: number;
+	readonly dimmestShare: number;
 	readonly minRadiance: number;
 	readonly nearBlack: number;
 	readonly nearBlackShare: number;

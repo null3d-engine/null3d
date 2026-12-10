@@ -138,6 +138,7 @@ export interface AxisStats {
 }
 
 export { BAKED_LIGHT_FORMAT } from '@null3d/baked-light/payload';
+export declare const BYTE8_RADIANCE: number;
 export { DEFAULT_LIGHT_MAP_PADDING } from '@null3d/baked-light/payload';
 export declare const DIRECTION_TOLERANCE: 2;
 export declare const DIRECTION_UNIT: 127;
@@ -242,6 +243,8 @@ export interface RadianceDiffMap {
 export { RadiancePayload } from '@null3d/baked-light/payload';
 
 export interface RadianceStats extends RadianceZeros {
+	readonly dimmest: number;
+	readonly dimmestShare: number;
 	readonly minRadiance: number;
 	readonly nearBlack: number;
 	readonly nearBlackShare: number;

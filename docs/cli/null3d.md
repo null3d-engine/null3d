@@ -1299,7 +1299,7 @@ bunx @null3d/cli assets lightmap-report --map public/light/hall.json --mesh publ
 | `--mesh <model>` | A `.glb` or `.gltf` model that the map lights. Give it once for each model | The map's figures alone |
 | `--uv <0\|1>` | The set of texture coordinates that the load's `uvSet` names | 1 |
 | `--threshold <share>` | The largest share of a node's samples, from 0 to 1, that may be exactly zero, near-black or below -0.5 | 0.001 |
-| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
+| `--min-radiance <linear>` | The near-black line, in linear light after the file's `scale`: a finite number of 0 or more. Give the venue's calibrated line to count the texels that its exposure draws black | Midway between the decodes of sRGB bytes 7 and 8, about 0.0023 |
 | `--padding <texels>` | The load's `padding` | 8 |
 | `--scale <u,v>` and `--offset <u,v>` | Place the coordinates of the nodes without a Needle placement, as `lightMapRepeat` and `lightMapOffset` do | 1,1 and 0,0 |
 | `--placement <file.json>` | A JSON file of world placements, keyed by node, mesh or model path, with a default | Every mesh keeps the frame that the bake used |
@@ -1318,12 +1318,14 @@ The `--position` and `--quaternion` options give one placement to every mesh. A 
 
 For the map, the report gives these figures:
 
-- The radiance texels that are exactly zero, and those that are near-black, in the files and after the load's padding. A texel is near-black when its largest channel, in linear light after the file's `scale`, is below the line. On the line is not near-black.
+- The radiance texels that are exactly zero, those that are near-black, and those at or below the byte-8 floor, in the files and after the load's padding. A texel is near-black when its largest channel, in linear light after the file's `scale`, is below the line. On the line is not near-black.
 - The radiance texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float payload holds one, and the command fails the map for it.
 - The holes of W1440: zero texels that lit texels enclose after the padding.
 - The direction's faults, W1441 and W1442.
 - The floor that the metadata records as `minRadiance`, in linear light after its `scale`, when the file gives one.
 - The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
+
+A texel is at or below the byte-8 floor when its largest channel is at or below the light of sRGB byte 8. That light is about 0.0024 linear at scale 1, times the file's `scale`. It is the dimmest step that clears the default near-black line. A dim exposure can draw that step black, so a map can pass the near-black line and still draw black patches. The byte-8 share names those texels apart. `--min-radiance` with the venue's calibrated line counts them as near-black.
 
 `lightMapMinRadiance` on the material lifts each channel below the floor to it, in the same decoded units. The share counts a texel by its largest channel.
 
