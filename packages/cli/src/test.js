@@ -6,7 +6,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOptions, readTiers } from './args.js';
 import { defaultEnvironment } from './browser.js';
-import { compareImages, percent, TOLERANCE } from './compare.js';
+import { compareImages, excesses, levels, percent, TOLERANCE, withinTolerance } from './compare.js';
 import { heldImage, REPORTED_TIERS, TIERS } from './page.js';
 import { readPng, writePng } from './png.js';
 import { lint, typeCheck } from './project-checks.js';
@@ -170,13 +170,12 @@ export function judgeImage(image, files, update) {
 		return differs(`the image is ${sizes} ${old}`, `the image is ${sizes} was ${old}`);
 	}
 	const compared = compareImages(expected, image, TOLERANCE.threshold);
-	if (compared.share <= TOLERANCE.maxDiffRatio)
+	if (withinTolerance(compared, TOLERANCE))
 		return { status: 'PASS', text: `it matches the reference${named({ image: files.image })}` };
 	writePng(diff, compared.diff);
-	const share = percent(compared.share);
 	return differs(
-		`${share} of pixels differ from the reference, and at most ${percent(TOLERANCE.maxDiffRatio)} may`,
-		`${share} of pixels differed from the old reference`,
+		excesses(compared, TOLERANCE, 'from the reference').join('; '),
+		`${percent(compared.share)} of pixels differed from the old reference, and ${compared.mean.channel} by ${levels(compared.mean.levels)} levels per pixel on average`,
 		{ diff },
 	);
 }

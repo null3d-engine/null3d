@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { UsageError } from './args.js';
+import { levels, TOLERANCE } from './compare.js';
 import { readPng, writePng } from './png.js';
 import { lint, typeCheck } from './project-checks.js';
 import { sketchPagePath } from './sketch-page.js';
@@ -192,6 +193,12 @@ function gray(changed = 0) {
 	return { width: 10, height: 10, data };
 }
 
+/** A 100 x 100 image of one gray, where a few pixels can exceed the share alone. */
+function sheet() {
+	const data = new Uint8Array(100 * 100 * 4).fill(128);
+	return { width: 100, height: 100, data };
+}
+
 describe('judgeImage', () => {
 	/** The files of a test in a new project folder, with its reference when it has one. */
 	function files(name: string, reference?: ReturnType<typeof gray>) {
@@ -213,10 +220,22 @@ describe('judgeImage', () => {
 		const outcome = judgeImage(gray(3), found, false);
 		expect(outcome).toEqual({
 			status: 'FAIL',
-			text: `3.000% of pixels differ from the reference, and at most 0.100% may (image ${found.image}, reference ${found.reference}, diff ${found.diff})`,
+			text: `3.000% of pixels differ from the reference, and at most 0.100% may; red moves by 3.81 levels of 255 per pixel on average from the reference, and at most ${levels(TOLERANCE.maxMeanDifference)} may (image ${found.image}, reference ${found.reference}, diff ${found.diff})`,
 		});
 		expect(readPng(found.diff)).toMatchObject({ width: 10, height: 10 });
 		expect(readPng(found.reference).data).toEqual(gray().data);
+	});
+
+	it('fails a few pixels that differ by far, with no mean clause', () => {
+		const reference = sheet();
+		const image = sheet();
+		// Twenty pixels of ten thousand: twice the share allowed, and a mean of 0.25 levels.
+		for (let p = 0; p < 20; p++) image.data[p * 4] = 255;
+		const found = files('share-only', reference);
+		expect(judgeImage(image, found, false)).toEqual({
+			status: 'FAIL',
+			text: `0.200% of pixels differ from the reference, and at most 0.100% may (image ${found.image}, reference ${found.reference}, diff ${found.diff})`,
+		});
 	});
 
 	it('fails an image without a reference, and says how to keep it', () => {
@@ -245,7 +264,7 @@ describe('judgeImage', () => {
 		const changed = files('update-changed', gray());
 		expect(judgeImage(gray(5), changed, true)).toEqual({
 			status: 'SAVED',
-			text: `5.000% of pixels differed from the old reference, so the image is the reference now (reference ${changed.reference}, diff ${changed.diff})`,
+			text: `5.000% of pixels differed from the old reference, and red by 6.35 levels per pixel on average, so the image is the reference now (reference ${changed.reference}, diff ${changed.diff})`,
 		});
 		expect(readPng(changed.reference).data).toEqual(gray(5).data);
 		// An image that matches its reference keeps it.

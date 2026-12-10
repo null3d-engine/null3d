@@ -109,9 +109,11 @@ export const eightBitTest = (tone: string) => `tone-${tone}-8-bit`;
  * How far the 8-bit path's image may stray from the HDR path's. Tile colors match, but the 8-bit
  * path averages the samples of an antialiased edge after the tone mapping, and the HDR path before
  * it, so a bright tile's edge against the dark background differs. On a Mac up to 1.5% of the
- * pixels differ, all at edges. Dithering keeps pixelmatch from counting them as antialiasing.
+ * pixels differ, all at edges. Dithering keeps pixelmatch from counting them as antialiasing. The
+ * path's tone mapping and quantization also move the whole picture: the tone tests' mean difference
+ * from the HDR reference measured 2.2 to 3.2 levels on a Mac's GPU, so the bound takes 4.
  */
-const EIGHT_BIT_TOLERANCE = { maxDiffRatio: 0.03 };
+const EIGHT_BIT_TOLERANCE = { maxDiffRatio: 0.03, maxMeanDifference: 4 };
 
 /**
  * The bright scene under each tone mapping, at an exposure of 1 and of 0.5. The 8-bit path, whose
@@ -155,9 +157,10 @@ function toneMappingTests(): ImageTest[] {
  * How far the asset tool's output may stray from its source's image. On a Mac's GPU and on
  * SwiftShader, 1.07% to 1.08% of the pixels differ on each tier, all at the edges of the floor's
  * stripes, where the color map is resized and encoded in ETC1S, and in the ball's highlight. Moved
- * or missing geometry changes far more.
+ * or missing geometry changes far more. The compressed maps also tint the whole picture: the mean
+ * difference measured 2.7 levels on a Mac's GPU, so the bound takes 4.
  */
-const OPTIMIZED_TOLERANCE = { threshold: 0.1, maxDiffRatio: 0.02 };
+const OPTIMIZED_TOLERANCE = { threshold: 0.1, maxDiffRatio: 0.02, maxMeanDifference: 4 };
 
 /**
  * How far a level stored over its base mesh's vertices may stray from the same level stored as a

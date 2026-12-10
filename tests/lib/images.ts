@@ -29,10 +29,15 @@ import {
 } from '../../bench/lib/parity.ts';
 import { ENVIRONMENTS, type Environment } from '../../packages/cli/src/browser.js';
 import {
+	ANY_MEAN_DIFFERENCE,
+	type Comparison,
 	compareImages,
+	excesses,
+	levels,
 	percent,
 	TOLERANCE,
 	type Tolerance,
+	withinTolerance,
 } from '../../packages/cli/src/compare.js';
 import { REPORTED_TIERS } from '../../packages/cli/src/page.js';
 import { readPng, writePng } from '../../packages/cli/src/png.js';
@@ -75,8 +80,14 @@ export const SWIFTSHADER: Environment = 'chromium-swiftshader';
  * rasterize edges a little differently. SwiftShader differs from a Mac's GPU in up to 0.35% of
  * S1's pixels, at box edges. Safari and Firefox on a Mac draw Chrome's images there. A test whose
  * scene covers little of its frame records a tighter tolerance, so a frame that lost it still fails.
+ * The mean difference has no bound here yet: no device run has measured how far another GPU's
+ * drawing sits from a Mac's on average, and a run on a Mac's GPU catches a shift of its references.
  */
-export const DEVICE_TOLERANCE: Tolerance = { threshold: 0.1, maxDiffRatio: 0.005 };
+export const DEVICE_TOLERANCE: Tolerance = {
+	...TOLERANCE,
+	maxDiffRatio: 0.005,
+	maxMeanDifference: ANY_MEAN_DIFFERENCE,
+};
 
 /**
  * The GPU tiers of each device that lacks some, by the device's name in its runners' names. A device
@@ -559,7 +570,23 @@ export function referenceOf(run: ImageRun, place: Place): Reference {
 		('environment' in place && place.environment === 'chromium-swiftshader'
 			? run.swiftShaderTolerance
 			: undefined) ?? run.tolerance;
-	const reference = { file, others, tolerance: own ? ownTolerance : run.deviceTolerance };
+	// The mean bound comes from a spread measured between two runs. Only the two environments
+	// have one; a device's own references compare by their share until a device run measures
+	// theirs (D-465).
+	const borrowed = run.reference.test !== run.test || run.reference.tier !== run.tier;
+	const tolerance =
+		own && !('device' in place)
+			? borrowed
+				? {
+						...ownTolerance,
+						maxMeanDifference: Math.max(ownTolerance.maxMeanDifference, BORROWED_MEAN_DIFFERENCE),
+					}
+				: ownTolerance
+			: {
+					...(own ? ownTolerance : run.deviceTolerance),
+					maxMeanDifference: run.deviceTolerance.maxMeanDifference,
+				};
+	const reference = { file, others, tolerance };
 	if (!own && 'device' in place)
 		return {
 			...reference,
@@ -932,6 +959,13 @@ export const HARNESS_DIRS: HarnessDirs = {
 export const takingDrawnImages = (env: Readonly<Record<string, string | undefined>>): boolean =>
 	env.NULL3D_TAKE_IMAGES === '1';
 
+/** How an image compares with one accepted picture of its test. */
+export interface AcceptedFigures {
+	reference: string;
+	share: number;
+	mean: Comparison['mean'];
+}
+
 /** What a candidate's JSON file records, beside its image. */
 export interface CandidateFacts {
 	test: string;
@@ -949,10 +983,15 @@ export interface CandidateFacts {
 	reference: string;
 	/** For a changed image, the share of its pixels that differ, from 0 to 1. */
 	share?: number;
+	/**
+	 * For a compared image, the channel whose mean absolute difference per pixel is largest, and
+	 * that difference in levels from 0 to 255.
+	 */
+	mean?: Comparison['mean'];
 	/** The accepted picture that the image matched: the primary reference or another drawing. */
 	matched?: string;
-	/** The share against each accepted picture, when the test records another drawing. */
-	shares?: readonly { reference: string; share: number }[];
+	/** The figures against each accepted picture, when the test records another drawing. */
+	shares?: readonly AcceptedFigures[];
 	tolerance: Tolerance;
 	/** Why the image cannot become the reference, when it cannot. */
 	fixed?: string;
@@ -1015,8 +1054,9 @@ export function saveDrawnImage(
 	compared?: {
 		/** The accepted picture that the share is against, and that the image matched when it did. */
 		file: string;
+		mean: Comparison['mean'];
 		matched?: string;
-		shares?: readonly { reference: string; share: number }[];
+		shares?: readonly AcceptedFigures[];
 	},
 ): void {
 	const reference = referenceOf(run, place);
@@ -1030,6 +1070,7 @@ export function saveDrawnImage(
 		status: 'drawn',
 		reference: compared?.file ?? reference.file,
 		...(share !== undefined && { share }),
+		...(compared && { mean: compared.mean }),
 		...(compared?.matched && { matched: compared.matched }),
 		...(compared?.shares && compared.shares.length > 1 && { shares: compared.shares }),
 		tolerance: reference.tolerance,
@@ -1129,27 +1170,33 @@ export function compareWithReference(
 		...compareImages(expected, image, tolerance.threshold),
 	}));
 	// Any accepted picture within the tolerance passes. The closest decides the candidate and its
-	// diff, so the closest file is the one that the facts name.
-	const closest = compared.reduce((best, next) => (next.share < best.share ? next : best));
-	const matched = compared.find(({ share }) => share <= tolerance.maxDiffRatio);
-	const shares = compared.map(({ file, share }) => ({ reference: file, share }));
+	// diff, so the closest file is the one that the facts name: the one with the fewest figures past
+	// their limits, then the smallest share.
+	const over = (c: (typeof compared)[number]) => excesses(c, tolerance, '').length;
+	const closest = compared.reduce((best, next) =>
+		over(next) < over(best) || (over(next) === over(best) && next.share < best.share) ? next : best,
+	);
+	const matched = compared.find((c) => withinTolerance(c, tolerance));
+	const shares = compared.map(({ file, share, mean }) => ({ reference: file, share, mean }));
 	if (keepDrawn)
 		saveDrawnImage(run, place, image, closest.share, dirs, page, {
 			file: closest.file,
+			mean: closest.mean,
 			...(matched && { matched: matched.file }),
 			shares,
 		});
-	// A run that asks for the shares prints a passing picture's own share, so a change's picture claim
-	// can carry a number rather than a tick. The switch changes no file and no gate's output.
+	// A run that asks for the shares prints a passing picture's own figures, so a change's picture
+	// claim can carry numbers rather than a tick. The switch changes no file and no gate's output.
 	if (matched && reportingShares(process.env))
 		console.log(
-			`${run.test} on ${run.tier}: ${percent(matched.share)} of pixels differ from ${matched.file}, and the limit is ${percent(tolerance.maxDiffRatio)}`,
+			`${run.test} on ${run.tier}: ${percent(matched.share)} of pixels differ from ${matched.file}, and the limit is ${percent(tolerance.maxDiffRatio)}; ${matched.mean.channel} moves by ${levels(matched.mean.levels)} levels of 255 per pixel on average, and the limit is ${levels(tolerance.maxMeanDifference)}`,
 		);
 	if (matched) return missing;
 	save(
 		{
 			status: 'changed',
 			share: closest.share,
+			mean: closest.mean,
 			reference: closest.file,
 			...(shares.length > 1 && { shares }),
 		},
@@ -1157,10 +1204,15 @@ export function compareWithReference(
 		closest.file,
 	);
 	const diff = relative(REPO_ROOT, `${base}${CANDIDATE_FILES.diff}`);
-	const message =
+	const from =
 		shares.length > 1
-			? `${percent(closest.share)} of pixels differ from the closest accepted drawing ${closest.file}, and at most ${percent(tolerance.maxDiffRatio)} may (${shares.map(({ reference: file, share }) => `${file} ${percent(share)}`).join(', ')}). The new image is ${shown}, and the diff ${diff}${elsewhereHint(place)}`
-			: `${percent(closest.share)} of pixels differ from the reference ${closest.file}, and at most ${percent(tolerance.maxDiffRatio)} may. The new image is ${shown}, and the diff ${diff}${elsewhereHint(place)}`;
+			? `from the closest accepted drawing ${closest.file}`
+			: `from the reference ${closest.file}`;
+	const others =
+		shares.length > 1
+			? ` (${shares.map(({ reference: file, share, mean }) => `${file} ${percent(share)}, ${mean.channel} ${levels(mean.levels)} levels`).join('; ')})`
+			: '';
+	const message = `${excesses(closest, tolerance, from).join('; ')}${others}. The new image is ${shown}, and the diff ${diff}${elsewhereHint(place)}`;
 	return [...missing, message];
 }
 
@@ -1179,6 +1231,21 @@ const platformName = () => (process.platform === 'darwin' ? 'macOS' : process.pl
  */
 export const LOCAL_SOFTWARE_TOLERANCE = 0.01;
 
+/**
+ * The mean difference that a picture borrowing another picture's reference allows. A copy, such as
+ * a custom material that keeps the standard look or a second form of the same light, draws the same
+ * scene by another path, and a picture whose reference was drawn on another tier takes the tiers'
+ * paths. The difference measured 1.1 to 2.1 levels on a Mac's GPU across the copies and the
+ * tier-sharing pictures, so the bound takes 3; the share still catches a real change.
+ */
+export const BORROWED_MEAN_DIFFERENCE = 3;
+
+/**
+ * The mean difference that a local software run allows: as much as the widened share of pixels
+ * could move if each moved across the whole color range, so the platform's edges alone never fail it.
+ */
+export const LOCAL_SOFTWARE_MEAN_DIFFERENCE = LOCAL_SOFTWARE_TOLERANCE * 255;
+
 /** The tolerance a comparison uses: the test's own, widened on a local software run. */
 function toleranceFor(place: Place, tolerance: Tolerance): Tolerance {
 	if (!('environment' in place) || place.environment !== SWIFTSHADER) return tolerance;
@@ -1186,6 +1253,7 @@ function toleranceFor(place: Place, tolerance: Tolerance): Tolerance {
 	return {
 		...tolerance,
 		maxDiffRatio: Math.max(tolerance.maxDiffRatio, LOCAL_SOFTWARE_TOLERANCE),
+		maxMeanDifference: Math.max(tolerance.maxMeanDifference, LOCAL_SOFTWARE_MEAN_DIFFERENCE),
 	};
 }
 
@@ -1197,7 +1265,7 @@ function toleranceFor(place: Place, tolerance: Tolerance): Tolerance {
 function elsewhereHint(place: Place): string {
 	if (!('environment' in place) || place.environment !== SWIFTSHADER) return '';
 	if (process.platform === 'linux') return '';
-	return `. This run drew the software set on ${platformName()} against CI's Linux SwiftShader drawing, where the tolerance widens to ${percent(LOCAL_SOFTWARE_TOLERANCE)} for that reason: read the diff, and let CI's run judge the set`;
+	return `. This run drew the software set on ${platformName()} against CI's Linux SwiftShader drawing, where the tolerance widens to ${percent(LOCAL_SOFTWARE_TOLERANCE)} of pixels and ${levels(LOCAL_SOFTWARE_MEAN_DIFFERENCE)} levels on average for that reason: read the diff, and let CI's run judge the set`;
 }
 
 /** The image in a page's result, or what is wrong with it. */

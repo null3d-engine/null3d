@@ -161,7 +161,7 @@ test('null3d test fails an image that differs from its reference, and saves the 
 	const diff = project.file('diff', 'webgl2', 'start');
 	const line = printed(stdout).find((text) => text.startsWith('FAIL  start on webgl2: ')) ?? '';
 	expect(line).toMatch(
-		/^FAIL {2}start on webgl2: \d+\.\d{3}% of pixels differ from the reference, and at most 0\.100% may \(image .+\)$/,
+		/^FAIL {2}start on webgl2: \d+\.\d{3}% of pixels differ from the reference, and at most 0\.100% may(?:; \w+ moves by \d+\.\d{2} levels of 255 per pixel on average from the reference, and at most \d+\.\d{2} may)? \(image .+\)$/,
 	);
 	expect(line.endsWith(`(image ${image}, reference ${reference}, diff ${diff})`), line).toBe(true);
 	expect(readPng(join(project.root, diff))).toMatchObject({ width: 320, height: 180 });
@@ -217,7 +217,7 @@ test('null3d test --update-references keeps new and changed images as references
 		`SAVED start on webgl2: there was no reference, so the image is the reference now (reference ${start})`,
 	);
 	expect(lines.find((line) => line.startsWith('SAVED early on webgl2: '))).toMatch(
-		/^SAVED early on webgl2: \d+\.\d{3}% of pixels differed from the old reference, so the image is the reference now \(reference .+, diff .+\)$/,
+		/^SAVED early on webgl2: \d+\.\d{3}% of pixels differed from the old reference, and \w+ by \d+\.\d{2} levels per pixel on average, so the image is the reference now \(reference .+, diff .+\)$/,
 	);
 	expect(lines.at(-1)).toBe('2 skipped, 2 references saved.');
 	for (const [name, reference] of [

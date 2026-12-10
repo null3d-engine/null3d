@@ -12,7 +12,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { percent } from '../../bench/lib/parity.ts';
+import { levels, percent } from '../../packages/cli/src/compare.js';
 import { CANDIDATE_FILES, type CandidateFacts, TIERS, type Tier } from './images.ts';
 import { REPO_ROOT } from './server.ts';
 
@@ -55,14 +55,22 @@ export function readCandidates(folder: string): Candidate[] {
 const titleOf = ({ test, tier, drawnIn, mode }: Candidate) =>
 	`${test} on ${tier}, drawn in ${drawnIn}${mode ? `, ${mode}` : ''}`;
 
+/** A candidate's figures against its reference, each with its limit. */
+function figuresText({ share, mean, tolerance, reference }: Candidate): string {
+	const pixels = `${percent(share ?? 1)} of pixels differ from ${reference}, and at most ${percent(tolerance.maxDiffRatio)} may`;
+	if (!mean) return `${pixels}.`;
+	return `${pixels}; ${mean.channel} moves by ${levels(mean.levels)} levels of 255 per pixel on average, and at most ${levels(tolerance.maxMeanDifference)} may.`;
+}
+
 /** What a candidate is, in one sentence. */
-function statusText({ status, share, tolerance, reference }: Candidate): string {
+function statusText(candidate: Candidate): string {
+	const { status, share, reference } = candidate;
 	if (status === 'new') return `New: there is no reference ${reference} yet.`;
 	if (status === 'drawn')
 		return share === undefined
 			? `Drawn: the renderer drew this image, and there is no reference ${reference} yet.`
-			: `Drawn: ${percent(share)} of pixels differ from ${reference}, and at most ${percent(tolerance.maxDiffRatio)} may.`;
-	return `Changed: ${percent(share ?? 1)} of pixels differ from ${reference}, and at most ${percent(tolerance.maxDiffRatio)} may.`;
+			: `Drawn: ${figuresText(candidate)}`;
+	return `Changed: ${figuresText(candidate)}`;
 }
 
 /** A candidate's files that exist, each with what it shows. */
