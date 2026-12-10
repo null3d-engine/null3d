@@ -14,9 +14,11 @@
 // scale and with `set` and `setUniform`, and through a map of another bake's scale and its
 // half-float copy.
 //
-// The map quad draws two pixels for each radiance texel, four for each direction texel, from a
-// pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
-// exactly one eighth, where a direction that leans before its mirror cancels to zero.
+// The regression page draws the map quad at two pixels for each radiance texel, four for each
+// direction texel, from a pixel's edge, so the filter blends an edge of the zero block with its
+// opposite neighbour at exactly one eighth, where a direction that leans before its mirror cancels
+// to zero. The probe page draws one pixel for each radiance texel and reads texel centres, so a
+// probed pixel holds its texel's own value.
 //
 // Two relief quads under the map quad show the middle of its first two bands with their direction,
 // one in each encoding, under a normal map that tilts the surface 45 degrees across the bands. Their
@@ -65,7 +67,9 @@ const ORDER_RELIEF = 1.36;
 /** The blocks of zero-length directions, at the direction level: in the second band and the third. */
 const ZERO_OPPOSED = [24, 4, 6] as const;
 const ZERO_DIRECTION = [34, 10, 12] as const;
-/** The map quad's corners in the world: 256 by 128 pixels of a 600-pixel-tall canvas. */
+/**
+ * The map quad's corners in the world; the view frames its radiance texels at one or two pixels.
+ */
 const MAP_QUAD = [-0.64, 0.76, 0.64, 1.4] as const;
 /** The relief quads' left edges, one for each encoding, and their bottom and top. */
 const RELIEF = { rgb8: -1.28, half: 0.64, y0: -0.24, y1: 0.4 } as const;
