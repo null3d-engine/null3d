@@ -58,9 +58,9 @@ fn light_at_camera(toward: vec3f, light: f32) -> vec3f {
 @fragment
 fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
-    // The march reflects CLOUD_REFLECTANCE of the light that reaches an opaque cloud, and the
-    // analytic sky's light is scaled for that. The physical sky's light is its own radiance, so it
-    // takes the reciprocal to keep a cloud as bright as the flat layer.
+    // The march reflects CLOUD_REFLECTANCE of the light that reaches an opaque cloud. The analytic
+    // sky's own light is large enough to stay bright at that reflectance. The physical sky's light
+    // is its own radiance, so it takes the reciprocal to keep a cloud as bright as the flat layer.
     let reflectance = 1.0 / CLOUD_REFLECTANCE;
     let light = CloudLight(
         values.sun.xyz,
