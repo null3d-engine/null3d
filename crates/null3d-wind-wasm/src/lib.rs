@@ -8,10 +8,11 @@
 //!
 //! - `request(length)` makes room for a request of `length` bytes and returns where it starts.
 //! - `probe()` works out the air at each place that the request names. The request is the place
-//!   count as a 32-bit float, then thirteen 32-bit floats, then sixteen floats for the ring of
-//!   pushes and the gust, then three 32-bit floats for each place. The thirteen are the base wind's
+//!   count as a 32-bit float, then seventeen 32-bit floats, then sixteen floats for the ring of
+//!   pushes and the gust, then three 32-bit floats for each place. The seventeen are the base wind's
 //!   speed, heading, ground share and seed, the gust's strength, radius, wave and speed, the
-//!   swirl's strength, size and drift, how wide a push turns the air, and the time. It returns 0 on
+//!   swirl's strength, size and drift, how wide a push turns the air, the time, and the long gusts'
+//!   strength, time from one to the next, hold and turn. It returns 0 on
 //!   success, 1 when the request is too short, and 2 when the answer is larger than the module
 //!   holds.
 //! - `response()` and `response_length()` give the last answer: three 32-bit floats for each place,
@@ -26,10 +27,10 @@ use std::cell::{Cell, RefCell};
 const CAPACITY: usize = 1 << 16;
 
 /// The floats before the places: the settings and the time, then the ring.
-const HEADER_FLOATS: usize = 13 + 16;
+const HEADER_FLOATS: usize = 17 + 16;
 
 /// The floats of the air's settings and the time.
-pub const SETTINGS_FLOATS: usize = 13;
+pub const SETTINGS_FLOATS: usize = 17;
 
 /// The floats of each ring slot: its place across the ground, its strength and its birth time.
 pub const SLOT_FLOATS: usize = 4;
@@ -48,6 +49,20 @@ pub const GROUND_HEIGHT: f64 = 2.0;
 
 /// The distance over which the noise's curl is measured, in noise cells.
 pub const CURL_STEP: f64 = 0.02;
+
+/// How long a long gust takes to rise to its strength, in seconds.
+pub const SURGE_RISE: f64 = 1.2;
+
+/// How long a long gust takes to fall back to the steady wind, in seconds.
+pub const SURGE_FALL: f64 = 1.2;
+
+/// The least calm between two long gusts, in seconds.
+pub const SURGE_REST: f64 = 2.0;
+
+/// The share of the set hold by which one long gust's hold may differ, either way.
+pub const SURGE_SPREAD: f64 = 0.3;
+/// The least share of the turn by which a long gust's heading leaves the wind's.
+pub const SURGE_LEAST_TURN: f64 = 0.35;
 
 /// The air's settings and the time, as a place's velocity reads them.
 #[derive(Clone, Copy, Debug, Default)]
@@ -74,10 +89,18 @@ pub struct Settings {
     pub swirl_scale: f64,
     /// How fast the swirl's pattern drifts, in meters a second.
     pub swirl_drift: f64,
-    /// The seed of the swirl's pattern.
+    /// The seed of the swirl's pattern and of the long gusts' times.
     pub seed: f64,
     /// The sketch time in seconds.
     pub time: f64,
+    /// The long gusts' strength in meters a second, or zero for none.
+    pub surge_strength: f64,
+    /// The time from one long gust to the next, in seconds.
+    pub surge_every: f64,
+    /// How long a long gust holds its strength, in seconds.
+    pub surge_hold: f64,
+    /// How far a long gust's heading may turn from the wind's, either way, in radians.
+    pub surge_turn: f64,
 }
 
 /// One slot of the ring: a push or the gust, each of which turns the air about a center.
@@ -166,6 +189,48 @@ pub fn profile(settings: &Settings, y: f64) -> f64 {
     1.0 - settings.ground * (-(y.max(0.0)) / GROUND_HEIGHT).exp()
 }
 
+/// The longest that one long gust and the calm after it last, in seconds.
+fn surge_longest(settings: &Settings) -> f64 {
+    SURGE_RISE + settings.surge_hold * (1.0 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST
+}
+
+/// The long gust that blows at the settings' time, across the ground in meters a second. A slot's
+/// gust ends before the next slot starts, so only the gust of the time's own slot blows. Its start
+/// within the slot, its hold and its heading come from the integer hashes that the shaders use.
+pub fn surge(settings: &Settings) -> [f64; 2] {
+    if settings.surge_strength <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let longest = surge_longest(settings);
+    let cycle = settings.surge_every.max(longest);
+    let k = (settings.time / cycle).floor() as i32;
+    let seed = settings.seed.floor() as i32;
+    let offset = to_unit(lattice(k, 1, seed));
+    let stretch = to_unit(lattice(k, 2, seed));
+    let veer = to_unit(lattice(k, 3, seed));
+    let start = k as f64 * cycle + offset * (cycle - longest);
+    let hold = settings.surge_hold * (1.0 + SURGE_SPREAD * (2.0 * stretch - 1.0));
+    let side = if k & 1 == 0 { 1.0 } else { -1.0 };
+    let heading = settings.heading
+        + settings.surge_turn * side * (SURGE_LEAST_TURN + (1.0 - SURGE_LEAST_TURN) * veer);
+    let age = settings.time - start;
+    let rise = (age / SURGE_RISE).clamp(0.0, 1.0);
+    let fall = ((SURGE_RISE + hold + SURGE_FALL - age) / SURGE_FALL).clamp(0.0, 1.0);
+    let level = rise.min(fall);
+    if level <= 0.0 {
+        return [0.0, 0.0];
+    }
+    // The gust's pulse: a slow noise in time from 0.8 to 1.2.
+    let at = settings.time * 1.3;
+    let whole = at.floor();
+    let f = at - whole;
+    let a = to_unit(lattice(whole as i32, 4, seed));
+    let b = to_unit(lattice(whole as i32 + 1, 4, seed));
+    let strength =
+        level * settings.surge_strength * (0.8 + 0.4 * blend(a, b, f * f * (3.0 - 2.0 * f)));
+    [heading.cos() * strength, heading.sin() * strength]
+}
+
 /// The stream function of the swirl, in noise cells, at a place and a time.
 fn stream(settings: &Settings, x: f64, y: f64, z: f64) -> f64 {
     let drift = settings.swirl_drift * settings.time;
@@ -184,6 +249,11 @@ pub fn velocity(settings: &Settings, ring: &[Slot; RING_SLOTS], p: [f64; 3], out
     let sin = settings.heading.sin();
     let mut vx = cos * settings.speed * height;
     let mut vz = sin * settings.speed * height;
+
+    // The long gust blows the same at every place.
+    let [sx, sz] = surge(settings);
+    vx += sx * height;
+    vz += sz * height;
 
     // The gust: a wave of turns that travels along the heading. The turns are rings about the
     // gust's center and depend only on the distance to it, so a ring of air turns without piling up.
@@ -298,7 +368,7 @@ fn write_f32(bytes: &mut [u8], at: usize, value: f64) {
 
 /// Works out the air at each place that the request names, and writes the answer.
 ///
-/// The request is the place count as a 32-bit float, then thirteen 32-bit floats: the settings, the
+/// The request is the place count as a 32-bit float, then seventeen 32-bit floats: the settings, the
 /// time, then the ring's four slots, then three 32-bit floats for each place. The answer is three
 /// 32-bit floats for each place.
 #[unsafe(no_mangle)]
@@ -326,6 +396,10 @@ pub extern "C" fn probe() -> i32 {
         settings.swirl_drift = at(10);
         settings.push_radius = at(11);
         settings.time = at(12);
+        settings.surge_strength = at(13);
+        settings.surge_every = at(14);
+        settings.surge_hold = at(15);
+        settings.surge_turn = at(16);
         let mut ring = [Slot::default(); RING_SLOTS];
         for (i, slot) in ring.iter_mut().enumerate() {
             let base = SETTINGS_FLOATS + i * SLOT_FLOATS;
@@ -373,6 +447,10 @@ mod tests {
             swirl_drift: 0.5,
             seed: 0.0,
             time: 0.0,
+            surge_strength: 0.0,
+            surge_every: 13.0,
+            surge_hold: 4.5,
+            surge_turn: 1.2,
         }
     }
 
@@ -419,12 +497,57 @@ mod tests {
         assert!(gone[2].abs() < 1e-9);
     }
 
+    /// The first time, in tenths of a second, at which a long gust blows at full strength.
+    fn first_gust(settings: &Settings) -> f64 {
+        let mut probe = *settings;
+        for tenth in 0..600 {
+            probe.time = tenth as f64 / 10.0;
+            let [x, z] = surge(&probe);
+            if x.hypot(z) > 0.75 * probe.surge_strength {
+                return probe.time;
+            }
+        }
+        panic!("no long gust blew in a minute");
+    }
+
+    #[test]
+    fn a_long_gust_blows_the_same_everywhere_and_calms_between_gusts() {
+        let mut s = settings();
+        s.surge_strength = 8.0;
+        s.speed = 0.0;
+        s.gust_strength = 0.0;
+        s.swirl = 0.0;
+        let ring = [Slot::default(); RING_SLOTS];
+        let mut calm = 0;
+        let mut strongest = 0.0f64;
+        for tenth in 0..1200 {
+            s.time = tenth as f64 / 10.0;
+            let mut here = [0.0; 3];
+            let mut there = [0.0; 3];
+            velocity(&s, &ring, [0.0, 100.0, 0.0], &mut here);
+            velocity(&s, &ring, [57.0, 100.0, -31.0], &mut there);
+            assert!((here[0] - there[0]).abs() < 1e-9 && (here[2] - there[2]).abs() < 1e-9);
+            let speed = here[0].hypot(here[2]);
+            assert!(speed <= 1.2 * s.surge_strength + 1e-9);
+            strongest = strongest.max(speed);
+            if speed == 0.0 {
+                calm += 1;
+            }
+        }
+        assert!(strongest > 0.9 * s.surge_strength);
+        // The calm between gusts takes at least a quarter of the time at the default settings.
+        assert!(calm > 300, "calm for {calm} of 1200 tenths");
+    }
+
     #[test]
     fn the_answer_holds_three_floats_for_each_place() {
         // Two places at the origin's height, through the buffer interface.
         let mut bytes = [0u8; 4 + HEADER_FLOATS * 4 + 24];
         write_f32(&mut bytes, 0, 2.0);
-        let s = settings();
+        // A long gust blows at the request's time, so its four numbers reach the answer too.
+        let mut s = settings();
+        s.surge_strength = 6.0;
+        s.time = first_gust(&s);
         let values = [
             s.speed,
             s.heading,
@@ -439,6 +562,10 @@ mod tests {
             s.swirl_drift,
             s.push_radius,
             s.time,
+            s.surge_strength,
+            s.surge_every,
+            s.surge_hold,
+            s.surge_turn,
         ];
         for (i, v) in values.iter().enumerate() {
             write_f32(&mut bytes, 4 + i * 4, *v);

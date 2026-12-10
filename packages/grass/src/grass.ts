@@ -544,15 +544,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
 		// The cull follows the camera, so a moving page gives the blade list its view each frame.
 		if (passes.length > 0) updateCull();
-		// The base wind and a sent gust travel through the steady field, which the settings carry.
-		// They go up when either changes, so a page's controls reach the blades at once.
-		if (held && !sameReading(field.air, held)) {
-			held.set(field.air.base, 0);
-			held.set(field.air.gust, 4);
-			held.set(field.air.swirl, 8);
-			held.set(field.air.sent, 12);
-			airSettings.update(held);
-		}
+		// The base wind, the long gusts and a sent gust travel through the steady field, which the
+		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
+		if (held && writeReading(field.air, held)) airSettings.update(held);
 	};
 	const setSwayDistance = (distance: number) => {
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);
@@ -600,34 +594,47 @@ function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
 	});
 }
 
-/** The field's settings as the texture holds them: the air, the gust, the swirl and the sent gust. */
+/** The texels of the field's settings: the air, the gust, the swirl, the sent gust and the long gusts. */
+const READING_TEXELS = 5;
+
+/** The field's settings as the texture holds them, one vector to a texel. */
 function readingData(air: WindField['air']): Float32Array {
-	const data = new Float32Array(16);
-	data.set(air.base, 0);
-	data.set(air.gust, 4);
-	data.set(air.swirl, 8);
-	data.set(air.sent, 12);
+	const data = new Float32Array(READING_TEXELS * 4);
+	writeReading(air, data);
 	return data;
 }
 
-/** True when the field's settings differ from the numbers the settings texture holds. */
-function sameReading(air: WindField['air'], held: Float32Array): boolean {
-	// The texture holds the numbers as 32-bit floats, so compare at that precision, or a value
-	// that the texture rounds would look changed in every frame.
-	for (let i = 0; i < 4; i++)
-		if (
-			held[i] !== Math.fround(air.base[i] ?? 0) ||
-			held[i + 4] !== Math.fround(air.gust[i] ?? 0) ||
-			held[i + 8] !== Math.fround(air.swirl[i] ?? 0) ||
-			held[i + 12] !== Math.fround(air.sent[i] ?? 0)
-		)
-			return false;
-	return true;
+/**
+ * Writes one of the field's vectors into texel `k` of `out`, and answers whether it changed. The
+ * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
+ * a value that the texture rounds would look changed in every frame.
+ */
+function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+	let changed = false;
+	for (let c = 0; c < 4; c++) {
+		const n = Math.fround((v[c] ?? 0) as number);
+		if (out[k * 4 + c] !== n) {
+			out[k * 4 + c] = n;
+			changed = true;
+		}
+	}
+	return changed;
 }
 
-/** The texture that holds the field's settings: four texels of four numbers each. */
+/** Writes the field's settings into `out`, and answers whether any of them changed. */
+function writeReading(air: WindField['air'], out: Float32Array): boolean {
+	// Each write runs, so a change to an early vector does not leave a later one behind.
+	const base = writeTexel(air.base, out, 0);
+	const gust = writeTexel(air.gust, out, 1);
+	const swirl = writeTexel(air.swirl, out, 2);
+	const sent = writeTexel(air.sent, out, 3);
+	const surge = writeTexel(air.surge, out, 4);
+	return base || gust || swirl || sent || surge;
+}
+
+/** The texture that holds the field's settings, one texel for each of its vectors. */
 function readingTexture(textures: Textures, data: Float32Array): Texture {
-	return textures.fromData({ width: 4, height: 1, format: 'rgba16float', data });
+	return textures.fromData({ width: READING_TEXELS, height: 1, format: 'rgba16float', data });
 }
 
 /** A still field's textures, for grass that names no wind field. */

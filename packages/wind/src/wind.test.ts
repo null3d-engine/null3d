@@ -313,6 +313,25 @@ describe('the field that a reader samples', () => {
 		expect(wind.field.air.base[1]).toBe(0.5);
 		wind.destroy();
 	});
+
+	test('the long gusts reach the reading, and a setting left out takes the made value', () => {
+		const wind = createWind(context(), { camera, grid: 8, air: { surgeEvery: 20 } });
+		expect(wind.field.air.surge).toEqual([0, 20, 4.5, Math.f16round(1.2)]);
+		wind.setSurges({ strength: 6, every: 9, hold: 3, turn: 0.5 });
+		expect(wind.field.air.surge).toEqual([6, 9, 3, 0.5]);
+		// A later call that names only the strength does not keep the last call's timing.
+		wind.setSurges({ strength: 8 });
+		expect(wind.field.air.surge).toEqual([8, 20, 4.5, Math.f16round(1.2)]);
+		wind.setSurges(null);
+		expect(wind.field.air.surge[0]).toBe(0);
+		// The readers' half-float texture holds the same values as the field, and a bad strength
+		// turns the gusts off.
+		wind.setSurges({ strength: 8, every: 12.7 });
+		expect(wind.field.air.surge[1]).toBe(Math.f16round(12.7));
+		wind.setSurges({ strength: Number.NaN });
+		expect(wind.field.air.surge[0]).toBe(0);
+		wind.destroy();
+	});
 });
 
 describe('the calls that a frame makes', () => {

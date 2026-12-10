@@ -107,7 +107,7 @@ pub const EMITTER_HEADER_FLOATS: usize = 88;
 /// Floats of one burst's or one sub-emitter's row.
 pub const EMITTER_ROW_FLOATS: usize = 4;
 /// Floats of the emitter's fixed settings, after the rows.
-pub const EMITTER_FIXED_FLOATS: usize = 72;
+pub const EMITTER_FIXED_FLOATS: usize = 76;
 /// Floats of one sub-emitter's inverse world matrix.
 pub const EMITTER_SUB_MATRIX_FLOATS: usize = 16;
 /// The births per second of the frame.
@@ -161,7 +161,7 @@ const F_LOOP: usize = 27;
 const F_FOLLOW: usize = 28;
 const F_MOTION: usize = 29;
 /// The field's numbers in the emitter's fixed settings: the sketch time, the box's near corner in
-/// world meters and its width, 1 for a system with a field, then the air's four vectors. The events'
+/// world meters and its width, 1 for a system with a field, then the air's five vectors. The events'
 /// analytic field needs the time and the air; the box is kept beside them for the sketch.
 const F_WIND: usize = 48;
 const E_WIND_TIME: usize = 0;
@@ -170,6 +170,7 @@ const E_WIND_BASE: usize = 5;
 const E_WIND_GUST: usize = 9;
 const E_WIND_SWIRL: usize = 13;
 const E_WIND_SENT: usize = 17;
+const E_WIND_SURGE: usize = 21;
 /// The shape codes that the sketch writes.
 const SHAPE_SPHERE: u32 = 1;
 const SHAPE_CONE: u32 = 2;
@@ -577,10 +578,17 @@ impl ParticleTable {
             // The air where the particle ends pushes it as it pushes the drawn particle.
             if motion.wind.strength > 0.0 {
                 let air = wind_steady(&motion.wind, [px, WIND_FULL_HEIGHT, pz]);
-                let (shift, gained) = wind_shift(air, motion.drag, input[PARTICLE_AGE]);
-                px += shift[0];
+                let age = input[PARTICLE_AGE];
+                // The long gust blowing now leaves the air that carries the particle over its
+                // whole age, and the air that the gusts moved since its birth carries it instead.
+                let surge = wind_surge(&motion.wind);
+                let drift = surge_drift(&motion.wind, age, motion.drag);
+                let rest = [air[0] - surge[0], air[1], air[2] - surge[1]];
+                let (shift, _) = wind_shift(rest, motion.drag, age);
+                let (_, gained) = wind_shift(air, motion.drag, age);
+                px += shift[0] + drift[0];
                 py += shift[1];
-                pz += shift[2];
+                pz += shift[2] + drift[1];
                 vx += gained[0];
                 vy += gained[1];
                 vz += gained[2];
@@ -786,6 +794,8 @@ struct WindField {
     gust: [f64; 4],
     swirl: [f64; 4],
     sent: [f64; 4],
+    /// The long gusts: their strength, the time from one to the next, their hold and their turn.
+    surge: [f64; 4],
 }
 
 /// A particle's place and velocity at an event.
@@ -1088,6 +1098,7 @@ impl Emitter {
             gust: std::array::from_fn(|k| self.block[w + E_WIND_GUST + k]),
             swirl: std::array::from_fn(|k| self.block[w + E_WIND_SWIRL + k]),
             sent: std::array::from_fn(|k| self.block[w + E_WIND_SENT + k]),
+            surge: std::array::from_fn(|k| self.block[w + E_WIND_SURGE + k]),
         };
         // The field's air replaces the fixed wind, as the shader's flight does.
         let held = wind.strength > 0.0;
@@ -1659,6 +1670,16 @@ const WIND_CURL_STEP: f64 = 0.02;
 const WIND_SENT_LIFE: f64 = 8.0;
 /// The height that the grid samples at, where the air moves at its full speed.
 const WIND_FULL_HEIGHT: f64 = 100.0;
+/// How long a long gust takes to rise to its strength, in seconds.
+const WIND_SURGE_RISE: f64 = 1.2;
+/// How long a long gust takes to fall back to the steady wind, in seconds.
+const WIND_SURGE_FALL: f64 = 1.2;
+/// The least calm between two long gusts, in seconds.
+const WIND_SURGE_REST: f64 = 2.0;
+/// The share of the set hold by which one long gust's hold may differ, either way.
+const WIND_SURGE_SPREAD: f64 = 0.3;
+/// The least share of the turn by which a long gust's heading leaves the wind's.
+const WIND_SURGE_LEAST_TURN: f64 = 0.35;
 
 /// The first value of the engine's `pcg3d` hash as a signed whole number, which value noise reads.
 fn wind_lattice(x: i32, y: i32, z: i32) -> i32 {
@@ -1768,17 +1789,131 @@ fn wind_gust_wave(
     ]
 }
 
-/// The wind's steady velocity at a world place, in meters a second: the base wind, the gust that
-/// travels through it, the swirl, and the gust that a page sent. It matches the shaders' sampling
-/// beyond the grid, so the events land where the picture shows the particle.
+/// One long gust of the schedule: the time it starts, how long it holds, and its heading.
+struct WindSurge {
+    start: f64,
+    hold: f64,
+    heading: f64,
+}
+
+/// The time from one long gust's slot to the next, stretched to the longest gust and its calm.
+fn wind_surge_cycle(wind: &WindField) -> f64 {
+    let [_, every, hold, _] = wind.surge;
+    every.max(wind_surge_longest(hold))
+}
+
+/// The longest a long gust of the set hold lasts with the calm after it, in seconds.
+fn wind_surge_longest(hold: f64) -> f64 {
+    WIND_SURGE_RISE + hold * (1.0 + WIND_SURGE_SPREAD) + WIND_SURGE_FALL + WIND_SURGE_REST
+}
+
+/// The long gust of slot `k`. Its start within the slot, its hold and its heading come from the
+/// integer hashes that the shaders use. The gusts blow from the two sides of the wind in turn, each
+/// at least about a third of the turn from it.
+fn wind_surge_of(wind: &WindField, cycle: f64, k: i32) -> WindSurge {
+    let [_, _, hold, turn] = wind.surge;
+    let seed = wind.base[3].floor() as i32;
+    let offset = wind_unit(wind_lattice(k, 1, seed));
+    let stretch = wind_unit(wind_lattice(k, 2, seed));
+    let veer = wind_unit(wind_lattice(k, 3, seed));
+    let side = if k & 1 == 0 { 1.0 } else { -1.0 };
+    WindSurge {
+        start: k as f64 * cycle + offset * (cycle - wind_surge_longest(hold)),
+        hold: hold * (1.0 + WIND_SURGE_SPREAD * (2.0 * stretch - 1.0)),
+        heading: wind.base[1]
+            + turn * side * (WIND_SURGE_LEAST_TURN + (1.0 - WIND_SURGE_LEAST_TURN) * veer),
+    }
+}
+
+/// A long gust's share of its strength `age` seconds after it starts: a straight rise, a hold and a
+/// straight fall.
+fn wind_surge_level(age: f64, hold: f64) -> f64 {
+    let rise = (age / WIND_SURGE_RISE).clamp(0.0, 1.0);
+    let fall = ((WIND_SURGE_RISE + hold + WIND_SURGE_FALL - age) / WIND_SURGE_FALL).clamp(0.0, 1.0);
+    rise.min(fall)
+}
+
+/// The long gust that blows at the field's time, across the ground in meters a second. It blows the
+/// same at every place, and only the gust of the time's own slot blows.
+fn wind_surge(wind: &WindField) -> [f64; 2] {
+    let strength = wind.surge[0];
+    if strength <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let cycle = wind_surge_cycle(wind);
+    let surge = wind_surge_of(wind, cycle, (wind.time / cycle).floor() as i32);
+    let level = wind_surge_level(wind.time - surge.start, surge.hold);
+    if level <= 0.0 {
+        return [0.0, 0.0];
+    }
+    // The gust's pulse: a slow noise in time from 0.8 to 1.2.
+    let seed = wind.base[3].floor() as i32;
+    let at = wind.time * 1.3;
+    let whole = at.floor();
+    let f = at - whole;
+    let a = wind_unit(wind_lattice(whole as i32, 4, seed));
+    let b = wind_unit(wind_lattice(whole as i32 + 1, 4, seed));
+    let pulse = 0.8 + 0.4 * wind_blend(a, b, f * f * (3.0 - 2.0 * f));
+    let speed = level * strength * pulse;
+    [surge.heading.cos() * speed, surge.heading.sin() * speed]
+}
+
+/// The share of a long gust's strength that has blown over its first `age` seconds, in seconds.
+fn surge_carried(age: f64, hold: f64) -> f64 {
+    if age <= 0.0 {
+        return 0.0;
+    }
+    if age < WIND_SURGE_RISE {
+        return age * age / (2.0 * WIND_SURGE_RISE);
+    }
+    let held = (age - WIND_SURGE_RISE).min(hold);
+    let after = (age - WIND_SURGE_RISE - hold).clamp(0.0, WIND_SURGE_FALL);
+    0.5 * WIND_SURGE_RISE + held + after - after * after / (2.0 * WIND_SURGE_FALL)
+}
+
+/// How far the long gusts have carried a particle over its `age`, across the ground in meters, as
+/// the particle shader works it out: the air that each gust moved since the birth, less the lead
+/// that drag `k` keeps it from taking on the gust blowing now.
+fn surge_drift(wind: &WindField, age: f64, k: f64) -> [f64; 2] {
+    let strength = wind.surge[0];
+    if strength <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let cycle = wind_surge_cycle(wind);
+    let now = (wind.time / cycle).floor() as i32;
+    let lag = if k >= LITTLE_DRAG {
+        (1.0 - (-k * age).exp()) / k
+    } else {
+        0.0
+    };
+    let mut drift = [0.0, 0.0];
+    for back in 0..4 {
+        let surge = wind_surge_of(wind, cycle, now - back);
+        let since = wind.time - surge.start;
+        if since - age >= WIND_SURGE_RISE + surge.hold + WIND_SURGE_FALL {
+            break;
+        }
+        let carried = surge_carried(since, surge.hold)
+            - surge_carried(since - age, surge.hold)
+            - wind_surge_level(since, surge.hold) * lag;
+        drift[0] += surge.heading.cos() * carried;
+        drift[1] += surge.heading.sin() * carried;
+    }
+    [drift[0] * strength, drift[1] * strength]
+}
+
+/// The wind's steady velocity at a world place, in meters a second: the base wind, the long gusts,
+/// the gust that travels through it, the swirl, and the gust that a page sent. It matches the
+/// shaders' sampling beyond the grid, so the events land where the picture shows the particle.
 fn wind_steady(wind: &WindField, p: [f64; 3]) -> [f64; 3] {
     let height = wind_profile(wind, p[1]);
     let cos = wind.base[1].cos();
     let sin = wind.base[1].sin();
+    let surge = wind_surge(wind);
     let mut v = [
-        cos * wind.base[0] * height,
+        (cos * wind.base[0] + surge[0]) * height,
         0.0,
-        sin * wind.base[0] * height,
+        (sin * wind.base[0] + surge[1]) * height,
     ];
 
     let travel = wind.gust[3] * wind.time;
@@ -2650,6 +2785,83 @@ mod tests {
         assert!((air[0] - 4.0).abs() < 1e-9);
         assert!(air[1].abs() < 1e-12);
         assert!(air[2].abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_long_gust_adds_the_same_air_everywhere_and_calms_between_gusts() {
+        let mut wind = WindField {
+            strength: 1.0,
+            swirl: [0.0, 1.0, 0.0, 0.0],
+            gust: [0.0, 8.0, 0.0, 0.0],
+            surge: [8.0, 13.0, 4.5, 1.2],
+            ..WindField::default()
+        };
+        let mut strongest = 0.0f64;
+        let mut calm = 0;
+        for tenth in 0..600 {
+            wind.time = tenth as f64 / 10.0;
+            let here = wind_steady(&wind, [0.0, WIND_FULL_HEIGHT, 0.0]);
+            let there = wind_steady(&wind, [40.0, WIND_FULL_HEIGHT, -25.0]);
+            assert!((here[0] - there[0]).abs() < 1e-9 && (here[2] - there[2]).abs() < 1e-9);
+            let speed = here[0].hypot(here[2]);
+            assert!(speed <= 1.2 * 8.0 + 1e-9);
+            strongest = strongest.max(speed);
+            if speed == 0.0 {
+                calm += 1;
+            }
+        }
+        assert!(strongest > 7.0, "the strongest gust was {strongest}");
+        assert!(calm > 150, "calm for {calm} of 600 tenths");
+    }
+
+    #[test]
+    fn a_long_gust_carries_an_old_particle_only_as_far_as_its_air_has_blown() {
+        let mut wind = WindField {
+            strength: 1.0,
+            surge: [8.0, 13.0, 4.5, 1.2],
+            ..WindField::default()
+        };
+        // With no drag, the drift is the gusts' air summed since the birth, step by step.
+        let age = 10.0;
+        let step = 0.001;
+        for tenth in 200..800 {
+            wind.time = tenth as f64 / 10.0;
+            let drift = surge_drift(&wind, age, 0.0);
+            let mut summed = [0.0, 0.0];
+            let mut at = wind;
+            let pieces = (age / step) as i32;
+            for i in 0..pieces {
+                at.time = wind.time - age + (i as f64 + 0.5) * step;
+                let cycle = wind_surge_cycle(&at);
+                let surge = wind_surge_of(&at, cycle, (at.time / cycle).floor() as i32);
+                let level = wind_surge_level(at.time - surge.start, surge.hold) * 8.0 * step;
+                summed[0] += surge.heading.cos() * level;
+                summed[1] += surge.heading.sin() * level;
+            }
+            assert!(
+                (drift[0] - summed[0]).abs() < 1e-3 && (drift[1] - summed[1]).abs() < 1e-3,
+                "at {}: {drift:?} against {summed:?}",
+                wind.time
+            );
+        }
+        // With drag, an old particle's place moves no faster than the air of the gust blowing now
+        // and of the gust that leaves its age, with the drag's lag on the gust's rise or fall:
+        // under three gusts' strength. A particle carried by the air blowing now over its whole
+        // age would move at its age over the rise times the strength, eight times as fast here.
+        let mut last: Option<[f64; 2]> = None;
+        for hundredth in 2000..8000 {
+            wind.time = hundredth as f64 / 100.0;
+            let drift = surge_drift(&wind, age, 1.2);
+            if let Some(before) = last {
+                let moved = (drift[0] - before[0]).hypot(drift[1] - before[1]) / 0.01;
+                assert!(
+                    moved < 3.0 * 8.0,
+                    "at {} the drift moved {moved} m/s",
+                    wind.time
+                );
+            }
+            last = Some(drift);
+        }
     }
 
     #[test]

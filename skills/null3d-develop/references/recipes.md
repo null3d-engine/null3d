@@ -1070,6 +1070,7 @@ export async function swayingTrees(
       gust: field.air.gust,
       swirl: field.air.swirl,
       sent: field.air.sent,
+      surge: field.air.surge,
       swayDistance: SWAY_DISTANCE,
     },
   });
@@ -1093,6 +1094,7 @@ export async function swayingTrees(
 
 - Copy the two sampling blocks from the wind page into the material's WGSL, ahead of its `vertexOffset`.
 - In `vertexOffset`, read the air at the tree's root, `object.position`, with `wind_reading` and `wind_sample`. Bend each vertex by its height share squared, so the foot stays put.
+- For gusty weather, call `wind.setSurges({ strength: 8 })`: long gusts blow hard for a few seconds, each from a heading of its own. Add `wind_surge_spring(reading, 0.4, 0.2)` to the sampled air before the bend, so a tree overshoots as a gust arrives and swings back past rest as it dies. Give `surge` to the material again after `setSurges`.
 - Fade the offset to nothing by `swayDistance`, and declare the same distance on the material. A far tree then stands still, and the far shadow cascades stay cached.
 - Past the last level, draw the far trees as cards from `@null3d/impostors`.
 - `handOverToCards(meshes, cards.batch, switchDistance)` sets the distance bands of the meshes and the cards. A tree then moves from its mesh to its card with one dither.

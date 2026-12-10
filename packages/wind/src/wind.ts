@@ -45,7 +45,7 @@ export interface WindOptions {
 	 * `windGrid` row sets it, and 0 keeps no grid.
 	 */
 	grid?: number;
-	/** The air's settings: its speed, heading, gust, push and swirl. */
+	/** The air's settings: its speed, heading, gust, push, swirl and long gusts. */
 	air?: Partial<FieldState>;
 }
 
@@ -72,11 +72,35 @@ export interface WindField {
 	 */
 	readonly size: number;
 	/**
-	 * The steady settings that a reader works out beyond the box. Give them to a material in the
-	 * first three of the sampling function's four vectors, and give them again when `setBase` or
-	 * the air changes. The fourth holds the gust that the page sent last.
+	 * The steady settings that a reader works out beyond the box. Give them to a material as the
+	 * sampling function's five vectors, and give them again when `setBase`, `setSurges` or the air
+	 * changes. The fourth holds the gust that the page sent last, and the fifth the long gusts,
+	 * which a reader adds over the grid's air too.
 	 */
 	readonly air: WindReading;
+}
+
+/**
+ * The long gusts that `setSurges` turns on.
+ *
+ * @category api/wind
+ */
+export interface WindSurges {
+	/** How much a gust adds to the wind at its height, in meters a second. */
+	strength: number;
+	/**
+	 * The time from one gust to the next, in seconds. Each gust starts at a random moment of its
+	 * own slot of this length, so the calm between two gusts varies. The default is 13.
+	 */
+	every?: number;
+	/** How long a gust holds its strength, in seconds, up to 30% more or less. The default is 4.5. */
+	hold?: number;
+	/**
+	 * How far a gust's heading may turn from the wind's heading, in radians. The gusts turn to the
+	 * two sides of the wind in turn, each by a random share of this from about a third to all of
+	 * it, so each gust blows from a new direction. The default is 1.2, about 70 degrees.
+	 */
+	turn?: number;
 }
 
 /**
@@ -96,6 +120,16 @@ export interface Wind {
 	gust(at: readonly [number, number], strength?: number): void;
 	/** Pushes the air about a ground place, as a body moving through it does. */
 	push(at: readonly [number, number], strength?: number): void;
+	/**
+	 * Turns the long gusts on, or off with `null`. A gust rises over about a second, blows hard
+	 * along a heading of its own for a few seconds while its strength pulses, and falls back to the
+	 * base wind; the next gust comes from another heading after a calm. A gust blows the same at
+	 * every place, so the whole scene bends together. Its times and headings come from the air's
+	 * seed and the sketch time, so a held frame at a given time always shows the same gust. A
+	 * setting left out takes the value that the field was made with: the `air` option's, or the
+	 * default.
+	 */
+	setSurges(surges: WindSurges | null): void;
 	/**
 	 * The air at a world place, in meters a second, written into `out`, from the analytic field that
 	 * the solver pulls the air toward and the pushes and the gust it injects. The solved air itself
@@ -211,6 +245,14 @@ export function holdsField(capabilities: Pick<EngineCapabilities, 'tier' | 'hdr'
 }
 
 /**
+ * A long gust's setting as every reader holds it: rounded to half precision, and zero when it is
+ * negative or not a number, so a bad value turns the gusts off rather than breaking the readers.
+ */
+function surgeSetting(value: number): number {
+	return value > 0 ? Math.f16round(value) : 0;
+}
+
+/**
  * Makes the air in a scene: the field, the pass that fills it, and the calls that a page uses to
  * set the wind, send a gust and push the air.
  *
@@ -220,6 +262,15 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	const { camera } = options;
 	const box = options.box ?? 128;
 	const air: FieldState = { ...defaultFieldState(), ...options.air };
+	// The plants, the grass and the water read the seed and the long gusts' settings from a
+	// half-float texture, and each gust starts at a whole number of slots. The field keeps the same
+	// rounded values, so the worker, the particles and `sample` keep step with them for hours.
+	air.seed = Math.f16round(air.seed);
+	air.surgeEvery = surgeSetting(air.surgeEvery);
+	air.surgeHold = surgeSetting(air.surgeHold);
+	air.surgeTurn = surgeSetting(air.surgeTurn);
+	/** The long gusts' timing as the page made the field, which a setting left out of a call takes. */
+	const made = { every: air.surgeEvery, hold: air.surgeHold, turn: air.surgeTurn };
 	const pushes = createPushRing();
 
 	// The preset gives the field's step interval, its pressure count and its grid. A page's own
@@ -501,6 +552,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		setBase(speed, heading) {
 			air.speed = speed;
 			air.heading = heading;
+			writeReading(air, field.air);
+		},
+		setSurges(surges) {
+			air.surgeStrength = surgeSetting(surges?.strength ?? 0);
+			air.surgeEvery = surgeSetting(surges?.every ?? made.every);
+			air.surgeHold = surgeSetting(surges?.hold ?? made.hold);
+			air.surgeTurn = surgeSetting(surges?.turn ?? made.turn);
 			writeReading(air, field.air);
 		},
 		gust(at, strength = GUST) {
