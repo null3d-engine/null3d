@@ -113,8 +113,8 @@ function radianceCounts(radiance, minRadiance) {
 	// A texel is black when each of its three channels is below the line, so a table of each byte's
 	// or half word's verdict counts it.
 	const black = blackTable(encoding, scale, minRadiance);
-	// A texel is at the floor when its largest channel is at or below the light of sRGB byte 8, the
-	// dimmest step that clears the default line. At a dim exposure those texels can draw black.
+	// A texel is at the floor when its largest channel, decoded at scale 1, is at or below the light
+	// of sRGB byte 8. The scale multiplies both values, so the count is of the stored step.
 	const floor = floorTable(encoding, scale);
 	let nearBlack = 0;
 	let nonFinite = 0;
@@ -168,14 +168,31 @@ const blackTables = new Map();
 function blackTable(encoding, scale, minRadiance) {
 	const made = blackTables.get(encoding);
 	if (made && made.scale === scale && made.minRadiance === minRadiance) return made.black;
-	const bytes = encoding === 'rgb8';
-	const black = new Uint8Array(bytes ? 256 : 65536);
-	for (let code = 0; code < black.length; code++) {
-		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
-		black[code] = nearBlack(value, value, value, minRadiance) ? 1 : 0;
-	}
+	const black = thresholdTable(encoding, scale, (value) =>
+		nearBlack(value, value, value, minRadiance),
+	);
 	blackTables.set(encoding, { scale, minRadiance, black });
 	return black;
+}
+
+/**
+ * For each code of a channel of `encoding`, an sRGB byte or a half word, 1 when `judge` takes its
+ * decoded light times `scale`, and 0 otherwise. Each threshold of a channel's code builds its table
+ * here, so they decode a code the same way.
+ *
+ * @param {import('./stats').LightMapEncoding} encoding
+ * @param {number} scale
+ * @param {(value: number) => boolean} judge
+ * @returns {Uint8Array}
+ */
+function thresholdTable(encoding, scale, judge) {
+	const bytes = encoding === 'rgb8';
+	const table = new Uint8Array(bytes ? 256 : 65536);
+	for (let code = 0; code < table.length; code++) {
+		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
+		table[code] = judge(value) ? 1 : 0;
+	}
+	return table;
 }
 
 /**
@@ -188,7 +205,8 @@ const floorTables = new Map();
 
 /**
  * For each code of a channel of `encoding`, an sRGB byte or a half word, 1 when its decoded light
- * times `scale` is at or below the light of sRGB byte 8 at that scale, and 0 otherwise.
+ * times `scale` is at or below the light of sRGB byte 8 times `scale`, and 0 otherwise. The scale
+ * cancels, so the table judges the stored code.
  *
  * @param {import('./stats').LightMapEncoding} encoding
  * @param {number} scale
@@ -197,13 +215,8 @@ const floorTables = new Map();
 function floorTable(encoding, scale) {
 	const made = floorTables.get(encoding);
 	if (made && made.scale === scale) return made.floor;
-	const bytes = encoding === 'rgb8';
-	const floor = new Uint8Array(bytes ? 256 : 65536);
 	const limit = BYTE8_RADIANCE * scale;
-	for (let code = 0; code < floor.length; code++) {
-		const value = (bytes ? number(srgbLinearTable(), code) : halfToFloat(code)) * scale;
-		floor[code] = value <= limit ? 1 : 0;
-	}
+	const floor = thresholdTable(encoding, scale, (value) => value <= limit);
 	floorTables.set(encoding, { scale, floor });
 	return floor;
 }

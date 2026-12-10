@@ -1325,7 +1325,7 @@ For the map, the report gives these figures:
 - The floor that the metadata records as `minRadiance`, in linear light after its `scale`, when the file gives one.
 - The GPU bytes, the engine memory and the most JavaScript heap that the load takes.
 
-A texel is at or below the byte-8 floor when its largest channel is at or below the light of sRGB byte 8. That light is about 0.0024 linear at scale 1, times the file's `scale`. It is the dimmest step that clears the default near-black line. A dim exposure can draw that step black, so a map can pass the near-black line and still draw black patches. The byte-8 share names those texels apart. `--min-radiance` with the venue's calibrated line counts them as near-black.
+A texel is at or below the byte-8 floor when its largest channel, decoded from the stored code at scale 1, is at or below the light of sRGB byte 8. That light is about 0.0024 linear, and it is the file's dimmest step that the encoder writes as light. The map's `scale` multiplies both values, so the share is of the stored step. A dim exposure can draw that step black, so a map can pass the near-black line and still draw black patches. The byte-8 share names those texels apart. `--min-radiance` with the venue's calibrated line counts them as near-black.
 
 `lightMapMinRadiance` on the material lifts each channel below the floor to it, in the same decoded units. The share counts a texel by its largest channel.
 

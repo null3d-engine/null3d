@@ -1,10 +1,10 @@
 // null3d assets lightmap-report: reads a light map as the engine's loader reads it and prints the
-// loader's report: the zero and near-black texels of the files and of the padded levels, the holes
-// that lit texels enclose, the direction's faults and the memory of the load. With models, it
-// samples the map at each node's light map coordinates as the GPU does, and prints per model and per
-// node the shares of samples that are exactly zero and near-black, the shares whose direction
-// points below the surface, the samples outside 0 to 1, the meshes without the set, and the holes
-// that each node samples. Nothing is written but the report.
+// loader's report: the zero, near-black and byte-8-floor texels of the files and of the padded
+// levels, the holes that lit texels enclose, the direction's faults and the memory of the load. With
+// models, it samples the map at each node's light map coordinates as the GPU does, and prints per
+// model and per node the shares of samples that are exactly zero and near-black, the shares whose
+// direction points below the surface, the samples outside 0 to 1, the meshes without the set, and
+// the holes that each node samples. Nothing is written but the report.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { needleLightMap, needlePlacement } from '@null3d/baked-light/placement';
@@ -76,11 +76,12 @@ at scale 1, about ${NEAR_BLACK_RADIANCE.toPrecision(2)}, for both encodings, so 
 compare is strict: at a line above 0 the exact zeros are near-black too, and at --min-radiance 0
 nothing is. The exact zeros keep their own figure.
 
-A texel is at the byte-8 floor when its largest channel is at or below the light of sRGB byte 8,
-about ${BYTE8_RADIANCE.toPrecision(2)} linear at scale 1, times the file's scale: the dimmest step that clears the default
-near-black line. At a dim exposure that step, and everything below it, can still draw black, so a
-map can pass the near-black line and draw black patches. Give --min-radiance the calibrated line of
-the venue's exposure to count those texels as near-black.
+A texel is at the byte-8 floor when its largest channel, decoded from the stored code at scale 1,
+is at or below the light of sRGB byte 8. That light is about ${BYTE8_RADIANCE.toPrecision(2)} linear, and it is the file's dimmest
+step that the encoder writes as light. The map's scale multiplies both values, so the count is of
+the stored step. At a dim exposure these texels can draw black, so a map can pass the near-black
+line and draw black patches. Give --min-radiance the calibrated line of the venue's exposure to
+count those texels as near-black.
 
 With models, it samples the map where each node of each model reads it, as the GPU does: the
 radiance with the bilinear filter at level 0 after the padding, and the direction at the level

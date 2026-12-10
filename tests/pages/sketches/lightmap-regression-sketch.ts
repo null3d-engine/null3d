@@ -196,6 +196,11 @@ export default defineSketch(
 			}),
 			unpadded,
 		);
+		// A copy of the 8-bit map at scale 0: it draws no light, so the frame applies no floor.
+		const zeroScale = await assets.loadLightMap(
+			lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 0, radiance, direction }),
+			unpadded,
+		);
 		// A half-float map whose lit band carries a block of small negative radiance, which an 8-bit
 		// map cannot hold. The least radiance leaves a negative texel alone until a floor is above 0.
 		const negative = await assets.loadLightMap(
@@ -243,6 +248,17 @@ export default defineSketch(
 		byMessage['floor:half4'] = materials.standard({
 			...matte,
 			lightMap: scaledHalf.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		// A floor below the black threshold still draws black, and a file at scale 0 holds no floor.
+		byMessage['floor:below-black'] = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: 0.001,
+		});
+		byMessage['floor:zero-scale'] = materials.standard({
+			...matte,
+			lightMap: zeroScale.texture,
 			lightMapMinRadiance: FLOOR,
 		});
 		// The negative block without the option draws as it does without a least radiance, and with it

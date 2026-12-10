@@ -347,6 +347,10 @@ run('lightmap-regression', async () => {
 		// probe reports the floor and the radiance after it, and the frame draws the floored light.
 		await show('floor:create');
 		probes.floored = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		await show('floor:below-black');
+		probes.floorBelowBlack = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		await show('floor:zero-scale');
+		probes.zeroScale = await probeAt(texelPoint(TEXELS.zeroRadiance));
 		await show('directional:half');
 	}
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.

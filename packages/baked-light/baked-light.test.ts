@@ -60,9 +60,25 @@ describe('the baked-light entry points', () => {
 		const stats = radianceStats(radiance);
 		expect([stats.nearBlack, stats.dimmest]).toEqual([1, 2]);
 		expect(stats.dimmestShare).toBe(0.5);
+		// The scale multiplies both sides, so the count is of the stored step at any scale.
+		expect(radianceStats({ ...radiance, scale: 4 }).dimmest).toBe(2);
 		// At scale 0 every texel draws no light, so every texel is at the floor.
 		const dark = radianceStats({ ...radiance, scale: 0 });
 		expect(dark.dimmest).toBe(4);
+		// A half-float page counts a negative texel and a stored step below byte 8, not a bright one.
+		const halves = new Uint16Array(3 * 4);
+		const values = [BYTE8_RADIANCE * 0.9, -0.02, 0.5];
+		for (let texel = 0; texel < 3; texel++)
+			for (let c = 0; c < 3; c++) halves[texel * 4 + c] = toHalfFloat(values[texel] as number);
+		for (let texel = 0; texel < 3; texel++) halves[texel * 4 + 3] = toHalfFloat(1);
+		const half = radianceStats({
+			width: 3,
+			height: 1,
+			encoding: 'rgba16float',
+			scale: 1,
+			bytes: new Uint8Array(halves.buffer),
+		});
+		expect([half.nearBlack, half.dimmest]).toEqual([2, 2]);
 	});
 
 	it('converts a half float and back', () => {

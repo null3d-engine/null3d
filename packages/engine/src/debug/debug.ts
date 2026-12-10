@@ -103,8 +103,9 @@ export interface PixelProbe {
 	radiance: [number, number, number] | null;
 	/**
 	 * The material's least radiance for its light map, in the map's decoded light, as the lit
-	 * shader applies it: 0 when the material draws the map as the file holds it, or null where the
-	 * probe cannot sample the map, including without a light map.
+	 * shader applies it: 0 when the material draws the map as the file holds it, or when the file's
+	 * scale is 0, which draws no light. Null where the probe cannot sample the map, including
+	 * without a light map.
 	 */
 	leastRadiance: number | null;
 	/**

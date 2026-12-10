@@ -297,7 +297,7 @@ Each also counts the radiance's near-black texels, with the line as `minRadiance
 
 Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count. A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the same decoded units.
 
-Each also counts the texels at or below the byte-8 floor as `dimmest`. Their largest channel is at or below the light of sRGB byte 8, about 0.0024 at scale 1. That is the dimmest step that clears the default line. A dim exposure can draw it black, so a map can pass the near-black line and still show black patches. The separate share names those texels. `--min-radiance` with the venue's calibrated line counts them as near-black.
+Each also counts the texels at or below the byte-8 floor as `dimmest`. Their largest channel, decoded from the stored code at scale 1, is at or below the light of sRGB byte 8, about 0.0024. That is the file's dimmest step that the encoder writes as light. The map's `scale` multiplies both values, so the share is of the stored step. A dim exposure can draw it black, so a map can pass the near-black line and still show black patches. The separate share names those texels. `--min-radiance` with the venue's calibrated line counts them as near-black.
 
 Each also counts the radiance's texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float page can hold one. Such a texel is neither zero nor near-black, and no warning reads it; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) fails the map for it.
 
