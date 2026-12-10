@@ -10,8 +10,9 @@
 // map loads without padding, so the shader reads each fault as the file holds it. The half-float
 // copy also holds a block of small negative radiance, which an 8-bit map cannot hold: the least
 // radiance leaves it alone at 0 and lifts it to a floor above 0. Materials of the same map with a
-// least radiance show how the option lifts the two dark blocks, at creation and with `set` and
-// `setUniform`, and through a map of another bake's scale and its half-float copy.
+// least radiance show how the option lifts the two dark blocks, at creation on the map's own file
+// scale and with `set` and `setUniform`, and through a map of another bake's scale and its
+// half-float copy.
 //
 // The map quad draws two pixels for each radiance texel, four for each direction texel, from a
 // pixel's edge. The filter then blends an edge of the zero block with its opposite neighbour at
@@ -195,6 +196,11 @@ export default defineSketch(
 			}),
 			unpadded,
 		);
+		// A copy of the 8-bit map at scale 0: it draws no light, so the frame applies no floor.
+		const zeroScale = await assets.loadLightMap(
+			lightMapUrl({ width: WIDTH, height: HEIGHT, scale: 0, radiance, direction }),
+			unpadded,
+		);
 		// A half-float map whose lit band carries a block of small negative radiance, which an 8-bit
 		// map cannot hold. The least radiance leaves a negative texel alone until a floor is above 0.
 		const negative = await assets.loadLightMap(
@@ -222,12 +228,29 @@ export default defineSketch(
 		}
 		// The least radiance, on the routes that a sketch can give it: at creation, with `set` and
 		// with `setUniform`, and through a map of another scale in both encodings.
+		const floorCreate = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: FLOOR,
+		});
 		const floorSet = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
 		floorSet.set({ lightMapMinRadiance: FLOOR });
 		const floorUniform = materials.standard({ ...matte, lightMap: maps.rgb8?.texture });
 		floorUniform.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:create'] = floorCreate;
 		byMessage['floor:set'] = floorSet;
 		byMessage['floor:uniform'] = floorUniform;
+		// The venue's shape: the create option, the two switches that its baked materials set, and
+		// the later `setUniform` that its workaround calls.
+		const floorVenue = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: FLOOR,
+			probeReflections: false,
+			envIntensity: 0,
+		});
+		floorVenue.setUniform('lightMapMinRadiance', FLOOR);
+		byMessage['floor:venue'] = floorVenue;
 		byMessage['floor:scale4'] = materials.standard({
 			...matte,
 			lightMap: scaled.texture,
@@ -236,6 +259,17 @@ export default defineSketch(
 		byMessage['floor:half4'] = materials.standard({
 			...matte,
 			lightMap: scaledHalf.texture,
+			lightMapMinRadiance: FLOOR,
+		});
+		// A floor below the black threshold still draws black, and a file at scale 0 holds no floor.
+		byMessage['floor:below-black'] = materials.standard({
+			...matte,
+			lightMap: maps.rgb8?.texture,
+			lightMapMinRadiance: 0.001,
+		});
+		byMessage['floor:zero-scale'] = materials.standard({
+			...matte,
+			lightMap: zeroScale.texture,
 			lightMapMinRadiance: FLOOR,
 		});
 		// The negative block without the option draws as it does without a least radiance, and with it

@@ -326,7 +326,14 @@ run('lightmap-regression', async () => {
 	// The least radiance lifts the map's zero and near-black blocks on each route that a sketch
 	// can give it. It runs before the probe and the grid add light of their own.
 	const floors: Record<string, Record<string, Block>> = {};
-	for (const name of ['floor:set', 'floor:uniform', 'floor:scale4', 'floor:half4'])
+	for (const name of [
+		'floor:create',
+		'floor:set',
+		'floor:uniform',
+		'floor:venue',
+		'floor:scale4',
+		'floor:half4',
+	])
 		floors[name] = blocks(await show(name));
 	// A block of small negative radiance in the half-float map: without the option it draws as it does
 	// without a least radiance, and with it the floor lifts it.
@@ -343,6 +350,15 @@ run('lightmap-regression', async () => {
 		probes.zeroRadiance = await probeAt(texelPoint(TEXELS.zeroRadiance));
 		probes.opposed = await probeAt(texelPoint(TEXELS.opposed));
 		probes.metal = await probeAt(POINTS.metal);
+		// A material that a sketch created with the least radiance at the map's own file scale: the
+		// probe reports the floor and the radiance after it, and the frame draws the floored light.
+		await show('floor:create');
+		probes.floored = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		await show('floor:below-black');
+		probes.floorBelowBlack = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		await show('floor:zero-scale');
+		probes.zeroScale = await probeAt(texelPoint(TEXELS.zeroRadiance));
+		await show('directional:half');
 	}
 	// A probe captures in a frame soon after the sketch makes it: wait until a metal shows it.
 	const wanted = settled + 1;

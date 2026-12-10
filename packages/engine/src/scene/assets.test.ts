@@ -1138,6 +1138,8 @@ describe('baked light files', () => {
 				minRadiance: NEAR_BLACK_RADIANCE,
 				nearBlack: 0,
 				nearBlackShare: 0,
+				dimmest: 0,
+				dimmestShare: 0,
 				nonFinite: 0,
 			});
 			expect(map.report?.loaded.direction).toMatchObject({

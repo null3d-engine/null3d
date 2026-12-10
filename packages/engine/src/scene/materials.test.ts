@@ -81,6 +81,7 @@ import {
 	MATERIAL_PARAM_IRIDESCENCE_IOR,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MAX,
 	MATERIAL_PARAM_IRIDESCENCE_THICKNESS_MIN,
+	MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE,
 	MATERIAL_PARAM_LIGHT_MAP_INTENSITY,
 	MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE,
 	MATERIAL_PARAM_LIGHT_MAP_OFFSET,
@@ -147,6 +148,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
+	[MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_SCALE, 2],
 	[MATERIAL_PARAM_LIGHT_MAP_OFFSET, 2],
 	[MATERIAL_PARAM_ENV_INTENSITY, 1],
@@ -657,6 +659,24 @@ describe('Material.set', () => {
 		expect(thrown(() => material.set({ lightMapMinRadiance: -1 })).message).toStartWith(
 			'E1108: materials.standard.set() got the light map least radiance -1',
 		);
+	});
+
+	test('a light map at file scale 1 sends its least radiance and intensity at creation', () => {
+		const { table, materials } = fakeCore();
+		const value = (id: number, param: number) => table[id - 1]?.[param] as number;
+		// A map with no bake scale is a file at scale 1 and a material starts at that scale, so the
+		// row takes the floor and the intensity as they are given.
+		materials.standard({
+			lightMap: texture(6),
+			lightMapIntensity: 26.04,
+			lightMapMinRadiance: 0.02,
+		});
+		expect(value(1, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE)).toBe(0.02);
+		expect(value(1, MATERIAL_PARAM_LIGHT_MAP_INTENSITY)).toBe(26.04);
+		expect(value(1, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE)).toBe(1);
+		// A later value writes the floor again, in its own units.
+		materials.standard({ lightMap: texture(6) }).set({ lightMapMinRadiance: 0.05 });
+		expect(value(2, MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE)).toBe(0.05);
 	});
 
 	test("a custom material takes its 8-bit light map's scale in every write", () => {

@@ -383,6 +383,8 @@ export async function probePixel(
 	// The light map's payloads, sampled where the material reads them through the map's own
 	// transform and the bake's scale and offset.
 	let radiance: [number, number, number] | null = null;
+	let leastRadiance: number | null = null;
+	let flooredRadiance: [number, number, number] | null = null;
 	let direction: [number, number, number] | null = null;
 	let guardedDirection: [number, number, number] | null = null;
 	if (lightMap && uv && lightMap.radiance && lightMap.encoding) {
@@ -401,6 +403,19 @@ export async function probePixel(
 			at[1],
 		);
 		radiance = [out[0], out[1], out[2]];
+		// The shader lifts each channel to the material's least radiance, which counts in the map's
+		// decoded light. Zero leaves the texel as it is, so a half-float map keeps its dark values. An
+		// rgb8 file at scale 0 has a bake scale of 0: it draws no light, so the row holds no floor.
+		leastRadiance =
+			material && material.bakeScale > 0 ? (material.lightMapMinRadiance[0] as number) : 0;
+		flooredRadiance =
+			leastRadiance > 0
+				? [
+						Math.max(radiance[0], leastRadiance),
+						Math.max(radiance[1], leastRadiance),
+						Math.max(radiance[2], leastRadiance),
+					]
+				: [radiance[0], radiance[1], radiance[2]];
 		if (lightMap.direction && drawsDirection) {
 			const [directionWidth, directionHeight] = directionLevelSize(lightMap);
 			const sampled: [number, number, number] = [0, 0, 0];
@@ -439,6 +454,7 @@ export async function probePixel(
 		: [share(normalPixel[0]) * 2 - 1, share(normalPixel[1]) * 2 - 1, share(normalPixel[2]) * 2 - 1];
 	const verdict = verdictOf({
 		radiance,
+		flooredRadiance,
 		direction,
 		meshNormal,
 		metalness: metalnessOf(values),
@@ -458,6 +474,8 @@ export async function probePixel(
 		point,
 		uv: uv ? [uv[0] as number, uv[1] as number] : null,
 		radiance,
+		leastRadiance,
+		flooredRadiance,
 		direction,
 		meshNormal,
 		shadingNormal,
@@ -475,6 +493,7 @@ export async function probePixel(
 /** The first cause that the probe finds for a dark surface, in the plan's order. */
 function verdictOf(input: {
 	radiance: [number, number, number] | null;
+	flooredRadiance: [number, number, number] | null;
 	direction: [number, number, number] | null;
 	meshNormal: [number, number, number] | null;
 	metalness: number;
@@ -487,8 +506,11 @@ function verdictOf(input: {
 	point: readonly number[];
 	emits: boolean;
 }): PixelProbeVerdict {
-	const { radiance, direction, meshNormal, material, target } = input;
-	if (radiance && Math.max(...radiance) < BLACK_RADIANCE) return 'near-black radiance';
+	const { radiance, flooredRadiance, direction, meshNormal, material, target } = input;
+	// The frame reads the floored radiance, so a texel that the material lifts is not the cause of a
+	// dark pixel even when the file stores it below the black threshold.
+	const drawn = flooredRadiance ?? radiance;
+	if (drawn && Math.max(...drawn) < BLACK_RADIANCE) return 'near-black radiance';
 	if (direction && meshNormal && dot(direction, meshNormal) < 0)
 		return 'direction opposes the normal';
 	if (input.metalness > 0 && !input.surroundingEnvironment) return 'metal with no environment';

@@ -565,6 +565,8 @@ test('the report gives the files’ figures, the loaded figures and the memory',
 		minRadiance: stats.NEAR_BLACK_RADIANCE,
 		nearBlack: 0,
 		nearBlackShare: 0,
+		dimmest: 0,
+		dimmestShare: 0,
 		nonFinite: 0,
 	});
 	expect(unpadded?.file.direction).toMatchObject({

@@ -10,7 +10,12 @@ import {
 	srgbLinearTable,
 } from '@null3d/baked-light/payload';
 import { needlePlacement } from '@null3d/baked-light/placement';
-import { NEAR_BLACK_RADIANCE, nearBlack } from '@null3d/baked-light/stats';
+import {
+	BYTE8_RADIANCE,
+	NEAR_BLACK_RADIANCE,
+	nearBlack,
+	radianceStats,
+} from '@null3d/baked-light/stats';
 
 describe('the baked-light entry points', () => {
 	it('reads a light map and its payload back as it was written', () => {
@@ -40,6 +45,40 @@ describe('the baked-light entry points', () => {
 		expect(NEAR_BLACK_RADIANCE).toBeCloseTo(((table[7] as number) + (table[8] as number)) / 2, 12);
 		expect(nearBlack(0.001, 0.001, 0.001)).toBe(true);
 		expect(nearBlack(1, 1, 1)).toBe(false);
+	});
+
+	it('counts the texels at or below the byte-8 floor apart from the near-black ones', () => {
+		// Byte 7 is near-black, byte 8 sits at the floor and byte 9 clears it.
+		const radiance = {
+			width: 4,
+			height: 1,
+			encoding: 'rgb8' as const,
+			scale: 1,
+			bytes: new Uint8Array([7, 7, 7, 8, 8, 8, 9, 9, 9, 200, 200, 200]),
+		};
+		expect(BYTE8_RADIANCE).toBeCloseTo(srgbLinearTable()[8] as number, 12);
+		const stats = radianceStats(radiance);
+		expect([stats.nearBlack, stats.dimmest]).toEqual([1, 2]);
+		expect(stats.dimmestShare).toBe(0.5);
+		// The scale multiplies both sides, so the count is of the stored step at any scale.
+		expect(radianceStats({ ...radiance, scale: 4 }).dimmest).toBe(2);
+		// At scale 0 every texel draws no light, so every texel is at the floor.
+		const dark = radianceStats({ ...radiance, scale: 0 });
+		expect(dark.dimmest).toBe(4);
+		// A half-float page counts a negative texel and a stored step below byte 8, not a bright one.
+		const halves = new Uint16Array(3 * 4);
+		const values = [BYTE8_RADIANCE * 0.9, -0.02, 0.5];
+		for (let texel = 0; texel < 3; texel++)
+			for (let c = 0; c < 3; c++) halves[texel * 4 + c] = toHalfFloat(values[texel] as number);
+		for (let texel = 0; texel < 3; texel++) halves[texel * 4 + 3] = toHalfFloat(1);
+		const half = radianceStats({
+			width: 3,
+			height: 1,
+			encoding: 'rgba16float',
+			scale: 1,
+			bytes: new Uint8Array(halves.buffer),
+		});
+		expect([half.nearBlack, half.dimmest]).toEqual([2, 2]);
 	});
 
 	it('converts a half float and back', () => {

@@ -68,6 +68,16 @@ export interface RadianceStats extends RadianceZeros {
 	/** `nearBlack` as a share of `texels`, from 0 to 1. */
 	readonly nearBlackShare: number;
 	/**
+	 * The texels whose largest channel, decoded from the stored code at scale 1, is at or below the
+	 * light of sRGB byte 8: the file's dimmest step that the encoder writes as light. The map's
+	 * scale multiplies both values, so the count is of the stored step. At a dim exposure these
+	 * texels can draw black, so a report counts them apart from the near-black ones. The zero
+	 * texels and the near-black ones count too, and at scale 0 every finite texel counts.
+	 */
+	readonly dimmest: number;
+	/** `dimmest` as a share of `texels`, from 0 to 1. */
+	readonly dimmestShare: number;
+	/**
 	 * The texels with a channel that is not finite, such as a half float's NaN or infinity. Only a
 	 * half-float payload holds one.
 	 */
@@ -250,6 +260,13 @@ export declare const SHORT_DIRECTION: 0.25;
  * `rgb8` map and as the nearest half float alike.
  */
 export declare const NEAR_BLACK_RADIANCE: number;
+
+/**
+ * The light of an sRGB byte 8 texel at scale 1, in linear light, about 0.0024: the dimmest step
+ * that clears the default near-black line. At a dim exposure this step and everything below it can
+ * still draw black, so `RadianceStats.dimmest` counts them.
+ */
+export declare const BYTE8_RADIANCE: number;
 
 /**
  * True when a decoded radiance is near-black: its largest channel, in linear light after the map's

@@ -297,6 +297,8 @@ Each also counts the radiance's near-black texels, with the line as `minRadiance
 
 Such a texel draws black on the screen, though it is not exactly zero. A dark bake is no fault, so no warning reads the near-black count. A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the same decoded units.
 
+Each also counts the texels at or below the byte-8 floor as `dimmest`. Their largest channel, decoded from the stored code at scale 1, is at or below the light of sRGB byte 8, about 0.0024. That is the file's dimmest step that the encoder writes as light. The map's `scale` multiplies both values, so the share is of the stored step. A dim exposure can draw it black, so a map can pass the near-black line and still show black patches. The separate share names those texels. `--min-radiance` with the venue's calibrated line counts them as near-black.
+
 Each also counts the radiance's texels with a channel that is not finite, such as a NaN or an infinity. Only a half-float page can hold one. Such a texel is neither zero nor near-black, and no warning reads it; [`assets lightmap-report`](../cli/null3d.md#assets-lightmap-report) fails the map for it.
 
 `report.memory` gives the GPU bytes of both levels and the engine memory that the load holds until the upload ends. Its `hostBytes` counts every array that the load makes on the JavaScript heap. These are the payloads, the padding's copies, masks and lists, the resampled direction, the level buffer and the measure's masks. Each counts at the most it can take, so a map with more lit texels takes less.
@@ -421,7 +423,7 @@ An `rgb8` map holds its direction level as sRGB bytes, so a zero axis reads back
 
 ## The bake's contract
 
-A bake meets this page's contract in brightness, not in exact zeros. Every texel that a visible surface can sample encodes light above the black line. The line is about 0.0023 linear, midway between the decodes of sRGB bytes 7 and 8. A texel below it draws black at the venue's light.
+A bake meets this page's contract in brightness, not in exact zeros. Every texel that a visible surface can sample encodes light above the black line. The line is about 0.0023 linear, midway between the decodes of sRGB bytes 7 and 8. A texel below it draws black at the venue's light. A venue whose exposure is dimmer can draw the byte-8 step black too. The report counts the texels at or below that step apart, and `--min-radiance` takes the venue's own line.
 
 A material can lift such texels with [`lightMapMinRadiance`](#the-least-light-a-map-draws), in the file's decoded units.
 
@@ -457,6 +459,7 @@ for (const file of hall.materialValues) {
 - The default is 0, which changes no texel. The floor applies only above 0, so a half-float map's small negative texels draw as they do without it.
 - A bake should lift its own darkest chart texels. This option is the renderer's guarantee for a map that cannot be baked again.
 - The floor comes before the direction's weight, so a normal map still shades the floored light. It changes neither the material's reflection nor the light probe grid's light.
+- `debug.probePixel` reports the material's least radiance as `leastRadiance` and the light after it as `flooredRadiance`. Its `radiance` keeps the file's stored light, so a floored texel shows a low `radiance` beside a higher `flooredRadiance`, and the probe does not name near-black radiance for it.
 
 ## Metals and baked light
 

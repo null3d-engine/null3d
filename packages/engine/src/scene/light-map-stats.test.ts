@@ -131,6 +131,8 @@ test('a radiance texel is zero when its three channels are, in either encoding',
 		minRadiance: NEAR_BLACK_RADIANCE,
 		nearBlack: 3,
 		nearBlackShare: 0.75,
+		dimmest: 3,
+		dimmestShare: 0.75,
 		nonFinite: 0,
 	});
 	// A negative zero counts as zero; the smallest positive half float does not, and alpha does not
@@ -259,6 +261,8 @@ test('the zero figures alone match those of the stats, without the near-black co
 		minRadiance: NEAR_BLACK_RADIANCE,
 		nearBlack: 3,
 		nearBlackShare: 3 / 9,
+		dimmest: 3,
+		dimmestShare: 3 / 9,
 		nonFinite: 0,
 	});
 });

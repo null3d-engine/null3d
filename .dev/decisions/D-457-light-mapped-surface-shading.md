@@ -46,7 +46,15 @@ changing the default look?
   The option costs nothing on a material that does not set it.
 - A material may give its light map a least radiance, in the file's decoded light, and 0 keeps
   today's pixels. The floor applies to each channel after the file's scale and before the light map
-  intensity and the direction's weight.
+  intensity and the direction's weight. A material created with the option writes the floor at
+  creation, and every later write sends it again, whatever the map's file scale.
+- A light map's report counts the texels at or below the byte-8 floor apart from the near-black
+  ones. The count judges the stored encoding step, since the map's scale multiplies both values. It
+  takes the venue's calibrated line as `minRadiance`. A dim exposure can draw the byte-8 step black,
+  so a map that passes the default near-black line can still show black patches.
+- The pixel probe reports the material's least radiance and the radiance after it. It names
+  near-black radiance from the floored value. A texel that the frame lifts is then not a cause that
+  the probe gives for a dark surface.
 - The shader meets the WebGL2 rules. No struct value leaves half precision's range (hard rule 23),
   and no name starts with `gl` (hard rule 26). The change adds no uniform array read and no run-time
   text (hard rules 21 and 33).
@@ -284,8 +292,13 @@ Rejected:
   of the room probe's diffuse light, and must change each quad's light by a tenth at least. A grid
   that lights nothing leaves the probe's light, which the first check alone reads as even.
 - A material's least radiance lifts the fixture's zero and near-black blocks to one level. It is
-  given at creation, with `set` and with `setUniform`, and through an 8-bit map at scale 4 and its
-  half-float copy. The light-map debug view draws the floored value in its plain view.
+  given at creation on the map's own file scale, with `set` and with `setUniform`, and through an
+  8-bit map at scale 4 and its half-float copy. The light-map debug view draws the floored value in
+  its plain view. The pixel probe reads the floor and the floored radiance on the material that the
+  fixture creates with it, and the frame draws the floored block.
+- `packages/baked-light/stats.js` counts the texels at or below the byte-8 floor as `dimmest`. The
+  report prints that share, and `packages/cli/src/assets/lightmap-report.test.ts` checks a map with
+  a texel at each side of the floor.
 - Each load of the fixture's map, in both encodings, warns with the codes of
   [D-456](D-456-light-map-diagnostics-and-warning-codes.md) and the fixture's counts. W1440 counts
   576 of 8,192 radiance texels, and W1441 counts 180 of 2,048 direction texels.
