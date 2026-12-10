@@ -21,28 +21,25 @@ let port: MessagePort | undefined;
 
 /** Reads one request's file, and answers on the port that the request came through. */
 async function handle(event: MessageEvent<PanoramaRequest>): Promise<void> {
+	if (!port) return;
 	const { id, file, maxSide } = event.data;
-	const worker = (port ?? self) as unknown as Worker;
 	try {
 		const read = await readPanorama(file, maxSide);
-		worker.postMessage({ id, read } satisfies PanoramaAnswer, [
+		port.postMessage({ id, read } satisfies PanoramaAnswer, [
 			read.panorama.texels.buffer,
 			read.sh.buffer,
 		]);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		worker.postMessage({ id, error: reason } satisfies PanoramaAnswer);
+		port.postMessage({ id, error: reason } satisfies PanoramaAnswer);
 	}
 }
 
-self.onmessage = (
-	event: MessageEvent<PanoramaRequest | { type: 'panorama-port'; port: MessagePort }>,
-) => {
+// The page delivers the port before it sends any request, and the global keeps that message until
+// this script runs.
+self.onmessage = (event: MessageEvent<{ type?: string; port?: MessagePort }>) => {
 	const data = event.data;
-	if ('type' in data && data.type === 'panorama-port') {
-		port = data.port;
-		port.onmessage = handle as (event: MessageEvent<unknown>) => void;
-		return;
-	}
-	void handle(event as MessageEvent<PanoramaRequest>);
+	if (data.type !== 'panorama-port' || !data.port) return;
+	port = data.port;
+	port.onmessage = handle as (event: MessageEvent<unknown>) => void;
 };

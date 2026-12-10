@@ -64,9 +64,10 @@ const threadGlobals = globalThis as { [HOST]?: PanoramaWorkerHost };
 
 /**
  * The panorama worker and the requests that wait for it. A worker that fails to start fails every
- * request with E1406, and a later load starts it again. On a page this thread starts the worker
- * itself; in a worker thread the page starts it and hands this thread a port, because a worker
- * that a worker starts can hold its parent's shutdown open when the engine stops both.
+ * request with E1406, and a later load starts it again. Where the page hosts its helper workers
+ * this thread asks the page for a port; elsewhere, such as a page's own thread, it starts the
+ * worker itself. A worker that a worker starts can hold its parent's shutdown open when the engine
+ * stops both.
  */
 class Reader {
 	/** The worker that this thread started, on a page; absent in a worker thread. */
@@ -173,8 +174,8 @@ threadGlobals[HOST] = {
 };
 
 /**
- * Starts this thread's reader and its worker, if it has none, so that the worker's script loads
- * while an HDR file downloads.
+ * Starts this thread's reader, and the worker where the page does not start it, so that the
+ * worker's script loads while an HDR file downloads.
  */
 export function startPanoramaReader(error: PanoramaError): void {
 	readerOfThisThread(error);
