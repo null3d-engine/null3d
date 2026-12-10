@@ -14,6 +14,8 @@ thread[STOPS] = stops;
 /** The key of the thread's page-hosted flag on its global object. */
 const HOSTED = Symbol.for('null3d.helperWorkersHosted');
 const hosted = globalThis as { [HOSTED]?: boolean };
+/** True once the engine on this thread has stopped, until its next runner starts. */
+let stopped = false;
 
 /**
  * Says that this thread's page starts and ends the helper workers that the thread asks for, so a
@@ -32,13 +34,31 @@ export function helpersAreHosted(): boolean {
 
 /** Registers how to stop a helper worker; returns a function that forgets it again. */
 export function onEngineStop(stop: () => void): () => void {
+	if (stopped) {
+		// A loader started after the stop, such as one whose code arrived while the engine stopped.
+		// Stop it after this call, when the caller holds the function that forgets it, so that the
+		// next engine on this thread starts a helper afresh rather than reusing one with no worker.
+		let cancelled = false;
+		queueMicrotask(() => {
+			if (!cancelled) stop();
+		});
+		return () => {
+			cancelled = true;
+		};
+	}
 	stops.add(stop);
 	return () => stops.delete(stop);
 }
 
 /** Stops every helper worker of this thread, and fails the loads that wait for one. */
 export function stopHelperWorkers(): void {
+	stopped = true;
 	const each = [...stops];
 	stops.clear();
 	for (const stop of each) stop();
+}
+
+/** Says that the engine on this thread is starting, so its helpers start afresh. */
+export function startHelperWorkers(): void {
+	stopped = false;
 }

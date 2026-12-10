@@ -12,7 +12,7 @@ import {
 	type TaskRequest,
 	type TaskSource,
 } from '../workers/tasks';
-import { stopHelperWorkers } from './helper-workers';
+import { startHelperWorkers, stopHelperWorkers } from './helper-workers';
 import { runTask } from './run-task';
 import { TaskFailure } from './task-failure';
 import {
@@ -55,6 +55,8 @@ function jobPort(output?: string): MessagePort {
 
 afterEach(() => {
 	stopHelperWorkers();
+	// The next test starts an engine of its own, as a runner does.
+	startHelperWorkers();
 	for (const { port1, port2 } of channels.splice(0)) {
 		port1.close();
 		port2.close();
@@ -80,6 +82,8 @@ describe('runTask', () => {
 		expect(calls).toEqual([0]);
 		expect(stoppedPort.onmessage).toBeNull();
 
+		// The next engine starts its helpers afresh, as its runner does.
+		startHelperWorkers();
 		setJobTasks({
 			ports: [jobPort('next engine')],
 			running: [0],

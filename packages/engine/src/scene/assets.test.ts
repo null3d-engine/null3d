@@ -16,7 +16,7 @@ import {
 	TEXTURE_STAT_TEXTURE_BYTES,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
-import { stopHelperWorkers } from '../shared/helper-workers';
+import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers';
 import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
@@ -760,6 +760,8 @@ describe('environments', () => {
 			]);
 		} finally {
 			stopHelperWorkers();
+			// The next test starts an engine of its own, as a runner does.
+			startHelperWorkers();
 		}
 	});
 
