@@ -51,6 +51,8 @@ interface ChannelResult {
 	tier: string;
 	channels: Channels;
 	failures: string[];
+	/** The page's whole time from its start to its result, on the page that checks materials. */
+	pageMs?: number;
 	error?: string;
 }
 
@@ -67,6 +69,13 @@ const CHANNEL_STEP = 3 / 255;
 const WEIGHT_STEP = 0.03;
 /** The least that a placed map's radiance may differ from the same point without its placement. */
 const PLACEMENT_STEP = 0.02;
+/**
+ * The most that the materials page may take. Every probe reads eight frames back and each material
+ * builds its pipelines, so the page costs more than the rest of its tier. A CI runner takes up to
+ * about 1.55 times its usual time, so the budget sits above that and below the test's own limit: a
+ * regression then names its figure rather than reaching the limit.
+ */
+const MATERIALS_PAGE_BUDGET_MS = 900_000;
 
 export async function channelsShareChecks(
 	page: Page,
@@ -161,14 +170,20 @@ export async function channelsMaterialChecks(
 ): Promise<void> {
 	const software = project === 'chromium-swiftshader';
 	const preset = software ? 'low' : 'high';
-	await page.setViewportSize({ width: 800, height: 600 });
+	// Every check reads points of the channel frames and one small patch, so a quarter of the
+	// pixels holds them and each capture costs a quarter of the work.
+	await page.setViewportSize({ width: 400, height: 300 });
 	await page.goto(
 		`lightmap-debug.html?gpu=${gpu}&preset=${preset}&settle=${software ? 1 : 3}&prepass=on&channels=2`,
 	);
-	const result = await pageResult<ChannelResult>(page, 1_140_000);
+	const result = await pageResult<ChannelResult>(page, MATERIALS_PAGE_BUDGET_MS + 60_000);
 	expect(result.error).toBeUndefined();
 	expect(result.failures).toEqual([]);
 	expect(result.tier).toBe(tier);
+	expect(
+		result.pageMs,
+		`the materials page takes its ${MATERIALS_PAGE_BUDGET_MS / 1000}-second budget`,
+	).toBeLessThanOrEqual(MATERIALS_PAGE_BUDGET_MS);
 	const channels = result.channels;
 
 	// A grid is in neither side of the channel's build: with no environment the share is 0,
