@@ -178,6 +178,10 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipma
 
 The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`: the width that holds the object's widest horizontal reach, and its full height. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
+`samples` draws each texel from a finer grid of samples, from 1, the default, to 8 on each side. A leaf or a twig thinner than a texel then keeps its share of the picture, where at one sample it would fill the texel or miss it. A texel takes the mean color, normal and depth of the samples that the object covers, and the share of its samples that the object covers as its coverage. The bake then scales each view's coverage so that the texels that a card cut out at one half keeps cover as much of the view as the object does. It also gives the empty texels around the object the object's color with no coverage, so the card's filtered edge keeps that color.
+
+Bake a crown of fine leaves from its full mesh, at `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
+
 A card at scale 1 stands on the object's lowest point. Each view's picture is taller than the card, so that the object fits from every angle, from the side through to straight above. The picture's height is the diagonal of the card's width and the object's height.
 
 The bake's `room` is the factor between the two: the picture's height divided by the card's height. Pass it to `createImpostors` as `room`. A picture that you paint to fit its card takes the default, 1.
@@ -245,7 +249,7 @@ An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times t
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
-The Island's five plants bake a five by five grid at 128 texels a cell: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and a tenth to four tenths of a second a plant in its build.
+The Island's five plants bake their full meshes on a five by five grid at 128 texels a cell, at four samples a side: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and one to three and a half seconds a plant in its build.
 
 </details>
 
@@ -341,7 +345,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 - A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
-- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake takes about a tenth to four tenths of a second a plant at the Island's grid.
+- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds.
 - A card that stands far away needs fewer texels and fewer views. Lower both for a phone's memory and its bake time.
 
 <details>

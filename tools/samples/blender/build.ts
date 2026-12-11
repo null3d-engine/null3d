@@ -253,7 +253,7 @@ export async function buildScene(
 		if (built.exitCode !== 0) throw new Error(`Blender failed:\n${built.stdout}\n${built.stderr}`);
 		// Blender quits with status 0 when a script raises before it writes anything, so the build
 		// checks each model that the script promised instead of trusting its status alone.
-		for (const model of models) {
+		for (const model of chosen) {
 			const written = join(scratch, 'blender', `${model}.glb`);
 			if (!existsSync(written))
 				throw new Error(`Blender wrote no ${model}.glb:\n${built.stdout}\n${built.stderr}`);

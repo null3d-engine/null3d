@@ -41,10 +41,9 @@ from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
-    Builder, LevelAtlas, Plant, arguments, branch_phase, card_looks, cells, close_up, crown_cards, crown_middle,
-    dilate, export, fbm, frame_of, half, image, leaf_cards, leaf_level, material, needle_atlas, normal_map,
-    occlusion_of, orm, over, paint_leaf, paint_line, patch_cells, plant_reach, plant_top, preview, smoothstep,
-    sprig_atlas, tent, tube, value_noise,
+    Builder, Plant, arguments, branch_phase, cells, close_up, crown_cards, dilate, export, fbm,
+    frame_of, half, image, leaf_part, material, needle_atlas, normal_map, occlusion_of, orm, over, paint_leaf,
+    paint_line, plant_reach, plant_top, preview, smoothstep, sprig_atlas, tent, tube, value_noise,
 )
 
 SEED = 20261118
@@ -471,59 +470,36 @@ def oleander_places(plant, rng):
     return places
 
 
-# How far the oleander's cards bend their normals away from the clump's middle.
-OLEANDER_BEND = 0.5
-
-
-def oleander_middle(plant):
-    """The middle of the oleander's clump, which its cards' normals bend away from."""
-    return Vector((0, 0, plant_top(plant) * 0.5))
-
-
-def oleander_looks(plant, places, rng):
-    """
-    The look of each of the oleander's cards, as `card_looks` gives a tree's: leaves that run along
-    their stems, and flower heads that face up and out, each of its own kind.
-    """
+def oleander_cards(spec, plant, places, rng, grow):
+    """The oleander's cards: leaves that run along their stems, and flower heads that face up and out."""
+    cards = Builder()
     top = plant_top(plant)
-    looks = []
+    center = Vector((0, 0, top * 0.5))
     for p, n, branch, flower in places:
         if flower:
             facing = n
             along = frame_of(facing)[0]
-            size = 0.36 + 0.08 * rng.random()
+            size = (0.36 + 0.08 * rng.random()) * grow
             cell = 2 + int(rng.random() * 2)
-            back, color, rise = 0.5, (1.0, 1.0, 1.0), 0.3
+            base = p - along * size * 0.5
+            color = (1.0, 1.0, 1.0)
+            rise = 0.3
         else:
             _, d = at(plant.branches[branch][0], 0.5)
             facing = n
             along = (d + Vector((0, 0, 0.3)) - facing * d.dot(facing))
             along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-            size = 0.42 + 0.12 * rng.random()
+            size = (0.42 + 0.12 * rng.random()) * grow
             cell = int(rng.random() * 2)
-            back = 0.2
+            base = p - along * size * 0.2
             # Darker deep in the clump and near the ground.
             depth = min(1.0, Vector((p.x, p.y, 0)).length / 0.7)
             ao = 0.45 + 0.55 * min(1.0, 0.5 * depth + 0.5 * float(smoothstep(0.0, 1.6, p.z)))
             color = (ao * 0.95, ao, ao * 0.9)
             rise = 0.18
-        looks.append(dict(
-            place=p, facing=facing, along=along, size=size, cell=cell, color=color, rise=rise, back=back,
-            sway=(max(0.0, p.z) / top, branch_phase(branch)), middle=p + along * size * (0.5 - back),
-            kind=1 if flower else 0,
-        ))
-    return looks
-
-
-def oleander_cards(plant, looks, cell_rect):
-    """The oleander's cards that `oleander_looks` describes."""
-    cards = Builder()
-    center = oleander_middle(plant)
-    for look in looks:
-        size = look['size']
-        base = look['place'] - look['along'] * size * look['back']
-        tent(cards, base, look['along'], look['facing'], size, cell_rect(look['cell']), look['color'], center,
-             look['sway'], look['rise'], OLEANDER_BEND)
+        cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
+        sway = (max(0.0, p.z) / top, branch_phase(branch))
+        tent(cards, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, rise, 0.5)
     return cards
 
 
@@ -532,7 +508,7 @@ def oleander_cards(plant, looks, cell_rect):
 #   cards    cards at the full level
 #   up       how much more of the cards gather where a pad's surface faces the sky
 #   depth    how deep under the pads' surface the cards reach, as a share of a pad's size
-#   levels   the species' own lower levels, where it keeps a share of its cards unlike the others'
+#   levels   the species' own lower levels, where its cards differ in size from the others'
 #   flare    how far the trunk's foot spreads into roots; sides are each level's sides
 TREES = {
     'cypress': dict(
@@ -540,8 +516,8 @@ TREES = {
         cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0),
         up=0.45, depth=0.55, tent=True, shade=0.55,
         levels=(
-            dict(every=1.5, branches=1, sides=2, thin=2, error=0.03),
-            dict(every=4, branches=1, sides=4, thin=3, error=0.07),
+            dict(every=3, grow=1.5, branches=1, sides=2, thin=2, error=0.03),
+            dict(every=8, grow=2.4, branches=1, sides=4, thin=3, error=0.07),
         ),
     ),
     'stone-pine': dict(
@@ -557,71 +533,65 @@ TREES = {
         cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.35, sides=(9, 6, 3), tint=(1.0, 1.0, 1.0),
         up=0.5, depth=0.6,
         levels=(
-            dict(every=2, branches=1, sides=2, thin=2, error=0.03),
-            dict(every=8, branches=1, sides=6, thin=3, error=0.07),
+            dict(every=4, grow=1.9, branches=1, sides=2, thin=2, error=0.03),
+            dict(every=16, grow=3.7, branches=1, sides=6, thin=3, error=0.07),
         ),
     ),
 }
 SHRUB = dict(bark='stem', sides=(4, 3, 3), flare=0.0)
 
-# The lower levels of detail, from the finest down. Each draws one flat card of two triangles for
-# each patch of about `every` of the full plant's cards, on a cell that holds such a patch with its
-# leaves at their own size, so the crown keeps its leaves, its outline and its shade (`leaf_level`).
-# A full card has four triangles, so a level with `every` at 2 keeps the full plant's leaf triangles
-# and one with 5 a fifth of them. It draws branches up to `branches` levels deep with `sides` fewer
-# sides each (three at least) and one ring in `thin`. `error` is the level's
+# The lower levels of detail, from the finest down. Each keeps one card in `every` of the full
+# plant's, larger by `grow` so the crown stays as full, and draws branches up to `branches` levels
+# deep with `sides` fewer sides each (three at least) and one ring in `thin`. `error` is the level's
 # surface error in meters, which the engine compares with the size of a pixel at the plant's
 # distance: on a screen 1,080 pixels high at a 45 degree view, a pixel spans 0.00077 m per meter
 # away, so the trees' levels switch about 40 m and 90 m away.
 TREE_LEVELS = (
-    dict(every=1.5, branches=1, sides=2, thin=2, error=0.03),
-    dict(every=5, branches=1, sides=5, thin=3, error=0.07),
+    dict(every=3, grow=1.6, branches=1, sides=2, thin=2, error=0.03),
+    dict(every=10, grow=2.9, branches=1, sides=5, thin=3, error=0.07),
 )
 # The shrub's levels switch about 15 m and 35 m away, since it stands a fifth as high.
 SHRUB_LEVELS = (
-    dict(every=1, branches=1, sides=1, thin=2, error=0.012),
-    dict(every=2.5, branches=1, sides=1, thin=4, error=0.027),
+    dict(every=2, grow=1.35, branches=1, sides=1, thin=2, error=0.012),
+    dict(every=5, grow=2.1, branches=1, sides=1, thin=4, error=0.027),
 )
 
 
-def build_tree(name, spec, bark_mat, leaf_mat, atlas, rng):
+def build_tree(name, spec, bark_mat, leaf_mat, rng):
     """A tree's wood and leaves objects, their lower levels, and the triangles of each part."""
     plant = spec['grow'](rng)
     places = crown_cards(plant, rng, spec['cards'], spec['up'], spec.get('depth', 0.25))
-    looks = card_looks(spec, plant, places, rng)
     wood = wood_part(spec, plant, 2, 0, 1)
-    leaves = leaf_cards(spec, plant, looks, 1.0, atlas.full)
+    leaves = leaf_part(spec, plant, places, rng, 1.0)
     objects = [wood.build(f'{name}-wood', bark_mat), leaves.build(f'{name}-leaves', leaf_mat)]
     for k, level in enumerate(spec.get('levels', TREE_LEVELS), start=1):
         # Each level draws with a random stream of its own, so it leaves the other models as they were.
         own = np.random.default_rng((SEED, k, sum(map(ord, name))))
-        cards = leaf_level(looks, level['every'], lambda kind, r, k=k: atlas.patch(k, kind, r),
-                           crown_middle(plant), spec['bend'], own)
         objects += [
             wood_part(spec, plant, level['branches'], level['sides'], level['thin']).build(f'{name}-wood-{k}', bark_mat),
-            cards.build(f'{name}-leaves-{k}', leaf_mat),
+            leaf_part(spec, plant, places[:: level['every']], own, level['grow']).build(f'{name}-leaves-{k}', leaf_mat),
         ]
     return objects, plant
 
 
-def build_oleander(bark_mat, leaf_mat, atlas, rng):
+def build_oleander(bark_mat, leaf_mat, rng):
     """The oleander's stems and cards, and their lower levels."""
     plant = oleander(rng)
     places = oleander_places(plant, rng)
-    looks = oleander_looks(plant, places, rng)
     objects = [
         wood_part(SHRUB, plant, 2, 0, 1).build('oleander-wood', bark_mat),
-        oleander_cards(plant, looks, atlas.full).build('oleander-leaves', leaf_mat),
+        oleander_cards(SHRUB, plant, places, rng, 1.0).build('oleander-leaves', leaf_mat),
     ]
     for k, level in enumerate(SHRUB_LEVELS, start=1):
         own = np.random.default_rng((SEED, k, 7))
-        # The leaves and the flower heads each fall into patches of their own kind, so the shrub
-        # keeps its color far away.
-        cards = leaf_level(looks, level['every'], lambda kind, r, k=k: atlas.patch(k, kind, r),
-                           oleander_middle(plant), OLEANDER_BEND, own)
+        # The flower heads stay at every level, so the shrub keeps its color far away.
+        kept = [place for i, place in enumerate(places) if place[3] or i % level['every'] == 0]
+        # The far levels keep one head of each cyme, larger.
+        if k == 2:
+            kept = [place for i, place in enumerate(kept) if not place[3] or i % 3 == 0]
         objects += [
             wood_part(SHRUB, plant, 1, level['sides'], level['thin']).build(f'oleander-wood-{k}', bark_mat),
-            cards.build(f'oleander-leaves-{k}', leaf_mat),
+            oleander_cards(SHRUB, plant, kept, own, level['grow']).build(f'oleander-leaves-{k}', leaf_mat),
         ]
     return objects, plant
 
@@ -656,21 +626,9 @@ def main():
         'holm-oak': lambda rng: clump_atlas(1024, rng, 620, 0.05, 0.55, ([0.19, 0.29, 0.14], [0.21, 0.31, 0.15], [0.17, 0.26, 0.12]), [0.22, 0.18, 0.14], 0.5),
         'oleander': lambda rng: oleander_atlas(1024, rng),
     }
-    # Each leaf atlas holds the full plant's cells, and beside them its lower levels' cells, painted
-    # from the full cells: the oleander's leaves and its flowers apart, so each keeps its own.
-    level_atlases = {}
-    for name, paint in atlases.items():
-        full = paint(stream(name, 0))
-        if name == 'oleander':
-            groups, levels, variants = ((0, 1), (2, 3)), SHRUB_LEVELS, 4
-        else:
-            groups, levels, variants = (tuple(TREES[name]['cells']),), TREES[name].get('levels', TREE_LEVELS), 8
-        painted = patch_cells(full, groups, [(level['every'], variants) for level in levels],
-                              stream(name, 3), full.shape[0] // 4)
-        level_atlases[name] = LevelAtlas(full, painted)
     leaf_mats = {
-        name: material(f'{name}-leaves', image(f'{name}-leaves', atlas.texels), cutout=True, roughness=0.62 if name == 'holm-oak' else 0.7)
-        for name, atlas in level_atlases.items()
+        name: material(f'{name}-leaves', image(f'{name}-leaves', paint(stream(name, 0))), cutout=True, roughness=0.62 if name == 'holm-oak' else 0.7)
+        for name, paint in atlases.items()
     }
     barks = {
         kind: bark_material(kind, stream(f'bark-{kind}', 1), strength)
@@ -679,10 +637,10 @@ def main():
 
     trees, plants = [], {}
     for name, spec in TREES.items():
-        objects, plant = build_tree(name, spec, barks[spec['bark']], leaf_mats[name], level_atlases[name], stream(name, 2))
+        objects, plant = build_tree(name, spec, barks[spec['bark']], leaf_mats[name], stream(name, 2))
         trees += objects
         plants[name] = plant
-    shrubs, plants['oleander'] = build_oleander(barks['stem'], leaf_mats['oleander'], level_atlases['oleander'], stream('oleander', 2))
+    shrubs, plants['oleander'] = build_oleander(barks['stem'], leaf_mats['oleander'], stream('oleander', 2))
     report = {}
     report.update(export(
         os.path.join(out, 'trees.glb'), trees, {f'{name}-leaves' for name in TREES},

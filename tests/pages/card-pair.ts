@@ -1,9 +1,7 @@
 // The card check: draws one showcase plant either as its mesh or as its far card, at one pose under
 // one sun, crops the crown and publishes its mean color, its value and its shading spread. A card
 // that strays from its mesh reads as another tree, so the picture test compares the two.
-// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and the sketch's ?level=, ?tilt=, ?turn= and
-// ?shadows=. ?side= sets the square frame's side in pixels, ?preset= its quality preset, and
-// ?pixels=on adds the plant's pixels to the result, cut to its outline, for a picture of the levels.
+// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and ?glb= for another trees file.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -15,50 +13,6 @@ const scale = params.get('scale') ?? '1';
 /** A roughness for the card's light, as a query, so a species' own roughness can be tried. */
 const roughness = params.get('roughness');
 const WHITE = 0.0;
-/** The sketch's own queries, passed through as the page got them. */
-const forwarded = ['level', 'tilt', 'turn', 'shadows']
-	.filter((name) => params.has(name))
-	.map((name) => `&${name}=${params.get(name)}`)
-	.join('');
-const side = Number(params.get('side')) || 1080;
-const preset = (params.get('preset') ?? 'medium') as 'low' | 'medium' | 'high' | 'ultra';
-
-/**
- * The frame cut to the plant: the rows and columns whose pixels differ from the corner's
- * background, with a margin, as base64 of their RGBA bytes.
- */
-function outline(pixels: Uint8ClampedArray, width: number, height: number) {
-	const [R, G, B] = [pixels[0] as number, pixels[1] as number, pixels[2] as number];
-	let [x0, y0, x1, y1] = [width, height, -1, -1];
-	for (let y = 0; y < height; y++)
-		for (let x = 0; x < width; x++) {
-			const at = (y * width + x) * 4;
-			const off =
-				Math.abs((pixels[at] as number) - R) +
-				Math.abs((pixels[at + 1] as number) - G) +
-				Math.abs((pixels[at + 2] as number) - B);
-			if (off < 12) continue;
-			if (x < x0) x0 = x;
-			if (x > x1) x1 = x;
-			if (y < y0) y0 = y;
-			if (y > y1) y1 = y;
-		}
-	if (x1 < 0) return undefined;
-	const margin = 4;
-	[x0, y0] = [Math.max(0, x0 - margin), Math.max(0, y0 - margin)];
-	[x1, y1] = [Math.min(width - 1, x1 + margin), Math.min(height - 1, y1 + margin)];
-	const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
-	const cut = new Uint8Array(w * h * 4);
-	for (let y = 0; y < h; y++)
-		cut.set(
-			pixels.subarray(((y0 + y) * width + x0) * 4, ((y0 + y) * width + x1 + 1) * 4),
-			y * w * 4,
-		);
-	let text = '';
-	for (let i = 0; i < cut.length; i += 0x8000)
-		text += String.fromCharCode(...cut.subarray(i, i + 0x8000));
-	return { width: w, height: h, at: [x0, y0], rgba: btoa(text) };
-}
 
 /** The crown's color, value and shading spread over a crop of the frame, for its green pixels. */
 function crown(pixels: Uint8ClampedArray, width: number, height: number) {
@@ -101,12 +55,12 @@ function crown(pixels: Uint8ClampedArray, width: number, height: number) {
 run('card-pair', async (): Promise<Record<string, unknown>> => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	canvas.style.width = `${side}px`;
-	canvas.style.height = `${side}px`;
+	canvas.style.width = '1080px';
+	canvas.style.height = '1080px';
 	const engine = await createEngine({
 		canvas,
-		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
-		preset,
+		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}`,
+		preset: 'medium',
 		stats: false,
 		maxPixelRatio: 1,
 	});
@@ -114,11 +68,8 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 	await engine.presetChecked;
 	await new Promise((resolve) => setTimeout(resolve, 2500));
 	const frame = await engine.captureFrame();
-	const pixels = frame.pixels as unknown as Uint8ClampedArray;
-	const metrics = crown(pixels, frame.width, frame.height);
-	const cut =
-		params.get('pixels') === 'on' ? outline(pixels, frame.width, frame.height) : undefined;
+	const metrics = crown(frame.pixels as unknown as Uint8ClampedArray, frame.width, frame.height);
 	await engine.destroy();
 	if (!metrics) throw new Error(`${mode} drew no crown`);
-	return { mode, kind, dist, scale, ...metrics, white: WHITE, ...(cut && { cut }) };
+	return { mode, kind, dist, scale, ...metrics, white: WHITE };
 });

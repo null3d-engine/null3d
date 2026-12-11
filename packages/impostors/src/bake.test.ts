@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bakeImpostorAtlas, type ImpostorBakePart } from './bake';
+import { bakeImpostorAtlas, fillEdge, type ImpostorBakePart, keepCover } from './bake';
 import { frameDirection, impostorFrame, octahedralAtlas } from './octahedral';
 
 /** A square from (-0.5, 0) to (0.5, 1) in the xy plane, facing +z, in two triangles. */
@@ -111,10 +111,74 @@ describe('bakeImpostorAtlas', () => {
 			...BOUNDS,
 		});
 		const middle = (2 * 4 + 2) * 4;
-		// The texel keeps the covered samples' colour and normal, and half the coverage.
-		expect(Array.from(bake.color.data.slice(middle, middle + 4))).toEqual([255, 255, 255, 128]);
+		// The texel keeps the covered samples' colour and normal. The object covers half of every
+		// texel, so each passes the cut, in the color and the surface alike.
+		expect(Array.from(bake.color.data.slice(middle, middle + 3))).toEqual([255, 255, 255]);
 		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([128, 128]);
-		expect(bake.surface.data[middle + 3]).toBe(128);
+		expect(bake.color.data[middle + 3]).toBeGreaterThanOrEqual(128);
+		expect(bake.surface.data[middle + 3]).toBe(bake.color.data[middle + 3] as number);
+	});
+
+	test('scales a view’s coverage so that its filtered cut covers the object’s share', () => {
+		const side = 16;
+		/** A view of `side` texels a side whose alphas `alphaOf` gives. */
+		const view = (alphaOf: (x: number, y: number) => number) => {
+			const color = new Uint8Array(side * side * 4);
+			for (let y = 0; y < side; y++)
+				for (let x = 0; x < side; x++) color[(y * side + x) * 4 + 3] = alphaOf(x, y);
+			return { color, surface: Uint8Array.from(color) };
+		};
+		/** The share of the view that a bilinear lookup reads at or past one half, at fine points. */
+		const filteredCover = (color: Uint8Array) => {
+			const at = (x: number, y: number) =>
+				x < 0 || y < 0 || x >= side || y >= side ? 0 : (color[(y * side + x) * 4 + 3] as number);
+			const fine = 16;
+			let covered = 0;
+			for (let py = 0; py < side * fine; py++)
+				for (let px = 0; px < side * fine; px++) {
+					const fx = (px + 0.5) / fine - 0.5;
+					const fy = (py + 0.5) / fine - 0.5;
+					const [x0, y0] = [Math.floor(fx), Math.floor(fy)];
+					const [tx, ty] = [fx - x0, fy - y0];
+					const value =
+						(at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) +
+						(at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+					if (value >= 127.5) covered++;
+				}
+			return covered / (fine * fine);
+		};
+		// Scattered texels that the object covers a quarter to a half of, as a sparse crown's rim
+		// bakes: the cut must cover the object's share of the view in all.
+		const sparse = view((x, y) => ((x * 7 + y * 3) % 5 === 0 ? 64 + ((x * 13 + y * 29) % 64) : 0));
+		const share = Array.from({ length: side * side }, (_, k) => sparse.color[k * 4 + 3] as number)
+			.map((alpha) => alpha / 255)
+			.reduce((a, b) => a + b, 0);
+		keepCover(sparse.color, sparse.surface, side, 0, 0, side);
+		expect(filteredCover(sparse.color)).toBeGreaterThan(share * 0.9);
+		expect(filteredCover(sparse.color)).toBeLessThan(share * 1.1);
+		expect(sparse.surface).toEqual(
+			Uint8Array.from(sparse.color, (value, k) => (k % 4 === 3 ? value : 0)),
+		);
+		// A solid block stays solid.
+		const solid = view((x, y) => (x >= 4 && x < 12 && y >= 4 && y < 12 ? 255 : 0));
+		keepCover(solid.color, solid.surface, side, 0, 0, side);
+		expect(solid.color[(8 * side + 8) * 4 + 3]).toBe(255);
+		expect(filteredCover(solid.color)).toBeCloseTo(64, 0);
+	});
+
+	test('gives the empty texels around the object its color, normal and depth, with no coverage', () => {
+		const color = new Uint8Array(16 * 4);
+		const surface = new Uint8Array(16 * 4);
+		const covered = (1 * 4 + 1) * 4;
+		color.set([200, 100, 50, 255], covered);
+		surface.set([10, 20, 30, 255], covered);
+		fillEdge(color, surface, 4, 0, 0, 4);
+		const beside = (2 * 4 + 2) * 4;
+		expect(Array.from(color.slice(beside, beside + 4))).toEqual([200, 100, 50, 0]);
+		expect(Array.from(surface.slice(beside, beside + 4))).toEqual([10, 20, 30, 0]);
+		// One ring reaches only the covered texel's neighbours.
+		const far = (3 * 4 + 3) * 4;
+		expect(Array.from(color.slice(far, far + 4))).toEqual([0, 0, 0, 0]);
 	});
 
 	test('gives a card the object’s widest reach and its full height', () => {

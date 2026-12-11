@@ -1,11 +1,9 @@
 // One showcase plant stood alone at the origin for the card check: its mesh, or the engine's
-// octahedral card baked from it. ?kind=, ?mode=, ?dist= and ?scale=. ?level= draws one level of the
-// mesh at every distance, from 0 for the full plant, where the scene picks it by distance. ?tilt=
-// and ?turn= set the camera's height and heading in degrees, and ?shadows=on lets the sun cast.
+// octahedral card baked from it. ?kind=, ?mode=, ?dist= and ?scale=.
 import { type Camera, defineSketch } from '@null3d/engine';
 import { createImpostors } from '@null3d/impostors';
 import { createWind } from '@null3d/wind';
-import { type Part, partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
+import { partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
 import { createSway } from '../../../examples/lib/sway';
 import { loadPlantCard, type PlantKind } from '../../../examples/showcase/island/models';
 
@@ -38,19 +36,13 @@ const size = number('scale', 1);
 const roughness = params.has('roughness') ? number('roughness', 1) : undefined;
 /** The file that holds this plant: the oleander is in the shrubs file, the rest in the trees file. */
 const glb = `/samples/sources/showcase/island/${kind === 'oleander' ? 'shrubs' : 'trees'}.glb`;
-/** The one level that the mesh draws, or undefined to pick it by distance as the scene does. */
-const level = params.has('level') ? Math.max(0, Math.round(number('level', 0))) : undefined;
-/** The camera's heading round the plant and its height above the crown, in degrees. */
-const turn = (number('turn', 45) * Math.PI) / 180;
-const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefined;
-const shadows = params.get('shadows') === 'on';
 
 function poseFor(camera: Camera, crownY: number): void {
-	// Without a tilt the camera rises by a share of its distance, as the card check has always
-	// drawn; a tilt looks down at that angle from the same distance.
-	const across = tilt === undefined ? distance : Math.cos(tilt) * distance;
-	const rise = tilt === undefined ? Math.sin(0.524) * distance : Math.sin(tilt) * distance;
-	camera.setPosition(Math.cos(turn) * across, crownY + rise, Math.sin(turn) * across);
+	camera.setPosition(
+		Math.cos(0.785) * distance,
+		crownY + Math.sin(0.524) * distance,
+		Math.sin(0.785) * distance,
+	);
 	camera.lookAt(0, crownY, 0);
 }
 
@@ -58,7 +50,7 @@ export default defineSketch(async (ctx) => {
 	const { scene, quality, assets } = ctx;
 	scene.setBackground('#8fa6b8');
 	scene.createAmbientLight({ intensity: 1.6 });
-	scene.createDirectionalLight({ intensity: 2.6, castShadows: shadows });
+	scene.createDirectionalLight({ intensity: 2.6, castShadows: false });
 	quality.set({
 		minRenderScale: 1,
 		maxRenderScale: 1,
@@ -82,9 +74,7 @@ export default defineSketch(async (ctx) => {
 			size: [card.size[0] * size, card.size[1] * size],
 			room: card.room,
 			depth: card.depth,
-			// The card takes the sun's shadows as the island's far copies do, when the page lets it cast.
-			castShadows: shadows,
-			receiveShadows: shadows,
+			castShadows: false,
 			...(roughness !== undefined && { roughness }),
 		});
 		ctx.page.post('ready', { kind, mode, distance });
@@ -92,32 +82,20 @@ export default defineSketch(async (ctx) => {
 	}
 	const prefab = await assets.loadGltf(glb);
 	const part = partsOf(prefab);
-	/** A part as one of its levels draws it: the level's mesh in the part's place, or the part. */
-	const atLevel = (named: Part): Part => {
-		if (level === undefined || level === 0) return named;
-		const chosen = named.mesh.levels[level - 1];
-		if (!chosen) throw new Error(`${named.name} has no level ${level}`);
-		return { ...named, mesh: chosen.mesh };
-	};
 	const model = {
-		wood: atLevel(part(`${kind}-wood`)),
-		leaves: atLevel(part(`${kind}-leaves`)),
+		wood: part(`${kind}-wood`),
+		leaves: part(`${kind}-leaves`),
 	};
 	// The two levels that the island draws, cut at once, so the mesh here is the last one that its
-	// card replaces there. The file's own coarsest level never draws in the scene. A page that names
-	// a level draws that level alone, at every distance.
-	if (level === undefined)
-		for (const part of [model.wood, model.leaves]) {
-			const levels = part.mesh.levels;
-			if (levels.length > 0)
-				part.mesh.setLevels(
-					levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
-					{ fade: false },
-				);
-		}
-	else
-		for (const part of [model.wood, model.leaves])
-			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
+	// card replaces there. The file's own coarsest level never draws in the scene.
+	for (const part of [model.wood, model.leaves]) {
+		const levels = part.mesh.levels;
+		if (levels.length > 0)
+			part.mesh.setLevels(
+				levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
+				{ fade: false },
+			);
+	}
 	const wind = createWind(ctx, { camera, box: 160, grid: 64 });
 	const sway = createSway(ctx, { wind });
 	const stands = [{ x: 0, y: 0, z: 0, yaw: 0, size }];

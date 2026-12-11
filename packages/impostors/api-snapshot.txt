@@ -72,6 +72,7 @@ export interface ImpostorBakeOptions {
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
 	readonly parts: readonly ImpostorBakePart[];
+	readonly samples?: number;
 	readonly texels: number;
 }
 
@@ -173,6 +174,8 @@ export { ImpostorBakeOptions } from '@null3d/impostors';
 export { ImpostorBakePart } from '@null3d/impostors';
 export { OctahedralAtlas } from '@null3d/impostors';
 export { bakeImpostorAtlas } from '@null3d/impostors';
+export declare function fillEdge(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export { frameDirection } from '@null3d/impostors';
+export declare function keepCover(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export { octahedralAtlas } from '@null3d/impostors';
 export declare function viewFrame(direction: readonly [number, number, number], right: [number, number, number], up: [number, number, number]): void;
