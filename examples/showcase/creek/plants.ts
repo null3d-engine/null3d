@@ -71,9 +71,12 @@ const TUFTED: readonly PlantKind[] = ['rim-conifer', 'clipped-shrub', 'azalea', 
 /** The ground plants with a map of their own and no tint, from the garden's file. */
 const GARDEN_PLANTS: readonly PlantKind[] = [...TUFTED, 'moss-cushion'];
 
-/** The models that the planting draws: each tree's wood and leaves, each ground plant's parts. */
+/** The models that the planting draws: each tree's wood and leaves, and the pines' solid needle pads, with each ground plant's parts. */
 export interface PlantModels {
-	readonly trees: Record<TreeKind, { readonly wood: Part; readonly leaves: Part }>;
+	readonly trees: Record<
+		TreeKind,
+		{ readonly wood: Part; readonly leaves: Part; readonly bodies?: Part }
+	>;
 	readonly plants: Record<PlantKind, readonly Part[]>;
 }
 
@@ -115,7 +118,11 @@ export async function loadPlants(
 			...Object.fromEntries(
 				pineKinds.map((kind) => [
 					kind,
-					{ wood: pine(`${kind}-wood`), leaves: pine(`${kind}-leaves`) },
+					{
+						wood: pine(`${kind}-wood`),
+						leaves: pine(`${kind}-leaves`),
+						bodies: pine(`${kind}-bodies`),
+					},
 				]),
 			),
 			maple: { wood: maple('maple-wood'), leaves: maple('maple-leaves') },
@@ -178,12 +185,13 @@ export function createPlants(
 		batch.markDirty();
 	};
 	const next = random(91);
-	for (const [kind, { wood, leaves }] of Object.entries(models.trees) as [
+	for (const [kind, { wood, leaves, bodies }] of Object.entries(models.trees) as [
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
 		const spots = valley.trees.filter((spot) => spot.kind === kind);
 		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
+		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
 		if (kind !== 'maple') {
 			stand(leaves, spots, swayingPart(sway, leaves, SWAY.needles, true));
 			continue;
