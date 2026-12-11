@@ -669,6 +669,8 @@ class Runners {
 
 	/** Fails every waiting task after the page's task worker did not start, or could not answer. */
 	hostFailed(message: string): void {
+		this.port?.close();
+		this.port = undefined;
 		const error = this.error;
 		if (error) this.fail(message, error);
 		else this.end(new TaskFailure('load', `the engine's task worker did not start: ${message}`));
@@ -715,8 +717,11 @@ class Runners {
 	stop(): void {
 		this.ended = true;
 		this.worker?.terminate();
-		this.port?.close();
-		this.port = undefined;
+		if (this.port) {
+			this.port.onmessage = null;
+			this.port.close();
+			this.port = undefined;
+		}
 		this.unsent.length = 0;
 		// A port that still has a handler can keep these runners, and through them the core's call
 		// and its memory, in a browser that is slow to see that the job worker has gone.
@@ -742,6 +747,7 @@ class Runners {
 		}
 		this.waiting.clear();
 		this.queued.length = 0;
+		this.unsent.length = 0;
 	}
 }
 
