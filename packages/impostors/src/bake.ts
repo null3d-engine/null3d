@@ -103,7 +103,11 @@ export interface ImpostorBakeOptions {
 	 * The samples on each side of a texel, a whole number from 1 to 8; the default is 1. Each texel
 	 * keeps the mean color, normal and depth of the samples that the object covers, and the share of
 	 * all its samples that the object covers as its coverage, so thin leaves and twigs smaller than a
-	 * texel keep their share of the picture instead of showing or vanishing whole.
+	 * texel keep their share of the picture instead of showing or vanishing whole. Each view's
+	 * coverage then scales so that the texels at or past one half, which a card that cuts out at
+	 * the default cutoff keeps, cover as much of the view as the object does. An empty texel beside
+	 * the object takes its neighbours' color, normal and depth with no coverage, so the card's
+	 * filtered edge keeps the object's color.
 	 */
 	readonly samples?: number;
 }
@@ -282,7 +286,9 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			draw(part, cell, direction, right, up, depth, color, surface, scratch);
 	}
 	const resolved =
-		samples === 1 ? { color, surface } : resolve(color, surface, depth, width, height, samples);
+		samples === 1
+			? { color, surface }
+			: resolve(color, surface, depth, width, height, samples, texels);
 	return {
 		atlas,
 		color: { width, height, data: resolved.color },
@@ -305,6 +311,7 @@ function resolve(
 	width: number,
 	height: number,
 	samples: number,
+	texels: number,
 ): { color: Uint8Array; surface: Uint8Array } {
 	const outColor = new Uint8Array(width * height * 4);
 	const outSurface = new Uint8Array(width * height * 4);
@@ -358,7 +365,132 @@ function resolve(
 			);
 			outSurface.set(out, t4);
 		}
+	for (let bottom = 0; bottom < height; bottom += texels)
+		for (let left = 0; left < width; left += texels) {
+			keepCover(outColor, outSurface, width, left, bottom, texels);
+			for (let ring = 0; ring < EDGE_RINGS; ring++)
+				fillEdge(outColor, outSurface, width, left, bottom, texels);
+		}
 	return { color: outColor, surface: outSurface };
+}
+
+/** The coverage at or past which a card that cuts out at the default cutoff keeps a point. */
+const CUT = 128;
+
+/** The rings of empty texels around the object that take its neighbours' color. */
+const EDGE_RINGS = 2;
+
+/** The points on each side of a texel at which the coverage step reads a view's filtered coverage. */
+const COVER_POINTS = 4;
+
+/**
+ * Scales one view's coverage so that the card, cut out at one half, covers as much of the view as
+ * the object does, as coverage-preserving mipmaps do. The card reads its coverage through a
+ * bilinear filter, which thins a scattered pattern, so the step measures the cut's cover at a grid
+ * of points between the texels as that filter reads them, with no coverage past the view's edge.
+ * The scale puts the cut at the point that ranks at the object's covered share.
+ */
+export function keepCover(
+	color: Uint8Array,
+	surface: Uint8Array,
+	width: number,
+	left: number,
+	bottom: number,
+	texels: number,
+): void {
+	let sum = 0;
+	for (let y = bottom; y < bottom + texels; y++)
+		for (let x = left; x < left + texels; x++) sum += color[(y * width + x) * 4 + 3] as number;
+	if (sum === 0) return;
+	const alpha = (x: number, y: number): number =>
+		x < 0 || y < 0 || x >= texels || y >= texels
+			? 0
+			: (color[((bottom + y) * width + left + x) * 4 + 3] as number);
+	const side = texels * COVER_POINTS;
+	const points = new Float32Array(side * side);
+	let count = 0;
+	for (let py = 0; py < side; py++) {
+		// A point's place in texels, measured from the first texel's middle.
+		const fy = (py + 0.5) / COVER_POINTS - 0.5;
+		const y0 = Math.floor(fy);
+		const ty = fy - y0;
+		for (let px = 0; px < side; px++) {
+			const fx = (px + 0.5) / COVER_POINTS - 0.5;
+			const x0 = Math.floor(fx);
+			const tx = fx - x0;
+			const low = alpha(x0, y0) * (1 - tx) + alpha(x0 + 1, y0) * tx;
+			const high = alpha(x0, y0 + 1) * (1 - tx) + alpha(x0 + 1, y0 + 1) * tx;
+			const value = low * (1 - ty) + high * ty;
+			if (value > 0) points[count++] = value;
+		}
+	}
+	const wanted = Math.min(count, Math.round((sum / 255) * COVER_POINTS * COVER_POINTS));
+	if (wanted === 0) return;
+	const ranked = points.subarray(0, count).sort();
+	const scale = CUT / (ranked[count - wanted] as number);
+	for (let y = bottom; y < bottom + texels; y++)
+		for (let x = left; x < left + texels; x++) {
+			const t4 = (y * width + x) * 4 + 3;
+			const kept = Math.min(255, Math.round((color[t4] as number) * scale));
+			color[t4] = kept;
+			surface[t4] = kept;
+		}
+}
+
+/**
+ * Gives each empty texel of one view that touches a covered or filled one the mean color, normal
+ * and depth of those neighbours, with no coverage.
+ */
+export function fillEdge(
+	color: Uint8Array,
+	surface: Uint8Array,
+	width: number,
+	left: number,
+	bottom: number,
+	texels: number,
+): void {
+	const filled: [number, number[], number[]][] = [];
+	for (let y = bottom; y < bottom + texels; y++)
+		for (let x = left; x < left + texels; x++) {
+			const at = (y * width + x) * 4;
+			if (color[at + 3] !== 0 || hasColor(color, surface, at)) continue;
+			const sums = [0, 0, 0, 0, 0, 0];
+			let count = 0;
+			for (let dy = -1; dy <= 1; dy++)
+				for (let dx = -1; dx <= 1; dx++) {
+					const nx = x + dx;
+					const ny = y + dy;
+					if (nx < left || ny < bottom || nx >= left + texels || ny >= bottom + texels) continue;
+					const near = (ny * width + nx) * 4;
+					if (color[near + 3] === 0 && !hasColor(color, surface, near)) continue;
+					for (let k = 0; k < 3; k++) {
+						sums[k] = (sums[k] as number) + (color[near + k] as number);
+						sums[k + 3] = (sums[k + 3] as number) + (surface[near + k] as number);
+					}
+					count++;
+				}
+			if (count === 0) continue;
+			filled.push([
+				at,
+				sums.slice(0, 3).map((v) => Math.round(v / count)),
+				sums.slice(3).map((v) => Math.round(v / count)),
+			]);
+		}
+	for (const [at, rgb, code] of filled) {
+		color.set(rgb, at);
+		surface.set(code, at);
+		// A filled texel whose values are all zero takes the least depth step, so the next ring
+		// counts it as filled.
+		if (surface[at] === 0 && surface[at + 1] === 0 && surface[at + 2] === 0) surface[at + 2] = 1;
+	}
+}
+
+/** True for a texel that holds a color or a surface: a covered one, or one that a ring filled. */
+function hasColor(color: Uint8Array, surface: Uint8Array, at: number): boolean {
+	return (
+		(color[at] as number) + (color[at + 1] as number) + (color[at + 2] as number) > 0 ||
+		(surface[at] as number) + (surface[at + 1] as number) + (surface[at + 2] as number) > 0
+	);
 }
 
 /** The values that one cell's draw needs. */

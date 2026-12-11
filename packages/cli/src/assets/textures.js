@@ -29,6 +29,9 @@ const COLOR_SLOTS = new Set([
 /** Images that the encoder reads. */
 const ENCODED_TYPES = new Set(['image/png', 'image/jpeg']);
 
+/** glTF's repeat wrap mode, by its WebGL number: the wrap of a texture whose sampler names none. */
+const REPEAT = 10497;
+
 /**
  * How the tool chooses texture formats: `size` encodes color and data maps in ETC1S, and `high`
  * in UASTC. Normal maps take UASTC either way, since ETC1S blurs their detail.
@@ -59,7 +62,78 @@ const ENCODED_TYPES = new Set(['image/png', 'image/jpeg']);
  *   the tool keeps.
  * @property {number} bytes The file's size.
  * @property {number} ms The encode's time, or 0 for a texture that took none.
+ * @property {boolean} [painted] True for a texture that the card step painted, which fills its own
+ *   empty texels.
  */
+
+/**
+ * The extras field that marks a texture that the tool's card step painted. The step fills each
+ * one's empty texels with the values beside them, so they take no padding. The base color map's
+ * mark holds `cutoff`, the alpha from which a texel counts as covered, and its mip levels keep that
+ * cover. The field stays in the file between runs of the tool, and the encode takes it off.
+ */
+export const PAINTED_FIELD = 'NULL3D_painted';
+
+/**
+ * Marks a texture as one that the card step painted, with the cutoff whose cover its mip levels
+ * keep, if any.
+ *
+ * @param {Texture} texture
+ * @param {number} [cutoff]
+ */
+export function markPainted(texture, cutoff) {
+	texture.setExtras({
+		...texture.getExtras(),
+		[PAINTED_FIELD]: cutoff === undefined ? {} : { cutoff },
+	});
+}
+
+/**
+ * Takes the card step's marks off the textures, and gives each painted texture's cutoff, or null
+ * for one whose mip levels keep no cover.
+ *
+ * @param {Iterable<Texture>} textures
+ * @returns {Map<Texture, number | null>}
+ */
+function takePainted(textures) {
+	/** @type {Map<Texture, number | null>} */
+	const marks = new Map();
+	for (const texture of textures) {
+		const { [PAINTED_FIELD]: mark, ...rest } = /** @type {Record<string, any>} */ (
+			texture.getExtras()
+		);
+		if (mark === undefined) continue;
+		marks.set(texture, typeof mark?.cutoff === 'number' ? mark.cutoff : null);
+		texture.setExtras(rest);
+	}
+	return marks;
+}
+
+/**
+ * The wrap modes with which the first material that reads a texture as its base color samples it,
+ * as glTF's numbers for them: repeat when none does.
+ *
+ * @param {Document} doc
+ * @param {Texture} texture
+ */
+function baseColorWrap(doc, texture) {
+	const material = doc
+		.getRoot()
+		.listMaterials()
+		.find((m) => m.getBaseColorTexture() === texture);
+	const info = material?.getBaseColorTextureInfo();
+	return { wrapS: info?.getWrapS() ?? REPEAT, wrapT: info?.getWrapT() ?? REPEAT };
+}
+
+/**
+ * What a material slot's texture holds: a tangent-space normal map, sRGB colors, or any other
+ * linear values.
+ *
+ * @param {string} slot
+ * @returns {TextureKind}
+ */
+export const slotKind = (slot) =>
+	/normal/i.test(slot) ? 'normal' : COLOR_SLOTS.has(slot) ? 'color' : 'data';
 
 /**
  * The slot kind of each place that reads a texture.
@@ -73,12 +147,7 @@ function usesOf(doc, texture) {
 		.getGraph()
 		.listParentEdges(texture)
 		.filter((edge) => edge.getName() !== 'textures')
-		.map((edge) => {
-			const slot = edge.getName();
-			/** @type {TextureKind} */
-			const kind = /normal/i.test(slot) ? 'normal' : COLOR_SLOTS.has(slot) ? 'color' : 'data';
-			return { parent: edge.getParent(), kind };
-		});
+		.map((edge) => ({ parent: edge.getParent(), kind: slotKind(edge.getName()) }));
 }
 
 /**
@@ -272,7 +341,8 @@ const fileName = (bytes) => `${bytesHash(bytes).slice(0, 16)}.ktx2`;
  * Encodes every PNG and JPEG texture of a model as a KTX2 file, and gives the model each file's
  * address in place of its image. KTX2 images that the model had move to files too. Other images
  * stay as they are. The same image read in the same way encodes once. Unless told not to, the
- * metal-rough maps of materials with normal maps take the roughness bake, in UASTC.
+ * metal-rough maps of materials with normal maps take the roughness bake, in UASTC. A base color
+ * map that the card step painted takes mip levels that keep its cut-out cover, in UASTC too.
  *
  * With padding, each texture's gutter takes its islands' colors before the encode makes its mip
  * levels. A KTX2 image of Basis Universal data whose gutter the fill changes encodes again from
@@ -300,6 +370,7 @@ export async function encodeTextures(
 	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map(), images },
 ) {
 	const kinds = textureKinds(doc, coverage);
+	const painted = takePainted(kinds.keys());
 	/** @type {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }} */
 	const { bakes, skipped } = roughnessBake
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
@@ -337,8 +408,13 @@ export async function encodeTextures(
 							: 'texture padding is off',
 				);
 			if (mimeType !== 'image/ktx2' && !ENCODED_TYPES.has(mimeType)) return undefined;
+			const cutoff = painted.get(texture);
+			const keepCover =
+				typeof cutoff === 'number' && mimeType !== 'image/ktx2'
+					? { cutoff, ...baseColorWrap(doc, texture) }
+					: undefined;
 			// A KTX2 input keeps its own format, so a second encode neither grows nor shrinks it.
-			const codec = plan ? 'uastc' : (inputCodec ?? codecFor(kind, quality));
+			const codec = plan || keepCover ? 'uastc' : (inputCodec ?? codecFor(kind, quality));
 			const bake = plan && {
 				bytes: /** @type {Uint8Array} */ (plan.normal.getImage()),
 				mimeType: plan.normal.getMimeType(),
@@ -358,6 +434,7 @@ export async function encodeTextures(
 				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
 				...(images && { imageKey: images.keyOf(image) }),
+				...(keepCover && { keepCover }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
 			/** @type {TextureRecord} */
@@ -376,6 +453,7 @@ export async function encodeTextures(
 				gutter: encoded.gutter,
 				bytes: encoded.ktx2.byteLength,
 				ms: encoded.ms,
+				...(painted.has(texture) && { painted: true }),
 			};
 			return { texture, record, ktx2: encoded.ktx2, unbaked: unbaked(encoded.unbaked) };
 		}),
@@ -558,7 +636,7 @@ function copyCoverage(coverage, source, copy) {
 const WRAP_CODES = new Map([
 	[33071, WRAP.clamp],
 	[33648, WRAP.mirror],
-	[10497, WRAP.repeat],
+	[REPEAT, WRAP.repeat],
 ]);
 
 /**

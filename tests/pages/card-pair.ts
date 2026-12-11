@@ -16,7 +16,20 @@ const scale = params.get('scale') ?? '1';
 const roughness = params.get('roughness');
 const WHITE = 0.0;
 /** The sketch's own queries, passed through as the page got them. */
-const forwarded = ['level', 'tilt', 'turn', 'shadows']
+const forwarded = [
+	'level',
+	'tilt',
+	'turn',
+	'shadows',
+	'views',
+	'thin',
+	'thinpx',
+	'floor',
+	'band',
+	'pull',
+	'src',
+	'reach',
+]
 	.filter((name) => params.has(name))
 	.map((name) => `&${name}=${params.get(name)}`)
 	.join('');

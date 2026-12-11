@@ -23,14 +23,28 @@ import {
 	type ImpostorBatch,
 } from '@null3d/impostors';
 import { createWind, type Wind } from '@null3d/wind';
-import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/blender-models';
+import {
+	type Stand,
+	type SwayLook,
+	standPart,
+	swayingLevels,
+	swayingPart,
+} from '../../lib/blender-models';
 import { markPlant } from '../../lib/layers';
+import { thinLeaves } from '../../lib/leaf-thinning';
 import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
 import { inCore } from './ground';
 import { beachShare, golfShare, inland, townShare } from './island';
 import { type Build, build, type Color, cypress, finish, quad, shrub } from './kit';
-import { loadPlants, type Plant, type PlantCard, type PlantKind, type Species } from './models';
+import {
+	loadPlants,
+	type Plant,
+	type PlantCard,
+	type PlantKind,
+	type Species,
+	THIN_PIXELS,
+} from './models';
 import {
 	CYPRESS,
 	canopyAt,
@@ -629,7 +643,13 @@ export async function createTrees(
 		spires = true,
 		wind: shared,
 		load,
-	}: { spires?: boolean; wind?: Wind; load?: LoadGltfOptions } = {},
+		thin = { on: false },
+	}: {
+		spires?: boolean;
+		wind?: Wind;
+		load?: LoadGltfOptions;
+		thin?: { on: boolean; pixels?: number; pull?: number; fade?: boolean };
+	} = {},
 ): Promise<{ update(): void; wind: Wind }> {
 	const preset = ctx.quality.preset;
 	const { kept, fills } = treeStands(ctx);
@@ -644,8 +664,10 @@ export async function createTrees(
 	const noBandFade = () => {
 		if (ctx.quality.settings.lodFade) void ctx.quality.set({ lodFade: false });
 	};
-	noBandFade();
-	ctx.quality.onChange(noBandFade);
+	if (!thin.fade) {
+		noBandFade();
+		ctx.quality.onChange(noBandFade);
+	}
 	const { species, cypress: cypressModel } = await loadPlants(ctx, load);
 	/**
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
@@ -654,12 +676,14 @@ export async function createTrees(
 	const plant = (kind: PlantKind, model: Plant, stands: readonly Stand[], handOver: number) => {
 		if (stands.length === 0) return;
 		const { wood, leaves, card } = model;
-		// A level hands over through a dithered band unless its own `fade` says otherwise. The
-		// plants' file carries errors written by hand, so every level dithers, and the pattern
-		// spreads across a whole crown at the switch. The levels differ by less than a pixel at the
-		// distances they switch, so a cut at once keeps the crown whole.
-		const { levels } = leaves.mesh;
-		const drawn = levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
+		// A level that dithers through its hand-over band spreads the pattern across a whole crown.
+		// The leaves' lower levels are group cards that keep the crown's outline, its cover and its
+		// leaves' size, so a cut at once keeps the crown whole. They draw their group cards' picture,
+		// which sways as the full leaves do.
+		const drawn = swayingLevels(sway, leaves, SWAY[kind], true).slice(
+			0,
+			LEVELS_DRAWN[ctx.quality.preset],
+		);
 		if (drawn.length > 0) {
 			const reach = LEVEL_REACH[ctx.quality.preset];
 			leaves.mesh.setLevels(
@@ -683,7 +707,17 @@ export async function createTrees(
 		// roughness.
 		const bark = { ...SWAY[kind], rustle: 0, roughness: 1 };
 		const woodMaterial = swayingPart(sway, wood, bark, false);
-		const leavesMaterial = swayingPart(sway, leaves, SWAY[kind], true);
+		// Thinning leaves sort their cards by rank and drop them past the distances where the
+		// material has shrunk them away.
+		const pixels = thin.pixels ?? THIN_PIXELS[kind];
+		const thinned = thin.on
+			? thinLeaves(ctx, leaves, {
+					...(pixels !== undefined && { pixels }),
+					...(thin.pull !== undefined && { pull: thin.pull }),
+				})
+			: undefined;
+		const leafPart = thinned?.part ?? leaves;
+		const leavesMaterial = swayingPart(sway, leafPart, SWAY[kind], true, thinned?.thin);
 		// The cards stand behind every group, at full coverage before the earliest switch. Each
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
@@ -691,7 +725,7 @@ export async function createTrees(
 		const groups = handOverGroups(stands, handOver);
 		for (const { stands: own, switchDistance } of groups) {
 			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
-			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
+			handOverMeshes(markPlant(standPart(ctx, leafPart, own, leavesMaterial)), switchDistance);
 		}
 		const earliest = groups[0]?.switchDistance;
 		if (earliest !== undefined) handOverCards(cards.batch, earliest);

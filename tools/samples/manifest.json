@@ -5788,73 +5788,73 @@
 			"files": [
 				{
 					"path": "sources/showcase/island/cypress-card-color.png",
-					"bytes": 312113,
-					"sha256": "00fd8d227ef2130ab3603f42792ab29465a48aa846ca81b63ea22a4d7e75e61f"
+					"bytes": 440942,
+					"sha256": "f99da08d35c29a4c3b48e4544fa08c81a7e1df4a02775eb85d65b4f7f0241bcf"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-surface.png",
-					"bytes": 458101,
-					"sha256": "fd5630253601182b5597c68e73a9a401e31e080a646e6b30a6f11b218ce98a67"
+					"bytes": 608641,
+					"sha256": "62a129e8b47583173baf9880a6e36d8c4e385ddcdd2c32b405421cd074dbcd16"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color.png",
-					"bytes": 194067,
-					"sha256": "89bfe7ab0a7b0ee37e4342fe67f1ac4543bcc6b22ddccdf7b6de8d0ad5e20908"
+					"bytes": 284736,
+					"sha256": "143542dca22cc00e68f9a06ec4aac09f56315aff0b4dbe4def6535a816c878f5"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-surface.png",
-					"bytes": 299626,
-					"sha256": "6bb332206e89285468ca9eddb9daee03f9e23258da48f02bceda8e30ab3d586c"
+					"bytes": 424444,
+					"sha256": "70d52a8202148710faa03a3614423ae4927ef2ffd7453173f018a01d1ab61098"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color.png",
-					"bytes": 190493,
-					"sha256": "cfc0e7d834356b902321d41c2dbbb50a47aab8d34c6cc049721d92ac7b27149f"
+					"bytes": 356958,
+					"sha256": "0d8caa5099d91f5eae217b89e833df00c484fe16d4a82246e8aefe5664f507e7"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-surface.png",
-					"bytes": 280599,
-					"sha256": "b3ac06f555ef60d82f3ef3e02328b4e1f313bd11d42891b241d6e73661b3493a"
+					"bytes": 419796,
+					"sha256": "b19786965be8286cc52a5c0312713a7631d746cdfc087277be26e46c54af0c1a"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color.png",
-					"bytes": 151701,
-					"sha256": "3ba4d29f03b0099bebbefa7fc55303abb009b9c4f62623a75e7a1e6de8f1641e"
+					"bytes": 300250,
+					"sha256": "3f9cf1d1cb75a652107ac73b39a01cc730637e8b1f4a4d0133b7adb0bbb63149"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-surface.png",
-					"bytes": 201207,
-					"sha256": "3dbb81a4018e18211b166a6b999c5771ea9c9be2b8d91bb8791d044ac1b55416"
+					"bytes": 350523,
+					"sha256": "5a50dc474e5c43acf48461077973bd784ee9794e1d75b6a811afa5434a692290"
 				},
 				{
 					"path": "sources/showcase/island/shrubs-cards.json",
-					"bytes": 210,
-					"sha256": "c8091055c4af3a5f844c7b785f3a14bb2b64d0710d658eae9c4643ce834b095c"
+					"bytes": 211,
+					"sha256": "8d0eadecbe198308f4e93ad6f8606e3a388ece6daa0c4e222959eb18cc98ffc8"
 				},
 				{
 					"path": "sources/showcase/island/shrubs.glb",
-					"bytes": 226160,
-					"sha256": "0caa7f22f5dc70dedbd90d63a623929e6204221911d9a21800f74df3e5bfb932"
+					"bytes": 198956,
+					"sha256": "5c0cdb0bf481d9d7fe4f7790217a9531bb397fc7ce41047df8570e321fc3a463"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color.png",
-					"bytes": 135130,
-					"sha256": "467efc3997cb655074e93c57360e62eccccf34890904363ccc52dc98aabdfa52"
+					"bytes": 229698,
+					"sha256": "a13cf5e6ef8920fe4af0fb842951ad86c9e2490551d8eb6bd777e66bab81c1ed"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-surface.png",
-					"bytes": 180366,
-					"sha256": "105485fed150dc834712d15be61e3a649620c259120b8003c25bac56f80eb097"
+					"bytes": 306901,
+					"sha256": "4b2ff808000fe341aafb218067cf1cc498908d98535cdcb67554fb2d5942c23a"
 				},
 				{
 					"path": "sources/showcase/island/trees-cards.json",
-					"bytes": 654,
-					"sha256": "dc98516989103a83934f353866a44f1a8d9e7917a1647ee2f3ff307e1981ab20"
+					"bytes": 648,
+					"sha256": "8124cc14d23b41abd353c800f5ce1bc49e4667de3b1431a6cb32e2cf7982a697"
 				},
 				{
 					"path": "sources/showcase/island/trees.glb",
-					"bytes": 1506068,
-					"sha256": "2efa2a9d47fb7df649beb882b976a7a567b7f06d34d4d0b00f5f81e948b9d31c"
+					"bytes": 1387508,
+					"sha256": "5d574446456941dca861fa80fbe4fd0088ed07842952a177b492cc58dd44b9b9"
 				}
 			]
 		},

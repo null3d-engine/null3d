@@ -327,6 +327,27 @@ function hexOf(hex: string): [number, number, number] {
 const params = new URL(import.meta.url).searchParams;
 
 /**
+ * How the trees' leaf cards thin with distance: `?thin=off` draws every card at every distance,
+ * `?thinpx=` sets the pixels a card spans where its crown starts to thin, and `?fade=on` hands the
+ * meshes over to their far cards through the engine's dithered band.
+ */
+const thinOptions = {
+	on: params.get('thin') !== 'off',
+	...(params.has('thinpx') && { pixels: Number(params.get('thinpx')) }),
+	...(params.has('pull') && { pull: Number(params.get('pull')) }),
+	fade: params.get('fade') === 'on',
+};
+/**
+ * `?src=<port>` draws the plants from the build that another server on this host serves, and
+ * `?still` holds the camera at the route's starting time.
+ */
+const plantsPort = params.get('src');
+(globalThis as { islandPlantsFrom?: string }).islandPlantsFrom = plantsPort
+	? `${location.protocol}//${location.hostname}:${plantsPort}`
+	: undefined;
+const still = params.has('still');
+
+/**
  * The load options of the live page's models: a later residency group, whose textures upload after
  * the first view's, and a progressive first map, so each model joins with reduced maps and gains its
  * full detail over the frames that follow. A held frame, a replay and `?grown` load the models in
@@ -629,7 +650,7 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
-			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
+			void createTrees(ctx, camera, { spires: false, wind, load: LATER, thin: thinOptions })
 				.then(
 					(grown) => {
 						trees = grown;
@@ -643,7 +664,7 @@ export default defineSketch(
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {
-			trees = await createTrees(ctx, camera, { wind });
+			trees = await createTrees(ctx, camera, { wind, thin: thinOptions });
 			sound.setWind(trees.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
 			// landmarks beside the model ones.
@@ -665,6 +686,7 @@ export default defineSketch(
 				ambient.setGroundColor(ambientNow.ground);
 				ambient.setIntensity(ambientNow.intensity);
 				controls.update(t);
+				if (still) film.select(String(routeStart(params)));
 				film.update(dt);
 				const lens = controls.lens();
 				if (lens) post.set(lens);

@@ -47,6 +47,8 @@ import { lightUvLines } from './light-uv-check.js';
  * @property {number} lodMeshes Meshes with levels of detail.
  * @property {number[]} lodTriangles The triangles of each mesh's levels, the full meshes first,
  *   added up level by level: the second figure adds each mesh's first lower level.
+ * @property {{ mesh: string, material: string, reason: string }[]} thinnedCards The lists of leaf
+ *   cards whose levels keep every second card in place of group cards, and why.
  * @property {ClusterSummary} clusters The trees of cluster patches: the meshes, the patches, the
  *   leaf patches, the triangles that every patch adds up to against the base mesh's, and the
  *   bytes that the trees take.
@@ -62,11 +64,12 @@ import { lightUvLines } from './light-uv-check.js';
  * @property {string[]} partialBlocks Textures that the model had as KTX2 files whose sides are
  *   not whole blocks of 4 texels, which the engine loads uncompressed.
  * @property {TextureGroup[]} textureGroups
- * @property {{ texels: number, gutter: number | null, unpadded: string[] }} texturePadding The
+ * @property {{ texels: number, gutter: number | null, unpadded: string[], painted: string[] }} texturePadding The
  *   ring of texels that the textures' UV islands got, or 0 when none got one; the share of their
  *   source images' texels that lay outside every island, or null when the tool looked at none;
  *   and, with padding on, the textures whose gutter the tool left as it was, since no triangle
- *   reads them or their KTX2 files stay as they are.
+ *   reads them or their KTX2 files stay as they are, and the textures that the card step painted,
+ *   which fills their empty texels itself.
  * @property {TextureBytes[]} textureBytes Each texture's GPU memory, in the order of `textures`.
  * @property {{ etc2: number, bc7: number, rgba8: number }} textureMemory The textures' GPU
  *   memory in bytes with every mip level: where the GPU takes ETC2 and ASTC, as phones, tablets
@@ -481,6 +484,7 @@ export function modelReport(
 		vertices: [...positions].reduce((sum, a) => sum + /** @type {any} */ (a).getCount(), 0),
 		lodMeshes: levels.length,
 		lodTriangles: levelTriangles(levels),
+		thinnedCards: levels.flatMap((mesh) => mesh.thinned ?? []),
 		clusters,
 		stages: [...stages].map(([name, bytes]) => ({
 			name,
@@ -523,8 +527,11 @@ function paddingOf(textures, padding) {
 		gutter: texels > 0 ? gutter / texels : null,
 		unpadded:
 			padding > 0
-				? textures.filter((t) => t.gutter === null && t.padding === 0).map((t) => t.name)
+				? textures
+						.filter((t) => t.gutter === null && t.padding === 0 && !t.painted)
+						.map((t) => t.name)
 				: [],
+		painted: padding > 0 ? textures.filter((t) => t.painted).map((t) => t.name) : [],
 	};
 }
 
@@ -546,8 +553,22 @@ export function shownBytes(bytes) {
  */
 const meshes = (count) => counted(count, 'mesh', 'meshes');
 
-/** The most meshes without a blocker whose reasons the terminal lists. */
+/** The most entries of a list of names or reasons that the terminal shows. */
 const LISTED_REASONS = 5;
+
+/**
+ * A heading line, then a line for each of the first entries with its name and reason, and how many
+ * more there are.
+ *
+ * @param {string} heading
+ * @param {readonly { name: string, reason: string }[]} entries
+ * @returns {string[]}
+ */
+const reasonLines = (heading, entries) => [
+	`  ${heading}:`,
+	...entries.slice(0, LISTED_REASONS).map(({ name, reason }) => `    ${name}: ${reason}`),
+	...(entries.length > LISTED_REASONS ? [`    and ${entries.length - LISTED_REASONS} more`] : []),
+];
 
 /**
  * The report's lines for blockers and stored trees.
@@ -561,19 +582,32 @@ function spatialLines({ blockers, blockerTriangles, ownBlockers, noBlocker, tree
 		lines.push(`  blockers for ${meshes(blockers)}: ${counted(blockerTriangles, 'triangle')}`);
 	if (ownBlockers > 0)
 		lines.push(`  ${meshes(ownBlockers)} block with their own triangles, as their settings ask`);
-	if (noBlocker.length > 0) {
-		lines.push(`  no blocker for ${meshes(noBlocker.length)}:`);
-		for (const { mesh, reason } of noBlocker.slice(0, LISTED_REASONS))
-			lines.push(`    ${mesh || 'a mesh with no name'}: ${reason}`);
-		if (noBlocker.length > LISTED_REASONS)
-			lines.push(`    and ${noBlocker.length - LISTED_REASONS} more`);
-	}
+	if (noBlocker.length > 0)
+		lines.push(
+			...reasonLines(
+				`no blocker for ${meshes(noBlocker.length)}`,
+				noBlocker.map(({ mesh, reason }) => ({ name: mesh || 'a mesh with no name', reason })),
+			),
+		);
 	if (trees > 0)
 		lines.push(
 			`  stored trees for raycasts in ${counted(trees, 'part')}: ${shownBytes(treeBytes)} before compression`,
 		);
 	return lines;
 }
+
+/**
+ * Texture names as the report lists them: the first few, and how many more.
+ *
+ * @param {readonly string[]} names
+ */
+const listed = (names) =>
+	`${names
+		.slice(0, LISTED_REASONS)
+		.map((n) => n || 'a texture with no name')
+		.join(
+			', ',
+		)}${names.length > LISTED_REASONS ? ` and ${names.length - LISTED_REASONS} more` : ''}`;
 
 /**
  * The report's lines for the roughness bake and for textures that load uncompressed.
@@ -583,30 +617,32 @@ function spatialLines({ blockers, blockerTriangles, ownBlockers, noBlocker, tree
  */
 function textureNotes({ textures, unbaked, partialBlocks, texturePadding }) {
 	const lines = [];
-	const { texels, gutter, unpadded } = texturePadding;
+	const { texels, gutter, unpadded, painted } = texturePadding;
 	if (gutter !== null)
 		lines.push(
 			`  texture padding: ${texels > 0 ? `${counted(texels, 'texel')} of ring, then the rest filled` : 'none needed'}; ${(100 * gutter).toFixed(1)}% of the source texels lay between UV islands`,
 		);
 	if (unpadded.length > 0)
 		lines.push(
-			`  no padding for ${counted(unpadded.length, 'texture')}, since no triangle reads them or their KTX2 files stay as they are: ${unpadded
-				.slice(0, LISTED_REASONS)
-				.map((n) => n || 'a texture with no name')
-				.join(
-					', ',
-				)}${unpadded.length > LISTED_REASONS ? ` and ${unpadded.length - LISTED_REASONS} more` : ''}`,
+			`  no padding for ${counted(unpadded.length, 'texture')}, since no triangle reads them or their KTX2 files stay as they are: ${listed(unpadded)}`,
+		);
+	if (painted.length > 0)
+		lines.push(
+			`  no padding for ${counted(painted.length, 'texture')} that the card step painted, since the step fills empty texels itself: ${listed(painted)}`,
 		);
 	const baked = textures.filter((t) => t.baked).length;
 	if (baked > 0)
 		lines.push(`  roughness levels baked from normal maps: ${counted(baked, 'texture')}`);
-	if (unbaked.length > 0) {
-		lines.push(`  no roughness bake for ${counted(unbaked.length, 'material')}:`);
-		for (const { material, reason } of unbaked.slice(0, LISTED_REASONS))
-			lines.push(`    ${material || 'a material with no name'}: ${reason}`);
-		if (unbaked.length > LISTED_REASONS)
-			lines.push(`    and ${unbaked.length - LISTED_REASONS} more`);
-	}
+	if (unbaked.length > 0)
+		lines.push(
+			...reasonLines(
+				`no roughness bake for ${counted(unbaked.length, 'material')}`,
+				unbaked.map(({ material, reason }) => ({
+					name: material || 'a material with no name',
+					reason,
+				})),
+			),
+		);
 	for (const name of partialBlocks)
 		lines.push(
 			`  ${name || 'a texture with no name'}: its KTX2 file's sides are not whole blocks of 4 texels, so the engine loads it uncompressed. Give the tool its PNG or JPEG source instead`,
@@ -706,6 +742,17 @@ export function reportLines(report) {
 	if (report.lodMeshes > 0)
 		lines.push(
 			`  levels of detail for ${meshes(report.lodMeshes)}: ${report.lodTriangles.map((n) => n.toLocaleString('en-US')).join(', ')} triangles`,
+		);
+	const thinned = report.thinnedCards;
+	if (thinned.length > 0)
+		lines.push(
+			...reasonLines(
+				`no group cards for ${counted(thinned.length, 'list')} of cards, whose levels keep every second card`,
+				thinned.map(({ mesh, material, reason }) => ({
+					name: `${mesh || 'a mesh with no name'}, ${material || 'a material with no name'}`,
+					reason,
+				})),
+			),
 		);
 	if (report.clusters.meshes > 0)
 		lines.push(

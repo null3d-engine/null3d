@@ -381,6 +381,7 @@ export type {
 	VertexArray,
 	VertexValues,
 } from './scene/resources';
+export { type ReadMeshArrays, readMeshArrays } from './scene/mesh-read';
 export type {
 	AmbientLight,
 	AmbientLightOptions,

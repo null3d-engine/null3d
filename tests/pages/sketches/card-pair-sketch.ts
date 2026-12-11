@@ -2,12 +2,23 @@
 // octahedral card baked from it. ?kind=, ?mode=, ?dist= and ?scale=. ?level= draws one level of the
 // mesh at every distance, from 0 for the full plant, where the scene picks it by distance. ?tilt=
 // and ?turn= set the camera's height and heading in degrees, and ?shadows=on lets the sun cast.
-import { type Camera, defineSketch } from '@null3d/engine';
+import { type Camera, defineSketch, type MeshLevel } from '@null3d/engine';
 import { createImpostors } from '@null3d/impostors';
 import { createWind } from '@null3d/wind';
-import { type Part, partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
+import {
+	type Part,
+	partsOf,
+	standPart,
+	swayingLevels,
+	swayingPart,
+} from '../../../examples/lib/blender-models';
+import { thinLeaves } from '../../../examples/lib/leaf-thinning';
 import { createSway } from '../../../examples/lib/sway';
-import { loadPlantCard, type PlantKind } from '../../../examples/showcase/island/models';
+import {
+	loadPlantCard,
+	type PlantKind,
+	THIN_PIXELS,
+} from '../../../examples/showcase/island/models';
 
 /** The crown's height above the foot, for the plants the check draws. */
 const CROWN_HEIGHT: Record<string, number> = {
@@ -37,13 +48,22 @@ const size = number('scale', 1);
 /** The roughness that the card lights with, or the material's default when the query gives none. */
 const roughness = params.has('roughness') ? number('roughness', 1) : undefined;
 /** The file that holds this plant: the oleander is in the shrubs file, the rest in the trees file. */
-const glb = `/samples/sources/showcase/island/${kind === 'oleander' ? 'shrubs' : 'trees'}.glb`;
+/**
+ * ?src= names another server to load the plant's file from, such as one that serves another build
+ * of it, and ?reach= stretches the leaves' level errors as the island's preset does.
+ */
+const glb = `${params.get('src') ?? ''}/samples/sources/showcase/island/${kind === 'oleander' ? 'shrubs' : 'trees'}.glb`;
+const reach = number('reach', 1);
 /** The one level that the mesh draws, or undefined to pick it by distance as the scene does. */
 const level = params.has('level') ? Math.max(0, Math.round(number('level', 0))) : undefined;
 /** The camera's heading round the plant and its height above the crown, in degrees. */
 const turn = (number('turn', 45) * Math.PI) / 180;
 const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefined;
 const shadows = params.get('shadows') === 'on';
+/** ?thin=on thins the leaf cards with distance; ?thinpx=, ?floor= and ?band= tune it. */
+const thinning = params.get('thin') === 'on';
+/** The views that the card blends: 1 draws the nearest alone, and any other value blends three. */
+const views = Number(params.get('views'));
 
 function poseFor(camera: Camera, crownY: number): void {
 	// Without a tilt the camera rises by a share of its distance, as the card check has always
@@ -74,7 +94,7 @@ export default defineSketch(async (ctx) => {
 		// The card that the scene's far copies draw: the atlases that the build baked from this plant.
 		const card = await loadPlantCard(ctx, kind === 'oleander' ? 'shrubs' : 'trees', kind);
 		if (!card) throw new Error(`the samples hold no baked card for ${kind}`);
-		createImpostors(ctx, {
+		const cards = createImpostors(ctx, {
 			color: card.color,
 			surface: card.surface,
 			atlas: card.atlas,
@@ -87,44 +107,69 @@ export default defineSketch(async (ctx) => {
 			receiveShadows: shadows,
 			...(roughness !== undefined && { roughness }),
 		});
+		if (views === 1) cards.setViews(1);
 		ctx.page.post('ready', { kind, mode, distance });
 		return { onUpdate() {} };
 	}
 	const prefab = await assets.loadGltf(glb);
 	const part = partsOf(prefab);
-	/** A part as one of its levels draws it: the level's mesh in the part's place, or the part. */
+	/**
+	 * A part as one of its levels draws it: the level's mesh in the part's place, with the textures
+	 * of the last material that a level up to it names, or the part.
+	 */
 	const atLevel = (named: Part): Part => {
 		if (level === undefined || level === 0) return named;
 		const chosen = named.mesh.levels[level - 1];
 		if (!chosen) throw new Error(`${named.name} has no level ${level}`);
-		return { ...named, mesh: chosen.mesh };
+		const maps = named.levelMaps.slice(0, level).findLast((own) => own !== undefined);
+		return { ...named, mesh: chosen.mesh, maps: maps ?? named.maps, levelMaps: [] };
 	};
 	const model = {
 		wood: atLevel(part(`${kind}-wood`)),
 		leaves: atLevel(part(`${kind}-leaves`)),
 	};
-	// The two levels that the island draws, cut at once, so the mesh here is the last one that its
-	// card replaces there. The file's own coarsest level never draws in the scene. A page that names
-	// a level draws that level alone, at every distance.
-	if (level === undefined)
-		for (const part of [model.wood, model.leaves]) {
-			const levels = part.mesh.levels;
-			if (levels.length > 0)
-				part.mesh.setLevels(
-					levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
-					{ fade: false },
-				);
-		}
-	else
-		for (const part of [model.wood, model.leaves])
-			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
 	const wind = createWind(ctx, { camera, box: 160, grid: 64 });
 	const sway = createSway(ctx, { wind });
 	const stands = [{ x: 0, y: 0, z: 0, yaw: 0, size }];
 	const look = SWAY[kind] ?? { sway: 0.02, stiffness: 2, rustle: 0.02 };
 	const bark = { ...look, rustle: 0, roughness: 1 };
+	// The two levels that the island draws, cut at once, so the mesh here is the last one that its
+	// card replaces there. The file's own coarsest level never draws in the scene. A page that names
+	// a level draws that level alone, at every distance.
+	const drawn = (levels: readonly MeshLevel[]) =>
+		levels.slice(0, 2).map((own) => ({ ...own, fade: false }));
+	if (level === undefined) {
+		if (model.wood.mesh.levels.length > 0)
+			model.wood.mesh.setLevels(drawn(model.wood.mesh.levels), { fade: false });
+		if (model.leaves.mesh.levels.length > 0)
+			model.leaves.mesh.setLevels(
+				drawn(swayingLevels(sway, model.leaves, look, true)).map((own) => ({
+					...own,
+					...(own.error !== undefined && { error: own.error * reach }),
+				})),
+				{ fade: false },
+			);
+	} else
+		for (const part of [model.wood, model.leaves])
+			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
 	standPart(ctx, model.wood, stands, swayingPart(sway, model.wood, bark, false));
-	standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
+	if (thinning && level === undefined) {
+		const began = performance.now();
+		const thinned = thinLeaves(ctx, model.leaves, {
+			...(params.has('thinpx') && { pixels: number('thinpx', 12) }),
+			...(!params.has('thinpx') &&
+				THIN_PIXELS[kind] !== undefined && { pixels: THIN_PIXELS[kind] }),
+			...(params.has('floor') && { floor: number('floor', 1 / 16) }),
+			...(params.has('band') && { band: number('band', 0.3) }),
+			...(params.has('pull') && { pull: number('pull', 0.5) }),
+		});
+		const took = performance.now() - began;
+		standPart(ctx, thinned.part, stands, swayingPart(sway, thinned.part, look, true, thinned.thin));
+		const meters = model.leaves.scale[1] * size;
+		console.log(
+			`thin ${kind}: ${thinned.cards} cards, side ${(thinned.cardSize * meters).toFixed(2)} m, start ${(thinned.thin.start * meters).toFixed(1)} m, radius ${(thinned.thin.radius * meters).toFixed(2)} m, levels ${thinned.levels.map((l) => `${l.share}@${(l.distance * meters).toFixed(0)} m`).join(' ')}, ${took.toFixed(0)} ms to rank`,
+		);
+	} else standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
 	ctx.page.post('ready', { kind, mode, distance });
 	return { onUpdate() {} };
 });

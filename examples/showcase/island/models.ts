@@ -37,6 +37,13 @@ export type Species = (typeof SPECIES)[number];
 /** Every plant that the scene stands, the cypress included. */
 export type PlantKind = Species | 'cypress';
 
+/**
+ * The pixels a leaf card spans where each plant's crown starts to thin, for plants that need their
+ * own: the cypress's narrow column keeps its outline only when its cards grow less, so it thins
+ * later. Other plants take the thinning's default.
+ */
+export const THIN_PIXELS: Partial<Record<PlantKind, number>> = { cypress: 8 };
+
 /** A plant's far card: the two atlases that the build baked from it, and the card's figures. */
 export interface PlantCard {
 	readonly color: Texture;
@@ -113,7 +120,7 @@ const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
 /** A model's card figures, or undefined when the build wrote none. */
 async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | undefined> {
 	try {
-		const response = await fetch(CARD_FIGURES[model]);
+		const response = await fetch(plantFile(CARD_FIGURES[model]));
 		if (!response.ok) return undefined;
 		return (await response.json()) as CardFigures;
 	} catch {
@@ -135,14 +142,14 @@ async function cardOf(
 	// beside them and take their order.
 	const order = load === undefined ? {} : { group: load.group, priority: load.priority };
 	const [color, surface] = await Promise.all([
-		assets.loadTexture(files.color, {
+		assets.loadTexture(plantFile(files.color), {
 			...order,
 			colorSpace: 'srgb',
 			wrap: 'clamp',
 			mipmaps: false,
 			flipY: false,
 		}),
-		assets.loadTexture(files.surface, {
+		assets.loadTexture(plantFile(files.surface), {
 			...order,
 			colorSpace: 'linear',
 			wrap: 'clamp',
@@ -184,6 +191,15 @@ async function optionalPlant(
 	return wood && leaves && card ? { wood, leaves, card } : undefined;
 }
 
+/**
+ * A plant file's address, or the same file on another server when the sketch names one, so a page
+ * can draw another build of the plants beside this one.
+ */
+function plantFile(url: string): string {
+	const other = (globalThis as { islandPlantsFrom?: string }).islandPlantsFrom;
+	return other ? `${other}${url.replace(/\?h=.*$/, '')}` : url;
+}
+
 /** The two plant model files. */
 const TREES_MODEL = sampleUrl('sources/showcase/island/trees.glb');
 const SHRUBS_MODEL = sampleUrl('sources/showcase/island/shrubs.glb');
@@ -205,8 +221,8 @@ export const PLANT_FILES: readonly string[] = [
 export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Promise<Plants> {
 	const { assets } = ctx;
 	const [trees, shrubs, treeFigures, shrubFigures] = await Promise.all([
-		assets.loadGltf(TREES_MODEL, load),
-		assets.loadGltf(SHRUBS_MODEL, load),
+		assets.loadGltf(plantFile(TREES_MODEL), load),
+		assets.loadGltf(plantFile(SHRUBS_MODEL), load),
 		cardFigures('trees'),
 		cardFigures('shrubs'),
 	]);

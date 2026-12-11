@@ -2,16 +2,21 @@
 // beside this file to the files that the scene loads:
 //
 // 1. Blender runs the script headless, which writes one binary glTF file for each model.
-// 2. The asset tool optimizes each one, as a project's build would: quantized meshes compressed
+// 2. A part whose node names group-card levels in its extras takes them from the asset tool's
+//    group-card step, which draws each lower level of its leaf cards as fewer, larger cards on a
+//    picture that keeps the leaves at their own size.
+// 3. The asset tool optimizes each one, as a project's build would: quantized meshes compressed
 //    with meshopt, and KTX2 textures.
-// 3. Each optimized model takes its KTX2 textures into its own binary chunk, so one file holds the
+// 4. Each optimized model takes its KTX2 textures into its own binary chunk, so one file holds the
 //    whole model. A page then loads it by its address alone, and a build copies one file.
 //
 // BLENDER names Blender's executable, which defaults to the one on the path.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { storeCardGroupLevels } from '../../../packages/cli/src/assets/levels.js';
 import { run as optimize } from '../../../packages/cli/src/assets/optimize.js';
+import { glTFIO } from '../../../packages/cli/src/assets/pipeline.js';
 
 /** The threads that Blender runs with in every build. */
 const BLENDER_THREADS = 4;
@@ -22,7 +27,12 @@ interface Gltf {
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
 	bufferViews?: { buffer: number; byteOffset?: number; byteLength: number }[];
 	buffers?: { byteLength: number; uri?: string }[];
-	nodes?: { name?: string; mesh?: number; extensions?: { MSFT_lod?: { ids: number[] } } }[];
+	nodes?: {
+		name?: string;
+		mesh?: number;
+		extensions?: { MSFT_lod?: { ids: number[] } };
+		extras?: Record<string, unknown>;
+	}[];
 	meshes?: {
 		primitives: { indices?: number; attributes: Record<string, number> }[];
 		extras?: Record<string, unknown>;
@@ -117,6 +127,29 @@ function keepOrigins(file: string, prefixes: readonly string[]): void {
 	}
 	if (marked === 0) throw new Error(`No node of ${file} starts with ${prefixes.join(', ')}`);
 	writeFileSync(file, writeGlb(json, bin));
+}
+
+/** The extras field in which a Blender script names a part's group-card levels. */
+const CARD_LEVELS = 'NULL3D_card_levels';
+
+/**
+ * Gives each part of a raw model whose node names group-card levels in its extras, each an `every`
+ * and an `error`, those levels from the asset tool's group-card step, and takes the field away.
+ */
+async function groupCardLevels(file: string): Promise<void> {
+	const { json } = readGlb(readFileSync(file));
+	if (!(json.nodes ?? []).some((node) => node.extras?.[CARD_LEVELS])) return;
+	const io = await glTFIO();
+	const doc = await io.read(file);
+	for (const node of doc.getRoot().listNodes()) {
+		const { [CARD_LEVELS]: levels, ...rest } = node.getExtras();
+		if (!levels) continue;
+		const mesh = node.getMesh();
+		if (!mesh) throw new Error(`${node.getName()} names group-card levels but draws no mesh`);
+		storeCardGroupLevels(doc, mesh, levels as { every: number; error: number }[]);
+		node.setExtras(rest);
+	}
+	await io.write(file, doc);
 }
 
 /** Each named node's triangles in a binary glTF file, and whether its mesh carries the sway. */
@@ -253,7 +286,7 @@ export async function buildScene(
 		if (built.exitCode !== 0) throw new Error(`Blender failed:\n${built.stdout}\n${built.stderr}`);
 		// Blender quits with status 0 when a script raises before it writes anything, so the build
 		// checks each model that the script promised instead of trusting its status alone.
-		for (const model of models) {
+		for (const model of chosen) {
 			const written = join(scratch, 'blender', `${model}.glb`);
 			if (!existsSync(written))
 				throw new Error(`Blender wrote no ${model}.glb:\n${built.stdout}\n${built.stderr}`);
@@ -264,6 +297,7 @@ export async function buildScene(
 			const raw = join(scratch, 'blender', `${model}.glb`);
 			// A card bake reads the arrays that the optimizer would compress away, so it runs first.
 			if (cards) await cards(raw, model, resolve(out));
+			await groupCardLevels(raw);
 			const optimized = join(scratch, 'optimized', model);
 			const code = await optimize([
 				raw,
