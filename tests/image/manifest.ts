@@ -84,10 +84,10 @@ const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
  * How far the Linux device's held frame may stray from its own reference. Firefox on CI's Linux
  * machines draws with llvmpipe under a virtual display, and llvmpipe chooses its texture filtering
  * path from the CPU's SIMD features. GitHub's hosted machines differ in those features, so the
- * facades' anisotropic textures filter a little differently on each one. Two runs of commit
- * 25bba4905 drew frames whose scene state and camera were identical, differing in 0.641% of the
- * pixels, with red moving 0.92 levels on average; the default 0.100% share failed the second. A
- * change of the picture moves far more: the cloud fix moved blue by 5.33 levels on average.
+ * facades' anisotropic textures filter a little differently on each one. Run 48605780539 drew a
+ * frame 0.641% of pixels apart from run 48559854661's, with red moving 0.92 levels on average;
+ * the default 0.100% share failed against the accepted drawing. A change of the picture moves
+ * far more: the older dark Linux picture differs by 0.650% and blue 5.33 levels.
  */
 const LLVMPIPE_DEVICE_REFERENCE_TOLERANCE = { maxDiffRatio: 0.01, maxMeanDifference: 2 };
 
