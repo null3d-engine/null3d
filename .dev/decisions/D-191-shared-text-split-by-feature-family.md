@@ -66,11 +66,12 @@ relief downloads only the base one. The table's file name is the kind's name, th
 `shader-paragraphs-glsl-draw-index.js`.
 
 **Combination loaders.** A key of several features joins a family named by the first features of
-the key. The build starts from the first feature alone and splits a family by the next feature
-while its rendered table would pass 64 KB, so each loader has room for later keys. The split depth
-of each first feature is written into the main module as `WGSL_COMBINED_DEPTH` and
-`GLSL_COMBINED_DEPTH`. The loader reads the depth, forms the family's key and imports that
-family's table only. A preload loads the tables of the keys that it expects, not every table.
+the key. The build starts from the first feature alone. A family whose rendered table would pass
+64 KB splits by the next feature, so each loader has room for later keys, and a key of exactly the
+family's features keeps the family's own table. Only the families that outgrow the limit split: a
+small family keeps one table, even beside a large family under the same first feature. The loader
+finds the longest family in the main module's table list that is a prefix of the key, and imports
+that family's table only. A preload loads the tables of the keys that it expects, not every table.
 
 ## Options rejected
 
@@ -81,13 +82,19 @@ family's table only. A preload loads the tables of the keys that it expects, not
   depends on a hash of its feature names rather than on the features it uses, and the families
   would mean nothing to a reader. Splitting by the first features keeps each file's name and
   contents describing the builds it holds.
+- **One split depth for each first feature.** The large families of the area-light builds would
+  split the small families beside them into tables of a few keys each. Each table's loader line
+  sits in the main module, which every page downloads at its start. One depth gives 254 WebGL2
+  tables, and the split by size gives 53. With the card builds of
+  [D-466](D-466-look-alike-leaf-card-levels.md), the pipelined WebGL2 start measures 468,058 bytes
+  after gzip with one depth and 463,432 with the split by size.
 - **A table for each key.** It gives every key a file of its own, which is hundreds of small
   requests, and it gives up the sharing that the family keeps.
 
 ## Consequences
 
-- `crates/null3d-shaders/src/typescript.rs` holds the family choice, the table list, the split depth
-  and the runtime family function. `Writer::shared_sources` takes the kind's tables and writes one
+- `crates/null3d-shaders/src/typescript.rs` holds the family choice, the table list, the split by
+  size and the runtime family function. `Writer::shared_sources` takes the kind's tables and writes one
   import for each table that a module names.
 - `packages/vite-plugin/src/paragraphs.ts` emits every table that a copied device module names, and
   `offline.ts` gives a module each of its tables. The split names are inside the patterns that the
