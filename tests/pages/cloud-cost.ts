@@ -4,7 +4,9 @@
 // the camera still after its clouds have settled, and `turning` sweeps the camera's heading, which
 // keeps the march running in every frame. Each state reports the frame's GPU time and each pass's,
 // as medians per frame, so the clouds' cost is a state's time less the clear sky's. `?cover=` passes
-// through to the sketch, which then stands a wall over that share of the view.
+// through to the sketch, which then stands a wall over that share of the view, `?layered`, which
+// draws the physical sky's layered clouds, and `?sea`, which draws them below a camera three
+// kilometres up.
 import { createEngine, type FrameMetrics } from '@null3d/engine';
 import { progress, run } from './lib/result';
 
@@ -35,6 +37,7 @@ run('cloud-cost', async () => {
 	const sketch = new URL('./sketches/cloud-grain-sketch.ts', import.meta.url);
 	const cover = params.get('cover');
 	if (cover) sketch.searchParams.set('cover', cover);
+	for (const name of ['layered', 'sea']) if (params.has(name)) sketch.searchParams.set(name, '');
 	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
 	await engine.firstFrame;
 	await engine.presetChecked;

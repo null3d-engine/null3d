@@ -2246,10 +2246,13 @@ impl CpuCulledRenderer {
         )?;
         // Draws bind the maps' groups by id as they run, so a group made again needs nothing more.
         let table = MaterialStorage::Texture(ids::MATERIALS);
-        let camera_y = self
+        let camera = self
             .culling
             .frame(ViewId::CAMERA)
-            .map_or(0.0, |frame| frame.uniform.camera_world[1]);
+            .map_or([0.0; 3], |frame| {
+                let [x, y, z, _] = frame.uniform.camera_world;
+                [x, y, z]
+            });
         // The field is made whenever the tier draws: a sky map can refresh from the scene's sky
         // while another background draws, and its steps bind the field.
         if self.settings.cloud_steps() > 0 {
@@ -2265,7 +2268,7 @@ impl CpuCulledRenderer {
             &mut self.physical_sky,
             &mut self.settings,
             (&self.pipelines, input),
-            camera_y,
+            camera,
             list,
             arena,
         )?;

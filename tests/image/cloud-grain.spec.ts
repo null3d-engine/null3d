@@ -26,7 +26,9 @@
 // down, and the correlation check reads the grain alone. A soft edge is a pixel where the
 // reference's clouds change the clear sky by 5% to 50% of their largest change, and open sky a pixel
 // where they change it by less than half a level. Every figure prints for the grain, the picture
-// and the reference. The three pictures go to test-results/cloud-grain. The reference takes minutes, so
+// and the reference. Each check runs for the flat keys' clouds and again for the sketch's layered
+// clouds, which march their own layers through the same history and seed. The three pictures go to
+// test-results/cloud-grain. The reference takes minutes, so
 // the spec runs only with the clouds' cost switch set, as the cost spec does, on a computer with a
 // GPU of its own: NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts --workers=1.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -197,55 +199,68 @@ function bandDifference(a: Image, b: Image): number {
 	return Math.sqrt(sum / count);
 }
 
-for (const gpu of ['webgpu', 'webgl2'] as const) {
-	test(`cloud-grain: the settled clouds match the reference on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 4);
-		const { settled: tier, turned } = await draw(page, gpu, `&turn=${TURN_FRAMES}`, 'tier');
-		const half = await draw(page, gpu, `&turn=${TURN_FRAMES}&scale=0.5`, 'half');
-		const reference = (await draw(page, gpu, '&cloud-reference', 'reference')).settled;
-		const clear = (await draw(page, gpu, '&clouds=off', 'clear')).settled;
-		if (!turned) throw new Error('the page returned no frame after its turn');
-		const { edges, open } = regions(reference, clear);
-		const detail = fineDetail(tier.luminance);
-		const referenceDetail = fineDetail(reference.luminance);
-		const grain = detail.map((value, p) => value - (referenceDetail[p] ?? 0));
-		const difference = bandDifference(tier, reference);
-		const ratio = (values: Float32Array) => rms(values, edges) / rms(values, open);
-		const lags = (values: Float32Array) =>
-			[lagCorrelation(values, edges, 0, 2), lagCorrelation(values, edges, 2, 0)] as const;
-		const [down, across] = lags(grain);
-		const figures = (name: string, values: Float32Array) => {
-			const [d, a] = lags(values);
-			return `${name}: edges ${rms(values, edges).toFixed(3)} and open sky ${rms(values, open).toFixed(3)} levels, ${ratio(values).toFixed(3)}x, correlation two pixels down ${d.toFixed(3)} and across ${a.toFixed(3)}`;
-		};
-		const count = (mask: Uint8Array) => mask.reduce((sum, on) => sum + on, 0);
-		console.log(
-			`CLOUDGRAIN ${gpu}: difference ${difference.toFixed(3)} levels, ${count(edges)} edge and ${count(open)} open pixels`,
-		);
-		console.log(`CLOUDGRAIN ${gpu} ${figures('grain', grain)}`);
-		console.log(`CLOUDGRAIN ${gpu} ${figures('fine detail', detail)}`);
-		console.log(`CLOUDGRAIN ${gpu} ${figures("reference's fine detail", referenceDetail)}`);
-		const trail = bandDifference(turned, tier);
-		const turnedDetail = fineDetail(turned.luminance);
-		console.log(
-			`CLOUDGRAIN ${gpu} just after a turn: difference from the settled view ${trail.toFixed(3)} levels; ${figures('fine detail', turnedDetail)}`,
-		);
-		expect(count(edges)).toBeGreaterThan(1000);
-		expect(count(open)).toBeGreaterThan(1000);
-		expect(difference).toBeLessThan(2);
-		expect(ratio(detail)).toBeLessThanOrEqual(Math.max(1.5, ratio(referenceDetail) * 1.05));
-		expect(rms(detail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.05);
-		expect(Math.abs(down - across)).toBeLessThanOrEqual(0.05);
-		if (!half.turned)
-			throw new Error('the page at half the scale returned no frame after its turn');
-		const halfDifference = bandDifference(half.settled, reference);
-		const halfTrail = bandDifference(half.turned, half.settled);
-		console.log(
-			`CLOUDGRAIN ${gpu} at half the render scale: difference ${halfDifference.toFixed(3)} levels; just after a turn, ${halfTrail.toFixed(3)} levels from the settled view`,
-		);
-		expect(trail).toBeLessThan(2);
-		expect(rms(turnedDetail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.5);
-		expect(halfDifference).toBeLessThan(HALF_SCALE_LIMIT);
-		expect(halfTrail).toBeLessThan(2);
-	});
-}
+/** The sketch's two kinds of clouds: the flat keys' slab, and its layers with `?layered`. */
+const KINDS = [
+	{ name: '', switch: '', label: 'clouds' },
+	{ name: 'layered-', switch: '&layered', label: 'layered clouds' },
+] as const;
+
+for (const kind of KINDS)
+	for (const gpu of ['webgpu', 'webgl2'] as const) {
+		test(`cloud-grain: the settled ${kind.label} match the reference on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(PAGE_MS * 4);
+			const at = (switches: string, name: string) =>
+				draw(page, gpu, `${kind.switch}${switches}`, `${kind.name}${name}`);
+			const { settled: tier, turned } = await at(`&turn=${TURN_FRAMES}`, 'tier');
+			const half = await at(`&turn=${TURN_FRAMES}&scale=0.5`, 'half');
+			const reference = (await at('&cloud-reference', 'reference')).settled;
+			const clear = (await at('&clouds=off', 'clear')).settled;
+			if (!turned) throw new Error('the page returned no frame after its turn');
+			const { edges, open } = regions(reference, clear);
+			const detail = fineDetail(tier.luminance);
+			const referenceDetail = fineDetail(reference.luminance);
+			const grain = detail.map((value, p) => value - (referenceDetail[p] ?? 0));
+			const difference = bandDifference(tier, reference);
+			const ratio = (values: Float32Array) => rms(values, edges) / rms(values, open);
+			const lags = (values: Float32Array) =>
+				[lagCorrelation(values, edges, 0, 2), lagCorrelation(values, edges, 2, 0)] as const;
+			const [down, across] = lags(grain);
+			const figures = (name: string, values: Float32Array) => {
+				const [d, a] = lags(values);
+				return `${name}: edges ${rms(values, edges).toFixed(3)} and open sky ${rms(values, open).toFixed(3)} levels, ${ratio(values).toFixed(3)}x, correlation two pixels down ${d.toFixed(3)} and across ${a.toFixed(3)}`;
+			};
+			const count = (mask: Uint8Array) => mask.reduce((sum, on) => sum + on, 0);
+			console.log(
+				`CLOUDGRAIN ${kind.name}${gpu}: difference ${difference.toFixed(3)} levels, ${count(edges)} edge and ${count(open)} open pixels`,
+			);
+			console.log(`CLOUDGRAIN ${kind.name}${gpu} ${figures('grain', grain)}`);
+			console.log(`CLOUDGRAIN ${kind.name}${gpu} ${figures('fine detail', detail)}`);
+			console.log(
+				`CLOUDGRAIN ${kind.name}${gpu} ${figures("reference's fine detail", referenceDetail)}`,
+			);
+			const trail = bandDifference(turned, tier);
+			const turnedDetail = fineDetail(turned.luminance);
+			console.log(
+				`CLOUDGRAIN ${kind.name}${gpu} just after a turn: difference from the settled view ${trail.toFixed(3)} levels; ${figures('fine detail', turnedDetail)}`,
+			);
+			expect(count(edges)).toBeGreaterThan(1000);
+			expect(count(open)).toBeGreaterThan(1000);
+			expect(difference).toBeLessThan(2);
+			expect(ratio(detail)).toBeLessThanOrEqual(Math.max(1.5, ratio(referenceDetail) * 1.05));
+			expect(rms(detail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.05);
+			expect(Math.abs(down - across)).toBeLessThanOrEqual(0.05);
+			if (!half.turned)
+				throw new Error('the page at half the scale returned no frame after its turn');
+			const halfDifference = bandDifference(half.settled, reference);
+			const halfTrail = bandDifference(half.turned, half.settled);
+			console.log(
+				`CLOUDGRAIN ${kind.name}${gpu} at half the render scale: difference ${halfDifference.toFixed(3)} levels; just after a turn, ${halfTrail.toFixed(3)} levels from the settled view`,
+			);
+			expect(trail).toBeLessThan(2);
+			expect(rms(turnedDetail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.5);
+			expect(halfDifference).toBeLessThan(HALF_SCALE_LIMIT);
+			expect(halfTrail).toBeLessThan(2);
+		});
+	}

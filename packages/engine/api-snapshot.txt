@@ -133,6 +133,7 @@ export interface AtmosphereOptions {
 	cloudElevation?: number;
 	cloudScale?: number;
 	cloudSpeed?: number;
+	clouds?: CloudLayers;
 	groundAlbedo?: number;
 	haze?: number;
 	metersPerUnit?: number;
@@ -296,6 +297,30 @@ export interface CircleOptions extends ShapeLevels {
 	segments?: number;
 	thetaLength?: number;
 	thetaStart?: number;
+}
+
+export type CloudKind = 'altocumulus' | 'cirrus' | 'cumulonimbus' | 'cumulus' | 'stratocumulus' | 'stratus';
+
+export interface CloudLayer {
+	base?: number;
+	coverage?: number;
+	density?: number;
+	kind?: CloudKind;
+	lifetime?: number;
+	opacity?: number;
+	size?: number;
+	thickness?: number;
+	top?: number;
+	towers?: number;
+}
+
+export interface CloudLayers {
+	boil?: number;
+	growth?: number;
+	layers?: readonly CloudLayer[];
+	seed?: number;
+	wind?: number;
+	windDirection?: number;
 }
 
 export type ColorInput = number | readonly [number, number, number] | string;
@@ -4367,6 +4392,7 @@ declare const SHADER_FEATURES: readonly [
 	"background",
 	"bloom",
 	"bump",
+	"cloud_layers",
 	"clouds",
 	"cluster_levels",
 	"coat_sheen",

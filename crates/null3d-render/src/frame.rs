@@ -3220,6 +3220,13 @@ impl SceneSettings {
             _ => None,
         };
         let source = CloudSource::new(background, steps, sky_height);
+        let source = match background.source {
+            BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on => {
+                let eye = [camera.eye[0], camera.eye[1], camera.eye[2]];
+                source.at(atmosphere.place_of(eye).map(|km| km as f32))
+            }
+            _ => source,
+        };
         let mut frame = if draws {
             self.clouds.advance(seen, source, settled)?
         } else {

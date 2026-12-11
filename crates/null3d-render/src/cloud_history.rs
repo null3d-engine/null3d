@@ -61,14 +61,20 @@ pub(crate) const REFERENCE_FRAMES: u32 = 256;
 /// The size of the uniform block, padded to the offset alignment of uniform buffers.
 const BLOCK: usize = 256;
 
+/// The farthest that a camera moves between two frames, in kilometres, for the clouds to keep a
+/// share of their history, as a turn does: a longer jump starts it again.
+const PLACE_STEP: f32 = 1.0;
+
 /// What the clouds' light depends on apart from the camera's direction: the background without its
-/// intensity, which the draw applies, the march's step count, and the height of the physical sky's
-/// tables, which light the clouds as the camera's height sees them.
+/// intensity, which the draw applies, the march's step count, the height of the physical sky's
+/// tables, which light the clouds as the camera's height sees them, and the camera's place in
+/// kilometres, for clouds at real heights, which a camera passes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CloudSource {
     background: Background,
     steps: u32,
     sky_height: Option<f32>,
+    place: [f32; 3],
 }
 
 impl CloudSource {
@@ -82,25 +88,36 @@ impl CloudSource {
             },
             steps,
             sky_height,
+            place: [0.0; 3],
         }
     }
 
+    /// These clouds seen from a camera at `place`, across the ground and up in kilometres, for
+    /// clouds at real heights.
+    pub(crate) fn at(self, place: [f32; 3]) -> Self {
+        Self { place, ..self }
+    }
+
     /// True when `next` differs from these clouds only by a short step of the physical sky's
-    /// tables, as a camera that climbs or descends makes: their light changes as little as a turn
-    /// changes the clouds that a pixel sees.
+    /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
+    /// changes as little as a turn changes the clouds that a pixel sees.
     fn stepped_to(&self, next: &Self) -> bool {
-        match (self.sky_height, next.sky_height) {
-            (Some(from), Some(to)) => {
-                from != to
-                    && *next
-                        == Self {
-                            sky_height: next.sky_height,
-                            ..*self
-                        }
-                    && (to - from).abs() <= 2.0 * table_hold(from.max(to))
-            }
-            _ => false,
-        }
+        let heights = match (self.sky_height, next.sky_height) {
+            (Some(from), Some(to)) => (to - from).abs() <= 2.0 * table_hold(from.max(to)),
+            (from, to) => from == to,
+        };
+        let moved: f32 = (0..3)
+            .map(|k| (next.place[k] - self.place[k]).powi(2))
+            .sum();
+        self != next
+            && heights
+            && moved <= PLACE_STEP * PLACE_STEP
+            && *next
+                == Self {
+                    sky_height: next.sky_height,
+                    place: next.place,
+                    ..*self
+                }
     }
 }
 
@@ -387,6 +404,7 @@ impl CloudHistory {
         let template = match cloud {
             template::BACKGROUND_CLOUDS => template::CLOUD_MARCH,
             template::BACKGROUND_CLOUDS_ATMOSPHERE => template::CLOUD_MARCH_ATMOSPHERE,
+            template::BACKGROUND_CLOUD_LAYERS => template::CLOUD_MARCH_LAYERS,
             _ => 0,
         };
         self.pipeline = if template == 0 {
@@ -705,6 +723,35 @@ mod tests {
             .unwrap();
         assert!(risen.marches);
         assert_eq!(risen.share, 1.0, "the old light is not kept");
+    }
+
+    #[test]
+    fn a_camera_that_moves_through_layered_clouds_keeps_a_share_and_a_jump_starts_again() {
+        let at = |x: f32| source(0.4).at([x, 2.0, 0.0]);
+        let mut state = CloudHistoryState::default();
+        for _ in 0..SETTLED_FRAMES + 2 {
+            state.advance(view(0.0), at(0.0), SETTLED_FRAMES);
+        }
+        // A camera that flies a few metres each frame keeps a share, as a turn does.
+        let mut x = 0.0;
+        for _ in 0..5 {
+            x += 0.005;
+            let frame = state.advance(view(0.0), at(x), SETTLED_FRAMES).unwrap();
+            assert!(frame.marches);
+            assert_eq!(frame.share, 1.0 / MOVING_FRAMES as f32, "at {x} km");
+        }
+        for _ in 0..SETTLED_FRAMES {
+            state.advance(view(0.0), at(x), SETTLED_FRAMES);
+        }
+        let jumped = state
+            .advance(view(0.0), at(x + 5.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(
+            jumped.share, 1.0,
+            "a jump of kilometres starts the history again"
+        );
+        // The flat keys' clouds take no place, so a moving camera leaves them as they were.
+        assert_eq!(source(0.4), source(0.4).at([0.0; 3]));
     }
 
     #[test]

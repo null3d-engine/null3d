@@ -5,21 +5,26 @@
 // inch. `?clouds=off` draws the same sky without clouds, which marks where the clouds stand, and
 // `?scale=` fixes the render scale, 1 unless it is given. `?cover=` stands a dark wall in front
 // of the camera over that share of the view's width, as buildings would, so a timing sees the
-// clouds behind scenery. The
-// page's 'clouds' message turns the clouds on or off, and its 'turn' message starts or stops a slow
+// clouds behind scenery. `?layered` draws the physical sky's layered clouds in place of the flat
+// keys' clouds: a cumulus layer with towers and a cirrus sheet above it. `?sea` stands the camera
+// three kilometres up, looking a little down over a sea of layered clouds: a deck of stratocumulus
+// with cumulus towers through it and a cirrus sheet above, as a timing of the heaviest view needs.
+// The page's 'clouds' message turns the clouds on or off, and its 'turn' message starts or stops a slow
 // sweep of the camera's heading, which keeps the cloud march running for a timing. A 'turn' of a
 // number of frames sweeps for those frames and then holds the view where the sweep stopped.
-import { defineSketch } from '@null3d/engine';
+import { type CloudLayer, defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const clouds = params.get('clouds') !== 'off';
 const scale = Number(params.get('scale') ?? 1);
 const cover = Number(params.get('cover') ?? 0);
+const sea = params.has('sea');
+const layered = sea || params.has('layered');
 
 /** The camera's height above the ground, in inches. */
-const EYE = 60;
+const EYE = sea ? 3000 / 0.0254 : 60;
 /** The view's middle, in degrees above the horizon. */
-const PITCH = 11.5;
+const PITCH = sea ? -4 : 11.5;
 
 /** The sweep's widest turn to each side of the sun, in radians, and its turn per frame. */
 const SWEEP = 0.06;
@@ -56,7 +61,18 @@ export default defineSketch(({ scene, geometry, materials, quality, post, page }
 		);
 		wall.setRotationEuler(0, heading, 0);
 	}
-	const sky = (coverage: number) =>
+	const layerList: readonly CloudLayer[] = sea
+		? [
+				{ kind: 'stratocumulus', base: 1500, thickness: 600, coverage: 0.8 },
+				{ kind: 'cumulus', base: 1700, coverage: 0.3, towers: 0.5, top: 4200 },
+				{ kind: 'cirrus', coverage: 0.4 },
+			]
+		: [
+				{ kind: 'cumulus', coverage: 0.42, towers: 0.3 },
+				{ kind: 'cirrus', coverage: 0.4 },
+			];
+	const layers = { layers: layerList, wind: 0, boil: 0, growth: 0 };
+	const sky = (on: boolean) =>
 		scene.setBackground(
 			{
 				atmosphere: {
@@ -64,7 +80,8 @@ export default defineSketch(({ scene, geometry, materials, quality, post, page }
 					sunIntensity: 6,
 					rayleigh: 2,
 					haze: 1.8,
-					cloudCoverage: coverage,
+					cloudCoverage: on && !layered ? 0.32 : 0,
+					clouds: on && layered ? layers : undefined,
 					cloudDensity: 0.22,
 					cloudElevation: 0.55,
 					cloudScale: 0.00015,
@@ -77,7 +94,7 @@ export default defineSketch(({ scene, geometry, materials, quality, post, page }
 			},
 			{ intensity: 20 },
 		);
-	sky(clouds ? 0.32 : 0);
+	sky(clouds);
 	scene.setFog({ color: '#c9d3dc', density: 0.0002, background: 0.5 });
 	quality.set({ minRenderScale: scale, maxRenderScale: scale, cloudSteps: 32 });
 	post.set({
@@ -90,7 +107,7 @@ export default defineSketch(({ scene, geometry, materials, quality, post, page }
 	let frame = 0;
 	let frames = Number.POSITIVE_INFINITY;
 	page.onMessage((message, data) => {
-		if (message === 'clouds') sky(data ? 0.32 : 0);
+		if (message === 'clouds') sky(Boolean(data));
 		if (message === 'turn') {
 			sweeping = data === true || typeof data === 'number';
 			frames = typeof data === 'number' ? data : Number.POSITIVE_INFINITY;

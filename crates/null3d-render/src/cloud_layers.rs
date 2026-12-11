@@ -1,0 +1,474 @@
+//! The physical sky's layered clouds: up to four layers of cloud at real heights above the ground,
+//! each of a kind, which a page chooses in place of the clouds of the sky's five flat keys.
+//!
+//! The camera marches them in kilometres, from its own place and height, so it can stand under a
+//! layer, inside it or over it. The layers drift with the wind, and their shapes boil apart from
+//! the drift. Towers rise from the layers that hold them: each cell of a grid over the ground may
+//! hold one, which grows, stands and decays in a cycle of its own.
+//!
+//! The renderer works out each layer's values for the frame here, in double precision: the noise
+//! field's place under the camera wraps at the field's period, and the grid's cell under the camera
+//! is a whole number, so a camera far from the origin, or a long drift, loses no precision on the
+//! GPU. The physical sky's uniform block carries the values ([`LayersUniform`]).
+
+/// The most layers.
+pub const MOST_LAYERS: usize = 4;
+
+/// The extinction of a layer at a density of 1, per kilometre: 0.05 per metre.
+pub(crate) const EXTINCTION_PER_DENSITY: f32 = 50.0;
+
+/// The farthest that the layered clouds draw along a ray, in kilometres, as the shaders' march
+/// and planes reach.
+pub(crate) const FARTHEST: f32 = 320.0;
+
+/// The texels across a side of the noise field, which its coordinates repeat over.
+const FIELD_SIZE: f64 = 64.0;
+
+/// The field's texels across one feature of a layer's size: a cell of its shape's lowest octave.
+const TEXELS_PER_SIZE: f64 = 8.0;
+
+/// The coverage field's scale against the shape's. The ratio is no simple fraction, so the two
+/// patterns never repeat together.
+const WEATHER_SCALE: f64 = 0.157;
+
+/// The detail's scale against the shape's.
+const DETAIL_SCALE: f64 = 6.0;
+
+/// The width of a tower's cell, as a multiple of the layer's size.
+const CELL_SIZES: f32 = 2.0;
+
+/// The tower cells across a side of the grid that their pattern repeats over, a power of two. The
+/// shaders wrap a cell's place into it, so the cells' numbers stay small.
+const CELL_PERIOD: f64 = 4096.0;
+
+/// The seeds, which the uniform block keeps small.
+const SEEDS: u32 = 4096;
+
+/// How fast a layer's shapes rise through the field at a boil of 1, in kilometres a second: a
+/// cumulus updraft's speed.
+const UPDRAFT: f64 = 0.003;
+
+/// How much faster the detail rises than the shape.
+const DETAIL_RISE: f64 = 2.5;
+
+/// The kinds of layer, in the order of the page's names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CloudKind {
+    Stratus,
+    Stratocumulus,
+    #[default]
+    Cumulus,
+    Cumulonimbus,
+    Altocumulus,
+    Cirrus,
+}
+
+impl CloudKind {
+    /// The kind at `index` in the page's order, or cumulus for an index past the last.
+    pub fn of(index: u32) -> Self {
+        match index {
+            0 => Self::Stratus,
+            1 => Self::Stratocumulus,
+            3 => Self::Cumulonimbus,
+            4 => Self::Altocumulus,
+            5 => Self::Cirrus,
+            _ => Self::Cumulus,
+        }
+    }
+
+    /// The shape of the kind's body: the share of its depth over which its base fades in, the
+    /// share at which its top starts to fade, how much the detail erodes its edge, and how far an
+    /// old tower's top spreads into an anvil.
+    fn profile(self) -> [f32; 4] {
+        match self {
+            Self::Stratus => [0.12, 0.6, 0.15, 0.0],
+            Self::Stratocumulus => [0.15, 0.45, 0.3, 0.0],
+            Self::Cumulus => [0.05, 0.2, 0.45, 0.0],
+            Self::Cumulonimbus => [0.04, 0.3, 0.35, 1.0],
+            Self::Altocumulus => [0.25, 0.5, 0.4, 0.0],
+            Self::Cirrus => [0.0, 1.0, 0.6, 0.0],
+        }
+    }
+}
+
+/// One layer, with the names of the page's options: heights and sizes in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudLayer {
+    pub kind: CloudKind,
+    /// The height of the base above the ground.
+    pub base: f32,
+    /// The depth of the body above the base: 0 for a sheet.
+    pub thickness: f32,
+    /// The share of the sky that the layer covers, from 0 to 1.
+    pub coverage: f32,
+    /// The factor of the extinction.
+    pub density: f32,
+    /// The width of the main features.
+    pub size: f32,
+    /// The share of the grid's cells that hold a tower.
+    pub towers: f32,
+    /// The height of the tallest tops.
+    pub top: f32,
+    /// A tower's average life, in seconds of the sky's time.
+    pub lifetime: f32,
+    /// A sheet's opacity.
+    pub opacity: f32,
+}
+
+impl Default for CloudLayer {
+    fn default() -> Self {
+        Self {
+            kind: CloudKind::Cumulus,
+            base: 1200.0,
+            thickness: 700.0,
+            coverage: 0.5,
+            density: 1.0,
+            size: 2500.0,
+            towers: 0.3,
+            top: 4500.0,
+            lifetime: 1500.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// The layered clouds, with the names of the page's options.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CloudLayers {
+    /// True while the layers draw in place of the clouds of the five flat keys.
+    pub on: bool,
+    /// The layers that draw, from the first.
+    pub count: u32,
+    /// The wind at the lowest heights, in metres a second, and the direction it blows toward, in
+    /// degrees: 0 toward -Z and 90 toward +X.
+    pub wind: f32,
+    pub wind_direction: f32,
+    /// How fast the shapes change apart from the drift, and the factor on the towers' clock.
+    pub boil: f32,
+    pub growth: f32,
+    /// Places the pattern and the towers.
+    pub seed: u32,
+    pub layers: [CloudLayer; MOST_LAYERS],
+}
+
+impl CloudLayers {
+    /// The layers that draw.
+    pub fn drawn(&self) -> &[CloudLayer] {
+        let count = if self.on { self.count as usize } else { 0 };
+        &self.layers[..count.min(MOST_LAYERS)]
+    }
+
+    /// True when `other` draws the same layers, with each value within `drift` of ours relative
+    /// to the larger, and its pattern within `cells` features of ours over the `seconds` of
+    /// `time` between the two: the wind carries it, and the towers change over a tenth of their
+    /// life about as much as a drift of a feature.
+    pub(crate) fn near(&self, other: &Self, drift: f32, seconds: f32, cells: f32) -> bool {
+        let within = |a: f32, b: f32| (a - b).abs() <= drift * a.abs().max(b.abs());
+        let (ours, theirs) = (self.drawn(), other.drawn());
+        let moved = |layer: &CloudLayer| {
+            seconds.abs()
+                * (self.wind * 2.0 / layer.size.max(1.0)
+                    + self.growth * 10.0 / layer.lifetime.max(1.0))
+        };
+        self.seed == other.seed
+            && ours.len() == theirs.len()
+            && within(self.wind, other.wind)
+            && within(self.wind_direction, other.wind_direction)
+            && within(self.boil, other.boil)
+            && within(self.growth, other.growth)
+            && ours.iter().zip(theirs).all(|(a, b)| {
+                a.kind == b.kind
+                    && a.numbers()
+                        .iter()
+                        .zip(b.numbers())
+                        .all(|(&x, y)| within(x, y))
+                    && moved(a) <= cells
+            })
+    }
+}
+
+/// The flat keys' cloud values that stand in for layered clouds where the analytic sky draws in
+/// the physical sky's place: coverage, density, elevation, scale and speed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlatClouds {
+    pub coverage: f32,
+    pub density: f32,
+    pub elevation: f32,
+    pub scale: f32,
+    pub speed: f32,
+}
+
+impl CloudLayers {
+    /// The flat layer that stands in for these layers: the layer that hides the most of the sky,
+    /// at its coverage, with its depth as the density, its height as the elevation, its size as
+    /// the scale and the wind as the speed. None while no layer draws.
+    pub fn flat(&self) -> Option<FlatClouds> {
+        let hides = |layer: &CloudLayer| layer.coverage * layer.opacity;
+        let layer = self
+            .drawn()
+            .iter()
+            .max_by(|a, b| hides(a).total_cmp(&hides(b)))?;
+        let depth = if layer.thickness > 0.0 {
+            layer.density * layer.thickness * 1e-3
+        } else {
+            layer.opacity * 0.5
+        };
+        // The flat keys' defaults stand for a cumulus layer's size in a 5 m/s wind.
+        Some(FlatClouds {
+            coverage: layer.coverage,
+            density: depth.clamp(0.05, 1.0),
+            elevation: (1.0 - layer.base * 1e-4).clamp(0.0, 1.0),
+            scale: 0.0002 * 2500.0 / layer.size.max(1.0),
+            speed: 0.00002 * self.wind / 5.0,
+        })
+    }
+}
+
+impl CloudLayer {
+    /// The layer's numbers, in the order of the page's options.
+    fn numbers(&self) -> [f32; 9] {
+        [
+            self.base,
+            self.thickness,
+            self.coverage,
+            self.density,
+            self.size,
+            self.towers,
+            self.top,
+            self.lifetime,
+            self.opacity,
+        ]
+    }
+}
+
+/// One layer's values in the physical sky's uniform block, laid out as `CloudLayerValues` in
+/// `null3d::sky_scattering`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct LayerUniform {
+    /// The base, the top of the body and the top of the tallest towers, in kilometres above the
+    /// ground, and the coverage.
+    heights: [f32; 4],
+    /// The extinction per kilometre at full density, the field's texels per kilometre, the
+    /// tower cells per kilometre, and the share of cells that hold a tower.
+    shape: [f32; 4],
+    /// The field's place under the camera in texels, across and up, and a sheet's opacity.
+    place: [f32; 4],
+    /// The tower cell under the camera: its column and row as whole numbers, then the camera's
+    /// place in it, as shares of a cell.
+    cells: [f32; 4],
+    /// The kind's profile.
+    profile: [f32; 4],
+    /// The coverage field's place under the camera in texels, the detail's rise in texels, and the
+    /// towers' clock in lifetimes.
+    weather: [f32; 4],
+}
+
+/// The layered clouds' values in the physical sky's uniform block, laid out as the end of
+/// `SkyValues` in `null3d::sky_scattering`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct LayersUniform {
+    /// 1 while the layers draw, the number of layers, the camera's height above the ground in
+    /// kilometres, and the seed's pattern, a whole number.
+    layered: [f32; 4],
+    /// The wind's unit direction across the ground, on x and z, the factor of the air between the
+    /// camera and the clouds, and a spare.
+    motion: [f32; 4],
+    layers: [LayerUniform; MOST_LAYERS],
+}
+
+/// `value` wrapped into the field's period.
+fn wrap(value: f64) -> f32 {
+    value.rem_euclid(FIELD_SIZE) as f32
+}
+
+impl LayersUniform {
+    /// The values of `layers` at the sky's `time`, hazed by the air at the factor `haze`, for a
+    /// camera at `camera`: its place across the ground and its height above it, in kilometres.
+    pub(crate) fn of(layers: &CloudLayers, time: f32, haze: f32, camera: [f64; 3]) -> Self {
+        let drawn = layers.drawn();
+        if !layers.on {
+            return Self::default();
+        }
+        let time = f64::from(time);
+        let heading = f64::from(layers.wind_direction).to_radians();
+        let wind = [heading.sin(), -heading.cos()];
+        let mut out = Self {
+            layered: [
+                1.0,
+                drawn.len() as f32,
+                camera[1] as f32,
+                (layers.seed % SEEDS) as f32,
+            ],
+            motion: [wind[0] as f32, wind[1] as f32, haze, 0.0],
+            layers: [LayerUniform::default(); MOST_LAYERS],
+        };
+        for (layer, values) in drawn.iter().zip(out.layers.iter_mut()) {
+            *values = LayerUniform::of(layer, layers, time, wind, camera);
+        }
+        out
+    }
+}
+
+impl LayerUniform {
+    fn of(
+        layer: &CloudLayer,
+        layers: &CloudLayers,
+        time: f64,
+        wind: [f64; 2],
+        camera: [f64; 3],
+    ) -> Self {
+        let base = layer.base * 1e-3;
+        let body = base + layer.thickness * 1e-3;
+        let top = (layer.top * 1e-3).max(body);
+        let size = f64::from(layer.size.max(1.0)) * 1e-3;
+        // The wind blows faster with height, up to twice as fast at 10 km.
+        let middle = f64::from(base + body) * 0.5;
+        let speed = f64::from(layers.wind) * 1e-3 * (1.0 + middle.clamp(0.0, 10.0) / 10.0);
+        let drift = [wind[0] * speed * time, wind[1] * speed * time];
+        // The pattern stands still in the moving air, so the camera's place in it is its place on
+        // the ground less the drift. The seed moves the pattern by whole periods of each field.
+        let seed = f64::from(layers.seed % SEEDS);
+        let at = [camera[0] - drift[0], camera[2] - drift[1]];
+        let texels = TEXELS_PER_SIZE / size;
+        let weather = texels * WEATHER_SCALE;
+        let rise = f64::from(layers.boil) * UPDRAFT * time;
+        let cell = f64::from(CELL_SIZES) * size;
+        let cells = [at[0] / cell + seed * 17.0, at[1] / cell + seed * 29.0];
+        Self {
+            heights: [base, body, top, layer.coverage],
+            shape: [
+                layer.density * EXTINCTION_PER_DENSITY,
+                texels as f32,
+                (1.0 / cell) as f32,
+                layer.towers,
+            ],
+            place: [
+                wrap(at[0] * texels + seed * 13.0),
+                wrap(at[1] * texels + seed * 7.0),
+                wrap(-rise * texels),
+                layer.opacity,
+            ],
+            cells: [
+                cells[0].floor().rem_euclid(CELL_PERIOD) as f32,
+                cells[1].floor().rem_euclid(CELL_PERIOD) as f32,
+                cells[0].rem_euclid(1.0) as f32,
+                cells[1].rem_euclid(1.0) as f32,
+            ],
+            profile: layer.kind.profile(),
+            weather: [
+                wrap(at[0] * weather + seed * 3.0),
+                wrap(at[1] * weather + seed * 5.0),
+                wrap(-rise * DETAIL_RISE * texels * DETAIL_SCALE),
+                (time * f64::from(layers.growth) / f64::from(layer.lifetime.max(1.0))) as f32,
+            ],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layers() -> CloudLayers {
+        CloudLayers {
+            on: true,
+            count: 1,
+            wind: 10.0,
+            wind_direction: 90.0,
+            boil: 1.0,
+            growth: 1.0,
+            seed: 0,
+            layers: [CloudLayer::default(); MOST_LAYERS],
+        }
+    }
+
+    #[test]
+    fn the_block_holds_nothing_while_the_flat_keys_draw() {
+        let off = CloudLayers {
+            on: false,
+            ..layers()
+        };
+        assert_eq!(
+            LayersUniform::of(&off, 100.0, 1.0, [1.0, 2.0, 3.0]),
+            LayersUniform::default()
+        );
+        assert!(off.drawn().is_empty());
+    }
+
+    #[test]
+    fn the_shader_reads_the_layers_at_the_sizes_the_block_gives_them() {
+        // `SkyValues` in the WGSL ends with two vectors and four layers of six vectors each.
+        assert_eq!(std::mem::size_of::<LayerUniform>(), 6 * 16);
+        assert_eq!(
+            std::mem::size_of::<LayersUniform>(),
+            2 * 16 + MOST_LAYERS * 6 * 16
+        );
+    }
+
+    #[test]
+    fn the_wind_carries_the_pattern_toward_its_direction() {
+        // A wind toward +X moves the pattern's place under a still camera toward -X, so the clouds
+        // pass the camera toward +X.
+        let at = |time: f32| LayersUniform::of(&layers(), time, 1.0, [0.0, 2.0, 0.0]).layers[0];
+        let (before, after) = (at(0.0), at(10.0));
+        let moved = (after.place[0] - before.place[0] + 64.0).rem_euclid(64.0) - 64.0;
+        let speed = 10.0e-3 * (1.0 + 1.55 / 10.0);
+        let expected = -(speed * 10.0) as f32 * after.shape[1];
+        assert!(
+            (moved - expected).abs() < 1e-3,
+            "{moved} against {expected}"
+        );
+        assert!((after.place[1] - before.place[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_camera_far_from_the_origin_keeps_its_place_in_the_pattern() {
+        // The places wrap at the field's period on the CPU, in double precision, so a camera a
+        // hundred thousand kilometres out still steps through the pattern by a hundredth of a
+        // texel, and its tower cell's number stays within the cells' period.
+        let far = 100_000.0;
+        let a = LayersUniform::of(&layers(), 0.0, 1.0, [far, 2.0, 0.0]).layers[0];
+        let b = LayersUniform::of(&layers(), 0.0, 1.0, [far + 0.01 / 3.2, 2.0, 0.0]).layers[0];
+        let step = (b.place[0] - a.place[0]).rem_euclid(64.0);
+        assert!((step - 0.01).abs() < 1e-3, "{step}");
+        assert!(a.place[0] >= 0.0 && a.place[0] < 64.0);
+        assert_eq!(
+            a.cells[0],
+            (far / 5.0).floor().rem_euclid(CELL_PERIOD) as f32
+        );
+        assert!(a.cells[0] < CELL_PERIOD as f32);
+    }
+
+    #[test]
+    fn a_sky_map_draws_again_once_a_layer_changes_or_drifts_a_tenth_of_a_feature() {
+        let ours = layers();
+        let mut thicker = ours;
+        thicker.layers[0].coverage *= 1.1;
+        assert!(ours.near(&ours, 0.02, 1.0, 0.1));
+        assert!(!ours.near(&thicker, 0.02, 0.0, 0.1));
+        assert!(ours.near(&thicker, 0.2, 0.0, 0.1));
+        // A 10 m/s wind carries a 2.5 km feature a tenth of its width in a few seconds.
+        assert!(!ours.near(&ours, 0.02, 60.0, 0.1));
+        assert!(ours.near(&ours, 0.0, 60.0, f32::INFINITY));
+        let mut off = ours;
+        off.on = false;
+        assert!(!ours.near(&off, 0.02, 0.0, 0.1));
+    }
+
+    #[test]
+    fn a_layer_keeps_its_heights_in_kilometres() {
+        let block = LayersUniform::of(&layers(), 0.0, 1.0, [0.0, 3.0, 0.0]);
+        assert_eq!(block.layered[..3], [1.0, 1.0, 3.0]);
+        let heights = block.layers[0].heights;
+        for (got, want) in heights.iter().zip([1.2, 1.9, 4.5, 0.5]) {
+            assert!((got - want).abs() < 1e-6, "{heights:?}");
+        }
+        // Towers never stand lower than the body's top.
+        let mut low = layers();
+        low.layers[0].top = 100.0;
+        let block = LayersUniform::of(&low, 0.0, 1.0, [0.0, 3.0, 0.0]);
+        assert_eq!(block.layers[0].heights[2], block.layers[0].heights[1]);
+    }
+}

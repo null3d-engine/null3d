@@ -64,6 +64,9 @@ use crate::physical_sky::Atmosphere;
 use crate::pipelines::{DepthBias, DrawKey, PassTargets, PipelineCache};
 
 /// What a background shows, and the texture it reads.
+// The physical sky carries its cloud layers. A frame copies and compares the background whole, and
+// a box would cost that copy an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackgroundSource {
     /// A 2D texture that fills the view.
@@ -565,6 +568,9 @@ impl BackgroundPass {
         let cloud = match settings.background().map(|b| b.source) {
             _ if settings.cloud_steps() == 0 => 0,
             Some(BackgroundSource::Sky(_)) => template::BACKGROUND_CLOUDS,
+            Some(BackgroundSource::Atmosphere(atmosphere)) if atmosphere.clouds.on => {
+                template::BACKGROUND_CLOUD_LAYERS
+            }
             Some(BackgroundSource::Atmosphere(_)) => template::BACKGROUND_CLOUDS_ATMOSPHERE,
             _ => 0,
         };
@@ -586,6 +592,7 @@ impl BackgroundPass {
             template::BACKGROUND_CLOUDS_ATMOSPHERE => {
                 template::BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY
             }
+            template::BACKGROUND_CLOUD_LAYERS => template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             _ => 0,
         };
         if history && composite != 0 {

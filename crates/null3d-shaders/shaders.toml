@@ -1238,6 +1238,18 @@ pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# The physical sky's layered clouds: drawn as its volumetric clouds are, with the same groups, from
+# layers at real heights that the physical sky's values hold. A page that keeps the clouds of the
+# five flat keys downloads none of it.
+[shaders.sky_volume_layers]
+file = "sky_volume_layers.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
+
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.
 [shaders.sky_volume_env]
@@ -1260,6 +1272,10 @@ variants.webgl2 = { targets = ["glsl"] }
 # field that the renderer makes then.
 [first_use.clouds]
 shaders = ["sky_volume", "sky_volume_physical"]
+
+# A page downloads the layered clouds with the first frame that draws them.
+[first_use.cloud_layers]
+shaders = ["sky_volume_layers"]
 
 # The physical sky's lookup tables and its panorama for the sky's environment (see
 # sky_tables.wgsl): one shader, whose draw's first vertex names the table it draws.

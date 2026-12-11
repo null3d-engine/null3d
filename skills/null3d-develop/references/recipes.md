@@ -618,6 +618,21 @@ scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aeria
 
 Its `skyIntensity` is 1, so the environment takes no intensity. `aerialPerspective` scales the haze: 1 is the real air, which shows over kilometers, so a small scene takes more. Set `metersPerUnit` when the scene's units are not meters. Docs: `concepts/environment`, `api/environment`.
 
+For clouds at real heights, such as a flight over a sea of cloud at sunset, give the physical sky `clouds` in place of `cloudCoverage`. Each layer has a kind and heights in meters, and `altitude` lifts the camera over them:
+
+```ts
+const clouds = {
+  layers: [
+    { kind: 'stratocumulus', base: 1500, coverage: 0.8 },
+    { kind: 'cumulus', coverage: 0.3, towers: 0.4, top: 4500 },
+  ],
+  wind: 8,
+} as const;
+scene.setBackground({ atmosphere: { ...day.atmosphere, altitude: 3000, time: hours * 3600, clouds } });
+```
+
+`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. Docs: `api/environment` ("Layered clouds").
+
 ## 11. Physics with a library in the sketch worker
 
 ```ts

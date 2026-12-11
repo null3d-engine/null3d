@@ -138,6 +138,9 @@ const CLOUD_STEP: f32 = 0.1;
 const FLAT_HEIGHT: f32 = 0.5;
 
 /// The sky that a map shows.
+// The physical sky carries its cloud layers. A map copies and compares its sky whole, and a box
+// would cost that copy an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MapSky {
     /// The analytic sky, whose light frames take times `gain`: 1, or the factor that matches the
@@ -245,6 +248,7 @@ impl MapSky {
                     && within(a.altitude, b.altitude, drift)
                     && within(a.meters_per_unit, b.meters_per_unit, drift)
                     && same_clouds(a, b, drift, clouds)
+                    && a.clouds.near(&b.clouds, drift, a.time - b.time, clouds)
                     && same_height(*ha, *hb, drift)
             }
             _ => false,
@@ -796,6 +800,11 @@ impl SkyMaps {
         self.before = self.sky;
         let Some(sky) = self.sky else {
             return Ok(());
+        };
+        // A map draws the layered clouds as planes, which the flat tier's generator draws.
+        let cloud_steps = match sky {
+            MapSky::Physical { atmosphere, .. } if atmosphere.clouds.on => 0,
+            _ => cloud_steps,
         };
         let layer = self.layer;
         let clock = self.clock;
