@@ -53,6 +53,8 @@ struct Uniforms {
     ormMapOn: f32,
     // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
     spring: f32,
+    // EXPERIMENT: the alpha's growth for each mip level.
+    boost: f32,
 }
 
 // <wind-steady>
@@ -475,7 +477,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let texels = vec2f(textureDimensions(colorMap, 0));
         let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
         let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
-        s.alpha = texel.a * (1.0 + 0.25 * mip);
+        s.alpha = texel.a * (1.0 + material.boost * mip);
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
@@ -578,6 +580,7 @@ export function createSway(
 			vertexColors: settings.vertexColors ?? true,
 			doubleSided: true,
 			...(settings.cutout && { alphaMode: 'mask' as const, alphaCutoff: 0.5 }),
+			...((globalThis as { __swayA2c?: boolean }).__swayA2c === false && { alphaToCoverage: false }),
 			swayDistance,
 			textures: {
 				colorMap: settings.map ?? white,
@@ -598,9 +601,10 @@ export function createSway(
 				weightFromUv1: settings.weight === 'uv1' ? 1 : 0,
 				perSize: settings.perSize ? 1 : 0,
 				cutout: settings.cutout ? 1 : 0,
-				normalMapOn: settings.normalMap ? 1 : 0,
-				ormMapOn: settings.ormMap ? 1 : 0,
+				normalMapOn: settings.normalMap && (globalThis as { __swayNormal?: boolean }).__swayNormal !== false ? 1 : 0,
+				ormMapOn: settings.ormMap && (globalThis as { __swayOrm?: boolean }).__swayOrm !== false ? 1 : 0,
 				spring: settings.spring ?? 0.45,
+				boost: (globalThis as { __swayBoost?: number }).__swayBoost ?? 0.25,
 			},
 		});
 	};

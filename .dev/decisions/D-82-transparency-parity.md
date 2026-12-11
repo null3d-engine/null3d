@@ -149,7 +149,22 @@ Custom materials build none of the three bits. Each custom material builds every
 
 ### The ramp
 
-The ramp is three.js's: `smoothstep(cutoff, cutoff + fwidth(alpha), alpha)`, with the fragment discarded at 0. Bevy, Godot and Filament center the ramp on the cutoff (Golus's sharpening). Under D-52 the cutoff's meaning is intent, so null3D keeps three.js's. `fwidth` takes a floor of 0.0001, where three.js's `smoothstep` with equal edges is undefined.
+The default ramp is three.js's: `smoothstep(cutoff, cutoff + fwidth(alpha), alpha)`, with the fragment discarded at 0. Under D-52 the cutoff's meaning is intent, so the default keeps three.js's. `fwidth` takes a floor of 0.0001, where three.js's `smoothstep` with equal edges is undefined.
+
+`alphaToCoverage: 'centered'` starts the same ramp half its width lower, so it centers on the cutoff, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"). For an alpha that changes evenly across the pixel, each pixel then covers what a cut at the cutoff keeps, on average. The two ramps differ only in where they start, which a value of the material's row holds, so the setting takes the `ALPHA_COVERAGE` builds and adds none. The far cards of `@null3d/impostors` turn it on.
+
+three.js's ramp only takes coverage away. Near, a cut edge moves inward by up to half a pixel. Far, a pixel reads several texels of a map, as a far crown reads its leaves, and the alpha changes across every pixel. The ramp then thins the whole surface, and a far tree thins as it shrinks.
+
+The image test `cutout-cover` draws a square of random alpha with no mipmaps, at about four texels a pixel. It compares the square's cover with the cover of a plain cut at 0.5. Each figure below is the faded square's share of the cut square's cover, in Chrome on a Mac's GPU. Each path is measured where it resolves MSAA's samples: in linear light on WebGPU and WebGL2, and in display values on compatibility mode's 8-bit path.
+
+| Ramp | WebGPU | Compatibility mode | WebGL2 |
+| --- | --- | --- | --- |
+| three.js's, from the cutoff up | 0.380 | 0.365 | 0.473 |
+| Centered on the cutoff | 0.999 | 1.000 | 1.130 |
+
+WebGL2 hands the coverage to the GPU's own alpha to coverage, which turns an alpha into samples its own way. So a Mac's GPU covers a little more there. The test allows 0.95 to 1.05 on WebGPU and compatibility mode, and 0.85 to 1.2 on WebGL2, for the centered ramp.
+
+Decided by the owner: the centered ramp is a setting, off by default. As the default, it moved the cut edges of four three.js comparison scenes past their limits, by up to half a pixel outward. In the share of pixels that differ from three.js on WebGPU, compatibility mode and WebGL2: alpha-coverage 1.19%, 0.99% and 0.83% against a limit of 0.25%; points 0.17%, 0.25% and 0.15% against 0.15%, 0.2% and 0.15%; gltf-alpha-modes 0.14%, 0.23% and 0.27% against 0.1%; gltf-transmission-mask 0.44% on each path against 0.25%. Patching three.js in the comparison twins would measure against something that is no longer three.js, and raised limits would miss other faults on cut edges. So three.js's ramp stays the default, the comparison scenes keep their limits, and the surfaces that are seen far away take the centered ramp.
 
 ### The alpha hash
 

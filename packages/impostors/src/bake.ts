@@ -10,12 +10,12 @@
 // own normals, which already lie in the object's frame, so no turn of the view enters the stored
 // surface. The card's turn turns that frame toward the camera at draw time.
 //
-// A cell's picture fills a square atlas cell. The card stands where the mesh stands, on the object's
-// origin, and turns about the object's vertical axis, so every view centres on that axis, halfway up
-// to the object's top. The picture's width holds the object's widest horizontal reach from the axis
-// either way, and its height every point of the bounds from every view. `size` gives the width and
-// the height of the object's top above its origin, and `room` how much taller the picture is than
-// that height.
+// A cell's picture fills a square atlas cell. The card stands where the mesh stands, on the
+// object's origin, and turns about the object's vertical axis, so every view centres on that axis,
+// halfway up to the object's top. The picture's width holds the object's widest horizontal reach
+// from the axis either way, and its height every point of the bounds from every view. `size` gives
+// the width and the height of the object's top above its origin, and `room` how much taller the
+// picture is than that height.
 
 import {
 	decodeOctahedral,

@@ -80,10 +80,12 @@ export interface ImpostorOptions {
 	/** The layers every card is on, as a 32-bit mask. The default, 1, is layer 0. */
 	readonly layers?: number;
 	/**
-	 * The object's depth along a view, in world units: the distance that the surface atlas's stored
-	 * depth spans. A card that receives shadows reads them where that depth puts the surface that
-	 * it shows, rather than on its own plane, so its own cast does not fall on it. Pass the bake's
-	 * `depth`. The default is the card's width, for a painted picture with no stored depth.
+	 * The object's depth along a view on a card of `size`, in world units: the distance that the
+	 * surface atlas's stored depth spans. A card that receives shadows reads them where that depth
+	 * puts the surface that it shows, rather than on its own plane, so its own cast does not fall
+	 * on it. A card that `batch.scales` makes taller or shorter than `size` scales its depth with
+	 * its height. Pass the bake's `depth` with the bake's `size`. The default is the card's width,
+	 * for a painted picture with no stored depth.
 	 */
 	readonly depth?: number;
 	/**
@@ -196,15 +198,28 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		typeof options.size === 'number'
 			? [options.size, options.size]
 			: (options.size ?? [atlas.columns, atlas.rows]);
-	const depth = options.depth ?? width;
+	// The stored depth's span on a card one unit tall, which the shader scales by each card's height.
+	const depth = (options.depth ?? width) / height;
+	const room = options.room ?? 1;
 	const material = ctx.materials.shader({
 		wgsl: cardsShader,
 		textures: { impostorColor: options.color, impostorSurface: options.surface },
 		uniforms: {
 			cells: [atlas.columns, atlas.rows, 0, depth],
-			picture: [options.room ?? 1, 0, 0, 0],
+			// EXPERIMENT: a sketch's __cardBlendCut cuts the blended coverage, as before the pick, and
+			// __cardTexelPick picks by the picture's texels.
+			picture: [
+				room,
+				(globalThis as { __cardBlendCut?: boolean }).__cardBlendCut ? 1 : 0,
+				(globalThis as { __cardTexelPick?: boolean }).__cardTexelPick ? 1 : 0,
+				0,
+			],
 		},
 		alphaMode: options.alphaMode ?? 'mask',
+		// A far card reads several texels a pixel, so its alpha changes within each pixel. A fade
+		// centered on the cutoff keeps the cover that the cut gives the card near, where three.js's
+		// fade from the cutoff up thins the card as it shrinks.
+		alphaToCoverage: 'centered',
 		// A card is one flat quad, so a caster must draw it from either side: the shadow pass
 		// culls front faces of single-sided geometry and would drop the card whole.
 		doubleSided: true,
@@ -227,6 +242,11 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		...(options.castShadows === true && { castShadows: true }),
 		...(options.receiveShadows === true && { receiveShadows: true }),
 	});
+	// The quad's own sphere holds a picture as tall as the card. A picture with room reaches past
+	// it, below the origin and, seen from above, out along the ground, so the sphere grows to the
+	// picture's reach from the origin, for cards of the batch's shape.
+	const aspect = width / height;
+	batch.setBoundingRadius((0.5 + 0.5 * Math.hypot(aspect, room)) / Math.max(aspect, 1));
 	batch.positions.set(positions);
 	const values = batch.values as Float32Array;
 	for (let i = 0; i < count; i++) {
