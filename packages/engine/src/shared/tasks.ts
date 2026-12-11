@@ -239,6 +239,9 @@ interface ThreadRunners {
 const shared: ThreadRunners = thread[RUNNERS] ?? { calls: 0 };
 thread[RUNNERS] = shared;
 (globalThis as { __null3dTaskCalls?: () => number }).__null3dTaskCalls = () => shared.calls;
+/** How many requests wait for the page's task worker port, which a test that simulates the page reads. */
+(globalThis as { __null3dTaskPortQueue?: () => number }).__null3dTaskPortQueue = () =>
+	shared.runners?.queuedForPort() ?? 0;
 
 /** The page's task worker, as a thread reaches it when its page hosts helper workers. */
 export interface TaskWorkerHost {
@@ -672,6 +675,11 @@ class Runners {
 				return false;
 			},
 		};
+	}
+
+	/** The requests that wait for the page's task worker port. */
+	queuedForPort(): number {
+		return this.unsent.length;
 	}
 
 	/** Sends the queued tasks through `port`, and their answers to the tasks that wait. */

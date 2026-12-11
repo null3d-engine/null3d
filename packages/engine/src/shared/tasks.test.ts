@@ -589,8 +589,14 @@ describe('a page that hosts the task worker', () => {
 			// A function cannot be copied to a worker, so the first queued request's post throws.
 			const bad = runTaskWithError({ name: 'ktx2', wasm: [file] }, () => {}, [], error);
 			const good = runTaskWithError<string>({ name: 'ktx2', wasm: [file] }, 'ok', [], error);
-			// Both tasks compile the module and wait for the port, so they queue their requests.
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			// Both tasks compile the module and queue their requests for the port. Wait until both
+			// are queued, so the port is delivered only after the queue exists.
+			const queued = () =>
+				(globalThis as { __null3dTaskPortQueue?: () => number }).__null3dTaskPortQueue?.() ?? 0;
+			const until = Date.now() + 2_000;
+			while (queued() < 2 && Date.now() < until)
+				await new Promise((resolve) => setTimeout(resolve, 2));
+			expect(queued()).toBe(2);
 			const channel = new MessageChannel();
 			channels.push(channel);
 			const requests: TaskRequest[] = [];
