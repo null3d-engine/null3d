@@ -25,7 +25,7 @@ const SWAY: Record<string, { sway: number; stiffness: number; rustle: number }> 
 const params = new URL(import.meta.url).searchParams;
 /** A query's number, or the fallback when it is missing or not a number. */
 const number = (name: string, fallback: number): number => {
-	const value = Number(params.get(name));
+	const value = Number(params.get(name) ?? Number.NaN);
 	return Number.isFinite(value) ? value : fallback;
 };
 const kind = (params.get('kind') ?? 'stone-pine') as PlantKind;

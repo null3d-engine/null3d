@@ -1,10 +1,10 @@
 // The impostor cards' surface: a quad that faces the eye about the object's vertical axis, with the
 // world's up kept upright in its plane, drawn from the three atlas views nearest the direction from
 // the card toward the eye, and lit by the scene's lights from the normal that the bake stored. The
-// bake holds two atlases
-// of the same octahedral grid: the colour, in sRGB, and a surface atlas whose red and green hold
-// the octahedral code of the view's normal, its blue the depth from the view's front to its back,
-// and its alpha the coverage.
+// views cover the upper half of the sphere, from the horizon to straight up, as `impostorFrame`
+// places them. The bake holds two atlases of the same grid of views: the colour, in sRGB, and a
+// surface atlas whose red and green hold the octahedral code of the view's normal, its blue the
+// depth from the view's front to its back, and its alpha the coverage.
 //
 // The vertex offset lays each quad across the view, as the bake drew its pictures, so a card seen
 // from above holds its mesh's size and does not lean away. A bake's picture leaves room for the
@@ -43,15 +43,13 @@ fn signOf(n: f32) -> f32 {
     return select(-1.0, 1.0, n >= 0.0);
 }
 
-/// The octahedral coordinates of a unit direction, each from -1 to 1, as `encodeOctahedral` gives
-/// them. The front half fills the square's middle diamond and the back half its four corners.
-fn octahedralCode(direction: vec3f) -> vec2f {
-    let sum = abs(direction.x) + abs(direction.y) + abs(direction.z);
-    let p = direction.xy / max(sum, 1e-6);
-    if (direction.z >= 0.0) {
-        return p;
-    }
-    return vec2f((1.0 - abs(p.y)) * signOf(p.x), (1.0 - abs(p.x)) * signOf(p.y));
+/// The place of a direction in the tree's frame on the views' square, each coordinate from -1 to 1,
+/// as `impostorFrame` places it: straight up on the middle and the horizon on the edge. A direction
+/// from below the horizon takes its level direction's place.
+fn viewPlace(direction: vec3f) -> vec2f {
+    let sum = abs(direction.x) + max(direction.y, 0.0) + abs(direction.z);
+    let p = direction.xz / max(sum, 1e-6);
+    return vec2f(p.x + p.y, p.x - p.y);
 }
 
 /// The atlas coordinate of a point of the card, whose own texture coordinate is `uv`, in the cell
@@ -60,9 +58,8 @@ fn cellAt(cell: vec2f, cells: vec2f, uv: vec2f) -> vec2f {
     return vec2f((cell.x + uv.x) / cells.x, 1.0 - (cell.y + 1.0 - uv.y) / cells.y);
 }
 
-/// The colour of a cell at the card's point, as the atlas holds it. A direction at the edge of the
-/// octahedron's square names a cell past the grid, which reads the nearest cell's picture: the
-/// folds on the square's outer edge name a direction that a cell on the edge holds. The gradients
+/// The colour of a cell at the card's point, as the atlas holds it. A direction on the square's far
+/// edge names a cell past the grid at no weight, which reads the nearest cell's picture. The gradients
 /// of the card's texture coordinates arrive from the caller, so the read is legal in the branch
 /// that draws one view.
 fn colorOf(cell: vec2f, uv: vec2f, gx: vec2f, gy: vec2f) -> vec4f {
@@ -157,7 +154,7 @@ fn cellsOf(at: vec2f) -> Cells {
     let base = floor(at);
     let f = at - base;
     var out: Cells;
-    // The two triangles of the square between four cell centres, with the weights of its corners.
+    // The two triangles of the square between four views, with the weights of its corners.
     if (f.x + f.y <= 1.0) {
         out.a = base + vec2f(0.0, 0.0);
         out.b = base + vec2f(1.0, 0.0);
@@ -179,9 +176,9 @@ fn cellsOf(at: vec2f) -> Cells {
 /// The cells nearest the direction toward the eye, in the tree's frame, and the weights of each.
 fn cellsAt(eye: vec3f) -> Cells {
     let cells = material.cells.xy;
-    let code = octahedralCode(directionOf(eye));
-    // Where the direction falls among the cells' centres, counted from the top left.
-    let at = vec2f((code.x * 0.5 + 0.5) * cells.x - 0.5, (code.y * 0.5 + 0.5) * cells.y - 0.5);
+    // Where the direction falls among the views, counted from the top left. The views stand on the
+    // grid's lines, which span the whole square.
+    let at = (viewPlace(directionOf(eye)) * 0.5 + vec2f(0.5)) * max(cells - vec2f(1.0), vec2f(0.0));
     if (material.cells.z > 0.5) {
         let nearest = clamp(round(at), vec2f(0.0), max(cells - vec2f(1.0), vec2f(0.0)));
         var one: Cells;

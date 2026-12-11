@@ -166,7 +166,7 @@ export declare function octahedralCells(atlas: OctahedralAtlas): number;
 // Entry point @null3d/impostors/atlas-file
 
 export { IMPOSTOR_FILE_FORMAT } from '@null3d/impostors';
-export declare const IMPOSTOR_FILE_VERSION = 2;
+export declare const IMPOSTOR_FILE_VERSION = 3;
 export { ImpostorAtlasFile } from '@null3d/impostors';
 export declare function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFile;
 

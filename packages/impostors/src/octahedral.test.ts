@@ -74,34 +74,68 @@ describe('impostorFrame and frameDirection', () => {
 	});
 
 	test('round trips a grid that does not fill its last row', () => {
-		const atlas = octahedralAtlas(8);
+		const atlas = { columns: 4, rows: 3 };
 		for (let frame = 0; frame < octahedralCells(atlas); frame++) {
 			expect(impostorFrame(frameDirection(frame, atlas), atlas)).toBe(frame);
 		}
 	});
 
-	test('names the cell that faces the camera', () => {
-		const atlas = { columns: 3, rows: 3 };
-		// The middle cell of a 3 by 3 grid is the +z direction, as frame 4 counts from the top left.
-		expect(impostorFrame([0, 0, 1], atlas)).toBe(4);
-		expect(frameDirection(4, atlas)).toEqual([0, 0, 1]);
+	test('looks from straight up in the middle cell and along the horizon in the outer ring', () => {
+		const atlas = { columns: 5, rows: 5 };
+		const up = frameDirection(12, atlas);
+		expect(up[0]).toBeCloseTo(0, 6);
+		expect(up[1]).toBeCloseTo(1, 6);
+		expect(up[2]).toBeCloseTo(0, 6);
+		expect(impostorFrame([0, 1, 0], atlas)).toBe(12);
+		let level = 0;
+		for (let frame = 0; frame < octahedralCells(atlas); frame++) {
+			const column = frame % 5;
+			const row = Math.floor(frame / 5);
+			const outer = column === 0 || column === 4 || row === 0 || row === 4;
+			const direction = frameDirection(frame, atlas);
+			if (outer) {
+				expect(direction[1]).toBeCloseTo(0, 6);
+				level++;
+			} else expect(direction[1]).toBeGreaterThan(0.5);
+		}
+		expect(level).toBe(16);
 	});
 
-	test('gives the back pole and the back half-planes their own cells', () => {
-		const atlas = { columns: 4, rows: 4 };
-		// The back pole is the last cell, at the bottom right corner, never a front cell.
-		expect(impostorFrame([0, 0, -1], atlas)).toBe(15);
-		expect(impostorFrame([0, 0, -1], atlas)).not.toBe(impostorFrame([0, 0, 1], atlas));
-		// A back direction with x or y at 0 shows a cell whose view faces back too.
-		for (const direction of [
-			[0, 0.2, -1],
-			[0, -0.2, -1],
-			[0.2, 0, -1],
-			[-0.2, 0, -1],
-		] as const) {
-			const seen = frameDirection(impostorFrame(direction, atlas), atlas);
-			expect(seen[2]).toBeLessThan(0);
+	test('gives every side of the object level views, whichever way the camera faces', () => {
+		const atlas = { columns: 5, rows: 5 };
+		for (let degrees = 0; degrees < 360; degrees += 5) {
+			const turn = (degrees * Math.PI) / 180;
+			const seen = frameDirection(impostorFrame([Math.cos(turn), 0, Math.sin(turn)], atlas), atlas);
+			expect(seen[1]).toBeCloseTo(0, 6);
+			// The nearest level view lies within half the widest gap between two of them.
+			const dot = seen[0] * Math.cos(turn) + seen[2] * Math.sin(turn);
+			expect((Math.acos(Math.min(1, dot)) * 180) / Math.PI).toBeLessThanOrEqual(13.3);
 		}
+	});
+
+	test('shows a camera below the horizon the level view beside it', () => {
+		const atlas = { columns: 5, rows: 5 };
+		for (const direction of [
+			[1, -0.3, 0],
+			[0, -0.5, -1],
+			[-0.7, -0.2, 0.7],
+		] as const) {
+			const below = frameDirection(impostorFrame(direction, atlas), atlas);
+			const level = frameDirection(impostorFrame([direction[0], 0, direction[2]], atlas), atlas);
+			expect(below).toEqual(level);
+		}
+	});
+
+	test('holds a lone row of views on the horizon, and one view in front', () => {
+		const atlas = { columns: 2, rows: 1 };
+		for (let frame = 0; frame < octahedralCells(atlas); frame++) {
+			expect(frameDirection(frame, atlas)[1]).toBeCloseTo(0, 6);
+			expect(impostorFrame(frameDirection(frame, atlas), atlas)).toBe(frame);
+		}
+		const front = frameDirection(0, { columns: 1, rows: 1 });
+		expect(front[0]).toBeCloseTo(0, 6);
+		expect(front[1]).toBeCloseTo(0, 6);
+		expect(front[2]).toBeCloseTo(1, 6);
 	});
 
 	test('refuses a frame outside the grid in frameDirection', () => {

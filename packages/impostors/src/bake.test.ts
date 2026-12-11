@@ -394,14 +394,14 @@ describe('a card must read as its mesh', () => {
 	});
 
 	test('stores enough views that no direction lies far from one of them', () => {
-		/** The largest angle, over a spread of directions, to the stored view nearest each. */
+		/** The largest angle, over a spread of directions from above, to the view that shows each. */
 		const worst = (views: number) => {
 			const atlas = octahedralAtlas(views);
 			let far = 0;
 			const count = 512;
 			for (let i = 0; i < count; i++) {
-				// A Fibonacci sphere, so the sample spreads over every direction.
-				const y = 1 - (2 * (i + 0.5)) / count;
+				// A Fibonacci spread over the upper half of the sphere, which the views cover.
+				const y = 1 - (i + 0.5) / count;
 				const radius = Math.sqrt(1 - y * y);
 				const angle = i * Math.PI * (3 - Math.sqrt(5));
 				const direction: [number, number, number] = [
@@ -418,10 +418,11 @@ describe('a card must read as its mesh', () => {
 			}
 			return far;
 		};
-		// The octahedral grid's cells sit far apart: 4×4 holds 53 degrees at worst and 5×5 holds 42.5,
-		// where the island's hand-made card holds one side view for every horizontal direction, 90
-		// degrees at worst. A far crown needs about 25 cells; a hundred hold 23 degrees.
-		expect(worst(25)).toBeLessThanOrEqual(45);
-		expect(worst(16)).toBeGreaterThan(45);
+		// The views sit far apart: 4×4 holds 39 degrees at worst, 5×5 holds 33.5 and 10×10 holds
+		// 15, where the island's hand-made card holds one side view for every horizontal direction,
+		// 90 degrees at worst. A far crown needs about 25 views.
+		expect(worst(25)).toBeLessThanOrEqual(35);
+		expect(worst(16)).toBeGreaterThan(35);
+		expect(worst(100)).toBeLessThanOrEqual(16);
 	});
 });

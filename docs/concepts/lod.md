@@ -380,7 +380,7 @@ A camera that moves around the tree does not turn its light. The card turns to t
 <details>
 <summary>Technical details: how a card stores the object</summary>
 
-The bake folds the views onto an octahedral grid, in a color atlas and a surface atlas of normals and depths. Each card blends the three stored views nearest the direction from the card toward the eye, so the picture changes smoothly as the camera moves rather than jumping between views.
+The bake stores views from the horizon to straight up on one grid. It keeps a color atlas and a surface atlas of normals and depths. Each card blends the three stored views nearest the direction from the card toward the eye, so the picture changes smoothly as the camera moves rather than jumping between views.
 
 </details>
 

@@ -111,8 +111,8 @@ that darkens itself.
 
 ## Decision
 
-1. The layout is two textures on one octahedral grid. D-151's add-on form and its grid stand. Its
-   open item, the three-view blend, is built. The card now draws with the package's own material in
+1. The layout is two textures on one grid of views. D-151's add-on form stands, and decision 11
+   places its views. Its open item, the three-view blend, is built. The card now draws with the package's own material in
    place of the sprite batch that picked one frame. The color atlas is sRGB, and its alpha holds
    the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
    holds the point's depth from the view's front to its back. Alpha holds the coverage. Mip levels
@@ -217,6 +217,14 @@ that darkens itself.
     keeps its held picture within its reference's 0.1 per cent line, so the added far shell changes
     fewer than one pixel in a thousand of it, and the frame figures that this record lists keep
     their headroom.
+11. The views cover the upper half of the sphere about the vertical axis. Straight up folds to the
+    square's middle and the horizon to its edge. The views stand on the grid's lines, so the outer
+    ring of cells looks along the horizon. A five by five grid holds 16 level views, 18 to 27
+    degrees apart. It also holds 8 views 45 to 55 degrees up and one from straight above. A far
+    tree is seen from about level and from every side, and a camera below the horizon sees the
+    level views. D-151's fold of the whole sphere about the front axis gave level views to the
+    front half of the horizon alone. From behind, a card showed views 18 degrees up, and their
+    canopy top made a flat crown look like a dome.
 
 ## Ruled out
 
@@ -226,6 +234,8 @@ that darkens itself.
 - A view-frame normal. It belongs to a cell's view, so it is off by up to half a cell's angle, and it
   cannot follow a copy's turn.
 - A single view for each card. It hops, and the owner ruled the blend in.
+- The whole sphere of views about the vertical axis. On five by five it holds 8 level views, 45
+  degrees apart. It spends 12 of the 25 views below the horizon, where no far tree is seen from.
 - A separate card material in the code that makes the trees. It would copy the octahedral encoder
   and the blend.
 - Parallax from the stored depth in this task.

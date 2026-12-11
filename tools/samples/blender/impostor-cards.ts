@@ -10,7 +10,7 @@ import { writePng } from '../../../packages/cli/src/png.js';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/** The views that one plant's atlas holds: a five by five octahedral grid, its widest gap 42.5 degrees. */
+/** The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant. */
 export const VIEWS = 25;
 /**
  * The texels on each side of one view's cell. A plant's card reaches about 140 to 215 pixels at its

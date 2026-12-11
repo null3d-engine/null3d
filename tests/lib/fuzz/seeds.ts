@@ -267,7 +267,7 @@ const THREE_DL = `0 1023
 /** An impostor atlas file as `assets impostor` writes one. */
 const IMPOSTOR = {
 	format: 'null3d-impostor',
-	version: 2,
+	version: 3,
 	atlas: { columns: 8, rows: 8, hemisphere: true },
 	texels: 64,
 	color: 'tree-color.png',

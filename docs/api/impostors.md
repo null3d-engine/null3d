@@ -143,12 +143,16 @@ A card takes the shadow map's shadows alone: the contact shadows' march takes a 
 
 `octahedralAtlas(views)` gives the squarest grid that holds at least `views` views, as `{ columns, rows }`. The cells count from the top left, along each row and then down, as an image's rows do. The rows of the texture run from the bottom up, as `textures.fromData` reads them. The package's [octahedral.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/octahedral.ts) holds these calls.
 
-`frameDirection(frame, atlas)` gives the direction a cell's view is drawn from. `impostorFrame(direction, atlas)` gives the cell a direction shows. A bake walks `frameDirection` over every frame. The cards pick their cells as `impostorFrame` does. The two agree on every cell, because they are inverses. `encodeOctahedral` and `decodeOctahedral` fold the directions onto one square.
+`frameDirection(frame, atlas)` gives the direction a cell's view is drawn from. `impostorFrame(direction, atlas)` gives the cell a direction shows. A bake walks `frameDirection` over every frame. The cards pick their cells as `impostorFrame` does. The two agree on every cell, because they are inverses.
+
+The views cover the upper half of the sphere, from the horizon to straight up. A far object is seen from about level, from every side, and seldom from below. A camera below the horizon sees the level views. `encodeOctahedral` and `decodeOctahedral` fold the whole sphere onto one square, as the surface atlas stores each normal.
 
 <details>
-<summary>Technical details: how the octahedral fold covers the sphere</summary>
+<summary>Technical details: how the views cover the sky above the object</summary>
 
-The front half of the sphere fills the square's middle diamond, and the back half fills its four corners. So a grid covers both poles too. The back pole, straight behind, lands on the corner at the bottom right.
+The upper half of the sphere folds onto the square about the vertical axis. Straight up lands on the square's middle and the horizon on its edge. The views stand on the grid's lines, which span the square. So the outer ring of cells looks along the horizon.
+
+A five by five grid holds 16 level views, 18 to 27 degrees apart. It also holds 8 views 45 to 55 degrees up and one from straight above. A grid of one cell holds the view from the front, from +z.
 
 </details>
 
@@ -255,9 +259,9 @@ The bake decides the result:
 A card's picture is what the player sees of the object, so it should hold as many views as the
 card's apparent size needs. Two numbers decide the picture:
 
-- **Views.** The grid's cells sit 53 degrees apart at worst on four by four, 42.5 on five by five,
-  and 23 on ten by ten. More views smooth the blend as the eye turns; a far crown wants about five
-  by five, and a card the size of a landmark wants ten by ten.
+- **Views.** On four by four, a direction lies at most 39 degrees from its nearest view. Five by
+  five holds it to 33.5 degrees, and ten by ten to 15. More views smooth the blend as the eye turns.
+  A far crown wants about five by five, and a card the size of a landmark wants ten by ten.
 - **Texels.** A cell's texels should cover the card's pixels about one for one. A card 80 pixels
   across wants 32 to 64 texels a cell, and one 215 pixels across wants about 128 to 256. The atlas
   grows with the square of the texels, and each object takes two atlases.
@@ -275,7 +279,7 @@ The Island's five plants bake their full meshes on a five by five grid at 128 te
 import { bakeImpostorAtlas, octahedralAtlas } from '@null3d/impostors';
 
 const bake = bakeImpostorAtlas({
-  atlas: octahedralAtlas(25), // five by five views, 42.5 degrees apart at worst
+  atlas: octahedralAtlas(25), // five by five views, 16 of them level
   texels: 128, // a card up to about 215 pixels across
   parts: [
     {
