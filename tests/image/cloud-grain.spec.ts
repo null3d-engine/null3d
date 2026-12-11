@@ -14,11 +14,15 @@
 // - just after the camera turns and stops, the clouds differ from the settled view by less than 2
 //   levels, and their fine detail at the soft edges is at most 1.5 times the reference's, so a
 //   turn leaves no trail and no crawling grain. The sweep stops where it started;
+// - just after the clouds drift at the default cloud speed under the still camera, forward, back
+//   and forward to where they started, they differ from the settled view by less than 1 level, and
+//   their fine detail at the soft edges is at most DRIFT_DETAIL times the reference's, so the
+//   drift leaves no smear, no lag and no grain;
 // - at half the render scale, the settled clouds differ from the reference by less than
-//   HALF_SCALE_LIMIT levels, and just after the turn by less than 2 levels from their own settled
-//   view. The final pass scales that picture up, which softens it, so the first limit is wider.
-//   WebGL2 draws a smaller frame into the last rows of its targets, and a march that took the
-//   first rows would show other clouds there.
+//   HALF_SCALE_LIMIT levels, and just after the turn or the drift by less than 2 levels from their
+//   own settled view. The final pass scales that picture up, which softens it, so the first limit
+//   is wider. WebGL2 draws a smaller frame into the last rows of its targets, and a march that took
+//   the first rows would show other clouds there.
 //
 // Fine detail is each pixel's luminance less the mean of its 3 x 3 neighbourhood. Grain is the
 // picture's fine detail less the reference's: what the march adds to the clouds. The clouds' own
@@ -53,6 +57,16 @@ const BAND = [3, 20] as const;
 const TURN_FRAMES = 150;
 /** The most that the settled clouds at half the render scale may differ from the reference, in levels. */
 const HALF_SCALE_LIMIT = 4;
+/**
+ * The frames that the clouds drift for after the turn, at the default cloud speed. The sketch's
+ * drift runs forward for a quarter of them, back for half and forward again, so it stops where it
+ * started, and the settled view and the reference hold the same clouds.
+ */
+const DRIFT_FRAMES = 240;
+/** The sky time that each frame of the drift adds, in frames of 60 per second. */
+const DRIFT_RATE = 1;
+/** The most fine detail at the soft edges just after the drift, as a share of the reference's. */
+const DRIFT_DETAIL = 1.1;
 
 interface Frame {
 	error?: string;
@@ -61,6 +75,7 @@ interface Frame {
 	height: number;
 	pixels: string;
 	turned?: string;
+	drifted?: string;
 }
 
 /** Each pixel's red, green and blue in 8-bit levels, and its luminance. */
@@ -71,13 +86,16 @@ interface Image {
 
 const OUT = join(import.meta.dirname, '../../test-results/cloud-grain');
 
-/** The page's settled frame, and the frame just after its turn when `switches` asks for one. */
+/**
+ * The page's settled frame, and the frames just after its turn and its drift when `switches` asks
+ * for them.
+ */
 async function draw(
 	page: Page,
 	gpu: string,
 	switches: string,
 	name: string,
-): Promise<{ settled: Image; turned?: Image }> {
+): Promise<{ settled: Image; turned?: Image; drifted?: Image }> {
 	await page.goto(
 		`/tests/pages/cloud-grain.html?gpu=${gpu}&target-fps=1&width=${WIDTH}&height=${HEIGHT}${switches}`,
 	);
@@ -88,6 +106,8 @@ async function draw(
 	return {
 		settled: decode(frame.pixels, gpu, name),
 		turned: frame.turned === undefined ? undefined : decode(frame.turned, gpu, `${name}-turned`),
+		drifted:
+			frame.drifted === undefined ? undefined : decode(frame.drifted, gpu, `${name}-drifted`),
 	};
 }
 
@@ -200,11 +220,12 @@ function bandDifference(a: Image, b: Image): number {
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`cloud-grain: the settled clouds match the reference on ${gpu}`, async ({ page }) => {
 		test.setTimeout(PAGE_MS * 4);
-		const { settled: tier, turned } = await draw(page, gpu, `&turn=${TURN_FRAMES}`, 'tier');
-		const half = await draw(page, gpu, `&turn=${TURN_FRAMES}&scale=0.5`, 'half');
+		const moves = `&turn=${TURN_FRAMES}&drift=${DRIFT_FRAMES}&drift-rate=${DRIFT_RATE}`;
+		const { settled: tier, turned, drifted } = await draw(page, gpu, moves, 'tier');
+		const half = await draw(page, gpu, `${moves}&scale=0.5`, 'half');
 		const reference = (await draw(page, gpu, '&cloud-reference', 'reference')).settled;
 		const clear = (await draw(page, gpu, '&clouds=off', 'clear')).settled;
-		if (!turned) throw new Error('the page returned no frame after its turn');
+		if (!turned || !drifted) throw new Error('the page returned no frame after its turn or drift');
 		const { edges, open } = regions(reference, clear);
 		const detail = fineDetail(tier.luminance);
 		const referenceDetail = fineDetail(reference.luminance);
@@ -230,6 +251,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		console.log(
 			`CLOUDGRAIN ${gpu} just after a turn: difference from the settled view ${trail.toFixed(3)} levels; ${figures('fine detail', turnedDetail)}`,
 		);
+		const driftTrail = bandDifference(drifted, tier);
+		const driftDifference = bandDifference(drifted, reference);
+		const driftedDetail = fineDetail(drifted.luminance);
+		const driftGrain = driftedDetail.map((value, p) => value - (referenceDetail[p] ?? 0));
+		console.log(
+			`CLOUDGRAIN ${gpu} just after a drift: difference from the settled view ${driftTrail.toFixed(3)} and from the reference ${driftDifference.toFixed(3)} levels; ${figures('fine detail', driftedDetail)}; ${figures('grain', driftGrain)}`,
+		);
 		expect(count(edges)).toBeGreaterThan(1000);
 		expect(count(open)).toBeGreaterThan(1000);
 		expect(difference).toBeLessThan(2);
@@ -238,14 +266,22 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(Math.abs(down - across)).toBeLessThanOrEqual(0.05);
 		if (!half.turned)
 			throw new Error('the page at half the scale returned no frame after its turn');
+		if (!half.drifted)
+			throw new Error('the page at half the scale returned no frame after its drift');
 		const halfDifference = bandDifference(half.settled, reference);
 		const halfTrail = bandDifference(half.turned, half.settled);
+		const halfDriftTrail = bandDifference(half.drifted, half.settled);
 		console.log(
-			`CLOUDGRAIN ${gpu} at half the render scale: difference ${halfDifference.toFixed(3)} levels; just after a turn, ${halfTrail.toFixed(3)} levels from the settled view`,
+			`CLOUDGRAIN ${gpu} at half the render scale: difference ${halfDifference.toFixed(3)} levels; just after a turn, ${halfTrail.toFixed(3)} levels from the settled view; just after a drift, ${halfDriftTrail.toFixed(3)}`,
 		);
 		expect(trail).toBeLessThan(2);
 		expect(rms(turnedDetail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.5);
 		expect(halfDifference).toBeLessThan(HALF_SCALE_LIMIT);
 		expect(halfTrail).toBeLessThan(2);
+		expect(driftTrail).toBeLessThan(1);
+		expect(rms(driftedDetail, edges)).toBeLessThanOrEqual(
+			rms(referenceDetail, edges) * DRIFT_DETAIL,
+		);
+		expect(halfDriftTrail).toBeLessThan(2);
 	});
 }

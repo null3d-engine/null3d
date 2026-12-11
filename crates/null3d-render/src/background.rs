@@ -120,7 +120,58 @@ pub struct Sky {
     pub second_sky_weight: f32,
 }
 
+/// What moves the core sky's clouds: the sky's time in seconds, and the speed, the scale and the
+/// elevation that turn a change of the time into the clouds' drift across the sky.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CloudClock {
+    pub(crate) time: f32,
+    pub(crate) speed: f32,
+    pub(crate) scale: f32,
+    pub(crate) elevation: f32,
+}
+
 impl Background {
+    /// The core sky's cloud clock. A background that draws no sky has none.
+    pub(crate) fn cloud_clock(&self) -> Option<CloudClock> {
+        let (time, speed, scale, elevation) = match self.source {
+            BackgroundSource::Sky(sky) => (
+                sky.time,
+                sky.cloud_speed,
+                sky.cloud_scale,
+                sky.cloud_elevation,
+            ),
+            BackgroundSource::Atmosphere(atmosphere) => (
+                atmosphere.time,
+                atmosphere.cloud_speed,
+                atmosphere.cloud_scale,
+                atmosphere.cloud_elevation,
+            ),
+            BackgroundSource::Texture(_)
+            | BackgroundSource::Environment(_)
+            | BackgroundSource::Cubemap(_) => return None,
+        };
+        Some(CloudClock {
+            time,
+            speed,
+            scale,
+            elevation,
+        })
+    }
+
+    /// The background with the core sky's time at `time`. A background that draws no sky stays
+    /// as it is.
+    pub(crate) fn at_time(&self, time: f32) -> Self {
+        let mut background = *self;
+        match &mut background.source {
+            BackgroundSource::Sky(sky) => sky.time = time,
+            BackgroundSource::Atmosphere(atmosphere) => atmosphere.time = time,
+            BackgroundSource::Texture(_)
+            | BackgroundSource::Environment(_)
+            | BackgroundSource::Cubemap(_) => {}
+        }
+        background
+    }
+
     /// The core sky's cloud coverage, density, elevation and scale, as a sky layer reads them. A
     /// background that draws no sky has none.
     pub fn clouds(&self) -> [f32; 4] {

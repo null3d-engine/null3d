@@ -1,8 +1,9 @@
 // What the sky's volumetric clouds cost the GPU per frame, at 1280 x 720 on the preset that the
 // page asks for (?preset=high): the clouds' grain scene (sketches/cloud-grain-sketch.ts) timed in
-// three states, in turns over several rounds. `clear` draws the sky without clouds, `still` holds
-// the camera still after its clouds have settled, and `turning` sweeps the camera's heading, which
-// keeps the march running in every frame. Each state reports the frame's GPU time and each pass's,
+// four states, in turns over several rounds. `clear` draws the sky without clouds, `still` holds
+// the camera still after its clouds have settled, `turning` sweeps the camera's heading, which
+// keeps the march running in every frame, and `drifting` holds the camera still while the clouds
+// drift at the default cloud speed. Each state reports the frame's GPU time and each pass's,
 // as medians per frame, so the clouds' cost is a state's time less the clear sky's. `?cover=` passes
 // through to the sketch, which then stands a wall over that share of the view.
 import { createEngine, type FrameMetrics } from '@null3d/engine';
@@ -14,8 +15,8 @@ const SECONDS = Number(params.get('seconds') ?? 3);
 /** The frames that let the clouds settle, past the frames that a still view's history averages. */
 const SETTLE_MS = 3000;
 
-type State = 'clear' | 'still' | 'turning';
-const STATES: readonly State[] = ['clear', 'still', 'turning'];
+type State = 'clear' | 'still' | 'turning' | 'drifting';
+const STATES: readonly State[] = ['clear', 'still', 'turning', 'drifting'];
 
 interface Taken {
 	gpu: number[];
@@ -47,6 +48,7 @@ run('cloud-cost', async () => {
 		for (const state of order) {
 			engine.postToSketch('clouds', state !== 'clear');
 			engine.postToSketch('turn', state === 'turning');
+			engine.postToSketch('drift', state === 'drifting');
 			await wait(SETTLE_MS);
 			const stats: FrameMetrics = await engine.measure(SECONDS);
 			const into = taken.get(state) as Taken;
