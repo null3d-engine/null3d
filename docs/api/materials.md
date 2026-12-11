@@ -266,7 +266,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `vertexColors` | Both | false | Multiplies the base color by the mesh's vertex colors, on meshes that have them. [Geometry](geometry.md) makes meshes with colors |
 | `flatShading` | Standard | false | Lights each triangle with the normal of its face, so the mesh looks faceted |
 | `alphaMode` | Both | `'opaque'` | How the material uses its alpha: `'opaque'`, `'mask'`, `'hash'` or `'blend'`. See [Alpha modes](#alpha-modes) |
-| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges, and `'centered'` keeps the cover of far foliage. See [Alpha to coverage](#alpha-to-coverage) |
+| `alphaToCoverage` | Both | `'centered'` | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges, and `'three'` fades from the cutoff up as three.js does. See [Alpha to coverage](#alpha-to-coverage) |
 | `blending` | Both | `'normal'` | With the `blend` alpha mode, how the surface meets what lies behind it: `'normal'`, `'additive'`, `'multiply'` or `'weighted'`. See [Blending](#blending) |
 | `depthWrite` | Both | true | False writes no depth, so the surface hides nothing that draws after it |
 | `depthTest` | Both | true | False draws the surface whatever lies in front of it. It then writes no depth either |
@@ -325,11 +325,11 @@ leaves.set({ alphaCutoff: 0.2 });
 
 ### Alpha to coverage
 
-A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades from nothing at `alphaCutoff` to full over about one pixel. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
+A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
 
 This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
 
-The fade starts at `alphaCutoff`, as three.js's does. Where a surface's alpha changes within each pixel, that fade covers less than a cut at the cutoff keeps. A far crown reads several texels of its leaf map in each pixel, so it thins as it shrinks. `alphaToCoverage: 'centered'` centers the fade on the cutoff instead (Ben Golus, "Anti-aliased Alpha Test"). Each pixel then covers what the cut keeps, on average, so far foliage keeps the cover that it has near. The far cards of [`@null3d/impostors`](impostors.md) take it. The setting is a value of the material, so it loads no shader builds of its own.
+The fade centers on `alphaCutoff` by default, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"): each pixel covers what a cut at the cutoff keeps, on average. A far crown reads several texels of its leaf map in each pixel, so the centered fade keeps the cover that it has near. `alphaToCoverage: 'three'` starts the fade at the cutoff instead, as three.js does; that only takes coverage away, so a far surface thins as it shrinks. Use it for a scene that must match three.js. The setting is a value of the material, so it loads no shader builds of its own.
 
 On WebGPU, where the scene's colors have no alpha channel, the shader sets the covered samples itself, with the same look.
 

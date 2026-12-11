@@ -2308,15 +2308,16 @@ export interface MaterialFeatures {
 	alphaMode?: AlphaMode;
 	/**
 	 * With the `mask` alpha mode, smooths the cut edges with MSAA: the alpha fades over about one
-	 * pixel, and covers that share of the pixel. True fades from `alphaCutoff` up, as three.js does.
-	 * `centered` centers the fade on the cutoff, so each pixel covers what a cut at the cutoff keeps,
-	 * on average: a far surface whose alpha changes within each pixel, such as a far crown's leaves,
-	 * keeps the cover that it has near, where a fade from the cutoff up thins it as it shrinks.
-	 * Without MSAA the mask cuts as without it. False gives hard cut edges. A custom material takes
-	 * it where its WGSL sets or reads the surface's `alpha`, and a development build throws E1217
-	 * otherwise. The default is true.
+	 * pixel, and covers that share of the pixel. The default, `'centered'`, centers the fade on the
+	 * cutoff, so each pixel covers what a cut at the cutoff keeps, on average: a far surface whose
+	 * alpha changes within each pixel, such as a far crown's leaves, keeps the cover that it has
+	 * near. `'three'` fades from `alphaCutoff` up instead, as three.js does, which only takes
+	 * coverage away and thins a far surface as it shrinks; use it to match three.js on a scene that
+	 * is compared with it. True centers the fade too. Without MSAA the mask cuts as without it.
+	 * False gives hard cut edges. A custom material takes it where its WGSL sets or reads the
+	 * surface's `alpha`, and a development build throws E1217 otherwise.
 	 */
-	alphaToCoverage?: boolean | 'centered';
+	alphaToCoverage?: boolean | 'centered' | 'three';
 	/**
 	 * With the `blend` alpha mode and `doubleSided`, draws both faces in one draw, in the mesh's
 	 * order. By default such a surface draws its back faces first and then its front faces, so its
@@ -3982,10 +3983,15 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			`${call}() got the alpha mode ${JSON.stringify(alphaMode)}; it takes 'opaque', 'mask', 'hash' or 'blend'.`,
 		);
 	const coverage = options.alphaToCoverage;
-	if (coverage !== undefined && typeof coverage !== 'boolean' && coverage !== 'centered')
+	if (
+		coverage !== undefined &&
+		typeof coverage !== 'boolean' &&
+		coverage !== 'centered' &&
+		coverage !== 'three'
+	)
 		throw new EngineError(
 			'E1217',
-			`${call}() got the alphaToCoverage ${JSON.stringify(coverage)}; it takes true, false or 'centered'.`,
+			`${call}() got the alphaToCoverage ${JSON.stringify(coverage)}; it takes true, false, 'centered' or 'three'.`,
 		);
 	if (blending !== undefined && !Object.hasOwn(BLENDINGS, blending))
 		throw new EngineError(
@@ -5436,8 +5442,9 @@ export class Materials {
 		};
 		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
 		writeValues(core, id, call, values, scaled, ...colors);
-		// A centered fade starts half its width below the cutoff.
-		if (features & MATERIAL_FEATURE_ALPHA_TO_COVERAGE && options.alphaToCoverage === 'centered') {
+		// The default fade is centered on the cutoff; a material that asks for three.js's ramp
+		// starts at the cutoff instead.
+		if (features & MATERIAL_FEATURE_ALPHA_TO_COVERAGE && options.alphaToCoverage !== 'three') {
 			core.callValues()[0] = CENTERED_SHIFT;
 			sendValue(core, id, MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, call);
 		}
@@ -5560,7 +5567,8 @@ export class Materials {
 			!alpha &&
 			(options.alphaMode === 'hash' ||
 				options.alphaToCoverage === true ||
-				options.alphaToCoverage === 'centered')
+				options.alphaToCoverage === 'centered' ||
+				options.alphaToCoverage === 'three')
 		)
 			throw new EngineError(
 				'E1217',
@@ -5646,7 +5654,7 @@ export class Materials {
 					// A production build draws such a material at its cutoff, as it has no builds of the
 					// hash or of alpha to coverage.
 					alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
-					alphaToCoverage: alpha ? options.alphaToCoverage : false,
+					alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
 					diffuseTransmission,
 					subsurfaceRadius: undefined,
 				},

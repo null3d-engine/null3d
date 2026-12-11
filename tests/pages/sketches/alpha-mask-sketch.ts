@@ -38,8 +38,13 @@ const RING_SHADOWS = SHADOWS && switches.get('ringShadows') !== 'off';
 /** The alpha options of a card's material at `cutoff`, in the sketch's mode. */
 function alphaOptions(cutoff: number) {
 	if (MODE === 'hash') return { alphaMode: 'hash' } as const;
-	// Alpha to coverage is on by default; the plain mask turns it off, as three.js's alphaTest.
-	return { alphaMode: 'mask', alphaCutoff: cutoff, alphaToCoverage: MODE === 'coverage' } as const;
+	// The coverage mode asks for three.js's fade from the cutoff up, to match its twin; the plain mask
+	// turns coverage off, as three.js's alphaTest.
+	return {
+		alphaMode: 'mask',
+		alphaCutoff: cutoff,
+		alphaToCoverage: MODE === 'coverage' ? 'three' : false,
+	} as const;
 }
 
 export default defineSketch(({ scene, materials, geometry, post, textures }) => {

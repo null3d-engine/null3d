@@ -1015,7 +1015,7 @@
       "three": "transparent / opacity / alphaTest / depthWrite / depthTest / blending / vertexColors / flatShading / colorWrite",
       "status": "changed",
       "target": "alphaMode: 'blend' | 'mask' (with alphaCutoff), depthWrite, depthTest, colorWrite, blending: 'normal' | 'additive' | 'multiply' | 'weighted', vertexColors, flatShading",
-      "notes": "`transparent: true` becomes `alphaMode: 'blend'`, and `alphaTest` becomes `alphaMode: 'mask'` with `alphaCutoff`. `depthTest: false` writes no depth either, as in three.js's WebGL renderer. `colorWrite: false` writes depth and no color. `blending` takes effect with `alphaMode: 'blend'` only. three.js blends an opaque material with additive or multiply blending too. A mask's cut edges are smoothed by default; `alphaToCoverage: false` keeps three.js's hard edges. A blended material writes depth by default, as three.js's transparent materials do. Set `depthWrite: false` on glows and on surfaces that cross, so they never hide each other.",
+      "notes": "`transparent: true` becomes `alphaMode: 'blend'`, and `alphaTest` becomes `alphaMode: 'mask'` with `alphaCutoff`. `depthTest: false` writes no depth either, as in three.js's WebGL renderer. `colorWrite: false` writes depth and no color. `blending` takes effect with `alphaMode: 'blend'` only. three.js blends an opaque material with additive or multiply blending too. A mask's cut edges are smoothed by default, centered on the cutoff; `alphaToCoverage: false` keeps three.js's hard edges, and `alphaToCoverage: 'three'` keeps three.js's fade from the cutoff up. A blended material writes depth by default, as three.js's transparent materials do. Set `depthWrite: false` on glows and on surfaces that cross, so they never hide each other.",
       "details": "Its objects draw before the opaque objects that write color, so the depth holds back their color behind the surface. three.js orders that by material. The engine blends in linear color before the tone mapping, as `WebGPURenderer` does. `WebGLRenderer` blends after its tone mapping and sRGB encoding. So see-through surfaces look a little lighter in null3D, and additive glows a little weaker.",
       "docs": "api/materials",
       "detect": "\\b(transparent|alphaTest|depthWrite|depthTest|colorWrite|blending|vertexColors|flatShading)\\s*[:=]"
@@ -1056,8 +1056,8 @@
       "category": "Materials",
       "three": "alphaToCoverage: true (with alphaTest)",
       "status": "changed",
-      "target": "alphaMode: 'mask', alphaCutoff (alphaToCoverage is on by default)",
-      "notes": "The cut edges fade over one pixel above the cutoff, and MSAA covers that share of each pixel, as in three.js. null3D turns it on for every mask; `alphaToCoverage: false` turns it off. `alphaToCoverage: 'centered'` centers the fade on the cutoff, so far foliage keeps its cover where three.js's thins. Without MSAA it is a plain mask. The mode is fixed when the material is created.",
+      "target": "alphaMode: 'mask', alphaCutoff (alphaToCoverage defaults to 'centered')",
+      "notes": "The cut edges fade over one pixel across the cutoff, and MSAA covers that share of each pixel. null3D centers the fade on the cutoff by default, as Bevy, Godot and Filament do, so far foliage keeps its cover; three.js fades from the cutoff up, which thins a far surface. `alphaToCoverage: 'three'` matches three.js's fade, and `alphaToCoverage: false` turns the fade off. Without MSAA it is a plain mask. The mode is fixed when the material is created.",
       "details": "Without `alphaTest`, three.js turns raw alpha into coverage: use `alphaMode: 'hash'` for that look. A custom material takes it too, where its WGSL sets or reads the surface's alpha. Its shadow caster then keeps the mask's holes. Its shadow cuts at `alphaCutoff`, where three.js's shadow cuts at 0.5.",
       "docs": "api/materials",
       "detect": "\\balphaToCoverage\\s*[:=]"

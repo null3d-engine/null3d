@@ -1508,7 +1508,7 @@ describe('Material.set', () => {
 		]);
 	});
 
-	test("centers the alpha-to-coverage fade on the cutoff for 'centered' alone", () => {
+	test("centers the alpha-to-coverage fade by default, and 'three' starts it at the cutoff", () => {
 		const { features, table, materials } = fakeCore();
 		const shift = (id: number) => table[id - 1]?.[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT];
 		materials.standard({ alphaMode: 'mask', alphaToCoverage: 'centered' });
@@ -1517,11 +1517,12 @@ describe('Material.set', () => {
 		materials.standard({ alphaMode: 'mask', alphaToCoverage: true });
 		// A surface that does not mask fades nothing, so the setting writes no shift there.
 		materials.standard({ alphaMode: 'blend', alphaToCoverage: 'centered' });
+		materials.standard({ alphaMode: 'mask', alphaToCoverage: 'three' });
 		expect(features.slice(0, 2)).toEqual([
 			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_TO_COVERAGE,
 			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_TO_COVERAGE,
 		]);
-		expect([1, 2, 3, 4, 5].map(shift)).toEqual([0.5, 0.5, 0, 0, 0]);
+		expect([1, 2, 3, 4, 5, 6].map(shift)).toEqual([0.5, 0.5, 0.5, 0.5, 0, 0]);
 		expect(
 			thrown(() =>
 				materials.standard({
@@ -1530,7 +1531,7 @@ describe('Material.set', () => {
 				}),
 			).message,
 		).toStartWith(
-			`E1217: materials.standard() got the alphaToCoverage "center"; it takes true, false or 'centered'.`,
+			`E1217: materials.standard() got the alphaToCoverage "center"; it takes true, false, 'centered' or 'three'.`,
 		);
 	});
 
@@ -2083,6 +2084,7 @@ describe('materials.shader', () => {
 		materials.shader({ wgsl: naming, alphaMode: 'hash' });
 		materials.shader({ wgsl: naming, alphaMode: 'mask', alphaToCoverage: true });
 		materials.shader({ wgsl: naming, alphaMode: 'mask', alphaToCoverage: 'centered' });
+		materials.shader({ wgsl: naming, alphaMode: 'mask', alphaToCoverage: 'three' });
 		const covers =
 			MATERIAL_FEATURE_ALPHA_MASK |
 			MATERIAL_FEATURE_ALPHA_TO_COVERAGE |
@@ -2091,9 +2093,11 @@ describe('materials.shader', () => {
 			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_HASH | MATERIAL_FEATURE_CASTER_COVERAGE,
 			covers,
 			covers,
+			covers,
 		]);
-		// The centered fade is a value of the row alone, so it takes no build of its own.
-		expect(table.map((row) => row[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT])).toEqual([0, 0, 0.5]);
+		// The fade's start is a value of the row alone, so it takes no build of its own; the default
+		// and the centered setting center it, and three.js's ramp starts at the cutoff.
+		expect(table.map((row) => row[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT])).toEqual([0, 0.5, 0.5, 0]);
 	});
 
 	test('refuses a coverage function without the cutoff its caster tests', () => {

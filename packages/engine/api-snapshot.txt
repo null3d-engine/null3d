@@ -1615,7 +1615,7 @@ export type { Material };
 
 export interface MaterialFeatures {
 	alphaMode?: AlphaMode;
-	alphaToCoverage?: 'centered' | boolean;
+	alphaToCoverage?: 'centered' | 'three' | boolean;
 	blending?: Blending;
 	colorWrite?: boolean;
 	depthBias?: DepthBias;
