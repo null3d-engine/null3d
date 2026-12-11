@@ -127,6 +127,8 @@ export function meshBvh(positions, indices) {
  * @property {'rgb8' | 'rgba16float'} encoding
  * @property {number} percentile The percentile of the atlas's brightest channel that the target maps to.
  * @property {number} target The normalised value that the percentile maps to, from 0 to 1.
+ * @property {number} [scale] The factor that a decoded value multiplies by to give the EXR's value,
+ *   which takes the place of the percentile's normalisation when it is given.
  * @property {'y-up' | 'z-up'} [directionAxis] The frame of a direction EXR.
  * @property {{ width: number, height: number }} [rawDirection] The size of the direction tool's
  *   raw bytes, instead of an EXR.
@@ -170,8 +172,9 @@ export function lightmapEncode(radiance, direction, mesh, settings) {
 	const flags =
 		(raw ? 1 : 0) |
 		(settings.directionAxis === 'z-up' ? 2 : 0) |
-		(settings.clampDirection === false ? 4 : 0);
-	const at = 44;
+		(settings.clampDirection === false ? 4 : 0) |
+		(settings.scale !== undefined ? 8 : 0);
+	const at = 48;
 	const request = new Uint8Array(
 		at + radiance.byteLength + directionBytes.byteLength + vertices * 32 + triangles * 12,
 	);
@@ -187,6 +190,7 @@ export function lightmapEncode(radiance, direction, mesh, settings) {
 	view.setFloat32(32, settings.percentile, true);
 	view.setFloat32(36, settings.target, true);
 	view.setFloat32(40, settings.minRadiance ?? 0, true);
+	view.setFloat32(44, settings.scale ?? 0, true);
 	request.set(radiance, at);
 	request.set(directionBytes, at + radiance.byteLength);
 	let offset = at + radiance.byteLength + directionBytes.byteLength;

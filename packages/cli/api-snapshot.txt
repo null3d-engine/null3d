@@ -179,6 +179,7 @@ null3d assets impostor <arguments>
 null3d assets lightmap direction <arguments>
 	--help, -h: boolean = false
 	--lights: string
+	--lights-axis: string
 	--no-range-cut: boolean = false
 	--size: string
 	--uv: string = "1"
@@ -189,11 +190,13 @@ null3d assets lightmap encode <arguments>
 	--encoding: string = "rgb8"
 	--gltf: string
 	--help, -h: boolean = false
+	--include: string, repeatable
 	--min-radiance: string = "0"
 	--page-mask: string, repeatable
 	--percentile: string = "99.9"
 	--radiance-file: string
 	--require-unique-uvs: boolean = false
+	--scale: string
 	--target: string = "0.9"
 	--uv: string = "1"
 null3d assets lightmap-diff <arguments>

@@ -123,6 +123,10 @@ The radiance file holds exactly `width * height` texels: three bytes each for `r
 
 A mesh reads the first payload row where its v = 0. For a glTF model, v counts from the top of a texture image, so the first payload row is the map's top row. A bake that numbers rows from the bottom, as Blender does, turns each payload's rows over as it writes them.
 
+The encoder keeps the radiance EXR's size, so a 4,096-texel bake makes a 4,096-texel map. To encode at 2,048, bake or resample the EXR to 2,048 first. The direction payload may be half the radiance's size: `assets lightmap direction --size 2048` writes the second mip level's size for a 4,096 map, so the load does not resample it.
+
+The engine guarantees format version 2. It refuses a version outside its window, refuses an unknown name in `requires`, and ignores `generator` and `extras`. The encoder writes `generator` and its source hashes under `extras`, and writes no `requires` entry, because the format has no required feature. A texel outside the model's light map coordinates stays exactly zero. The loader pads each lit island by `padding` texels, 8 by default, so a sample beside an island reads the island's edge. Zero texels joined to the page's edge are gutter; zero texels that lit texels enclose raise W1440.
+
 The direction file holds `directionWidth * directionHeight` texels of three signed bytes each. Each byte is one axis of the unit direction times 127, from -127 to 127, and the direction points from the surface toward the light. The direction payload has the same row order as the radiance.
 
 `directionWidth` and `directionHeight` may differ from the radiance's size. The engine samples the direction to the light map texture's second mip level: half the radiance's sides, or 1 where a side is 1. It blends the axes bilinearly between the file's texels. The texture holds the radiance at level 0 and the direction at level 1. Both levels use the texture's one format and color space, so no second texture is needed.
@@ -159,7 +163,11 @@ colour, so one bake lights every material that takes it.
 bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --gltf bake/model.glb
 ```
 
-   The mask keeps a hidden face's chart, because a bake wrote its texels. A `--min-radiance` floor
+   The mask keeps a hidden face's chart, because a bake wrote its texels. The mask takes every
+   visible primitive that carries the set. A model with charts that the game does not target gives
+   `--include <node>` for each node that it does, and the other chart-bearing nodes stay out of the
+   mask, the percentile and the zero fill. A name that matches no drawn node is refused, so a typo
+   cannot shrink the mask silently. A `--min-radiance` floor
    lifts the darkest covered texels. The scale is bounded by the atlas's peak, so a floor below the
    peak keeps the page's variation.
 
@@ -199,21 +207,102 @@ The fixture folder also holds `radiance-srgb.exr`, the same bake saved through t
 transform. It is a negative fixture: the test encodes it and checks that the result is far darker
 than the analytic light. A file saved that way is not a valid input.
 
-### The brightness of a Cycles bake
+### The direction of a bake
 
-Cycles' `DIFFUSE` bake holds the light that leaves a white surface, which is the irradiance divided
-by pi. The engine multiplies a light map by the surface's diffuse colour and by `1 / pi`. So a
-material that takes a Cycles bake sets `lightMapIntensity` to pi, which is about 3.1416. The file's
-`scale` only restores the EXR's absolute values, so it does not change that factor.
+The direction tool writes one unit vector per texel, from the surface toward the light, in the
+model's glTF world frame, which is y-up. Each axis is a signed byte times 127, and the rows match
+the radiance. The engine uses the vector only to weight the baked light by the surface's
+half-Lambert term against the bake's, so a normal map's relief follows the baked light.
+
+The tool sums the unit vectors toward the lights that reach the texel. Each light is weighted by its
+luminance, the cosine at the texel, its distance falloff, its spot cone and the area it covers. A
+light's range cuts it off, as the engine's live lights do. This geometry-weighted sum with the range
+cut is the contract for a map that the same lights baked. A map baked by a tool that ignored the
+lights' ranges, such as an older per-light direct-luminance map, takes `--no-range-cut`, which
+treats every light as unbounded.
+
+With `--lights`, a small JSON file gives the lights in the scene's frame:
+
+```json
+{
+	"lights": [
+		{ "type": "point", "position": [0, 2, 0], "intensity": 10, "range": 8 },
+		{ "type": "spot", "position": [1, 2, 0], "direction": [0, -1, 0], "range": 8, "outerConeAngle": 0.5 },
+		{ "type": "area", "position": [0, 2, 1], "direction": [0, -1, 0], "width": 1, "height": 1 }
+	]
+}
+```
+
+Each light names its type, `directional`, `point`, `spot` or `area`, and takes `position`,
+`direction`, `color`, `intensity`, `range`, `innerConeAngle`, `outerConeAngle`, `width`, `height`
+and `samples`. A z-up list takes `--lights-axis z-up`, which turns its places and directions into
+the scene's y-up frame.
+
+A bake's direction file and the tool's output may differ. The engine accepts a median turn of at
+most 1 degree and a 99th percentile of at most 5 degrees over the lit texels. A direction byte
+rounds by less than half a degree, and `assets lightmap-diff` counts a turn past 5 degrees by
+default.
+
+
+### The brightness of a physical bake
+
+A `DIFFUSE` bake holds the light that leaves a white surface, which is the cosine-weighted
+irradiance divided by pi. The engine renders a light map as:
+
+```
+L_out = diffuse color × (1/pi) × map value × scale × lightMapIntensity × direction weight
+        × (1 - F_spec) × occlusion × exposure
+```
+
+The map value is the sRGB-decoded texel of an `rgb8` map. An `rgba16float` map stores the EXR's
+value times the scale, and the load applies the scale. The diffuse color is the base color times
+`(1 - metalness)`, so a full metal takes exactly zero from the map. `F_spec` is the share of the
+light that the specular layer reflects instead of passing to the diffuse layer, which is small for
+a matte dielectric. The direction weight is 1 without a direction map, and 1 where the shaded
+normal equals the bake's normal. Occlusion is the material's and the screen's shade.
+
+A map that holds E/pi therefore takes `lightMapIntensity` of pi. A matte dielectric with no
+occlusion and an exposure of 1 then draws `diffuse color × map value × scale`. A bake from a tool
+that already holds irradiance, rather than E/pi, takes an intensity of 1.
+
+A full-metal texel stores zero, and the engine's diffuse color is zero at metalness 1, so the map
+adds nothing there. A partial metal stores the incident field; the engine's `(1 - metalness)` factor
+scales it, so the baker does not pre-multiply the map by the metalness.
+
+The engine adds the scene's ambient and hemisphere lights to every surface, and the environment's,
+the probes' and the probe grid's diffuse light unless the material sets `environmentDiffuse: false`.
+A scene that lights only from the bake therefore sets no ambient or hemisphere light intensity, and
+gives each light-mapped material `environmentDiffuse: false`. The map's specular-origin light is
+incident light that the diffuse layer answers, so it is not the surface's own gloss. The engine's
+live gloss remains: the environment's and the reflection probes' specular reflection, which the map
+does not hold. A material that needs that reflection keeps it with `environmentDiffuse: false`,
+which drops only the diffuse share.
 
 ```ts
 const map = await assets.loadLightMap('/light/light-map.json', { uvSet: 1 });
 material.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
-material.set({ lightMapIntensity: Math.PI });
+material.set({ lightMapIntensity: Math.PI, environmentDiffuse: false });
 ```
 
-A material that needs another exposure multiplies pi by its own factor. A bake from a tool that
-already holds irradiance, rather than radiance, takes an intensity of 1.
+A material that needs another exposure multiplies pi by its own factor.
+
+### A physical bake with a caustic tail
+
+The encoder bounds the scale by the atlas's peak, so no value lies above 1 in the normalised map.
+Its default maps the 99.9 percentile to 0.9 when that mapping needs the larger scale. A caustic
+tail is the atlas's peak, so the peak sets the scale: the typical light moves down the curve, and
+the median lit texel can fall below the encoder's byte floor, where rounding or the floor's lift
+changes it. A percentile of 99.5 does not help, because the peak still bounds the scale.
+
+An explicit scale, `--scale <value>`, takes the place of the peak bound. Set it from the body of
+the map, for example the value at the 99.5 percentile divided by 0.9. The typical light then uses
+the byte range, and the caustic lies above the scale: it clips to white in an `rgb8` map, and an
+`rgba16float` map holds it above 1. The file's scale gives the EXR's values back within the
+encoding's rounding, below the scale.
+
+A map whose caustic detail matters takes `rgba16float`; an `rgb8` map clips the caustic. An
+ordinary bake, whose brightest texels are the light itself, keeps the default percentile.
+
 
 `tools/lightmap-bake/bake.py` bakes the test fixture: a white floor under one point light, at 32 x
 32 texels. Run it with Blender 5.3 or newer:

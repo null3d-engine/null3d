@@ -38,8 +38,10 @@ const OPTIONS = /** @type {const} */ ({
 	target: { type: 'string', default: '0.9' },
 	'min-radiance': { type: 'string', default: '0' },
 	'require-unique-uvs': { type: 'boolean', default: false },
+	scale: { type: 'string' },
 	'radiance-file': { type: 'string' },
 	'direction-file': { type: 'string' },
+	include: { type: 'string', multiple: true },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -48,7 +50,10 @@ export const HELP = `Usage: bunx @null3d/cli assets lightmap encode <radiance.ex
 Makes a version 2 light map from a linear radiance EXR. The EXR must hold scene-linear radiance:
 its values are taken as linear light, so a display-encoded file, such as a PNG-like sRGB save,
 encodes every texel too dark. The model's light map coordinates give the chart mask, so texels
-outside a chart stay zero and the loader's padding fills the gutter. The atlas is normalised once:
+outside a chart stay zero and the loader's padding fills the gutter. Every visible node that
+carries the chosen set contributes to the mask; give --include to restrict it to the named scene
+nodes, so a chart that the game does not target stays out of the mask, the percentile and the zero
+fill. The atlas is normalised once:
 the percentile of each texel's brightest channel maps to the target, and the file's scale gives the
 EXR's value back when the engine multiplies it. When the percentile's mapping would leave the
 atlas's peak above 1, the peak sets the scale instead, and the percentile then maps below the
@@ -56,6 +61,10 @@ target. An atlas with no lit texel takes the floor as its scale, so its file dec
 Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line, or
 the --min-radiance floor when that is higher. A floor at or above the atlas's brightest texel is
 refused, because it would flatten every texel to one value.
+
+A physical map with a caustic tail takes an explicit scale from the body of the map, so the typical
+light keeps the byte range and the caustic clips. The atlas's peak bounds the percentile's scale, so
+a robust percentile does not escape the tail.
 
 The output is a metadata file, a radiance payload and, with a direction, a direction payload. The
 tool writes payload names beside the metadata and records the source files' SHA-256 under extras.
@@ -70,6 +79,7 @@ Options:
   --gltf <model>            The .glb or .gltf model whose light map coordinates mask the atlas
   --page-mask <model>       A model whose meshes are chart owners on a shared page; give it once
                             for each model. It replaces --gltf as the mask, and --gltf may be left out
+  --include <node>          Only the named scene nodes contribute to the chart mask; repeat it
   --min-radiance <linear>   The least light that a covered texel decodes to, in linear light after
                             the file's scale, above 0 (0, which leaves the near-black floor)
   --require-unique-uvs      Refuse a page whose charts overlap or have no area
@@ -79,6 +89,8 @@ Options:
   --encoding <encoding>     rgb8, three sRGB bytes for each texel, or rgba16float, four half floats (rgb8)
   --percentile <percent>    The percentile of the atlas's brightest channel that maps to --target (99.9)
   --target <value>          The normalised value that the percentile maps to, above 0 and at most 1 (0.9)
+  --scale <value>           The factor that a decoded value multiplies by to give the EXR's value,
+                            in place of the percentile and peak bound
   --radiance-file <name>    The radiance payload's name, beside the metadata (<output>-radiance.bin)
   --direction-file <name>   The direction payload's name, beside the metadata (<output>-direction.bin)`;
 
@@ -102,10 +114,12 @@ export function parseEncodeArgs(args) {
 			target: 0,
 			minRadiance: 0,
 			requireUnique: false,
+			scale: undefined,
 			direction: undefined,
 			axis: undefined,
 			radianceFile: undefined,
 			directionFile: undefined,
+			include: [],
 		};
 	if (positionals.length !== 2)
 		throw new UsageError(
@@ -123,12 +137,23 @@ export function parseEncodeArgs(args) {
 		throw new UsageError(
 			'it needs --gltf <model> or --page-mask <model>, which gives the chart mask',
 		);
+	const include = values.include ?? [];
+	if (include.length > 0 && pageMasks.length > 0)
+		throw new UsageError(
+			'--include takes --gltf, not --page-mask: the page masks select the models',
+		);
 	const encoding = values.encoding;
 	if (encoding !== 'rgb8' && encoding !== 'rgba16float')
 		throw new UsageError(`--encoding takes rgb8 or rgba16float, not "${encoding}"`);
 	const percentile = numberOption(values.percentile, '--percentile', 0, 100);
 	const target = numberOption(values.target, '--target', 1e-6, 1);
 	const minRadiance = numberOption(values['min-radiance'], '--min-radiance', 0, Number.MAX_VALUE);
+	let scale;
+	if (values.scale !== undefined) {
+		scale = Number(values.scale);
+		if (!Number.isFinite(scale) || scale <= 0)
+			throw new UsageError(`--scale takes a finite number above 0, not "${values.scale}"`);
+	}
 	const direction = values.direction ? resolve(values.direction) : undefined;
 	const axis = values['direction-axis'];
 	if (axis !== undefined && axis !== 'y-up' && axis !== 'z-up')
@@ -145,10 +170,12 @@ export function parseEncodeArgs(args) {
 		target,
 		minRadiance,
 		requireUnique: values['require-unique-uvs'],
+		scale,
 		direction,
 		axis: /** @type {'y-up' | 'z-up' | undefined} */ (axis),
 		radianceFile: values['radiance-file'],
 		directionFile: values['direction-file'],
+		include,
 	};
 }
 
@@ -238,7 +265,9 @@ export async function run(args) {
 		target,
 		minRadiance,
 		requireUnique,
+		scale,
 		direction,
+		include,
 	} = parsed;
 	const start = performance.now();
 	// A page mask given twice is one chart owner, not two: reading the file twice would make two
@@ -274,14 +303,15 @@ export async function run(args) {
 			: [await readModelToInspect(io, /** @type {string} */ (gltf))];
 	const mesh =
 		masks.length > 0
-			? combinedMask(documents.map((doc) => modelMesh(doc, uv, { includeHidden: true })))
+			? combinedMask(documents.map((doc) => modelMesh(doc, uv, { includeHidden: true, include })))
 			: modelMesh(/** @type {import('@gltf-transform/core').Document} */ (documents[0]), uv, {
 					includeHidden: true,
+					include,
 				});
 	if (requireUnique) {
 		// The check judges chart owners, not drawn copies or occluders: an instanced mesh is one
 		// chart, and a primitive without the set is no chart at all.
-		const faults = uniqueUvFaults(chartMesh(documents, uv));
+		const faults = uniqueUvFaults(chartMesh(documents, uv, include));
 		if (faults.overlapping > 0 || faults.collapsed > 0) {
 			const problems = [
 				faults.overlapping > 0 &&
@@ -312,6 +342,7 @@ export async function run(args) {
 			percentile,
 			target,
 			minRadiance,
+			scale,
 			directionAxis,
 			rawDirection,
 		});
@@ -375,7 +406,10 @@ export async function run(args) {
 	);
 	const seconds = ((performance.now() - start) / 1000).toFixed(1);
 	line(`${shownPath(radiance)} to ${shownPath(output)}, in ${seconds} s`);
-	const mapping = mappingText(result, target, percentile);
+	const mapping =
+		scale === undefined
+			? mappingText(result, target, percentile)
+			: "the explicit scale sets the EXR's units";
 	line(
 		`  radiance: ${result.width} x ${result.height} texels, ${encoding}, scale ${result.scale.toPrecision(6)}, floor ${result.floor.toPrecision(4)} linear; ${mapping}`,
 	);
