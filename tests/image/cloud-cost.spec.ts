@@ -5,7 +5,7 @@
 // per frame and each pass's, and the clouds' cost, a state's time less the clear sky's. It times
 // the open sky, and the same view with a wall over three quarters of it, as buildings would stand
 // in front of the clouds, for the flat keys' clouds and for the sketch's layered clouds, and the
-// open sky over a sea of layered clouds from three kilometers up. It runs only with
+// open sky over a sea of layered clouds from three kilometres up. It runs only with
 // NULL3D_CLOUD_COST set, in a quiet window on a computer with a GPU of its own:
 // NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-cost.spec.ts --workers=1.
 import { expect, test } from '@playwright/test';
@@ -40,7 +40,7 @@ const VIEWS = [
 
 /**
  * The sketch's kinds of clouds: the flat keys' slab, its layers with `?layered`, and with `?sea`
- * its sea of layered clouds below a camera three kilometers up, which only the open sky times.
+ * its sea of layered clouds below a camera three kilometres up, which only the open sky times.
  */
 const KINDS = [
 	{ label: 'clouds', switch: '', views: VIEWS },

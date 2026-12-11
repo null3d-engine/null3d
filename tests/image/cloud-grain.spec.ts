@@ -31,10 +31,10 @@
 // reference's clouds change the clear sky by 5% to 50% of their largest change, and open sky a pixel
 // where they change it by less than half a level. Every figure prints for the grain, the picture
 // and the reference. Each check runs for the flat keys' clouds and again for the sketch's layered
-// clouds, which march their own layers through the same history and seed. The three pictures go to
-// test-results/cloud-grain. The reference takes minutes, so
-// the spec runs only with the clouds' cost switch set, as the cost spec does, on a computer with a
-// GPU of its own: NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts --workers=1.
+// clouds, which march their own layers through the same history and seed. Each picture goes to
+// test-results/cloud-grain. The reference takes minutes, so the spec runs only with the clouds'
+// cost switch set, as the cost spec does, on a computer with a GPU of its own:
+// NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts --workers=1.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -217,6 +217,13 @@ function bandDifference(a: Image, b: Image): number {
 	return Math.sqrt(sum / count);
 }
 
+/** The mean difference of two images over every pixel and channel, in levels. */
+function frameDifference(a: Image, b: Image): number {
+	let sum = 0;
+	for (let k = 0; k < a.rgb.length; k++) sum += ((a.rgb[k] ?? 0) - (b.rgb[k] ?? 0)) ** 2;
+	return Math.sqrt(sum / a.rgb.length);
+}
+
 /**
  * The sketch's two kinds of clouds, the flat keys' slab and its layers with `?layered`, with the
  * most that each may differ, in levels: just after a turn from its settled view, and at half the
@@ -244,8 +251,8 @@ const KINDS = [
 		turn: 2.5,
 		halfScale: 6.5,
 		halfTurn: 3,
-		drift: 2.5,
-		halfDrift: 3,
+		drift: 1.5,
+		halfDrift: 2,
 	},
 ] as const;
 
@@ -325,3 +332,23 @@ for (const kind of KINDS)
 			expect(halfDriftTrail).toBeLessThan(kind.halfDrift);
 		});
 	}
+
+// The sea view has no band of open sky to weigh the grain against: the deck fills most of the
+// frame. Its look is checked over the whole frame instead, so the view from above a drifting deck
+// is looked at as well as timed.
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`cloud-grain: a drifting sea of layered clouds returns to its settled view on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 4);
+		const moves = `&turn=${TURN_FRAMES}&drift=${DRIFT_FRAMES}&drift-rate=${DRIFT_RATE}`;
+		const at = (switches: string, name: string) =>
+			draw(page, gpu, `&sea${switches}`, `sea-${name}`);
+		const { settled: tier, drifted } = await at(moves, 'tier');
+		if (!drifted) throw new Error('the page returned no frame after its drift');
+		const difference = frameDifference(drifted, tier);
+		console.log(
+			`CLOUDGRAIN sea-${gpu} just after a drift: ${difference.toFixed(3)} levels from the settled view`,
+		);
+		expect(difference).toBeLessThan(2);
+	});

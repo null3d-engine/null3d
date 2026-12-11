@@ -5,7 +5,7 @@ Status: decided and built. The physical sky takes an opt-in `clouds` option of u
 High and Ultra march the layers out to 60 km and draw each layer past that as a plane. Low and
 Medium draw every layer as a plane. A scene that does not set `clouds` draws as before.
 
-Summary: The layered clouds settle within 1.9 levels of a 128-frame reference on WebGPU and WebGL2.
+Summary: The layered clouds settle within 1.7 levels of a 256-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
 
 While a camera turns, they cost 4.86 ms per frame over open sky. From 3 km up they cost 5.75 ms.
@@ -44,18 +44,21 @@ own heights and change shape, so the history cannot reproject them exactly.
 
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
-| Difference from the reference, settled | 1.833 | 1.813 | 2 levels |
-| Just after the camera turns and stops | 2.251 | 2.137 | 2.5 levels |
-| Just after the clouds drift and stop | 2.215 | 2.014 | 2.5 levels |
-| At half the render scale, from the reference | 5.699 | 5.661 | 6.5 levels |
-| At half the render scale, just after a turn | 2.796 | 2.726 | 3 levels |
-| At half the render scale, just after a drift | 2.525 | 2.530 | 3 levels |
-| Fine detail at soft edges over open sky | 1.575x (reference 1.575x) | 1.726x (reference 1.715x) | at most 1.5 times the reference's |
+| Difference from the reference, settled | 1.678 | 1.663 | 2 levels |
+| Just after the camera turns and stops | 2.022 | 2.009 | 2.5 levels |
+| Just after the clouds drift and stop | 1.053 | 1.032 | 1.5 levels |
+| At half the render scale, from the reference | 5.641 | 5.621 | 6.5 levels |
+| At half the render scale, just after a turn | 2.719 | 2.301 | 3 levels |
+| At half the render scale, just after a drift | 1.504 | 1.487 | 2 levels |
+| Fine detail at soft edges over open sky | 1.583x (reference 1.580x) | 1.729x (reference 1.717x) | at most 1.5 times the reference's |
 
-The reference's own fine detail at soft edges is 1.575 times its open sky on WebGPU and 1.715 on
-WebGL2, so the tier tracks it. The grain's correlation two pixels down and across is -0.131 and
-0.865 on WebGPU, against the reference's -0.137 and 0.877. On WebGL2 it is -0.139 and 0.865, against
--0.142 and 0.879. The near streaks spread across the image, so their detail correlates across.
+The reference's own fine detail at soft edges is 1.580 times its open sky on WebGPU and 1.717 on
+WebGL2, so the tier tracks it. The picture's fine detail at soft edges correlates -0.133 two pixels
+down and 0.870 across on WebGPU,
+against the reference's -0.137 and 0.877. On WebGL2 it is -0.140 and 0.872, against -0.142 and 0.879.
+The near streaks spread across the image, so their detail correlates across. The grain, the picture
+less the reference, correlates 0.047 down and 0.071 across on WebGPU, and 0.043 and 0.074 on WebGL2,
+so its correlations differ by less than 0.05 as the test asks.
 
 The clouds' cost, in ms per frame, on WebGPU's High at 1280 x 720. It is a state's GPU time less the
 clear sky's.
@@ -64,18 +67,25 @@ clear sky's.
 | --- | --- | --- |
 | Flat keys, open sky | Held | 0.008 |
 | Flat keys, open sky | Turning | 2.701 |
+| Flat keys, open sky | Held, clouds drifting | 0.808 |
 | Flat keys, a wall over three quarters of the view | Held | 0.004 |
 | Flat keys, a wall over three quarters of the view | Turning | 2.587 |
+| Flat keys, a wall over three quarters of the view | Held, clouds drifting | 0.747 |
 | Layered clouds, open sky | Held | 0.013 |
 | Layered clouds, open sky | Turning | 4.862 |
+| Layered clouds, open sky | Held, clouds drifting | 4.344 |
 | Layered clouds, a wall over three quarters of the view | Held | 0.004 |
 | Layered clouds, a wall over three quarters of the view | Turning | 4.143 |
+| Layered clouds, a wall over three quarters of the view | Held, clouds drifting | 3.990 |
 | A sea of layered clouds from 3 km up | Held | 0.008 |
 | A sea of layered clouds from 3 km up | Turning | 5.745 |
+| A sea of layered clouds from 3 km up | Held, clouds drifting | 4.657 |
 
 The design estimated 3 to 5 ms. The layered clouds cost 4.86 ms over open sky and 4.14 ms behind a
 wall. A sea of layered clouds from 3 km up costs 5.75 ms, a little above the estimate. A held view
-costs nothing, because the history settles.
+costs nothing, because the history settles. Drifting layered clouds cost 4.34 ms over open sky,
+3.99 ms behind a wall and 4.66 ms for the sea, close to the turning figures: the flat clouds'
+quarter-pixel saving does not reach the layered march.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
@@ -117,7 +127,10 @@ The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` a
   tower's top spreads into an anvil.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
-  quarter of the history, as a turn does, and a longer jump starts it again.
+  quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
+  history along the place's x and z by the wind at the dominant layer's height, measured from the
+  camera, so the old frames line up with the clouds. The march runs in every frame while the
+  clouds move, at about the turning figure.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
@@ -125,14 +138,15 @@ The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` a
 - **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. A body hundreds of
   meters deep stands opaque, while the march's steps of a few hundred meters still find its thin
   edges.
-- **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a drift of 2.5 levels,
-  a half-scale difference of 6.5 levels, a half-scale turn of 3 levels and a half-scale drift of 3
+- **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a drift of 1.5 levels,
+  a half-scale difference of 6.5 levels, a half-scale turn of 3 levels and a half-scale drift of 2
   levels. The flat keys keep their tighter bounds. The reason is the streaks of cirrus at the
   layered sky's horizon, and the layers' own motion. One frame's place in the pixel moves a grazing
-  plane far along the view, and a picture at half the scale cannot hold the streaks. The layers
-  move at their own heights and change shape, so the history cannot reproject them exactly. A drift
-  therefore leaves a difference of the same order as a turn. Neither difference has a bias, and the
-  tier's fine detail tracks the reference's.
+  plane far along the view, and a picture at half the scale cannot hold the streaks. The history
+  follows the wind of the layer that hides most of the sky, but the other layers move at other
+  rates, and boil and growth change the shapes. A drift therefore leaves a little more difference
+  than the flat keys'. Neither difference has a bias, and the tier's fine detail tracks the
+  reference's.
 - **WebGL2.** The planes pass each layer from the block on its own and return each plane as a
   vector. A copy of the whole block copies an array, which an Adreno 830 driver leaves empty. A GLSL
   array of structures holds its values at 16 bits on an Adreno 619 driver.
@@ -143,6 +157,9 @@ Rejected:
 
 - **A march to the farthest cloud.** A ray toward the horizon crosses up to 320 km of the layers, so
   its steps grow to kilometers and miss thin clouds. No number of averaged frames finds them again.
+- **The flat keys' clock for a layered sky's drift.** It moves the history by another velocity, in
+  another direction. The wind at the dominant layer's height gives the drift that the layers
+  follow.
 - **A uniform block of its own.** WebGL2's second bind group has no free slot.
 - **A light volumetric tier on Medium.** The owner keeps Medium flat.
 - **Layers in the analytic sky.** The analytic sky keeps today's tier, as the design says.
@@ -155,4 +172,5 @@ Rejected:
 - The cloud grain and cloud cost tests run each check for the layered clouds too. The cost test
   times a sea of cloud from 3 km up.
 - Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
-  ([gaps](../gaps.md)).
+  ([gaps](../gaps.md)). The layered march runs every pixel while its clouds drift, so a drifting
+  layered sky costs about the turning figure ([gaps](../gaps.md)).

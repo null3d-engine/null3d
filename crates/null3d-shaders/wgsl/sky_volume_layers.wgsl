@@ -30,6 +30,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_start, cloud_values}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{cloud_kept, cloud_marches}
 #import null3d::sky_cloud_planes::{cloud_plane, WEATHER_SCALE}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -520,6 +521,9 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let pixel = pixel_width(ray.center);
+    if !cloud_marches(vec2u(position.xy)) {
+        return cloud_kept(ray.center, position.xy);
+    }
     let history = cloud_values();
     let detail = select(pixel, 0.0, history.blend.z >= 0.5);
     let start = cloud_start(vec2u(position.xy), history.sequence.x);

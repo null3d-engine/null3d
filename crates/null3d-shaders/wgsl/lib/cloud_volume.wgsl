@@ -265,8 +265,8 @@ struct CloudFrame {
     /// draws a corner of a target as large as the canvas.
     size: vec4f,
     /// The size in pixels of the corner that the last frame drew, which the history holds. Then
-    /// how far the clouds drifted since the last frame, along each axis of the flat layer's place
-    /// `d.xz / d.y`. The rest is spare.
+    /// how far the clouds drifted since the last frame along the place's x and z, `d.xz / d.y`,
+    /// for each unit of the view's height.
     last: vec4f,
     /// The share of this frame's march in the pixel's new value, from just above 0 to 1: 1 keeps
     /// no history. Then 1 for an orthographic camera, whose pixels all look the same way, so a
@@ -471,10 +471,11 @@ struct CloudHistoryPlace {
 
 /// Where the history holds the clouds that the unit direction `d` shows at fragment position
 /// `position`. The clouds drifted since the last frame, so the last frame saw them in the direction
-/// that their drift leads back to, along the flat layer's place: exactly at the flat layer's plane,
-/// and nearly so across the slab's depth. That direction then finds its pixel through the last
-/// frame's view. Clouds that the last frame did not see give the pixel's own place, or the nearest
-/// place on the history, which the filtered read clamps to.
+/// that their drift leads back to, along the place's x and z: exactly at the flat layer's plane,
+/// and nearly so across the slab's depth, and at the dominant layer's height for a layered sky.
+/// That direction then finds its pixel through the last frame's view. Clouds that the last frame
+/// did not see give the pixel's own place, or the nearest place on the history, which the filtered
+/// read clamps to.
 fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHistoryPlace {
     let corner = frame.last.xy;
     let origin = cloud_corner_origin(corner, frame);
@@ -482,7 +483,7 @@ fn cloud_history_place(d: vec3f, position: vec2f, frame: CloudFrame) -> CloudHis
     if frame.blend.y >= 0.5 {
         return CloudHistoryPlace(origin + own, true);
     }
-    let then = d + vec3f(1.0, 0.0, 1.0) * (frame.last.z * max(d.y, 0.0));
+    let then = d + vec3f(frame.last.z, 0.0, frame.last.w) * d.y;
     let clip = frame.last_view_proj * vec4f(then, 0.0);
     if clip.w <= 0.0 {
         return CloudHistoryPlace(origin + own, false);

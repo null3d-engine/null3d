@@ -237,7 +237,7 @@ Past that reach, each layer draws as a flat plane at the middle of its body. A f
 
 Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`.
 
-The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching.
+The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure.
 
 Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
 

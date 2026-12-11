@@ -262,6 +262,9 @@ Rejected:
 - Drifting clouds never settle. Under a still camera they march a quarter of the pixels in each
   frame, and every pixel takes the full-screen step's read of the history. A turning camera, and
   clouds that move more than a pixel in a frame, march every pixel, at the turning figure.
+- Each step adds only the light its length can hold, so 32 and 48 steps draw nearly the same clouds.
+  The steps test's floors fell to half of the new figures, a mean of 0.0003 per channel. A page drawn
+  twice gives the same pixels, so the floors still catch an Ultra tier that draws High's march.
 - The cloud and sky pictures, and the demos whose skies draw clouds, were drawn again. Scenes lit
   by a sky of marched clouds draw 3 to 7 levels darker where the sky lights most.
 - `?cloud-reference` is a development switch: [Debugging](../../docs/guides/debugging.md) lists
