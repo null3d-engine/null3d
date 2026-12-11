@@ -62,6 +62,8 @@ beforeEach(() => {
 function engine(options: { split?: boolean; format?: number; parts?: number } = {}) {
 	const memory = new WebAssembly.Memory({ initial: 64 });
 	const staging = 4096;
+	/** Where the setters write the numbers of their next call, below the staging area. */
+	const callValues = 1024;
 	const vertices = new Map<number, number>();
 	const triangles = new Map<number, number>();
 	/** Each mesh's vertex format: the test's own, with the card record where the mesh holds one. */
@@ -103,8 +105,10 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 			if (layout & MESH_ARRAYS_CARDS) formats.set(id, formatOf(id) | VERTEX_CARDS | VERTEX_MORPH);
 			return id;
 		},
-		setMeshCards: (mesh: number, size: number, floor: number) => {
-			record.cards.push({ mesh, size, floor });
+		callValues: () => callValues,
+		setMeshCards: (mesh: number) => {
+			const [size, floor] = new Float64Array(memory.buffer, callValues, 2);
+			record.cards.push({ mesh, size: size as number, floor: floor as number });
 			return 0;
 		},
 		createLevelMesh: (base: number) => {

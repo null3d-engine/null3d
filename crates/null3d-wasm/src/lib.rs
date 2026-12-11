@@ -4919,14 +4919,15 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 }
 
 /// Makes mesh `base`, by its id that counts from 1, thin its leaf cards with distance: its vertex
-/// record holds each card's anchor and rank, `size` is the size of a median card in the mesh's
-/// units, and `floor` the least share of its cards that draws, above 0 and at most 1. A `size` of 0
+/// record holds each card's anchor and rank. The call values hold the size of a median card in the
+/// mesh's units, then the least share of its cards that draws, above 0 and at most 1. A size of 0
 /// stops the thinning. The mesh, its levels, and the objects and batches that draw it grow their
 /// bounds to hold every card wherever thinning puts it. Fails for values out of range, and for a
 /// mesh that is not live or whose vertices hold no cards.
 #[wasm_bindgen(js_name = setMeshCards)]
-pub fn set_mesh_cards(base: u32, size: f32, floor: f32) -> u32 {
+pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
+        let [size, floor] = e.call_values();
         if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
             return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
         }

@@ -728,12 +728,10 @@ export class MeshGeometry {
 	 */
 	setLeafCards(cards: { size: number; floor: number } | undefined, call: string): void {
 		if (cards === this.leafCards) return;
-		this.core.check(
-			this.core.glue.setMeshCards(this.id, cards?.size ?? 0, cards?.floor ?? 1),
-			call,
-			'a mesh',
-			true,
-		);
+		const values = this.core.callValues();
+		values[0] = cards?.size ?? 0;
+		values[1] = cards?.floor ?? 1;
+		this.core.check(this.core.glue.setMeshCards(this.id), call, 'a mesh', true);
 		this.leafCards = cards;
 	}
 

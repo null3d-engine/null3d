@@ -554,12 +554,12 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setMeshLevels(base: number, count: number, flags: number): number;
 	/**
-	 * Makes mesh `base`, whose vertex record holds its leaf cards, thin them with distance: `size`
-	 * is the size of a median card in the mesh's units, and `floor` the least share of its cards
-	 * that draws, above 0 and at most 1. A `size` of 0 stops the thinning. The mesh and what draws
-	 * it grow their bounds to hold every card wherever thinning puts it. 0 for success.
+	 * Makes mesh `base`, whose vertex record holds its leaf cards, thin them with distance. The call
+	 * values hold the size of a median card in the mesh's units, then the least share of its cards
+	 * that draws, above 0 and at most 1. A size of 0 stops the thinning. The mesh and what draws it
+	 * grow their bounds to hold every card wherever thinning puts it. 0 for success.
 	 */
-	setMeshCards(base: number, size: number, floor: number): number;
+	setMeshCards(base: number): number;
 	/**
 	 * Watches the levels that the views pick for the mesh `base`, from the frame that the renderer
 	 * began last on, in place of a watch that the mesh had. The loader of a model with staged levels
