@@ -8,7 +8,8 @@ demo itself lives on the branch `hiddentao/sea-of-cloud-demo`.
 ### What runs today
 
 The first version of the demo runs on the engine as it is today. It is on the branch
-`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53 and 82bfb389c, made from `main` at 72a0b0255. It changes no engine
+`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53, 82bfb389c and 1c568c72e, made from `main` at
+72a0b0255. It changes no engine
 file: it adds `examples/sea-of-cloud/` (the sketch, the panel and their tests) and one entry in
 `examples/demos.ts`.
 
@@ -58,6 +59,18 @@ Limits of this first version:
 - A fine speckle shows where the clouds meet the horizon. The branch
   `hiddentao/fix-volumetric-cloud-grain` fixes it in the engine.
 
+Left before the demo can merge into `main`, all of it GPU work that waits for this computer's GPU
+timing run to end:
+
+- reference pictures of `demo-sea-of-cloud` on the WebGPU, compatibility and WebGL2 paths in the
+  real-GPU set, and the software set's pictures from CI. The demo asks for 64 cloud steps, which
+  overrides the software set's `cloudSteps=0` switch, so CI's software renderer marches its clouds;
+  its time there needs a look;
+- the examples' shader list, recorded again with the demo in it;
+- the demo's frame rates on a Mac for the guide.
+
+The demos guide (`.dev/examples.md`) already lists the demo and its choices.
+
 ### What is missing
 
 The demo runs on the engine as it is (phase 0 below). The engine's volumetric clouds cannot yet
@@ -87,7 +100,7 @@ section.
 | Work | Estimate |
 | --- | --- |
 | Phase 0, the demo on today's engine | Done, on `hiddentao/sea-of-cloud-demo` |
-| Landing phase 0: image references on every path, start time, docs and skills guidance, shader word list | 1 day |
+| Landing phase 0: image references on every path, shader list, frame rates (the guide is done) | Half a day, after the GPU timing run |
 | A. Clouds at real heights, seen from above, at reduced size with frame averaging that knows each cloud's distance | 1 week |
 | B. Sunset light: light march, the sun at each cloud's height, phase, multiple scattering, haze toward the sky | 3 days |
 | C. Cloud kinds, towers that grow and decay, boil | 1 week |
