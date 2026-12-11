@@ -99,6 +99,6 @@ Rejected:
 - No stored picture changes. No picture test turns the resolve on. The 8-bit path's vignette is
   even from top to bottom at the whole scale, where every WebGL2 picture with a vignette on that
   path draws. The 42 picture tests of the vignette, the color grading, the lens kit and the dark
-  tones pass on the Mac's GPU with the fix.
+  tones pass on a Mac with an Apple GPU with the fix.
 - The resolve test compares the two paths over a whole cycle of the jitter. A comparison of one
   frame would hold the paths' one-frame offset, not a fault.
