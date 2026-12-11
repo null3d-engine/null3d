@@ -8,8 +8,8 @@
 	"chromium-swiftshader/compat/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "compat",
-		"date": "2026-10-25",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"date": "2026-12-11",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the leaf cards' growth point moved; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/compat/bounce-bounce.png": {
 		"test": "bounce-bounce",
@@ -272,8 +272,8 @@
 	"chromium-swiftshader/webgl2/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "webgl2",
-		"date": "2026-10-25",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"date": "2026-12-11",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the leaf cards' growth point moved; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/bounce-gloss-bounce.png": {
 		"test": "bounce-gloss-bounce",
@@ -524,8 +524,8 @@
 	"chromium-swiftshader/webgpu/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "webgpu",
-		"date": "2026-10-25",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"date": "2026-12-11",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the leaf cards' growth point moved; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/bounce-gloss-bounce.png": {
 		"test": "bounce-gloss-bounce",
