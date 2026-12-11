@@ -539,7 +539,7 @@ impl Culling {
             debug: [
                 u32::from(drawn.codes),
                 u32::from(view_takes_cones(view)),
-                0,
+                detail.cards.to_bits(),
                 0,
             ],
         };

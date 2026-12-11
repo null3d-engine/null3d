@@ -580,10 +580,11 @@ export interface VertexData {
 /** One primitive of a mesh: its vertex arrays, its triangles and its material. */
 export interface PrimitiveData {
 	/**
-	 * The file accessor that each attribute reads, by glTF name such as `POSITION`, for a primitive
-	 * that reads the file's accessors. Undefined for a Draco primitive, whose attributes come from
-	 * Draco's own ids. Two primitives that name one accessor read the same vertices, which the
-	 * asset tool's levels do: each names its base mesh's accessors.
+	 * The file accessor that each attribute reads, by glTF name such as `POSITION`, and under
+	 * `indices` the accessor of its triangles, for a primitive that reads the file's accessors.
+	 * Undefined for a Draco primitive, whose attributes come from Draco's own ids. Two primitives
+	 * that name one accessor read the same vertices, which the asset tool's levels do: each names
+	 * its base mesh's accessors.
 	 */
 	accessors?: Readonly<Record<string, number>>;
 	positions: VertexData;
@@ -594,6 +595,11 @@ export interface PrimitiveData {
 	tangents?: VertexData;
 	joints?: VertexData;
 	weights?: VertexData;
+	/**
+	 * The asset tool's record of the primitive's leaf cards (`_CARD`): each vertex's card anchor in
+	 * the units of its positions, then its card's rank, as floats or whole 16-bit numbers.
+	 */
+	cards?: VertexData;
 	/** Three indices per triangle, or none when each three vertices in a row make one. */
 	indices?: Uint16Array | Uint32Array;
 	/** The material's index in the file, or -1 for glTF's default material. */
@@ -966,6 +972,11 @@ export interface NodeData {
 	levels?: NodeLevels;
 	/** The levels of detail that the node's mesh downloads after the file, when it gives any. */
 	stages?: NodeStages;
+	/**
+	 * The asset tool's `NULL3D_cards` extras, as the file holds them: how the node's mesh thins its
+	 * leaf cards, which the engine checks when it makes the mesh.
+	 */
+	cards?: unknown;
 	/**
 	 * The light map that the node's Needle `MeshRenderer` names: its index among the file's light
 	 * maps, and the scale and offset of the coordinates at which it reads the map.
@@ -2038,6 +2049,7 @@ const ATTRIBUTES: readonly [
 	['COLOR_0', 'colors', [3, 4], { [FLOAT]: false, [UNSIGNED_BYTE]: true, [UNSIGNED_SHORT]: true }],
 	['JOINTS_0', 'joints', [4], { [UNSIGNED_BYTE]: false, [UNSIGNED_SHORT]: false }],
 	['WEIGHTS_0', 'weights', [4], { [FLOAT]: false, [UNSIGNED_BYTE]: true, [UNSIGNED_SHORT]: true }],
+	['_CARD', 'cards', [4], { [FLOAT]: false, [UNSIGNED_SHORT]: false }],
 ];
 
 /**
@@ -2159,6 +2171,7 @@ function parsePrimitive(
 	}
 	let indices: Uint16Array | Uint32Array | undefined = draco?.indices;
 	if (!draco && primitive.indices !== undefined) {
+		accessors.indices = Number(primitive.indices);
 		const data = read(Number(primitive.indices), `${what}'s indices`);
 		if (
 			data.components !== 1 ||
@@ -2623,7 +2636,9 @@ function parseNodes(
 		const lod = extension('MSFT_lod');
 		if (lod && data.mesh >= 0) data.levels = parseLevels(lod, node, defs, meshes.length, what);
 		if (data.mesh >= 0) {
-			data.stages = parseStages((node.extras as Entry | undefined)?.NULL3D_stages);
+			const extras = node.extras as Entry | undefined;
+			data.stages = parseStages(extras?.NULL3D_stages);
+			if (extras?.NULL3D_cards !== undefined) data.cards = extras.NULL3D_cards;
 			const lightMap = needleLightMap(extension('NEEDLE_components'));
 			if (lightMap) data.lightMap = lightMap;
 		}

@@ -180,8 +180,8 @@ fn without_scene_depth(defs: &[String]) -> Vec<String> {
 }
 
 /// The bits of a custom material's shading builds that its shadow caster builds keep: the draw
-/// index and skins on WebGL2.
-const CASTER_KEEPS: [&str; 2] = ["DRAW_INDEX", "SKIN"];
+/// index, skins on WebGL2, and the thinning of leaf cards, so its shadow thins as its surface does.
+const CASTER_KEEPS: [&str; 3] = ["DRAW_INDEX", "SKIN", "CARDS"];
 
 /// The bits of a custom material's shading builds that its shadow caster builds keep beside the
 /// ones every caster keeps: row values, which a vertex offset may read, and the mask that the
@@ -244,8 +244,9 @@ fn prepass_variant(shading: &Variant) -> Option<Variant> {
     })
 }
 
-/// The bits of a custom material's shading builds that its motion builds keep: the draw index.
-const MOTION_KEEPS: [&str; 1] = ["DRAW_INDEX"];
+/// The bits of a custom material's shading builds that its motion builds keep: the draw index, and
+/// the thinning of leaf cards.
+const MOTION_KEEPS: [&str; 2] = ["DRAW_INDEX", "CARDS"];
 
 /// The bits of a custom material's shading builds that its motion builds keep beside the draw
 /// index: row values, and the mask that the motion's fragment stage tests, with the vertex color
@@ -284,8 +285,9 @@ fn motion_variant(shading: &Variant, alpha: bool, coverage: bool) -> Variant {
 }
 
 /// The bits of a custom material's shading builds that its pick builds keep: the draw index, and
-/// what moves vertices or a vertex offset may read, skins and row values.
-const PICK_KEEPS: [&str; 3] = ["DRAW_INDEX", "SKIN", "ROW_VALUES"];
+/// what moves vertices or a vertex offset may read, skins, row values and the thinning of leaf
+/// cards.
+const PICK_KEEPS: [&str; 4] = ["DRAW_INDEX", "SKIN", "ROW_VALUES", "CARDS"];
 
 /// The variant of a custom material's pick builds beside one of its shading variants: the same
 /// defs with the instance's ids, which the fragment shader writes, and every build with the PICK

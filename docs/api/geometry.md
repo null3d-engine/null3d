@@ -303,7 +303,7 @@ The `levels` option of `fromArrays` and of every generator controls the plan:
 | Left out | Levels at the first draw, for a mesh of 4,096 triangles or more (`geometry.automaticLevelTriangles`), or of 256 or more whose copies hold 65,536 (`geometry.automaticDrawnTriangles`). A flat mesh plans none, because a shader may give it its shape. A mesh that no object draws plans nothing |
 | `false` | No levels. Give it to a mesh whose shape a shader moves, and to a mesh that you give levels by hand |
 | `true` | Levels when the mesh is made, at any size |
-| `{ cards: true }` | Levels that thin a mesh of separate quads as leaf cards: each level keeps every second card and grows it, so a crown keeps its cover |
+| `{ cards: true }` | A mesh of leaf cards: separate cut-out quads, such as a crown's. It draws fewer cards as it gets smaller on the screen, and grows the ones it keeps, so the crown keeps its cover ([Leaf cards](../concepts/lod.md#leaf-cards)). The mesh plans its cards when it is made, then takes levels that hold only the cards that still draw |
 | `'pieces'` | No levels, and pieces by space for a mesh of 32,768 triangles or more, at the first draw by a material that does not blend or let light through. Give it to a large mesh whose levels come from elsewhere, such as a merged far cell |
 
 `mesh.buildLevels(options)` plans the levels of a mesh at any time, and returns a promise of them. Call it to plan a mesh that the default leaves out, to plan again after the vertices change, or to await the levels of a plan that runs: while a plan with the same options runs, it returns that plan's promise.
@@ -316,6 +316,7 @@ Some meshes take no levels on their own:
 - `mesh.updateVertices` takes the planned levels away at its first call, because they measured the old shape. The mesh plans no automatic levels again; call `buildLevels` for the new shape.
 - `mesh.setLevels` wins over a plan: it ends a plan that runs, and the planned levels go.
 - Separate quads, such as the panels of a wall, plan as any other mesh unless you ask for cards. A level then drops only whole small pieces, where they cover under a pixel.
+- A mesh of leaf cards holds its cards' record where a morphed mesh holds its morph data. So `fromArrays` refuses it `targets`, `morphTargets` and `joints` with [E1206](../errors/E1206.md), and `updateVertices` refuses it `targets`. New positions stop the thinning until `buildLevels()` plans the cards again. `buildLevels({ cards: true })` refuses a mesh made without cards with [E1221](../errors/E1221.md).
 
 Lines, points, sprites and vertex draws have no levels. Models from glTF files take their levels from the file, which the asset tool plans.
 

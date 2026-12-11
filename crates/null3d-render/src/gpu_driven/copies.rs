@@ -658,12 +658,14 @@ mod tests {
                 switch: Switch::Error,
                 next: 1,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 0.01,
                 switch: Switch::Error,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
         ];
         layout.buckets = vec![
@@ -748,12 +750,14 @@ mod tests {
                 switch: Switch::Distance,
                 next: 1,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 11.0,
                 switch: Switch::Distance,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
         ];
         layout.buckets = vec![
@@ -810,18 +814,21 @@ mod tests {
                 switch: Switch::Distance,
                 next: 1,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 10.0,
                 switch: Switch::Distance,
                 next: 2,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 10.01,
                 switch: Switch::Distance,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
         ];
         layout.buckets = (0..3)
@@ -881,24 +888,28 @@ mod tests {
                 switch: Switch::Distance,
                 next: 1,
                 fade: 2,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 10.0,
                 switch: Switch::Distance,
                 next: NO_LINK,
                 fade: 3,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 0.0,
                 switch: Switch::Error,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 0.0,
                 switch: Switch::Error,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
         ];
         layout.buckets = (0..4)

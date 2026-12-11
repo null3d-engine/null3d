@@ -2211,6 +2211,26 @@ describe("a node's levels of detail", () => {
 	});
 });
 
+describe('a mesh of leaf cards', () => {
+	test("reads each vertex's card record and the node's card extras", () => {
+		const b = new GltfBuilder();
+		const box = boxPrimitive(b);
+		const record = new Uint16Array((boxArrays(1).positions.length / 3) * 4).map((_, k) => k);
+		box.attributes._CARD = b.accessor(record, 4);
+		const cards = { size: 12.5, floor: 0.0625, shares: [0.7, 0.5], primitive: 0 };
+		b.node({ name: 'Leaves', mesh: b.mesh([box], 'leaves'), extras: { NULL3D_cards: cards } });
+		const data = parse(b.glb());
+		expect(data.meshes[0]?.primitives[0]?.cards?.array).toEqual(record);
+		expect(data.nodes[0]?.cards).toEqual(cards);
+	});
+
+	test('keeps no card entry on a node whose extras give none', () => {
+		const b = new GltfBuilder();
+		b.node({ name: 'Box', mesh: b.mesh([boxPrimitive(b)], 'box') });
+		expect('cards' in (parse(b.glb()).nodes[0] ?? {})).toBe(false);
+	});
+});
+
 describe('the Needle light maps', () => {
 	/** Parses the reduced Needle sample beside the test pages, with its buffer beside it. */
 	function parseSample(): GltfData {

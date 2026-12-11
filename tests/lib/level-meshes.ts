@@ -155,3 +155,74 @@ export function indicesHash(indices: Uint32Array): number {
 	}
 	return hash;
 }
+
+/**
+ * A crown of `count` leaf cards, each a tent of four corners and a raised middle in four
+ * triangles, scattered through an ellipsoid of half sides `radii` from a fixed seed, with `card`
+ * the side of each card. `extra` adds a stem of that many separate boxes of 12 triangles, which are
+ * no cards.
+ */
+export function leafCrown(
+	count: number,
+	radii: [number, number, number] = [4, 3, 4],
+	card = 0.8,
+	extra = 0,
+): LevelArrays {
+	let seed = 12345;
+	const random = () => {
+		seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+		return seed / 2 ** 32;
+	};
+	const positions: number[] = [];
+	const normals: number[] = [];
+	const indices: number[] = [];
+	for (let c = 0; c < count; c++) {
+		let p: number[];
+		do p = [random() * 2 - 1, random() * 2 - 1, random() * 2 - 1];
+		while (Math.hypot(p[0] as number, p[1] as number, p[2] as number) > 1);
+		const middle = p.map((v, k) => v * (radii[k] as number));
+		const angle = random() * Math.PI * 2;
+		const u = [Math.cos(angle) * card * 0.5, 0, Math.sin(angle) * card * 0.5];
+		const v = [-Math.sin(angle) * card * 0.5, card * 0.2, Math.cos(angle) * card * 0.5];
+		const first = positions.length / 3;
+		for (const [a, b] of [
+			[-1, -1],
+			[1, -1],
+			[1, 1],
+			[-1, 1],
+		])
+			for (let k = 0; k < 3; k++)
+				positions.push(
+					(middle[k] as number) +
+						(a as number) * (u[k] as number) +
+						(b as number) * (v[k] as number),
+				);
+		positions.push(middle[0] as number, (middle[1] as number) + card * 0.1, middle[2] as number);
+		for (let i = 0; i < 5; i++) normals.push(0, 1, 0);
+		const top = first + 4;
+		indices.push(first, first + 1, top, first + 1, first + 2, top, first + 2, first + 3, top);
+		indices.push(first + 3, first, top);
+	}
+	for (let s = 0; s < extra; s++) {
+		const first = positions.length / 3;
+		const y = -radii[1] - s * 0.5;
+		for (let corner = 0; corner < 8; corner++) {
+			positions.push(corner & 1 ? 0.1 : -0.1, y + (corner & 2 ? 0.4 : 0), corner & 4 ? 0.1 : -0.1);
+			normals.push(0, 1, 0);
+		}
+		for (const [a, b, c, d] of [
+			[0, 1, 3, 2],
+			[4, 6, 7, 5],
+			[0, 4, 5, 1],
+			[2, 3, 7, 6],
+			[0, 2, 6, 4],
+			[1, 5, 7, 3],
+		] as const)
+			indices.push(first + a, first + b, first + c, first + a, first + c, first + d);
+	}
+	return {
+		positions: Float32Array.from(positions),
+		normals: Float32Array.from(normals),
+		indices: Uint32Array.from(indices),
+	};
+}

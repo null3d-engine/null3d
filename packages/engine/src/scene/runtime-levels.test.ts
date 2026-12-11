@@ -4,10 +4,15 @@
 // planner's start answers each plan with levels of its own, so the tests need no job worker; the
 // planner itself is tested in levels-task.test.ts.
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { CARD_BAND, CARD_MARGIN } from '../../levels/cards.js';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
-import { ARRAYS_PROBLEM_LEVEL_BASE } from '../generated/core';
-import { VERTEX_ATTRIBUTES } from '../generated/gpu';
+import {
+	ARRAYS_PROBLEM_LEVEL_BASE,
+	LEVEL_SWITCH_CARDS,
+	MESH_ARRAYS_CARDS,
+} from '../generated/core';
+import { VERTEX_ATTRIBUTES, VERTEX_CARDS, VERTEX_MORPH } from '../generated/gpu';
 import type { CoreGlue } from '../shared/core';
 import type { LevelsTaskInput, LevelsTaskOutput } from './levels-task';
 import { CoreMemory } from './memory';
@@ -16,6 +21,8 @@ import {
 	AUTOMATIC_DRAWN_TRIANGLES,
 	AUTOMATIC_LEVEL_TRIANGLES,
 	Geometry,
+	LEVEL_CARD_BAND,
+	LEVEL_CARD_MARGIN,
 	type Material,
 	type MeshArrays,
 	type MeshGeometry,
@@ -56,11 +63,17 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 	const staging = 4096;
 	const vertices = new Map<number, number>();
 	const triangles = new Map<number, number>();
+	/** Each mesh's vertex format: the test's own, with the card record where the mesh holds one. */
+	const formats = new Map<number, number>();
+	const formatOf = (mesh: number) => formats.get(mesh) ?? options.format ?? 0;
 	const record = {
+		/** The card size and floor that each mesh of leaf cards took, in the order it took them. */
+		cards: [] as { mesh: number; size: number; floor: number }[],
 		levels: new Map<number, number[]>(),
+		/** The kind of switch of each level of each mesh, from the core's level words. */
+		switches: new Map<number, number[]>(),
 		values: new Map<number, number[]>(),
 		destroyed: [] as number[],
-		copies: 0,
 		shared: 0,
 		split: 0,
 		reads: [] as number[],
@@ -80,11 +93,16 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 	let failed = 0;
 	const glue = {
 		meshArrays: () => staging,
-		createMeshFromArrays: (count: number, indices: number) => {
+		createMeshFromArrays: (count: number, indices: number, layout: number) => {
 			const id = next++;
 			vertices.set(id, count);
 			triangles.set(id, (indices || count) / 3);
+			if (layout & MESH_ARRAYS_CARDS) formats.set(id, formatOf(id) | VERTEX_CARDS | VERTEX_MORPH);
 			return id;
+		},
+		setMeshCards: (mesh: number, size: number, floor: number) => {
+			record.cards.push({ mesh, size, floor });
+			return 0;
 		},
 		createLevelMesh: (base: number) => {
 			if (options.split) {
@@ -105,13 +123,6 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 			vertices.set(id, vertices.get(base) ?? 0);
 			return id;
 		},
-		createLevelCopy: () => {
-			record.copies++;
-			const id = next++;
-			record.made.push(id);
-			vertices.set(id, 3);
-			return id;
-		},
 		meshPlanningPart: (mesh: number, part: number) => {
 			record.reads.push(part);
 			// The mesh's part count, vertex count, index count and format, then a part of no
@@ -122,7 +133,7 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 				parts,
 				vertices.get(mesh) ?? 0,
 				(triangles.get(mesh) ?? 0) * 3,
-				options.format ?? 0,
+				formatOf(mesh),
 				0,
 				0,
 			]);
@@ -141,6 +152,7 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 			record.flags.push(flags);
 			record.levels.set(base, [...new Uint32Array(memory.buffer, staging, count)]);
 			record.values.set(base, [...new Float32Array(memory.buffer, staging + 4 * count, count)]);
+			record.switches.set(base, [...new Uint32Array(memory.buffer, staging + 8 * count, count)]);
 			return 0;
 		},
 		destroyMeshes: (count: number) => {
@@ -154,7 +166,7 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 		meshRadius: () => 1,
 		meshCenter: () => 0,
 		meshVertexCount: (mesh: number) => vertices.get(mesh) ?? 0,
-		meshFormat: () => options.format ?? 0,
+		meshFormat: formatOf,
 		lastErrorCode: () => failed,
 		lastErrorDetail: () => (failed ? ARRAYS_PROBLEM_LEVEL_BASE : 0),
 	} as unknown as CoreGlue;
@@ -245,12 +257,62 @@ describe('the automatic levels of a mesh made in code', () => {
 		expect(mesh.levels).toEqual([]);
 	});
 
-	test('pass the cards option to the planner', async () => {
-		const { geometry } = engine();
+	test('thin the leaf cards of a mesh made with cards, by the record and shares that the plan gives', async () => {
+		const { geometry, record } = engine();
 		const mesh = geometry.fromArrays(strip(100, { levels: { cards: true } }));
-		await mesh.buildLevels({ cards: true });
-		expect(asked).toHaveLength(1);
+		expect(mesh.vertexFormat & VERTEX_CARDS).toBe(VERTEX_CARDS);
+		answer = (input) => {
+			const triangles = new Uint32Array(input.words)[1] as number;
+			return {
+				levels: [0.7, 0.5].map((share) => ({
+					indices: new Uint32Array(Math.floor((triangles / 3) * share) * 3),
+					error: 0,
+					cards: share,
+				})),
+				side: 1,
+				ms: 0,
+				cards: { record: new Float32Array(102 * 4), size: 0.5, floor: 0.0625 },
+			};
+		};
+		const updates = record.updates;
+		const levels = await mesh.buildLevels();
 		expect(asked[0]?.cards).toBe(true);
+		// The record goes in once, then the cards thin by it.
+		expect(record.updates).toBe(updates + 1);
+		expect(record.cards).toEqual([{ mesh: mesh.id, size: 0.5, floor: 0.0625 }]);
+		expect(levels).toHaveLength(2);
+		// Each level switches by the card size at which its dropped cards have shrunk away.
+		const values = record.values.get(mesh.id) ?? [];
+		for (const [j, share] of [0.7, 0.5].entries())
+			expect(values[j]).toBeCloseTo(
+				(0.5 * LEVEL_CARD_MARGIN) / Math.sqrt((1 - LEVEL_CARD_BAND) * share),
+				5,
+			);
+		expect(record.switches.get(mesh.id)).toEqual([LEVEL_SWITCH_CARDS, LEVEL_SWITCH_CARDS]);
+		// Card levels switch at once, with no fading band.
+		expect(record.flags.at(-1)).toBe(0);
+	});
+
+	test('keep the card band and margin of the shared card planner', () => {
+		expect(LEVEL_CARD_BAND).toBe(CARD_BAND);
+		expect(LEVEL_CARD_MARGIN).toBe(CARD_MARGIN);
+	});
+
+	test('refuse the cards option for a mesh made without leaf cards', async () => {
+		const { geometry } = engine();
+		const mesh = geometry.fromArrays(strip(100));
+		await expect(mesh.buildLevels({ cards: true })).rejects.toThrow('E1221');
+		expect(asked).toHaveLength(0);
+	});
+
+	test('refuse targets for a mesh of leaf cards, whose record holds its cards', () => {
+		const { geometry } = engine();
+		expect(() =>
+			geometry.fromArrays({
+				...strip(10, { levels: { cards: true } }),
+				targets: new Float32Array(12 * 4),
+			}),
+		).toThrow('E1206');
 	});
 
 	test('give way to levels set by hand before the mesh draws, with no plan run', async () => {
@@ -351,7 +413,6 @@ describe('the automatic levels of a mesh made in code', () => {
 		const mesh = geometry.fromArrays(strip(70_000));
 		expect(await mesh.buildLevels()).toHaveLength(3);
 		expect(record.split).toBe(3);
-		expect(record.copies).toBe(0);
 		expect(record.shared).toBe(0);
 	});
 

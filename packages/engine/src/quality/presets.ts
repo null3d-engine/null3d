@@ -287,6 +287,16 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 0, max: 16, heavierBelow: true },
 	},
+	// The size in pixels of a median leaf card at which a mesh of leaf cards starts to draw fewer,
+	// larger cards, at a level of detail threshold of one pixel: a larger threshold thins them
+	// nearer, in the same ratio, and the governor's raise of the threshold leaves them alone. Each
+	// view, shadow maps included, thins a plant's cards as the camera sees them. 0 draws every
+	// card. D-466 gives the figures.
+	cardThinning: {
+		presets: [12, 12, 12, 12],
+		changes: 'live',
+		values: { min: 0, max: 64, heavierBelow: true },
+	},
 	// Whether a source's distance band fades at each edge, through a short dithered band. A level's
 	// own hand-over follows the level, whatever this setting: a hand-set level fades because its
 	// switch shows, and a measured one switches at once because it does not. Low cuts distance
@@ -652,6 +662,17 @@ export interface QualitySettings {
 	 * every caster's base level. It takes a number from 0 to 16, and changes during play.
 	 */
 	lodShadowThreshold: number;
+	/**
+	 * The size in pixels of a median leaf card at which a mesh of leaf cards starts to thin them:
+	 * past that distance it draws a shrinking share of its cards, each grown so the crown keeps
+	 * its cover, and switches to levels that hold only the cards that still draw (see
+	 * `levels: { cards: true }` and the asset tool's `--lod`). The `lodThreshold` setting scales
+	 * it, so a larger threshold thins nearer; the governor's raise of that threshold does not, so
+	 * no step of the governor thins every plant at once. A larger number thins nearer the camera,
+	 * which costs less. 0 draws every card. It takes a number from 0 to 64, and changes during
+	 * play.
+	 */
+	cardThinning: number;
 	/**
 	 * Whether a mesh's distance band, from `setDrawRange`, fades at each edge over a short band
 	 * where a dither pattern drops a growing share of the pixels, so the mesh does not pop. False

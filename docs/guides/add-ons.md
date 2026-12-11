@@ -92,7 +92,7 @@ So make every mesh through `fromArrays` or a generator, and leave its `levels` o
 
 Do not ask for levels mesh by mesh. The default picks the meshes whose levels save GPU time.
 
-`levels: true` and `await mesh.buildLevels()` plan at any size. Use `buildLevels()` to plan again after `updateVertices` gives a mesh a new shape, or to await the levels in a test. The one exception is a mesh of separate leaf cards. It asks for `levels: { cards: true }`, so each level thins its cards rather than dropping whole small pieces.
+`levels: true` and `await mesh.buildLevels()` plan at any size. Use `buildLevels()` to plan again after `updateVertices` gives a mesh a new shape, or to await the levels in a test. The one exception is a mesh of separate leaf cards. It asks for `levels: { cards: true }`, so it thins its cards with distance rather than dropping whole small pieces ([Leaf cards](../concepts/lod.md#leaf-cards)).
 
 Opt a mesh out with `levels: false` only where levels are wrong for it, and say why in a comment beside the mesh:
 

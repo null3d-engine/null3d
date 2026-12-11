@@ -856,7 +856,6 @@ impl Layout {
                 _ => (0, 0),
             };
             let (first, prepass) = pipelines_of(pipelines, pipeline);
-            let pairs = is_fade_key(&key);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
@@ -869,11 +868,15 @@ impl Layout {
                 eligible,
                 &level_bucket,
             );
+            // A fade bucket lists each entry with its fade value, and a bucket of leaf cards with
+            // its card word.
+            let pairs = is_fade_key(&key) || links.card.on();
             self.level_links.push(LevelLink {
                 value: links.value,
                 switch: links.switch,
                 next: links.next.map_or(NO_LINK, |key| 2 * key),
                 fade: links.fade.map_or(NO_LINK, |key| 2 * key),
+                card: links.card,
             });
             self.level_links.push(LevelLink::NONE);
             let second = (drawn == Drawn::Outlined)
@@ -893,7 +896,9 @@ impl Layout {
             // cluster patches keep the whole list. The cone test also needs the pipeline to drop
             // back faces.
             let pieces = meshes.pieces(mesh - 1);
+            // A mesh of leaf cards grows its cards past the bounds of its pieces, so it draws whole.
             let pieced = drawn == Drawn::Scene
+                && pipeline.permutation & permutation::CARDS == 0
                 && (2..=crate::pieces::MAX_PIECES).contains(&pieces.len())
                 && cluster_object.is_none()
                 && !lines
@@ -1059,7 +1064,7 @@ impl Layout {
         // Runs whose rows pick levels look their buckets up, as the scene's runs do.
         let mut by_row = self.scene_rows.div_ceil(CULL_CHUNK);
         let links = &self.level_links;
-        let picks = |bucket: u32| links.get(bucket as usize).is_some_and(LevelLink::has_next);
+        let picks = |bucket: u32| links.get(bucket as usize).is_some_and(LevelLink::picks);
         // A run whose rows draw in a distance band looks each row up too, even without levels.
         let scene_ranges = scene.any_draw_range();
         // Rows that fade list two pairs of words in place of one entry, and a row inside a
@@ -1133,11 +1138,11 @@ impl Layout {
     }
 }
 
-/// True when a scene slot's bucket has coarser levels.
+/// True when a scene slot's bucket has coarser levels or thins its leaf cards.
 fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
     scene_buckets
         .iter()
-        .any(|&bucket| links.get(bucket as usize).is_some_and(LevelLink::has_next))
+        .any(|&bucket| links.get(bucket as usize).is_some_and(LevelLink::picks))
 }
 
 impl Layout {

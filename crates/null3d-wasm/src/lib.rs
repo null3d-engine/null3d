@@ -33,7 +33,7 @@ use null3d_core::frames::{frame_after, next_frame};
 use null3d_core::handle::{Handle, MAX_SLOTS};
 use null3d_core::instances::BatchTable;
 use null3d_core::jobs::{BackgroundTask, JobConfig, JobSystem, LoopExit, WorkerId};
-use null3d_core::levels::Switch;
+use null3d_core::levels::{Card, Switch};
 use null3d_core::lights::{LightTable, kind as light_kind, value as light_value};
 use null3d_core::lines::{LineLook, LineMode};
 use null3d_core::memory::{AREA_COUNT as MEMORY_AREA_COUNT, MemoryRegister};
@@ -2225,7 +2225,14 @@ pub fn create_mesh_from_arrays(
             let words = &staging[..base.ok_or_else(short)?];
             let arrays = staged_arrays(words, vertices as usize, indices as usize, layout, types)
                 .ok_or_else(short)?;
-            from_arrays(&arrays, jobs).map_err(arrays_failure)?
+            let mut geometry = from_arrays(&arrays, jobs).map_err(arrays_failure)?;
+            if layout & mesh_arrays::CARDS != 0 {
+                if arrays.targets.is_none() {
+                    return Err(arrays_failure(ArraysError::Missing(ArrayName::Targets)));
+                }
+                geometry.format |= vertex::CARDS;
+            }
+            geometry
         };
         let mut at = base.unwrap_or(0);
         let mut array = |k: usize| {
@@ -2322,30 +2329,6 @@ pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u
         }
         .map(|id| id + 1)
         .map_err(mesh_failure);
-        drop(staging);
-        added
-    })
-}
-
-/// A level of the live mesh `base` that holds its own copy of the vertices that the `indices`
-/// triangles in the staging words name, which the call frees: the level of a base that is split
-/// into parts, which cannot share its vertices. The indices name the base's own vertices. Returns
-/// the mesh id.
-#[wasm_bindgen(js_name = createLevelCopy)]
-pub fn create_level_copy(base: u32, indices: u32) -> u32 {
-    value_with_engine(|e| {
-        let staging = std::mem::take(&mut e.staging);
-        let words = indices as usize;
-        if staging.len() < words {
-            return Err(fail(codes::BAD_ARRAYS, [0, 0]));
-        }
-        let added = e
-            .renderer
-            .settings_mut()
-            .meshes_mut()
-            .add_level_copy(base.checked_sub(1).unwrap_or(u32::MAX), &staging[..words])
-            .map(|id| id + 1)
-            .map_err(mesh_failure);
         drop(staging);
         added
     })
@@ -3435,7 +3418,7 @@ pub fn set_material_map(material: u32, slot: u32, texture: u32, second_uv: u32) 
         match set {
             Ok(()) => {
                 if raw == map_slot::DISPLACEMENT {
-                    grow_bounds(e, material);
+                    grow_bounds(e, |own, _| own == material);
                 }
                 e.structure_changed = true;
                 0
@@ -3461,7 +3444,7 @@ pub fn set_material_displacement(material: u32, scale: f32, bias: f32) -> u32 {
                     settings.mark_casters_moved();
                 }
                 if grew {
-                    grow_bounds(e, material);
+                    grow_bounds(e, |own, _| own == material);
                 }
                 0
             }
@@ -3470,33 +3453,32 @@ pub fn set_material_displacement(material: u32, scale: f32, bias: f32) -> u32 {
     })
 }
 
-/// Grows the bounds of every object and batch with `material`, by engine id, to its mesh's radius
-/// plus the material's displacement margin. Objects with bounds of their own keep them, and
-/// skinned or morphed objects take the margin at their next pose.
-fn grow_bounds(e: &mut Engine, material: u32) {
+/// Grows the bounds of every object and batch whose material and mesh, by engine id, `chosen`
+/// takes, to its mesh's radius plus its material's displacement margin. Objects with bounds of
+/// their own keep them, and skinned or morphed objects take the margin at their next pose.
+fn grow_bounds(e: &mut Engine, chosen: impl Fn(u32, u32) -> bool) {
     let settings = e.renderer.settings();
-    let margin = settings.materials().bounds_margin(material.wrapping_sub(1));
+    let materials = settings.materials();
     let meshes = settings.meshes();
     let high = e.scene.slots().high_water() as usize;
     for slot in 0..high {
         let posed = e.scene.skins()[slot] != 0 || e.scene.morphs()[slot] != 0;
         let own = e.scene.flags()[slot] & flags::CUSTOM_BOUNDS != 0;
-        if e.scene.materials()[slot] != material || posed || own {
+        let (material, id) = (e.scene.materials()[slot], e.scene.meshes()[slot]);
+        if !chosen(material, id) || posed || own {
             continue;
         }
-        let Some(mesh) = e.scene.meshes()[slot]
-            .checked_sub(1)
-            .and_then(|m| meshes.mesh(m))
-        else {
+        let Some(mesh) = id.checked_sub(1).and_then(|m| meshes.mesh(m)) else {
             continue;
         };
+        let margin = materials.bounds_margin(material.wrapping_sub(1));
         e.scene
             .set_local_sphere(slot as u32, mesh.center, mesh.radius + margin);
     }
     let ids: Vec<Handle> = e
         .batches
         .iter()
-        .filter(|(_, batch)| batch.material() == material)
+        .filter(|(_, batch)| chosen(batch.material(), batch.mesh()))
         .map(|(id, _)| id)
         .collect();
     for id in ids {
@@ -3505,6 +3487,7 @@ fn grow_bounds(e: &mut Engine, material: u32) {
         };
         if let Some(mesh) = batch.mesh().checked_sub(1).and_then(|m| meshes.mesh(m)) {
             // The batch keeps the center that it took when it was made.
+            let margin = materials.bounds_margin(batch.material().wrapping_sub(1));
             batch.set_local_radius(mesh.radius + margin);
         }
     }
@@ -4935,6 +4918,34 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
     })
 }
 
+/// Makes mesh `base`, by its id that counts from 1, thin its leaf cards with distance: its vertex
+/// record holds each card's anchor and rank, `size` is the size of a median card in the mesh's
+/// units, and `floor` the least share of its cards that draws, above 0 and at most 1. A `size` of 0
+/// stops the thinning. The mesh, its levels, and the objects and batches that draw it grow their
+/// bounds to hold every card wherever thinning puts it. Fails for values out of range, and for a
+/// mesh that is not live or whose vertices hold no cards.
+#[wasm_bindgen(js_name = setMeshCards)]
+pub fn set_mesh_cards(base: u32, size: f32, floor: f32) -> u32 {
+    with_engine(|e| {
+        if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
+            return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
+        }
+        let card = if size > 0.0 {
+            Card { size, floor }
+        } else {
+            Card::NONE
+        };
+        let Some(changed) = e.renderer.settings_mut().set_mesh_card(base, card) else {
+            return render_failure(render_detail::BAD_LEVELS, constants::level_problem::FORMAT);
+        };
+        if changed {
+            e.structure_changed = true;
+        }
+        grow_bounds(e, |_, mesh| mesh == base);
+        0
+    })
+}
+
 /// Watches the levels that the views pick for the mesh `mesh`, from the frame that the renderer
 /// began last on, in place of a watch that the mesh had. The loader of a model with staged levels
 /// calls it before it waits for the next stage, so a level that the camera never picks costs no
@@ -4982,18 +4993,21 @@ pub fn stage_frames(mesh: u32) -> u32 {
 }
 
 /// How objects and batches pick their meshes' levels of detail, from the next frame on. The call
-/// values give the error in pixels under which a coarser level draws, 0 for none, and the error
-/// in texels of a shadow map under which a caster draws a coarser level there, 0 for none.
+/// values give the error in pixels under which a coarser level draws, 0 for none, the error in
+/// texels of a shadow map under which a caster draws a coarser level there, 0 for none, and the
+/// size in pixels of a median leaf card at which leaf cards start to thin, times the quality's own
+/// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
 /// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
-        let [threshold, shadow_threshold] = e.call_values();
+        let [threshold, shadow_threshold, card_pixels] = e.call_values();
         let quality = LevelQuality {
             threshold,
             shadow_threshold,
+            card_pixels,
             distance_bands: bands,
             governed,
         };

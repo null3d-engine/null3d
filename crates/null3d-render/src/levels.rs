@@ -13,7 +13,7 @@
 //! ([`level_key`]), so a level's bucket never merges with the bucket of an object that draws the
 //! same simple mesh as a mesh of its own.
 
-use null3d_core::levels::Switch;
+use null3d_core::levels::{Card, Switch};
 use null3d_gpu::drawlist::{permutation, template};
 
 use crate::pipelines::DrawKey;
@@ -151,12 +151,15 @@ pub enum LevelError {
     Material,
 }
 
-/// The meshes with levels, by the base mesh's engine id.
+/// The meshes with levels, by the base mesh's engine id, and the meshes of leaf cards that thin
+/// their cards.
 #[derive(Clone, Debug, Default)]
 pub struct Levels {
     sets: Vec<LevelSet>,
     /// The number of meshes with levels.
     count: usize,
+    /// How each mesh thins its leaf cards, by engine id: [`Card::NONE`] for a mesh without.
+    cards: Vec<Card>,
 }
 
 impl Levels {
@@ -197,7 +200,7 @@ impl Levels {
         // measures compare at the reference view, which only the caller knows, so each measure
         // keeps its own order here: an error or a distance grows, and a coverage shrinks, as the
         // bounds cover less of the screen farther out.
-        let mut before: [Option<f32>; 3] = [None; 3];
+        let mut before: [Option<f32>; 4] = [None; 4];
         for (&value, &switch) in values.iter().zip(switches) {
             if !(value.is_finite() && value > 0.0) {
                 return Err(LevelError::Errors);
@@ -245,6 +248,25 @@ impl Levels {
         Ok(old)
     }
 
+    /// Gives the mesh with engine id `base` its leaf cards' thinning, or takes it away with
+    /// [`Card::NONE`]. Returns true when it changed.
+    pub fn set_card(&mut self, base: u32, card: Card) -> bool {
+        let index = base as usize;
+        if self.cards.len() <= index {
+            if !card.on() {
+                return false;
+            }
+            self.cards.resize(index + 1, Card::NONE);
+        }
+        let old = std::mem::replace(&mut self.cards[index], card);
+        old != card
+    }
+
+    /// How the mesh with engine id `base` thins its leaf cards: [`Card::NONE`] for a mesh without.
+    pub fn card(&self, base: u32) -> Card {
+        self.cards.get(base as usize).copied().unwrap_or(Card::NONE)
+    }
+
     /// The levels of the mesh with engine id `base`, or `None` for a mesh without.
     pub fn of(&self, base: u32) -> Option<&LevelSet> {
         self.sets.get(base as usize).filter(|set| !set.is_empty())
@@ -260,6 +282,13 @@ impl Levels {
     /// bucket does only when its levels draw the base mesh's own vertices, which the skin moves.
     pub fn may_pick(&self, mesh: u32, permutation: u32) -> bool {
         if permutation & permutation::MORPH != 0 {
+            return false;
+        }
+        // A card level drops cards that only the CARDS builds shrink to nothing first.
+        let cards = self
+            .of(mesh)
+            .is_some_and(|set| (1..set.len()).any(|level| set.switch(level) == Switch::Cards));
+        if cards && permutation & permutation::CARDS == 0 {
             return false;
         }
         if permutation & permutation::SKIN == 0 {
@@ -287,6 +316,11 @@ impl Levels {
         live: impl Fn(u32) -> bool,
         mut forgotten: impl FnMut(&LevelSet),
     ) {
+        for (base, card) in self.cards.iter_mut().enumerate() {
+            if card.on() && !live(base as u32) {
+                *card = Card::NONE;
+            }
+        }
         for (base, set) in self.sets.iter_mut().enumerate() {
             if set.is_empty() {
                 continue;
@@ -441,12 +475,26 @@ pub(crate) fn expand_level_keys(
 /// places in the sorted keys of the next coarser level's key and of the level's fade key. A levels
 /// debug view adds no fade bucket, so its fade place names the level's own key, and only a band
 /// that the engine draws gives it one.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct KeyLinks {
     pub value: f32,
     pub switch: Switch,
     pub next: Option<u32>,
     pub fade: Option<u32>,
+    /// How the bucket's mesh thins its leaf cards, where its pipeline has the CARDS builds.
+    pub card: Card,
+}
+
+impl Default for KeyLinks {
+    fn default() -> Self {
+        Self {
+            value: 0.0,
+            switch: Switch::Error,
+            next: None,
+            fade: None,
+            card: Card::NONE,
+        }
+    }
 }
 
 /// The links of the bucket key `key`, in the sorted `keys` that
@@ -454,7 +502,8 @@ pub(crate) struct KeyLinks {
 /// A bucket of a mesh without levels, and a base level's bucket that `eligible` keeps from picking,
 /// have no level links, but each keeps its fade key, which a distance band draws through.
 /// `measured_fades` says whether a measured level hands over in a fading band, as
-/// [`expand_level_keys`] read it.
+/// [`expand_level_keys`] read it. A bucket whose pipeline has the CARDS builds carries its mesh's
+/// card thinning, whatever its level.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn links_of(
     key: BucketKey,
@@ -467,10 +516,18 @@ pub(crate) fn links_of(
     level_bucket: LevelBucket<'_>,
 ) -> KeyLinks {
     let (base, level) = key_level(key.3);
+    let card = if key.0.permutation & permutation::CARDS != 0 {
+        levels.card(base)
+    } else {
+        Card::NONE
+    };
     // A levels debug view's buckets all carry the fading bit, since each lists its level's code
     // beside its entry, so only the bits of another view mark a fade bucket here.
     if !codes && is_fade_key(&key) {
-        return KeyLinks::default();
+        return KeyLinks {
+            card,
+            ..KeyLinks::default()
+        };
     }
     let find = |key: Option<BucketKey>| {
         key.and_then(|key| keys.binary_search_by_key(&key, |&(k, _)| k).ok())
@@ -494,6 +551,7 @@ pub(crate) fn links_of(
     let Some(set) = set else {
         return KeyLinks {
             fade,
+            card,
             ..KeyLinks::default()
         };
     };
@@ -505,6 +563,7 @@ pub(crate) fn links_of(
         switch: set.switch(level),
         next: find(next),
         fade,
+        card,
     }
 }
 

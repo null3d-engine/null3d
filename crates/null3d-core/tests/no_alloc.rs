@@ -821,18 +821,21 @@ fn picking_levels_in_a_row_range_allocates_nothing() {
             switch: Switch::Error,
             next: 1,
             fade: NO_LINK,
+            ..LevelLink::NONE
         },
         LevelLink {
             value: 0.01,
             switch: Switch::Error,
             next: 2,
             fade: NO_LINK,
+            ..LevelLink::NONE
         },
         LevelLink {
             value: 0.05,
             switch: Switch::Distance,
             next: NO_LINK,
             fade: NO_LINK,
+            ..LevelLink::NONE
         },
         LevelLink::NONE,
     ];

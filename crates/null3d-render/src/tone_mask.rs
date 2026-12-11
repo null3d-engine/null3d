@@ -31,7 +31,8 @@ pub(crate) const fn tone_key(pipeline: DrawKey) -> DrawKey {
     let test = pipeline.state & state_flags::NO_DEPTH_TEST;
     DrawKey {
         template: template::TONE_MASK,
-        permutation: pipeline.permutation & (permutation::SKIN | permutation::INSTANCE_INDEX),
+        permutation: pipeline.permutation
+            & (permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS),
         vertex_format: pipeline.vertex_format,
         state: state_flags::CULL_NONE | state_flags::NO_DEPTH_WRITE | lines | test,
         bias: VISIBLE_BIAS,

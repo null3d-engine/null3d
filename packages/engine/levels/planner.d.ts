@@ -49,14 +49,6 @@ export interface ListStreams {
 	indices: Uint32Array;
 }
 
-/** A card: a separate piece of a list, such as a leaf's quad. */
-export interface Card {
-	vertices: number[];
-	triangles: number[];
-	centre: number[];
-	size: number;
-}
-
 /** A triangle list as the simplifier plans it. */
 export interface PlanningList {
 	positions: Float32Array;
@@ -65,7 +57,6 @@ export interface PlanningList {
 	weights: number[];
 	seams: Uint8Array;
 	indices: Uint32Array;
-	cards: Card[] | null;
 	posed: boolean;
 }
 
@@ -73,8 +64,6 @@ export interface PlanningList {
 export interface PlannedLevel {
 	/** The level's triangles for each list, naming the list's own vertices. */
 	indices: Uint32Array[];
-	/** The positions of a list whose vertices the step moved, as a level of cards does. */
-	positions: (Float32Array | undefined)[];
 	/** The largest distance between the level's surface and the full mesh's. */
 	error: number;
 	triangles: number;
@@ -86,12 +75,7 @@ export const LOD_FLOOR_TRIANGLES: 32;
 export const LOD_MAX_LEVELS: 15;
 
 export function longestSide(positions: Float32Array, indices?: Uint32Array): number;
-export function weldList(
-	streams: ListStreams,
-	posed?: boolean,
-	side?: number,
-	cards?: boolean,
-): PlanningList;
+export function weldList(streams: ListStreams, posed?: boolean, side?: number): PlanningList;
 export function simplifierFlags(bends: boolean): SimplifierFlag[];
 export function simplifyStep(
 	meshopt: Meshopt,
@@ -100,10 +84,8 @@ export function simplifyStep(
 	share: number,
 	limit: number,
 	flags: SimplifierFlag[],
-	every?: number,
 ): {
 	indices: Uint32Array[];
-	positions: (Float32Array | undefined)[];
 	error: number;
 	triangles: number;
 };

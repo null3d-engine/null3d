@@ -185,7 +185,7 @@ The run-time API:
 
 - `mesh.buildLevels(options?)` plans on the job workers and resolves with the levels. A call while a plan with the same options runs returns its promise.
 - `levels` in `geometry.fromArrays`'s arrays and every generator's options: left out, the default below; `false`, none; `true` or `{ cards }`, a plan when the mesh is made.
-- The engine reads the mesh back from the core one part a frame (`meshPlanningPart`), so every mesh plans from what it draws, and generators plan too. The levels are index lists over the mesh's own vertices (`createLevelMesh`). A split mesh's level shares the base's vertices part by part and copies only the vertices of the triangles that cross a seam (`createSplitLevel`). A level of cards copies its vertices and writes its grown positions (`createLevelCopy`).
+- The engine reads the mesh back from the core one part a frame (`meshPlanningPart`), so every mesh plans from what it draws, and generators plan too. The levels are index lists over the mesh's own vertices (`createLevelMesh`). A split mesh's level shares the base's vertices part by part and copies only the vertices of the triangles that cross a seam (`createSplitLevel`). A level of leaf cards is an index list over the base's vertices too, and the vertex shader thins and grows the cards ([D-466](D-466-look-alike-leaf-card-levels.md)).
 - The plan makes one level a frame, coarsest first, and gives the scene the whole set once, outside hold mode.
 - Levels keep their measured errors and switch at once. An error of 0, where the simplifier found a step exact, takes a millionth of the mesh's size, and each error is at least 1.5 times the one before.
 - The cap is the core's: `LEVELS_MAX` from `null3d_render::levels::MAX_LEVELS`, less the base mesh, in both `setLevels` and the plan.
@@ -200,14 +200,14 @@ Guards:
 - A blended material, or one that lets light through, draws the base level at every distance. Its copies do not count toward the default, and a mesh that only such materials draw plans nothing until another material draws it.
 - The first `updateVertices` drops the planned levels and turns the default off; `buildLevels` plans for the new shape.
 - `setLevels` ends a plan and frees the planned meshes that it leaves out.
-- The card step runs only when asked (`cards: true`): a building kit's walls are separate quads, and thinning them as cards cuts holes. Without it, a level drops only whole small pieces, and only where its error is under a pixel.
+- The card step runs only for a mesh made with `levels: { cards: true }`: a building kit's walls are separate quads, and thinning them as cards cuts holes. Without it, a level drops only whole small pieces, and only where its error is under a pixel.
 - A plan counts as a task from its start until its levels are in, so hold mode's frame draws them.
 - glTF meshes, whose levels come from the file, pass `levels: false`. So do the add-on meshes whose levels are wrong. A shader shapes or places some (water, grass tufts, splats, floating leaves). The terrain blocks have their own quadtree. The impostor cards and merged far cells are far stand-ins, and the gizmo handles keep one size on the screen. So do the compare scenes, whose three.js twins draw every mesh whole. Every other add-on mesh takes the default.
 
 ## Consequences
 
 - `packages/engine/levels/` holds the planner and its declarations; the engine package ships it, and so does the CDN build. `tools/vendor-meshopt.ts` writes the simplifier and the encoder beside the decoder.
-- The core gains `meshPlanningPart`, `createSplitLevel`, `createLevelCopy` and the `LEVELS_MAX` constant.
+- The core gains `meshPlanningPart`, `createSplitLevel` and the `LEVELS_MAX` constant.
 - `docs/api/geometry.md` and `docs/concepts/lod.md` describe the planned levels; the skills and the three.js mapping name them. [D-91](D-91-level-planning.md) and [D-137](D-137-lod-groups.md) point here.
 - E1221 covers a mesh that cannot plan, and E1406 the planner's files.
 - A large mesh's levels are made over as many frames as it has levels, after its parts have read over as many frames as it has parts, and the scene takes the whole set once.

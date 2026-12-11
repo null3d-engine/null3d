@@ -869,13 +869,32 @@ impl LevelChoice<'_> {
 }
 
 impl LevelChoice<'_> {
-    /// True when a row of base bucket `bucket` picks its level.
+    /// True when a row of base bucket `bucket` picks its level or thins its cards.
     fn picks(&self, bucket: u32) -> bool {
         bucket != NO_BUCKET
             && self
                 .links
                 .get(bucket as usize)
-                .is_some_and(LevelLink::has_next)
+                .is_some_and(LevelLink::picks)
+    }
+
+    /// True when the entries of bucket `bucket` thin their cards, so each lists a card word.
+    #[inline(always)]
+    fn thins(&self, bucket: u32) -> bool {
+        self.links
+            .get(bucket as usize)
+            .is_some_and(|link| link.card.on())
+    }
+
+    /// The card word of an entry of bucket `bucket` with fade value `fade`, for a source that
+    /// keeps the share `keep` of its cards: no more than the bucket's level holds.
+    #[inline(always)]
+    fn card_word(&self, bucket: u32, fade: f32, keep: f32) -> u32 {
+        let most = self
+            .links
+            .get(bucket as usize)
+            .map_or(1.0, LevelLink::card_share);
+        crate::levels::card_word(fade, keep.min(most))
     }
 
     /// True when culling must read each row of the set `set` in bucket `bucket`: its rows pick
@@ -898,9 +917,16 @@ impl LevelChoice<'_> {
         bucket != NO_BUCKET && (self.picks(bucket) || ranged)
     }
 
-    /// The buckets that `row` of `rows`, whose base bucket is `home`, draws in.
+    /// The buckets that `row` of `rows`, whose base bucket is `home`, draws in, and the share of
+    /// its cards that it draws, 1 for a mesh without cards.
     #[inline]
-    fn pick(&self, rows: &LevelRows<'_>, offsets: &[[f32; 4]], row: u32, home: u32) -> Picked {
+    fn pick(
+        &self,
+        rows: &LevelRows<'_>,
+        offsets: &[[f32; 4]],
+        row: u32,
+        home: u32,
+    ) -> (Picked, f32) {
         let r = row as usize;
         let radius = rows.spheres.radii[r];
         let local = match rows.radii {
@@ -909,7 +935,7 @@ impl LevelChoice<'_> {
         };
         // A sphere that covers all of space has no scale to read: it keeps its base level.
         if !(local > 0.0 && radius < UNBOUNDED_RADIUS) {
-            return Picked::One(home);
+            return (Picked::One(home), 1.0);
         }
         let cell = match rows.cells {
             RowCells::One(cell) => cell,
@@ -922,15 +948,14 @@ impl LevelChoice<'_> {
         };
         let distance = self.rule.distances(center, radius);
         let range = rows.ranges.range(r);
-        self.rule.pick(
-            self.links,
-            home,
-            radius / local,
-            radius,
-            distance,
-            bias,
-            range,
-        )
+        let scale = radius / local;
+        let picked = self
+            .rule
+            .pick(self.links, home, scale, radius, distance, bias, range);
+        let keep =
+            self.rule
+                .keep_share(&self.links[home as usize].card, scale, distance.level, bias);
+        (picked, keep)
     }
 }
 
@@ -951,12 +976,13 @@ pub fn batch_ranges<'a>(batches: &'a BatchTable, batch: &'a InstanceBatch) -> Ro
 
 /// Counts a row's picked buckets in a run's histogram: one entry, two in a bucket that lists pairs,
 /// and none for a row that hides. A levels debug view lists every entry as a pair, the code of its
-/// level, and marks a hidden row in the bucket it would have drawn from.
+/// level, and marks a hidden row in the bucket it would have drawn from. A bucket that thins its
+/// cards lists every entry as a pair too.
 #[inline]
-fn count_picked(histogram: &mut [u32], home: u32, picked: Picked, codes: bool) {
-    let (entries, len, words) = picked.entries(home, codes);
+fn count_picked(histogram: &mut [u32], home: u32, picked: Picked, choice: &LevelChoice<'_>) {
+    let (entries, len) = picked.entries(home, choice.codes, |bucket| choice.thins(bucket));
     for entry in &entries[..len] {
-        histogram[entry.bucket as usize] += words as u32;
+        histogram[entry.bucket as usize] += 1 + u32::from(entry.pair);
     }
 }
 
@@ -1228,8 +1254,8 @@ pub fn cull_into_buckets<'a>(
                         count_picked(
                             histogram,
                             bucket,
-                            choice.pick(rows, offsets, row, bucket),
-                            choice.codes,
+                            choice.pick(rows, offsets, row, bucket).0,
+                            choice,
                         );
                     }
                     _ if bucket != NO_BUCKET => {
@@ -1347,31 +1373,31 @@ pub fn cull_into_buckets<'a>(
                 } else {
                     run.bucket
                 };
-                let picked = match &level_rows {
+                let (picked, keep) = match &level_rows {
                     Some((choice, rows)) if choice.looks_up_ranged(home, ranged) => {
                         choice.pick(rows, offsets, row, home)
                     }
-                    _ if home != NO_BUCKET => Picked::One(home),
+                    _ if home != NO_BUCKET => (Picked::One(home), 1.0),
                     _ => continue,
                 };
                 let choice = level_rows.map(|(choice, _)| choice);
                 let codes = choice.is_some_and(|choice| choice.codes);
-                let code = |bucket: u32, hidden: bool, fade: f32| {
-                    choice.map_or(0, |choice| choice.code(bucket, hidden, fade))
-                };
-                let (entries, len, words) = picked.entries(home, codes);
+                let thins = |bucket: u32| choice.is_some_and(|choice| choice.thins(bucket));
+                let (entries, len) = picked.entries(home, codes, thins);
                 for written in &entries[..len] {
                     put(written.bucket, entry(row));
-                    if words == 2 {
-                        put(
-                            written.bucket,
-                            if codes {
-                                code(written.bucket, written.hidden, written.fade)
-                            } else {
-                                written.fade.to_bits()
-                            },
-                        );
+                    if !written.pair {
+                        continue;
                     }
+                    let (bucket, fade) = (written.bucket, written.fade);
+                    let second = match choice {
+                        Some(choice) if codes => choice.code(bucket, written.hidden, fade),
+                        Some(choice) if choice.thins(bucket) => {
+                            choice.card_word(bucket, fade, keep)
+                        }
+                        _ => fade.to_bits(),
+                    };
+                    put(bucket, second);
                 }
             }
         } else {

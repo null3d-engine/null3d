@@ -1,0 +1,229 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { leafCrown, quadBox } from '../../../../tests/lib/level-meshes.ts';
+import {
+	CARD_BAND,
+	CARD_FLOOR,
+	CARD_MARGIN,
+	CARD_PULL,
+	CARD_RANK_SCALE,
+	CARD_SHARES,
+	cardFloor,
+	findCards,
+	planCards,
+	rankPoints,
+} from '../../levels/cards.js';
+import { VERTEX_CARD_RANK_SCALE } from '../generated/gpu';
+
+/** The farthest-point order as its definition gives it, one distance to every point each step. */
+function slowRank(points: Float64Array, count: number): number[] {
+	const min = [0, 1, 2].map((k) =>
+		Math.min(...Array.from({ length: count }, (_, i) => points[i * 3 + k] as number)),
+	);
+	const max = [0, 1, 2].map((k) =>
+		Math.max(...Array.from({ length: count }, (_, i) => points[i * 3 + k] as number)),
+	);
+	const centre = min.map((v, k) => (v + (max[k] as number)) / 2);
+	const dist2 = (i: number, j: number) =>
+		((points[i * 3] as number) - (points[j * 3] as number)) ** 2 +
+		((points[i * 3 + 1] as number) - (points[j * 3 + 1] as number)) ** 2 +
+		((points[i * 3 + 2] as number) - (points[j * 3 + 2] as number)) ** 2;
+	let first = 0;
+	let nearest = Infinity;
+	for (let i = 0; i < count; i++) {
+		const d = Math.hypot(
+			(points[i * 3] as number) - (centre[0] as number),
+			(points[i * 3 + 1] as number) - (centre[1] as number),
+			(points[i * 3 + 2] as number) - (centre[2] as number),
+		);
+		if (d < nearest) {
+			nearest = d;
+			first = i;
+		}
+	}
+	const order = [first];
+	const best = Array.from({ length: count }, (_, i) => dist2(i, first));
+	const ranked = new Set(order);
+	while (order.length < count) {
+		let pick = -1;
+		for (let i = 0; i < count; i++)
+			if (!ranked.has(i) && (pick < 0 || (best[i] as number) > (best[pick] as number))) pick = i;
+		order.push(pick);
+		ranked.add(pick);
+		for (let i = 0; i < count; i++) best[i] = Math.min(best[i] as number, dist2(i, pick));
+	}
+	return order;
+}
+
+/** Points from a fixed seed in a box of the given sides. */
+function scatter(count: number, sides: [number, number, number]): Float64Array {
+	let seed = 99;
+	const random = () => {
+		seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+		return seed / 2 ** 32;
+	};
+	const points = new Float64Array(count * 3);
+	for (let i = 0; i < count * 3; i++) points[i] = random() * (sides[i % 3] as number);
+	return points;
+}
+
+describe('the farthest-point rank', () => {
+	test('gives the order of its definition, in a ball and on a flat sheet', () => {
+		for (const sides of [
+			[10, 8, 10],
+			[10, 0, 10],
+			[1, 30, 1],
+		] as [number, number, number][]) {
+			const points = scatter(600, sides);
+			expect(Array.from(rankPoints(points, 600))).toEqual(slowRank(points, 600));
+		}
+	});
+
+	test('ranks every point once, including one point and none', () => {
+		expect(Array.from(rankPoints(new Float64Array(3), 1))).toEqual([0]);
+		expect(rankPoints(new Float64Array(0), 0).length).toBe(0);
+		const same = new Float64Array(30).fill(2);
+		expect([...rankPoints(same, 10)].sort((a, b) => a - b)).toEqual([...Array(10).keys()]);
+	});
+
+	test('ranks a hundred thousand points in well under a second', () => {
+		const points = scatter(100_000, [40, 20, 40]);
+		const start = performance.now();
+		const order = rankPoints(points, 100_000);
+		const took = performance.now() - start;
+		expect(new Set(order).size).toBe(100_000);
+		expect(took).toBeLessThan(1000);
+	});
+});
+
+describe('the card finder', () => {
+	test('finds each tent as a card and keeps the stem boxes as other pieces', () => {
+		const crown = leafCrown(40, [4, 3, 4], 0.8, 3);
+		const found = findCards(crown.positions, crown.indices);
+		expect(found?.cards.length).toBe(40);
+		expect(found?.fixed.length).toBe(36);
+		for (const card of found?.cards ?? []) {
+			expect(card.triangles.length).toBe(4);
+			expect(card.reach).toBeGreaterThan(0.5);
+		}
+	});
+
+	test('takes a wall of quads that share their edges as one piece, no card', () => {
+		const wall = quadBox(4);
+		expect(findCards(wall.positions, wall.indices)?.cards.length ?? 0).toBe(0);
+		expect(planCards(wall.positions, wall.indices)).toBeNull();
+	});
+});
+
+describe('the thinning plan', () => {
+	const crown = leafCrown(400, [4, 3, 4], 0.8, 2);
+	const plan = planCards(crown.positions, crown.indices);
+	if (!plan) throw new Error('the crown did not plan');
+	const vertexCount = crown.positions.length / 3;
+	// The two stem boxes' indices, which lead the sorted triangles.
+	const stem = 2 * 12 * 3;
+
+	test('sorts the triangles of no card first, then the cards by rank', () => {
+		expect(plan.cards).toBe(400);
+		expect(plan.indices.length).toBe(crown.indices.length);
+		const ranks: number[] = [];
+		for (let t = stem; t < plan.indices.length; t += 3)
+			ranks.push(plan.record[(plan.indices[t] as number) * 4 + 3] as number);
+		expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+		for (let t = 0; t < stem; t++) expect(plan.record[(plan.indices[t] as number) * 4 + 3]).toBe(0);
+	});
+
+	test('gives a vertex of no card its own position as its growth point', () => {
+		const v = plan.indices[0] as number;
+		for (let k = 0; k < 3; k++)
+			expect(plan.record[v * 4 + k]).toBe(crown.positions[v * 3 + k] as number);
+		expect(plan.record.length).toBe(vertexCount * 4);
+	});
+
+	test('keeps leading shares of the cards in its levels, down to the floor', () => {
+		expect(plan.floor).toBe(CARD_FLOOR);
+		const kept = plan.levels.map((level) => level.share);
+		expect(kept).toEqual(
+			CARD_SHARES.filter((s) => ((1 - CARD_BAND) * s) / CARD_MARGIN ** 2 >= CARD_FLOOR),
+		);
+		for (const level of plan.levels) {
+			// The level holds the stem and the cards ranked under its share.
+			const cards = (level.indexCount - stem) / 12;
+			expect(cards).toBe(Math.ceil(level.share * 400));
+			for (let t = level.indexCount; t < plan.indices.length; t += 3) {
+				const rank = (plan.record[(plan.indices[t] as number) * 4 + 3] as number) / CARD_RANK_SCALE;
+				expect(rank).toBeGreaterThanOrEqual(level.share);
+			}
+		}
+	});
+
+	test('places each growth point outward of its card by half its reach, never past the middle', () => {
+		const found = findCards(crown.positions, crown.indices);
+		const growth = 1 / Math.sqrt(plan.floor);
+		const low = [Infinity, Infinity, Infinity];
+		const high = [-Infinity, -Infinity, -Infinity];
+		for (const card of found?.cards ?? [])
+			for (const v of card.vertices)
+				for (let k = 0; k < 3; k++) {
+					low[k] = Math.min(low[k] as number, crown.positions[v * 3 + k] as number);
+					high[k] = Math.max(high[k] as number, crown.positions[v * 3 + k] as number);
+				}
+		const centre = low.map((v, k) => (v + (high[k] as number)) / 2);
+		for (const card of found?.cards ?? []) {
+			const v = card.vertices[0] as number;
+			const anchor = [0, 1, 2].map((k) => plan.record[v * 4 + k] as number);
+			const offset = Math.hypot(...anchor.map((a, k) => a - (card.middle[k] as number)));
+			expect(offset).toBeLessThanOrEqual(CARD_PULL * card.reach + 1e-5);
+			// Grown to the most, the card's middle stays on its own side of the crown's middle.
+			const moved = card.middle.map(
+				(m, k) => (anchor[k] as number) + (m - (anchor[k] as number)) * growth,
+			);
+			const along = card.middle.reduce(
+				(sum, m, k) =>
+					sum + (m - (centre[k] as number)) * ((moved[k] as number) - (centre[k] as number)),
+				0,
+			);
+			expect(along).toBeGreaterThanOrEqual(-1e-3);
+		}
+	});
+
+	test('raises the floor of a narrow column, and keeps it for a wide crown', () => {
+		expect(cardFloor(0.85, [3.81, 14.11, 3.84])).toBeCloseTo((0.85 / (0.45 * 3.84)) ** 2, 5);
+		expect(cardFloor(1.02, [10.3, 7.17, 9.5])).toBe(CARD_FLOOR);
+		const column = leafCrown(400, [1, 6, 1], 0.8);
+		const narrow = planCards(column.positions, column.indices);
+		expect(narrow?.floor).toBeGreaterThan(0.2);
+		expect(
+			narrow?.levels.every(
+				(l) => ((1 - CARD_BAND) * l.share) / CARD_MARGIN ** 2 >= (narrow?.floor ?? 1),
+			),
+		).toBe(true);
+	});
+
+	test('plans nothing for too few cards, and takes a floor of its own', () => {
+		const few = leafCrown(8);
+		expect(planCards(few.positions, few.indices)).toBeNull();
+		expect(planCards(crown.positions, crown.indices, { floor: 0.3 })?.floor).toBe(0.3);
+	});
+});
+
+describe('the vertex shader that thins the cards', () => {
+	const wgsl = readFileSync(
+		join(import.meta.dirname, '../../../../crates/null3d-shaders/wgsl/lib/vertex.wgsl'),
+		'utf8',
+	);
+	const constant = (name: string) =>
+		Number(new RegExp(`const ${name}: f32 = ([0-9.]+);`).exec(wgsl)?.[1]);
+
+	test("keeps the planner's band and rank scale, so a level switches once its cards are gone", () => {
+		expect(constant('CARD_BAND')).toBe(CARD_BAND);
+		expect(constant('CARD_RANK_SCALE')).toBe(CARD_RANK_SCALE);
+		expect(VERTEX_CARD_RANK_SCALE).toBe(CARD_RANK_SCALE);
+	});
+
+	test("covers with its shrinking cards the mean of a smoothstep's square over the band", () => {
+		// The integral of (1 - (3t^2 - 2t^3))^2 from 0 to 1.
+		expect(constant('CARD_BAND_COVER')).toBeCloseTo(9 / 5 - 2 + 4 / 7, 4);
+	});
+});

@@ -23,6 +23,7 @@ import {
 	ARRAYS_PROBLEM_MORPH_TOO_LARGE,
 	ARRAYS_PROBLEM_NOT_FINITE,
 	ARRAYS_PROBLEM_POSED,
+	MESH_ARRAYS_CARDS,
 	MESH_ARRAYS_COLORS,
 	MESH_ARRAYS_COLORS_ALPHA,
 	MESH_ARRAYS_COMPUTE_NORMALS,
@@ -44,6 +45,7 @@ import {
 } from '../generated/core';
 import {
 	VERTEX_ATTRIBUTES,
+	VERTEX_CARDS,
 	VERTEX_TYPE_F32,
 	VERTEX_TYPE_SINT8,
 	VERTEX_TYPE_SINT16,
@@ -293,6 +295,21 @@ function arrayTypes(arrays: MeshArrays): (number | string | undefined)[] {
 	});
 }
 
+/**
+ * The vertex record of a mesh of leaf cards before its cards are planned: each vertex's own
+ * position as its anchor, and rank 0, so no card moves. Undefined for positions that are not
+ * floats, which take no cards.
+ */
+export function unplannedCardRecord(arrays: MeshArrays): Float32Array | undefined {
+	const { array } = valuesOf(arrays.positions);
+	if (!(array instanceof Float32Array) && !Array.isArray(array)) return undefined;
+	const count = array.length / 3;
+	const record = new Float32Array(count * 4);
+	for (let v = 0; v < count; v++)
+		for (let k = 0; k < 3; k++) record[v * 4 + k] = array[v * 3 + k] as number;
+	return record;
+}
+
 /** The morph target lists in the order that the core reads them, with their bits. */
 const MORPH_LISTS = [
 	['positions', MORPH_POSITIONS],
@@ -412,9 +429,15 @@ function memoryOf(core: CoreMemory, type: number, address: number, length: numbe
 
 /**
  * Builds a mesh from checked arrays in the engine core, and returns its id. The arrays go into
- * engine memory one after another, each from a whole word, then the indices.
+ * engine memory one after another, each from a whole word, then the indices. With `cards`, the
+ * vertex record that `targets` gives holds the mesh's leaf cards, which the mesh shaders thin.
  */
-export function meshFromArrays(core: CoreMemory, arrays: MeshArrays, call: string): number {
+export function meshFromArrays(
+	core: CoreMemory,
+	arrays: MeshArrays,
+	call: string,
+	cards = false,
+): number {
 	const vertices = valuesOf(arrays.positions).array.length / 3;
 	const indices = arrays.indices;
 	const types = arrayTypes(arrays) as (number | undefined)[];
@@ -434,6 +457,7 @@ export function meshFromArrays(core: CoreMemory, arrays: MeshArrays, call: strin
 	if (indices) layout |= MESH_ARRAYS_INDICES;
 	if (arrays.computeNormals) layout |= MESH_ARRAYS_COMPUTE_NORMALS;
 	if (arrays.computeTangents) layout |= MESH_ARRAYS_COMPUTE_TANGENTS;
+	if (cards) layout |= MESH_ARRAYS_CARDS;
 	const indexCount = indices?.length ?? 0;
 	const targets = morphTargetCount(arrays.morphTargets);
 	let morphBits = 0;
@@ -669,29 +693,14 @@ export function setMeshPieceList(
 }
 
 /**
- * Builds a level of the live mesh `base` that holds its own copy of the vertices that the triangles
- * `indices` name, in the base's numbering, and returns its id: the level of a base that is split
- * into parts. The copy takes each vertex once, in the order that the triangles first name it.
+ * The format bits of the attributes whose vertices pose or move: joints, and the vertex record,
+ * apart from a record of leaf cards, which thins the cards with distance and leaves the shape that
+ * levels plan from as it is.
  */
-export function meshFromLevelCopy(
-	core: CoreMemory,
-	base: number,
-	indices: Uint32Array,
-	call: string,
-): number {
-	const address = core.checkGrowth(core.glue.meshArrays(indices.length), call);
-	core.u32(address, indices.length).set(indices);
-	return core.checkGrowth(core.glue.createLevelCopy(base, indices.length), call);
-}
-
-/** The format bits of the attributes whose vertices pose or move: joints, and the vertex record. */
-export const MOVING_VERTEX_BITS =
-	(VERTEX_ATTRIBUTES[6]?.[0] ?? 0) | (VERTEX_ATTRIBUTES[8]?.[0] ?? 0);
-
-/** True for a format whose positions are floats, whose level of cards takes grown positions. */
-export function floatPositions(format: number): boolean {
-	const [, , shift] = VERTEX_ATTRIBUTES[0] ?? [0, 0, 0];
-	return ((format >>> shift) & 0xf) === VERTEX_TYPE_F32;
+export function movingVertices(format: number): boolean {
+	const joints = VERTEX_ATTRIBUTES[6]?.[0] ?? 0;
+	const record = VERTEX_ATTRIBUTES[8]?.[0] ?? 0;
+	return (format & joints) !== 0 || ((format & record) !== 0 && (format & VERTEX_CARDS) === 0);
 }
 
 /**

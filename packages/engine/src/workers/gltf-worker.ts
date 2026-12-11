@@ -223,6 +223,7 @@ async function finish(
 					p.tangents,
 					p.joints,
 					p.weights,
+					p.cards,
 				])
 					if (array) transfer.add(array.array.buffer as ArrayBuffer);
 				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);

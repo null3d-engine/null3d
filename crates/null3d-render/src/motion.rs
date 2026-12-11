@@ -180,7 +180,7 @@ pub(crate) fn motion_key(pipeline: DrawKey, masked: bool, sways: bool) -> Option
         return Some(DrawKey {
             template: pipeline.template,
             permutation: permutation::MOTION
-                | (pipeline.permutation & permutation::ROW_VALUES)
+                | (pipeline.permutation & (permutation::ROW_VALUES | permutation::CARDS))
                 | mask,
             vertex_format: pipeline.vertex_format,
             state,
@@ -195,7 +195,7 @@ pub(crate) fn motion_key(pipeline: DrawKey, masked: bool, sways: bool) -> Option
     };
     Some(DrawKey {
         template: template::MOTION,
-        permutation: deforms | mask,
+        permutation: deforms | mask | (pipeline.permutation & permutation::CARDS),
         vertex_format: pipeline.vertex_format,
         state,
         bias: MOTION_BIAS,

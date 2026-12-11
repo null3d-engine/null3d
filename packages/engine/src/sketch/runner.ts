@@ -900,6 +900,7 @@ export class SketchRunner {
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
 	private lodShadowThreshold = 1;
+	private cardThinning = 0;
 	private lodFade = true;
 	/** Asks the thread that draws for the shader files that the sketch will use. */
 	private readonly preloads: ShaderPreloads;
@@ -2484,6 +2485,7 @@ export class SketchRunner {
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
+		this.cardThinning = settings.cardThinning;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
@@ -2565,13 +2567,16 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core how the levels of detail are picked: the threshold in pixels and the shadow
-	 * maps' threshold in texels, both after the governor's detail steps, and the fading bands.
-	 * Returns the core's result: 0 when it took them.
+	 * maps' threshold in texels, both after the governor's detail steps, the size in pixels at
+	 * which leaf cards start to thin, times the threshold before those steps, so that a step of the
+	 * governor never thins every plant's cards at once, and the fading bands. Returns the core's
+	 * result: 0 when it took them.
 	 */
 	private setLevelQuality(): number {
 		const values = this.core.callValues();
 		values[0] = this.lodThreshold * this.governor.detailFactor;
 		values[1] = this.lodShadowThreshold * this.governor.detailFactor;
+		values[2] = this.cardThinning * this.lodThreshold;
 		return this.sketch.glue.setLevelQuality(this.lodFade, this.governor.detailFactor > 1);
 	}
 

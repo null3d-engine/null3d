@@ -326,7 +326,8 @@ pub(super) struct Bucket {
     /// The levels debug view writes it beside each copy.
     pub(super) level: u32,
     /// True for a fade bucket, whose slice holds each instance as a pair: its entry, then its
-    /// fade value's bits.
+    /// fade value's bits, and for a bucket of leaf cards, whose word holds the fade value and the
+    /// share of the cards that the source draws, where the CPU culls.
     pub(super) pairs: bool,
     /// The id of the pipeline that draws its objects into GPU picking's id target, or 0 while
     /// picking is off or its pair has no pick build.
@@ -1818,7 +1819,9 @@ impl Layout {
             // culling shader. A draw of lines, a tree of cluster patches and a feature's own count
             // keep the whole list. The cone test also needs the pipeline to drop back faces.
             let piece_count = meshes.pieces(mesh - 1).len();
+            // A mesh of leaf cards grows its cards past the bounds of its pieces, so it draws whole.
             let pieced = drawn == Drawn::Scene
+                && pipeline.permutation & permutation::CARDS == 0
                 && (2..=crate::pieces::MAX_PIECES).contains(&piece_count)
                 && tree.is_none()
                 && !by_index
@@ -1932,7 +1935,7 @@ impl Layout {
                 moves,
                 levels: links,
                 level: key_level(key.3).1 as u32,
-                pairs: is_fade_key(&key),
+                pairs: is_fade_key(&key) || links.card.on(),
                 pick,
                 pick_maps,
                 // A bucket of a scene object whose bias differs from the quality settings' holds
@@ -2090,6 +2093,7 @@ impl Layout {
                 switch: bucket.levels.switch,
                 next: bucket.levels.next.unwrap_or(NO_LINK),
                 fade: bucket.levels.fade.unwrap_or(NO_LINK),
+                card: bucket.levels.card,
             }));
         // The buckets that take a level's copies: the buckets of the sets and their fade buckets,
         // whose slices the frame sizes to the copies it draws.
@@ -2123,7 +2127,7 @@ impl Layout {
         self.idle.resize(self.buckets.len(), false);
         self.idle_frames.clear();
         self.idle_frames.resize(self.buckets.len(), 0);
-        let fades = self.level_links.iter().any(LevelLink::has_next);
+        let fades = self.level_links.iter().any(LevelLink::picks);
         self.cull_rows = if fades || self.has_ranges || self.codes {
             self.sources.saturating_mul(4)
         } else {
@@ -2180,6 +2184,10 @@ impl Layout {
                 // The level that the bucket draws, which the levels debug view writes beside each
                 // copy in place of the fade value.
                 bucket.level,
+                // How the mesh thins its leaf cards: a median card's size, 0 for none, and the
+                // least share of the cards that draws.
+                bucket.levels.card.size.to_bits(),
+                bucket.levels.card.floor.to_bits(),
                 bucket.capacity,
             ]);
         }

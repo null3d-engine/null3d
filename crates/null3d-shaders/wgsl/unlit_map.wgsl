@@ -16,6 +16,9 @@ enable draw_index;
 // level of detail inside the band where it hands over to the next, on its side of a 4 × 4 ordered
 // dither.
 #import null3d::mesh::{InstanceIn, clip_of, exposed, find_instance, finish_exposed_material, fogged}
+#ifdef CARDS
+#import null3d::mesh::{thinned}
+#endif
 #import null3d::mesh::{fragment_color}
 #import null3d::mesh::{map_layer, map_ready, material_of, relative_position, straight_texel}
 #import null3d::vertex::{mesh_position, mesh_second_uv, mesh_uv}
@@ -83,6 +86,9 @@ struct VertexIn {
 #endif
 #ifdef MORPH
     @location(8) morph: vec2f,
+#else ifdef CARDS
+    /// The vertex record, which holds each leaf card's anchor and rank.
+    @location(8) vertex_record: vec4f,
 #endif
 }
 
@@ -123,7 +129,11 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     let rest = morph_vertex(found, v.morph, source);
     let rest_position = rest.position;
 #else
+#ifdef CARDS
+    let rest_position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest_position = mesh_position(v.position);
+#endif
 #endif
 #ifdef SKIN
     let skin = skin_of(found, v.joints, v.weights);

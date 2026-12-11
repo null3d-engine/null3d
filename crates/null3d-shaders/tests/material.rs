@@ -255,6 +255,12 @@ fn a_surface_function_builds_into_every_variant_of_the_template() {
     let faded_rows = plain
         .iter()
         .map(|name| format!("{name}_lod_fade_row_values"));
+    // Every build that does not skin has twins that thin leaf cards, with and without the fade and
+    // the row values. The card bit comes before the fade, in bit order.
+    let cards = plain.iter().flat_map(|name| {
+        ["", "_lod_fade", "_row_values", "_lod_fade_row_values"]
+            .map(|rest| format!("{name}_cards{rest}"))
+    });
     let mut expected: Vec<String> = plain
         .iter()
         .map(|&name| name.to_owned())
@@ -262,6 +268,7 @@ fn a_surface_function_builds_into_every_variant_of_the_template() {
         .chain(rows)
         .chain(fades)
         .chain(faded_rows)
+        .chain(cards)
         .collect();
     expected.sort();
     let names: Vec<&String> = built.variants.keys().collect();
@@ -296,7 +303,7 @@ fn a_problem_in_the_wgsl_names_its_own_line_and_column() {
     let line = broken.lines().nth(4).expect("the broken line");
     let column = line.find("2.0;").expect("the extra value") as u32 + 1;
     assert_eq!((problem.line, problem.column), (Some(5), Some(column)));
-    assert_eq!(problem.variants.len(), 240, "{problem}");
+    assert_eq!(problem.variants.len(), 432, "{problem}");
 }
 
 #[test]
@@ -442,8 +449,13 @@ fn a_vertex_offset_moves_the_vertex_in_every_variant_and_reads_the_uniforms() {
     // caster's builds: with and without the caster offset, each plain, with row values or skinned,
     // and on WebGL2 with and without the draw index. Then the motion builds, with and without row
     // values: one on WebGPU, and on WebGL2 with and without the draw index. Then the pick builds,
-    // each plain, with row values or skinned, and on WebGL2 with and without the draw index.
-    assert_eq!(built.variants.len(), 240 + 6 + 12 + 6 + 3 + 6);
+    // each plain, with row values or skinned, and on WebGL2 with and without the draw index. Then
+    // the twins that thin leaf cards: four for each of the 48 plain builds, with and without the
+    // fade and the row values, and one for each caster, motion and pick build that does not skin.
+    assert_eq!(
+        built.variants.len(),
+        240 + 6 + 12 + 6 + 3 + 6 + 192 + 12 + 6 + 6
+    );
     // A pick build moves each vertex by the offset, finds the instance's ids and writes them.
     let pick = &built.variants["webgpu_pick_pick"]
         .wgsl

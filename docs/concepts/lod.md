@@ -94,7 +94,47 @@ The levels name the mesh's own vertices, so they cost indices alone. The mesh ke
 
 These are meshes that pose or move, meshes that a shader shapes, meshes whose vertices change, and meshes whose levels you set by hand.
 
-A mesh of separate quads plans as any other mesh unless it asks for cards with `levels: { cards: true }`. The walls of a building kit are separate quads too, and thinning them as cards would cut holes in them. Without cards, a level drops only whole small pieces, such as a shutter's slats, where they cover under a pixel.
+A mesh of separate quads plans as any other mesh unless it is made with leaf cards, as [Leaf cards](#leaf-cards) describes. The walls of a building kit are separate quads too, and thinning them as cards would cut holes in them. Without cards, a level drops only whole small pieces, such as a shutter's slats, where they cover under a pixel.
+
+## Leaf cards
+
+A plant's crown is often a mesh of many separate quads, each with a cut-out picture of leaves. These quads are leaf cards. A simplifier cannot make levels of such a mesh, because it keeps the edges of each card.
+
+A mesh of leaf cards thins its cards instead. As the plant gets smaller on the screen, it draws fewer cards and grows the ones it keeps. The crown keeps its cover, its outline and its brightness, and no level switch shows.
+
+The card planner ranks the cards so that every leading share of them spreads evenly over the crown. Each vertex holds its card's rank and the anchor that the card grows about, which lies a little outward of the card's middle. As a card grows, it moves in toward the crown's middle, so the outline stays where it was.
+
+In each frame, the pass that picks each copy's level also works out the share of the cards that the copy keeps. The share comes from the median card's size on the screen. The render height, the field of view, the render scale, the copy's scale and its level bias all move it, as they move a level given by its error.
+
+A copy draws every card while a median card spans more pixels than the `cardThinning` quality setting times the `lodThreshold` setting. `cardThinning` is 12 on every preset. Farther away, the share falls with the square of the distance, so the plant keeps about the same number of cards per pixel of its crown.
+
+The share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides.
+
+The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A shadow map thins each copy by the camera's share, so the shadow shows the cards that the camera sees.
+
+```ts
+const crown = geometry.fromArrays({ ...crownArrays, levels: { cards: true } });
+scene.createInstances(crown, 2_000, { material: leaves });
+quality.set({ cardThinning: 16 }); // thin nearer, which costs less
+```
+
+A mesh made in code asks for leaf cards with `levels: { cards: true }`. The planner ranks its cards on the job workers, then the cards start to thin and the levels arrive. The asset tool's `--lod` finds the leaf cards of a file's meshes on its own, and the loader thins them with no code ([the asset pipeline](../guides/assets-pipeline.md#levels-of-detail)). The [Island](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) and [Creek](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) showcases load their trees this way.
+
+The thinning moves each vertex before the material reads it, so it works with every material. That includes standard, unlit and custom materials, and a custom material whose own vertex code sways the leaves in the wind. A blended material draws every card at every distance. `cardThinning: 0` turns the thinning off.
+
+<details>
+<summary>Technical details: the share and the switch</summary>
+
+With `k` the share that a copy keeps and `r` a card's place in the rank, from 0 to 1:
+
+- `k = clamp((median card's size in pixels / (cardThinning × lodThreshold))², floor, 1)`, measured at the nearest point of the copy's bounds, or by the camera's zoom for an orthographic camera.
+- A card ranked past `k` shrinks over a band, to nothing at `k / 0.7`.
+- Every card that still draws grows by the square root of the cover that the share drops, so the cards together cover the same area.
+- A level that keeps the share `s` of the cards switches in once `k` falls under `0.7 s / 1.03²`.
+
+The frame-budget governor's raise of `lodThreshold` leaves the share alone, so one of its steps never thins every plant at once. The rule is in [levels.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/levels.rs), the thinning in [vertex.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/vertex.wgsl), and the planner in [cards.js](https://github.com/null3d-engine/null3d/blob/main/packages/engine/levels/cards.js).
+
+</details>
 
 ## Give a mesh its levels by hand
 
@@ -172,7 +212,9 @@ Each level has about half the triangles of the level above, down to a few dozen 
 
 The tool orders the vertices coarsest level first, so a coarse level reads a stretch at the start of the vertex buffer.
 
-Some levels keep a copy of their vertices instead. A level of cards brings positions of its own, and a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
+Some levels keep a copy of their vertices instead: a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
+
+A mesh of leaf cards stores each card's anchor and rank in a vertex attribute of its own, `_CARD`, and its median card size, its floor and each level's share of the cards in the node's extras, as `NULL3D_cards`. Each of its levels draws the base mesh's vertices with the triangles of its leading cards.
 
 Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
 

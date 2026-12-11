@@ -534,7 +534,7 @@ The engine calls the function once for each vertex, with a `VertexInput`:
 
 | Field | Type | What it holds |
 | --- | --- | --- |
-| `position` | `vec3f` | The vertex's position, in the mesh's own space |
+| `position` | `vec3f` | The vertex's position, in the mesh's own space. On a mesh of [leaf cards](../concepts/lod.md#leaf-cards), it is the position after the cards thin, so a wind offset sways the cards that draw |
 | `normal` | `vec3f` | The vertex's unit normal, in the mesh's own space |
 | `uv` | `vec2f` | The vertex's first texture coordinates |
 | `uv1` | `vec2f` | The vertex's second texture coordinates, or its first on a mesh with one set |
@@ -543,7 +543,7 @@ The engine calls the function once for each vertex, with a `VertexInput`:
 | `vertexRecord` | `vec4f` | The mesh's four-number vertex record, for a generated shape: the position that the vertex takes at a coarser level of detail and that level's error, or whatever the shape writes. The mesh carries it with `geometry.fromArrays({ targets })` |
 | `tangent` | `vec4f` | The mesh's tangent attribute, as the mesh stores it, which a vertex offset can read as data |
 
-The vertex record reaches the vertex offset only where the WGSL reads it. It holds either the shape's four numbers or a morphed mesh's morph data, never both.
+The vertex record reaches the vertex offset only where the WGSL reads it. It holds the shape's four numbers, a morphed mesh's morph data, or a mesh of leaf cards' card record, the anchor and rank of each vertex's card, never two of them.
 
 The row lets a vertex offset lay out a batch by itself, with no values from the sketch. This one lines up a batch's rows in a ring of 64, each lifted by a wave:
 

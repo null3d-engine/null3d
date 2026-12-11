@@ -628,6 +628,7 @@ export const MESH_ARRAYS_COMPUTE_TANGENTS = 256;
 export const MESH_ARRAYS_JOINTS = 512;
 export const MESH_ARRAYS_WEIGHTS = 1024;
 export const MESH_ARRAYS_TARGETS = 2048;
+export const MESH_ARRAYS_CARDS = 4096;
 
 export const MORPH_POSITIONS = 1;
 export const MORPH_NORMALS = 2;
@@ -752,5 +753,6 @@ export const LEVEL_PROBLEM_MATERIAL = 5;
 export const LEVEL_SWITCH_ERROR = 0;
 export const LEVEL_SWITCH_DISTANCE = 1;
 export const LEVEL_SWITCH_COVERAGE = 2;
+export const LEVEL_SWITCH_CARDS = 3;
 
 export const LEVELS_MAX = 16;

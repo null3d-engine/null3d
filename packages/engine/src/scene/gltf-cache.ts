@@ -35,7 +35,7 @@ export const GLTF_CACHE_NAME = 'null3d-gltf-parse';
  * The layout of an entry. A change to the format or to the shape of the parsed data bumps it, so
  * a development build starts clean.
  */
-export const GLTF_CACHE_LAYOUT = 1;
+export const GLTF_CACHE_LAYOUT = 2;
 
 /**
  * The namespace's version, from the engine's version and the layout. The version carries the

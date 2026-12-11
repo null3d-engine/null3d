@@ -1120,6 +1120,12 @@ pub mod permutation {
     pub const INSTANCE_INDEX: u32 = 131072;
     /// A custom effect reads the scene's depth from a multisampled target, at sample 0.
     pub const DEPTH_MULTISAMPLED: u32 = 262144;
+    /// The mesh's vertex record holds its leaf cards' anchors and ranks, and the vertex shader
+    /// draws the share of the cards that the culling gives each instance: it shrinks the cards past
+    /// that share to nothing and enlarges the others, so the crown keeps its cover with fewer
+    /// cards. It shares [`DEPTH_MULTISAMPLED`]'s value: only the mesh templates list it, and only
+    /// effects, decals and screen steps list the multisampled depth.
+    pub const CARDS: u32 = DEPTH_MULTISAMPLED;
 
     /// The builds of a level of detail that hands over to the next in a fading band: each instance
     /// carries a fade value, and the fragment shader keeps the pixels that a 4 × 4 ordered dither
@@ -1183,7 +1189,7 @@ pub mod permutation {
     pub const WEIGHTED: u32 = 1 << 31;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 36] = [
+    pub const NAMES: [(&str, u32); 37] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1207,6 +1213,7 @@ pub mod permutation {
         ("DEBUG_VIEW_LEVELS", DEBUG_VIEW_LEVELS),
         ("INSTANCE_INDEX", INSTANCE_INDEX),
         ("DEPTH_MULTISAMPLED", DEPTH_MULTISAMPLED),
+        ("CARDS", CARDS),
         ("LOD_FADE", LOD_FADE),
         ("SAMPLE_MASK", SAMPLE_MASK),
         ("ALPHA_COVERAGE", ALPHA_COVERAGE),
@@ -1224,11 +1231,12 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 4] = [
+    pub const SHARED: [(&str, &str); 5] = [
         ("FXAA", "AREA_LIGHTS"),
         ("CASTER_OFFSET", "UPSCALE"),
         ("BLOOM", "PICK"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
+        ("DEPTH_MULTISAMPLED", "CARDS"),
     ];
 
     /// The bits that a device fixes when the engine starts, the same in every pipeline it builds:
@@ -1279,7 +1287,12 @@ pub mod permutation {
     /// no light through and never fades, and it draws in the sorted pass's rows, which never read
     /// instances by index. The final pass's upscale draws only in the two-step pass's second step,
     /// with neither FXAA nor bloom.
-    pub const APART: [(u32, u32); 50] = [
+    /// Leaf cards draw from the culling's copies: their builds read the keep share where a skin
+    /// reads its first joint, and the vertex record where morph targets read theirs, so they never
+    /// skin, morph or read instances by index. They stay opaque or masked by the cutoff or by
+    /// coverage, without transmission, a weighted blend, a coat or sheen, a displacement, parallax,
+    /// a bump map or the alpha hash, which keeps their first-use files small.
+    pub const APART: [(u32, u32); 60] = [
         (ALPHA_HASH, ALPHA_COVERAGE),
         (TRANSMISSION, ALPHA_HASH),
         (SKIN, INSTANCE_INDEX),
@@ -1330,6 +1343,16 @@ pub mod permutation {
         (LOD_FADE, DISPLACEMENT),
         (UPSCALE, FXAA),
         (UPSCALE, BLOOM),
+        (CARDS, SKIN),
+        (CARDS, MORPH),
+        (CARDS, INSTANCE_INDEX),
+        (CARDS, TRANSMISSION),
+        (CARDS, WEIGHTED),
+        (CARDS, COAT_SHEEN),
+        (CARDS, DISPLACEMENT),
+        (CARDS, PARALLAX),
+        (CARDS, BUMP),
+        (CARDS, ALPHA_HASH),
     ];
 
     /// True when a permutation word holds every bit that each of its bits needs ([`NEEDS`]), and
@@ -1443,12 +1466,19 @@ pub mod vertex {
     pub const JOINTS: u32 = 16;
     /// How much each of the four joints moves a skinned vertex.
     pub const WEIGHTS: u32 = 32;
-    /// The vertex record of a posed mesh, four floats: a morphed vertex's first morph-target texel
-    /// and the count and attributes of its deltas, or a generated mesh's morph data, which the
-    /// material's vertex offset reads. A mesh has one meaning or the other, never both.
+    /// The vertex record, four values: a morphed vertex's first morph-target texel and the count
+    /// and attributes of its deltas, a generated mesh's morph data, which the material's vertex
+    /// offset reads, or a leaf card's anchor and rank ([`CARDS`]). A mesh has one meaning, never
+    /// two. Floats, or plain 16-bit unsigned integers in the units of the mesh's integer positions.
     pub const MORPH: u32 = 1 << 27;
     /// Every optional attribute's bit.
     pub const ALL: u32 = UV0 | UV1 | TANGENT | COLOR | JOINTS | WEIGHTS | MORPH;
+    /// The vertex record holds each vertex's leaf card: the point that the card grows and shrinks
+    /// about, in the mesh's own space, then its card's rank in parts of [`CARD_RANK_SCALE`], 0 for
+    /// a vertex of no card. A format sets it only beside [`MORPH`].
+    pub const CARDS: u32 = 1 << 29;
+    /// The parts of one that a card's rank in the vertex record counts.
+    pub const CARD_RANK_SCALE: u32 = 65536;
     /// The first vertex shader location of the per-instance attributes, after every location
     /// that a vertex attribute can take.
     pub const INSTANCE_LOCATION: u32 = 9;
@@ -1458,6 +1488,8 @@ pub mod vertex {
     pub const NORMAL: usize = 1;
     /// The location of the first texture coordinates.
     pub const UV0_LOCATION: usize = 2;
+    /// The location of the vertex record: morph data, a generated mesh's record, or leaf cards.
+    pub const RECORD_LOCATION: usize = 8;
 
     /// How an attribute's values sit in a vertex. The codes are the TypeScript constants'.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1548,8 +1580,8 @@ pub mod vertex {
     const FRACTION: &[Type] = &[Type::F32, Type::Unorm8, Type::Unorm16];
     /// The types of joint indices: plain unsigned integers.
     const INDEX: &[Type] = &[Type::Uint8, Type::Uint16];
-    /// The type of the morph attribute: floats alone.
-    const FLOAT: &[Type] = &[Type::F32];
+    /// The types of the vertex record: floats, and plain 16-bit unsigned integers.
+    const RECORD: &[Type] = &[Type::F32, Type::Uint16];
 
     /// One vertex attribute.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1670,15 +1702,16 @@ pub mod vertex {
             bit: MORPH,
             components: 4,
             location: 8,
-            shift: 27,
-            types: FLOAT,
+            shift: 28,
+            types: RECORD,
             integer: false,
         },
     ];
 
-    /// Every bit that a format may set: the attribute bits and the type fields.
+    /// Every bit that a format may set: the attribute bits, the type fields and the mark of leaf
+    /// cards.
     pub const BITS: u32 = {
-        let mut bits = ALL;
+        let mut bits = ALL | CARDS;
         let mut k = 0;
         while k < ATTRIBUTES.len() {
             bits |= ATTRIBUTES[k].mask();
@@ -1721,7 +1754,7 @@ pub mod vertex {
     /// True when a format sets only known bits, names a type in each of its attributes' fields,
     /// and leaves the fields of the attributes it lacks at 0, so each layout has one format.
     pub const fn valid(format: u32) -> bool {
-        if format & !BITS != 0 {
+        if format & !BITS != 0 || (format & CARDS != 0 && format & MORPH == 0) {
             return false;
         }
         let mut k = 0;
@@ -1844,8 +1877,10 @@ pub mod sizes {
     /// instead of copies of the matrices, for a mesh with levels of detail the level's switch
     /// value, the bucket of the next coarser level plus one, the level's fade bucket plus one, the
     /// threshold bias that picks the levels, 1 for none, the measure that the switch value names,
-    /// and the level that the bucket draws, which the levels debug view writes beside each copy.
-    pub const BUCKET_WORDS: u32 = 17;
+    /// the level that the bucket draws, which the levels debug view writes beside each copy, the
+    /// size of a median leaf card of the mesh, 0 for none, the least share of its cards that
+    /// draws, and the copies that the bucket's slice holds.
+    pub const BUCKET_WORDS: u32 = 19;
     /// A bucket record's first joint that sends the culling shader to each source's own: the
     /// buckets that skinned objects share, whose vertex shaders skin, read the first joint of each
     /// object's skin from a data texture of 32-bit indices, at the object's source.
@@ -3141,6 +3176,8 @@ pub fn typescript_constants() -> String {
                 ("WEIGHTS", vertex::WEIGHTS),
                 ("MORPH", vertex::MORPH),
                 ("ALL", vertex::ALL),
+                ("CARDS", vertex::CARDS),
+                ("CARD_RANK_SCALE", vertex::CARD_RANK_SCALE),
                 ("INSTANCE_LOCATION", vertex::INSTANCE_LOCATION),
             ],
         ),
@@ -3588,6 +3625,24 @@ mod tests {
             // The final pass's upscale draws only in the two-step pass's second step, with neither
             // FXAA nor bloom.
             (UPSCALE, &[FXAA, BLOOM]),
+            // Leaf cards read their keep share where a skin reads its first joint and their record
+            // where morph targets read theirs, and stay masked by the cutoff or by coverage on a
+            // plain surface.
+            (
+                CARDS,
+                &[
+                    SKIN,
+                    MORPH,
+                    INSTANCE_INDEX,
+                    TRANSMISSION,
+                    WEIGHTED,
+                    COAT_SHEEN,
+                    DISPLACEMENT,
+                    PARALLAX,
+                    BUMP,
+                    ALPHA_HASH,
+                ],
+            ),
         ];
 
         let name = |bit: u32| {
@@ -3669,7 +3724,7 @@ mod tests {
         }
         // Every attribute has its own location, its place in the table, below the instance
         // attributes' first one, and its own type field above the attribute bits.
-        let mut fields = vertex::ALL;
+        let mut fields = vertex::ALL | vertex::CARDS;
         for (k, attribute) in ATTRIBUTES.iter().enumerate() {
             assert_eq!(attribute.location as usize, k);
             assert!(attribute.location < vertex::INSTANCE_LOCATION);
@@ -3720,6 +3775,12 @@ mod tests {
         assert_eq!(vertex::type_of(bad_normal, 1), None);
         assert!(!vertex::valid(1 << 31));
         assert!(!vertex::valid(1 << ATTRIBUTES[2].shift));
+        // Leaf cards live in the vertex record, so a format marks them only beside it.
+        assert!(!vertex::valid(vertex::CARDS));
+        assert!(vertex::valid(vertex::MORPH | vertex::CARDS));
+        let integer = with(vertex::CARDS, 8, Type::Uint16).unwrap();
+        assert_eq!(vertex::type_of(integer, 8), Some(Type::Uint16));
+        assert_eq!(vertex::stride(integer), 12 + 12 + 8);
     }
 
     #[test]

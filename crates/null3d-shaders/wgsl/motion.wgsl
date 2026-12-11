@@ -19,6 +19,9 @@ enable draw_index;
 // Group 1 (group 3 on WebGL2) is the base color map's group, or a blank map's for a material
 // without one.
 #import null3d::mesh::{InstanceIn, clip_of, find_instance, relative_position}
+#ifdef CARDS
+#import null3d::mesh::{thinned}
+#endif
 #import null3d::motion::{last_transform, motion_block}
 #import null3d::motion_math::surface_motion
 #import null3d::vertex::{mesh_position, transform_point}
@@ -77,6 +80,9 @@ struct VertexIn {
 #endif
 #ifdef MORPH
     @location(8) morph: vec2f,
+#else ifdef CARDS
+    /// The vertex record, which holds each leaf card's anchor and rank.
+    @location(8) vertex_record: vec4f,
 #endif
 }
 
@@ -107,7 +113,11 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> VertexOut {
 #endif
     let found = find_instance(i);
+#ifdef CARDS
+    let rest = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest = mesh_position(v.position);
+#endif
 #ifdef MORPH
     var source = Morphed(rest, vec3f(0.0), vec3f(0.0), vec4f(1.0));
 #ifdef VERTEX_COLOR
@@ -121,7 +131,11 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> VertexOut {
     let last_rest = rest;
 #else
     let now_rest = rest;
+#ifdef CARDS
+    let last_rest = thinned(i, mesh_position(v.last_position), v.vertex_record);
+#else
     let last_rest = mesh_position(v.last_position);
+#endif
 #endif
 #ifdef SKIN
     let now = skinned_point(skin_of(found, v.joints, v.weights), now_rest);

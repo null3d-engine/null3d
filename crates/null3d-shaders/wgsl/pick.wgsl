@@ -23,6 +23,9 @@
 // here: the material's own template has pick builds when it moves vertices only by its vertex
 // offset, and otherwise the scene query answers it with a raycast.
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, relative_position}
+#ifdef CARDS
+#import null3d::mesh::{thinned}
+#endif
 #import null3d::vertex::{mesh_position}
 #ifdef ALPHA_MASK
 #import null3d::mesh::{material_of}
@@ -82,6 +85,9 @@ struct VertexIn {
 #endif
 #ifdef MORPH
     @location(8) morph: vec2f,
+#else ifdef CARDS
+    /// The vertex record, which holds each leaf card's anchor and rank.
+    @location(8) vertex_record: vec4f,
 #endif
 }
 
@@ -139,7 +145,11 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     let rest = morph_vertex(found, v.morph, source);
     let rest_position = rest.position;
 #else
+#ifdef CARDS
+    let rest_position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest_position = mesh_position(v.position);
+#endif
 #endif
 #ifdef SKIN
     let position = skinned_point(skin_of(found, v.joints, v.weights), rest_position);

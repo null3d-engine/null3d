@@ -499,11 +499,12 @@ export async function makePrefab(
 	options: LoadGltfOptions = {},
 ): Promise<Prefab> {
 	// The thread that draws downloads the shader files of the features that the asset tool
-	// recorded with the file (its `NULL3D_shaders` list), and then the skinning and morph shader
-	// files of a file without such a list, while the textures decode. So a model waits less for
-	// its pipelines. A skinned mesh's morph targets draw with skinning's builds.
+	// recorded with the file (its `NULL3D_shaders` list), and then the skinning, morph and leaf
+	// card shader files of a file without such a list, while the textures decode. So a model waits
+	// less for its pipelines. A skinned mesh's morph targets draw with skinning's builds.
 	if (data.shaders) context.materials.shaders.needListed(data.shaders.features);
 	if (data.nodes.some((n) => n.skinned)) context.materials.shaders.need('skinning');
+	if (data.nodes.some((n) => n.cards !== undefined)) context.materials.shaders.need('cards');
 	if (data.nodes.some((n) => !n.skinned && n.mesh >= 0 && hasMorphTargets(data.meshes[n.mesh])))
 		context.materials.shaders.need('morph');
 	const textures = await makeTextures(context, data, bitmaps, address, call, options);
@@ -634,7 +635,38 @@ const ATTRIBUTE_NAMES = [
 	'TANGENT',
 	'JOINTS_0',
 	'WEIGHTS_0',
+	'_CARD',
 ] as const;
+
+/**
+ * How a file's mesh thins its leaf cards, from the asset tool's `NULL3D_cards` extras: the median
+ * card's size in the units of its stored positions, the least share of its cards that it draws,
+ * and the share of the cards that each of its levels keeps, from the most detailed down.
+ */
+interface FileCards {
+	size: number;
+	floor: number;
+	shares: number[];
+}
+
+/**
+ * The leaf cards that a node's extras give its mesh, or undefined for extras that give none, or
+ * whose values are not a size above 0 and shares above 0 and up to 1.
+ */
+function fileCards(value: unknown): FileCards | undefined {
+	if (value === null || typeof value !== 'object') return undefined;
+	const { size, floor, shares } = value as Record<string, unknown>;
+	const share = (n: unknown): n is number => typeof n === 'number' && n > 0 && n <= 1;
+	if (
+		typeof size !== 'number' ||
+		!(size > 0 && Number.isFinite(size)) ||
+		!share(floor) ||
+		!Array.isArray(shares) ||
+		!shares.every(share)
+	)
+		return undefined;
+	return { size, floor, shares };
+}
 
 /**
  * True when a level primitive's vertices are its base primitive's own: the file names the same
@@ -679,6 +711,7 @@ export function setFileLevels(
 	materials: FileMaterials,
 	primitives: readonly PrimitiveData[],
 	lightMap: NodeLightMap | undefined,
+	cards?: readonly number[],
 ): void {
 	const count = base.length;
 	if (levels.meshes.some((k) => (data.meshes[k] as MeshData).primitives.length !== count)) return;
@@ -687,6 +720,10 @@ export function setFileLevels(
 		const errors = levels.errors;
 		const coverage = levels.coverage;
 		if (!errors && !coverage) return;
+		// A list whose levels name its own triangles draws whole at every distance.
+		if (lower.some((meshes) => meshes[p] === mesh)) continue;
+		// A list of leaf cards keeps a share of its cards in each level, as the file gives it.
+		const shares = mesh.thinsCards && cards && cards.length >= lower.length ? cards : undefined;
 		const own = primitives[p] as PrimitiveData | undefined;
 		const drawn = own && materials.of(own, lightMap);
 		// A level without a material draws the level before's, so once a level draws a copy of its
@@ -704,7 +741,9 @@ export function setFileLevels(
 					named ||= material !== drawn;
 					return {
 						mesh: meshes[p] as MeshGeometry,
-						...fileLevelMeasure(errors, coverage, j),
+						...(shares
+							? { cards: shares[j] as number, fade: false }
+							: fileLevelMeasure(errors, coverage, j)),
 						...(named && { material }),
 					};
 				}),
@@ -1134,8 +1173,14 @@ async function buildPrefab(
 ): Promise<Prefab> {
 	// Only the meshes that nodes draw: joints move copies of some of the file's meshes.
 	const meshes: (MeshGeometry[] | undefined)[] = [];
-	const meshOf = (k: number) => {
-		meshes[k] ??= makeMeshes(context, data.meshes[k] as MeshData, made.meshes, address, call);
+	/**
+	 * The meshes of the file's mesh `k`, made the first time a node draws it, with the leaf cards
+	 * that the node's extras give, which the asset tool writes alike on every node of a mesh.
+	 */
+	const meshOf = (k: number, cards?: unknown) => {
+		meshes[k] ??= makeMeshes(context, data.meshes[k] as MeshData, made.meshes, address, call, {
+			cards: fileCards(cards),
+		});
 		return meshes[k];
 	};
 	/**
@@ -1149,8 +1194,10 @@ async function buildPrefab(
 		let lower = levels.get(key);
 		if (!lower) {
 			lower = makeMeshes(context, data.meshes[k] as MeshData, made.meshes, address, call, {
-				meshes: meshOf(baseIndex),
-				primitives: (data.meshes[baseIndex] as MeshData).primitives,
+				base: {
+					meshes: meshOf(baseIndex),
+					primitives: (data.meshes[baseIndex] as MeshData).primitives,
+				},
 			});
 			levels.set(key, lower);
 		}
@@ -1203,7 +1250,7 @@ async function buildPrefab(
 		const parent = n.parent < 0 ? 0 : (placed[n.parent] as number);
 		const visible = n.visible !== false;
 		const mesh = n.mesh < 0 ? undefined : (data.meshes[n.mesh] as MeshData);
-		const made = n.mesh < 0 ? [] : meshOf(n.mesh);
+		const made = n.mesh < 0 ? [] : meshOf(n.mesh, n.cards);
 		const lightMap = nodeLightMap(n.lightMap, lightMaps);
 		if (n.levels)
 			setFileLevels(
@@ -1214,6 +1261,7 @@ async function buildPrefab(
 				materials,
 				mesh?.primitives ?? [],
 				lightMap,
+				fileCards(n.cards)?.shares,
 			);
 		// A staged mesh draws the level that the file holds, and takes the finer ones as they
 		// download. Only a mesh whose primitives all name their triangles can take another list.
@@ -1731,9 +1779,25 @@ function makeMeshes(
 	out: MeshGeometry[],
 	address: URL,
 	call: string,
-	base?: { meshes: readonly MeshGeometry[]; primitives: readonly PrimitiveData[] },
+	{
+		base,
+		cards,
+	}: {
+		base?: { meshes: readonly MeshGeometry[]; primitives: readonly PrimitiveData[] };
+		cards?: FileCards;
+	} = {},
 ): MeshGeometry[] {
 	return mesh.primitives.map((p, k) => {
+		const own = base?.primitives[k];
+		// A level that names its base's own triangles draws the base itself, as the other lists of
+		// a mesh of leaf cards do in each of its levels.
+		if (
+			base?.meshes[k] &&
+			p.accessors?.indices !== undefined &&
+			p.accessors.indices === own?.accessors?.indices &&
+			sharesVertices(p, own)
+		)
+			return base.meshes[k] as MeshGeometry;
 		const arrays: MeshArrays = {
 			positions: p.positions,
 			normals: p.normals,
@@ -1756,8 +1820,11 @@ function makeMeshes(
 		};
 		let made: MeshGeometry | undefined;
 		try {
-			if (base?.meshes[k] !== undefined && sharesVertices(p, base.primitives[k]))
+			if (base?.meshes[k] !== undefined && sharesVertices(p, own))
 				made = context.geometry.fromLevel(base.meshes[k] as MeshGeometry, p.indices ?? []);
+			// A list of leaf cards keeps its record in its vertex record, and thins its cards.
+			else if (cards && p.cards)
+				made = context.geometry.fromCardArrays({ ...arrays, targets: p.cards }, cards);
 			made ??= context.geometry.fromArrays(arrays);
 		} catch (error) {
 			// A mesh too large for engine memory keeps its own code, which says how to make room.

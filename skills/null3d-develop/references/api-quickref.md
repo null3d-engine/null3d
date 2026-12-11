@@ -366,8 +366,9 @@ mesh.updateVertices('positions', positions, start, count);  // new values of eve
 // a mesh made in code plans its own levels on the job workers at its first draw, when it holds 4,096
 // triangles or more, or 256 or more whose copies hold 65,536; it draws whole until they arrive.
 // `levels: false` in its arrays or generator options plans none, `levels: true` plans at once at any size,
-// `levels: { cards: true }` thins separate quads as leaf cards
-await mesh.buildLevels({ cards: false });  // plan now, or await the plan that runs; E1221 for joints or morph targets
+// `levels: { cards: true }` makes a mesh of cut-out leaf cards that draws fewer, larger cards as it shrinks
+// on the screen; no targets, morph targets or joints (E1206); quality.set({ cardThinning }) moves where it starts
+await mesh.buildLevels();  // plan now, or await the plan that runs; E1221 for joints, morph targets, or cards: true on a mesh made without
 // planned levels go at the first updateVertices, and when a material with displacementMap or vertexOffset draws the mesh
 mesh.setLevels([{ mesh: mid, error: 0.02 }, { mesh: far, distance: 80, material: farShading }]);  // levels by hand, most detailed first; wins over a plan
 // every object and batch of `mesh` draws the coarsest level whose switch the distance passes:
@@ -812,7 +813,7 @@ quality.settings.gpuOcclusion;          // true when the GPU skips hidden opaque
 quality.set({ shadowFilter: 5, farCascadeInterval: 1 });  // shadow edge softness, 3 or 5 texels; far cascades every frame
 quality.set({ followMovingCasters: false }); // far cascades keep their turns while dynamic casters move in them (on by default)
 quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next over its last 20% (0 hands over at once)
-quality.set({ lodThreshold: 1, lodShadowThreshold: 1, lodFade: true });  // levels of detail: pixels, shadow map texels, distance band fades
+quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, the sun's shadows and bloom off

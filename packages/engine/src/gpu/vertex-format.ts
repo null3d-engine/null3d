@@ -5,12 +5,14 @@
 // coordinates offers its first set in their place, so shaders that read the second set draw it.
 
 import {
+	PERMUTATION_CARDS,
 	PERMUTATION_SKIN,
 	PERMUTATION_VERTEX_COLOR,
 	PERMUTATION_VERTEX_TANGENT,
 	VERTEX_ATTRIBUTES,
 	VERTEX_COLOR,
 	VERTEX_JOINTS,
+	VERTEX_MORPH,
 	VERTEX_TANGENT,
 	VERTEX_TYPES,
 	VERTEX_UV0,
@@ -78,14 +80,15 @@ const UV1_LOCATION = locationOfAttribute(VERTEX_UV1);
 
 /**
  * The locations that a shader variant reads besides its template's: the mesh's colors in the
- * vertex color variants, and its tangents in the tangent variants. Each location comes once, so a
- * custom material whose vertex offset reads the colors keeps one attribute for them in its vertex
- * color variants.
+ * vertex color variants, its tangents in the tangent variants, and its vertex record, which holds
+ * its leaf cards, in the variants that thin them. Each location comes once, so a custom material
+ * whose vertex offset reads the colors keeps one attribute for them in its vertex color variants.
  */
 export function variantLocations(template: readonly number[], permutation: number): number[] {
 	const locations = [...template];
 	if (permutation & PERMUTATION_VERTEX_TANGENT) locations.push(locationOfAttribute(VERTEX_TANGENT));
 	if (permutation & PERMUTATION_VERTEX_COLOR) locations.push(locationOfAttribute(VERTEX_COLOR));
+	if (permutation & PERMUTATION_CARDS) locations.push(locationOfAttribute(VERTEX_MORPH));
 	if (permutation & PERMUTATION_SKIN)
 		locations.push(locationOfAttribute(VERTEX_JOINTS), locationOfAttribute(VERTEX_WEIGHTS));
 	return [...new Set(locations)];

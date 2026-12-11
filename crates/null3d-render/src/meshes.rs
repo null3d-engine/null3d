@@ -152,6 +152,14 @@ impl Page {
         Some([0, 1].map(|c| ty.decode(&self.vertices[at + c * size..])))
     }
 
+    /// The vertex record of vertex `v`, as shaders read it, or `None` for a format without one.
+    #[inline(always)]
+    pub fn record(&self, v: u32) -> Option<[f32; 4]> {
+        let (ty, at) = self.attribute(v, vertex::RECORD_LOCATION)?;
+        let size = ty.bytes() as usize;
+        Some([0, 1, 2, 3].map(|c| ty.decode(&self.vertices[at + c * size..])))
+    }
+
     /// The normal of vertex `v`, as shaders read it, or `None` for a format without one.
     #[inline(always)]
     pub fn normal(&self, v: u32) -> Option<[f32; 3]> {
@@ -952,6 +960,45 @@ impl MeshStorage {
         Ok(())
     }
 
+    /// Grows the bounding sphere of the live mesh `mesh`, whose vertex record holds its leaf cards
+    /// (`vertex::CARDS`), and of each of its levels, to hold every card wherever thinning puts it.
+    /// A card grows about its anchor by at most the root of one over `floor`, the least share of
+    /// the cards that draws, and shrinks toward the anchor, so the sphere holds each anchor and
+    /// each vertex at that growth. Returns the new radius, or `None` for a mesh that is not live or
+    /// whose format has no cards.
+    pub fn grow_for_cards(&mut self, mesh: u32, floor: f32) -> Option<f32> {
+        let slot = *self.mesh(mesh)?;
+        if slot.format & vertex::CARDS == 0 {
+            return None;
+        }
+        let grow = 1.0 / floor.clamp(f32::MIN_POSITIVE, 1.0).sqrt();
+        let c = slot.center;
+        let away = |p: [f32; 3]| {
+            let d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let mut far = slot.radius * slot.radius;
+        for part in self.parts(&slot, false) {
+            let page = &self.pages[part.page as usize];
+            for v in part.first_vertex..part.first_vertex + part.vertex_count {
+                let (Some(record), p) = (page.record(v), page.position(v)) else {
+                    continue;
+                };
+                let o = [record[0], record[1], record[2]];
+                let grown = [0, 1, 2].map(|k| o[k] + (p[k] - o[k]) * grow);
+                far = far.max(away(o)).max(away(grown));
+            }
+        }
+        let radius = far.sqrt();
+        for (k, other) in self.meshes.iter_mut().enumerate() {
+            let own = k == mesh as usize || other.base == Some(mesh);
+            if own && self.live[k] {
+                other.radius = radius;
+            }
+        }
+        Some(radius)
+    }
+
     /// Adds a mesh that draws the vertices of the live mesh `base` with the triangles `indices`,
     /// which name the base mesh's vertices in its own order: the storage that the asset tool's
     /// levels need, whose vertex streams are the base's. A level names a subset of the base's
@@ -1375,71 +1422,6 @@ impl MeshStorage {
         }
         out.extend(self.part_corners(&part, sources).map(|(_, own)| own));
         Ok(())
-    }
-
-    /// Adds a level of the live mesh `base` that holds its own copy of the vertices that the
-    /// triangles `indices` name, in the base's own numbering: the level of a split base, which
-    /// cannot share the base's vertices. The copy takes each vertex once, in the order that the
-    /// triangles first name it, so the level holds only the vertices that it draws, in the base's
-    /// format. It is a mesh of its own, which goes when the caller takes it out. Returns its id.
-    ///
-    /// # Errors
-    /// [`MeshError::UnknownMesh`] for a base that is not live, [`MeshError::SharedUnavailable`] for
-    /// a base with morph targets, whose level would draw without its poses,
-    /// [`MeshError::NotTriangles`] and [`MeshError::IndexOutOfRange`] for indices that do not fit,
-    /// and the errors of [`MeshStorage::add`].
-    pub fn add_level_copy(&mut self, base: u32, indices: &[u32]) -> Result<u32, MeshError> {
-        if !indices.len().is_multiple_of(3) {
-            return Err(MeshError::NotTriangles);
-        }
-        let slot = *self.mesh(base).ok_or(MeshError::UnknownMesh)?;
-        if slot.targets != 0 {
-            return Err(MeshError::SharedUnavailable);
-        }
-        if let Some(&index) = indices.iter().find(|&&index| index >= slot.vertex_count) {
-            return Err(MeshError::IndexOutOfRange {
-                index,
-                vertices: slot.vertex_count,
-            });
-        }
-        // The page and byte of the first copy of each base vertex.
-        let mut first_copy: Vec<(u32, u32)> = Vec::new();
-        reserve(&mut first_copy, slot.vertex_count as usize)?;
-        first_copy.resize(slot.vertex_count as usize, (u32::MAX, 0));
-        let stride = vertex::stride(slot.format);
-        let sources = self.part_sources(&slot);
-        let mut copied = 0;
-        for part in self.parts(&slot, false) {
-            for local in 0..part.vertex_count {
-                let own = sources.map_or(local, |sources| sources[copied + local as usize]);
-                let copy = &mut first_copy[own as usize];
-                if copy.0 == u32::MAX {
-                    *copy = (part.page, (part.first_vertex + local) * stride);
-                }
-            }
-            copied += part.vertex_count as usize;
-        }
-        let mut renumber: Vec<u32> = Vec::new();
-        reserve(&mut renumber, slot.vertex_count as usize)?;
-        renumber.resize(slot.vertex_count as usize, u32::MAX);
-        let mut geometry = Geometry {
-            format: slot.format,
-            vertices: Vec::new(),
-            indices: Vec::new(),
-        };
-        reserve(&mut geometry.indices, indices.len())?;
-        for &index in indices {
-            let new = &mut renumber[index as usize];
-            if *new == u32::MAX {
-                let (page, byte) = first_copy[index as usize];
-                let bytes = &self.pages[page as usize].vertices[byte as usize..][..stride as usize];
-                reserve(&mut geometry.vertices, bytes.len())?;
-                geometry.vertices.extend_from_slice(bytes);
-                *new = (geometry.vertices.len() / stride as usize) as u32 - 1;
-            }
-            geometry.indices.push(*new);
-        }
-        self.add(&geometry)
     }
 
     /// Removes the live meshes among `ids`, packs the storage over their data, and returns where
@@ -2312,47 +2294,6 @@ mod tests {
                     assert_eq!(values2[range.clone()], values[range]);
                 }
             }
-        }
-    }
-
-    #[test]
-    fn a_copied_level_draws_the_vertices_of_its_triangles_from_a_split_base() {
-        for packing in [Packing::Pages, Packing::SharedBuffers] {
-            let mut storage = MeshStorage::with_page_limit(packing, 2048);
-            let grid = grid(64, 64, vertex::UV0);
-            let base = storage.add(&grid).unwrap();
-            assert!(storage.mesh(base).unwrap().part_count > 1);
-            // Every other quad of the grid, across all its parts.
-            let picked: Vec<u32> = grid
-                .indices
-                .chunks(12)
-                .flat_map(|q| q[..6].to_vec())
-                .collect();
-            let level = storage.add_level_copy(base, &picked).unwrap();
-            let slot = storage.mesh(level).unwrap();
-            assert_eq!(slot.format, grid.format);
-            let used: std::collections::BTreeSet<u32> = picked.iter().copied().collect();
-            assert_eq!(slot.vertex_count as usize, used.len());
-            let expected: Vec<Vec<u8>> = picked
-                .iter()
-                .map(|&i| {
-                    let at = i as usize * grid.stride();
-                    grid.vertices[at..at + grid.stride()].to_vec()
-                })
-                .collect();
-            assert_eq!(resolved_vertices(&storage, level), expected);
-            assert_eq!(
-                storage.add_level_copy(base, &[0, 1]),
-                Err(MeshError::NotTriangles)
-            );
-            let past = grid.vertex_count() as u32;
-            assert_eq!(
-                storage.add_level_copy(base, &[0, 1, past]),
-                Err(MeshError::IndexOutOfRange {
-                    index: past,
-                    vertices: past
-                })
-            );
         }
     }
 

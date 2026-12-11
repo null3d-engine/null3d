@@ -91,12 +91,13 @@ const VISIBLE_BIAS: DepthBias = DepthBias {
 /// camera so that its own surface passes. Both draw both faces and write no depth, so a part seen
 /// from behind still counts. The mask template places the vertices as the depth template does,
 /// and skins them in the vertex shader where `pipeline` does. Both read their instances by index
-/// where `pipeline` does, and draw lines where it does.
+/// where `pipeline` does, thin leaf cards where it does, and draw lines where it does.
 pub(crate) const fn mask_keys(pipeline: DrawKey) -> (DrawKey, DrawKey) {
     let lines = pipeline.state & state_flags::LINE_LIST;
     let every = DrawKey {
         template: template::OUTLINE_MASK,
-        permutation: pipeline.permutation & (permutation::SKIN | permutation::INSTANCE_INDEX),
+        permutation: pipeline.permutation
+            & (permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS),
         vertex_format: pipeline.vertex_format,
         state: state_flags::CULL_NONE | state_flags::NO_DEPTH_TEST | lines,
         bias: DepthBias::NONE,
