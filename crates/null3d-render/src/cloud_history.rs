@@ -177,6 +177,11 @@ impl CloudSource {
         Some([flat, flat])
     }
 
+    /// True while the physical sky draws its own layered clouds, which can lie under the camera.
+    fn layered(&self) -> bool {
+        matches!(self.background.source, BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on)
+    }
+
     /// True when `next` differs from these clouds only by a short step of the physical sky's
     /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
     /// changes as little as a turn changes the clouds that a pixel sees.
@@ -219,17 +224,19 @@ const DRIFT_SAMPLES: u16 = 5;
 
 impl CloudView {
     /// The most pixels of the drawn corner that clouds cross for a step of `drift` along the
-    /// place's x and z: the most among a grid of points over the view, and at the zenith when the
-    /// view holds it, where the clouds overhead cross the most pixels. `to_direction` is the
-    /// inverse of the view's matrix.
-    fn drift_pixels(&self, to_direction: &Mat4, drift: [f32; 2]) -> f32 {
+    /// place's x and z: the most among a grid of points over the view, including at the zenith when
+    /// the view holds it, where the clouds overhead cross the most pixels. A layered sky's clouds
+    /// can lie under the camera, so its rays below the horizon count too; the flat keys' slab
+    /// cannot, and a ray that sees no cloud crosses nothing. `to_direction` is the inverse of the
+    /// view's matrix.
+    fn drift_pixels(&self, to_direction: &Mat4, drift: [f32; 2], below: bool) -> f32 {
         let half = [self.size.0 as f32 * 0.5, self.size.1 as f32 * 0.5];
         let pixel = |d: [f32; 3]| {
             let clip = apply(&self.view_proj, [d[0], d[1], d[2], 0.0]);
             (clip[3] > 0.0).then(|| [clip[0] / clip[3] * half[0], clip[1] / clip[3] * half[1]])
         };
         let crossed = |d: [f32; 3]| {
-            if d[1] <= 0.0 {
+            if !below && d[1] <= 0.0 {
                 return 0.0;
             }
             let then = [d[0] + drift[0] * d[1], d[1], d[2] + drift[1] * d[1]];
@@ -380,7 +387,12 @@ impl CloudHistoryState {
         let changed = last.is_some_and(|last| last != seen);
         let drift = last
             .and_then(|last| last.source.drift_to(&source))
-            .map(|drift| (drift, view.drift_pixels(&to_direction, drift)))
+            .map(|drift| {
+                (
+                    drift,
+                    view.drift_pixels(&to_direction, drift, source.layered()),
+                )
+            })
             .filter(|&(_, pixels)| pixels <= JUMP_PIXELS);
         let new_clouds = drift.is_none()
             && last.is_some_and(|last| last.source != source && !last.source.stepped_to(&source));
@@ -807,6 +819,48 @@ mod tests {
             sun_visibility: 1.0,
         };
         CloudSource::new(background, 32, None).at(place)
+    }
+
+    #[test]
+    fn a_camera_above_a_deck_counts_the_decks_drift() {
+        // A camera pitched steeply down sees a deck below it at every sampled ray. A step of the
+        // place crosses pixels there, so the history may march in turns rather than every pixel.
+        let pitch = 60.0_f32.to_radians();
+        let (sin, cos) = pitch.sin_cos();
+        let rotation = [
+            1.0, 0.0, 0.0, 0.0, 0.0, cos, sin, 0.0, 0.0, -sin, cos, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let view_proj =
+            crate::camera::multiply(&perspective_reversed(0.5, 1.5, 0.1, 100.0), &rotation);
+        let to_direction = invert(&view_proj).unwrap();
+        let view = CloudView {
+            view_proj,
+            orthographic: false,
+            size: (640, 480),
+            canvas: (640, 480),
+        };
+        let below = (0..DRIFT_SAMPLES)
+            .flat_map(|row| (0..DRIFT_SAMPLES).map(move |column| (row, column)))
+            .filter(|&(row, column)| {
+                let last = f32::from(DRIFT_SAMPLES - 1);
+                let ndc = [
+                    f32::from(column) / last * 2.0 - 1.0,
+                    f32::from(row) / last * 2.0 - 1.0,
+                ];
+                let p = apply(&to_direction, [ndc[0], ndc[1], 0.5, 1.0]);
+                p[1] / p[3] < 0.0
+            })
+            .count();
+        assert!(below >= 20, "the view looks down: {below}");
+        assert!(
+            view.drift_pixels(&to_direction, [0.01, 0.01], true) > 0.0,
+            "a deck below the camera crosses pixels as the place drifts"
+        );
+        assert_eq!(
+            view.drift_pixels(&to_direction, [0.01, 0.01], false),
+            0.0,
+            "the flat keys' slab lies above, so its rays below the horizon cross nothing"
+        );
     }
 
     #[test]
