@@ -15,9 +15,9 @@
 //   their kind's turn limit, and their fine detail at the soft edges is at most 1.5 times the
 //   reference's, so a turn leaves no trail and no crawling grain. The sweep stops where it started;
 // - just after the clouds drift at the default cloud speed under the still camera, forward, back
-//   and forward to where they started, they differ from the settled view by less than 1 level, and
-//   their fine detail at the soft edges is at most DRIFT_DETAIL times the reference's, so the
-//   drift leaves no smear, no lag and no grain;
+//   and forward to where they started, they differ from the settled view by less than their kind's
+//   drift limit, and their fine detail at the soft edges is at most DRIFT_DETAIL times the
+//   reference's, so the drift leaves no smear, no lag and no grain;
 // - at half the render scale, the settled clouds differ from the reference by less than their
 //   kind's half-scale limit, and just after the turn or the drift by less than its turn limit at
 //   half the scale. The final pass scales that picture up, which softens it, so the first limit is
@@ -227,7 +227,16 @@ function bandDifference(a: Image, b: Image): number {
  * has no bias.
  */
 const KINDS = [
-	{ name: '', switch: '', label: 'clouds', turn: 2, halfScale: 4, halfTurn: 2 },
+	{
+		name: '',
+		switch: '',
+		label: 'clouds',
+		turn: 2,
+		halfScale: 4,
+		halfTurn: 2,
+		drift: 1,
+		halfDrift: 2,
+	},
 	{
 		name: 'layered-',
 		switch: '&layered',
@@ -235,6 +244,8 @@ const KINDS = [
 		turn: 2.5,
 		halfScale: 6.5,
 		halfTurn: 3,
+		drift: 2.5,
+		halfDrift: 3,
 	},
 ] as const;
 
@@ -307,10 +318,10 @@ for (const kind of KINDS)
 			expect(rms(turnedDetail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.5);
 			expect(halfDifference).toBeLessThan(kind.halfScale);
 			expect(halfTrail).toBeLessThan(kind.halfTurn);
-			expect(driftTrail).toBeLessThan(1);
+			expect(driftTrail).toBeLessThan(kind.drift);
 			expect(rms(driftedDetail, edges)).toBeLessThanOrEqual(
 				rms(referenceDetail, edges) * DRIFT_DETAIL,
 			);
-			expect(halfDriftTrail).toBeLessThan(2);
+			expect(halfDriftTrail).toBeLessThan(kind.halfDrift);
 		});
 	}

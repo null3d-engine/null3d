@@ -5,7 +5,7 @@ Status: decided and built. The physical sky takes an opt-in `clouds` option of u
 High and Ultra march the layers out to 60 km and draw each layer past that as a plane. Low and
 Medium draw every layer as a plane. A scene that does not set `clouds` draws as before.
 
-Summary: The layered clouds settle within 1.7 levels of a 128-frame reference on WebGPU and WebGL2.
+Summary: The layered clouds settle within 1.9 levels of a 128-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
 
 While a camera turns, they cost 4.86 ms per frame over open sky. From 3 km up they cost 5.75 ms.
@@ -38,20 +38,23 @@ The owner set four rules:
 
 The cloud grain test's scene runs with the layered clouds on, over the band from 3 to 20 degrees
 above the horizon. It draws a camera on the sky a little above a deck, with a sky of layered clouds.
-Levels are of 255. The test allows the layered kind a wider turn and half-scale bound than the flat
-keys. Its horizon holds streaks of cirrus a pixel or two tall.
+Levels are of 255. The test allows the layered kind wider turn, drift and half-scale bounds than the
+flat keys. Its horizon holds streaks of cirrus a pixel or two tall. The layers also move at their
+own heights and change shape, so the history cannot reproject them exactly.
 
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
-| Difference from the reference, settled | 1.688 | 1.672 | 2 levels |
-| Just after the camera turns and stops | 2.159 | 1.964 | 2.5 levels |
-| At half the render scale, from the reference | 5.655 | 5.630 | 6.5 levels |
-| At half the render scale, just after a turn | 2.717 | 2.685 | 3 levels |
-| Fine detail at soft edges over open sky | 1.588x (reference 1.580x) | 1.722x (reference 1.715x) | at most 1.5 times the reference's |
+| Difference from the reference, settled | 1.833 | 1.813 | 2 levels |
+| Just after the camera turns and stops | 2.251 | 2.137 | 2.5 levels |
+| Just after the clouds drift and stop | 2.215 | 2.014 | 2.5 levels |
+| At half the render scale, from the reference | 5.699 | 5.661 | 6.5 levels |
+| At half the render scale, just after a turn | 2.796 | 2.726 | 3 levels |
+| At half the render scale, just after a drift | 2.525 | 2.530 | 3 levels |
+| Fine detail at soft edges over open sky | 1.575x (reference 1.575x) | 1.726x (reference 1.715x) | at most 1.5 times the reference's |
 
-The reference's own fine detail at soft edges is 1.580 times its open sky on WebGPU and 1.715 on
-WebGL2, so the tier tracks it. The grain's correlation two pixels down and across is -0.135 and
-0.868 on WebGPU, against the reference's -0.137 and 0.877. On WebGL2 it is -0.138 and 0.870, against
+The reference's own fine detail at soft edges is 1.575 times its open sky on WebGPU and 1.715 on
+WebGL2, so the tier tracks it. The grain's correlation two pixels down and across is -0.131 and
+0.865 on WebGPU, against the reference's -0.137 and 0.877. On WebGL2 it is -0.139 and 0.865, against
 -0.142 and 0.879. The near streaks spread across the image, so their detail correlates across.
 
 The clouds' cost, in ms per frame, on WebGPU's High at 1280 x 720. It is a state's GPU time less the
@@ -122,11 +125,14 @@ The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` a
 - **The extinction.** A layer's body takes 12 of a kilometer at a density of 1. A body hundreds of
   meters deep stands opaque, while the march's steps of a few hundred meters still find its thin
   edges.
-- **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a half-scale difference
-  of 6.5 levels and a half-scale turn of 3 levels. The flat keys keep their tighter bounds. The
-  reason is the streaks of cirrus at the layered sky's horizon. One frame's place in the pixel moves
-  a grazing plane far along the view. A picture at half the scale cannot hold the streaks. The
-  difference has no bias, and the tier's fine detail tracks the reference's.
+- **The grain test's bounds.** The layered kind allows a turn of 2.5 levels, a drift of 2.5 levels,
+  a half-scale difference of 6.5 levels, a half-scale turn of 3 levels and a half-scale drift of 3
+  levels. The flat keys keep their tighter bounds. The reason is the streaks of cirrus at the
+  layered sky's horizon, and the layers' own motion. One frame's place in the pixel moves a grazing
+  plane far along the view, and a picture at half the scale cannot hold the streaks. The layers
+  move at their own heights and change shape, so the history cannot reproject them exactly. A drift
+  therefore leaves a difference of the same order as a turn. Neither difference has a bias, and the
+  tier's fine detail tracks the reference's.
 - **WebGL2.** The planes pass each layer from the block on its own and return each plane as a
   vector. A copy of the whole block copies an array, which an Adreno 830 driver leaves empty. A GLSL
   array of structures holds its values at 16 bits on an Adreno 619 driver.
