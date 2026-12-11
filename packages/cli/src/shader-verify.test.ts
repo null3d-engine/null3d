@@ -23,6 +23,8 @@ interface Stub {
 	answer?: number;
 	/** The browser offers no WebGPU adapter, or no WebGL2 context. */
 	lacks?: 'webgpu' | 'webgl2';
+	/** The WebGPU adapters it offers: a compatibility one alone, or a core one too. */
+	adapters?: 'compatibility' | 'both';
 	/** The browser's request for a WebGPU adapter rejects, or never answers. */
 	adapter?: 'rejects' | 'never';
 	/** The engine starts only when the element `#play` is pressed. */
@@ -91,12 +93,18 @@ function stubPage(stubs: Record<string, Stub>): Page {
 			stub = stubs[new URL(url).pathname] ?? {};
 			if (stub.load !== undefined) throw new Error(stub.load);
 			const webgl2 = stub.lacks === 'webgl2' ? null : { getExtension: () => null };
+			const compatibilityOf = (options?: { featureLevel?: string }) =>
+				options?.featureLevel === 'compatibility';
 			const requestAdapter =
 				stub.adapter === 'rejects'
 					? () => Promise.reject(new Error('the GPU process crashed'))
 					: stub.adapter === 'never'
 						? () => new Promise(() => {})
-						: async () => ({});
+						: async (options?: { featureLevel?: string }) => {
+								const compatibility = compatibilityOf(options);
+								if (stub.adapters === 'compatibility' && !compatibility) return null;
+								return {};
+							};
 			window.navigator = { gpu: stub.lacks === 'webgpu' ? undefined : { requestAdapter } };
 			window.document = {
 				createElement: () => ({ getContext: () => webgl2 }),
@@ -293,6 +301,28 @@ describe('runVerify', () => {
 		const none = await verifyStubs(['--gpu', 'webgl2'], { '/': { lacks: 'webgl2' } });
 		expect(none.lines[0]).toBe('SKIPPED / on webgl2: this browser offers no WebGL2 context');
 		expect(none.code).toBe(1);
+	});
+
+	it('checks compatibility mode on a device whose only adapter is a compatibility one', async () => {
+		const run = await verifyStubs([], { '/': { adapters: 'compatibility', engineAfterMs: 50 } });
+		expect(run.lines).toEqual([
+			'SKIPPED / on webgpu: this browser offers no WebGPU adapter',
+			'OK      / on compat',
+			'OK      / on webgl2',
+			'Every page drew with the words of the shader list on the GPU paths that this device starts. Each SKIPPED line names a path that it cannot start.',
+		]);
+		expect(run.code).toBe(0);
+	});
+
+	it('checks every path on a device that offers a core adapter and a compatibility one', async () => {
+		const run = await verifyStubs([], { '/': { adapters: 'both', engineAfterMs: 50 } });
+		expect(run.lines).toEqual([
+			'OK      / on webgpu',
+			'OK      / on compat',
+			'OK      / on webgl2',
+			'Every page drew with the words of the shader list.',
+		]);
+		expect(run.code).toBe(0);
 	});
 
 	it('fails a page whose browser test for the path throws or never answers', async () => {
