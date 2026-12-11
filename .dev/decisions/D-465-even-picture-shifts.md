@@ -95,9 +95,9 @@ see, and every change of a dither step would fail every picture.
   reason sits beside its bound in `tests/image/manifest.ts`.
 - Other browsers and devices compare with the real-GPU references with no mean bound for now. No
   device run has measured their spread, and a run on a Mac's GPU catches a shift of the references
-  they share. A device's own references, such as the `linux` set that Firefox and Safari draw,
-  keep no mean bound either and compare by their share. A device run that records the figure sets
-  their bound.
+  they share. A device's own references take the spread that the test measured between the
+  device's machines, through its `deviceReferenceTolerance`. The `linux` set that Firefox and
+  Safari draw is one. A test that measured none keeps the device's unbounded mean.
 - A reference that fails the bound is drawn again in the same change. Of the real-GPU set's 314 moved
   pictures, 290 now compare with a drawing again (239 reference files, and the copies that follow
   their owner's). The other 24 keep an earlier reference and pass under a bound this change raises
