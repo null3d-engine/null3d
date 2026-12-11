@@ -1,8 +1,14 @@
 // Octahedral impostors: an object drawn from many directions into one texture atlas ahead of time,
-// then shown far away as a card that faces the camera and shows the stored view nearest the
-// camera's direction. The direction is stored with the octahedral map, which folds the sphere of
-// directions onto one square, so a grid of cells covers every direction, the poles included. The
-// back pole lands on the square's corners, and a back direction with x or y at 0 lands on an edge.
+// then shown far away as a card that faces the camera and shows the stored views nearest the
+// camera's direction. The views cover the upper half of the sphere, from the horizon to straight
+// up, folded onto one square: straight up lands on the square's middle and the horizon on its edge.
+// The views stand on the grid's lines, which span the whole square, so the outer ring of cells
+// looks along the horizon, where a far object is mostly seen from. A direction from below shows the
+// level views beside it.
+//
+// The surface atlas stores each normal with the octahedral map, which folds the whole sphere onto
+// one square, since a normal can face down. Its back pole lands on the square's corners, and a back
+// direction with x or y at 0 lands on an edge.
 //
 // The atlas is drawn as a sprite batch's map: the cells are frames counted from the top left, along
 // each row and then down, which is the order the engine's sprites use. `impostorFrame` gives the
@@ -91,9 +97,10 @@ function encodeInto(x: number, y: number, z: number, out: OctahedralUv): Octahed
 }
 
 /**
- * Folds a direction onto the octahedron's two coordinates, each from -1 to 1. The front half of the
- * sphere, z from 0 up, fills the square's middle diamond, and the back half fills its four corners,
- * so a grid of cells covers the whole sphere. The back pole, (0, 0, -1), lands on the corner (1, 1).
+ * Folds a direction onto the octahedron's two coordinates, each from -1 to 1, as the surface atlas
+ * stores a normal. The front half of the sphere, z from 0 up, fills the square's middle diamond, and
+ * the back half fills its four corners, so the square holds every direction. The back pole,
+ * (0, 0, -1), lands on the corner (1, 1).
  *
  * @category api/impostors
  */
@@ -132,10 +139,42 @@ export function decodeOctahedral(
 }
 
 /**
- * The cell of an atlas that shows a view from `direction`, as a frame counted from the atlas's top
- * left, along each row and then down. A view was drawn from the direction a cell's center names,
- * so a bake that walks `frameDirection` over every frame and this agree on every cell. A direction
- * of length 0 shows the middle cell.
+ * The place of a direction on the views' square, each coordinate from -1 to 1: straight up on the
+ * middle and the horizon on the edge. A direction below the horizon takes its level direction's
+ * place. The direction need not have length 1.
+ */
+function viewPlaceInto(x: number, y: number, z: number, out: OctahedralUv): OctahedralUv {
+	const sum = Math.abs(x) + Math.max(y, 0) + Math.abs(z);
+	if (sum === 0) {
+		out[0] = 0;
+		out[1] = 0;
+		return out;
+	}
+	const across = x / sum;
+	const along = z / sum;
+	out[0] = across + along;
+	out[1] = across - along;
+	return out;
+}
+
+/**
+ * The place on the views' square of grid line `index` of `count`: the lines span the whole square.
+ * A lone line stands at `lone`, on the square's edge, so its views look along the horizon.
+ */
+function gridPlace(index: number, count: number, lone: number): number {
+	return count > 1 ? (index / (count - 1)) * 2 - 1 : lone;
+}
+
+/** The grid line of `count` nearest the place `at` on the views' square. */
+function gridIndex(at: number, count: number): number {
+	return Math.min(count - 1, Math.max(0, Math.round((at * 0.5 + 0.5) * (count - 1))));
+}
+
+/**
+ * The cell of an atlas that shows the view nearest `direction`, as a frame counted from the atlas's
+ * top left, along each row and then down. A view was drawn from the direction a cell names, so a
+ * bake that walks `frameDirection` over every frame and this agree on every cell. A direction from
+ * below the horizon shows the level view beside it, and one of length 0 the view from straight up.
  *
  * @category api/impostors
  */
@@ -143,23 +182,24 @@ export function impostorFrame(direction: Direction, atlas: OctahedralAtlas): num
 	return frameOf(direction[0], direction[1], direction[2], atlas.columns, atlas.rows);
 }
 
-/** The coordinates that `frameOf` folds each direction into, kept so that a call allocates nothing. */
+/** The places that `frameOf` folds each direction into, kept so that a call allocates nothing. */
 const folded: OctahedralUv = [0, 0];
 
 /**
- * @internal The frame of a grid of `columns` by `rows` cells that shows a view from the direction
- * (x, y, z), as `impostorFrame` gives it. The direction need not have length 1.
+ * @internal The frame of a grid of `columns` by `rows` cells that shows the view nearest the
+ * direction (x, y, z), as `impostorFrame` gives it. The direction need not have length 1.
  */
 export function frameOf(x: number, y: number, z: number, columns: number, rows: number): number {
-	encodeInto(x, y, z, folded);
-	const column = Math.min(columns - 1, Math.max(0, Math.floor((folded[0] * 0.5 + 0.5) * columns)));
-	const row = Math.min(rows - 1, Math.max(0, Math.floor((folded[1] * 0.5 + 0.5) * rows)));
-	return row * columns + column;
+	viewPlaceInto(x, y, z, folded);
+	return gridIndex(folded[1], rows) * columns + gridIndex(folded[0], columns);
 }
 
 /**
- * The direction that the view of a cell was drawn from: the center of the octahedron's cell, as a
- * unit direction. `impostorFrame` of the result gives `frame` again.
+ * The direction that the view of a cell was drawn from, as a unit direction: the cell's place on
+ * the grid's lines across the views' square. The outer cells look along the horizon, and an odd
+ * grid's middle cell looks straight down from above. A lone column stands on the square's right
+ * edge and a lone row on its top edge, so their views look along the horizon too, and a grid of one
+ * cell holds the view from the front, from +z. `impostorFrame` of the result gives `frame` again.
  *
  * @category api/impostors
  */
@@ -171,11 +211,16 @@ export function frameDirection(
 	const cells = octahedralCells(atlas);
 	if (!(Number.isInteger(frame) && frame >= 0 && frame < cells))
 		throw new RangeError(`frameDirection() got ${frame}; it takes a frame from 0 to ${cells - 1}.`);
-	const column = frame % atlas.columns;
-	const row = Math.floor(frame / atlas.columns);
-	const u = ((column + 0.5) / atlas.columns) * 2 - 1;
-	const v = ((row + 0.5) / atlas.rows) * 2 - 1;
-	return decodeOctahedral([u, v], out);
+	const u = gridPlace(frame % atlas.columns, atlas.columns, 1);
+	const v = gridPlace(Math.floor(frame / atlas.columns), atlas.rows, -1);
+	const x = (u + v) / 2;
+	const z = (u - v) / 2;
+	const y = 1 - Math.abs(x) - Math.abs(z);
+	const length = Math.hypot(x, y, z);
+	out[0] = x / length;
+	out[1] = y / length;
+	out[2] = z / length;
+	return out;
 }
 
 /**

@@ -45,6 +45,10 @@ interface ModelOptions {
 	/** A base color image, PNG bytes, and its MIME type. */
 	image?: { bytes: Uint8Array; mimeType: string };
 	alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
+	/** The material's roughness factor. */
+	roughness?: number;
+	/** A metallic-roughness image, its bytes and its MIME type. */
+	roughnessImage?: { bytes: Uint8Array; mimeType: string };
 }
 
 /** A model of one square, written as a binary glTF file, and its path. */
@@ -58,7 +62,8 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 	const material = doc
 		.createMaterial('square')
 		.setBaseColorFactor(options.color ?? [1, 1, 1, 1])
-		.setAlphaMode(options.alphaMode ?? 'OPAQUE');
+		.setAlphaMode(options.alphaMode ?? 'OPAQUE')
+		.setRoughnessFactor(options.roughness ?? 1);
 	if (options.image) {
 		const texture = doc
 			.createTexture('picture')
@@ -66,6 +71,13 @@ async function squareModel(name: string, options: ModelOptions = {}): Promise<st
 			.setMimeType(options.image.mimeType);
 		material.setBaseColorTexture(texture);
 	}
+	if (options.roughnessImage)
+		material.setMetallicRoughnessTexture(
+			doc
+				.createTexture('roughness')
+				.setImage(options.roughnessImage.bytes)
+				.setMimeType(options.roughnessImage.mimeType),
+		);
 	const primitive = doc
 		.createPrimitive()
 		.setAttribute('POSITION', accessor(new Float32Array(SQUARE.positions), 'VEC3'))
@@ -151,6 +163,30 @@ describe('impostorParts', () => {
 		expect(part.color?.width).toBe(2);
 		expect(Array.from(part.coverage?.data ?? [])).toEqual([255, 255, 255, 255, 0, 0, 0, 255]);
 		expect(part.alphaCutoff).toBe(0.5);
+	});
+
+	it('takes the roughness factor times the mean green of a metallic-roughness texture', async () => {
+		// Green 255 and 51: a mean of three fifths of the factor.
+		const bytes = encodePng({
+			width: 2,
+			height: 1,
+			data: new Uint8Array([0, 255, 0, 255, 0, 51, 0, 255]),
+		});
+		const path = await squareModel('rough-map', {
+			roughness: 0.5,
+			roughnessImage: { bytes, mimeType: 'image/png' },
+		});
+		const { parts } = impostorParts(await new NodeIO().read(path));
+		expect((parts[0] as ImpostorBakePart).roughness).toBeCloseTo(0.3, 6);
+	});
+
+	it('keeps the roughness factor alone where the texture is of a type that the bake cannot read', async () => {
+		const path = await squareModel('rough-webp', {
+			roughness: 0.6,
+			roughnessImage: { bytes: new Uint8Array([1, 2, 3, 4]), mimeType: 'image/webp' },
+		});
+		const { parts } = impostorParts(await new NodeIO().read(path));
+		expect((parts[0] as ImpostorBakePart).roughness).toBe(0.6);
 	});
 
 	it('reads packed vertex colours at full precision, and rounds the coverage once', () => {
@@ -290,7 +326,11 @@ describe('impostorParts', () => {
 
 describe('assets impostor', () => {
 	it('writes the bake of the model, upright, with a file that the add-on reads', async () => {
-		const path = await squareModel('square', { translation: [0, 0.5, 0], color: [1, 0, 0, 1] });
+		const path = await squareModel('square', {
+			translation: [0, 0.5, 0],
+			color: [1, 0, 0, 1],
+			roughness: 0.4,
+		});
 		const out = join(scratch, 'out');
 		const log = spyOn(console, 'log').mockImplementation(() => {});
 		try {
@@ -321,6 +361,7 @@ describe('assets impostor', () => {
 					tint: [1, 0, 0],
 					alphaCutoff: 0.5,
 					doubleSided: false,
+					roughness: 0.4,
 					colors: Array.from({ length: 16 }, () => 1),
 				},
 			],
@@ -330,6 +371,9 @@ describe('assets impostor', () => {
 		expect(file.size).toEqual(bake.size);
 		expect(file.room).toBe(bake.room);
 		expect(file.depth).toBe(bake.depth);
+		// The cards light with the material's roughness.
+		expect(file.roughness).toBeCloseTo(0.4, 2);
+		expect(file.roughness).toBe(bake.roughness);
 		const color = readPng(join(out, file.color));
 		const surface = readPng(join(out, file.surface));
 		expect(Array.from(color.data)).toEqual(Array.from(uprightImage(bake.color).data));

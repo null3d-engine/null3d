@@ -48,6 +48,8 @@ export interface PlantCard {
 	readonly room: number;
 	/** The plant's depth along a view, which places a card's own shadow lookup. */
 	readonly depth: number;
+	/** The roughness that the cards light with: the plant's own, weighted by what the views show. */
+	readonly roughness: number;
 }
 
 /** One plant's parts: its swaying wood and leaves, and its far card. */
@@ -69,7 +71,12 @@ interface CardFigures {
 	readonly atlas: OctahedralAtlas;
 	readonly species: Record<
 		string,
-		{ readonly size: [number, number]; readonly room: number; readonly depth: number }
+		{
+			readonly size: [number, number];
+			readonly room: number;
+			readonly depth: number;
+			readonly roughness: number;
+		}
 	>;
 }
 
@@ -150,7 +157,15 @@ async function cardOf(
 			flipY: false,
 		}),
 	]);
-	return { color, surface, atlas: figures.atlas, size: at.size, room: at.room, depth: at.depth };
+	return {
+		color,
+		surface,
+		atlas: figures.atlas,
+		size: at.size,
+		room: at.room,
+		depth: at.depth,
+		roughness: at.roughness,
+	};
 }
 
 /** A model's card figures and both atlases for one plant, or undefined when the build wrote none. */

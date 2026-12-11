@@ -24,6 +24,8 @@ export interface LoadedImpostorAtlas {
 	readonly room: number;
 	/** The object's depth along a view, in world units. */
 	readonly depth: number;
+	/** The roughness that the cards light with, so they light as the mesh does. */
+	readonly roughness: number;
 }
 
 /**
@@ -59,6 +61,7 @@ export async function loadImpostorAtlas(
 		size: file.size,
 		room: file.room,
 		depth: file.depth,
+		roughness: file.roughness,
 	};
 }
 

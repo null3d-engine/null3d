@@ -121,6 +121,7 @@ export default defineSketch((ctx) => {
 			color,
 			surface,
 			atlas: bake.atlas,
+			size: bake.size,
 			room: bake.room,
 			positions,
 			turn: TURNS.map((turn) => turn + cardTurn),

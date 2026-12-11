@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bakeImpostorAtlas, fillEdge, type ImpostorBakePart, keepCover } from './bake';
+import { bakeImpostorAtlas, fillEdge, type ImpostorBakePart, spreadCover } from './bake';
 import { frameDirection, impostorFrame, octahedralAtlas } from './octahedral';
 
 /** A square from (-0.5, 0) to (0.5, 1) in the xy plane, facing +z, in two triangles. */
@@ -27,8 +27,8 @@ describe('bakeImpostorAtlas', () => {
 		expect(Array.from(bake.color.data.slice(middle, middle + 4))).toEqual([255, 0, 0, 255]);
 		// The surface's red and green hold the octahedral code of +z, at the square's middle.
 		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([128, 128]);
-		// The square's points all lie at one depth, so the depth is 0 at the view's front.
-		expect(bake.surface.data[middle + 2]).toBe(0);
+		// The square lies on the plane through the view's middle, which the depth stores as one half.
+		expect(bake.surface.data[middle + 2]).toBe(128);
 	});
 
 	test('stores the normal that the part gives, in the object frame, not the view frame', () => {
@@ -44,7 +44,7 @@ describe('bakeImpostorAtlas', () => {
 		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([255, 128]);
 	});
 
-	test('draws a back face of a double-sided part, with the mesh’s own normal', () => {
+	test('draws a back face of a double-sided part, with its normal turned toward the eye', () => {
 		const backwards: ImpostorBakePart = {
 			...SQUARE,
 			// The winding turns the other way, and the normals point away from the front view.
@@ -55,8 +55,9 @@ describe('bakeImpostorAtlas', () => {
 		const bake = bakeImpostorAtlas({ atlas: FRONT, texels: 4, parts: [backwards], ...BOUNDS });
 		const middle = (2 * 4 + 2) * 4;
 		expect(Array.from(bake.color.data.slice(middle, middle + 4))).toEqual([255, 0, 0, 255]);
-		// The engine's materials keep the mesh's normal on both sides, so the card does too.
-		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([255, 255]);
+		// The engine's materials turn a back face's normal toward the eye, so the card stores +z,
+		// as it would for the front face.
+		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([128, 128]);
 	});
 
 	test('draws nothing from the back of a one-sided part', () => {
@@ -89,6 +90,43 @@ describe('bakeImpostorAtlas', () => {
 		expect(bake.color.data[at(3, 2) + 3]).toBe(0);
 	});
 
+	test('counts a point past the part’s cutoff as covered whole, as the cut-out mesh draws it', () => {
+		// A coverage map of seven tenths everywhere, past the cutoff of one half.
+		const data = new Uint8Array([0, 0, 179, 255]);
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 4,
+			samples: 2,
+			parts: [
+				{
+					...SQUARE,
+					colors: undefined,
+					uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+					color: { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) },
+					coverage: { width: 1, height: 1, data },
+					alphaCutoff: 0.5,
+				},
+			],
+			...BOUNDS,
+		});
+		const middle = (2 * 4 + 2) * 4;
+		expect(bake.color.data[middle + 3]).toBe(255);
+		expect(bake.surface.data[middle + 3]).toBe(255);
+	});
+
+	test('fills the edge around the object at one sample too', () => {
+		const bake = bakeImpostorAtlas({ atlas: FRONT, texels: 8, parts: [SQUARE], ...BOUNDS });
+		// The square fills the cell's width and the middle of its height: the row under it is empty,
+		// and takes the square's red with no coverage.
+		const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(
+			(y) => bake.color.data[(y * 8 + 4) * 4 + 3] as number,
+		);
+		const below = rows.findIndex((alpha) => alpha > 0) - 1;
+		expect(below).toBeGreaterThanOrEqual(0);
+		const at = (below * 8 + 4) * 4;
+		expect(Array.from(bake.color.data.slice(at, at + 4))).toEqual([255, 0, 0, 0]);
+	});
+
 	test('keeps the share of a texel that a pattern finer than the texel covers', () => {
 		// Sixteen columns of coverage, every other one clear, over a cell four texels across: each
 		// texel's four samples a side see two covered columns and two clear ones.
@@ -119,51 +157,53 @@ describe('bakeImpostorAtlas', () => {
 		expect(bake.surface.data[middle + 3]).toBe(bake.color.data[middle + 3] as number);
 	});
 
-	test('scales a view’s coverage so that its filtered cut covers the object’s share', () => {
-		const side = 16;
-		/** A view of `side` texels a side whose alphas `alphaOf` gives. */
-		const view = (alphaOf: (x: number, y: number) => number) => {
+	test('spreads a view’s coverage into whole texels that keep each part’s share', () => {
+		const side = 32;
+		/** A view of `side` texels a side whose coverages `coverageOf` gives. */
+		const view = (coverageOf: (x: number, y: number) => number) => {
 			const color = new Uint8Array(side * side * 4);
 			for (let y = 0; y < side; y++)
-				for (let x = 0; x < side; x++) color[(y * side + x) * 4 + 3] = alphaOf(x, y);
+				for (let x = 0; x < side; x++) color[(y * side + x) * 4 + 3] = coverageOf(x, y);
 			return { color, surface: Uint8Array.from(color) };
 		};
-		/** The share of the view that a bilinear lookup reads at or past one half, at fine points. */
-		const filteredCover = (color: Uint8Array) => {
-			const at = (x: number, y: number) =>
-				x < 0 || y < 0 || x >= side || y >= side ? 0 : (color[(y * side + x) * 4 + 3] as number);
-			const fine = 16;
-			let covered = 0;
-			for (let py = 0; py < side * fine; py++)
-				for (let px = 0; px < side * fine; px++) {
-					const fx = (px + 0.5) / fine - 0.5;
-					const fy = (py + 0.5) / fine - 0.5;
-					const [x0, y0] = [Math.floor(fx), Math.floor(fy)];
-					const [tx, ty] = [fx - x0, fy - y0];
-					const value =
-						(at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) +
-						(at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
-					if (value >= 127.5) covered++;
+		const coverage = (color: Uint8Array, x: number, y: number) =>
+			color[(y * side + x) * 4 + 3] as number;
+		/** The covered texels of a block of the view, and the object's share of the block in texels. */
+		const block = (before: Uint8Array, after: Uint8Array, x0: number, x1: number) => {
+			let [kept, share] = [0, 0];
+			for (let y = 0; y < side; y++)
+				for (let x = x0; x < x1; x++) {
+					kept += coverage(after, x, y) / 255;
+					share += coverage(before, x, y) / 255;
 				}
-			return covered / (fine * fine);
+			return { kept, share };
 		};
-		// Scattered texels that the object covers a quarter to a half of, as a sparse crown's rim
-		// bakes: the cut must cover the object's share of the view in all.
-		const sparse = view((x, y) => ((x * 7 + y * 3) % 5 === 0 ? 64 + ((x * 13 + y * 29) % 64) : 0));
-		const share = Array.from({ length: side * side }, (_, k) => sparse.color[k * 4 + 3] as number)
-			.map((alpha) => alpha / 255)
-			.reduce((a, b) => a + b, 0);
-		keepCover(sparse.color, sparse.surface, side, 0, 0, side);
-		expect(filteredCover(sparse.color)).toBeGreaterThan(share * 0.9);
-		expect(filteredCover(sparse.color)).toBeLessThan(share * 1.1);
-		expect(sparse.surface).toEqual(
-			Uint8Array.from(sparse.color, (value, k) => (k % 4 === 3 ? value : 0)),
-		);
-		// A solid block stays solid.
+		// A crown's view: a sparse rim a fifth covered on the left, and a core four fifths covered on
+		// the right.
+		const crown = view((x) => (x < 16 ? 51 : 204));
+		const before = Uint8Array.from(crown.color);
+		spreadCover(crown.color, crown.surface, side, 0, 0, side);
+		for (let k = 3; k < crown.color.length; k += 4)
+			expect([0, 255]).toContain(crown.color[k] as number);
+		expect(crown.surface).toEqual(crown.color);
+		// Each half keeps its own share, so the rim stays a scatter and the core keeps its gaps.
+		for (const [x0, x1] of [
+			[0, 16],
+			[16, 32],
+		] as const) {
+			const { kept, share } = block(before, crown.color, x0, x1);
+			expect(Math.abs(kept - share)).toBeLessThan(share * 0.05);
+		}
+		// The rim reaches the view's edge: every column of it keeps covered texels.
+		for (let x = 0; x < 16; x++)
+			expect(
+				Array.from({ length: side }, (_, y) => coverage(crown.color, x, y)).some((c) => c > 0),
+			).toBe(true);
+		// A solid block stays solid, and no texel that the object misses gains coverage.
 		const solid = view((x, y) => (x >= 4 && x < 12 && y >= 4 && y < 12 ? 255 : 0));
-		keepCover(solid.color, solid.surface, side, 0, 0, side);
-		expect(solid.color[(8 * side + 8) * 4 + 3]).toBe(255);
-		expect(filteredCover(solid.color)).toBeCloseTo(64, 0);
+		const solidBefore = Uint8Array.from(solid.color);
+		spreadCover(solid.color, solid.surface, side, 0, 0, side);
+		expect(solid.color).toEqual(solidBefore);
 	});
 
 	test('gives the empty texels around the object its color, normal and depth, with no coverage', () => {
@@ -193,6 +233,87 @@ describe('bakeImpostorAtlas', () => {
 		expect(bake.size[1]).toBe(3);
 		// The picture holds the object from every view, so its height is that of the box's diagonal.
 		expect(bake.room).toBeCloseTo(Math.hypot(2 * Math.hypot(2, 1), 3) / 3);
+		// Every view stores depth over that diagonal too.
+		expect(bake.depth).toBeCloseTo(Math.hypot(2 * Math.hypot(2, 1), 3));
+	});
+
+	test('draws each view about the object’s vertical axis, where its card turns', () => {
+		// The square stands one unit to the right of the axis, from x = 0.5 to 1.5.
+		const right: ImpostorBakePart = {
+			...SQUARE,
+			positions: Array.from(SQUARE.positions, (v, k) => (k % 3 === 0 ? v + 1 : v)),
+		};
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 6,
+			parts: [right],
+			min: [0.5, 0, 0],
+			max: [1.5, 1, 0],
+		});
+		// The card reaches the square's far edge on both sides of the axis, so it is three wide.
+		expect(bake.size[0]).toBeCloseTo(3);
+		// Seen from the front, the square fills the cell's right third: the two thirds left of it hold
+		// the axis and its mirror, which the square does not reach.
+		const row = 3;
+		const covered = [0, 1, 2, 3, 4, 5].map(
+			(x) => (bake.color.data[(row * 6 + x) * 4 + 3] as number) > 127,
+		);
+		expect(covered).toEqual([false, false, false, false, true, true]);
+	});
+
+	test('stands the card on the object’s origin, with a sunk root in the picture', () => {
+		// The square reaches from half a unit below the origin to half a unit above it.
+		const sunk: ImpostorBakePart = {
+			...SQUARE,
+			positions: Array.from(SQUARE.positions, (v, k) => (k % 3 === 1 ? v - 0.5 : v)),
+		};
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 8,
+			parts: [sunk],
+			min: [-0.5, -0.5, 0],
+			max: [0.5, 0.5, 0],
+		});
+		// The card's height is the object's top above its origin, and the picture centres halfway up
+		// it, as the card's quad does.
+		expect(bake.size[1]).toBe(0.5);
+		const pictureHeight = bake.room * bake.size[1];
+		const middle = bake.size[1] / 2;
+		/** The rows of the cell, from the bottom, that the square covers at the cell's middle column. */
+		const rows = [0, 1, 2, 3, 4, 5, 6, 7].filter(
+			(y) => (bake.color.data[(y * 8 + 4) * 4 + 3] as number) > 127,
+		);
+		// Each covered row's middle lies inside the square, from half a unit below the origin up.
+		for (const y of rows) {
+			const height = middle + ((y + 0.5) / 8 - 0.5) * pictureHeight;
+			expect(height).toBeGreaterThan(-0.5);
+			expect(height).toBeLessThan(0.5);
+		}
+		// The square's whole height lies in the picture: its rows span the square's height.
+		expect(rows.length * (pictureHeight / 8)).toBeGreaterThan(0.75);
+	});
+
+	test('gives the cards the roughness of what the views show, each part by its share', () => {
+		const half = (left: number, z: number, roughness: number): ImpostorBakePart => ({
+			...SQUARE,
+			positions: [left, 0, z, left + 0.5, 0, z, left + 0.5, 1, z, left, 1, z],
+			roughness,
+		});
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 4,
+			// Two halves side by side, and a part behind the first that the view never shows.
+			parts: [half(-0.5, 0, 0.2), half(0, 0, 0.8), half(-0.5, -0.1, 0)],
+			...BOUNDS,
+		});
+		expect(bake.roughness).toBeCloseTo(0.5, 3);
+		// A part without a roughness lights fully matte, as the standard material does.
+		expect(
+			bakeImpostorAtlas({ atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS }).roughness,
+		).toBe(1);
+		expect(() =>
+			bakeImpostorAtlas({ atlas: FRONT, texels: 4, parts: [half(0, 0, 1.5)], ...BOUNDS }),
+		).toThrow(RangeError);
 	});
 
 	test('refuses a part with no colour and no map, a map without texture coordinates, and none at all', () => {
@@ -221,9 +342,12 @@ describe('bakeImpostorAtlas', () => {
 			expect(() => bakeImpostorAtlas({ ...options, samples })).toThrow(RangeError);
 	});
 
-	test('refuses bounds of no height and an atlas past the size limit', () => {
+	test('refuses bounds of no height, bounds below the origin and an atlas past the size limit', () => {
 		const options = { atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS };
 		expect(() => bakeImpostorAtlas({ ...options, min: [0, 0, 0], max: [1, 0, 0] })).toThrow(
+			RangeError,
+		);
+		expect(() => bakeImpostorAtlas({ ...options, min: [0, -2, 0], max: [1, -1, 0] })).toThrow(
 			RangeError,
 		);
 		expect(() =>
@@ -270,14 +394,14 @@ describe('a card must read as its mesh', () => {
 	});
 
 	test('stores enough views that no direction lies far from one of them', () => {
-		/** The largest angle, over a spread of directions, to the stored view nearest each. */
+		/** The largest angle, over a spread of directions from above, to the view that shows each. */
 		const worst = (views: number) => {
 			const atlas = octahedralAtlas(views);
 			let far = 0;
 			const count = 512;
 			for (let i = 0; i < count; i++) {
-				// A Fibonacci sphere, so the sample spreads over every direction.
-				const y = 1 - (2 * (i + 0.5)) / count;
+				// A Fibonacci spread over the upper half of the sphere, which the views cover.
+				const y = 1 - (i + 0.5) / count;
 				const radius = Math.sqrt(1 - y * y);
 				const angle = i * Math.PI * (3 - Math.sqrt(5));
 				const direction: [number, number, number] = [
@@ -294,10 +418,11 @@ describe('a card must read as its mesh', () => {
 			}
 			return far;
 		};
-		// The octahedral grid's cells sit far apart: 4×4 holds 53 degrees at worst and 5×5 holds 42.5,
-		// where the island's hand-made card holds one side view for every horizontal direction, 90
-		// degrees at worst. A far crown needs about 25 cells; a hundred hold 23 degrees.
-		expect(worst(25)).toBeLessThanOrEqual(45);
-		expect(worst(16)).toBeGreaterThan(45);
+		// The views sit far apart: 4×4 holds 39 degrees at worst, 5×5 holds 33.5 and 10×10 holds
+		// 15, where the island's hand-made card holds one side view for every horizontal direction,
+		// 90 degrees at worst. A far crown needs about 25 views.
+		expect(worst(25)).toBeLessThanOrEqual(35);
+		expect(worst(16)).toBeGreaterThan(35);
+		expect(worst(100)).toBeLessThanOrEqual(16);
 	});
 });

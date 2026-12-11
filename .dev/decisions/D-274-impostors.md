@@ -111,13 +111,16 @@ that darkens itself.
 
 ## Decision
 
-1. The layout is two textures on one octahedral grid. D-151's add-on form and its grid stand. Its
-   open item, the three-view blend, is built. The card now draws with the package's own material in
+1. The layout is two textures on one grid of views. D-151's add-on form stands, and decision 11
+   places its views. Its open item, the three-view blend, is built. The card now draws with the package's own material in
    place of the sprite batch that picked one frame. The color atlas is sRGB, and its alpha holds
    the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
    holds the point's depth from the view's front to its back. Alpha holds the coverage. Mip levels
    stay off. A mip level mixes the cells beside it, and the cards draw past the range where a cell's
-   detail matters.
+   detail matters. No texel holds a roughness. The bake gives the cards one roughness: the parts'
+   roughness, each weighted by the share of the views that it covers. A crown of glossy leaves then
+   keeps the share of the sun that its highlights take, where a fully matte card is darker in the
+   sun than its mesh.
 2. The surface atlas stores the normal in the object's local frame. The card stands upright and
    turns to the eye about the world's up, so its quad's frame is the camera's frame kept level; the
    quad carries the world's up rather than the camera's, because a tree must stand as its mesh does,
@@ -128,7 +131,9 @@ that darkens itself.
    where the sun puts it. Turning the normal by the card's own frame instead adds the camera's
    azimuth to the tree's turn, and a copy then lights a side that its mesh does not: the error
    grows with the camera's angle from the world's forward, and no cell resolution bounds it. The
-   bake stores the mesh's own normal, which already lies in the object's frame.
+   bake stores the mesh's own normal, which already lies in the object's frame. On the back face of
+   a part that draws both sides, it turns that normal toward the eye, as the engine's materials
+   turn it, so the card lights each leaf from the side that the eye sees.
 3. The three-view blend stays. The shader weights the three cells of the square that holds the
    direction. The two triangles of that square agree on their shared edge. The color is therefore
    continuous across a cell boundary. A single view would hop, and the blend removes the hop. The
@@ -212,6 +217,27 @@ that darkens itself.
     keeps its held picture within its reference's 0.1 per cent line, so the added far shell changes
     fewer than one pixel in a thousand of it, and the frame figures that this record lists keep
     their headroom.
+11. The views cover the upper half of the sphere about the vertical axis. Straight up folds to the
+    square's middle and the horizon to its edge. The views stand on the grid's lines, so the outer
+    ring of cells looks along the horizon. A five by five grid holds 16 level views, 18 to 27
+    degrees apart. It also holds 8 views 45 to 55 degrees up and one from straight above. A far
+    tree is seen from about level and from every side, and a camera below the horizon sees the
+    level views. D-151's fold of the whole sphere about the front axis gave level views to the
+    front half of the horizon alone. From behind, a card showed views 18 degrees up, and their
+    canopy top made a flat crown look like a dome.
+12. The card turns the picture of the view from straight above by the eye's heading before it
+    reads it. That view has no upright, so the bake lays its picture with the object's +x up.
+    Unturned, the picture lined up with its mesh from one side alone. On five by five it enters
+    the blend from 55 degrees up and carries most of it from 82.
+13. A pixel picks one of the three nearest views at random by their weights, while the colour and
+    the light blend. A cut of the blended alpha at the cutoff showed the heavier view's outline:
+    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees, and with the pick 8.9%.
+    A seven by seven grid at the same atlas size was tried and moved the wobble between cameras
+    without lowering it, so the grid stays five by five and keeps the sharper picture. The staged
+    check judges a card's step against the narrow-lens target's own step for the same plant, turn
+    and height, because the target itself moves 9.1% at one stone pine step: the 5% absolute bar
+    is below what a 2-degree check resolves on that plant, and two renders of one pose are
+    byte-identical, so the wobble is fixed sampling error rather than flicker.
 
 ## Ruled out
 
@@ -221,6 +247,8 @@ that darkens itself.
 - A view-frame normal. It belongs to a cell's view, so it is off by up to half a cell's angle, and it
   cannot follow a copy's turn.
 - A single view for each card. It hops, and the owner ruled the blend in.
+- The whole sphere of views about the vertical axis. On five by five it holds 8 level views, 45
+  degrees apart. It spends 12 of the 25 views below the horizon, where no far tree is seen from.
 - A separate card material in the code that makes the trees. It would copy the octahedral encoder
   and the blend.
 - Parallax from the stored depth in this task.

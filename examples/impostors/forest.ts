@@ -101,6 +101,9 @@ export function place({ x, y, z, turn, scale }: Tree): number[] {
 	return [c, 0, -s, 0, 0, scale, 0, 0, s, 0, c, 0, x, y, z, 1];
 }
 
+/** The pine's roughness, which its meshes and its cards light with. */
+export const PINE_ROUGHNESS = 0.9;
+
 /** The texels on each side of an atlas cell, and the cells of the atlas. */
 const TEXELS = 64;
 const CELLS = octahedralAtlas(16);
@@ -118,6 +121,7 @@ export function impostorAtlases(): {
 	size: readonly [number, number];
 	room: number;
 	depth: number;
+	roughness: number;
 } {
 	const arrays = pineArrays(0);
 	const bounds = boundsOf(arrays.positions);
@@ -131,6 +135,7 @@ export function impostorAtlases(): {
 				indices: arrays.indices,
 				// The near material draws both sides, so the bake does too.
 				doubleSided: true,
+				roughness: PINE_ROUGHNESS,
 			},
 		],
 		min: bounds.min,
@@ -143,6 +148,7 @@ export function impostorAtlases(): {
 		size: bake.size,
 		room: bake.room,
 		depth: bake.depth,
+		roughness: bake.roughness,
 	};
 }
 

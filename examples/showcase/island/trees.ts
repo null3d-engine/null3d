@@ -596,6 +596,7 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 		size: card.size,
 		room: card.room,
 		depth: card.depth,
+		roughness: card.roughness,
 		castShadows: true,
 		receiveShadows: true,
 	});

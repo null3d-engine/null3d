@@ -71,6 +71,7 @@ export default defineSketch((ctx) => {
     size: bake.size,
     room: bake.room,
     depth: bake.depth,
+    roughness: bake.roughness,
   });
 });
 ```

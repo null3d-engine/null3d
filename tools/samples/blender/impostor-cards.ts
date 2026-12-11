@@ -10,7 +10,12 @@ import { writePng } from '../../../packages/cli/src/png.js';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/** The views that one plant's atlas holds: a five by five octahedral grid, its widest gap 42.5 degrees. */
+/**
+ * The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant.
+ * A seven by seven grid at the same atlas size was tried and moved the card's per-height wobble
+ * between cameras without lowering it, so the grid stays five by five and keeps the sharper
+ * picture: 128 texels a view rather than 91.
+ */
 export const VIEWS = 25;
 /**
  * The texels on each side of one view's cell. A plant's card reaches about 140 to 215 pixels at its
@@ -53,7 +58,7 @@ interface Gltf {
 		alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
 		alphaCutoff?: number;
 		doubleSided?: boolean;
-		pbrMetallicRoughness?: { baseColorTexture?: { index: number } };
+		pbrMetallicRoughness?: { baseColorTexture?: { index: number }; roughnessFactor?: number };
 	}[];
 	textures?: { source?: number }[];
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
@@ -307,6 +312,7 @@ function partOf(
 	coverage: ImpostorBakeMap | undefined;
 	alphaCutoff: number | undefined;
 	doubleSided: boolean;
+	roughness: number;
 } {
 	const node = json.nodes?.[nodeIndex];
 	const primitive = json.meshes?.[node?.mesh ?? -1]?.primitives[0];
@@ -339,6 +345,7 @@ function partOf(
 		coverage: cutOut && picture ? coverageOf(picture) : undefined,
 		alphaCutoff: cutOut ? (material?.alphaCutoff ?? 0.5) : undefined,
 		doubleSided: material?.doubleSided === true,
+		roughness: material?.pbrMetallicRoughness?.roughnessFactor ?? 1,
 	};
 }
 
@@ -373,6 +380,7 @@ export interface BakedCard {
 	readonly size: readonly [number, number];
 	readonly room: number;
 	readonly depth: number;
+	readonly roughness: number;
 	readonly color: string;
 	readonly surface: string;
 	readonly textureBytes: number;
@@ -392,7 +400,10 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 	const atlas = octahedralAtlas(VIEWS);
 	const figures: {
 		atlas: { columns: number; rows: number };
-		species: Record<string, { size: [number, number]; room: number; depth: number }>;
+		species: Record<
+			string,
+			{ size: [number, number]; room: number; depth: number; roughness: number }
+		>;
 	} = { atlas, species: {} };
 	for (const [kind, nodes] of plants) {
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
@@ -414,13 +425,19 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		writePng(color, bake.color);
 		writePng(surface, bake.surface);
 		const textureBytes = bake.color.width * bake.color.height * 8;
-		figures.species[kind] = { size: [...bake.size], room: bake.room, depth: bake.depth };
+		figures.species[kind] = {
+			size: [...bake.size],
+			room: bake.room,
+			depth: bake.depth,
+			roughness: bake.roughness,
+		};
 		made.push({
 			kind,
 			seconds,
 			size: bake.size,
 			room: bake.room,
 			depth: bake.depth,
+			roughness: bake.roughness,
 			color,
 			surface,
 			textureBytes,

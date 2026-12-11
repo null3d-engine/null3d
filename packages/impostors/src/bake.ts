@@ -5,16 +5,17 @@
 // each point's normal in the object's own frame, its depth and its coverage, which
 // `encodeImpostorSurface` writes.
 //
-// The view of a cell looks from the cell's direction at the object's middle, with the world's up
-// kept upright. A point's normal comes from the mesh's own normals, which already lie in the
-// object's frame, so no turn of the view enters the stored surface. The card's turn turns that
-// frame toward the camera at draw time.
+// The view of a cell looks from the cell's direction at the point on the object's vertical axis
+// halfway up to its top, with the world's up kept upright. A point's normal comes from the mesh's
+// own normals, which already lie in the object's frame, so no turn of the view enters the stored
+// surface. The card's turn turns that frame toward the camera at draw time.
 //
-// A cell's picture fills a square atlas cell. Its width holds the object's widest horizontal reach,
-// and its height the diagonal of the object's height and that width, which holds the object from
-// every view. `size` gives the width and the object's height, and `room` how much taller the picture
-// is than that height.
-// The card stands on the object's lowest point and turns about the object's middle.
+// A cell's picture fills a square atlas cell. The card stands where the mesh stands, on the
+// object's origin, and turns about the object's vertical axis, so every view centres on that axis,
+// halfway up to the object's top. The picture's width holds the object's widest horizontal reach
+// from the axis either way, and its height every point of the bounds from every view. `size` gives
+// the width and the height of the object's top above its origin, and `room` how much taller the
+// picture is than that height.
 
 import {
 	decodeOctahedral,
@@ -81,6 +82,11 @@ export interface ImpostorBakePart {
 	readonly alphaCutoff?: number;
 	/** True to draw both sides of the part's triangles and light the back ones. */
 	readonly doubleSided?: boolean;
+	/**
+	 * The part's roughness, from 0 (a mirror) to 1 (fully matte), as its material's. The default
+	 * is 1.
+	 */
+	readonly roughness?: number;
 }
 
 /**
@@ -103,11 +109,11 @@ export interface ImpostorBakeOptions {
 	 * The samples on each side of a texel, a whole number from 1 to 8; the default is 1. Each texel
 	 * keeps the mean color, normal and depth of the samples that the object covers, and the share of
 	 * all its samples that the object covers as its coverage, so thin leaves and twigs smaller than a
-	 * texel keep their share of the picture instead of showing or vanishing whole. Each view's
-	 * coverage then scales so that the texels at or past one half, which a card that cuts out at
-	 * the default cutoff keeps, cover as much of the view as the object does. An empty texel beside
-	 * the object takes its neighbours' color, normal and depth with no coverage, so the card's
-	 * filtered edge keeps the object's color.
+	 * texel keep their share of the picture instead of showing or vanishing whole. A sample that a
+	 * part's map covers past its cutoff counts whole, as the cut-out mesh draws it. At any number of
+	 * samples, each view's texels then turn whole or empty, so that each part of the view keeps the
+	 * object's cover there (`spreadCover`). An empty texel beside the object takes its neighbours'
+	 * color, normal and depth with no coverage, so the card's filtered edge keeps the object's color.
 	 */
 	readonly samples?: number;
 }
@@ -127,7 +133,8 @@ export interface ImpostorBake {
 	readonly surface: { width: number; height: number; data: Uint8Array };
 	/**
 	 * The world size of one card's quad at scale 1: the width that holds the object's widest
-	 * horizontal reach, and its height. The card stands on the object's lowest point.
+	 * horizontal reach from its vertical axis either way, and the height of its top above its origin.
+	 * The card stands on the object's origin, where the mesh stands.
 	 */
 	readonly size: readonly [number, number];
 	/**
@@ -136,11 +143,18 @@ export interface ImpostorBake {
 	 */
 	readonly room: number;
 	/**
-	 * The object's depth along a view, in world units: the widest of its horizontal extents. The
-	 * surface atlas stores each point's depth over this distance, and a card that receives shadows
-	 * reads them where the depth puts the surface it shows.
+	 * The object's depth along a view, in world units: twice the farthest reach of its bounds from
+	 * the view's middle. The surface atlas stores each point's depth over this distance in every
+	 * view, with the card's plane at one half, and a card that receives shadows reads them where the
+	 * depth puts the surface it shows.
 	 */
 	readonly depth: number;
+	/**
+	 * The roughness that the cards light with: the parts' roughness, each weighted by the share of
+	 * the views that it covers. `createImpostors` takes it as `roughness`, so a crown of glossy
+	 * leaves keeps their highlights on its card.
+	 */
+	readonly roughness: number;
 }
 
 /** A part ready to draw: its arrays, its normals and its color's stride. */
@@ -156,6 +170,8 @@ interface Work {
 	tint: readonly [number, number, number];
 	alphaCutoff: number;
 	doubleSided: boolean;
+	/** The roughness in 255ths, as each sample that the part covers stores it. */
+	roughness: number;
 }
 
 /** The longest side of the atlas, checked before the bake allocates it. */
@@ -215,21 +231,24 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		throw new RangeError(
 			`bakeImpostorAtlas() would write a ${width} by ${height} atlas, past ${MAX_SIDE} texels a side.`,
 		);
-	const center: [number, number, number] = [
-		(min[0] + max[0]) / 2,
-		(min[1] + max[1]) / 2,
-		(min[2] + max[2]) / 2,
-	];
-	// The widest horizontal reach of the bounds, which the card's width holds.
+	if (!(max[1] > 0))
+		throw new RangeError(
+			'bakeImpostorAtlas() got bounds that lie below the object’s origin. A card stands on the origin, as its mesh does, so give an object that reaches above it.',
+		);
+	// The card stands on the object's origin and turns about its vertical axis, as the mesh does, so
+	// every view centres on that axis, halfway up to the object's top.
+	const top = max[1];
+	const center: [number, number, number] = [0, top / 2, 0];
+	// The widest horizontal reach of the bounds from the axis, which the card's width holds.
 	let reach = 1e-6;
 	for (const x of [min[0], max[0]])
-		for (const z of [min[2], max[2]])
-			reach = Math.max(reach, Math.hypot(x - center[0], z - center[2]));
-	const objectHeight = max[1] - min[1];
+		for (const z of [min[2], max[2]]) reach = Math.max(reach, Math.hypot(x, z));
+	// The radius of the sphere about the view's middle that holds the bounds. Every view's picture
+	// is that sphere's height, so no view cuts the object, and every view stores depth over its
+	// width, so a stored depth of one half lies on the card's plane in every view and one figure
+	// turns the stored depth back into world units.
+	const radius = Math.hypot(reach, Math.max(top / 2, top / 2 - min[1]));
 	const works = parts.map((part) => work(part));
-	const corners: [number, number, number][] = [];
-	for (const x of [min[0], max[0]])
-		for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
 	// The views draw at the samples' grid, which `resolve` then folds into the atlas's texels.
 	const fine = texels * samples;
 	const fineWidth = width * samples;
@@ -237,6 +256,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	const color = new Uint8Array(fineWidth * fineHeight * 4);
 	const surface = new Uint8Array(fineWidth * fineHeight * 4);
 	const depth = new Float32Array(fineWidth * fineHeight);
+	const roughness = new Uint8Array(fineWidth * fineHeight);
 	const direction: [number, number, number] = [0, 0, 0];
 	const right: [number, number, number] = [0, 0, 0];
 	const up: [number, number, number] = [0, 0, 0];
@@ -250,18 +270,6 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	for (let frame = 0; frame < atlas.columns * atlas.rows; frame++) {
 		frameDirection(frame, atlas, direction);
 		viewFrame(direction, right, up);
-		// The depth of the object's nearest and farthest point along this view.
-		let near = -Number.POSITIVE_INFINITY;
-		let far = Number.POSITIVE_INFINITY;
-		for (const corner of corners) {
-			const at =
-				(corner[0] - center[0]) * direction[0] +
-				(corner[1] - center[1]) * direction[1] +
-				(corner[2] - center[2]) * direction[2];
-			if (at > near) near = at;
-			if (at < far) far = at;
-		}
-		const span = Math.max(near - far, 1e-6);
 		const left = (frame % atlas.columns) * fine;
 		// The first cell is the top left, and the atlas's first row of texels is at v = 0.
 		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * fine;
@@ -278,31 +286,48 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			texels: fine,
 			center,
 			reach,
-			pictureHeight: Math.hypot(2 * reach, objectHeight),
-			near,
-			span,
+			pictureHeight: 2 * radius,
+			near: radius,
+			span: 2 * radius,
 		};
 		for (const part of works)
-			draw(part, cell, direction, right, up, depth, color, surface, scratch);
+			draw(part, cell, direction, right, up, depth, color, surface, roughness, scratch);
 	}
 	const resolved =
-		samples === 1
-			? { color, surface }
-			: resolve(color, surface, depth, width, height, samples, texels);
+		samples === 1 ? { color, surface } : resolve(color, surface, depth, width, height, samples);
+	for (let bottom = 0; bottom < height; bottom += texels)
+		for (let left = 0; left < width; left += texels) {
+			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
+			for (let ring = 0; ring < EDGE_RINGS; ring++)
+				fillEdge(resolved.color, resolved.surface, width, left, bottom, texels);
+		}
 	return {
 		atlas,
 		color: { width, height, data: resolved.color },
 		surface: { width, height, data: resolved.surface },
-		size: [2 * reach, objectHeight],
-		room: Math.hypot(2 * reach, objectHeight) / objectHeight,
-		depth: Math.max(max[0] - min[0], max[2] - min[2]),
+		size: [2 * reach, top],
+		room: (2 * radius) / top,
+		depth: 2 * radius,
+		roughness: meanRoughness(roughness, depth),
 	};
+}
+
+/** The mean roughness of the samples that the object covers in every view, or 1 for none. */
+function meanRoughness(roughness: Uint8Array, depth: Float32Array): number {
+	let sum = 0;
+	let covered = 0;
+	for (let at = 0; at < depth.length; at++)
+		if ((depth[at] as number) > Number.NEGATIVE_INFINITY) {
+			sum += roughness[at] as number;
+			covered++;
+		}
+	return covered === 0 ? 1 : sum / (covered * 255);
 }
 
 /**
  * Folds each square of `samples` by `samples` drawn texels into one texel of the atlas. A texel
  * keeps the linear mean color, the mean normal and the mean depth of the samples that the object
- * covers, and the mean coverage of all its samples, an uncovered one counting as none.
+ * covers, and the share of all its samples that the object covers as its coverage.
  */
 function resolve(
 	color: Uint8Array,
@@ -311,7 +336,6 @@ function resolve(
 	width: number,
 	height: number,
 	samples: number,
-	texels: number,
 ): { color: Uint8Array; surface: Uint8Array } {
 	const outColor = new Uint8Array(width * height * 4);
 	const outSurface = new Uint8Array(width * height * 4);
@@ -324,7 +348,6 @@ function resolve(
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
 			let covered = 0;
-			let coverage = 0;
 			let r = 0;
 			let g = 0;
 			let b = 0;
@@ -338,7 +361,6 @@ function resolve(
 					if (!((depth[at] as number) > Number.NEGATIVE_INFINITY)) continue;
 					const t4 = at * 4;
 					covered++;
-					coverage += (color[t4 + 3] as number) / 255;
 					r += srgbToLinear((color[t4] as number) / 255);
 					g += srgbToLinear((color[t4 + 1] as number) / 255);
 					b += srgbToLinear((color[t4 + 2] as number) / 255);
@@ -355,42 +377,39 @@ function resolve(
 			outColor[t4] = linearToSrgb(r / covered);
 			outColor[t4 + 1] = linearToSrgb(g / covered);
 			outColor[t4 + 2] = linearToSrgb(b / covered);
-			outColor[t4 + 3] = Math.round((coverage / all) * 255);
+			outColor[t4 + 3] = Math.round((covered / all) * 255);
 			const length = Math.hypot(sum[0], sum[1], sum[2]) || 1;
 			encodeImpostorSurface(
 				[sum[0] / length, sum[1] / length, sum[2] / length],
 				far / covered,
-				coverage / all,
+				covered / all,
 				out,
 			);
 			outSurface.set(out, t4);
 		}
-	for (let bottom = 0; bottom < height; bottom += texels)
-		for (let left = 0; left < width; left += texels) {
-			keepCover(outColor, outSurface, width, left, bottom, texels);
-			for (let ring = 0; ring < EDGE_RINGS; ring++)
-				fillEdge(outColor, outSurface, width, left, bottom, texels);
-		}
 	return { color: outColor, surface: outSurface };
 }
-
-/** The coverage at or past which a card that cuts out at the default cutoff keeps a point. */
-const CUT = 128;
 
 /** The rings of empty texels around the object that take its neighbours' color. */
 const EDGE_RINGS = 2;
 
-/** The points on each side of a texel at which the coverage step reads a view's filtered coverage. */
-const COVER_POINTS = 4;
+/**
+ * The steps of the plastic number's two-dimensional sequence (Roberts' R2), which spreads the
+ * thresholds of neighbouring texels evenly from 0 to 1.
+ */
+const SPREAD_X = 0.7548776662466927;
+const SPREAD_Y = 0.5698402909980532;
 
 /**
- * Scales one view's coverage so that the card, cut out at one half, covers as much of the view as
- * the object does, as coverage-preserving mipmaps do. The card reads its coverage through a
- * bilinear filter, which thins a scattered pattern, so the step measures the cut's cover at a grid
- * of points between the texels as that filter reads them, with no coverage past the view's edge.
- * The scale puts the cut at the point that ranks at the object's covered share.
+ * Turns one view's coverage into whole texels. A texel stays covered when its coverage passes a
+ * threshold that an even sequence spreads over the view, and is empty otherwise, with its color
+ * kept. So each part of the view keeps the object's cover there: a sparse rim stays a scatter of
+ * texels as wide as the object, and a dense core keeps its gaps. A card that cuts out at one half
+ * or fades by alpha to coverage then covers the share of each part that the object does, where a
+ * texel the object covers only in part would draw whole or not at all. Every view takes the same
+ * thresholds, so a texel that two views cover alike draws alike in both.
  */
-export function keepCover(
+export function spreadCover(
 	color: Uint8Array,
 	surface: Uint8Array,
 	width: number,
@@ -398,40 +417,13 @@ export function keepCover(
 	bottom: number,
 	texels: number,
 ): void {
-	let sum = 0;
-	for (let y = bottom; y < bottom + texels; y++)
-		for (let x = left; x < left + texels; x++) sum += color[(y * width + x) * 4 + 3] as number;
-	if (sum === 0) return;
-	const alpha = (x: number, y: number): number =>
-		x < 0 || y < 0 || x >= texels || y >= texels
-			? 0
-			: (color[((bottom + y) * width + left + x) * 4 + 3] as number);
-	const side = texels * COVER_POINTS;
-	const points = new Float32Array(side * side);
-	let count = 0;
-	for (let py = 0; py < side; py++) {
-		// A point's place in texels, measured from the first texel's middle.
-		const fy = (py + 0.5) / COVER_POINTS - 0.5;
-		const y0 = Math.floor(fy);
-		const ty = fy - y0;
-		for (let px = 0; px < side; px++) {
-			const fx = (px + 0.5) / COVER_POINTS - 0.5;
-			const x0 = Math.floor(fx);
-			const tx = fx - x0;
-			const low = alpha(x0, y0) * (1 - tx) + alpha(x0 + 1, y0) * tx;
-			const high = alpha(x0, y0 + 1) * (1 - tx) + alpha(x0 + 1, y0 + 1) * tx;
-			const value = low * (1 - ty) + high * ty;
-			if (value > 0) points[count++] = value;
-		}
-	}
-	const wanted = Math.min(count, Math.round((sum / 255) * COVER_POINTS * COVER_POINTS));
-	if (wanted === 0) return;
-	const ranked = points.subarray(0, count).sort();
-	const scale = CUT / (ranked[count - wanted] as number);
-	for (let y = bottom; y < bottom + texels; y++)
-		for (let x = left; x < left + texels; x++) {
-			const t4 = (y * width + x) * 4 + 3;
-			const kept = Math.min(255, Math.round((color[t4] as number) * scale));
+	for (let y = 0; y < texels; y++)
+		for (let x = 0; x < texels; x++) {
+			const t4 = ((bottom + y) * width + left + x) * 4 + 3;
+			const coverage = color[t4] as number;
+			if (coverage === 0 || coverage === 255) continue;
+			const threshold = 255 * ((0.5 + x * SPREAD_X + y * SPREAD_Y) % 1);
+			const kept = coverage > threshold ? 255 : 0;
 			color[t4] = kept;
 			surface[t4] = kept;
 		}
@@ -518,6 +510,11 @@ function work(part: ImpostorBakePart): Work {
 		throw new RangeError(
 			'bakeImpostorAtlas() got a part with a map but no texture coordinates. Give `uvs`.',
 		);
+	const roughness = part.roughness ?? 1;
+	if (!(roughness >= 0 && roughness <= 1))
+		throw new RangeError(
+			`bakeImpostorAtlas() got a part with a roughness of ${roughness}. Give one from 0 to 1.`,
+		);
 	return {
 		positions: part.positions,
 		normals: part.normals
@@ -532,6 +529,7 @@ function work(part: ImpostorBakePart): Work {
 		tint: part.tint ?? [1, 1, 1],
 		alphaCutoff: part.alphaCutoff ?? 0.5,
 		doubleSided: part.doubleSided ?? false,
+		roughness: Math.round(roughness * 255),
 	};
 }
 
@@ -603,6 +601,7 @@ function draw(
 	depth: Float32Array,
 	color: Uint8Array,
 	surface: Uint8Array,
+	roughness: Uint8Array,
 	scratch: Scratch,
 ): void {
 	const { positions, normals, uvs, colors, colorStride, indices } = part;
@@ -628,8 +627,8 @@ function draw(
 			((sx[2] as number) - (sx[0] as number)) * ((sy[1] as number) - (sy[0] as number));
 		if (area === 0) continue;
 		// The eye looks along the opposite of the direction, so a triangle that faces it has a
-		// positive area. A part that draws both sides draws the rest. A surface keeps the mesh's own
-		// normal on both sides, as the engine's materials do.
+		// positive area. A part that draws both sides draws the rest, and a back face's normal turns
+		// toward the eye, as the engine's materials turn it, so the card lights it as the mesh does.
 		const back = area < 0;
 		if (back && !part.doubleSided) continue;
 		const minX = Math.max(
@@ -699,7 +698,7 @@ function draw(
 					(normals[ia * 3 + 2] as number) * w0 +
 					(normals[ib * 3 + 2] as number) * w1 +
 					(normals[ic * 3 + 2] as number) * w2;
-				const length = Math.hypot(nr, ng, nb) || 1;
+				const length = (back ? -1 : 1) * (Math.hypot(nr, ng, nb) || 1);
 				nr /= length;
 				ng /= length;
 				nb /= length;
@@ -742,19 +741,22 @@ function draw(
 					b *= rgb[2];
 					if (part.coverage !== undefined) coverage = sampleMapBlue(part.coverage, u, v);
 				}
+				// A point that passes the part's cutoff draws whole on the mesh, so it covers its sample
+				// whole.
 				if (coverage < part.alphaCutoff) continue;
 				depth[at] = z;
+				roughness[at] = part.roughness;
 				// The color is stored in sRGB; the tint is linear, so multiply it there.
 				const t4 = at * 4;
 				color[t4] = linearToSrgb(r * tintR);
 				color[t4 + 1] = linearToSrgb(g * tintG);
 				color[t4 + 2] = linearToSrgb(b * tintB);
-				color[t4 + 3] = Math.round(Math.max(0, Math.min(1, coverage)) * 255);
+				color[t4 + 3] = 255;
 				// The depth runs from 0 at the view's front, the largest z, to 1 at its back.
 				encodeImpostorSurface(
 					[nr, ng, nb],
 					Math.max(0, Math.min(1, (cell.near - z) / cell.span)),
-					coverage,
+					1,
 					sample,
 				);
 				surface[t4] = sample[0] as number;

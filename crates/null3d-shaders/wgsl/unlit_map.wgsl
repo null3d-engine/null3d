@@ -199,7 +199,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    alpha = alpha_coverage(alpha, fwidth(alpha), m.emissive.w);
+    alpha = alpha_coverage(alpha, fwidth(alpha), m.emissive.w, m.coverage_shift);
     if alpha <= 0.0 {
         discard;
     }
