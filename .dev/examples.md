@@ -620,6 +620,16 @@ scene hands it.
 - The held frame, 6 seconds in, stands inside the hall. Hold mode meters its one frame and takes the result at once, so the image test shows the adapted hall.
 - The walk stops at each end and turns there, with each leg eased, so the eye's change shows while the view holds still.
 
+## The sea-of-cloud demo
+
+`sea-of-cloud: Sunset timelapse` shows the physical sky's volumetric cloud tier through an evening ([D-297](decisions/D-297-volumetric-clouds.md)). A timelapse clock runs from late afternoon to the end of the blue hour at 120 times real speed, and loops. The camera stands at 2,200 m and looks toward the sunset under the cloud layer; a drag turns the view in place.
+
+- The sketch asks for 64 cloud steps on every preset. Low and Medium draw the flat layer, and WebGL2 and compatibility mode stop at Medium, so without the request those paths would show no volume. The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
+- `timeOfDay` gives the sun, the moon, the stars and the exposure. The sketch opens the exposure by up to 3.5 stops from just before sunset to the blue hour's end, as a timelapse camera does, because the sky past sunset falls faster than the hour's exposure rises.
+- The clouds' drift is a clock of its own, which the cloud speed slider advances, and the sky's `cloudSpeed` stays fixed. A change of speed therefore never makes the field jump. The clock wraps where the drift has moved the noise field by whole tiles in every axis, so the wrap never shows.
+- The tier's layer has a fixed depth, so the thickness slider sets `cloudDensity`, and growth is a slow rise and fall of the cover and density that thins the clouds after sunset. The size slider divides `cloudScale`, and the haze slider sets the sky's `haze`.
+- The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
+
 ## The bounce-light demo's room
 
 `bounce-light: Red and green room` shows one bounce of screen-space light. A red wall at the left and a green wall at the right throw their color onto the gray floor and back wall ([D-284](decisions/D-284-screen-space-bounce-light.md)).
@@ -1172,7 +1182,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |
