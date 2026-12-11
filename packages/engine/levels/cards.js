@@ -31,7 +31,7 @@ export const CARD_WIDTH_SHARE = 0.45;
  * The share of its reach by which a card's growth point lies outward of its middle. A grown card
  * then moves toward the crown's middle by that share of its extra reach, so the outline holds.
  */
-export const CARD_PULL = 0.5;
+export const CARD_PULL = 0.4;
 
 /**
  * The band over which a card past the keep share shrinks away, as a share of the keep share: a
@@ -500,10 +500,6 @@ export function planCards(positions, indices, options = {}) {
 	const record = new Float32Array(vertexCount * 4);
 	for (let v = 0; v < vertexCount; v++) record.set(positions.subarray(v * 3, v * 3 + 3), v * 4);
 	const growth = 1 / Math.sqrt(floor);
-	// The crown's half sides, each at least a thousandth of the longest, for the direction away
-	// from the middle in the crown's own proportions.
-	const longest = Math.max(...extent);
-	const half = extent.map((side) => Math.max(side, longest * 1e-3) / 2);
 	const indexOut = new Uint32Array(indices.length);
 	let at = 0;
 	for (const t of fixed) {
@@ -515,14 +511,12 @@ export function planCards(positions, indices, options = {}) {
 	const ends = new Uint32Array(cards.length);
 	order.forEach((c, r) => {
 		const card = /** @type {Card} */ (cards[c]);
-		// The gradient of the crown's ellipsoid at the card's middle: outward in its proportions.
+		// Straight out from the crown's middle through the card's middle.
 		const away = card.middle.map((v, k) => v - /** @type {number} */ (centre[k]));
-		const out = away.map((v, k) => v / /** @type {number} */ (half[k]) ** 2);
-		const length = gap(out, 0, [0, 0, 0], 0);
+		const depth = gap(away, 0, [0, 0, 0], 0);
 		let anchor = card.middle;
-		if (length > 0) {
-			const unit = out.map((v) => v / length);
-			const depth = away.reduce((sum, v, k) => sum + v * /** @type {number} */ (unit[k]), 0);
+		if (depth > 0) {
+			const unit = away.map((v) => v / depth);
 			const offset =
 				growth > 1
 					? Math.min(CARD_PULL * card.reach, depth / (growth - 1))

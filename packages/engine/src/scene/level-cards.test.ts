@@ -160,7 +160,7 @@ describe('the thinning plan', () => {
 		}
 	});
 
-	test('places each growth point outward of its card by half its reach, never past the middle', () => {
+	test('places each growth point straight out from the crown by a share of its card reach, never past the middle', () => {
 		const found = findCards(crown.positions, crown.indices);
 		const growth = 1 / Math.sqrt(plan.floor);
 		const low = [Infinity, Infinity, Infinity];
@@ -177,6 +177,11 @@ describe('the thinning plan', () => {
 			const anchor = [0, 1, 2].map((k) => plan.record[v * 4 + k] as number);
 			const offset = Math.hypot(...anchor.map((a, k) => a - (card.middle[k] as number)));
 			expect(offset).toBeLessThanOrEqual(CARD_PULL * card.reach + 1e-5);
+			// The growth point lies on the line from the crown's middle through the card's middle.
+			const out = card.middle.map((m, k) => m - (centre[k] as number));
+			const step = anchor.map((a, k) => a - (card.middle[k] as number));
+			const dot = out.reduce((sum, o, k) => sum + o * (step[k] as number), 0);
+			expect(dot).toBeCloseTo(Math.hypot(...out) * offset, 4);
 			// Grown to the most, the card's middle stays on its own side of the crown's middle.
 			const moved = card.middle.map(
 				(m, k) => (anchor[k] as number) + (m - (anchor[k] as number)) * growth,

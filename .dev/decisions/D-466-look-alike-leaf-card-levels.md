@@ -1,6 +1,6 @@
 # D-466: Leaf-card levels that look like their plant
 
-Status: accepted. Built: the rank, the record, the keep share in the Rust core and the culling shader, the card switch, the thinning in every mesh template and in custom materials, the loader's card data, the asset tool's card step, the card plan of meshes made in code, and the Island's and Creek's builds of their full leaves. Pending: the measurements against the prototype's, the cost runs on the Island and Creek, the redrawn pictures and the docs pages. The prototype on branch `hiddentao/island-leaf-thinning-prototype` (`3522c2e3d`) did the thinning in the Island's wind material alone.
+Status: accepted. Built: the rank, the record, the keep share in the Rust core and the culling shader, the card switch, the thinning in every mesh template and in custom materials, the loader's card data, the asset tool's card step, the card plan of meshes made in code, and the Island's and Creek's builds of their full leaves, the docs pages, and the measurements against the prototype's. Pending: the cost runs on the Island and Creek, and the redrawn pictures. The prototype on branch `hiddentao/island-leaf-thinning-prototype` (`3522c2e3d`) did the thinning in the Island's wind material alone.
 
 Summary: A mesh of leaf cards draws fewer of its own cards as it gets smaller on the screen. The engine keeps a share of the cards from the object's size on the screen, shrinks each dropped card away to a point over a band, and grows the kept cards so the crown keeps its cover. Its lower levels are prefixes of one rank order, which switch in only once the shader has shrunk every card they drop. In the prototype, no plant stepped by more than the full leaves' own noise (3.5 to 4.6 points of mass), where the group cards stepped by 8 to 20 points.
 
@@ -48,6 +48,36 @@ The cards' size against the crown's, from the pinned Island files: the median ca
 | Olive | 520 | 0.86 m | 8.1 x 4.1 x 7.7 m | 0.11 |
 | Holm oak | 1,318 | 1.02 m | 10.3 x 7.2 x 9.5 m | 0.11 |
 
+The engine's runs use the same machine and page, the Island's files from this record's card step, and a start of 12 pixels. The page pins the render scale, turns the governor off and draws every distance in one load. It skips the sky pixels within the final pass's dither, which on WebGL2 alone added about three times the crown's mass. WebGL2 then draws the olive's full leaves within 1% of WebGPU's covered pixels and 7% of its mass, at 220 m and 280 m.
+
+A step is the change between neighbouring distances 5 m apart. A drift is thinning against the full leaves at one distance.
+
+| Plant | Full leaves, largest step: mass, luminance | Thinning against full leaves, largest step | Largest mass drift | Largest cover drift | Triangles at 300 m, full to thinned |
+| --- | --- | --- | --- | --- | --- |
+| Stone pine | 3.4%, 2.7 | 3.0 points, 2.0 luminance | +7.5% at 245 m | +2.4% at 215 m | 7,158 to 4,878 |
+| Olive | 3.5%, 2.7 | 2.6 points, 2.7 luminance | -6.0% at 295 m | -4.6% at 255 m | 5,469 to 1,301 |
+| Holm oak | 2.6%, 2.9 | 1.1 points, 1.8 luminance | -2.2% at 295 m | -2.9% at 285 m | 13,239 to 3,642 |
+| Cypress | 2.6%, 2.8 | 0.9 points, 1.8 luminance | +7.6% at 280 m | +9.5% at 290 m | 17,969 to 9,342 |
+| Oleander, up to its far card at 70 m | 0.8%, 2.3 | 1.6 points, 0.7 luminance | +3.3% at 70 m | +2.9% at 70 m | no level by 70 m |
+
+No plant steps by more than its full leaves' own noise where the Island draws it. Past its far card, the oleander is a crown of under 300 pixels. There it steps by 4.5 points and 9.0 luminance, against its full leaves' 4.5% and 5.8, and covers 12.6% more at 300 m. Its full leaves' flowers fade into the leaves there, and the grown cards keep them pink.
+
+The stone pine's needle mats stay at every share, so its far triangles fall least.
+
+The growth point sets the far crowns' mass. Each trial built the Island's files again and drew each plant every 20 m from 100 m to 300 m. A cell gives the largest drift of thinning's mass from the full leaves', and its distance.
+
+| Growth point | Stone pine | Olive | Holm oak | Cypress | Oleander |
+| --- | --- | --- | --- | --- | --- |
+| The card's middle | +17.3% at 300 m | +14.1% at 280 m | +15.8% at 300 m | +16.8% at 260 m | not drawn |
+| Out along the crown box's ellipsoid, 0.5 of the reach | -5.4% at 300 m | -13.9% at 260 m | -6.6% at 300 m | -4.3% at 200 m | not drawn |
+| Straight out, 0.5 of the reach, as the prototype | +5.5% at 240 m | -9.1% at 300 m | -5.2% at 300 m | +5.2% at 280 m | -13.1% at 240 m |
+| Straight out, 0.3 of the reach | +8.3% at 300 m | +5.9% at 180 m | +3.0% at 300 m | +9.8% at 300 m | +6.2% at 120 m |
+| Straight out, 0.4 of the reach | +6.7% at 300 m | -4.8% at 300 m | -1.5% at 280 m | +7.6% at 280 m | -7.3% at 240 m |
+
+The ellipsoid's rule pointed most cards of a wide, low crown up or down, so the grown cards flattened its top. A larger pull makes the far crown lighter: the prototype's olive drifted +11%, -5% and -20% at 260 m with pulls of 0, 0.5 and 1. A pull of 0.4 straight out gives the smallest worst drift, 7.6%, against 9.8% at 0.3 and 13.1% at 0.5.
+
+The demos' views against main differ in leaf detail alone, at 1,600 by 900 pixels on the High preset; main also lacks this branch's far cards. The Island's road drive at route times 130 s and 165 s differs in 24.1% and 20.1% of its pixels by more than 8 levels. Its mean luminance stays within 0.4 levels. The Creek's opening view differs in 8.9%, within 0.6 levels, and Plants in wind's in 0.1%, with its triangles within 0.2% of main's.
+
 ## Look
 
 Thinning looks better: it keeps the full crown's look out to the far card with no step, where the group cards step at their switches and look lighter and blurrier. The group cards cost less, by about half the triangles and 2.5 to 4.5 ms of GPU time in the cleanest runs. Hard rule 40 takes the better look; the cost runs below find the cheapest thinning that keeps it.
@@ -56,7 +86,7 @@ Thinning looks better: it keeps the full crown's look out to the far card with n
 
 **The rank.** A tool finds the cards of a mesh: the pieces of triangles that share vertices, each a quad, a folded quad or a tent of four triangles. It orders them by farthest-point sampling over their middles: the first card is the one nearest the middle of the cards' box, and each next card is the one farthest from every card before it. Every leading share of the order then spreads evenly over the crown. The order is exact and fast: a grid of the middles and a heap of each card's distance to the ranked set, where a new card updates only the cards within the largest distance left, which takes about n log n steps in place of the prototype's n squared. The pieces that are not cards, such as a pine's needle pads or a branch, rank first and stay at every share.
 
-**The record.** Each vertex holds a card record of four values: the card's anchor and its rank, the card's place in the order over the card count, times 65,536 and capped under it. The record takes the vertex attribute that a morphed mesh's morph data takes, at location 8, so a mesh holds one or the other; a `CARDS` bit in the vertex format says which. It is stored as floats, or as whole 16-bit numbers where the positions are quantized, in the positions' own steps. The anchor lies outward of the card's middle, away from the crown's middle, by half the card's reach, and no farther than keeps the card's middle from passing the crown's middle at the largest growth. The direction is measured in the crown box's own proportions, so a column's cards pull toward its axis. Each mesh also holds the median card size and its floor, the least share it keeps.
+**The record.** Each vertex holds a card record of four values: the card's anchor and its rank, the card's place in the order over the card count, times 65,536 and capped under it. The record takes the vertex attribute that a morphed mesh's morph data takes, at location 8, so a mesh holds one or the other; a `CARDS` bit in the vertex format says which. It is stored as floats, or as whole 16-bit numbers where the positions are quantized, in the positions' own steps. The anchor lies on the line from the crown's middle through the card's middle, outward of the card's middle by 0.4 of the card's reach, and no farther than keeps the card's middle from passing the crown's middle at the largest growth. Each mesh also holds the median card size and its floor, the least share it keeps.
 
 **The thinning, in the vertex shader.** With `k` the object's keep share and `r` the vertex's rank:
 
@@ -64,7 +94,7 @@ Thinning looks better: it keeps the full crown's look out to the far card with n
 - The cards still drawn cover a share `drawn = min(1, k + 0.3714 (min(k / 0.7, 1) - k))`, and every card grows by `grow = keep / sqrt(drawn)`.
 - The vertex moves to `anchor + (position - anchor) * grow`.
 
-Growing about the anchor moves a grown card's middle toward the crown's middle by half its extra reach, as the prototype's pull of one half does, so the outline holds. A dropped card shrinks to its anchor, inside its own reach. A piece that is not a card holds its own position as anchor and rank 0, so it never moves. A material's own vertex offset, such as the wind, adds to the thinned position and reads the vertex as the mesh holds it.
+Growing about the anchor moves a grown card's middle toward the crown's middle by 0.4 of its extra reach, so the outline holds. The trials of the growth point in the data set that pull. A dropped card shrinks to its anchor, inside its own reach. A piece that is not a card holds its own position as anchor and rank 0, so it never moves. A material's own vertex offset, such as the wind, adds to the thinned position and reads the vertex as the mesh holds it.
 
 **The keep share, in the Rust core.** The level rule (`null3d_core::levels`) holds a card factor, `cards = height * |p11| / (2 * pixels)`, from the render height, the field of view and the render scale, with `pixels` the new quality setting `cardThinning` times the preset's own `lodThreshold`: the pixels that a median card spans where thinning starts. The governor's raise of the threshold stays out of the factor, so a step of the governor never thins every plant at once; it raises only the other levels' threshold. The distance is the camera's distance to the nearest point of the copy's bounding sphere, or 1 for an orthographic camera, whose scale alone sets a card's size. The keep share is `k = clamp((size * scale * cards / (bias * distance))^2, floor, 1)`, with `size` the median card in the mesh's units, `scale` the copy's scale and `bias` its level bias. A median card then spans `pixels` from there on, and the kept cards per pixel of crown stay even. A start of 0 turns thinning off. The prototype's start of 12 pixels is the presets' value until the cost runs set it.
 
