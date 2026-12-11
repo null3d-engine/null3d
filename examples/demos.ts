@@ -523,6 +523,21 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 180,
 	},
 	{
+		name: 'sea-of-cloud',
+		group: 'Light, materials and effects',
+		sketch: new URL('./sea-of-cloud/sketch.ts', import.meta.url),
+		code: 'sea-of-cloud/',
+		title: 'Volumetric clouds',
+		scene: 'Sunset timelapse',
+		summary:
+			"An evening runs as a timelapse under the sky's volumetric clouds. The physical sky reddens the low sun and raises the earth's shadow, and the clouds catch its light on their tops while their bases stay in shade. The wind carries them, and they swell and fade, then thin after sunset. The panel sets the hour, the timelapse's speed, and the clouds' speed, thickness, cover and growth.",
+		controls: [],
+		hold: 2,
+		// The held frame marches the clouds on every preset, so a software GPU's capture runs long,
+		// as the atmosphere demo's does.
+		timeoutSeconds: 180,
+	},
+	{
 		name: 'contact-shadows',
 		group: 'Light, materials and effects',
 		sketch: new URL('./contact-shadows/sketch.ts', import.meta.url),
