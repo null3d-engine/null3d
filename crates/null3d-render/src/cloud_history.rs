@@ -14,6 +14,8 @@
 //! finds where the last frame saw a pixel's direction through the last frame's view and
 //! projection, and reads the history there. A camera that moves without turning sees the same
 //! clouds in the same pixels. One that turns reads the history at the place the clouds moved to.
+//! Clouds that drift, as they do while a sketch moves the sky's time, moved across the sky since
+//! the last frame, so the step first takes their drift back along the flat layer's place.
 //!
 //! [`CloudHistoryState`] decides how much of the history each frame keeps. A frame that changes
 //! nothing adds its march at the share of one frame in all those blended so far, so the history
@@ -24,6 +26,13 @@
 //! within a few frames and shows no trail. The share then falls again once the turn stops. New
 //! clouds after a steady history start it again, since the old clouds would linger at any share;
 //! clouds that change in every frame keep a few frames, as a turn does.
+//!
+//! Drifting clouds are the same clouds, moved, and they never settle. A still view under them
+//! marches one block of pixels in four in each frame, and the other pixels keep their history,
+//! moved with the drift, so four frames march every pixel once at a quarter of the cost. Each
+//! pixel's history then averages up to 16 of its marches. A drift too fast for that, more than a
+//! pixel in a frame, marches every pixel and keeps a few frames, as a turn does, and a jump of the
+//! sky's time counts as new clouds.
 //!
 //! The step writes one of two histories, the kept targets of the frame graph, and reads the other.
 //! Its pipelines, its uniform block and the bind groups of the histories belong to the background
@@ -50,6 +59,28 @@ pub(crate) const SETTLED_FRAMES: u32 = 64;
 
 /// The most frames that a history averages while the camera turns or the clouds change.
 pub(crate) const MOVING_FRAMES: u32 = 4;
+
+/// The most marches of each pixel that a history averages while a still view's clouds drift.
+pub(crate) const DRIFTING_FRAMES: u32 = 16;
+
+/// The frames that march every pixel once while a still view's clouds drift, as `cloud_volume.wgsl`
+/// takes its blocks in turn (`CLOUD_TURNS`).
+const TURNS: u32 = 4;
+
+/// The most pixels that drifting clouds may cross in a frame while a still view marches its pixels
+/// in turns. Each pixel's history then lags its own clouds by a few such frames at most, which the
+/// drift's correction leaves well under a pixel.
+const DRIFT_PIXELS: f32 = 1.0;
+
+/// The most pixels that a change of the sky's time may move the clouds in a frame and still count
+/// as their drift. A larger change, such as a sketch that sets another time, brings new clouds.
+const JUMP_PIXELS: f32 = 16.0;
+
+/// The noise field's texels in one unit of the flat layer's pattern at a cloud scale of 1, and
+/// those that the clouds drift across in a second at a cloud speed of 1: `cloud_volume.wgsl`'s
+/// `CLOUD_PATTERN_TEXELS` and `CLOUD_DRIFT_TEXELS`.
+const PATTERN_TEXELS: f32 = 14400.0;
+const DRIFT_TEXELS: f32 = 8000.0;
 
 /// The steps of the reference march, which a development build draws to measure the clouds
 /// against, far more than any preset spends.
@@ -98,6 +129,27 @@ impl CloudSource {
         Self { place, ..self }
     }
 
+    /// How far the clouds moved from these clouds to `next` along each axis of the flat layer's
+    /// place `d.xz / d.y`, when `next` differs from them only by the sky's time, as drifting clouds
+    /// do. The march's field moves by the drift at every height of its slab, which moves the clouds
+    /// along the place by the drift over the plane's distance: exactly at the flat layer's plane, in
+    /// the middle of the slab, and a little more or less at its floor and its ceiling. `None` for
+    /// clouds that did not move, and for any other change.
+    fn drift_to(&self, next: &Self) -> Option<f32> {
+        let from = self.background.cloud_clock()?;
+        let to = next.background.cloud_clock()?;
+        let moved = Self {
+            background: self.background.at_time(to.time),
+            ..*self
+        };
+        if from.time == to.time || moved != *next {
+            return None;
+        }
+        let elevation = 1.0 + (0.1 - 1.0) * to.elevation;
+        let drift = (to.time - from.time) * to.speed * DRIFT_TEXELS;
+        Some(drift * elevation / (to.scale * PATTERN_TEXELS).max(f32::MIN_POSITIVE))
+    }
+
     /// True when `next` differs from these clouds only by a short step of the physical sky's
     /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
     /// changes as little as a turn changes the clouds that a pixel sees.
@@ -135,6 +187,55 @@ pub(crate) struct CloudView {
     pub(crate) canvas: (u32, u32),
 }
 
+/// The points across each side of the view at which [`CloudView::drift_pixels`] measures the drift.
+const DRIFT_SAMPLES: u16 = 5;
+
+impl CloudView {
+    /// The most pixels of the drawn corner that clouds at the flat layer's plane cross for a step
+    /// of `drift` along each axis of its place: the most among a grid of points over the view, and
+    /// at the zenith when the view holds it, where the clouds overhead cross the most pixels.
+    /// `to_direction` is the inverse of the view's matrix.
+    fn drift_pixels(&self, to_direction: &Mat4, drift: f32) -> f32 {
+        let half = [self.size.0 as f32 * 0.5, self.size.1 as f32 * 0.5];
+        let pixel = |d: [f32; 3]| {
+            let clip = apply(&self.view_proj, [d[0], d[1], d[2], 0.0]);
+            (clip[3] > 0.0).then(|| [clip[0] / clip[3] * half[0], clip[1] / clip[3] * half[1]])
+        };
+        let crossed = |d: [f32; 3]| {
+            if d[1] <= 0.0 {
+                return 0.0;
+            }
+            let then = [d[0] + drift * d[1], d[1], d[2] + drift * d[1]];
+            match (pixel(d), pixel(then)) {
+                (Some(now), Some(then)) => (now[0] - then[0]).hypot(now[1] - then[1]),
+                _ => f32::INFINITY,
+            }
+        };
+        let last = f32::from(DRIFT_SAMPLES - 1);
+        let mut most: f32 = 0.0;
+        for row in 0..DRIFT_SAMPLES {
+            for column in 0..DRIFT_SAMPLES {
+                let ndc = [
+                    f32::from(column) / last * 2.0 - 1.0,
+                    f32::from(row) / last * 2.0 - 1.0,
+                ];
+                let p = apply(to_direction, [ndc[0], ndc[1], 0.5, 1.0]);
+                most = most.max(crossed([p[0] / p[3], p[1] / p[3], p[2] / p[3]]));
+            }
+        }
+        if pixel([0.0, 1.0, 0.0]).is_some_and(|at| at[0].abs() <= half[0] && at[1].abs() <= half[1])
+        {
+            most = most.max(crossed([0.0, 1.0, 0.0]));
+        }
+        most
+    }
+}
+
+/// The column-major matrix `m` applied to `v`.
+fn apply(m: &Mat4, v: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|row| (0..4).map(|column| m[column * 4 + row] * v[column]).sum())
+}
+
 /// One frame of the step, as the frame builder works it out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CloudFrame {
@@ -148,8 +249,15 @@ pub(crate) struct CloudFrame {
     /// The share of this frame's march in the history, from just above 0 to 1.
     share: f32,
     orthographic: bool,
+    /// How far the clouds drifted since the last frame along each axis of the flat layer's place.
+    drift: f32,
     /// The frame's place in the sequence of starts.
     sequence: u32,
+    /// The frames that march every pixel once, and this frame's turn among them.
+    turns: u32,
+    turn: u32,
+    /// The frame's number among the frames that the step marched.
+    steps: u32,
     /// The history that the frame's draw reads, which its step writes when it marches.
     pub(crate) parity: u8,
     /// True when the frame marches; false once the history settled and nothing changed.
@@ -160,11 +268,13 @@ pub(crate) struct CloudFrame {
 }
 
 impl CloudFrame {
-    /// The frame, marching with no history: after the histories' textures were made again, when
-    /// they hold nothing that the frame can blend with.
+    /// The frame, marching every pixel with no history: after the histories' textures were made
+    /// again, when they hold nothing that the frame can blend with.
     pub(crate) fn restart(&mut self) {
         self.marches = true;
         self.share = 1.0;
+        self.turns = 1;
+        self.turn = 0;
     }
 
     /// A frame of a still camera whose draw reads history `parity`, which its step writes when it
@@ -182,7 +292,11 @@ impl CloudFrame {
             last_size: (320, 180),
             share: 0.5,
             orthographic: false,
+            drift: 0.0,
             sequence: 1,
+            turns: 1,
+            turn: 0,
+            steps: 1,
             parity,
             marches,
             reference: false,
@@ -206,8 +320,13 @@ pub(crate) struct CloudHistoryState {
     frames: u32,
     /// The frames in a row that saw the same clouds as the frame before them.
     held: u32,
-    /// The place of the last march in the sequence of starts.
+    /// The place of the last march in the sequence of starts. A frame that marches every pixel
+    /// moves it on, and while a still view's clouds drift, each round of turns does.
     sequence: u32,
+    /// The next frame's turn while a still view's clouds drift, 0 otherwise.
+    turn: u32,
+    /// The frames that the step marched.
+    steps: u32,
     /// The history that the last march wrote.
     parity: u8,
 }
@@ -231,18 +350,34 @@ impl CloudHistoryState {
         // The histories are as large as the canvas, so a new canvas makes them again, empty.
         let reset = self.frames == 0 || last.is_none_or(|last| last.view.canvas != view.canvas);
         let changed = last.is_some_and(|last| last != seen);
-        let new_clouds =
-            last.is_some_and(|last| last.source != source && !last.source.stepped_to(&source));
+        let drift = last
+            .and_then(|last| last.source.drift_to(&source))
+            .map(|drift| (drift, view.drift_pixels(&to_direction, drift)))
+            .filter(|&(_, pixels)| pixels <= JUMP_PIXELS);
+        let new_clouds = drift.is_none()
+            && last.is_some_and(|last| last.source != source && !last.source.stepped_to(&source));
         // New clouds after clouds that held still: the history holds the old clouds, and kept at
         // any share they would linger in the settled picture. Clouds that change in most frames,
-        // as moving clouds or a dragged setting do, keep a few frames, as a turn does, and so do
-        // clouds that a climbing camera's tables light a step apart.
+        // as a dragged setting does, keep a few frames, as a turn does, and so do clouds that a
+        // climbing camera's tables light a step apart.
         let renewed = new_clouds && self.frames > MOVING_FRAMES && self.held > MOVING_FRAMES;
         self.held = if new_clouds { 0 } else { self.held + 1 };
+        let in_turns = !view.orthographic
+            && last.is_some_and(|last| last.view == view)
+            && drift.is_some_and(|(_, pixels)| pixels <= DRIFT_PIXELS);
+        if !in_turns {
+            self.turn = 0;
+        }
         let marches = if reset || renewed || (changed && view.orthographic) {
             // An orthographic camera that turns looks a new way at every pixel, and no pixel's
             // history holds that direction.
             self.frames = 1;
+            true
+        } else if in_turns {
+            // Each round of turns adds one march to every pixel's history.
+            if self.turn == 0 {
+                self.frames = (self.frames + 1).min(DRIFTING_FRAMES);
+            }
             true
         } else if changed {
             self.frames = (self.frames + 1).min(MOVING_FRAMES);
@@ -255,7 +390,14 @@ impl CloudHistoryState {
         };
         if marches {
             self.parity ^= 1;
-            self.sequence = self.sequence.wrapping_add(1);
+            self.steps = self.steps.wrapping_add(1);
+            if self.turn == 0 {
+                self.sequence = self.sequence.wrapping_add(1);
+            }
+        }
+        let turn = self.turn;
+        if in_turns {
+            self.turn = (self.turn + 1) % TURNS;
         }
         let last = last.map_or(view, |last| last.view);
         Some(CloudFrame {
@@ -265,7 +407,11 @@ impl CloudHistoryState {
             last_size: last.size,
             share: 1.0 / self.frames as f32,
             orthographic: view.orthographic,
+            drift: drift.map_or(0.0, |(drift, _)| drift),
             sequence: self.sequence,
+            turns: if in_turns { TURNS } else { 1 },
+            turn,
+            steps: self.steps,
             parity: self.parity,
             marches,
             reference: false,
@@ -296,6 +442,7 @@ impl CloudHistoryState {
     pub(crate) fn restart(&mut self, drawn: bool) {
         if drawn {
             self.frames = self.frames.min(1);
+            self.turn = 0;
         } else {
             self.forget();
         }
@@ -306,6 +453,7 @@ impl CloudHistoryState {
         self.last = None;
         self.frames = 0;
         self.held = 0;
+        self.turn = 0;
     }
 }
 
@@ -334,14 +482,14 @@ impl Block {
             to_direction: frame.to_direction,
             last_view_proj: frame.last_view_proj,
             size: [width, height, canvas_width, canvas_height],
-            last: [last_width, last_height, 0.0, 0.0],
+            last: [last_width, last_height, frame.drift, 0.0],
             blend: [
                 frame.share,
                 if frame.orthographic { 1.0 } else { 0.0 },
                 if frame.reference { 1.0 } else { 0.0 },
                 0.0,
             ],
-            sequence: [frame.sequence, 0, 0, 0],
+            sequence: [frame.sequence, frame.turns, frame.turn, frame.steps],
         }
     }
 }
@@ -574,9 +722,17 @@ mod tests {
     }
 
     fn source(coverage: f32) -> CloudSource {
+        drifted(coverage, 0.0, 1.0)
+    }
+
+    /// The clouds of `coverage` at the sky's time `time`, at `speed` times the default speed.
+    fn drifted(coverage: f32, time: f32, speed: f32) -> CloudSource {
+        let defaults = crate::background::Sky::default();
         let sky = crate::background::Sky {
             cloud_coverage: coverage,
-            ..Default::default()
+            cloud_speed: defaults.cloud_speed * speed,
+            time,
+            ..defaults
         };
         let background = Background {
             source: BackgroundSource::Sky(sky),
@@ -842,5 +998,161 @@ mod tests {
             ..frame
         };
         assert_eq!(Block::of(&reference, (640, 480)).blend[2], 1.0);
+    }
+
+    /// Settles a still view's history of the clouds of `source`.
+    fn settled(source: CloudSource) -> CloudHistoryState {
+        let mut state = CloudHistoryState::default();
+        for _ in 0..SETTLED_FRAMES + 2 {
+            state.advance(view(0.0), source, SETTLED_FRAMES);
+        }
+        state
+    }
+
+    #[test]
+    fn drifting_clouds_move_by_their_drift_along_the_flat_layers_place() {
+        let sky = crate::background::Sky::default();
+        let drift = source(0.4)
+            .drift_to(&drifted(0.4, 0.5, 1.0))
+            .expect("a new time alone is a drift");
+        let elevation = 1.0 + (0.1 - 1.0) * sky.cloud_elevation;
+        let expected =
+            0.5 * sky.cloud_speed * DRIFT_TEXELS * elevation / (sky.cloud_scale * PATTERN_TEXELS);
+        assert!(
+            (drift - expected).abs() <= expected * 1e-5,
+            "{drift} {expected}"
+        );
+        assert_eq!(
+            drifted(0.4, 0.5, 1.0).drift_to(&source(0.4)),
+            Some(-drift),
+            "a time that runs back drifts the other way"
+        );
+        assert_eq!(source(0.4).drift_to(&source(0.4)), None);
+        assert_eq!(
+            source(0.4).drift_to(&drifted(0.5, 0.5, 1.0)),
+            None,
+            "new coverage is no drift"
+        );
+    }
+
+    #[test]
+    fn a_still_view_marches_drifting_clouds_in_turns() {
+        let mut state = settled(source(0.4));
+        let mut sequences = Vec::new();
+        for n in 1..=3 * TURNS {
+            let time = n as f32 / 60.0;
+            let frame = state
+                .advance(view(0.0), drifted(0.4, time, 1.0), SETTLED_FRAMES)
+                .unwrap();
+            assert!(frame.marches, "frame {n}");
+            assert_eq!(frame.turns, TURNS, "frame {n}");
+            assert_eq!(frame.turn, (n - 1) % TURNS, "frame {n}");
+            assert_eq!(frame.share, 1.0 / DRIFTING_FRAMES as f32, "frame {n}");
+            assert!(frame.drift > 0.0, "frame {n}");
+            sequences.push(frame.sequence);
+        }
+        // Each pixel marches once in each round of turns, with the next start of its sequence.
+        for round in sequences.chunks(TURNS as usize) {
+            assert!(round.iter().all(|&sequence| sequence == round[0]));
+        }
+        assert!(sequences.windows(2).all(|pair| pair[1] - pair[0] <= 1));
+        // The clouds stop: the view marches every pixel until the history settles again.
+        let time = (3 * TURNS) as f32 / 60.0;
+        let held = state
+            .advance(view(0.0), drifted(0.4, time, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!((held.turns, held.turn), (1, 0));
+        assert_eq!(held.share, 1.0 / (DRIFTING_FRAMES + 1) as f32);
+        assert_eq!(held.drift, 0.0);
+    }
+
+    #[test]
+    fn a_history_that_starts_under_drifting_clouds_grows_by_a_march_per_round() {
+        let mut state = CloudHistoryState::default();
+        let mut shares = Vec::new();
+        for n in 0..12 {
+            let time = n as f32 / 60.0;
+            let frame = state
+                .advance(view(0.0), drifted(0.4, time, 1.0), SETTLED_FRAMES)
+                .unwrap();
+            shares.push(frame.share);
+        }
+        // The first frame has no history and marches every pixel; the rounds after it add one
+        // march each to every pixel.
+        assert_eq!(shares[0], 1.0);
+        assert_eq!(&shares[1..5], &[0.5; 4]);
+        assert_eq!(&shares[5..9], &[1.0 / 3.0; 4]);
+        assert_eq!(&shares[9..12], &[0.25; 3]);
+    }
+
+    #[test]
+    fn fast_or_turning_drift_marches_every_pixel_and_a_jump_brings_new_clouds() {
+        let mut state = settled(source(0.4));
+        // A turning camera reads the history where it saw the clouds, drift and turn together.
+        let turning = state
+            .advance(view(0.01), drifted(0.4, 1.0 / 60.0, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(turning.turns, 1);
+        assert_eq!(turning.share, 1.0 / MOVING_FRAMES as f32);
+        assert!(turning.drift > 0.0);
+        // Clouds that cross more than a pixel in a frame keep a few frames, as a turn does.
+        let mut state = settled(drifted(0.4, 0.0, 20.0));
+        for n in 1..=6 {
+            let frame = state
+                .advance(
+                    view(0.0),
+                    drifted(0.4, n as f32 / 60.0, 20.0),
+                    SETTLED_FRAMES,
+                )
+                .unwrap();
+            assert_eq!(frame.turns, 1, "frame {n}");
+            assert_eq!(frame.share, 1.0 / MOVING_FRAMES as f32, "frame {n}");
+            assert!(frame.drift > 0.0, "frame {n}");
+        }
+        // A time far from the last brings new clouds: the settled history starts again.
+        let mut state = settled(source(0.4));
+        let jumped = state
+            .advance(view(0.0), drifted(0.4, 100.0, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(jumped.share, 1.0);
+        assert_eq!(jumped.drift, 0.0);
+    }
+
+    #[test]
+    fn a_restart_marches_every_pixel_and_starts_the_turns_again() {
+        let mut state = settled(source(0.4));
+        for n in 1..=2 {
+            state.advance(
+                view(0.0),
+                drifted(0.4, n as f32 / 60.0, 1.0),
+                SETTLED_FRAMES,
+            );
+        }
+        let mut frame = state
+            .advance(view(0.0), drifted(0.4, 3.0 / 60.0, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(frame.turn, 2);
+        frame.restart();
+        assert_eq!((frame.turns, frame.share), (1, 1.0));
+        state.restart(true);
+        let next = state
+            .advance(view(0.0), drifted(0.4, 4.0 / 60.0, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!((next.turns, next.turn, next.share), (TURNS, 0, 0.5));
+    }
+
+    #[test]
+    fn the_block_carries_the_drift_and_the_turns() {
+        let mut state = settled(source(0.4));
+        let frame = state
+            .advance(view(0.0), drifted(0.4, 1.0 / 60.0, 1.0), SETTLED_FRAMES)
+            .unwrap();
+        let block = Block::of(&frame, (640, 480));
+        assert_eq!(block.last[2], frame.drift);
+        assert_eq!(
+            block.sequence,
+            [frame.sequence, TURNS, 0, frame.steps],
+            "the start, the turns and the rounding's frame"
+        );
     }
 }

@@ -14,7 +14,8 @@
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march, cloud_start}
-#import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
+#import null3d::cloud_volume::{cloud_ray, cloud_stored}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -116,10 +117,13 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 }
 
 /// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into
-/// the history.
+/// the history, or the history alone at a pixel that the frame does not march.
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
+    if !cloud_marches(vec2u(position.xy)) {
+        return cloud_kept(ray.center, position.xy);
+    }
     let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);
     let clouds = clouds_toward(ray.direction, u32(values.view.w), start, ray.footprint);
     return cloud_accumulate(clouds, ray.center, position.xy);

@@ -5,7 +5,9 @@
 // engine, draws the reference march. `?width=` and `?height=` set the canvas's size in pixels.
 // `?turn=` sweeps the settled camera for that many frames and holds it where the sweep stops: the
 // page then captures the frame just after the turn, and the settled frame at the same view after
-// it.
+// it. `?drift=` then drifts the settled clouds forward and back for that many frames, at the rate
+// that `?drift-rate=` passes to the sketch, and stops them where they started: the page captures
+// the frame just after the drift, and the settled frame after it.
 import { createEngine } from '@null3d/engine';
 import { Slot } from '../../packages/engine/src/shared/control';
 import { engineSlots, watchEngine } from './lib/engine-watch';
@@ -50,6 +52,8 @@ run('cloud-grain', async () => {
 	if (params.has('layered')) sketch.searchParams.set('layered', '');
 	const scale = params.get('scale');
 	if (scale) sketch.searchParams.set('scale', scale);
+	const rate = params.get('drift-rate');
+	if (rate) sketch.searchParams.set('drift-rate', rate);
 	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
 	await engine.firstFrame;
 	await engine.presetChecked;
@@ -64,6 +68,14 @@ run('cloud-grain', async () => {
 		turned = toBase64((await engine.captureFrame()).pixels);
 		settled &&= await presented(slots, FRAMES);
 	}
+	const drift = Number(params.get('drift') ?? 0);
+	let drifted: string | undefined;
+	if (drift > 0) {
+		engine.postToSketch('drift', drift);
+		settled &&= await presented(slots, drift + 2);
+		drifted = toBase64((await engine.captureFrame()).pixels);
+		settled &&= await presented(slots, FRAMES);
+	}
 	progress(settled ? `drew ${FRAMES} frames` : 'did not draw its frames in time');
 	const frame = await engine.captureFrame();
 	const reported = {
@@ -74,6 +86,7 @@ run('cloud-grain', async () => {
 		height: frame.height,
 		pixels: toBase64(frame.pixels),
 		turned,
+		drifted,
 	};
 	await engine.destroy();
 	stopWatch();
