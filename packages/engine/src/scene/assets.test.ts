@@ -16,7 +16,7 @@ import {
 	TEXTURE_STAT_TEXTURE_BYTES,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
-import { stopHelperWorkers } from '../shared/helper-workers';
+import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers';
 import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
@@ -735,6 +735,8 @@ describe('environments', () => {
 	});
 
 	test('read an HDR file in its worker, and ask for the generator before the download ends', async () => {
+		// The test starts an engine of its own, as a runner does, whatever a test before it stopped.
+		startHelperWorkers();
 		const flat = (text: string) => [...new TextEncoder().encode(text)];
 		const hdr = Uint8Array.from([
 			...flat('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n'),
@@ -760,6 +762,8 @@ describe('environments', () => {
 			]);
 		} finally {
 			stopHelperWorkers();
+			// The next test starts an engine of its own, as a runner does.
+			startHelperWorkers();
 		}
 	});
 

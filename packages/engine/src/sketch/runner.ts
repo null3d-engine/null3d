@@ -106,7 +106,7 @@ import {
 	writeInputEvent,
 } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
-import { stopHelperWorkers } from '../shared/helper-workers';
+import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers';
 import {
 	type BuildsAsker,
 	type BuildsSender,
@@ -1022,6 +1022,8 @@ export class SketchRunner {
 		record = false,
 		debugStart?: DebugStartOptions,
 	) {
+		// A runner starts with each engine, so a helper that a stop ended starts afresh.
+		startHelperWorkers();
 		this.replayProgram = replay;
 		this.records = record;
 		this.sketchAddress = sketch.sketchUrl;

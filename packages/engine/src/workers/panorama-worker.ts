@@ -16,17 +16,30 @@ export interface PanoramaRequest {
 /** The file's panorama and diffuse light, or why the readers refused it. */
 export type PanoramaAnswer = { id: number; read: PanoramaFile } | { id: number; error: string };
 
-self.onmessage = async (event: MessageEvent<PanoramaRequest>) => {
+/** The port that the page's sketch thread sends its requests through, once the start delivers it. */
+let port: MessagePort | undefined;
+
+/** Reads one request's file, and answers on the port that the request came through. */
+async function handle(event: MessageEvent<PanoramaRequest>): Promise<void> {
+	if (!port) return;
 	const { id, file, maxSide } = event.data;
-	const worker = self as unknown as Worker;
 	try {
 		const read = await readPanorama(file, maxSide);
-		worker.postMessage({ id, read } satisfies PanoramaAnswer, [
+		port.postMessage({ id, read } satisfies PanoramaAnswer, [
 			read.panorama.texels.buffer,
 			read.sh.buffer,
 		]);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		worker.postMessage({ id, error: reason } satisfies PanoramaAnswer);
+		port.postMessage({ id, error: reason } satisfies PanoramaAnswer);
 	}
+}
+
+// The page delivers the port before it sends any request, and the global keeps that message until
+// this script runs.
+self.onmessage = (event: MessageEvent<{ type?: string; port?: MessagePort }>) => {
+	const data = event.data;
+	if (data.type !== 'panorama-port' || !data.port) return;
+	port = data.port;
+	port.onmessage = handle as (event: MessageEvent<unknown>) => void;
 };

@@ -12,9 +12,10 @@
 // class.
 
 import type { EngineError } from '../errors/engine-error';
-import { onEngineStop } from '../shared/helper-workers';
+import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';
+import type { WorkerReply } from '../workers/protocol';
 import type { PanoramaFile } from './panorama-files';
 
 /**
@@ -45,11 +46,36 @@ interface Waiting {
 }
 
 /**
+ * The page's panorama worker, seen from a worker thread: the page starts it and ends it, and the
+ * thread reads files through a port. A worker that a worker starts is a child of that worker, and
+ * Chrome can leave the parent attached when both stop together, so the page keeps this worker.
+ */
+export interface PanoramaWorkerHost {
+	/** Delivers the port to the worker that the page started for this thread. */
+	port(port: MessagePort): void;
+	/** Fails every request that waits, because the page's worker did not start. */
+	failed(message: string): void;
+}
+
+/** The key under which this thread holds the way to receive the page's port. */
+const HOST = Symbol.for('null3d.panoramaWorkerHost');
+/** The thread's global object, which holds `HOST`. */
+const threadGlobals = globalThis as { [HOST]?: PanoramaWorkerHost };
+
+/**
  * The panorama worker and the requests that wait for it. A worker that fails to start fails every
- * request with E1406, and a later load starts it again.
+ * request with E1406, and a later load starts it again. Where the page hosts its helper workers
+ * this thread asks the page for a port; elsewhere, such as a page's own thread, it starts the
+ * worker itself. A worker that a worker starts can hold its parent's shutdown open when the engine
+ * stops both.
  */
 class Reader {
-	private readonly worker: Worker;
+	/** The worker that this thread started, on a page; absent in a worker thread. */
+	private readonly worker: Worker | undefined;
+	/** The port to the page's worker, in a worker thread; absent on a page. */
+	private port: MessagePort | undefined;
+	/** The requests sent before the port arrived, which go to it when it does. */
+	private readonly queued: { request: PanoramaRequest; transfer: Transferable[] }[] = [];
 	private readonly waiting = new Map<number, Waiting>();
 	private next = 0;
 	private failed = false;
@@ -58,7 +84,13 @@ class Reader {
 		private readonly error: PanoramaError,
 		private readonly stopped: () => void,
 	) {
-		this.worker = spawnWorker(
+		if (helpersAreHosted()) {
+			// A worker thread whose page owns the helper workers: ask it for the port to the worker
+			// that it starts and ends.
+			self.postMessage({ type: 'panorama-worker' } satisfies WorkerReply);
+			return;
+		}
+		const worker = spawnWorker(
 			() =>
 				new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
 					type: 'module',
@@ -66,16 +98,29 @@ class Reader {
 				}),
 			error,
 		);
-		this.worker.onmessage = (event: MessageEvent<PanoramaAnswer>) => this.answer(event.data);
-		watchWorkerError(this.worker, (message) => this.fail(message || 'its script did not load'));
+		this.worker = worker;
+		watchWorkerError(worker, (message) => this.fail(message || 'its script did not load'));
+		const channel = new MessageChannel();
+		worker.postMessage({ type: 'panorama-port', port: channel.port1 }, [channel.port1]);
+		this.adopt(channel.port2);
+	}
+
+	/** Sends the queued requests through `port`, and their answers to the requests that wait. */
+	adopt(port: MessagePort): void {
+		this.port = port;
+		port.onmessage = (event: MessageEvent<PanoramaAnswer>) => this.answer(event.data);
+		port.onmessageerror = () => this.fail('a panorama answer could not be read');
+		for (const { request, transfer } of this.queued.splice(0)) port.postMessage(request, transfer);
 	}
 
 	/** Reads a file, which moves to the worker, into a panorama at most `maxSide` on each side. */
 	read(file: ArrayBuffer, maxSide: number, address: URL, call: string): Promise<PanoramaFile> {
 		const id = ++this.next;
+		const request = { id, file, maxSide } satisfies PanoramaRequest;
 		return new Promise((resolve, reject) => {
 			this.waiting.set(id, { resolve, reject, address, call });
-			this.worker.postMessage({ id, file, maxSide } satisfies PanoramaRequest, [file]);
+			if (this.port) this.port.postMessage(request, [file]);
+			else this.queued.push({ request, transfer: [file] });
 		});
 	}
 
@@ -97,7 +142,10 @@ class Reader {
 	fail(reason: string | EngineError): void {
 		if (this.failed) return;
 		this.failed = true;
-		this.worker.terminate();
+		this.port?.close();
+		this.port = undefined;
+		this.queued.length = 0;
+		this.worker?.terminate();
 		this.stopped();
 		for (const { reject, call } of this.waiting.values())
 			reject(
@@ -115,9 +163,19 @@ class Reader {
 /** This thread's reader, which starts with the first panorama file. */
 let reader: Reader | undefined;
 
+threadGlobals[HOST] = {
+	port(port) {
+		if (reader) reader.adopt(port);
+		else port.close();
+	},
+	failed(message) {
+		reader?.fail(message);
+	},
+};
+
 /**
- * Starts this thread's reader and its worker, if it has none, so that the worker's script loads
- * while an HDR file downloads.
+ * Starts this thread's reader, and the worker where the page does not start it, so that the
+ * worker's script loads while an HDR file downloads.
  */
 export function startPanoramaReader(error: PanoramaError): void {
 	readerOfThisThread(error);
