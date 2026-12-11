@@ -279,7 +279,7 @@ An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times t
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
-The Island's five plants bake their full meshes on a five by five grid at 128 texels a cell, at four samples a side: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and one to three and a half seconds a plant in its build.
+The Island's five plants bake their full meshes on a seven by seven grid at 91 texels a cell, at four samples a side: two 637-square atlases a plant, 3.2 MB of texture apiece at four bytes a texel, and one to three and a half seconds a plant in its build.
 
 </details>
 

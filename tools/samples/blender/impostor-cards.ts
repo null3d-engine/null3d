@@ -10,13 +10,19 @@ import { writePng } from '../../../packages/cli/src/png.js';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/** The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant. */
-export const VIEWS = 25;
+/**
+ * The views that one plant's atlas holds: a seven by seven grid about the plant. A finer grid than
+ * five by five keeps a far card's cover steady between neighbouring camera heights: the three views
+ * a pixel blends are nearer each other, so a smaller share of the outline changes with the eye.
+ * The atlas stays the size it was, 637 rather than 640 texels on a side, so a view's picture has
+ * fewer texels and the download grows not at all.
+ */
+export const VIEWS = 49;
 /**
  * The texels on each side of one view's cell. A plant's card reaches about 140 to 215 pixels at its
- * hand-over, and this gives about 0.6 to 1.5 texels for each of those pixels.
+ * hand-over, and this gives about 0.4 to 0.65 texels for each of those pixels.
  */
-export const TEXELS = 128;
+export const TEXELS = 91;
 /**
  * The samples on each side of a texel. A leaf is a few centimetres across and a texel some ten
  * centimetres, so each texel keeps the share of the crown that covers it, as the mesh's own

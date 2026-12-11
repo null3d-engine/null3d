@@ -229,6 +229,11 @@ that darkens itself.
     reads it. That view has no upright, so the bake lays its picture with the object's +x up.
     Unturned, the picture lined up with its mesh from one side alone. On five by five it enters
     the blend from 55 degrees up and carries most of it from 82.
+13. A pixel picks one of the three nearest views at random by their weights, while the colour and
+    the light blend. A cut of the blended alpha at the cutoff showed the heavier view's outline:
+    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees. The Island's plants bake a
+    seven by seven grid at the same atlas size, 49 views of 91 texels in 637 against 25 of 128 in
+    640, so the three views a pixel blends are nearer each other and the download does not grow.
 
 ## Ruled out
 
