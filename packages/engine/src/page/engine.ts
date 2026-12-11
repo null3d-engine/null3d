@@ -2879,16 +2879,13 @@ async function startEngine(
 	/**
 	 * Starts a worker that the page owns, for a thread that outlives the engine, and hands that
 	 * thread a port to it. A worker that a worker starts is a child of that worker, and Chrome can
-	 * leave the parent attached when a stop ends both. `portOf` and `failedOf` make the messages
-	 * that deliver the port and report a failed start. `remember` keeps the worker for the stop, and
-	 * `forget` clears it only while that same worker is still the one remembered.
+	 * leave the parent attached when a stop ends both. `portType` names the message that delivers
+	 * the port, `failedOf` makes the message that reports a failed start, `remember` keeps the
+	 * worker for the stop, and `forget` clears it only while that same worker is still remembered.
 	 */
 	const startSharedWorker = (
 		start: () => Worker,
 		portType: 'gltf-port' | 'panorama-port' | 'task-port',
-		portOf: (
-			port: MessagePort,
-		) => Extract<SketchWorkerMessage, { type: 'gltf-port' | 'panorama-port' | 'task-port' }>,
 		failedOf: (
 			message: string,
 		) => Extract<SketchWorkerMessage, { type: 'gltf-failed' | 'panorama-failed' | 'task-failed' }>,
@@ -2910,7 +2907,13 @@ async function startEngine(
 		remember(worker);
 		const channel = new MessageChannel();
 		worker.postMessage({ type: portType, port: channel.port1 }, [channel.port1]);
-		sketch.send(portOf(channel.port2), [channel.port2]);
+		sketch.send(
+			{ type: portType, port: channel.port2 } as Extract<
+				SketchWorkerMessage,
+				{ type: 'gltf-port' | 'panorama-port' | 'task-port' }
+			>,
+			[channel.port2],
+		);
 		watchWorkerError(worker, (message) => {
 			worker.terminate();
 			forget(worker);
@@ -2996,7 +2999,6 @@ async function startEngine(
 			startSharedWorker(
 				newGltfWorker,
 				'gltf-port',
-				(port) => ({ type: 'gltf-port', port }),
 				(message) => ({ type: 'gltf-failed', message }),
 				(worker) => {
 					gltfHelper = worker;
@@ -3012,7 +3014,6 @@ async function startEngine(
 			startSharedWorker(
 				newPanoramaWorker,
 				'panorama-port',
-				(port) => ({ type: 'panorama-port', port }),
 				(message) => ({ type: 'panorama-failed', message }),
 				(worker) => {
 					panoramaHelper = worker;
@@ -3028,7 +3029,6 @@ async function startEngine(
 			startSharedWorker(
 				newTaskWorker,
 				'task-port',
-				(port) => ({ type: 'task-port', port }),
 				(message) => ({ type: 'task-failed', message }),
 				(worker) => {
 					taskHelper = worker;

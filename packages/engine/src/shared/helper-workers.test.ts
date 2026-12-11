@@ -52,3 +52,22 @@ describe('helper workers', () => {
 		expect(stopped).toEqual([]);
 	});
 });
+
+// A production sketch thread holds two copies of these modules: the engine's worker code, and the
+// sketch's own bundle. A query string gives a test a second copy, as such a build has.
+describe('two copies of the helper registry in one thread', () => {
+	const copyOf = <T>(file: string): Promise<T> => import(`./${file}.ts?second-copy`);
+
+	test('a late helper of the second copy stops at once after the first copy stopped', async () => {
+		const second = await copyOf<typeof import('./helper-workers')>('helper-workers');
+		let stopped = false;
+		stopHelperWorkers();
+		// The second copy's loader starts after the stop: every copy must see the stop.
+		second.onEngineStop(() => {
+			stopped = true;
+		});
+		expect(stopped).toBe(false);
+		await settle();
+		expect(stopped).toBe(true);
+	});
+});

@@ -119,8 +119,10 @@ async function leakedAfterStop(
 	expects?: { name: string; match: (name: string) => boolean },
 	/** Serves no job worker's script, so the sketch thread falls back to the task worker. */
 	blockJobWorkers = false,
-	/** Ignores the engine's own reports, as the failed job workers make them. */
+	/** Ignores the engine's report of a failed job worker, which the blocked scripts make. */
 	allowEngineErrors = false,
+	/** Checks what a run's page reports, such as the thread mode that the engine ran. */
+	check?: (result: PageMode) => void,
 ): Promise<{ leaked: string[]; missing: string[] }> {
 	/** The workers that were still open when `destroy()` had resolved, by run. */
 	const leaked: string[] = [];
@@ -141,17 +143,18 @@ async function leakedAfterStop(
 			});
 		});
 		await page.goto(path);
-		const result = await pageResult<{ error?: string }>(page, 60_000);
+		const result = await pageResult<PageMode & { error?: string }>(page, 60_000);
 		expect(result.error).toBeUndefined();
 		const reported = allowEngineErrors
-			? violations.filter((message) => !message.startsWith('EngineError: '))
+			? violations.filter((message) => !message.startsWith('EngineError: E1405: the job '))
 			: violations;
 		expect(reported).toEqual([]);
-		if (expects && !workers.some((worker) => expects.match(worker.name)))
-			missing.push(`run ${run}: no ${expects.name} worker`);
+		check?.(result);
 		const open = () => workers.filter((w) => w.closed === undefined && !keeps(w.name));
 		const until = Date.now() + 5_000;
 		while (open().length > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+		if (expects && !workers.some((worker) => expects.match(worker.name)))
+			missing.push(`run ${run}: no ${expects.name} worker`);
 		if (open().length > 0)
 			leaked.push(
 				`run ${run}: ${open()
@@ -163,6 +166,11 @@ async function leakedAfterStop(
 		await context.close();
 	}
 	return { leaked, missing };
+}
+
+/** What a page reports about the engine's thread mode. */
+interface PageMode {
+	mode?: { latency?: string; sketchThread?: string };
 }
 
 /** The worker that holds the canvas stays for the next engine, which draws on it. */
@@ -221,6 +229,12 @@ test('a stopped engine ends the panorama worker but keeps its canvas, low latenc
 		'ktx2-files.html?gpu=webgl2&decoders&environment&latency=low',
 		(name) => /sketch-worker/.test(name),
 		panoramaWorker,
+		false,
+		false,
+		(result) => {
+			expect(result.mode?.latency).toBe('low');
+			expect(result.mode?.sketchThread).toBe('worker');
+		},
 	);
 	expect(missing).toEqual([]);
 	expect(leaked).toEqual([]);

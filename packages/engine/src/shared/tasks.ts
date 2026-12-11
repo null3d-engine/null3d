@@ -653,8 +653,8 @@ class Runners {
 				if (this.port) this.port.postMessage(request, transfer);
 				else if (this.worker) this.worker.postMessage(request, transfer);
 				// The loader refills one request array for each task, so a task that waits for the
-				// port keeps its own copy of the request as it was when it was sent.
-				else this.unsent.push({ request: [...request] as TaskRequest, transfer });
+				// port keeps its own copy of the request, and of the objects that move with it.
+				else this.unsent.push({ request: [...request] as TaskRequest, transfer: transfer.slice() });
 			},
 		};
 	}
@@ -664,7 +664,16 @@ class Runners {
 		this.port = port;
 		port.onmessage = this.answers;
 		port.onmessageerror = () => this.hostFailed('a task answer could not be read');
-		for (const { request, transfer } of this.unsent.splice(0)) port.postMessage(request, transfer);
+		for (const { request, transfer } of this.unsent.splice(0)) {
+			try {
+				port.postMessage(request, transfer);
+			} catch (thrown) {
+				// A request that cannot be copied, such as an input of a kind that no worker takes,
+				// never reaches the worker, so its task fails alone and the next one is still sent.
+				const waiting = this.waiting.get(request[0]);
+				if (waiting) this.refuse(waiting, thrown);
+			}
+		}
 	}
 
 	/** Fails every waiting task after the page's task worker did not start, or could not answer. */
