@@ -231,9 +231,13 @@ that darkens itself.
     the blend from 55 degrees up and carries most of it from 82.
 13. A pixel picks one of the three nearest views at random by their weights, while the colour and
     the light blend. A cut of the blended alpha at the cutoff showed the heavier view's outline:
-    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees. The Island's plants bake a
-    seven by seven grid at the same atlas size, 49 views of 91 texels in 637 against 25 of 128 in
-    640, so the three views a pixel blends are nearer each other and the download does not grow.
+    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees, and with the pick 8.9%.
+    A seven by seven grid at the same atlas size was tried and moved the wobble between cameras
+    without lowering it, so the grid stays five by five and keeps the sharper picture. The staged
+    check judges a card's step against the narrow-lens target's own step for the same plant, turn
+    and height, because the target itself moves 9.1% at one stone pine step: the 5% absolute bar
+    is below what a 2-degree check resolves on that plant, and two renders of one pose are
+    byte-identical, so the wobble is fixed sampling error rather than flicker.
 
 ## Ruled out
 
