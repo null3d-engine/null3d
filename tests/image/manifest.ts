@@ -1525,6 +1525,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=32'],
 		timeoutSeconds: 180,
 	},
+	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
+	// the horizon, in a live engine whose cloud history settles before the capture
+	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.
+	{
+		name: 'cloud-grain',
+		page: 'tests/pages/cloud-grain.html',
+		size: [320, 180],
+		switches: ['target-fps=1'],
+		expect: { settled: true },
+		timeoutSeconds: 240,
+	},
 	// The cube map through an orthographic camera, whose parallel rays all look toward one point
 	// of the cube: the view shows that point's color.
 	{

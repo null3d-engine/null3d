@@ -23,11 +23,15 @@ import {
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
 	TEMPLATE_BACKGROUND_CLOUDS,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+	TEMPLATE_BACKGROUND_CLOUDS_HISTORY,
 	TEMPLATE_BACKGROUND_CUBE,
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CLOUD_MARCH,
+	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -385,6 +389,20 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE] = {
 		shader: shaders.sky_volume_physical,
 		pipeline: 'main',
+	};
+	// The camera's cloud step, and its draw over the sky from the step's history.
+	templates[TEMPLATE_CLOUD_MARCH] = { shader: shaders.sky_volume, pipeline: 'accumulate' };
+	templates[TEMPLATE_CLOUD_MARCH_ATMOSPHERE] = {
+		shader: shaders.sky_volume_physical,
+		pipeline: 'accumulate',
+	};
+	templates[TEMPLATE_BACKGROUND_CLOUDS_HISTORY] = {
+		shader: shaders.sky_volume,
+		pipeline: 'composite',
+	};
+	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY] = {
+		shader: shaders.sky_volume_physical,
+		pipeline: 'composite',
 	};
 	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main' };
 	// WebGL2's depth step always reads one sample: the backend keeps a copy of one sample of a

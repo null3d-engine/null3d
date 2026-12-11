@@ -3099,6 +3099,7 @@ async function startEngine(
 		switches.replay !== undefined
 	)
 		Atomics.store(slots, Slot.StillOff, 1);
+	if (DEV && switches.cloudReference) Atomics.store(slots, Slot.CloudReference, 1);
 	const statsSwitch = new StatsSwitch(() => ({
 		canvas: options.canvas,
 		metrics,

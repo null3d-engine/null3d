@@ -1662,6 +1662,7 @@ pub fn typescript() -> String {
                 ("LIGHT_DEPTH", null3d_render::scope::LIGHT_DEPTH),
                 ("SINGLE", null3d_render::scope::SINGLE),
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
+                ("CLOUDS", null3d_render::scope::CLOUDS),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of

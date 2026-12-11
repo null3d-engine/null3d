@@ -351,6 +351,12 @@ export interface Switches {
 	 * does, to hold an animation still.
 	 */
 	still: boolean;
+	/**
+	 * True with ?cloud-reference in a development build: the sky's volumetric clouds draw with the
+	 * reference march, far more steps averaged over far more frames than any preset spends, to
+	 * measure the tier's own clouds against. A release build reads it as false.
+	 */
+	cloudReference: boolean;
 	/** True when ?bench asks the engine to publish itself on the page for a benchmark tool. */
 	bench: boolean;
 	/**
@@ -660,6 +666,7 @@ function readSwitches(params: SwitchValues): Switches {
 		replay: params.get('replay') ?? undefined,
 		record: params.has('record'),
 		still: params.get('still-camera') !== 'off',
+		cloudReference: DEV && params.has('cloud-reference'),
 		bench: params.has('bench'),
 		shaderTools: params.has('shader-tools'),
 		inspect: params.has('inspect'),

@@ -120,7 +120,8 @@ pub(crate) fn cloud_noise(p: [f32; 2]) -> f32 {
     mix(mix(a, b, u[0]), mix(c, d, u[0]), u[1]) * 1.6
 }
 
-/// Four octaves of the noise, each drifting on its own, as the shaders' `cloud_fbm`.
+/// Four octaves of the noise, each drifting on its own, as the shaders' `cloud_fbm` gives them
+/// at a point, where a pixel resolves every octave.
 pub(crate) fn cloud_fbm(start: [f32; 2], drift: f32) -> f32 {
     let mut p = start;
     let mut result = 0.0;
@@ -460,5 +461,40 @@ mod tests {
                 assert!((b[c] - (f[c] + 0.25 * s[c])).abs() <= 1e-5 * (1.0 + s[c].abs()));
             }
         }
+    }
+
+    /// The flat layer widens a cloud's edge by the variance of the octaves that a pixel cannot
+    /// resolve, from the noise's own variance, which the shader keeps as a constant.
+    #[test]
+    fn the_shader_keeps_the_variance_of_the_cloud_noise() {
+        let (mut sum, mut squares, mut count) = (0.0f64, 0.0f64, 0.0f64);
+        for y in 0..1024 {
+            for x in 0..1024 {
+                let value = f64::from(cloud_noise([
+                    x as f32 * 0.25 + 0.125,
+                    y as f32 * 0.25 + 0.125,
+                ]));
+                sum += value;
+                squares += value * value;
+                count += 1.0;
+            }
+        }
+        let mean = sum / count;
+        let variance = squares / count - mean * mean;
+        let source = include_str!("../../null3d-shaders/wgsl/lib/atmosphere.wgsl");
+        let line = source
+            .lines()
+            .find(|line| line.starts_with("const CLOUD_NOISE_VARIANCE: f32 = "))
+            .expect("atmosphere.wgsl keeps the noise's variance");
+        let constant: f64 = line
+            .trim_start_matches("const CLOUD_NOISE_VARIANCE: f32 = ")
+            .trim_end_matches(';')
+            .parse()
+            .unwrap();
+        assert!(mean.abs() < 0.01, "the noise's mean is {mean}");
+        assert!(
+            (constant - variance).abs() <= variance * 0.01,
+            "the shader keeps {constant}, the noise's variance is {variance:.4}"
+        );
     }
 }

@@ -1,0 +1,799 @@
+//! The camera's cloud step: the volumetric cloud tier's march for the camera's view, averaged over
+//! the frames.
+//!
+//! One march of a pixel samples the cloud field at a few dozen points along its ray, and where the
+//! march starts within its first step decides which points. A start that differs from pixel to
+//! pixel turns the steps' bands into fine noise, and that noise shows as grain at the clouds' soft
+//! edges. Each frame therefore starts each pixel's march at a different share of a step, and a
+//! full-screen step before the camera's opaque pass blends the frame's march into a history of the
+//! frames before. A still view's history converges on the average of many starts, which is the
+//! march of many times the steps. The camera's opaque pass then draws the clouds from the history,
+//! one read per pixel, where it drew the march before.
+//!
+//! The clouds stand at the sky's distance, so the history needs no depth and no motion: the step
+//! finds where the last frame saw a pixel's direction through the last frame's view and
+//! projection, and reads the history there. A camera that moves without turning sees the same
+//! clouds in the same pixels. One that turns reads the history at the place the clouds moved to.
+//!
+//! [`CloudHistoryState`] decides how much of the history each frame keeps. A frame that changes
+//! nothing adds its march at the share of one frame in all those blended so far, so the history
+//! holds their plain average. After 64 frames the history holds what the march converges on, and
+//! the step stops: the frame draws from the history alone, and its draw list matches the frame
+//! before, which lets still-camera accumulation start and the thread that draws rest. A frame that
+//! turns the camera keeps a share of at least a quarter for its own march, so the history follows
+//! within a few frames and shows no trail. The share then falls again once the turn stops. New
+//! clouds after a steady history start it again, since the old clouds would linger at any share;
+//! clouds that change in every frame keep a few frames, as a turn does.
+//!
+//! The step writes one of two histories, the kept targets of the frame graph, and reads the other.
+//! Its pipelines, its uniform block and the bind groups of the histories belong to the background
+//! pass, which draws the clouds that the step leaves.
+
+use null3d_gpu::drawlist::{
+    DrawList, Op, address, buffer_usage as usage, compare, filter, format, layout as bind_layout,
+    resource_kind, state_flags, template,
+};
+
+use crate::background::Background;
+use crate::bloom::bytes_of;
+use crate::camera::{Mat4, invert};
+use crate::frame::{RecordError, UploadArena};
+use crate::physical_sky::table_hold;
+use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+
+/// The format of the histories: the clouds' light, premultiplied by their opacity, then the
+/// opacity, before the intensity, the exposure and the fog, which the draw applies.
+pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
+
+/// The frames that a history averages before the step stops.
+pub(crate) const SETTLED_FRAMES: u32 = 64;
+
+/// The most frames that a history averages while the camera turns or the clouds change.
+pub(crate) const MOVING_FRAMES: u32 = 4;
+
+/// The steps of the reference march, which a development build draws to measure the clouds
+/// against, far more than any preset spends.
+pub(crate) const REFERENCE_STEPS: u32 = 256;
+
+/// The frames that the reference march averages before it stops.
+pub(crate) const REFERENCE_FRAMES: u32 = 256;
+
+/// The size of the uniform block, padded to the offset alignment of uniform buffers.
+const BLOCK: usize = 256;
+
+/// What the clouds' light depends on apart from the camera's direction: the background without its
+/// intensity, which the draw applies, the march's step count, and the height of the physical sky's
+/// tables, which light the clouds as the camera's height sees them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CloudSource {
+    background: Background,
+    steps: u32,
+    sky_height: Option<f32>,
+}
+
+impl CloudSource {
+    /// The source of the clouds of `background` marched in `steps` steps, lit by the physical sky's
+    /// tables at `sky_height` kilometres, or by no tables.
+    pub(crate) fn new(background: Background, steps: u32, sky_height: Option<f32>) -> Self {
+        Self {
+            background: Background {
+                intensity: 1.0,
+                ..background
+            },
+            steps,
+            sky_height,
+        }
+    }
+
+    /// True when `next` differs from these clouds only by a short step of the physical sky's
+    /// tables, as a camera that climbs or descends makes: their light changes as little as a turn
+    /// changes the clouds that a pixel sees.
+    fn stepped_to(&self, next: &Self) -> bool {
+        match (self.sky_height, next.sky_height) {
+            (Some(from), Some(to)) => {
+                from != to
+                    && *next
+                        == Self {
+                            sky_height: next.sky_height,
+                            ..*self
+                        }
+                    && (to - from).abs() <= 2.0 * table_hold(from.max(to))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The camera as the step sees it in one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CloudView {
+    /// The view and projection for positions relative to the camera, without the sub-pixel offset
+    /// of anti-aliasing.
+    pub(crate) view_proj: Mat4,
+    /// True for an orthographic camera, whose pixels all look the same way.
+    pub(crate) orthographic: bool,
+    /// The corner of the canvas that the frame draws, in pixels.
+    pub(crate) size: (u32, u32),
+    /// The canvas, in pixels, which the histories match.
+    pub(crate) canvas: (u32, u32),
+}
+
+/// One frame of the step, as the frame builder works it out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CloudFrame {
+    /// The inverse of this frame's view and projection, which turns a pixel into its direction.
+    to_direction: Mat4,
+    /// The last frame's view and projection, which find where it saw a direction.
+    last_view_proj: Mat4,
+    /// This frame's drawn corner and the last frame's, in pixels.
+    size: (u32, u32),
+    last_size: (u32, u32),
+    /// The share of this frame's march in the history, from just above 0 to 1.
+    share: f32,
+    orthographic: bool,
+    /// The frame's place in the sequence of starts.
+    sequence: u32,
+    /// The history that the frame's draw reads, which its step writes when it marches.
+    pub(crate) parity: u8,
+    /// True when the frame marches; false once the history settled and nothing changed.
+    pub(crate) marches: bool,
+    /// True when the frame marches the reference march, whose rays sweep each pixel's area at the
+    /// noise's full detail.
+    pub(crate) reference: bool,
+}
+
+impl CloudFrame {
+    /// The frame, marching with no history: after the histories' textures were made again, when
+    /// they hold nothing that the frame can blend with.
+    pub(crate) fn restart(&mut self) {
+        self.marches = true;
+        self.share = 1.0;
+    }
+
+    /// A frame of a still camera whose draw reads history `parity`, which its step writes when it
+    /// `marches`.
+    #[cfg(test)]
+    pub(crate) fn still(parity: u8, marches: bool) -> Self {
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        Self {
+            to_direction: identity,
+            last_view_proj: identity,
+            size: (320, 180),
+            last_size: (320, 180),
+            share: 0.5,
+            orthographic: false,
+            sequence: 1,
+            parity,
+            marches,
+            reference: false,
+        }
+    }
+}
+
+/// What the camera and the clouds were when the history last blended a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seen {
+    view: CloudView,
+    source: CloudSource,
+}
+
+/// How much the history holds from frame to frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct CloudHistoryState {
+    /// What the last frame saw, or `None` before a frame or after a frame that drew no step.
+    last: Option<Seen>,
+    /// The frames that the history averages, 0 for none.
+    frames: u32,
+    /// The frames in a row that saw the same clouds as the frame before them.
+    held: u32,
+    /// The place of the last march in the sequence of starts.
+    sequence: u32,
+    /// The history that the last march wrote.
+    parity: u8,
+}
+
+impl CloudHistoryState {
+    /// The step of a frame that sees the clouds of `source` through `view`, or `None` for a view
+    /// whose matrix has no inverse. A still view averages `settled` frames, then stops marching.
+    /// Call it once per recorded frame.
+    pub(crate) fn advance(
+        &mut self,
+        view: CloudView,
+        source: CloudSource,
+        settled: u32,
+    ) -> Option<CloudFrame> {
+        let Some(to_direction) = invert(&view.view_proj) else {
+            self.forget();
+            return None;
+        };
+        let seen = Seen { view, source };
+        let last = self.last.replace(seen);
+        // The histories are as large as the canvas, so a new canvas makes them again, empty.
+        let reset = self.frames == 0 || last.is_none_or(|last| last.view.canvas != view.canvas);
+        let changed = last.is_some_and(|last| last != seen);
+        let new_clouds =
+            last.is_some_and(|last| last.source != source && !last.source.stepped_to(&source));
+        // New clouds after clouds that held still: the history holds the old clouds, and kept at
+        // any share they would linger in the settled picture. Clouds that change in most frames,
+        // as moving clouds or a dragged setting do, keep a few frames, as a turn does, and so do
+        // clouds that a climbing camera's tables light a step apart.
+        let renewed = new_clouds && self.frames > MOVING_FRAMES && self.held > MOVING_FRAMES;
+        self.held = if new_clouds { 0 } else { self.held + 1 };
+        let marches = if reset || renewed || (changed && view.orthographic) {
+            // An orthographic camera that turns looks a new way at every pixel, and no pixel's
+            // history holds that direction.
+            self.frames = 1;
+            true
+        } else if changed {
+            self.frames = (self.frames + 1).min(MOVING_FRAMES);
+            true
+        } else if self.frames >= settled {
+            false
+        } else {
+            self.frames += 1;
+            true
+        };
+        if marches {
+            self.parity ^= 1;
+            self.sequence = self.sequence.wrapping_add(1);
+        }
+        let last = last.map_or(view, |last| last.view);
+        Some(CloudFrame {
+            to_direction,
+            last_view_proj: last.view_proj,
+            size: view.size,
+            last_size: last.size,
+            share: 1.0 / self.frames as f32,
+            orthographic: view.orthographic,
+            sequence: self.sequence,
+            parity: self.parity,
+            marches,
+            reference: false,
+        })
+    }
+
+    /// The step of a frame that records but draws nothing, as a frame that only loads does: the
+    /// frame that [`Self::advance`] gives, marching nothing, with the history left as the last
+    /// frame that drew left it.
+    pub(crate) fn advance_without_drawing(
+        &mut self,
+        view: CloudView,
+        source: CloudSource,
+        settled: u32,
+    ) -> Option<CloudFrame> {
+        let kept = *self;
+        let frame = self.advance(view, source, settled);
+        *self = kept;
+        frame.map(|frame| CloudFrame {
+            marches: false,
+            ..frame
+        })
+    }
+
+    /// Starts the history again after the frame made the histories' textures again: from the
+    /// frame that the step just marched with no history, or, for a frame that drew nothing, from
+    /// the next frame, since the new textures hold nothing.
+    pub(crate) fn restart(&mut self, drawn: bool) {
+        if drawn {
+            self.frames = self.frames.min(1);
+        } else {
+            self.forget();
+        }
+    }
+
+    /// Forgets the history, so the next frame marches with none: after a frame that drew no step.
+    pub(crate) fn forget(&mut self) {
+        self.last = None;
+        self.frames = 0;
+        self.held = 0;
+    }
+}
+
+/// The step's uniform block, laid out as `CloudFrame` in `cloud_volume.wgsl` reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Block {
+    to_direction: Mat4,
+    last_view_proj: Mat4,
+    size: [f32; 4],
+    last: [f32; 4],
+    blend: [f32; 4],
+    sequence: [u32; 4],
+}
+
+const _: () = assert!(std::mem::size_of::<Block>() <= BLOCK);
+
+impl Block {
+    /// The block of `frame`, on a canvas of `canvas` pixels, which the histories match.
+    fn of(frame: &CloudFrame, canvas: (u32, u32)) -> Self {
+        let pixels = |(width, height): (u32, u32)| [width.max(1) as f32, height.max(1) as f32];
+        let [width, height] = pixels(frame.size);
+        let [canvas_width, canvas_height] = pixels(canvas);
+        let [last_width, last_height] = pixels(frame.last_size);
+        Self {
+            to_direction: frame.to_direction,
+            last_view_proj: frame.last_view_proj,
+            size: [width, height, canvas_width, canvas_height],
+            last: [last_width, last_height, 0.0, 0.0],
+            blend: [
+                frame.share,
+                if frame.orthographic { 1.0 } else { 0.0 },
+                if frame.reference { 1.0 } else { 0.0 },
+                0.0,
+            ],
+            sequence: [frame.sequence, 0, 0, 0],
+        }
+    }
+}
+
+/// What the step draws with in one frame: the frame graph's step and its histories' texture ids,
+/// the canvas they match, and whether the graph made its textures again.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CloudSteps {
+    pub(crate) frame: Option<CloudFrame>,
+    pub(crate) histories: Option<[u32; 2]>,
+    pub(crate) canvas: (u32, u32),
+    pub(crate) textures_made: bool,
+}
+
+/// The ids of the step's GPU objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CloudHistoryIds {
+    /// The uniform buffer of the step's block.
+    pub(crate) buffer: u32,
+    /// The linear sampler that the step reads the last history with.
+    pub(crate) sampler: u32,
+    /// The bind group of each history, at this id and the next.
+    pub(crate) first_group: u32,
+}
+
+/// The step's pipeline, block and bind groups, and whether this frame draws with them.
+#[derive(Debug)]
+pub(crate) struct CloudHistory {
+    ids: CloudHistoryIds,
+    /// The step's pipeline for the frame's sky, or 0 while none is wanted.
+    pipeline: u32,
+    /// True once the GPU has the buffer and the sampler.
+    created: bool,
+    /// The block in the buffer, once written.
+    written: Option<Block>,
+    /// The histories' texture ids that the groups bind, once made.
+    bound: Option<[u32; 2]>,
+    /// This frame's step, once its groups are ready.
+    frame: Option<CloudFrame>,
+}
+
+impl CloudHistory {
+    /// Bytes a frame may copy into its arena: the block.
+    pub(crate) const UPLOAD_BYTES: usize = BLOCK;
+
+    pub(crate) fn new(ids: CloudHistoryIds) -> Self {
+        Self {
+            ids,
+            pipeline: 0,
+            created: false,
+            written: None,
+            bound: None,
+            frame: None,
+        }
+    }
+
+    /// Asks `pipelines` for the step's pipeline of the sky that `cloud` draws, the template of the
+    /// sky's cloud draw, or for none with 0.
+    pub(crate) fn request_pipeline(&mut self, pipelines: &mut PipelineCache, cloud: u32) {
+        let template = match cloud {
+            template::BACKGROUND_CLOUDS => template::CLOUD_MARCH,
+            template::BACKGROUND_CLOUDS_ATMOSPHERE => template::CLOUD_MARCH_ATMOSPHERE,
+            _ => 0,
+        };
+        self.pipeline = if template == 0 {
+            0
+        } else {
+            pipelines.id(PipelineKey {
+                template,
+                permutation: 0,
+                vertex_format: 0,
+                color_format: FORMAT,
+                depth_format: format::NONE,
+                samples: 1,
+                state: state_flags::CULL_NONE,
+                bias: DepthBias::NONE,
+            })
+        };
+    }
+
+    /// Makes what the frame's step binds, when `steps` has a frame, its pipeline is built and the
+    /// frame graph names the histories: the buffer and the sampler when the GPU lacks them, the
+    /// block when it changed, and the histories' groups when their textures changed or were made
+    /// again. Without them the frame draws the clouds as other views do.
+    pub(crate) fn prepare(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        steps: CloudSteps,
+        (pipelines, built): (&PipelineCache, u32),
+    ) -> Result<(), RecordError> {
+        self.frame = None;
+        let CloudSteps {
+            frame,
+            histories,
+            canvas,
+            textures_made,
+        } = steps;
+        let (Some(frame), Some(histories)) = (frame, histories) else {
+            return Ok(());
+        };
+        if self.pipeline == 0 || !pipelines.built(self.pipeline, built) {
+            return Ok(());
+        }
+        let ids = self.ids;
+        if !self.created {
+            list.push(
+                Op::CreateBuffer,
+                &[ids.buffer, BLOCK as u32, usage::UNIFORM | usage::COPY_DST],
+            )?;
+            list.push(
+                Op::CreateSampler,
+                &[
+                    ids.sampler,
+                    address::CLAMP_TO_EDGE,
+                    address::CLAMP_TO_EDGE,
+                    address::CLAMP_TO_EDGE,
+                    filter::LINEAR,
+                    filter::LINEAR,
+                    filter::NEAREST,
+                    0f32.to_bits(),
+                    0f32.to_bits(),
+                    compare::NONE,
+                    1,
+                ],
+            )?;
+            self.created = true;
+        }
+        let block = Block::of(&frame, canvas);
+        if self.written != Some(block) {
+            let (at, bytes) = arena.push(bytes_of(&block))?;
+            list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+            self.written = Some(block);
+        }
+        if textures_made || self.bound != Some(histories) {
+            for (place, history) in histories.into_iter().enumerate() {
+                list.push(
+                    Op::CreateBindGroup,
+                    &[
+                        ids.first_group + place as u32,
+                        bind_layout::CLOUD_HISTORY,
+                        3,
+                        0,
+                        resource_kind::BUFFER,
+                        ids.buffer,
+                        0,
+                        BLOCK as u32,
+                        1,
+                        resource_kind::TEXTURE,
+                        history,
+                        0,
+                        0,
+                        2,
+                        resource_kind::SAMPLER,
+                        ids.sampler,
+                        0,
+                        0,
+                    ],
+                )?;
+            }
+            self.bound = Some(histories);
+        }
+        self.frame = Some(frame);
+        Ok(())
+    }
+
+    /// True when the frame draws the camera's clouds from the history.
+    pub(crate) fn ready(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    /// True when the frame records the step.
+    pub(crate) fn marches(&self) -> bool {
+        self.frame.is_some_and(|frame| frame.marches)
+    }
+
+    /// The bind group of the history that the frame's draw reads, while the frame draws from it.
+    pub(crate) fn drawn_group(&self) -> Option<u32> {
+        self.frame
+            .map(|frame| self.ids.first_group + u32::from(frame.parity))
+    }
+
+    /// Records the step's draw into the history of the frame's parity: its pipeline, the camera's
+    /// frame group `frame_group` at `offsets`, the cloud draw's group `cloud_group`, and the group
+    /// of the other history, which the step reads.
+    pub(crate) fn record(
+        &self,
+        list: &mut DrawList,
+        frame_group: u32,
+        offsets: &[u32],
+        cloud_group: u32,
+    ) -> Result<(), RecordError> {
+        let Some(frame) = self.frame.filter(|frame| frame.marches) else {
+            return Ok(());
+        };
+        list.push(Op::SetPipeline, &[self.pipeline])?;
+        crate::frame::bind_frame_group(list, frame_group, offsets)?;
+        list.push(Op::SetBindGroup, &[1, cloud_group, 0])?;
+        let read = self.ids.first_group + u32::from(frame.parity ^ 1);
+        list.push(Op::SetBindGroup, &[2, read, 0])?;
+        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        Ok(())
+    }
+
+    /// Forgets the GPU's objects after the GPU was lost, so the next frame makes them again.
+    pub(crate) fn reset_gpu(&mut self) {
+        self.created = false;
+        self.written = None;
+        self.bound = None;
+        self.frame = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::background::BackgroundSource;
+    use crate::camera::perspective_reversed;
+
+    fn view(turn: f32) -> CloudView {
+        let mut view_proj = perspective_reversed(1.0, 1.5, 0.1, 100.0);
+        view_proj[8] += turn;
+        CloudView {
+            view_proj,
+            orthographic: false,
+            size: (640, 480),
+            canvas: (640, 480),
+        }
+    }
+
+    fn source(coverage: f32) -> CloudSource {
+        let sky = crate::background::Sky {
+            cloud_coverage: coverage,
+            ..Default::default()
+        };
+        let background = Background {
+            source: BackgroundSource::Sky(sky),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        };
+        CloudSource::new(background, 32, None)
+    }
+
+    #[test]
+    fn a_still_view_averages_its_frames_evenly_then_stops() {
+        for settled_frames in [SETTLED_FRAMES, REFERENCE_FRAMES] {
+            let mut state = CloudHistoryState::default();
+            let mut parities = Vec::new();
+            for n in 1..=settled_frames {
+                let frame = state
+                    .advance(view(0.0), source(0.4), settled_frames)
+                    .unwrap();
+                assert!(frame.marches);
+                assert_eq!(frame.share, 1.0 / n as f32, "frame {n}");
+                parities.push(frame.parity);
+            }
+            // Each march writes the history that the last one read.
+            assert!(parities.windows(2).all(|pair| pair[0] != pair[1]));
+            let settled = state
+                .advance(view(0.0), source(0.4), settled_frames)
+                .unwrap();
+            assert!(!settled.marches, "a settled history needs no march");
+            assert_eq!(
+                settled.parity,
+                parities[parities.len() - 1],
+                "it draws the last history"
+            );
+            let again = state
+                .advance(view(0.0), source(0.4), settled_frames)
+                .unwrap();
+            assert_eq!(
+                again, settled,
+                "the frames after it match, so the draw list does"
+            );
+        }
+    }
+
+    #[test]
+    fn a_turn_keeps_a_quarter_for_the_frame_and_new_clouds_start_again() {
+        let mut state = CloudHistoryState::default();
+        for _ in 0..SETTLED_FRAMES + 2 {
+            state.advance(view(0.0), source(0.4), SETTLED_FRAMES);
+        }
+        let turns = [0.01, 0.02, 0.03, 0.04, 0.05];
+        for turn in turns {
+            let frame = state
+                .advance(view(turn), source(0.4), SETTLED_FRAMES)
+                .unwrap();
+            assert!(frame.marches);
+            assert_eq!(frame.share, 1.0 / MOVING_FRAMES as f32, "turn {turn}");
+        }
+        let still = state
+            .advance(view(0.05), source(0.4), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(still.share, 1.0 / (MOVING_FRAMES + 1) as f32);
+        let clouds = state
+            .advance(view(0.05), source(0.5), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(
+            clouds.share, 1.0,
+            "new clouds after a steady history start it again"
+        );
+        // Clouds that change in every frame keep a few frames, as a turn does.
+        for (n, coverage) in [0.51, 0.52, 0.53, 0.54, 0.55].into_iter().enumerate() {
+            let frame = state
+                .advance(view(0.05), source(coverage), SETTLED_FRAMES)
+                .unwrap();
+            let kept = (n as u32 + 2).min(MOVING_FRAMES);
+            assert_eq!(frame.share, 1.0 / kept as f32, "coverage {coverage}");
+        }
+        // Clouds that change in every other frame, as a setting dragged at half the frame rate
+        // does, never start the history again.
+        for n in 0..12 {
+            let coverage = 0.6 + (n / 2) as f32 * 0.01;
+            let frame = state
+                .advance(view(0.05), source(coverage), SETTLED_FRAMES)
+                .unwrap();
+            assert!(frame.share < 1.0, "frame {n}");
+        }
+        // The background's intensity scales the clouds in their draw, after the history.
+        let brighter = CloudSource {
+            background: Background {
+                intensity: 1.0,
+                ..source(0.5).background
+            },
+            ..source(0.5)
+        };
+        assert_eq!(
+            CloudSource::new(
+                Background {
+                    intensity: 3.0,
+                    ..brighter.background
+                },
+                32,
+                None
+            ),
+            brighter
+        );
+    }
+
+    #[test]
+    fn a_camera_that_rises_under_settled_clouds_lights_them_again() {
+        let lit = |sky_height| CloudSource {
+            sky_height,
+            ..source(0.4)
+        };
+        let mut state = CloudHistoryState::default();
+        for _ in 0..SETTLED_FRAMES + 2 {
+            state.advance(view(0.0), lit(Some(0.2)), SETTLED_FRAMES);
+        }
+        let held = state
+            .advance(view(0.0), lit(Some(0.2)), SETTLED_FRAMES)
+            .unwrap();
+        assert!(!held.marches, "the clouds settled");
+        // A climbing camera's tables take each new height a short step on, and the light changes
+        // as little as a turn changes the clouds: the history keeps a share, with no restart.
+        let mut height = 0.2;
+        for _ in 0..3 {
+            height += 0.011;
+            let stepped = state
+                .advance(view(0.0), lit(Some(height)), SETTLED_FRAMES)
+                .unwrap();
+            assert!(stepped.marches);
+            assert_eq!(stepped.share, 1.0 / MOVING_FRAMES as f32, "height {height}");
+            for _ in 0..10 {
+                state.advance(view(0.0), lit(Some(height)), SETTLED_FRAMES);
+            }
+        }
+        for _ in 0..SETTLED_FRAMES {
+            state.advance(view(0.0), lit(Some(height)), SETTLED_FRAMES);
+        }
+        // Tables drawn for a camera kilometres up give the clouds new light, with no turn of the
+        // camera, and kept at any share the old light would linger.
+        let risen = state
+            .advance(view(0.0), lit(Some(3.0)), SETTLED_FRAMES)
+            .unwrap();
+        assert!(risen.marches);
+        assert_eq!(risen.share, 1.0, "the old light is not kept");
+    }
+
+    #[test]
+    fn a_new_canvas_or_a_forgotten_history_marches_with_no_history() {
+        let mut state = CloudHistoryState::default();
+        for _ in 0..10 {
+            state.advance(view(0.0), source(0.4), SETTLED_FRAMES);
+        }
+        let resized = CloudView {
+            canvas: (800, 600),
+            size: (800, 600),
+            ..view(0.0)
+        };
+        assert_eq!(
+            state
+                .advance(resized, source(0.4), SETTLED_FRAMES)
+                .unwrap()
+                .share,
+            1.0
+        );
+        state.advance(resized, source(0.4), SETTLED_FRAMES);
+        state.forget();
+        assert_eq!(
+            state
+                .advance(resized, source(0.4), SETTLED_FRAMES)
+                .unwrap()
+                .share,
+            1.0
+        );
+        // The frame after a restart blends with the one frame that the history then holds.
+        state.advance(resized, source(0.4), SETTLED_FRAMES);
+        state.restart(true);
+        assert_eq!(
+            state
+                .advance(resized, source(0.4), SETTLED_FRAMES)
+                .unwrap()
+                .share,
+            0.5
+        );
+        // New textures in a frame that drew nothing hold nothing to blend with.
+        state.advance_without_drawing(resized, source(0.4), SETTLED_FRAMES);
+        state.restart(false);
+        assert_eq!(
+            state
+                .advance(resized, source(0.4), SETTLED_FRAMES)
+                .unwrap()
+                .share,
+            1.0
+        );
+    }
+
+    #[test]
+    fn a_frame_that_draws_nothing_leaves_the_history() {
+        let mut state = CloudHistoryState::default();
+        for _ in 0..10 {
+            state.advance(view(0.0), source(0.4), SETTLED_FRAMES);
+        }
+        let kept = state;
+        for turn in [0.0, 0.01] {
+            let frame = state
+                .advance_without_drawing(view(turn), source(0.4), SETTLED_FRAMES)
+                .unwrap();
+            assert!(!frame.marches);
+            assert_eq!(state, kept, "turn {turn}");
+        }
+        let next = state
+            .advance(view(0.0), source(0.4), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(next.share, 1.0 / 11.0);
+    }
+
+    #[test]
+    fn the_block_carries_both_corners_and_the_canvas() {
+        let mut state = CloudHistoryState::default();
+        state.advance(view(0.0), source(0.4), SETTLED_FRAMES);
+        let smaller = CloudView {
+            size: (320, 240),
+            ..view(0.0)
+        };
+        let frame = state.advance(smaller, source(0.4), SETTLED_FRAMES).unwrap();
+        let block = Block::of(&frame, (640, 480));
+        assert_eq!(block.size, [320.0, 240.0, 640.0, 480.0]);
+        assert_eq!(block.last, [640.0, 480.0, 0.0, 0.0]);
+        assert_eq!(block.blend[1], 0.0, "a perspective camera reprojects");
+        assert_eq!(block.blend[2], 0.0, "the tier's own march");
+        let reference = CloudFrame {
+            reference: true,
+            ..frame
+        };
+        assert_eq!(Block::of(&reference, (640, 480)).blend[2], 1.0);
+    }
+}

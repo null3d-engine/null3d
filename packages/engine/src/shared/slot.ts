@@ -169,6 +169,11 @@ export const PipelinesStarted = 70;
  */
 export const StillOff = 57;
 /**
+ * Nonzero where a development build's page asks for the clouds' reference march, which the sketch
+ * thread hands to the engine core.
+ */
+export const CloudReference = 71;
+/**
  * The ranges of cluster-tree patches that the camera view drew in the frame the sketch recorded
  * last, 0 where it drew the trees' whole levels, or a negative value where the GPU path picks the
  * patches itself. The sketch thread writes it, for a page that reports which path a frame took.

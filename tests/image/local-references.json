@@ -77,12 +77,6 @@
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
 	},
-	"chromium-swiftshader/compat/demo-ocean.png": {
-		"test": "demo-ocean",
-		"tier": "compat",
-		"date": "2026-11-02",
-		"reason": "the stored compat picture recorded a sea without its mirror before the reflection kept its image, and the WebGL2 tier is new; CI's run replaces both"
-	},
 	"chromium-swiftshader/compat/demo-post-effects.png": {
 		"test": "demo-post-effects",
 		"tier": "compat",
@@ -316,12 +310,6 @@
 		"tier": "webgl2",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
-	},
-	"chromium-swiftshader/webgl2/demo-ocean.png": {
-		"test": "demo-ocean",
-		"tier": "webgl2",
-		"date": "2026-11-02",
-		"reason": "the stored compat picture recorded a sea without its mirror before the reflection kept its image, and the WebGL2 tier is new; CI's run replaces both"
 	},
 	"chromium-swiftshader/webgl2/demo-replay.png": {
 		"test": "demo-replay",
@@ -568,12 +556,6 @@
 		"tier": "webgpu",
 		"date": "2026-10-27",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
-	},
-	"chromium-swiftshader/webgpu/demo-ocean.png": {
-		"test": "demo-ocean",
-		"tier": "webgpu",
-		"date": "2026-10-28",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the demo; the branch's CI run has not drawn it yet"
 	},
 	"chromium-swiftshader/webgpu/demo-replay.png": {
 		"test": "demo-replay",
