@@ -210,7 +210,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
 | `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
 | `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer |
-| `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 20 m of cloud |
+| `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
 | `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower |
 | `top` | 0 to 15,000 m | Cumulus 4,500, cumulonimbus 11,000, the others the body's top | The height of the tallest towers. A storm tower's top spreads into an anvil |
@@ -229,11 +229,19 @@ These settings apply to every layer:
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.
 
-Where the preset's `cloudSteps` is above 0, the layers are ray marched, with half again as many steps as the volumetric clouds take, and more for a long path through them. The march finds each point's light from the sun through the air at the point's own height, so the earth's shadow climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. The march builds up over frames as the volumetric clouds' does, and it settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching.
+Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes half again as many steps as the volumetric clouds take, and more for a long path through the layers. It reaches 60 km from the camera.
 
-Where `cloudSteps` is 0, on Low and Medium and on WebGL2 and compatibility mode unless the page raises it, each layer draws as a flat plane at the middle of its body, seen from below or from above. On Low, where the analytic sky stands in for the physical sky, the layer that hides the most of the sky draws as the analytic sky's flat layer. The sky's environment map draws the layers as planes on every preset.
+Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
-The layered clouds cast no shadow on the ground or on objects, and they draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone, so a camera that flies through a layer sees it smear for a few frames.
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`.
+
+The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching.
+
+Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
+
+On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
+
+The layered clouds cast no shadow on the ground or on objects, and they draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
 

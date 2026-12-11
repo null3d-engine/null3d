@@ -14,8 +14,10 @@
 /// The most layers.
 pub const MOST_LAYERS: usize = 4;
 
-/// The extinction of a layer at a density of 1, per kilometre: 0.05 per metre.
-pub(crate) const EXTINCTION_PER_DENSITY: f32 = 50.0;
+/// The extinction of a layer at a density of 1, per kilometre: 0.012 per metre. A body hundreds of
+/// metres deep stands opaque, while a march's steps of a few hundred metres still find its thin
+/// edges.
+pub(crate) const EXTINCTION_PER_DENSITY: f32 = 12.0;
 
 /// The farthest that the layered clouds draw along a ray, in kilometres, as the shaders' march
 /// and planes reach.
