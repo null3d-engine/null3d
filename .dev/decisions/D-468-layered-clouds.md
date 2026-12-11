@@ -175,5 +175,5 @@ Rejected:
   checks the sea view from above while it drifts, and the cost test times a sea of cloud from 3 km
   up.
 - Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
-  ([gaps](../gaps.md)). The layered march runs every pixel while its clouds drift, so a drifting
-  layered sky costs about the turning figure ([gaps](../gaps.md)).
+  ([gaps](../gaps.md)). A still camera whose clouds drift costs about the turning figure, because
+  the kept pixels pay the layered shader's cost ([gaps](../gaps.md)).
