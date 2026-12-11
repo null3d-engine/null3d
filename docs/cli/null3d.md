@@ -1251,6 +1251,7 @@ bunx @null3d/cli assets lightmap encode bake/hall.exr public/light/hall.json --g
 The `encode` command reads a 32-bit EXR whose values are scene-linear radiance. It takes those values as linear light directly, so a display-encoded file, such as an sRGB save, encodes every texel too dark.
 
 The command normalises the atlas once: it maps the chosen percentile of each texel's brightest channel to the target. The file's `scale` gives the EXR's value back. Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line. The `--min-radiance` floor raises that least light when the floor is higher.
+The scale is bounded by the atlas's peak, so a caustic tail sets it. A physical map with a caustic tail gives an explicit `--scale` from the body of the map, so the typical light keeps the byte range and the caustic clips.
 
 The scale is bounded by the atlas's peak, not by the floor. A floor below the peak therefore keeps the page's variation.
 
@@ -1269,6 +1270,7 @@ An atlas with no lit texel takes the floor as its scale, so its file decodes to 
 | `--uv <0\|1>` | The set of coordinates that the bake placed the map on | 1 |
 | `--encoding <rgb8\|rgba16float>` | The radiance payload's format | `rgb8` |
 | `--percentile <0-100>` and `--target <0-1>` | The atlas normalisation | 99.9 and 0.9 |
+| `--scale <value>` | The factor that a decoded value multiplies by to give the EXR's value, in place of the percentile normalisation | The percentile sets the scale |
 | `--radiance-file <name>` and `--direction-file <name>` | The payload names that the metadata records | Names from the output file |
 
 The metadata records the file's effective floor as `minRadiance`, in linear light after the file's `scale`, which is the unit that `lightMapMinRadiance` takes. The light-map report prints it as the recorded floor.
@@ -1280,6 +1282,7 @@ A page mask includes hidden faces. A hidden face still holds its chart's texels,
 The `--require-unique-uvs` check judges chart owners. A primitive with the set counts once, however many GPU instances draw it. A mesh that no node draws, a point or line primitive, and a stitched join whose triangle names one vertex twice are left out. A primitive without the set is an occluder, and the check leaves it out.
 
 `assets lightmap direction` reads the model's `KHR_lights_punctual` lights, or a light list with `--lights`, and writes a metadata file and a direction payload. It reads no EXR. The direction payload holds three signed bytes for each texel.
+A light list is in the model's glTF y-up frame unless `--lights-axis z-up` names another, and `--no-range-cut` treats each light as unbounded, matching a bake that ignored ranges. The engine accepts a median turn of at most 1 degree and a 99th percentile of at most 5 degrees between a bake's direction and the tool's.
 
 The direction tracer casts a shadow with every drawn triangle. It leaves out a hidden face, so a hidden wall does not block the light. The encoder's mask keeps that face, because its chart holds texels that a bake wrote.
 

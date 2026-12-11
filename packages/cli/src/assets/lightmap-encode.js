@@ -38,6 +38,7 @@ const OPTIONS = /** @type {const} */ ({
 	target: { type: 'string', default: '0.9' },
 	'min-radiance': { type: 'string', default: '0' },
 	'require-unique-uvs': { type: 'boolean', default: false },
+	scale: { type: 'string' },
 	'radiance-file': { type: 'string' },
 	'direction-file': { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
@@ -56,6 +57,10 @@ target. An atlas with no lit texel takes the floor as its scale, so its file dec
 Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line, or
 the --min-radiance floor when that is higher. A floor at or above the atlas's brightest texel is
 refused, because it would flatten every texel to one value.
+
+A physical map with a caustic tail takes an explicit scale from the body of the map, so the typical
+light keeps the byte range and the caustic clips. The atlas's peak bounds the percentile's scale, so
+a robust percentile does not escape the tail.
 
 The output is a metadata file, a radiance payload and, with a direction, a direction payload. The
 tool writes payload names beside the metadata and records the source files' SHA-256 under extras.
@@ -79,6 +84,8 @@ Options:
   --encoding <encoding>     rgb8, three sRGB bytes for each texel, or rgba16float, four half floats (rgb8)
   --percentile <percent>    The percentile of the atlas's brightest channel that maps to --target (99.9)
   --target <value>          The normalised value that the percentile maps to, above 0 and at most 1 (0.9)
+  --scale <value>           The factor that a decoded value multiplies by to give the EXR's value,
+                            in place of the percentile and peak bound
   --radiance-file <name>    The radiance payload's name, beside the metadata (<output>-radiance.bin)
   --direction-file <name>   The direction payload's name, beside the metadata (<output>-direction.bin)`;
 
@@ -102,6 +109,7 @@ export function parseEncodeArgs(args) {
 			target: 0,
 			minRadiance: 0,
 			requireUnique: false,
+			scale: undefined,
 			direction: undefined,
 			axis: undefined,
 			radianceFile: undefined,
@@ -129,6 +137,12 @@ export function parseEncodeArgs(args) {
 	const percentile = numberOption(values.percentile, '--percentile', 0, 100);
 	const target = numberOption(values.target, '--target', 1e-6, 1);
 	const minRadiance = numberOption(values['min-radiance'], '--min-radiance', 0, Number.MAX_VALUE);
+	let scale;
+	if (values.scale !== undefined) {
+		scale = Number(values.scale);
+		if (!Number.isFinite(scale) || scale <= 0)
+			throw new UsageError(`--scale takes a finite number above 0, not "${values.scale}"`);
+	}
 	const direction = values.direction ? resolve(values.direction) : undefined;
 	const axis = values['direction-axis'];
 	if (axis !== undefined && axis !== 'y-up' && axis !== 'z-up')
@@ -145,6 +159,7 @@ export function parseEncodeArgs(args) {
 		target,
 		minRadiance,
 		requireUnique: values['require-unique-uvs'],
+		scale,
 		direction,
 		axis: /** @type {'y-up' | 'z-up' | undefined} */ (axis),
 		radianceFile: values['radiance-file'],
@@ -238,6 +253,7 @@ export async function run(args) {
 		target,
 		minRadiance,
 		requireUnique,
+		scale,
 		direction,
 	} = parsed;
 	const start = performance.now();
@@ -312,6 +328,7 @@ export async function run(args) {
 			percentile,
 			target,
 			minRadiance,
+			scale,
 			directionAxis,
 			rawDirection,
 		});
@@ -375,7 +392,10 @@ export async function run(args) {
 	);
 	const seconds = ((performance.now() - start) / 1000).toFixed(1);
 	line(`${shownPath(radiance)} to ${shownPath(output)}, in ${seconds} s`);
-	const mapping = mappingText(result, target, percentile);
+	const mapping =
+		scale === undefined
+			? mappingText(result, target, percentile)
+			: "the explicit scale sets the EXR's units";
 	line(
 		`  radiance: ${result.width} x ${result.height} texels, ${encoding}, scale ${result.scale.toPrecision(6)}, floor ${result.floor.toPrecision(4)} linear; ${mapping}`,
 	);
