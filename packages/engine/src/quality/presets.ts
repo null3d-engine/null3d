@@ -289,8 +289,9 @@ export const QUALITY_SETTINGS = {
 	},
 	// The size in pixels of a median leaf card at which a mesh of leaf cards starts to draw fewer,
 	// larger cards, at a level of detail threshold of one pixel: a larger threshold thins them
-	// nearer, in the same ratio, and the governor's raise of the threshold leaves them alone. Each
-	// view, shadow maps included, thins a plant's cards as the camera sees them. 0 draws every
+	// nearer, in the same ratio, and the governor's raise of the threshold leaves them alone. The
+	// sun's shadow cascades thin a plant's cards as the camera sees them, and a spot or point
+	// light's shadow, which keeps its depth while the camera moves, draws every card. 0 draws every
 	// card. D-466 gives the figures.
 	cardThinning: {
 		presets: [12, 12, 12, 12],

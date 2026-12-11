@@ -1398,8 +1398,9 @@ bits = ["BUMP"]
 [first_use.lod_fade]
 bits = ["LOD_FADE"]
 
-# A page downloads the CARDS builds of the mesh templates with its first mesh whose leaf cards
-# thin with distance. Until they arrive, such a mesh draws nothing, for a frame or two.
+# A page downloads the CARDS builds of the mesh templates with its first file or mesh made in code
+# whose leaf cards thin with distance. Until they arrive, such a mesh draws nothing, for a frame or
+# two.
 [first_use.cards]
 bits = ["CARDS"]
 

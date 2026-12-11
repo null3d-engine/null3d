@@ -110,7 +110,7 @@ A copy draws every card while a median card spans more pixels than the `cardThin
 
 The share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides.
 
-The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A shadow map thins each copy by the camera's share, so the shadow shows the cards that the camera sees.
+The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A cascade of the sun's shadows thins each copy by the camera's share, so the shadow shows the cards that the camera sees. A spot or point light's shadow keeps its depth while the camera moves, so it draws every card whole.
 
 ```ts
 const crown = geometry.fromArrays({ ...crownArrays, levels: { cards: true } });

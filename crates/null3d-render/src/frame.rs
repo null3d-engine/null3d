@@ -3011,23 +3011,26 @@ impl SceneSettings {
 
     /// The rule by which shadow view `view` picks its casters' levels and patches in its own texels:
     /// a cascade of `shadow`'s, or a tile of `tiles`'. `None` for a view that is neither, or a
-    /// tile that does not draw in the frame.
-    pub(crate) fn shadow_rule(
+    /// tile that does not draw in the frame. A tile keeps its depth while the camera moves, so its
+    /// casters draw every leaf card whole: a share that follows the camera would go stale there.
+    pub fn shadow_rule(
         &self,
         view: ViewId,
         shadow: Option<&crate::shadows::ShadowFrame>,
         tiles: &crate::shadow_tiles::ShadowTiles,
         canvas: (u32, u32),
     ) -> Option<LevelRule> {
-        let lens = match (view.cascade_index(), view.tile_index()) {
+        match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => {
                 let shadow = shadow.filter(|shadow| cascade < shadow.cascades.count)?;
-                shadow.lens(cascade)
+                Some(self.shadow_level_view(canvas, shadow.lens(cascade)))
             }
-            (None, Some(tile)) => tiles.lens(tile)?,
-            (None, None) => return None,
-        };
-        Some(self.shadow_level_view(canvas, lens))
+            (None, Some(tile)) => Some(
+                self.shadow_level_view(canvas, tiles.lens(tile)?)
+                    .without_cards(),
+            ),
+            (None, None) => None,
+        }
     }
 
     /// The level inputs of a view drawn from `view`'s camera with `threshold` and `band`.

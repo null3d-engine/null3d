@@ -516,8 +516,12 @@ pub(crate) fn links_of(
     level_bucket: LevelBucket<'_>,
 ) -> KeyLinks {
     let (base, level) = key_level(key.3);
+    // A CARDS build reads a card word for each copy, so its bucket lists one even where the mesh
+    // has no measured cards, with a share that keeps every card whole.
     let card = if key.0.permutation & permutation::CARDS != 0 {
-        levels.card(base)
+        Some(levels.card(base))
+            .filter(Card::on)
+            .unwrap_or(Card::WHOLE)
     } else {
         Card::NONE
     };
@@ -891,6 +895,39 @@ mod tests {
         assert_eq!(key_level(keys[next].0.3), (1, 1));
         let next = links(keys[next].0).unwrap() as usize;
         assert_eq!(key_level(keys[next].0.3), (1, 2));
+    }
+
+    #[test]
+    fn a_cards_build_lists_a_whole_share_until_its_mesh_has_measured_cards() {
+        let mut levels = Levels::default();
+        let cards_key = {
+            let mut key = lit_key(1);
+            key.0.permutation = permutation::CARDS;
+            key
+        };
+        let keys = vec![(cards_key, 3), (lit_key(1), 3)];
+        let none = |_: &BucketKey, _: usize| -> Option<BucketKey> { None };
+        let card_of = |levels: &Levels, key: BucketKey| {
+            links_of(key, &keys, levels, false, false, |_| false, |_| true, &none).card
+        };
+        // A record with no measured cards, as before a plan or after new positions: the CARDS
+        // build still lists a card word for each copy, with a share that keeps every card.
+        let whole = card_of(&levels, cards_key);
+        assert!(whole.on());
+        assert_eq!(whole, Card::WHOLE);
+        let rule = null3d_core::levels::LevelRule::new(1000.0, 1.0, false, 1.0, 0.0)
+            .with_cards(1000.0, 12.0);
+        for distance in [0.5, 10.0, 1000.0, 1e6] {
+            assert_eq!(rule.keep_share(&whole, 1.0, distance, 1.0), 1.0);
+        }
+        // Measured cards replace it, and a build without CARDS lists no card word.
+        let leaves = Card {
+            size: 0.2,
+            floor: 0.1,
+        };
+        assert!(levels.set_card(1, leaves));
+        assert_eq!(card_of(&levels, cards_key), leaves);
+        assert_eq!(card_of(&levels, lit_key(1)), Card::NONE);
     }
 
     #[test]

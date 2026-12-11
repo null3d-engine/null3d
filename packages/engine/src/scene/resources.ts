@@ -1741,7 +1741,11 @@ export class Geometry {
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
-	constructor(private readonly core: CoreMemory) {}
+	constructor(
+		private readonly core: CoreMemory,
+		/** Asks the thread that draws for the shader files of features early. */
+		private readonly shaders: ShaderPreloads = new ShaderPreloads(),
+	) {}
 
 	/** @internal Forgets a mesh that `destroy` freed. */
 	forget(mesh: MeshGeometry): void {
@@ -1901,6 +1905,8 @@ export class Geometry {
 				`${call}() got levels: { cards: true } with ${arrays.targets ? 'targets' : arrays.morphTargets ? 'morphTargets' : 'joints'}. A mesh of leaf cards keeps its cards in its vertex record, and poses no vertex.`,
 			);
 		const record = cards ? unplannedCardRecord(arrays) : undefined;
+		// The thread that draws downloads the leaf card builds while the plan runs.
+		if (record) this.shaders.need('cards');
 		const id = this.arraysMesh(record ? { ...arrays, targets: record } : arrays, call, !!record);
 		return this.taken(id, arrays, call);
 	}

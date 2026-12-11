@@ -440,6 +440,41 @@ fn a_tile_cull_and_draw_on_webgpu_reads_the_casters_alone() {
     assert_eq!(count(&still, Op::ExecuteBundles), 1);
 }
 
+/// Checks that a spot light's tile, which keeps its depth while the camera moves, draws every leaf
+/// card whole, while its casters still pick their levels in its texels, on either builder.
+fn a_tile_draws_every_leaf_card_whole<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    world
+        .renderer
+        .settings_mut()
+        .set_level_quality(null3d_render::frame::LevelQuality {
+            card_pixels: 12.0,
+            ..Default::default()
+        });
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+    assert_eq!(world.renderer.tiles().drawn(), 1);
+    let rule = world
+        .renderer
+        .settings()
+        .shadow_rule(ViewId::tile(0), None, world.renderer.tiles(), world.canvas)
+        .expect("the tile draws");
+    assert!(rule.on());
+    assert_eq!(rule.cards, 0.0);
+}
+
+#[test]
+fn webgpu_a_tile_draws_every_leaf_card_whole() {
+    a_tile_draws_every_leaf_card_whole(GpuDrivenRenderer::new(Default::default()));
+}
+
+#[test]
+fn webgl2_a_tile_draws_every_leaf_card_whole() {
+    a_tile_draws_every_leaf_card_whole(CpuCulledRenderer::new(CpuCulledConfig::default()));
+}
+
 #[test]
 fn the_lights_that_look_largest_take_the_tiles_and_their_records_name_them() {
     let mut world = world(GpuDrivenRenderer::new(Default::default()), TWO_TILES);

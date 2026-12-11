@@ -224,6 +224,14 @@ impl Card {
         floor: 1.0,
     };
 
+    /// Cards that never thin, for a mesh whose vertices hold card records but no measured cards,
+    /// such as one whose plan has not arrived: each copy lists a card word whose share is 1, so a
+    /// build that reads the word draws every card whole.
+    pub const WHOLE: Card = Card {
+        size: 1.0,
+        floor: 1.0,
+    };
+
     /// True for a mesh that thins its cards.
     #[inline(always)]
     pub fn on(&self) -> bool {
@@ -531,6 +539,11 @@ impl LevelRule {
             0.0
         };
         Self { cards, ..self }
+    }
+
+    /// The rule without its card factor, for a view whose casters draw every leaf card whole.
+    pub fn without_cards(self) -> Self {
+        Self { cards: 0.0, ..self }
     }
 
     /// The rule of a light's shadow view through `lens`, beside the camera's rule `camera`: a level

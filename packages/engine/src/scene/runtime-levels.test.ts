@@ -27,6 +27,7 @@ import {
 	type MeshArrays,
 	type MeshGeometry,
 } from './resources';
+import { ShaderPreloads } from './shader-preloads';
 
 /** The plans that reached the planner's start, and the answer that each one gets. */
 const asked: LevelsTaskInput[] = [];
@@ -69,6 +70,8 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 	const record = {
 		/** The card size and floor that each mesh of leaf cards took, in the order it took them. */
 		cards: [] as { mesh: number; size: number; floor: number }[],
+		/** The shader features that the geometry asked the thread that draws for, in order. */
+		preloads: [] as string[],
 		levels: new Map<number, number[]>(),
 		/** The kind of switch of each level of each mesh, from the core's level words. */
 		switches: new Map<number, number[]>(),
@@ -170,7 +173,8 @@ function engine(options: { split?: boolean; format?: number; parts?: number } = 
 		lastErrorCode: () => failed,
 		lastErrorDetail: () => (failed ? ARRAYS_PROBLEM_LEVEL_BASE : 0),
 	} as unknown as CoreGlue;
-	const geometry = new Geometry(new CoreMemory(glue, memory));
+	const preloads = new ShaderPreloads((features) => record.preloads.push(...features));
+	const geometry = new Geometry(new CoreMemory(glue, memory), preloads);
 	return { geometry, record };
 }
 
@@ -261,6 +265,8 @@ describe('the automatic levels of a mesh made in code', () => {
 		const { geometry, record } = engine();
 		const mesh = geometry.fromArrays(strip(100, { levels: { cards: true } }));
 		expect(mesh.vertexFormat & VERTEX_CARDS).toBe(VERTEX_CARDS);
+		// The thread that draws downloads the card builds while the plan runs.
+		expect(record.preloads).toEqual(['cards']);
 		answer = (input) => {
 			const triangles = new Uint32Array(input.words)[1] as number;
 			return {

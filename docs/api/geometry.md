@@ -316,7 +316,7 @@ Some meshes take no levels on their own:
 - `mesh.updateVertices` takes the planned levels away at its first call, because they measured the old shape. The mesh plans no automatic levels again; call `buildLevels` for the new shape.
 - `mesh.setLevels` wins over a plan: it ends a plan that runs, and the planned levels go.
 - Separate quads, such as the panels of a wall, plan as any other mesh unless you ask for cards. A level then drops only whole small pieces, where they cover under a pixel.
-- A mesh of leaf cards holds its cards' record where a morphed mesh holds its morph data. So `fromArrays` refuses it `targets`, `morphTargets` and `joints` with [E1206](../errors/E1206.md), and `updateVertices` refuses it `targets`. New positions stop the thinning until `buildLevels()` plans the cards again. `buildLevels({ cards: true })` refuses a mesh made without cards with [E1221](../errors/E1221.md).
+- A mesh of leaf cards holds its cards' record where a morphed mesh holds its morph data. So `fromArrays` refuses it `targets`, `morphTargets` and `joints` with [E1206](../errors/E1206.md), and `updateVertices` refuses it `targets`. New positions stop the thinning until `buildLevels()` plans the cards again: the mesh draws every card whole until then, as it does before its first plan. `buildLevels({ cards: true })` refuses a mesh made without cards with [E1221](../errors/E1221.md).
 
 Lines, points, sprites and vertex draws have no levels. Models from glTF files take their levels from the file, which the asset tool plans.
 

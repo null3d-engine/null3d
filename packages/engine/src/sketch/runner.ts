@@ -1235,7 +1235,7 @@ export class SketchRunner {
 		);
 		sketch.onAskBuilds((template, set) => templates.answer(template, set));
 		const materials = new Materials(this.core, templates, this.preloads);
-		const geometry = new Geometry(this.core);
+		const geometry = new Geometry(this.core, this.preloads);
 		const scene = new Scene(
 			this.core,
 			this.recorded,
