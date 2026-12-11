@@ -70,11 +70,13 @@ Done toward merging into `main`:
   39 to 43 s of the demo's 180 s budget (10 to 13 s before the fix, on a quieter machine), and the
   pictures match the real-GPU ones.
 
+- The software set's reference pictures, drawn by the pull request's first CI run (48780557856) in
+  2.8 to 4.1 s per path, and accepted. The second run (48788090452) passed every job.
+
 Left before the demo can merge:
 
-- The software set's reference pictures from the pull request's CI run (48780557856), then
-  `bun run images:review --ci <run> --accept demo-sea-of-cloud`.
-- The demo's frame rates on a Mac for the guide, once this computer's GPU is free for timing.
+- The demo's frame rates on a Mac for the guide, in a quiet GPU window.
+- A review by a fresh agent that tries to disprove the work, as the repository's rules ask.
 
 The demos guide (`.dev/examples.md`) already lists the demo and its choices.
 
@@ -107,7 +109,7 @@ section.
 | Work | Estimate |
 | --- | --- |
 | Phase 0, the demo on today's engine | Done, on `hiddentao/sea-of-cloud-demo` |
-| Landing phase 0: software references from CI and frame rates (real-GPU references, shader list and guide done) | 1 to 2 hours, plus a CI run |
+| Landing phase 0: frame rates and a fresh review (references, shader list, guide and CI done) | 1 hour |
 | A. Clouds at real heights, seen from above, at reduced size with frame averaging that knows each cloud's distance | 1 week |
 | B. Sunset light: light march, the sun at each cloud's height, phase, multiple scattering, haze toward the sky | 3 days |
 | C. Cloud kinds, towers that grow and decay, boil | 1 week |
