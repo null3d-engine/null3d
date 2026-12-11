@@ -1,12 +1,13 @@
 // The wind scene's land and stand: a meadow in a ring of wooded hills, and a grove of oaks, birches
-// and firs with bushes and ferns at its feet. Every plant is made in code at four levels of
-// detail, and every copy of a kind is a row of one instance batch, whose material bends it in the
-// wind. A ring of the same trees on the hills gives the view its depth; it stands past the sway
-// distance, so its shadows stay cached.
+// and firs with bushes and ferns at its feet. Every plant is made in code: the trees and bushes
+// as leaf cards that thin with distance, and the ferns at four levels of detail. Every copy of a
+// kind is a row of one instance batch, whose material bends it in the wind. A ring of the same
+// trees on the hills gives the view its depth; it stands past the sway distance, so its shadows
+// stay cached.
 import { type InstanceBatch, type Material, math, type SketchContext } from '@null3d/engine';
 import { ringLandArrays } from '../lib/land';
-import { meshOf, meshOfLevels, smooth, TURN } from '../lib/trees';
-import { type Crown, crownLevels } from './crowns';
+import { meshOf, smooth, TURN } from '../lib/trees';
+import { type Crown, crownArrays } from './crowns';
 import { fernParts } from './plants';
 
 /** The land's height: a nearly level meadow, and hills that rise in a ring past the grove. */
@@ -197,10 +198,10 @@ export function plantStand(
 		clear(r.x, r.z, 1.2),
 	);
 	const kinds = [
-		[meshOfLevels(geometry, crownLevels(OAK)), materials.oak, oaks, true],
-		[meshOfLevels(geometry, crownLevels(BIRCH)), materials.birch, birches, true],
-		[meshOfLevels(geometry, crownLevels(FIR)), materials.fir, firs, true],
-		[meshOfLevels(geometry, crownLevels(BUSH)), materials.bush, bushes, true],
+		[geometry.fromArrays(crownArrays(OAK)), materials.oak, oaks, true],
+		[geometry.fromArrays(crownArrays(BIRCH)), materials.birch, birches, true],
+		[geometry.fromArrays(crownArrays(FIR)), materials.fir, firs, true],
+		[geometry.fromArrays(crownArrays(BUSH)), materials.bush, bushes, true],
 		[meshOf(geometry, fernParts()), materials.fern, ferns, true],
 	] as const;
 	const batches = kinds.map(([mesh, material, rows, castShadows]) => {
