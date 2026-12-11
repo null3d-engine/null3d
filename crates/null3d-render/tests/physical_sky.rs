@@ -1,7 +1,8 @@
 //! The physical sky on both frame builders (D-143): its tables draw once, and again only when what
 //! they hold changes; the background draws once every table holds the frame's sky; a scene
 //! without it records nothing of it; the aerial perspective's values reach the frame's block; and
-//! with the quality setting off, the analytic sky stands in. Checked through the mock backend,
+//! with the quality setting off, the analytic sky stands in. Settled volumetric clouds march
+//! again when the camera's height gives the tables a new height. Checked through the mock backend,
 //! which rejects what a real GPU would, and by decoding the lists the builders record.
 
 mod common;
@@ -11,7 +12,9 @@ use null3d_gpu::drawlist::{Op, format, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::background::{Background, BackgroundSource};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::physical_sky::Atmosphere;
 use null3d_render::view::ViewId;
 
@@ -294,4 +297,72 @@ fn the_air_reaches_the_frame_block_and_the_analytic_sky_stands_in() {
         .set_background_source(physical(atmosphere));
     world.step(&mut mock, false);
     assert_eq!(aerial(&world).moon_light[3], 0.0);
+}
+
+fn a_camera_that_rises_under_settled_clouds_marches_them_again<B: FrameBuilder>(
+    mut world: World<B>,
+) {
+    let mut mock = MockBackend::default();
+    let settings = world.renderer.settings_mut();
+    settings.set_cloud_steps(16);
+    settings.set_background_source(physical(Atmosphere {
+        cloud_coverage: 0.4,
+        ..Atmosphere::default()
+    }));
+    let mut made = pipelines_of(
+        &world.step(&mut mock, true),
+        template::CLOUD_MARCH_ATMOSPHERE,
+    );
+    for _ in 0..200 {
+        made.extend(pipelines_of(
+            &world.step(&mut mock, false),
+            template::CLOUD_MARCH_ATMOSPHERE,
+        ));
+    }
+    let [pipeline] = made[..] else {
+        panic!("the cloud step's pipeline is made once: {made:?}");
+    };
+    let mut marches = || draws_with(&world.step(&mut mock, false), pipeline);
+    assert!(
+        !marches(),
+        "a still camera's clouds settle and stop marching"
+    );
+
+    // The tables light the clouds as the camera's height sees them: a camera kilometres up, with
+    // no turn, gives the settled clouds new light.
+    world
+        .scene
+        .set_position(world.camera, [0.0, 3000.0, 20.0])
+        .unwrap();
+    let after = (0..3)
+        .map(|_| draws_with(&world.step(&mut mock, false), pipeline))
+        .collect::<Vec<_>>();
+    assert!(after.contains(&true), "the clouds march again: {after:?}");
+}
+
+/// A canvas of HDR color, which keeps the camera's cloud histories.
+const HDR: CanvasOutput = CanvasOutput {
+    scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+    antialias: Antialias::None,
+    transparent: false,
+};
+
+#[test]
+fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgpu() {
+    a_camera_that_rises_under_settled_clouds_marches_them_again(World::build(
+        GpuDrivenRenderer::new(RendererConfig {
+            canvas: HDR,
+            ..RendererConfig::default()
+        }),
+    ));
+}
+
+#[test]
+fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
+    a_camera_that_rises_under_settled_clouds_marches_them_again(World::build(
+        CpuCulledRenderer::new(CpuCulledConfig {
+            canvas: HDR,
+            ..CpuCulledConfig::default()
+        }),
+    ));
 }

@@ -3212,7 +3212,14 @@ impl SceneSettings {
             size: view.draw_size(canvas, scale),
             canvas,
         };
-        let source = CloudSource::new(background, steps);
+        // The physical sky's tables light the clouds. The step runs before this frame records
+        // them, so it reads the height that the last frame drew them for: a camera that rises
+        // past what the tables hold marches the clouds again from the next frame.
+        let sky_height = match self.sky_maps.sky() {
+            Some(MapSky::Physical { height, .. }) => Some(height),
+            _ => None,
+        };
+        let source = CloudSource::new(background, steps, sky_height);
         let mut frame = if draws {
             self.clouds.advance(seen, source, settled)?
         } else {

@@ -141,6 +141,9 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   history again. Clouds that change in most frames keep a quarter, as a turn does, so drifting
   clouds never settle. A frame that draws nothing, as a frame that only loads, leaves the history as
   it was.
+- **The camera's height.** The physical sky's tables light the clouds as the camera's height sees
+  them, so a new height of the tables gives new clouds. The step reads the height that the last
+  frame drew the tables for, since it runs before the frame records them.
 - **Other views.** They march every frame, without the history.
 - **WebGL2.** WebGL2 gives uniform blocks only the binding points below 24, and the first two bind
   groups take them all. The step's block sits in the third group, so the WebGL2 build reads it as a
@@ -195,6 +198,8 @@ Rejected:
 - The camera's clouds cost a full-screen step while they settle or the camera turns, and almost
   nothing once a still view settles. Hold mode draws one frame. The held pictures of the cloud tests
   therefore show the first frame's march, with one place in each pixel and one start.
+- Drifting clouds never settle. A sky at the default cloud speed therefore costs the turning figure
+  in every frame: 2.69 ms against 1.18 ms before, on High.
 - The cloud and sky pictures, and the demos whose skies draw clouds, were drawn again. Scenes lit
   by a sky of marched clouds draw 3 to 7 levels darker where the sky lights most.
 - `?cloud-reference` is a development switch: [Debugging](../../docs/guides/debugging.md) lists

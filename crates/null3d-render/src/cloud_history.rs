@@ -60,23 +60,27 @@ pub(crate) const REFERENCE_FRAMES: u32 = 256;
 /// The size of the uniform block, padded to the offset alignment of uniform buffers.
 const BLOCK: usize = 256;
 
-/// What the clouds' light depends on apart from the camera: the background without its intensity,
-/// which the draw applies, and the march's step count.
+/// What the clouds' light depends on apart from the camera's direction: the background without its
+/// intensity, which the draw applies, the march's step count, and the height of the physical sky's
+/// tables, which light the clouds as the camera's height sees them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CloudSource {
     background: Background,
     steps: u32,
+    sky_height: Option<f32>,
 }
 
 impl CloudSource {
-    /// The source of the clouds of `background` marched in `steps` steps.
-    pub(crate) fn new(background: Background, steps: u32) -> Self {
+    /// The source of the clouds of `background` marched in `steps` steps, lit by the physical sky's
+    /// tables at `sky_height` kilometres, or by no tables.
+    pub(crate) fn new(background: Background, steps: u32, sky_height: Option<f32>) -> Self {
         Self {
             background: Background {
                 intensity: 1.0,
                 ..background
             },
             steps,
+            sky_height,
         }
     }
 }
@@ -542,7 +546,7 @@ mod tests {
             rotation: [0.0; 3],
             sun_visibility: 1.0,
         };
-        CloudSource::new(background, 32)
+        CloudSource::new(background, 32, None)
     }
 
     #[test]
@@ -635,10 +639,34 @@ mod tests {
                     intensity: 3.0,
                     ..brighter.background
                 },
-                32
+                32,
+                None
             ),
             brighter
         );
+    }
+
+    #[test]
+    fn a_camera_that_rises_under_settled_clouds_lights_them_again() {
+        let lit = |sky_height| CloudSource {
+            sky_height,
+            ..source(0.4)
+        };
+        let mut state = CloudHistoryState::default();
+        for _ in 0..SETTLED_FRAMES + 2 {
+            state.advance(view(0.0), lit(Some(0.2)), SETTLED_FRAMES);
+        }
+        let held = state
+            .advance(view(0.0), lit(Some(0.2)), SETTLED_FRAMES)
+            .unwrap();
+        assert!(!held.marches, "the clouds settled");
+        // The physical sky's tables light the clouds as their height sees them, so tables drawn
+        // for a camera kilometres up give the clouds new light, with no turn of the camera.
+        let risen = state
+            .advance(view(0.0), lit(Some(3.0)), SETTLED_FRAMES)
+            .unwrap();
+        assert!(risen.marches);
+        assert_eq!(risen.share, 1.0, "the old light is not kept");
     }
 
     #[test]
