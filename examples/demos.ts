@@ -530,7 +530,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Volumetric clouds',
 		scene: 'Sunset timelapse',
 		summary:
-			"An evening runs as a timelapse over a sea of cloud. The camera stands 3 km above the ground, looking toward the setting sun, and the physical sky reddens it. Stratocumulus fills the view below, cumulus towers rise from it, storm towers climb into anvils, and thin cirrus crosses the high sky. The wind carries the clouds while the towers grow, boil, stand and fade. The panel sets the hour, the timelapse's speed, the camera's height, the clouds' speed, the depth of each layer, cover, growth and size, and the haze.",
+			"An evening runs as a timelapse over a sea of cloud. The camera stands 3 km above the ground, looking toward the setting sun, and the physical sky reddens it. Stratocumulus fills the view below, cumulus towers rise from it, storm towers climb into anvils, and thin cirrus crosses the high sky. The wind carries the clouds while the towers grow, boil, stand and fade. The panel sets the hour, the timelapse's speed, the camera's height, the clouds' speed, the depth of the sea, the towers and the storms, cover, growth and size, and the haze.",
 		hold: 2,
 		// The held frame marches the clouds on every preset, so a software GPU's capture runs long,
 		// as the atmosphere demo's does.

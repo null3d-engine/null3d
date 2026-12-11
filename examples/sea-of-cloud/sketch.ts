@@ -5,16 +5,21 @@
 // timeOfDay gives the sun's light and the exposure for each hour. The clock runs the evening at a
 // timelapse's speed: the wind carries the clouds and the towers grow, boil, stand and fade. The
 // panel sets the hour, the timelapse, the camera's height, the clouds' speed, the depth of each
-// layer, cover, growth, size and the haze (./panel.ts).
-import {
-	type CloudLayer,
-	defineSketch,
-	emptyTimeOfDay,
-	math,
-	type TimeOfDayOptions,
-	timeOfDay,
-} from '@null3d/engine';
+// layer, cover, growth, size and the haze (./panel.ts). The scene's layers, sun path and march
+// settings are in ./layers.ts.
+import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
+import {
+	CLOUD_FLOOR,
+	CLOUD_MS,
+	CLOUD_STEPS,
+	DAY,
+	DUSK_STOPS,
+	EYE,
+	LAYERS,
+	PANEL_EVERY,
+	TARGET,
+} from './layers';
 import {
 	applyCloudControl,
 	type CloudClock,
@@ -24,77 +29,6 @@ import {
 	START,
 	tick,
 } from './panel';
-
-/** The sun's path turned about +Y, so that it sets a little right of the view's middle. */
-const DAY: TimeOfDayOptions = { heading: -0.25, model: 'physical' };
-/** Where the camera stands, in the scene's units. The sky's altitude lifts it over the sea. */
-const EYE = [0, 0, 0] as const;
-/**
- * A point a metre ahead and a little below the horizon, so a drag turns the view in place and the
- * sea fills the lower part of the view.
- */
-const TARGET = [-0.997, -0.08, 0] as const;
-/**
- * The clouds' march steps on each preset. The sky is the whole scene, so each preset marches the
- * steps that the engine gives the preset above it, and Low, which phones run, half of Medium's.
- */
-const CLOUD_STEPS = { low: 16, medium: 32, high: 48, ultra: 64 } as const;
-/**
- * The layered clouds' GPU time in each frame on a desktop at High, in ms, which their budget
- * reports. The engine does not read it. On a Mac at 1280 by 720 the clouds' pass took 7.4 to 8.0 ms.
- */
-const CLOUD_MS = 7.5;
-/** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
-const CLOUD_FLOOR = 0.5;
-/**
- * The stops that the exposure opens by at dusk, as a timelapse camera's does, so the blue hour shows
- * its colours. The sky past sunset is about a hundred times darker than at sunset, more than the
- * hour's own exposure makes up for.
- */
-const DUSK_STOPS = 3.5;
-/** Seconds between two posts of the panel while its hour moves by itself. */
-const PANEL_EVERY = 0.5;
-
-/**
- * The scene's four layers: a sea of stratocumulus, cumulus towers that rise from it, storm towers
- * whose old tops spread into anvils, and a thin sheet of cirrus. The panel sets the depths, the
- * cover and the sizes; the rest stay as here.
- */
-const sea = {
-	kind: 'stratocumulus',
-	base: 1500,
-	thickness: START.seaDepth,
-	coverage: START.cover,
-	size: 1800,
-} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
-const towers = {
-	kind: 'cumulus',
-	base: 1200,
-	thickness: START.towerDepth,
-	coverage: 0.5,
-	towers: 0.4,
-	top: 4800,
-	lifetime: 1200,
-	size: 2600,
-} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
-const storms = {
-	kind: 'cumulonimbus',
-	base: 1200,
-	thickness: START.stormDepth,
-	coverage: 0.18,
-	towers: 1,
-	top: 10500,
-	lifetime: 2400,
-	size: 12000,
-} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
-const high = {
-	kind: 'cirrus',
-	base: 9000,
-	thickness: 0,
-	coverage: 0.4,
-	size: 3000,
-	opacity: 0.5,
-} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
@@ -133,7 +67,7 @@ export default defineSketch(async (ctx) => {
 	// carries. Each frame fills in the sun, the moon, the stars, the haze, the clouds' values and
 	// the exposure, so a frame makes no garbage.
 	const clouds = {
-		layers: [sea, towers, storms, high],
+		layers: LAYERS,
 		wind: 0.5,
 		windDirection: 90,
 		boil: START.growth * 2,

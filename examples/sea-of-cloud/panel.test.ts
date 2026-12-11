@@ -42,7 +42,7 @@ describe('the sea of cloud panel', () => {
 		expect(applyCloudControl(START, 'haze', '2.5').haze).toBe(2.5);
 	});
 
-	it('sets each layer its own depth, and makes larger clouds with a smaller pattern', () => {
+	it('sets each layer its own depth, and makes larger clouds with a larger pattern', () => {
 		const out = skyOut();
 		cloudSettings(
 			{ hour: 17, cloud: 0 },
@@ -51,8 +51,10 @@ describe('the sea of cloud panel', () => {
 		);
 		expect(out.clouds.layers.map((layer) => layer.thickness)).toEqual([900, 1200, 1600]);
 		const small = out.clouds.layers[0].size;
+		const smallTowers = out.clouds.layers[1].size;
 		cloudSettings({ hour: 17, cloud: 0 }, { ...START, size: 2 }, out);
-		expect(out.clouds.layers[0].size).toBeLessThan(small);
+		expect(out.clouds.layers[0].size).toBeGreaterThan(small);
+		expect(out.clouds.layers[1].size).toBeGreaterThan(smallTowers);
 		expect(out.haze).toBe(START.haze);
 	});
 
@@ -116,14 +118,13 @@ describe('the timelapse clock', () => {
 		expect(out.time).toBe(time);
 	});
 
-	it('thins the sea and the storms after sunset when the clouds grow', () => {
+	it('thins the sea, the towers and the storms after sunset when the clouds grow', () => {
 		const out = skyOut();
 		cloudSettings({ hour: 17, cloud: 0 }, START, out);
-		const afternoon = out.clouds.layers[0].coverage;
-		const storms = out.clouds.layers[2].coverage;
+		const afternoon = out.clouds.layers.map((layer) => layer.coverage);
 		cloudSettings({ hour: 19.4, cloud: 0 }, START, out);
-		expect(out.clouds.layers[0].coverage).toBeLessThan(afternoon);
-		expect(out.clouds.layers[2].coverage).toBeLessThan(storms);
+		for (const [index, before] of afternoon.slice(0, 3).entries())
+			expect(out.clouds.layers[index]?.coverage).toBeLessThan(before);
 		cloudSettings({ hour: 19.4, cloud: 0 }, { ...START, growth: 0 }, out);
 		expect(out.clouds.layers[0].coverage).toBe(START.cover);
 	});
