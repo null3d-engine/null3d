@@ -225,6 +225,10 @@ that darkens itself.
     level views. D-151's fold of the whole sphere about the front axis gave level views to the
     front half of the horizon alone. From behind, a card showed views 18 degrees up, and their
     canopy top made a flat crown look like a dome.
+12. The card turns the picture of the view from straight above by the eye's heading before it
+    reads it. That view has no upright, so the bake lays its picture with the object's +x up.
+    Unturned, the picture lined up with its mesh from one side alone. On five by five it enters
+    the blend from 55 degrees up and carries most of it from 82.
 
 ## Ruled out
 

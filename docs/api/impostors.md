@@ -55,6 +55,8 @@ bun add @null3d/engine @null3d/impostors
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
+The card cuts out at one half of its stored coverage. The atlas has no mipmaps, so a far card reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
+
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
 <details>
@@ -102,7 +104,7 @@ The options give the atlases, the cards and their look:
 | `alphaMode` | How a card uses its alpha | `mask` |
 | `alphaCutoff` | The alpha under which a masked card draws nothing | 0.5 |
 | `room` | How many times taller a view's picture is than a card's height | 1 |
-| `depth` | The object's depth along a view, which its stored depth spans | The card's width |
+| `depth` | The object's depth along a view on a card of `size`, which its stored depth spans | The card's width |
 | `layers` | The layers every card is on, as a 32-bit mask | 1, layer 0 |
 | `castShadows` | Whether the cards cast the sun's shadow | false |
 | `receiveShadows` | Whether other objects' shadows fall on the cards | false |
@@ -114,7 +116,11 @@ The cards are a static batch. After you change cards' positions, sizes, turns or
 
 `trees.setViews(1)` draws each card from its nearest view alone. That reads each atlas once instead of three times, and it hops from view to view as the eye turns. The default, `setViews(3)`, blends the three nearest views. A field of cards far away saves its blend's cost with one view, where a seam between views shows little.
 
-The `depth` option is the object's depth along a view, in world units: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows.
+The blend mixes the three views' colors, normals and depths by their weights, but not their outlines. A cut of the blended coverage would keep one view's outline until the weights pass a half and then jump to the next one's. Each pixel takes its coverage from one of the three views instead, picked by the view's weight against a threshold that changes from pixel to pixel. So the share of the pixels that each outline cuts follows its weight, and a card's cover changes smoothly as the eye moves between views. The shadow caster picks its coverage the same way, from one read.
+
+The `depth` option is the object's depth along a view, in world units, on a card of `size`: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows. A card that `trees.batch.scales` makes taller or shorter than `size` scales its depth with its height, so pass the bake's `depth` with the bake's `size`.
+
+A bake's picture is taller than the card by its `room`. It reaches below the card's origin and, seen from above, out along the ground. So each card's culling sphere holds the picture's reach from the origin, for cards of the shape of `size`.
 
 A card's light comes from the scene's lights, as a mesh's does. The surface atlas holds each view's normal, so the sun lights the side of the tree that it would light on the mesh. `roughness` and `metalness` set how the cards light, as the standard material's options do.
 
@@ -153,6 +159,8 @@ The views cover the upper half of the sphere, from the horizon to straight up. A
 The upper half of the sphere folds onto the square about the vertical axis. Straight up lands on the square's middle and the horizon on its edge. The views stand on the grid's lines, which span the square. So the outer ring of cells looks along the horizon.
 
 A five by five grid holds 16 level views, 18 to 27 degrees apart. It also holds 8 views 45 to 55 degrees up and one from straight above. A grid of one cell holds the view from the front, from +z.
+
+Every view but the one from straight above keeps the world's up upright in its picture, as the card does. The view from straight above has no upright, so the bake lays its picture with the object's +x up. The card turns that picture by the eye's heading before it reads it. So the crown from above lines up with its mesh from every side.
 
 </details>
 
