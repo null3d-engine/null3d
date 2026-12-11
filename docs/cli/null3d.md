@@ -1650,7 +1650,7 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | `--out <file>` | The list to write | `shader-permutations.txt` |
 | `--replace` | Writes the run's words alone | The words join those that the list holds |
 | `--manual` | Opens the `--live` page, or `/`, in a browser window for you to play through. Enter saves its words, and Ctrl-C asks before it discards them | The pages load headless and the recorder drives them |
-| `--gpu <path>` | With `--manual`: `webgpu` or `webgl2` | The engine picks the GPU path |
+| `--gpu <path>` | With `--manual`: `webgpu`, `compat` or `webgl2` | The engine picks the GPU path |
 | `--preset <name>` | With `--manual`: `low`, `medium`, `high` or `ultra` | The engine picks the preset |
 
 The command loads up to four pages at once in a headless browser, each with the engine's recording switch, `?permutations=record`. A held page publishes its words once its held frame has drawn. The recorder stops a live page once it has driven it through its states, and then the page publishes its words.
@@ -1696,7 +1696,7 @@ export default async function steps({ page }) {
 ```mermaid
 flowchart LR
     verify["bunx @null3d/cli<br/>shaders verify"] --> build["A production build<br/>with the shader list"]
-    build --> pages["Each page on both<br/>GPU paths, driven<br/>through its states"]
+    build --> pages["Each page on every<br/>GPU path: WebGPU,<br/>its compatibility mode<br/>and WebGL2"]
     pages --> word["A missing word fails<br/>the check, with its page<br/>and path"]
 ```
 
@@ -1718,7 +1718,7 @@ bunx @null3d/cli shaders verify --base https://preview.example.com --live /
 | `--steps <file>` | A module whose default export, or `steps` export, is a function of `{ page, log, path }` that drives the page through its states | The recorder presses the controls HUD and scrolls, if `--scroll` |
 | `--scroll` | Scrolls each live page down to its end | The live pages stay at their top |
 | `--scroll-dwell <ms>` | Rests after each scroll step, for a state that arrives with time | 0 |
-| `--gpu <path>` | Checks `webgpu` or `webgl2` alone, or both joined by a comma | `webgpu,webgl2` |
+| `--gpu <path>` | Checks one of `webgpu`, `compat` and `webgl2`, or several joined by commas | `webgpu,compat,webgl2` |
 | `--settle-ms <ms>` | Waits after the states are driven until every named residency group is resident and no pipeline has built for this time, so a late pipeline reports its word | 5000 |
 | `--max-ms <ms>` | The longest a page may draw before the check reads its words | 60000 |
 | `--timeout-ms <ms>` | The longest a page may take to load, start the engine and draw its first frame | 120000 |

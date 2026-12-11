@@ -117,14 +117,19 @@ describe('the WebGL 2 fence wait', () => {
 		expect(deleted()).toBe(1);
 	});
 
-	test('polls until the fence signals', async () => {
+	test('polls until the fence signals, yielding between polls', async () => {
 		let polls = 0;
+		const times: number[] = [];
 		const { gl, deleted } = context(() => {
+			times.push(performance.now());
 			polls++;
 			return polls < 3 ? 2 : 0;
 		});
 		await waitForFence(gl, 60_000);
 		expect(polls).toBe(3);
+		// A synchronous retry loop polls at once; the real poll waits before asking again.
+		for (let i = 1; i < times.length; i++)
+			expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(8);
 		expect(deleted()).toBe(1);
 	});
 

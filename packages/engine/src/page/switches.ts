@@ -412,8 +412,9 @@ export interface Switches {
 	gpuSamples: 'every' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
-	 * pipelines ask for and publishes them on `window.__null3dPermutations`, so a tool can write the
-	 * list that a narrowed shader build builds.
+	 * pipelines ask for and publishes them on `window.__null3dPermutations` once the drawing thread
+	 * answers. The words found so far grow on `window.__null3dPermutationsHeard`, so a tool can wait
+	 * for the set to stop growing without taking a partial set for the answer.
 	 */
 	permutations: 'record' | undefined;
 	/**

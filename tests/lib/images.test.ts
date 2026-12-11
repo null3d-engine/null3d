@@ -311,6 +311,12 @@ describe('the runs of a test', () => {
 		expect(unlistedWordProblems('a.txt', [0x80000000 | 0], [0x80000000])).toEqual([]);
 	});
 
+	it('fails a page that recorded no words, because its shader check judged nothing', () => {
+		expect(unlistedWordProblems('a.txt', [], [0x10, 0x03000010])).toEqual([
+			'the page recorded no permutation words, so the check against a.txt judged nothing. A held page records once its held frame has drawn.',
+		]);
+	});
+
 	it("reads a run's shader list from the repository root, from the folder that the tests run in", () => {
 		const before = process.cwd();
 		try {
