@@ -83,22 +83,13 @@ describe('the warm-up before a live run starts', () => {
 		);
 		expect(order).toEqual(['draw', 'draw', 'wait']);
 	});
-
-	test('ends at its limit when the GPU never answers', async () => {
-		const started = performance.now();
-		await warmUpFrames(
-			() => {},
-			() => new Promise<void>(() => {}),
-			40,
-		);
-		expect(performance.now() - started).toBeLessThan(1000);
-	});
 });
 
 describe('the WebGL 2 fence wait', () => {
-	/** A context whose fence reports the given wait result, and which counts its deletions. */
+	/** A context whose fence reports the given wait result, and which counts its work. */
 	const context = (waited: () => number) => {
 		let deleted = 0;
+		let flushes = 0;
 		const gl = {
 			SYNC_GPU_COMMANDS_COMPLETE: 1,
 			TIMEOUT_EXPIRED: 2,
@@ -107,19 +98,33 @@ describe('the WebGL 2 fence wait', () => {
 			deleteSync: () => {
 				deleted++;
 			},
-			flush: () => {},
+			flush: () => {
+				flushes++;
+			},
 		};
-		return { gl, deleted: () => deleted };
+		return { gl, deleted: () => deleted, flushes: () => flushes };
 	};
 
 	test('stops at once when the fence signals', async () => {
 		let polls = 0;
-		const { gl, deleted } = context(() => {
+		const { gl, deleted, flushes } = context(() => {
 			polls++;
 			return 0;
 		});
 		await waitForFence(gl, 60_000);
 		expect(polls).toBe(1);
+		expect(flushes()).toBe(1);
+		expect(deleted()).toBe(1);
+	});
+
+	test('polls until the fence signals', async () => {
+		let polls = 0;
+		const { gl, deleted } = context(() => {
+			polls++;
+			return polls < 3 ? 2 : 0;
+		});
+		await waitForFence(gl, 60_000);
+		expect(polls).toBe(3);
 		expect(deleted()).toBe(1);
 	});
 
@@ -153,6 +158,15 @@ describe('the GPU wait of a live run', () => {
 		};
 		await gpuFinished({ backend }, 60_000);
 		expect(waited).toBe(1);
+	});
+
+	test('ends at its limit when the WebGPU queue never reports back', async () => {
+		const backend = {
+			device: { queue: { onSubmittedWorkDone: () => new Promise<void>(() => {}) } },
+		};
+		const started = performance.now();
+		await gpuFinished({ backend }, 40);
+		expect(performance.now() - started).toBeLessThan(1000);
 	});
 
 	test('waits on a fence when the backend names a WebGL 2 context', async () => {

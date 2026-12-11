@@ -265,33 +265,28 @@ export async function waitForFence(gl: FenceContext, limitMs: number): Promise<v
 }
 
 /**
- * Draws a live run's first frames, then waits for the GPU to finish them, for at most the limit.
- * The GPU wait starts after the frames, so it covers the work that they submitted.
+ * Draws a live run's first frames, then waits for the GPU to finish them. The wait starts after
+ * the frames, so it covers the work that they submitted.
  */
-export async function warmUpFrames(
-	draw: () => void,
-	finished: () => Promise<void>,
-	limitMs = WARM_LIMIT_MS,
-): Promise<void> {
+export async function warmUpFrames(draw: () => void, finished: () => Promise<void>): Promise<void> {
 	for (let i = 0; i < WARM_FRAMES; i++) draw();
+	await finished();
+}
+
+/** Resolves once the work does or the limit passes, whichever comes first; clears the limit's timer. */
+function untilLimit(work: Promise<unknown>, limitMs: number): Promise<void> {
 	let limit: ReturnType<typeof setTimeout> | undefined;
-	try {
-		await Promise.race([
-			finished(),
-			new Promise<void>((resolve) => {
-				limit = setTimeout(resolve, limitMs);
-			}),
-		]);
-	} finally {
-		clearTimeout(limit);
-	}
+	const timeout = new Promise<void>((resolve) => {
+		limit = setTimeout(resolve, limitMs);
+	});
+	return Promise.race([work.then(() => {}), timeout]).finally(() => clearTimeout(limit));
 }
 
 /**
  * Waits until the GPU has finished the work submitted so far: WebGPU's queue, or a WebGL 2 fence.
  * A driver compiles each GPU program at its first use inside that work, which takes seconds while
- * its program cache is cold. A backend with neither fails the start, so a three.js upgrade that
- * moves them cannot disable the wait without a word.
+ * its program cache is cold. Either path ends at the limit. A backend with neither fails the
+ * start, so a three.js upgrade that moves them cannot disable the wait without a word.
  */
 export async function gpuFinished(
 	renderer: { readonly backend: unknown },
@@ -299,7 +294,7 @@ export async function gpuFinished(
 ): Promise<void> {
 	const { device, gl } = renderer.backend as FinishingBackend;
 	if (device) {
-		await device.queue.onSubmittedWorkDone();
+		await untilLimit(device.queue.onSubmittedWorkDone(), limitMs);
 		return;
 	}
 	if (!gl)
