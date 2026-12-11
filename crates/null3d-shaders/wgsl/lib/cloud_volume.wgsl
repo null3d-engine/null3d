@@ -133,13 +133,6 @@ fn cloud_footprint(d: vec3f) -> f32 {
     return max(length(dpdx(place)), length(dpdy(place)));
 }
 
-/// The footprint of a pixel that spans `angle` radians around the unit direction `d`, as
-/// [`cloud_footprint`] measures it: for a map's texels, whose neighbors are not the screen's. The
-/// place moves fastest along the elevation, as one over the square of the direction's height.
-fn cloud_footprint_of_angle(d: vec3f, angle: f32) -> f32 {
-    return angle / max(d.y * d.y, 1e-6);
-}
-
 /// The variance of the value that the march compares with the coverage's threshold, among the
 /// voxels of level 0 under one voxel of each mip level: the spread that the level's averaging takes
 /// away. Levels 0 to 3, then 4 to 6 and the last again. The renderer's field test computes them from
