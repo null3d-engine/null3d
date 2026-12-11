@@ -1,7 +1,9 @@
 // The card check: draws one showcase plant either as its mesh or as its far card, at one pose under
 // one sun, crops the crown and publishes its mean color, its value and its shading spread. A card
 // that strays from its mesh reads as another tree, so the picture test compares the two.
-// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and ?glb= for another trees file.
+// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, ?preset=, and the sketch's ?tilt=, ?shadows= and
+// ?thinning=. ?sweep=<near>:<far>:<step> draws the plant at each distance of the range in one load,
+// and publishes each frame's crown mass and value, for the check that leaf thinning adds no step.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -13,6 +15,51 @@ const scale = params.get('scale') ?? '1';
 /** A roughness for the card's light, as a query, so a species' own roughness can be tried. */
 const roughness = params.get('roughness');
 const WHITE = 0.0;
+/** The luminance steps by which the final pass's dither moves a pixel of plain sky. */
+const SKY_DITHER = 2;
+/** The sketch's own queries, passed on as the page got them. */
+const forwarded = ['tilt', 'shadows', 'thinning']
+	.filter((name) => params.has(name))
+	.map((name) => `&${name}=${params.get(name)}`)
+	.join('');
+const preset = (params.get('preset') ?? 'medium') as 'low' | 'medium' | 'high' | 'ultra';
+/** The distances of a sweep, from its near end to its far end in steps, or none for one frame. */
+const sweep = (() => {
+	const [near, far, step] = (params.get('sweep') ?? '').split(':').map(Number);
+	if (!(near && far && step && step > 0)) return [];
+	const out: number[] = [];
+	for (let d = near; d <= far + 1e-6; d += step) out.push(Math.round(d * 100) / 100);
+	return out;
+})();
+
+/**
+ * The crown's mass against the sky, which the frame's corner shows: each pixel's darkness against
+ * the sky, summed in units of a fully dark pixel, past the dither's step of the sky's own pixels.
+ * Mass times distance squared stays level for a plant that does not change as it moves away. Also
+ * the pixels that differ from the sky, and their mean value.
+ */
+function mass(pixels: Uint8ClampedArray, width: number, height: number) {
+	const lum = (at: number) =>
+		0.2126 * (pixels[at] as number) +
+		0.7152 * (pixels[at + 1] as number) +
+		0.0722 * (pixels[at + 2] as number);
+	const sky = lum(0);
+	let dark = 0;
+	let covered = 0;
+	let value = 0;
+	for (let at = 0; at < width * height * 4; at += 4) {
+		const l = lum(at);
+		if (sky - l > SKY_DITHER) dark += (sky - l) / 255;
+		if (Math.abs(l - sky) <= 8) continue;
+		covered++;
+		value += l;
+	}
+	return {
+		mass: Math.round(dark * 10) / 10,
+		covered,
+		value: Math.round((value / Math.max(1, covered)) * 10) / 10,
+	};
+}
 
 /** The crown's color, value and shading spread over a crop of the frame, for its green pixels. */
 function crown(pixels: Uint8ClampedArray, width: number, height: number) {
@@ -59,14 +106,34 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 	canvas.style.height = '1080px';
 	const engine = await createEngine({
 		canvas,
-		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}`,
-		preset: 'medium',
+		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${sweep[0] ?? dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
+		preset,
 		stats: false,
 		maxPixelRatio: 1,
 	});
 	await engine.firstFrame;
 	await engine.presetChecked;
 	await new Promise((resolve) => setTimeout(resolve, 2500));
+	if (sweep.length > 0) {
+		// The sketch answers each distance once the view there has settled.
+		let settled: ((triangles: number) => void) | undefined;
+		engine.onSketchMessage((name, data) => {
+			if (name === 'moved') settled?.((data as { triangles: number }).triangles);
+		});
+		const rows: Record<string, number>[] = [];
+		for (const distance of sweep) {
+			const moved = new Promise<number>((resolve) => {
+				settled = resolve;
+			});
+			engine.postToSketch('dist', distance);
+			const triangles = await moved;
+			const frame = await engine.captureFrame();
+			const pixels = frame.pixels as unknown as Uint8ClampedArray;
+			rows.push({ dist: distance, triangles, ...mass(pixels, frame.width, frame.height) });
+		}
+		await engine.destroy();
+		return { mode, kind, scale, preset, rows };
+	}
 	const frame = await engine.captureFrame();
 	const metrics = crown(frame.pixels as unknown as Uint8ClampedArray, frame.width, frame.height);
 	await engine.destroy();
