@@ -53,6 +53,18 @@ describe('the timelapse clock', () => {
 		expect(clock).toEqual(held);
 	});
 
+	it('runs on from an hour set past the evening, through midnight, into the loop', () => {
+		const clock: CloudClock = { hour: 21, drift: 0, growth: 0 };
+		tick(clock, START, 1);
+		expect(clock.hour).toBeGreaterThan(21);
+		clock.hour = 23.99;
+		tick(clock, START, 1);
+		expect(clock.hour).toBeLessThan(0.1);
+		clock.hour = LOOP[0] - 0.01;
+		tick(clock, START, 1);
+		expect(clock.hour).toBeGreaterThan(LOOP[0]);
+	});
+
 	it('carries the clouds by the wind alone, and keeps the speed setting fixed', () => {
 		const clock: CloudClock = { hour: 17, drift: 0, growth: 0 };
 		tick(clock, { ...START, wind: 0 }, 1);
@@ -60,10 +72,12 @@ describe('the timelapse clock', () => {
 		tick(clock, { ...START, wind: 2 }, 1);
 		const sky: { cloudSpeed?: number; time?: number } = {};
 		cloudSettings(clock, START, sky);
+		const speed = sky.cloudSpeed;
 		expect(sky.time).toBe(clock.drift);
 		expect(clock.drift).toBeGreaterThan(0);
 		cloudSettings(clock, { ...START, wind: 3 }, sky);
 		expect(sky.time).toBe(clock.drift);
+		expect(sky.cloudSpeed).toBe(speed);
 	});
 
 	it('thins the clouds after sunset when they grow', () => {

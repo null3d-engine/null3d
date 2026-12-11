@@ -39,7 +39,10 @@ export const START: CloudControls = {
 	haze: 1.6,
 };
 
-/** The hours that a playing clock loops over: late afternoon to the end of the blue hour. */
+/**
+ * The hours that a playing clock loops over: late afternoon to the end of the blue hour. A clock set
+ * to another hour runs on from it, through the night if need be, and loops once it reaches them.
+ */
 export const LOOP = [16.5, 19.5] as const;
 
 /**
@@ -74,8 +77,11 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 	if (!state.playing) return;
 	const seconds = dt * state.timelapse;
 	const [from, to] = LOOP;
-	clock.hour += seconds / 3600;
-	if (clock.hour >= to) clock.hour = from + ((clock.hour - from) % (to - from));
+	const hour = clock.hour + seconds / 3600;
+	clock.hour =
+		clock.hour < to && hour >= to
+			? from + ((hour - from) % (to - from))
+			: math.euclideanModulo(hour, 24);
 	clock.drift = (clock.drift + seconds * DRIFT * state.wind) % WRAP;
 	clock.growth = (clock.growth + seconds) % BREATH;
 }
@@ -172,7 +178,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				value: state.hour,
 				live: state.playing,
 				marks: TIME_MARKS,
-				tip: 'Turn the dial to any hour. While it plays, the evening loops from late afternoon to the blue hour.',
+				tip: 'Turn the dial to any hour, and the timelapse runs on from it. Once it reaches the evening, it repeats it from late afternoon to the blue hour.',
 				dial: { colors: TIME_SKY, names: TIME_NAMES },
 			},
 		},

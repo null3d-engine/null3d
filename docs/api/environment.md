@@ -81,9 +81,35 @@ The analytic sky takes these settings:
 | `time` | 0 | The time in seconds that moves the clouds, such as the sketch's time |
 | `showSunDisc` | true | Whether the sky shows the sun's disc |
 
+The clouds drift by `time` times `cloudSpeed`. So a new `cloudSpeed` moves them by the change times all the `time` so far, and late in a session the clouds jump across the sky. To change their speed during play, keep `cloudSpeed` fixed and give `time` a clock of the sketch's own. Each frame adds `dt` times the factor of the speed that the sketch wants:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, page }) => {
+  const sunPosition: [number, number, number] = [0, 0.2, -1];
+  const sky = { sunPosition, cloudCoverage: 0.5, time: 0 };
+  const background = { sky };
+  let wind = 1; // the clouds' speed, as a factor of `cloudSpeed`
+  page.onMessage((name, value) => {
+    if (name === 'wind') wind = Number(value); // a slider on the page
+  });
+  return {
+    onUpdate(dt) {
+      sky.time += dt * wind;
+      scene.setBackground(background);
+    },
+  };
+});
+```
+
+The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud) drives its clouds this way from its cloud speed slider.
+
 The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
 
 WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
+
+The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The volumetric clouds demo does this, and takes its steps from the preset that runs.
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 
@@ -539,6 +565,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 - [Baked light data](../guides/baked-light-data.md): the format of a light probe grid file.
 - [The cookbook](../cookbook/index.md#a-sky-with-a-moving-sun-and-fog): a recipe for a moving sun, fog and the sky.
 - [The physical sky](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere): a day over a valley of ridges under the physical sky.
+- [Volumetric clouds](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud): a sunset timelapse under the sky's volumetric clouds, with a panel for the hour, the wind, the clouds and the haze.
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
 - [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays and lantern cones in a pine wood at dusk.

@@ -530,8 +530,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Volumetric clouds',
 		scene: 'Sunset timelapse',
 		summary:
-			"An evening runs as a timelapse under the sky's volumetric clouds. The physical sky reddens the low sun and raises the earth's shadow, and the clouds catch its light on their tops while their bases stay in shade. The wind carries them, and they swell and fade, then thin after sunset. The panel sets the hour, the timelapse's speed, and the clouds' speed, thickness, cover and growth.",
-		controls: [],
+			"An evening runs as a timelapse under the sky's volumetric clouds. The camera looks up at their undersides, toward the setting sun, as the physical sky reddens it. The clouds glow most toward the sun, their thin edges shine, and their thick parts darken. The wind carries them, and they swell and fade, then thin after sunset. The panel sets the hour, the timelapse's speed, the clouds' speed, thickness, cover, growth and size, and the haze.",
 		hold: 2,
 		// The held frame marches the clouds on every preset, so a software GPU's capture runs long,
 		// as the atmosphere demo's does.
