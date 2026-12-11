@@ -8,7 +8,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings, SkyWhole, second_sun, sky_light, sky_whole}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march}
+#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march, cloud_start}
 
 struct Step {
     /// The texels across a side of each face at the level that the draw fills.
@@ -79,9 +79,9 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
         for (var i = 0u; i < count; i++) {
             let sc = (at.texel.x * f32(count) + f32(i) + 0.5) * spacing - 1.0;
             let d = normalize(face_direction(at.face, sc, tc));
-            var light = sky_light(d, whole, clear, 0.0);
+            var light = sky_light(d, whole, clear, 0.0, spacing);
             if second_sky_weight > 0.0 {
-                light += second_sky_weight * sky_light(d, second, clear, 0.0);
+                light += second_sky_weight * sky_light(d, second, clear, 0.0, spacing);
             }
             sum += light;
         }
@@ -91,7 +91,7 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let direction = normalize(face_direction(at.face, center.x, center.y));
     let light = CloudLight(
         whole.sun_direction,
-        sky_light(whole.sun_direction, whole, clear, 0.0) * 2.0,
+        sky_light(whole.sun_direction, whole, clear, 0.0, 0.0) * 2.0,
         -whole.sun_direction,
         vec3f(0.0),
         base,
@@ -101,7 +101,12 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
             vec4f(sky_settings.clouds.x, sky_settings.clouds.y, sky_settings.clouds.z, sky_settings.clouds.w),
             sky_settings.cloud_place.xy,
         );
-    let seed = bitcast<u32>(position.x) ^ (bitcast<u32>(position.y) << 16u);
-    let clouds = cloud_march(direction, light, field, min(u32(params.cloud_steps), 16u), seed);
+    // The march starts at the texel's own share of a step, which holds still from one fill of the
+    // map to the next. It reads the field's full detail: the map lights the scene, and the average
+    // of the field's own texels across the map keeps the clouds' gaps, where a coarse level's even
+    // haze would let less light through.
+    let start = cloud_start(vec2u(position.xy), 0u);
+    let steps = min(u32(params.cloud_steps), 16u);
+    let clouds = cloud_march(direction, light, field, steps, start, 0.0);
     return pack((base * (1.0 - clouds.w) + clouds.rgb) * params.gain);
 }

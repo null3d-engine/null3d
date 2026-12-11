@@ -50,6 +50,12 @@ pub const MIE_HEIGHT: f32 = 1.2;
 /// Ozone's absorption per kilometre at its densest.
 pub const OZONE_ABSORPTION: [f32; 3] = [0.650e-3, 1.881e-3, 0.085e-3];
 /// The cosines of the sun's and the moon's angular radii: 0.2678 and 0.2588 degrees.
+/// How far, in kilometres, the camera may move up or down from the tables' height at `height` before
+/// the tables take its new height: the sky changes little with height near the ground.
+pub(crate) fn table_hold(height: f32) -> f32 {
+    (0.02 * height).max(0.01)
+}
+
 const SUN_COS_RADIUS: f32 = 0.999_989_1;
 const MOON_COS_RADIUS: f32 = 0.999_989_8;
 /// The lowest camera height above the ground that the tables take, in kilometres, so a camera at
@@ -494,10 +500,8 @@ impl PhysicalSkyPass {
         }
         let height = atmosphere.height_of(y);
         let shown = self.view.map(|v| v.height);
-        // The sky changes little with height near the ground: the table keeps its height while
-        // the camera moves less than 10 metres, or 2% of its height.
         let height = match shown {
-            Some(shown) if (height - shown).abs() <= (0.02 * height).max(0.01) => shown,
+            Some(shown) if (height - shown).abs() <= table_hold(height) => shown,
             _ => height,
         };
         let uniform = SkyUniform::of(atmosphere, BOTTOM_RADIUS + height, intensity, cloud_steps);

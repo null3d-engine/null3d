@@ -802,6 +802,8 @@ export class SketchRunner {
 	private gpuEpoch = 0;
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** True once the core draws the clouds with the reference march that the page asked for. */
+	private cloudReference = false;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
 	private twoStepAsked = false;
 	/**
@@ -3414,6 +3416,10 @@ export class SketchRunner {
 		if (stillEnabled !== this.stillEnabled) {
 			this.stillEnabled = stillEnabled;
 			glue.setStillEnabled(stillEnabled);
+		}
+		if (DEV && !this.cloudReference && Atomics.load(slots, Slot.CloudReference) !== 0) {
+			this.cloudReference = true;
+			glue.setCloudReference(true);
 		}
 		this.frameOutOfMemory = false;
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;

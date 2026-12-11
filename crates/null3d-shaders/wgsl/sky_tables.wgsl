@@ -210,7 +210,9 @@ fn panorama_step(uv: vec2f) -> vec3f {
     let sun_light = light_at(origin, values.sun.xyz, values.sun.w);
     let moon_light = light_at(origin, values.moon.xyz, values.moon.w);
     let through = transmittance(r, d.y);
-    return clouds(d, sky, zenith, sun_light, moon_light, through, values);
+    // A texel of the panorama spans the same angle across and up.
+    let texel = 2.0 * PI / PANORAMA_SIZE.x;
+    return clouds(d, sky, zenith, sun_light, moon_light, through, values, texel);
 }
 
 @fragment

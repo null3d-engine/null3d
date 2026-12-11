@@ -1222,8 +1222,10 @@ shaders = ["sky"]
 file = "sky_volume.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # The physical sky's volumetric clouds, drawn as the analytic sky's are, from the physical sky's
 # own values and tables.
@@ -1231,8 +1233,10 @@ variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
 file = "sky_volume_physical.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.

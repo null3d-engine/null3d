@@ -167,6 +167,7 @@ use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
 use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
+use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
 use crate::compute::ComputePassIds;
 use crate::data_texture::DataTexture;
@@ -398,9 +399,11 @@ mod ids {
     pub const BACKGROUND: u32 = MOTION_RECORDS + 1;
     /// The uniform buffer of a sky layer's values.
     pub const BACKGROUND_LAYER: u32 = BACKGROUND + 1;
+    /// The uniform buffer of the camera's cloud step.
+    pub const CLOUD_STEP: u32 = BACKGROUND_LAYER + 1;
     /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's level
     /// parameters, two ids from `OCCLUSION + 2 * view`.
-    const OCCLUSION: u32 = BACKGROUND_LAYER + 1;
+    const OCCLUSION: u32 = CLOUD_STEP + 1;
 
     pub const fn pyramid(view: ViewId) -> u32 {
         OCCLUSION + 2 * view.index() as u32
@@ -660,8 +663,10 @@ mod ids {
     pub const MOMENT_SAMPLER: u32 = TAA_SAMPLER + 1;
     /// The repeating linear sampler of the volumetric cloud tier's noise field.
     pub const CLOUD_SAMPLER: u32 = MOMENT_SAMPLER + 1;
+    /// The linear sampler of the camera's cloud history.
+    pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
     /// The sampler of the texel that particle systems without a wind field bind.
-    pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_SAMPLER + 1;
+    pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
     /// The samplers of materials' maps.
     pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
 
@@ -734,13 +739,15 @@ mod ids {
     pub const BACKGROUND_LAYER_GROUP: u32 = BACKGROUND_GROUP + 1;
     /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
     pub const CLOUD_GROUP: u32 = BACKGROUND_LAYER_GROUP + 1;
-    /// Each camera view's group of its depth pyramid, after the cloud draw's.
+    /// The bind groups of the camera's two cloud histories, after the cloud draw's.
+    pub const CLOUD_HISTORY_GROUPS: u32 = CLOUD_GROUP + 1;
+    /// Each camera view's group of its depth pyramid, after the cloud histories'.
     pub const fn pyramid_group(view: ViewId) -> u32 {
-        CLOUD_GROUP + 1 + view.index() as u32
+        CLOUD_HISTORY_GROUPS + 2 + view.index() as u32
     }
     /// The bind group of each custom effect, and of each group of joined effects, after the depth
     /// pyramids'.
-    pub const EFFECT_GROUPS: u32 = CLOUD_GROUP + 1 + MAX_VIEWS as u32;
+    pub const EFFECT_GROUPS: u32 = CLOUD_HISTORY_GROUPS + 2 + MAX_VIEWS as u32;
     /// The bind group of the copy of each view's image into its target, after the effects'.
     pub const VIEW_COPY_GROUPS: u32 = EFFECT_GROUPS + EffectPass::GROUPS;
     /// The bind group of each step of depth of field, after the copies'.
@@ -1405,6 +1412,11 @@ impl GpuDrivenRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
+                cloud_history: CloudHistoryIds {
+                    buffer: ids::CLOUD_STEP,
+                    sampler: ids::CLOUD_HISTORY_SAMPLER,
+                    first_group: ids::CLOUD_HISTORY_GROUPS,
+                },
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -2225,6 +2237,13 @@ impl GpuDrivenRenderer {
             input.render_scale,
             input.draws,
         ));
+        self.graph.set_clouds(self.settings.cloud_frame(
+            input.scene,
+            parity,
+            input.canvas,
+            input.render_scale,
+            input.draws,
+        ));
         self.graph.set_tone_curve(self.settings.tone_curve());
         self.graph.set_grading(self.settings.grades());
         self.graph.set_sharpen(self.settings.sharpen());
@@ -2281,6 +2300,7 @@ impl GpuDrivenRenderer {
             &mut self.pipelines,
             self.graph.scene_targets(),
             Place::of(self.layout.depthless),
+            self.graph.clouds_on(),
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
@@ -2333,6 +2353,9 @@ impl GpuDrivenRenderer {
         self.create_feature_buffers(list)?;
         self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
+        if self.graph.clouds_restarted() {
+            self.settings.restart_clouds(input.draws);
+        }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
@@ -2704,10 +2727,14 @@ impl GpuDrivenRenderer {
             list,
             arena,
             &self.settings,
-            self.physical_sky.group(),
-            self.physical_sky.cloud_group(),
+            (self.physical_sky.group(), self.physical_sky.cloud_group()),
             (&self.pipelines, input.pipelines_built),
+            self.graph.cloud_steps(),
         )?;
+        // A frame whose cloud step cannot draw blends nothing into the history.
+        if self.graph.clouds_on() && !self.background.clouds_from_history() {
+            self.settings.forget_clouds();
+        }
         let binding_bytes = self.config.storage_binding_bytes;
         // A frame that keeps its layouts brings each layout's sources up to date first: the
         // sources it shows or hides, and the rows that a new active count adds or removes. The
@@ -3611,6 +3638,7 @@ impl GpuDrivenRenderer {
             Role::Shadow(view) => !drawn(view),
             Role::Occluders(_) => !occluding,
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
+            Role::Clouds(_) => !background.clouds_march(),
             _ => false,
         };
         let (sorted, transparent) = (&self.sorted, &self.transparent);
@@ -3703,7 +3731,8 @@ impl GpuDrivenRenderer {
                 Role::Opaque(view) | Role::Shadow(view) if drawn(view) => {
                     let backdrop = settings.draws_background(view);
                     if backdrop {
-                        background.record(list, ids::frame_group(view), &[], Place::First)?;
+                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
+                        background.record(list, group, &[], Place::First, camera)?;
                     }
                     if direct_draws {
                         // A shadow view of the atlas's tiles draws with its tile pipeline, as its
@@ -3718,7 +3747,8 @@ impl GpuDrivenRenderer {
                         opaque::record(list, view, Bundle::Opaque)?;
                     }
                     if backdrop {
-                        background.record(list, ids::frame_group(view), &[], Place::Last)?;
+                        let (group, camera) = (ids::frame_group(view), view == ViewId::CAMERA);
+                        background.record(list, group, &[], Place::Last, camera)?;
                     }
                     Ok(())
                 }
@@ -3753,6 +3783,9 @@ impl GpuDrivenRenderer {
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
                 Role::FogLight(_) => bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[]),
+                Role::Clouds(_) => {
+                    background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
+                }
                 Role::Transparent(view) => {
                     let rows = SortedRows::transparent(view, blended_layer, single_layer);
                     let frame = ids::frame_group(view);

@@ -156,7 +156,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
             let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
             let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
-            color = clouds(d, color, zenith, sun_light, moon_light, through, values);
+            color = clouds(d, color, zenith, sun_light, moon_light, through, values, pixel);
         }
     }
     let scale = values.view.z * frame.output.exposure;

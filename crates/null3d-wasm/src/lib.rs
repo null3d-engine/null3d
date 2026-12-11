@@ -1468,6 +1468,16 @@ pub fn set_still_enabled(enabled: bool) {
     });
 }
 
+/// Draws the sky's volumetric clouds with the reference march while `on`, which a development
+/// build's page switch asks for to measure the clouds against.
+#[wasm_bindgen(js_name = setCloudReference)]
+pub fn set_cloud_reference(on: bool) {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_cloud_reference(on);
+        0
+    });
+}
+
 /// True when the last recorded frame's still view has accumulated enough frames that the thread
 /// that draws may take frames without drawing them.
 #[wasm_bindgen(js_name = frameRests)]

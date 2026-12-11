@@ -933,6 +933,10 @@ pub mod layout {
     /// Group 1 of the physical sky's volumetric cloud draw: its values block and tables exactly as
     /// [`ATMOSPHERE`] binds them, then the cloud noise atlas and its sampler at bindings 6 and 7.
     pub const CLOUDS_ATMOSPHERE: u32 = 73;
+    /// Group 2 of the camera's cloud step and of its cloud draw over the sky: the step's uniform
+    /// block at binding 0, a history of the clouds at 1, which the step reads with the linear
+    /// sampler at 2 and the draw with `textureLoad`.
+    pub const CLOUD_HISTORY: u32 = 74;
     /// The final pass with custom effects folded into it: [`FINAL`]'s bindings, then the effects'
     /// uniform buffer at binding 4 and the scene's depth, or a blank texture, at binding 5, as
     /// plain floats.
@@ -2338,6 +2342,20 @@ pub mod template {
     /// sky's values and tables, of layout
     /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
     pub const BACKGROUND_CLOUDS_ATMOSPHERE: u32 = 103;
+    /// The camera's cloud step for the analytic sky: one triangle over the history target, which
+    /// marches the clouds at each pixel and blends the march into the last frame's history. It
+    /// binds the camera's frame group, the cloud draw's group of layout
+    /// [`CLOUDS`](super::layout::CLOUDS) and the step's own group of layout
+    /// [`CLOUD_HISTORY`](super::layout::CLOUD_HISTORY).
+    pub const CLOUD_MARCH: u32 = 110;
+    /// [`CLOUD_MARCH`] for the physical sky, whose cloud group has the layout
+    /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE).
+    pub const CLOUD_MARCH_ATMOSPHERE: u32 = 111;
+    /// The camera's draw of the analytic sky's clouds from the history that its cloud step left:
+    /// [`BACKGROUND_CLOUDS`]'s box, which reads the history at its pixel in place of a march.
+    pub const BACKGROUND_CLOUDS_HISTORY: u32 = 112;
+    /// [`BACKGROUND_CLOUDS_HISTORY`] for the physical sky.
+    pub const BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY: u32 = 113;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2376,7 +2394,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 107] = [
+    pub const NAMES: [(&str, u32); 111] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2477,6 +2495,13 @@ pub mod template {
         ("BOUNCE_DENOISE", BOUNCE_DENOISE),
         ("BACKGROUND_CLOUDS", BACKGROUND_CLOUDS),
         ("BACKGROUND_CLOUDS_ATMOSPHERE", BACKGROUND_CLOUDS_ATMOSPHERE),
+        ("CLOUD_MARCH", CLOUD_MARCH),
+        ("CLOUD_MARCH_ATMOSPHERE", CLOUD_MARCH_ATMOSPHERE),
+        ("BACKGROUND_CLOUDS_HISTORY", BACKGROUND_CLOUDS_HISTORY),
+        (
+            "BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY",
+            BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+        ),
         ("SINGLE_COMPOSITE", SINGLE_COMPOSITE),
         ("SINGLE_DEPTH", SINGLE_DEPTH),
         ("LIGHT_MAP_VIEW", LIGHT_MAP_VIEW),
@@ -2674,6 +2699,38 @@ pub mod groups {
                 &[layout::FRAME],
                 &[layout::CLOUDS_ATMOSPHERE],
                 &[layout::TEXTURES, layout::INSTANCES],
+            ],
+        ),
+        (
+            template::CLOUD_MARCH,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::CLOUD_MARCH_ATMOSPHERE,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::BACKGROUND_CLOUDS_HISTORY,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
             ],
         ),
         (template::SHADOW_CUTOUT, MESH),
@@ -2976,6 +3033,7 @@ const GENERATED_LAYOUTS: &[(&str, u32)] = &[
     ("BACKGROUND", layout::BACKGROUND),
     ("CLOUDS", layout::CLOUDS),
     ("CLOUDS_ATMOSPHERE", layout::CLOUDS_ATMOSPHERE),
+    ("CLOUD_HISTORY", layout::CLOUD_HISTORY),
     ("INSTANCE_INDEX", layout::INSTANCE_INDEX),
     ("EFFECT", layout::EFFECT),
     ("EFFECT_DEPTH_MS", layout::EFFECT_DEPTH_MS),

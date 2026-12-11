@@ -61,6 +61,7 @@ import {
 	type GlslTemplate,
 	LinkFailure,
 	linkLogs,
+	MIN_UNIFORM_BLOCK_SLOTS,
 	metalFault,
 	mipmapTemplate,
 	type Pipeline,
@@ -3194,7 +3195,10 @@ export class WebGL2Backend {
 					this.blockOffsets[slot] !== offset ||
 					this.blockSizes[slot] !== size
 				) {
-					gl.bindBufferRange(gl.UNIFORM_BUFFER, slot, buffer.buffer, offset, size);
+					// A slot past the binding points that every device has holds a range only for
+					// programs that read it as a texture.
+					if (slot < MIN_UNIFORM_BLOCK_SLOTS)
+						gl.bindBufferRange(gl.UNIFORM_BUFFER, slot, buffer.buffer, offset, size);
 					this.blockBuffers[slot] = buffer;
 					this.blockOffsets[slot] = offset;
 					this.blockSizes[slot] = size;

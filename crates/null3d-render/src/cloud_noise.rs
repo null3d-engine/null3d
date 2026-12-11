@@ -9,6 +9,12 @@
 //! - green: the detail that breaks its edge;
 //! - blue: billows, shaped so their middle is full and their edges thin;
 //! - alpha: the coverage across the sky, at the lowest frequency of all.
+//!
+//! The field has a mip level for every halving of its side, down to one voxel. Each voxel of a
+//! level averages the eight voxels under it, so the march reads the level whose voxels match the
+//! width of a pixel where a step stands. A step far toward the horizon, whose pixel spans many
+//! voxels, then reads their average rather than one voxel of them, which would change from pixel
+//! to pixel as grain.
 
 use null3d_gpu::drawlist::{DrawList, Op, address, compare, filter, format, texture_usage, view};
 
@@ -17,8 +23,26 @@ use crate::frame::{RecordError, UploadArena};
 /// The texels across a side of the field.
 pub(crate) const SIZE: u32 = 64;
 
-/// The bytes of the field's texels.
-pub(crate) const BYTES: usize = (SIZE * SIZE * SIZE * 4) as usize;
+/// The field's mip levels: its own voxels, then a level for each halving of its side down to one
+/// voxel.
+pub(crate) const LEVELS: u32 = SIZE.trailing_zeros() + 1;
+
+/// The bytes of the voxels of level 0.
+const LEVEL_BYTES: usize = (SIZE * SIZE * SIZE * 4) as usize;
+
+/// The bytes of every level's voxels.
+pub(crate) const BYTES: usize = chain_bytes();
+
+/// The sum of the levels' bytes: each level holds an eighth of the level before.
+const fn chain_bytes() -> usize {
+    let mut total = 0;
+    let mut level = 0;
+    while level < LEVELS {
+        total += LEVEL_BYTES >> (3 * level);
+        level += 1;
+    }
+    total
+}
 
 /// The bytes that a frame may copy into its arena for the field: its texels until they are on the
 /// GPU, and none after that or while the tier draws the flat layer.
@@ -49,7 +73,7 @@ pub(crate) fn prepare(
             format::RGBA8_UNORM,
             texture_usage::TEXTURE_BINDING | texture_usage::COPY_DST,
             1,
-            1,
+            LEVELS,
             view::D3,
         ],
     )?;
@@ -64,19 +88,52 @@ pub(crate) fn prepare(
             filter::LINEAR,
             filter::LINEAR,
             0f32.to_bits(),
-            0f32.to_bits(),
+            ((LEVELS - 1) as f32).to_bits(),
             compare::NONE,
             1,
         ],
     )?;
-    let mut texels = vec![0u8; BYTES];
+    let mut texels = vec![0u8; LEVEL_BYTES];
     fill(&mut texels);
-    let (at, bytes) = arena.push(&texels)?;
-    list.push(
-        Op::WriteTexture,
-        &[texture, 0, 0, 0, 0, SIZE, SIZE, SIZE, at, bytes],
-    )?;
+    let mut side = SIZE;
+    for level in 0..LEVELS {
+        if level > 0 {
+            texels = halve(&texels, side);
+            side /= 2;
+        }
+        let (at, bytes) = arena.push(&texels)?;
+        list.push(
+            Op::WriteTexture,
+            &[texture, level, 0, 0, 0, side, side, side, at, bytes],
+        )?;
+    }
     Ok(())
+}
+
+/// The next mip level of the voxels `texels` of a cube `side` voxels across: each voxel of the
+/// cube half as wide averages the eight voxels under it, rounded to the nearest byte.
+fn halve(texels: &[u8], side: u32) -> Vec<u8> {
+    let half = (side / 2) as usize;
+    let side = side as usize;
+    let mut out = vec![0u8; half * half * half * 4];
+    for z in 0..half {
+        for y in 0..half {
+            for x in 0..half {
+                let mut sum = [0u32; 4];
+                for (dx, dy, dz) in (0..8).map(|k| (k & 1, (k >> 1) & 1, k >> 2)) {
+                    let at = (((2 * z + dz) * side + 2 * y + dy) * side + 2 * x + dx) * 4;
+                    for (channel, total) in sum.iter_mut().enumerate() {
+                        *total += u32::from(texels[at + channel]);
+                    }
+                }
+                let at = ((z * half + y) * half + x) * 4;
+                for (channel, total) in sum.into_iter().enumerate() {
+                    out[at + channel] = ((total + 4) / 8) as u8;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Fills `texels` with the field's four noises, in the layout of the texture's rows.
@@ -155,7 +212,7 @@ mod tests {
 
     #[test]
     fn the_field_repeats_at_its_edges() {
-        let mut texels = vec![0u8; BYTES];
+        let mut texels = vec![0u8; LEVEL_BYTES];
         fill(&mut texels);
         // A texel at the far edge continues the texel before the near edge, as the linear filter
         // reads across the wrap.
@@ -165,8 +222,38 @@ mod tests {
     }
 
     #[test]
+    fn each_level_averages_the_eight_voxels_under_it() {
+        let mut texels = vec![0u8; LEVEL_BYTES];
+        fill(&mut texels);
+        let next = halve(&texels, SIZE);
+        assert_eq!(next.len(), LEVEL_BYTES / 8);
+        // The voxel at (3, 5, 7) of the next level covers voxels 6 and 7, 10 and 11, 14 and 15.
+        let half = (SIZE / 2) as usize;
+        let side = SIZE as usize;
+        for channel in 0..4 {
+            let mut sum = 0u32;
+            for (x, y, z) in (0..8).map(|k| (6 + (k & 1), 10 + ((k >> 1) & 1), 14 + (k >> 2))) {
+                sum += u32::from(texels[((z * side + y) * side + x) * 4 + channel]);
+            }
+            let at = ((7 * half + 5) * half + 3) * 4 + channel;
+            assert_eq!(u32::from(next[at]), (sum + 4) / 8, "channel {channel}");
+        }
+        // The chain ends at one voxel, and its bytes are every level's.
+        assert_eq!(SIZE >> (LEVELS - 1), 1);
+        let mut side = SIZE;
+        let mut level = texels;
+        let mut total = level.len();
+        while side > 1 {
+            level = halve(&level, side);
+            side /= 2;
+            total += level.len();
+        }
+        assert_eq!(total, BYTES);
+    }
+
+    #[test]
     fn every_channel_varies() {
-        let mut texels = vec![0u8; BYTES];
+        let mut texels = vec![0u8; LEVEL_BYTES];
         fill(&mut texels);
         for channel in 0..4 {
             let values = texels.iter().skip(channel).step_by(4);
@@ -174,5 +261,74 @@ mod tests {
             let high = values.max().unwrap();
             assert!(high - low > 100, "channel {channel} spans {low} to {high}");
         }
+    }
+
+    /// The variance, among a level's voxels, of the value that the march compares with the
+    /// coverage's threshold: the shape, its detail, the billows and the coverage across the sky, at
+    /// the weights that the march adds them with.
+    fn threshold_variance(texels: &[u8]) -> f64 {
+        const WEIGHTS: [f64; 4] = [0.65, 0.35, 0.12, 0.6];
+        let values: Vec<f64> = texels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|voxel| {
+                voxel
+                    .iter()
+                    .zip(WEIGHTS)
+                    .map(|(&byte, weight)| f64::from(byte) / 255.0 * weight)
+                    .sum()
+            })
+            .collect();
+        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / values.len() as f64
+    }
+
+    /// The four numbers of the shader's constant `name`, a `vec4f`.
+    fn shader_vector(source: &str, name: &str) -> [f64; 4] {
+        let start = source
+            .find(&format!("const {name}: vec4f = vec4f("))
+            .unwrap_or_else(|| {
+                panic!("cloud_volume.wgsl lacks the constant {name}");
+            });
+        let rest = &source[start..];
+        let open = rest.find('(').unwrap() + 1;
+        let close = rest.find(')').unwrap();
+        let numbers: Vec<f64> = rest[open..close]
+            .split(',')
+            .map(|n| n.trim().parse().unwrap())
+            .collect();
+        numbers.try_into().unwrap()
+    }
+
+    #[test]
+    fn the_march_adds_back_the_spread_that_each_level_averages_away() {
+        // Each level's voxel averages the voxels of level 0 under it, so the variance among those
+        // voxels is the variance at level 0 less the variance among the level's voxels.
+        let mut texels = vec![0u8; LEVEL_BYTES];
+        fill(&mut texels);
+        let whole = threshold_variance(&texels);
+        let mut lost = vec![0.0];
+        let mut side = SIZE;
+        while side > 1 {
+            texels = halve(&texels, side);
+            side /= 2;
+            lost.push(whole - threshold_variance(&texels));
+        }
+        let source = include_str!("../../null3d-shaders/wgsl/lib/cloud_volume.wgsl");
+        let low = shader_vector(source, "CLOUD_LOST_LOW");
+        let high = shader_vector(source, "CLOUD_LOST_HIGH");
+        let shader = [low[0], low[1], low[2], low[3], high[0], high[1], high[2]];
+        let wanted: Vec<String> = lost.iter().map(|v| format!("{v:.5}")).collect();
+        for (level, (&field, &constant)) in lost.iter().zip(&shader).enumerate() {
+            assert!(
+                (field - constant).abs() <= 2e-5,
+                "level {level}: the shader adds back {constant}, the field loses {field:.5}; the levels lose {wanted:?}"
+            );
+        }
+        assert_eq!(
+            high[3], high[2],
+            "the last level repeats, as the march reads past it"
+        );
     }
 }
