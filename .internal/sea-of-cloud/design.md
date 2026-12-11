@@ -88,14 +88,33 @@ steps follow the preset, which the governor can now cut.
 
 The fixes are on the branch (853f5d76c). The step change moved the compatibility and WebGL2
 pictures by about 1.5 red levels per pixel, as faint even noise; the Mac references are redrawn
-(a2eb7e417) and pass 3 of 3. The software references come from CI run 48796276295, started by
-hand, because a draft runs no checks.
+(a2eb7e417) and pass 3 of 3. The software references came from CI run 48796276295, started by
+hand with `gh workflow run ci.yml --ref hiddentao/sea-of-cloud-demo`, because a draft runs no
+checks; they are accepted (21c67aff1). That run's only real failures were those two pictures. A
+third job lost its browser session ("Failed to find browser context") before the ocean demo's
+sky test drew anything; its rerun, attempt 2 of the same run, had not ended at the handover.
 
-The owner decided to hold pull request #835 open as a draft until the layered clouds land. Then:
-merge `main` into the demo branch, build the full scene (the camera above a sea of cloud, several
-layers, growing cumulus and cumulonimbus towers, and layer thickness controls), redraw the
-pictures, time the frame rates and get a fresh review. Frame rates wait for that scene, because it
-changes the cost.
+Where phase 0 stands at the handover: the demo branch's last commit is 21c67aff1, and the
+pull request is a draft with the phase 0 description. Nothing is left to commit. The demo needs
+no more work until the layered clouds land. The frame-rate script is in
+`.internal/sea-of-cloud/tools/fps.ts`: run it from the demo checkout's root with the dev server
+on plain HTTP (`NULL3D_HTTPS=0 NULL3D_PORT=6273 bun run dev`), in a quiet GPU window that the
+lead opens, holding the GPU lock.
+
+The owner decided to hold pull request #835 open as a draft until the layered clouds land. They
+are built on `hiddentao/layered-clouds` by separate work. Once they merge into `main`:
+
+1. Merge `main` into `hiddentao/sea-of-cloud-demo` (merge, never rebase).
+2. Build the full scene on the layered clouds' opt-in: the camera above a sea of cloud, several
+   layers, growing cumulus and cumulonimbus towers, and controls for each layer's thickness.
+3. Set the demo's cloud steps and their budget for the layered type, and replace the rough GPU
+   time in the sketch's budget with a measured one.
+4. Redraw the Mac references, take the software references from a CI run, and record the shader
+   words the new pages use.
+5. Time the frame rates on a Mac in a quiet GPU window, for the demos guide.
+6. Update the pull request's description, get a fresh review, and only then mark it ready.
+
+Frame rates wait for that scene, because it changes the cost.
 
 The demos guide (`.dev/examples.md`) already lists the demo and its choices.
 
