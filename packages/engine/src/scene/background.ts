@@ -15,11 +15,19 @@ import {
 	BACKGROUND_VALUE_AERIAL_PERSPECTIVE,
 	BACKGROUND_VALUE_ALTITUDE,
 	BACKGROUND_VALUE_BLUR,
+	BACKGROUND_VALUE_CLOUD_BOIL,
 	BACKGROUND_VALUE_CLOUD_COVERAGE,
 	BACKGROUND_VALUE_CLOUD_DENSITY,
 	BACKGROUND_VALUE_CLOUD_ELEVATION,
+	BACKGROUND_VALUE_CLOUD_GROWTH,
+	BACKGROUND_VALUE_CLOUD_LAYER_COUNT,
+	BACKGROUND_VALUE_CLOUD_LAYERED,
+	BACKGROUND_VALUE_CLOUD_LAYERS,
 	BACKGROUND_VALUE_CLOUD_SCALE,
+	BACKGROUND_VALUE_CLOUD_SEED,
 	BACKGROUND_VALUE_CLOUD_SPEED,
+	BACKGROUND_VALUE_CLOUD_WIND,
+	BACKGROUND_VALUE_CLOUD_WIND_DIRECTION,
 	BACKGROUND_VALUE_COUNT,
 	BACKGROUND_VALUE_GROUND_ALBEDO,
 	BACKGROUND_VALUE_HAZE,
@@ -40,6 +48,18 @@ import {
 	BACKGROUND_VALUE_SUN_POSITION,
 	BACKGROUND_VALUE_TIME,
 	BACKGROUND_VALUE_TURBIDITY,
+	CLOUD_LAYER_VALUE_BASE,
+	CLOUD_LAYER_VALUE_COUNT,
+	CLOUD_LAYER_VALUE_COVERAGE,
+	CLOUD_LAYER_VALUE_DENSITY,
+	CLOUD_LAYER_VALUE_KIND,
+	CLOUD_LAYER_VALUE_LIFETIME,
+	CLOUD_LAYER_VALUE_MOST,
+	CLOUD_LAYER_VALUE_OPACITY,
+	CLOUD_LAYER_VALUE_SIZE,
+	CLOUD_LAYER_VALUE_THICKNESS,
+	CLOUD_LAYER_VALUE_TOP,
+	CLOUD_LAYER_VALUE_TOWERS,
 } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import { SkyLight } from '../shared/slot';
@@ -144,6 +164,100 @@ export interface SkyBackground {
 }
 
 /**
+ * The kinds of cloud layer. Each kind sets the shape of a layer's body and the defaults of its
+ * other options.
+ *
+ * - `stratus`: a low, even sheet with soft lumps.
+ * - `stratocumulus`: a low layer of rounded lumps.
+ * - `cumulus`: heaped clouds with flat bases, from which towers rise.
+ * - `cumulonimbus`: storm towers that spread into anvils as they age.
+ * - `altocumulus`: a middle layer of small puffs.
+ * - `cirrus`: a high, thin sheet of streaks, which takes no thickness.
+ *
+ * @category api/environment
+ */
+export type CloudKind =
+	| 'stratus'
+	| 'stratocumulus'
+	| 'cumulus'
+	| 'cumulonimbus'
+	| 'altocumulus'
+	| 'cirrus';
+
+/**
+ * One layer of the physical sky's layered clouds. Heights are in meters above the ground, the
+ * same ground as `altitude`. A layer that leaves an option out takes its kind's default.
+ *
+ * @category api/environment
+ */
+export interface CloudLayer {
+	/** The kind of cloud. The default is `'cumulus'`. */
+	kind?: CloudKind;
+	/**
+	 * The height of the layer's base, from 0 to 15,000 meters. The defaults: stratus 400,
+	 * stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000.
+	 */
+	base?: number;
+	/**
+	 * The depth of the layer's body above its base, from 0 to 3,000 meters. Towers rise above it.
+	 * The defaults: stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus
+	 * 600. Cirrus is a sheet and takes no thickness.
+	 */
+	thickness?: number;
+	/** The share of the sky that the layer covers, from 0 to 1. 0 removes the layer. The default is 0.5. */
+	coverage?: number;
+	/** How dense the clouds are, from 0 to 4: 1 stops about 5% of the light in each meter. The default is 1. */
+	density?: number;
+	/**
+	 * The width of the layer's main features, from 200 to 50,000 meters. The defaults: stratus
+	 * 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000.
+	 */
+	size?: number;
+	/**
+	 * The share of the places for towers that hold one, from 0 to 1. The defaults: cumulus 0.3,
+	 * cumulonimbus 1, the other kinds 0.
+	 */
+	towers?: number;
+	/**
+	 * The height of the tallest tops, from 0 to 15,000 meters. A top below the body's top raises
+	 * no tower. The defaults: cumulus 4,500, cumulonimbus 11,000, the other kinds the body's top.
+	 */
+	top?: number;
+	/**
+	 * A tower's average life, from 60 to 14,400 seconds of `time`: it grows, stands, decays and
+	 * rises again elsewhere. The defaults: cumulonimbus 5,400, the other kinds 1,500.
+	 */
+	lifetime?: number;
+	/** The opacity of a cirrus sheet, from 0 to 1. The defaults: cirrus 0.5, the other kinds 1. */
+	opacity?: number;
+}
+
+/**
+ * The physical sky's layered clouds: up to four layers at real heights, which the camera can see
+ * from below, from inside or from above. They draw in place of the clouds of the five flat cloud
+ * keys, and cost more GPU time. A call that leaves an option out takes its default.
+ *
+ * @category api/environment
+ */
+export interface CloudLayers {
+	/** The layers, at most four. An empty list draws no clouds. The default is one cumulus layer. */
+	layers?: readonly CloudLayer[];
+	/**
+	 * The wind's speed near the ground, from 0 to 100 meters a second. Higher layers drift faster,
+	 * up to twice as fast at 10 km. The default is 5.
+	 */
+	wind?: number;
+	/** The direction that the wind blows toward, from 0 to 360 degrees: 0 toward -Z, 90 toward +X. The default is 90. */
+	windDirection?: number;
+	/** How fast the clouds' shapes change apart from the drift, from 0 to 4. The default is 1. */
+	boil?: number;
+	/** The factor on the towers' life cycle, from 0 to 4: 0 holds each tower still. The default is 1. */
+	growth?: number;
+	/** A whole number from 0 to 4,095 that places the pattern and the towers. The default is 0. */
+	seed?: number;
+}
+
+/**
  * The settings of the physical sky: the earth's air, with Rayleigh and Mie scattering and ozone,
  * lit by the sun and the moon. The same air hazes distant objects (aerial perspective). A call
  * that leaves a setting out takes its default.
@@ -207,6 +321,12 @@ export interface AtmosphereOptions {
 	moonIntensity?: number;
 	/** The stars' brightness, 0 or more. They show where the sky is dark. The default is 0, no stars. */
 	stars?: number;
+	/**
+	 * Layered volumetric clouds at real heights, in place of the clouds of `cloudCoverage`,
+	 * `cloudDensity`, `cloudElevation`, `cloudScale` and `cloudSpeed`, which the sky does not read
+	 * while this is set. `time` moves both kinds. The default is none, the clouds of those five keys.
+	 */
+	clouds?: CloudLayers;
 }
 
 /**
@@ -296,8 +416,63 @@ const ATMOSPHERE_DEFAULTS = {
 /** The physical sky's settings that take one number. */
 type AtmosphereNumber = Exclude<
 	keyof AtmosphereOptions,
-	'sunPosition' | 'showSunDisc' | 'moonPosition'
+	'sunPosition' | 'showSunDisc' | 'moonPosition' | 'clouds'
 >;
+
+/** The kinds of cloud layer, in the order of the core's kind numbers. */
+const CLOUD_KINDS: readonly CloudKind[] = [
+	'stratus',
+	'stratocumulus',
+	'cumulus',
+	'cumulonimbus',
+	'altocumulus',
+	'cirrus',
+];
+
+/**
+ * Each kind's defaults, in the order of `CLOUD_KINDS`: base, thickness, size, towers, top (0 for
+ * the body's top), lifetime and opacity.
+ */
+const CLOUD_KIND_DEFAULTS: readonly (readonly number[])[] = [
+	[400, 300, 6000, 0, 0, 1500, 1],
+	[1000, 500, 1500, 0, 0, 1500, 1],
+	[1200, 700, 2500, 0.3, 4500, 1500, 1],
+	[1200, 1000, 15000, 1, 11000, 5400, 1],
+	[4500, 600, 800, 0, 0, 1500, 1],
+	[9000, 0, 6000, 0, 0, 1500, 0.5],
+];
+
+/** The layered clouds' defaults. */
+const CLOUD_DEFAULTS = { wind: 5, windDirection: 90, boil: 1, growth: 1, seed: 0 } as const;
+
+/** The one cumulus layer that layered clouds without a list of layers draw. */
+const DEFAULT_LAYERS: readonly CloudLayer[] = [{}];
+
+/** The range of each of a layer's numbers. */
+const CLOUD_LAYER_RANGES: Readonly<
+	Record<Exclude<keyof CloudLayer, 'kind'>, readonly [number, number]>
+> = {
+	base: [0, 15000],
+	thickness: [0, 3000],
+	coverage: [0, 1],
+	density: [0, 4],
+	size: [200, 50000],
+	towers: [0, 1],
+	top: [0, 15000],
+	lifetime: [60, 14400],
+	opacity: [0, 1],
+};
+
+/** The range of each of the layered clouds' numbers. */
+const CLOUD_RANGES: Readonly<
+	Record<Exclude<keyof CloudLayers, 'layers'>, readonly [number, number]>
+> = {
+	wind: [0, 100],
+	windDirection: [0, 360],
+	boil: [0, 4],
+	growth: [0, 4],
+	seed: [0, 4095],
+};
 
 /** The lowest value of each of the physical sky's numbers, and the highest where it has one. */
 const ATMOSPHERE_RANGES: Readonly<Record<AtmosphereNumber, readonly [number, number]>> = {
@@ -628,8 +803,13 @@ export class SceneBackground implements ViewHolder {
 			writeSky(values, (source as SkyBackground).sky);
 		}
 		// A sky with clouds draws the cloud tier over it where the settings march the tier.
-		if (kind === BACKGROUND_KIND_SKY || kind === BACKGROUND_KIND_ATMOSPHERE)
-			this.shaders.needClouds(values[BACKGROUND_VALUE_CLOUD_COVERAGE] as number);
+		if (kind === BACKGROUND_KIND_SKY || kind === BACKGROUND_KIND_ATMOSPHERE) {
+			const layered = atmosphere ? (values[BACKGROUND_VALUE_CLOUD_LAYERED] as number) : 0;
+			this.shaders.needClouds(
+				layered || (values[BACKGROUND_VALUE_CLOUD_COVERAGE] as number),
+				layered > 0,
+			);
+		}
 		const status = this.core.glue.setBackgroundSource(kind, texture);
 		this.core.check(status, CALL, 'a texture', true);
 	}
@@ -713,6 +893,44 @@ function writeAtmosphere(values: Float32Array, atmosphere: AtmosphereOptions): v
 	values[BACKGROUND_VALUE_MOON_POSITION + 2] = moon[2];
 	values[BACKGROUND_VALUE_MOON_INTENSITY] = atmosphere.moonIntensity ?? d.moonIntensity;
 	values[BACKGROUND_VALUE_STARS] = atmosphere.stars ?? d.stars;
+	writeCloudLayers(values, atmosphere.clouds);
+}
+
+/**
+ * Writes the layered clouds into the background's block, each layer's options or its kind's
+ * defaults, or marks the block as drawing the clouds of the five flat keys without them.
+ */
+function writeCloudLayers(values: Float32Array, clouds: CloudLayers | undefined): void {
+	values[BACKGROUND_VALUE_CLOUD_LAYERED] = clouds ? 1 : 0;
+	if (!clouds) return;
+	const c = CLOUD_DEFAULTS;
+	values[BACKGROUND_VALUE_CLOUD_WIND] = clouds.wind ?? c.wind;
+	values[BACKGROUND_VALUE_CLOUD_WIND_DIRECTION] = clouds.windDirection ?? c.windDirection;
+	values[BACKGROUND_VALUE_CLOUD_BOIL] = clouds.boil ?? c.boil;
+	values[BACKGROUND_VALUE_CLOUD_GROWTH] = clouds.growth ?? c.growth;
+	values[BACKGROUND_VALUE_CLOUD_SEED] = clouds.seed ?? c.seed;
+	const layers = clouds.layers ?? DEFAULT_LAYERS;
+	const count = Math.min(layers.length, CLOUD_LAYER_VALUE_MOST);
+	values[BACKGROUND_VALUE_CLOUD_LAYER_COUNT] = count;
+	for (let k = 0; k < count; k++) {
+		const layer = layers[k] as CloudLayer;
+		const kind = CLOUD_KINDS.indexOf(layer.kind ?? 'cumulus');
+		const d = CLOUD_KIND_DEFAULTS[kind] as readonly number[];
+		const at = BACKGROUND_VALUE_CLOUD_LAYERS + k * CLOUD_LAYER_VALUE_COUNT;
+		const base = layer.base ?? (d[0] as number);
+		// Cirrus is a sheet, whatever thickness a layer gives it.
+		const thickness = layer.kind === 'cirrus' ? 0 : (layer.thickness ?? (d[1] as number));
+		values[at + CLOUD_LAYER_VALUE_KIND] = kind;
+		values[at + CLOUD_LAYER_VALUE_BASE] = base;
+		values[at + CLOUD_LAYER_VALUE_THICKNESS] = thickness;
+		values[at + CLOUD_LAYER_VALUE_COVERAGE] = layer.coverage ?? 0.5;
+		values[at + CLOUD_LAYER_VALUE_DENSITY] = layer.density ?? 1;
+		values[at + CLOUD_LAYER_VALUE_SIZE] = layer.size ?? (d[2] as number);
+		values[at + CLOUD_LAYER_VALUE_TOWERS] = layer.towers ?? (d[3] as number);
+		values[at + CLOUD_LAYER_VALUE_TOP] = layer.top ?? ((d[4] as number) || base + thickness);
+		values[at + CLOUD_LAYER_VALUE_LIFETIME] = layer.lifetime ?? (d[5] as number);
+		values[at + CLOUD_LAYER_VALUE_OPACITY] = layer.opacity ?? (d[6] as number);
+	}
 }
 
 /**
@@ -812,6 +1030,54 @@ function checkAtmosphere(settings: AtmosphereOptions): void {
 		if (value === undefined) continue;
 		const [low, high] = ATMOSPHERE_RANGES[name];
 		checkNumber(`atmosphere.${name}`, value, low, high);
+	}
+	if (settings.clouds !== undefined) checkCloudLayers(settings.clouds);
+}
+
+/** Throws the errors that `SceneBackground.set` names for the layered clouds. */
+function checkCloudLayers(clouds: CloudLayers): void {
+	if (typeof clouds !== 'object' || clouds === null)
+		throw new EngineError(
+			'E1213',
+			`${CALL}() got ${String(clouds)} for atmosphere.clouds, which takes an object of the layered clouds' settings.`,
+		);
+	for (const name of Object.keys(CLOUD_RANGES) as (keyof typeof CLOUD_RANGES)[]) {
+		const value = clouds[name];
+		if (value === undefined) continue;
+		const [low, high] = CLOUD_RANGES[name];
+		checkNumber(`atmosphere.clouds.${name}`, value, low, high);
+	}
+	if (clouds.seed !== undefined && !Number.isInteger(clouds.seed))
+		throw new EngineError(
+			'E1108',
+			`${CALL}() got ${clouds.seed} for atmosphere.clouds.seed, which takes a whole number from 0 to 4095.`,
+		);
+	const layers = clouds.layers;
+	if (layers === undefined) return;
+	if (!Array.isArray(layers) || layers.length > CLOUD_LAYER_VALUE_MOST)
+		throw new EngineError(
+			'E1213',
+			`${CALL}() got ${Array.isArray(layers) ? `${layers.length} layers` : String(layers)} for atmosphere.clouds.layers, which takes a list of at most ${CLOUD_LAYER_VALUE_MOST} layers.`,
+		);
+	for (let k = 0; k < layers.length; k++) {
+		const layer = layers[k] as CloudLayer;
+		const name = `atmosphere.clouds.layers[${k}]`;
+		if (typeof layer !== 'object' || layer === null)
+			throw new EngineError(
+				'E1213',
+				`${CALL}() got ${String(layer)} for ${name}, which takes an object of a layer's settings.`,
+			);
+		if (layer.kind !== undefined && !CLOUD_KINDS.includes(layer.kind))
+			throw new EngineError(
+				'E1213',
+				`${CALL}() got ${JSON.stringify(layer.kind)} for ${name}.kind, which takes one of ${CLOUD_KINDS.map((kind) => `'${kind}'`).join(', ')}.`,
+			);
+		for (const option of Object.keys(CLOUD_LAYER_RANGES) as (keyof typeof CLOUD_LAYER_RANGES)[]) {
+			const value = layer[option];
+			if (value === undefined) continue;
+			const [low, high] = CLOUD_LAYER_RANGES[option];
+			checkNumber(`${name}.${option}`, value, low, high);
+		}
 	}
 }
 

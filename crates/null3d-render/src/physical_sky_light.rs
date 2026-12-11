@@ -10,6 +10,7 @@
 //! when the air changes, so frames allocate nothing.
 
 use crate::background::Sky;
+use crate::cloud_layers::{EXTINCTION_PER_DENSITY, FARTHEST, FlatClouds};
 use crate::physical_sky::{Air, Atmosphere, BOTTOM_RADIUS, TOP_RADIUS, unit};
 use crate::sky_light::{Sh, Vec3, cloud_fbm, cloud_noise, project, project_coarse};
 
@@ -357,11 +358,74 @@ impl AirModel {
     /// it.
     fn sky_with_clouds(&self, atmosphere: &Atmosphere, r: f32, d: Vec3, lit: &Lit) -> Vec3 {
         let sky = self.sky(atmosphere, r, d);
+        if atmosphere.clouds.on {
+            return self.cloud_planes(atmosphere, r, d, sky, lit);
+        }
         if d[1] <= 0.0 || atmosphere.cloud_coverage <= 0.0 {
             return sky;
         }
         let through = self.transmittance(r, d[1]);
         clouds(atmosphere, d, sky, lit, through)
+    }
+
+    /// The sky's light `sky` in the unit direction `d` from `r` from the center, with the layered
+    /// clouds' planes over it at their mean cover: the shaders' `null3d::sky_cloud_planes` in broad
+    /// strokes, for the sky's diffuse light. A ray up meets the planes above the camera, and a ray
+    /// down those below it.
+    fn cloud_planes(&self, a: &Atmosphere, r: f32, d: Vec3, sky: Vec3, lit: &Lit) -> Vec3 {
+        let height = r - BOTTOM_RADIUS;
+        let drawn = a.clouds.drawn();
+        let middle = |k: usize| (drawn[k].base + drawn[k].thickness * 0.5) * 1e-3;
+        let mut order = [0, 1, 2, 3];
+        let order = &mut order[..drawn.len()];
+        // The planes blend from the farthest to the nearest.
+        order.sort_unstable_by(|&x, &y| {
+            (middle(y) - height)
+                .abs()
+                .total_cmp(&(middle(x) - height).abs())
+        });
+        let mut color = sky;
+        for &k in order.iter() {
+            let layer = &drawn[k];
+            let rise = middle(k) - height;
+            let t = rise / d[1];
+            if layer.coverage <= 0.0 || !(t > 0.0 && t < FARTHEST) {
+                continue;
+            }
+            let solid = if layer.thickness > 0.0 {
+                1.0 - (-layer.density * EXTINCTION_PER_DENSITY * layer.thickness * 1e-3 * 0.6).exp()
+            } else {
+                layer.opacity
+            };
+            let fade = 1.0 - smoothstep(FARTHEST * 0.6, FARTHEST, t);
+            let opacity = layer.coverage * solid * fade;
+            // A base stands in its own shade, while a top seen from above takes the light.
+            let shade = if rise < 0.0 { 0.92 } else { 0.7 };
+            let toward = |light: Vec3, at: Vec3| {
+                scale(
+                    light,
+                    (0.55 * shade + 0.14 * silver_lining(dot(d, at))) / PI,
+                )
+            };
+            let cloud = add(
+                add(
+                    scale(lit.zenith, 0.8 + 0.6 * shade),
+                    toward(lit.sun, a.sun()),
+                ),
+                toward(lit.moon, a.moon()),
+            );
+            let medium = medium_at(&self.air, (height + layer.base * 1e-3) * 0.5);
+            let seen = luminance(
+                medium
+                    .extinction
+                    .map(|e| (-e * t * a.aerial_perspective).exp()),
+            );
+            color = std::array::from_fn(|c| {
+                let aerial = sky[c] + (cloud[c] - sky[c]) * seen;
+                color[c] + (aerial - color[c]) * opacity
+            });
+        }
+        color
     }
 
     /// The nine coefficients of the diffuse light of `atmosphere`'s sky with its clouds, seen from
@@ -394,6 +458,14 @@ impl AirModel {
 /// sky's weight match each sky's mean light to the physical sky's, from `model`.
 pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
     let a = atmosphere;
+    // Layered clouds stand in as the flat layer of the layer that hides the most of the sky.
+    let flat = a.clouds.flat().unwrap_or(FlatClouds {
+        coverage: a.cloud_coverage,
+        density: a.cloud_density,
+        elevation: a.cloud_elevation,
+        scale: a.cloud_scale,
+        speed: a.cloud_speed,
+    });
     let [x, y, z] = a.sun();
     let lowest = (-1.2f32).to_radians().sin();
     let sun = if y < lowest {
@@ -409,11 +481,11 @@ pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32
         rayleigh: a.rayleigh,
         mie_coefficient: 0.005 * a.haze,
         mie_directional_g: a.mie_directional_g,
-        cloud_scale: a.cloud_scale,
-        cloud_speed: a.cloud_speed,
-        cloud_coverage: a.cloud_coverage,
-        cloud_density: a.cloud_density,
-        cloud_elevation: a.cloud_elevation,
+        cloud_scale: flat.scale,
+        cloud_speed: flat.speed,
+        cloud_coverage: flat.coverage,
+        cloud_density: flat.density,
+        cloud_elevation: flat.elevation,
         time: a.time,
         sun_disc: a.sun_disc,
         second_sun_position: a.moon(),
@@ -589,6 +661,59 @@ mod tests {
         assert!(means.windows(2).all(|w| w[0] > w[1]), "{means:?}");
         assert!(means[2] > 0.0, "twilight keeps some light: {means:?}");
         assert!(means[2] < 0.05 * means[0], "{means:?}");
+    }
+
+    /// `atmosphere` with one cumulus deck of full cover between `base` and `base` + 700 m.
+    fn with_deck(atmosphere: &Atmosphere, base: f32) -> Atmosphere {
+        use crate::cloud_layers::{CloudLayer, CloudLayers};
+        let mut clouds = CloudLayers {
+            on: true,
+            count: 1,
+            wind: 5.0,
+            ..CloudLayers::default()
+        };
+        clouds.layers[0] = CloudLayer {
+            base,
+            coverage: 1.0,
+            ..CloudLayer::default()
+        };
+        Atmosphere {
+            clouds,
+            ..*atmosphere
+        }
+    }
+
+    #[test]
+    fn a_deck_above_turns_the_light_from_above_gray_and_a_deck_below_lights_it_from_below() {
+        let (mut atmosphere, model) = model();
+        atmosphere.sun_position = [0.0, 0.7, -0.7];
+        let r = BOTTOM_RADIUS + 0.5;
+        let clear = model.sh(&atmosphere, r);
+        let above = model.sh(&with_deck(&atmosphere, 1200.0), r);
+        let below = model.sh(&with_deck(&atmosphere, 100.0), r);
+        // The second band's y term: light from above less light from below.
+        let up = |sh: &Sh| sh[2][1];
+        // A deck overhead hides the blue sky and greys its light, and a deck underfoot sends the
+        // sun's light back up from below.
+        assert!(
+            above[0][2] / above[0][0] < clear[0][2] / clear[0][0],
+            "{above:?} {clear:?}"
+        );
+        assert!(up(&below) < up(&clear), "{below:?} {clear:?}");
+    }
+
+    #[test]
+    fn layered_clouds_stand_in_as_the_flat_layer_of_their_thickest_layer() {
+        let (atmosphere, model) = model();
+        let mut deck = with_deck(&atmosphere, 1200.0);
+        deck.clouds.count = 2;
+        deck.clouds.layers[1].coverage = 0.3;
+        let (sky, _) = analytic_stand_in(&deck, &model);
+        assert_eq!(sky.cloud_coverage, 1.0);
+        assert!((sky.cloud_density - 0.7).abs() < 1e-6);
+        assert!((sky.cloud_elevation - 0.88).abs() < 1e-6);
+        let (plain, _) = analytic_stand_in(&atmosphere, &model);
+        assert_eq!(plain.cloud_coverage, atmosphere.cloud_coverage);
     }
 
     #[test]

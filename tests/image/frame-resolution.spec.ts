@@ -9,7 +9,8 @@
 // The same place serves the vignette that the 8-bit path's scene shaders apply: a plain bright
 // plane below the whole scale must darken as much at its top as at its bottom. The vignette reads
 // the canvas's middle instead of the drawn image's when the target's corner is not turned, which
-// darkens the top band far more than the bottom one.
+// darkens the top band far more than the bottom one. A plain bright background, which the 8-bit
+// path draws with the vignette too, must do the same.
 import { expect, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -71,21 +72,25 @@ for (const { tier, query } of TIERS)
 const VIGNETTE_TOLERANCE = 6;
 
 for (const { tier, query } of TIERS)
-	test(`the vignette is centered below the whole scale on ${tier}`, async ({ page }) => {
-		// The 8-bit path is the one whose scene shaders apply the vignette, so the test takes it on
-		// every path, where the corner's place differs.
-		await page.goto(`frame-resolution.html?${query}&vignette&hdr=off`);
-		const result = await pageResult<FrameResolutionResult>(page, 45_000);
-		expect(result.error).toBeUndefined();
-		expect(result.tier).toBe(tier);
-		expect(result.failures).toEqual([]);
-		expect(result.scales).toEqual(VIGNETTE_SCALES);
-		for (const [index, scale] of result.scales.entries()) {
-			const top = result.top[index] ?? 0;
-			const bottom = result.bottom[index] ?? 255;
-			expect(
-				Math.abs(top - bottom),
-				`the vignette reads ${top.toFixed(1)} at the top and ${bottom.toFixed(1)} at the bottom at render scale ${scale}`,
-			).toBeLessThanOrEqual(VIGNETTE_TOLERANCE);
-		}
-	});
+	for (const background of [false, true])
+		test(`the vignette ${background ? 'over a plain background ' : ''}is centered below the whole scale on ${tier}`, async ({
+			page,
+		}) => {
+			// The 8-bit path is the one whose scene shaders apply the vignette, so the test takes it on
+			// every path, where the corner's place differs.
+			const over = background ? '&background' : '';
+			await page.goto(`frame-resolution.html?${query}&vignette&hdr=off${over}`);
+			const result = await pageResult<FrameResolutionResult>(page, 45_000);
+			expect(result.error).toBeUndefined();
+			expect(result.tier).toBe(tier);
+			expect(result.failures).toEqual([]);
+			expect(result.scales).toEqual(VIGNETTE_SCALES);
+			for (const [index, scale] of result.scales.entries()) {
+				const top = result.top[index] ?? 0;
+				const bottom = result.bottom[index] ?? 255;
+				expect(
+					Math.abs(top - bottom),
+					`the vignette reads ${top.toFixed(1)} at the top and ${bottom.toFixed(1)} at the bottom at render scale ${scale}`,
+				).toBeLessThanOrEqual(VIGNETTE_TOLERANCE);
+			}
+		});

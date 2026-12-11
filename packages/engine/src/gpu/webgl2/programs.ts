@@ -21,6 +21,8 @@ import {
 	TEMPLATE_AO_DEPTH,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
@@ -32,6 +34,7 @@ import {
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
+	TEMPLATE_CLOUD_MARCH_LAYERS,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -402,6 +405,19 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	};
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY] = {
 		shader: shaders.sky_volume_physical,
+		pipeline: 'composite',
+	};
+	// The physical sky's layered clouds draw as its volumetric clouds do, from a shader of their own.
+	templates[TEMPLATE_BACKGROUND_CLOUD_LAYERS] = {
+		shader: shaders.sky_volume_layers,
+		pipeline: 'main',
+	};
+	templates[TEMPLATE_CLOUD_MARCH_LAYERS] = {
+		shader: shaders.sky_volume_layers,
+		pipeline: 'accumulate',
+	};
+	templates[TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY] = {
+		shader: shaders.sky_volume_layers,
 		pipeline: 'composite',
 	};
 	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main' };

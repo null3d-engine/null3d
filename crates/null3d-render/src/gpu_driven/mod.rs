@@ -2625,9 +2625,12 @@ impl GpuDrivenRenderer {
             table: ids::MATERIALS,
             values: ids::CUSTOM_VALUES,
         };
-        let camera_y = match self.frames.get(ViewId::CAMERA.index()) {
-            Some(Some(frame)) => frame.uniform.camera_world[1],
-            _ => 0.0,
+        let sky_camera = match self.frames.get(ViewId::CAMERA.index()) {
+            Some(Some(frame)) => {
+                let [x, y, z, _] = frame.uniform.camera_world;
+                [x, y, z]
+            }
+            _ => [0.0; 3],
         };
         // The field is made whenever the tier draws: a sky map can refresh from the scene's sky
         // while another background draws, and its steps bind the field.
@@ -2645,7 +2648,7 @@ impl GpuDrivenRenderer {
             &mut self.physical_sky,
             &mut self.settings,
             (&self.pipelines, input),
-            camera_y,
+            sky_camera,
             list,
             arena,
         )?;

@@ -1525,6 +1525,37 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=32'],
 		timeoutSeconds: 180,
 	},
+	// The physical sky's layered clouds, from the ground, with towers, a storm tower's layer and a
+	// cirrus sheet, and from 3 km up, over a deck. The march draws them where the page marches
+	// clouds, and each layer draws as a plane at its height where it does not, as on Medium.
+	{
+		name: 'clouds-layers',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=layers',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'clouds-layers-sea',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'clouds-layers-planes',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
+		hold: 0,
+		switches: ['cloudSteps=0'],
+		timeoutSeconds: 120,
+	},
+	{
+		name: 'clouds-layers-planes-ground',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=layers',
+		hold: 0,
+		switches: ['cloudSteps=0'],
+		timeoutSeconds: 120,
+	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
 	// the horizon, in a live engine whose cloud history settles before the capture
 	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.

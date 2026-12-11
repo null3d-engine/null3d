@@ -21,6 +21,8 @@
 // nearest of its samples. The WebGL2 builds read a copy of one depth sample that its backend
 // keeps. WebGPU draws the top row of an image first and WebGL2 the bottom row, so the image's
 // texture coordinates, which the motion target holds from the top left, turn over on WebGL2.
+// Below the whole render scale the frame draws a corner of targets as large as the canvas: their
+// first rows on WebGPU, and their last rows on WebGL2, whose rows count from the bottom.
 //
 // The phone path reads one depth sample, samples the history with four taps, and skips the opaque
 // comparison and the brightness weighting, so a device whose speed picked the Low preset pays less
@@ -95,10 +97,26 @@ fn depth_of(texel: vec2i) -> f32 {
 #endif
 }
 
+/// The rows of the targets, which are as tall as the canvas, as the histories are.
+fn target_rows() -> f32 {
+    return f32(textureDimensions(history_a).y);
+}
+
+/// The first texel of the drawn corner, in the texels that a fragment's position and a read of a
+/// target count.
+fn corner_origin() -> vec2i {
+#ifdef WEBGL2
+    return vec2i(0, i32(target_rows() - block.size.y));
+#else
+    return vec2i(0);
+#endif
+}
+
 /// The texel's color, clamped inside the drawn corner.
 fn color_at(texel: vec2i) -> vec4f {
+    let origin = corner_origin();
     let corner = vec2i(block.size.xy);
-    return textureLoad(scene_color, clamp(texel, vec2i(0), corner - 1), 0);
+    return textureLoad(scene_color, clamp(texel, origin, origin + corner - 1), 0);
 }
 
 /// The relative luminance of a linear color, in the weights that the engine lights with.
@@ -184,12 +202,13 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let size = block.size.xy;
     let texel = vec2i(at.xy);
     // The pixel's texture coordinates with the top left as the origin, where the motion target
-    // and the reprojection count from.
+    // and the reprojection count from. On WebGL2 the drawn corner's top row is the target's last.
 #ifdef WEBGL2
-    let uv = vec2f((at.x + 0.5) / size.x, 1.0 - (at.y + 0.5) / size.y);
+    let from_top = vec2f(at.x, target_rows() - at.y);
 #else
-    let uv = (at.xy + 0.5) / size;
+    let from_top = at.xy;
 #endif
+    let uv = (from_top + 0.5) / size;
     let current = color_at(texel);
     let depth = depth_of(texel);
     let distance = distance_of(depth);
@@ -215,11 +234,13 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 && history_uv.y >= 0.0
                 && history_uv.y <= 1.0
         ) {
-            // WebGL2's textures count rows from the bottom, and the coordinates above from the top.
             // The history targets are as large as the canvas, and the frame draws a corner of them,
-            // so the corner's coordinates scale into the target's.
+            // so the corner's coordinates scale into the target's. WebGL2's textures count rows
+            // from the bottom, and the coordinates above from the top, so there the corner's top
+            // row is the target's last.
 #ifdef WEBGL2
-            let sample_uv = vec2f(history_uv.x, 1.0 - history_uv.y) * block.parity.yz;
+            let sample_uv =
+                vec2f(history_uv.x * block.parity.y, 1.0 - history_uv.y * block.parity.z);
 #else
             let sample_uv = history_uv * block.parity.yz;
 #endif
