@@ -8,9 +8,10 @@ demo itself lives on the branch `hiddentao/sea-of-cloud-demo`.
 ### What runs today
 
 The first version of the demo runs on the engine as it is today. It is on the branch
-`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53 to e68551e1e, made from `main` at 72a0b0255. It changes no engine
-file: it adds `examples/sea-of-cloud/` (the sketch, the panel and their tests) and one entry in
-`examples/demos.ts`.
+`hiddentao/sea-of-cloud-demo`, pull request #835, with `main` merged in after the grain fix
+(e8195e2f3, #834). It changes no engine file: it adds `examples/sea-of-cloud/` (the sketch, the
+panel and their tests), one entry in `examples/demos.ts`, its reference pictures and a section of
+`.dev/examples.md`.
 
 To open it, in a checkout of that branch:
 
@@ -47,32 +48,32 @@ Checks:
 - The commit's checks pass: style, the type check of all 41 projects, generated files, decision
   records and commit message rules.
 - The image test draws the held frame on the WebGPU, compatibility and WebGL2 paths in headless
-  Chrome for Testing on the real GPU. All three draw the same picture with no errors. The test still
-  fails, because the demo has no reference pictures yet.
+  Chrome for Testing on the real GPU, and passes 3 of 3 against the Mac references.
 - The demo's page runs with no console errors, and the panel's dial, Play and Pause and tabs work.
 
 Limits of this first version:
 
 - The camera looks up at the clouds. The engine's cloud layer has no height, so no view from above.
 - One layer only, with a fixed depth. Growth is a cycle of cover and density, not towers.
-- A fine speckle shows where the clouds meet the horizon. The branch
-  `hiddentao/fix-volumetric-cloud-grain` fixes it in the engine.
+- The grain fix (#834) removed the fine speckle where the clouds meet the horizon. That band is now
+  smooth and a little duller.
 
 Done toward merging into `main`:
 
 - The real-GPU reference pictures of `demo-sea-of-cloud` on the WebGPU, compatibility and WebGL2
-  paths, drawn on a Mac's GPU. The test passes 3 of 3 against them.
+  paths, drawn on a Mac's GPU after the grain fix. The fix moved about 6.2% of each picture, all in
+  the band of far cloud over the horizon. The test passes 3 of 3 against them.
 - The examples' shader list: the demo's live and held pages at Low and High on the three paths use
   six words, and the list holds all six, so it needs no change.
 - The software renderer: the demo asks for its own cloud steps, so CI's software renderer marches
-  its clouds. Drawn locally with `CI=1`, each path takes 10 to 13 s of the demo's 180 s budget, and
-  the pictures match the real-GPU ones.
+  its clouds. Drawn locally with `CI=1` after the grain fix, under a load near 300, each path takes
+  39 to 43 s of the demo's 180 s budget (10 to 13 s before the fix, on a quieter machine), and the
+  pictures match the real-GPU ones.
 
 Left before the demo can merge:
 
-- The software set's reference pictures from CI's own drawing: a full CI run on the branch, by hand
-  (`gh workflow run ci.yml --ref hiddentao/sea-of-cloud-demo -f drawn-images=true`) or from the
-  pull request's run, then `bun run images:review --ci <run> --accept demo-sea-of-cloud`.
+- The software set's reference pictures from the pull request's CI run (48780557856), then
+  `bun run images:review --ci <run> --accept demo-sea-of-cloud`.
 - The demo's frame rates on a Mac for the guide, once this computer's GPU is free for timing.
 
 The demos guide (`.dev/examples.md`) already lists the demo and its choices.
