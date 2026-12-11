@@ -11,6 +11,7 @@
 //   @null3d/engine
 //   @null3d/engine/cache
 //   @null3d/engine/early-core
+//   @null3d/engine/levels-card-groups
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -211,6 +212,7 @@ export interface BoxOptions extends ShapeLevels {
 
 export interface BuildLevelsOptions {
 	cards?: boolean;
+	material?: Material;
 }
 
 export type BuiltinEnvironmentName = 'room';
@@ -3518,6 +3520,130 @@ export declare function indexedDbCache(options?: IndexedDbCacheOptions): CacheSt
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
+
+// Entry point @null3d/engine/levels-card-groups
+
+export declare const CARD_GROUP_CELLS: 16;
+export declare const CARD_GROUP_CLASSES: 4;
+export declare const CARD_GROUP_COVER_TOLERANCE: 0.1;
+export declare const CARD_GROUP_DISTANT_TOLERANCE: 0.25;
+export declare const CARD_GROUP_MAX_CELL: 512;
+export declare const CARD_GROUP_MIN_CELL: 32;
+export declare const CARD_GROUP_RECTANGLES: 64;
+export declare const CARD_GROUP_SOURCE_TEXELS: number;
+export declare const CARD_GROUP_TEXELS: number;
+
+export interface CardGroupLayout {
+	height: number;
+	levels: {
+		side: number;
+		x: number;
+		y: number;
+	}[];
+	width: number;
+}
+
+export interface CardGroupOptions {
+	cutoff?: number;
+	seed?: number;
+}
+
+export declare class CardGroupRefusal extends RangeError {
+	constructor(reason: string);
+	readonly reason: string;
+}
+
+export interface CardGroups {
+	cover: LevelCover[];
+	layout: CardGroupLayout;
+	levels: GroupLevel[][];
+	maps: CardImage[];
+	sourceTexels: number;
+}
+
+export interface CardImage {
+	data: Uint8Array;
+	height: number;
+	width: number;
+}
+
+export interface CardLevel {
+	error: number;
+	every: number;
+}
+
+export interface CardList {
+	cards: readonly {
+		triangles: readonly number[];
+		vertices: readonly number[];
+	}[];
+	color: null | {
+		size: number;
+		values: Float32Array;
+	};
+	normals: Float32Array | null;
+	positions: Float32Array;
+	tangents: Float32Array | null;
+	uvs: Float32Array;
+}
+
+export interface CardMap {
+	data: Uint8Array;
+	height: number;
+	kind: 'color' | 'data' | 'normal';
+	width: number;
+	wrapS?: number;
+	wrapT?: number;
+}
+
+export interface Cover {
+	above: number;
+	side: number;
+}
+
+export interface DistantCover {
+	level: Cover;
+	times: number;
+}
+
+export interface GroupLevel {
+	cards: number;
+	colors: Float32Array | null;
+	indices: Uint32Array;
+	normals: Float32Array | null;
+	positions: Float32Array;
+	sources: Uint32Array;
+	tangents: Float32Array | null;
+	uvs: Float32Array;
+}
+
+export interface LevelCells {
+	groups: [number, number][];
+	mixed: boolean;
+	own: number[];
+}
+
+export interface LevelCover {
+	after: Cover;
+	before: Cover;
+	distant: DistantCover[];
+	factor: number;
+	full: Cover;
+	lean: number;
+	paintings: number;
+}
+
+export declare function cardCoverMips(image: CardImage & {
+	wrapS?: number;
+	wrapT?: number;
+}, cutoff: number, srgb?: boolean): CardImage[];
+
+export declare function cardGroupLayout(sides: readonly number[]): CardGroupLayout;
+export declare function cardGroupLevels(lists: readonly CardList[], maps: readonly CardMap[], levels: readonly CardLevel[], options?: CardGroupOptions): CardGroups;
+export declare function cardGroupSides(largest: number, size: number, levels: readonly CardLevel[]): number[];
+export declare function cardPatches(points: ArrayLike<number>, count: number, facings?: ArrayLike<number> | null, rounds?: number): Int32Array;
+export declare function levelCells(classes: number, singles: boolean, groups: boolean): LevelCells;
+export declare function randomStream(seed: number): () => number;
 
 // Entry point @null3d/engine/levels-planner
 

@@ -1073,6 +1073,28 @@ impl MockBackend {
         Ok(())
     }
 
+    fn read_image(&mut self, op: Op, o: &[u32]) -> Result<(), MockError> {
+        self.outside_passes(op)?;
+        check(o.len() == 5, op, "a read of an image takes 5 words")?;
+        let source = self.texture(op, o[0])?;
+        check(
+            source.binding_view == view::D2_ARRAY && source.samples == 1,
+            op,
+            "a read of an image reads a 2d-array texture of one sample",
+        )?;
+        check(
+            source.usage & texture_usage::TEXTURE_BINDING != 0,
+            op,
+            "a read of an image reads a texture with TEXTURE_BINDING usage",
+        )?;
+        let (layer, width, height) = (o[1], o[2], o[3]);
+        if layer >= source.layers || width != source.width || height != source.height {
+            return Err(MockError::OutOfRange { op, id: o[0] });
+        }
+        self.use_resource(Resource::Texture(o[0]));
+        Ok(())
+    }
+
     fn generate_texture(&mut self, op: Op, o: &[u32]) -> Result<(), MockError> {
         self.outside_passes(op)?;
         let texture = self.texture(op, o[0])?;
@@ -1457,6 +1479,7 @@ impl MockBackend {
             Op::UploadImage => self.upload_image(op, o)?,
             Op::GenerateMipmaps => self.generate_mipmaps(op, o)?,
             Op::CopyIntoImage => self.copy_into_image(op, o)?,
+            Op::ReadImage => self.read_image(op, o)?,
             Op::ReleaseImage => {
                 self.images.remove(&o[0]);
                 self.generators.remove(&o[0]);

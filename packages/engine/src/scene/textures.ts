@@ -65,6 +65,7 @@ import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
 import { checkPass, type RenderPass } from './render';
 import { ResidencyGroups } from './residency';
+import type { TextureReads } from './texture-reads';
 
 /**
  * What texture coordinates outside 0 to 1 read. `clamp` reads the texel at the edge, `repeat`
@@ -535,6 +536,10 @@ export class Texture {
 	lightMapData?: unknown;
 	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
 	residency = 0;
+	/** @internal How the texture wraps along u, then v, for a texture that the scene made. */
+	wrap?: readonly [TextureWrap, TextureWrap];
+	/** @internal True when the texture's colors are multiplied by its alpha, as stored. */
+	premultiplied = false;
 	/**
 	 * @internal The address of the file that the texture was loaded from, which the scene's
 	 * lighting report names for a light map, or empty for a texture that no load of a file made.
@@ -865,6 +870,13 @@ export class Textures {
 	private usingDefaultCache = false;
 	/** The textures that this made and that a destroy has not freed. */
 	private readonly made = new Set<Texture>();
+	/** @internal The reads of textures' texels, which the group-card code makes on its first read. */
+	reads: TextureReads | undefined;
+	/**
+	 * @internal True while hold mode or a replay runs: no frame draws before the held one, so no
+	 * read of texels gets an answer.
+	 */
+	texelReadsOff = false;
 
 	/** @internal The texture memory, as `quality.textureMemory` reports it. */
 	readonly memory: TextureMemory;
@@ -971,6 +983,7 @@ export class Textures {
 	 */
 	pollProgress(): void {
 		this.residency.poll();
+		this.reads?.poll();
 	}
 
 	/** @internal Puts a texture into residency group `id`. */
@@ -1827,6 +1840,7 @@ export class Textures {
 			levels,
 			mipmaps === true,
 		);
+		texture.wrap = [wrapU, wrapV];
 		this.counted.add(texture);
 		this.decodedTotal += texture.decodedBytes;
 		this.made.add(texture);
@@ -1840,6 +1854,7 @@ export class Textures {
 	 * image of another size gives the texture that size.
 	 */
 	setImage(texture: Texture, image: ImageBitmap, premultiplied: 0 | 1, call: string): void {
+		texture.premultiplied = premultiplied === 1;
 		if (DEV) {
 			checkImage(image, call);
 			if (texture.depth > 1 || texture.format !== 'rgba8unorm')
@@ -2059,6 +2074,7 @@ export class Textures {
 		this.reloaders.delete(texture.handle);
 		this.share.forget(texture);
 		this.made.delete(texture);
+		this.reads?.drop(texture);
 		if (this.counted.delete(texture)) this.decodedTotal -= texture.decodedBytes;
 		this.core.checkGrowth(
 			this.core.glue.destroyTexture(texture.handle, this.time.frame),

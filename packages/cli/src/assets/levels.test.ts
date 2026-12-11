@@ -206,6 +206,47 @@ describe('levels of detail for leaf cards', () => {
 		expect(plan?.levels[0]?.indices[0]?.length).toBe((CARDS / 2) * 12);
 	});
 
+	it('treats a tent of four corners and a raised middle as a card, as the Island makes its leaves', async () => {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const mesh = doc.createMesh('leaves');
+		const positions: number[] = [];
+		const indices: number[] = [];
+		// Each card is four corners round a raised middle: 5 vertices and 4 triangles.
+		for (let k = 0; k < CARDS; k++) {
+			const first = positions.length / 3;
+			positions.push(k, 0, 0, k + CARD, 0, 0, k + CARD, CARD, 0, k, CARD, 0);
+			positions.push(k + CARD / 2, CARD / 2, CARD * 0.2);
+			for (let side = 0; side < 4; side++)
+				indices.push(first + side, first + ((side + 1) % 4), first + 4);
+		}
+		mesh.addPrimitive(
+			doc
+				.createPrimitive()
+				.setMaterial(doc.createMaterial('leaves'))
+				.setAttribute(
+					'POSITION',
+					doc
+						.createAccessor()
+						.setType('VEC3')
+						.setArray(new Float32Array(positions))
+						.setBuffer(buffer),
+				)
+				.setIndices(
+					doc
+						.createAccessor()
+						.setType('SCALAR')
+						.setArray(new Uint32Array(indices))
+						.setBuffer(buffer),
+				),
+		);
+		doc.createScene().addChild(doc.createNode('leaves').setMesh(mesh));
+		const plan = (await planLevels(doc)).get(mesh);
+		expect(plan).toBeDefined();
+		// The first level keeps every second card: 20 of them, each 12 corners.
+		expect(plan?.levels[0]?.indices[0]?.length).toBe((CARDS / 2) * 12);
+	});
+
 	it('leaves a list of separate triangles alone, so a flat-shaded surface keeps whole levels', async () => {
 		const doc = new Document();
 		const buffer = doc.createBuffer();

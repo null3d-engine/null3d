@@ -3886,6 +3886,20 @@ pub fn texture_layer(texture: u32) -> u32 {
     layer
 }
 
+/// Asks for the texels of a texture's first level on the GPU as 8-bit RGBA, which the thread that
+/// draws hands to the sketch's thread under `id` once a recorded frame has read them. 0 on success,
+/// or the failure's code for a texture that is not one layer of a 2D texture array of its own.
+#[wasm_bindgen(js_name = readTexels)]
+pub fn read_texels(texture: u32, id: u32) -> u32 {
+    with_engine(|e| {
+        let textures = e.renderer.settings_mut().textures_mut();
+        match textures.read_texels(Handle::from_raw(texture), id) {
+            Ok(()) => 0,
+            Err(error) => texture_failure(error),
+        }
+    })
+}
+
 // Sets up the shadow atlas of point and spot lights: its most tiles, from 0, which turns their
 // shadows off, the texels on each side of each tile, and whether point lights cast shadows.
 /// Sets up the shadow atlas of point and spot lights.

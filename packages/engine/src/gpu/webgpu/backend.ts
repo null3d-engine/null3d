@@ -28,6 +28,7 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
+import { LoadedReads } from '../texel-reads';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -39,6 +40,7 @@ import { BufferReads } from './buffer-reads';
 import type { CulledCounts } from './culled-counts';
 import type { CubeGenerator } from './environment';
 import type { GpuTimer } from './gpu-timer';
+import type { ImageReads } from './image-reads';
 import { IndirectArguments } from './indirect-arguments';
 import { Pipelines, type RenderTemplate, SKIN_BUILDS } from './pipelines';
 import type { Generators } from './probes';
@@ -365,6 +367,8 @@ export class WebGPUBackend {
 	/** Where the bytes of `ReadBuffer` commands land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
 	private readonly reads = new BufferReads();
+	/** The reads of textures' first levels, whose texels go to the sketch's thread. */
+	private readonly imageReads: LoadedReads<ImageReads>;
 
 	/**
 	 * `shaders` are the WGSL builds that the device loaded (`loadWgslShaders`). `routes` chooses
@@ -392,6 +396,11 @@ export class WebGPUBackend {
 		this.staging = new StagingRing(device, this.gpuMemory);
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
 		this.images = images ?? new ImageTable();
+		this.imageReads = new LoadedReads(
+			(helpers) =>
+				import('./image-reads').then(({ ImageReads }) => new ImageReads(this.images, helpers)),
+			this.images,
+		);
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.images.warmGeneratorsWith((code) => {
@@ -773,6 +782,26 @@ export class WebGPUBackend {
 		pass.draw(3, 1, 0, size | (sourceLayer << SCALE_SIZE_BITS));
 		pass.end();
 		this.generateMipmaps(destId, destLayer, levels);
+	}
+
+	/**
+	 * Reads one layer of a texture's first level as 8-bit RGBA, for the sketch's thread, as
+	 * `ImageReads` describes: a copy of an 8-bit RGBA layer, or a draw of any other format with the
+	 * mipmap shader's copy pipeline. A read before the read code has loaded waits for it.
+	 */
+	private readImage(words: ArrayLike<number>, a: number): void {
+		this.imageReads
+			.orWait(words, a)
+			?.read(
+				this.device,
+				this.commandEncoder(),
+				(format) => this.pipelines.mipCopy(format),
+				this.textures[words[a] as number],
+				words[a + 1] as number,
+				words[a + 2] as number,
+				words[a + 3] as number,
+				words[a + 4] as number,
+			);
 	}
 
 	/** What making the levels of one layer of a texture with `pipeline` draws with, level by level. */
@@ -1714,6 +1743,8 @@ export class WebGPUBackend {
 		let computePass: GPUComputePassEncoder | undefined;
 		if (this.buildFailure !== undefined)
 			throw new Error(`a pipeline failed to build: ${this.buildFailure}`);
+		// A capture replays a frame that the loop replayed already, whose reads would land twice.
+		if (!this.canvasTarget) this.imageReads.runWaiting((list, at) => this.readImage(list, at));
 
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
@@ -1843,6 +1874,10 @@ export class WebGPUBackend {
 					break;
 				case G.OP_COPY_INTO_IMAGE:
 					this.copyIntoImage(words, a);
+					break;
+				// A capture replays a frame that the loop replayed already, whose read would land twice.
+				case G.OP_READ_IMAGE:
+					if (!this.canvasTarget) this.readImage(words, a);
 					break;
 				case G.OP_COPY_TEXTURE_TO_TEXTURE:
 					this.copyTexture(words, a);
@@ -2057,6 +2092,7 @@ export class WebGPUBackend {
 		// A list that destroyed a texture and recorded no command still lets the device free it.
 		if (this.retiredTextures.length > 0) this.destroyRetiredTextures();
 		this.reads.start(this.readSink);
+		this.imageReads.reads?.start();
 		this.staging.endFrame();
 	}
 
@@ -2260,6 +2296,7 @@ export class WebGPUBackend {
 		if (this.ownsImages) this.images.clear();
 		this.staging.destroy();
 		this.indirect.destroy();
+		this.imageReads.reads?.destroy();
 		if (this.copyBuffer) this.destroyBuffer(this.copyBuffer);
 		this.copyBuffer = undefined;
 		this.destroyRetired();

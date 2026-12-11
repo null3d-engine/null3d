@@ -177,8 +177,8 @@ function trianglesHash(uvs) {
 
 /**
  * An encode that runs once for each image and setting: a second texture with the same image,
- * kind, format, largest side, bake and padding of the same UV islands, in this model or another,
- * takes the first one's result. A job's image key, where it has one, names its image in place of
+ * kind, format, largest side, bake, padding of the same UV islands and kept cover, in this model
+ * or another, takes the first one's result. A job's image key, where it has one, names its image in place of
  * the file's bytes, so two files of one picture encode once.
  *
  * @param {(job: TextureJob) => Promise<EncodedTexture>} encode
@@ -192,7 +192,10 @@ export function encodeOnce(encode) {
 		const baked = bake ? ` ${bake.imageKey ?? hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
 		const padded =
 			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
-		const key = `${job.imageKey ?? hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
+		const cover = job.keepCover
+			? ` ${job.keepCover.cutoff} ${job.keepCover.wrapS} ${job.keepCover.wrapT}`
+			: '';
+		const key = `${job.imageKey ?? hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}${cover}`;
 		let pending = started.get(key);
 		if (!pending) {
 			pending = encode(job);

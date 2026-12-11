@@ -3,6 +3,7 @@
 
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
+import { messageOf } from '../errors/message';
 import {
 	LEVEL_SWITCH_COVERAGE,
 	LEVEL_SWITCH_DISTANCE,
@@ -157,10 +158,11 @@ import { linearToSrgb } from '../math/color';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
+import type { GroupDrawing, GroupStart } from './card-group-levels';
 import { type ColorInput, linearColor, writeLinearColor } from './color';
 import type { SceneInput } from './features';
 import type { PiecesData } from './gltf-parse';
-import type { LevelsTaskOutput, TaskLevel } from './levels-task';
+import type { GroupTaskLevel, LevelsTaskOutput, TaskLevel } from './levels-task';
 import type { CoreMemory } from './memory';
 import {
 	arraysProblem,
@@ -182,7 +184,7 @@ import {
 } from './mesh-arrays';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
-import { Texture } from './textures';
+import { Texture, type Textures } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
 
 /**
@@ -343,6 +345,21 @@ export interface BuildLevelsOptions {
 	 * whole small pieces. A mesh whose positions are integers plans no card levels.
 	 */
 	cards?: boolean;
+	/**
+	 * With `cards: true`, the material that the mesh's leaf cards draw with. Each level then draws
+	 * group cards, as the asset tool's `--lod` makes them: one card for every 2, 4, 8 and so on of
+	 * the mesh's cards, each showing a cell of a new texture that holds a patch of the leaves at
+	 * their size, so a far crown keeps its look and its cover. Each level gets a mesh of its own, and
+	 * the levels draw with a copy of the material whose maps read the new textures. The engine
+	 * reads the material's maps from the GPU, and the step runs on the job workers. The material
+	 * cuts out (`alphaMode: 'mask'`) with a base color `map`, and neither moves its maps with a
+	 * transform nor moves the vertices. Any other material, a mesh that the step refuses, and hold
+	 * mode, which reads no texels, keep the levels that thin the cards, with a development warning
+	 * that says why. The copy takes the material's later `set` calls, and its `setMaps` calls for
+	 * maps at the second texture coordinates. Its maps at the first stay the new textures, so plan
+	 * again after changing those.
+	 */
+	material?: Material;
 }
 
 /**
@@ -404,6 +421,23 @@ function levelPlanner(call: string): Promise<typeof import('./mesh-levels')> {
 	return plannerModule;
 }
 
+/** The group-card code of meshes made in code, which loads with the first plan that draws them. */
+let groupModule: Promise<typeof import('./card-group-levels')> | undefined;
+
+/** The group-card code, imported once. A failed download lets a later plan try again. */
+function groupPlanner(): Promise<typeof import('./card-group-levels')> {
+	groupModule ??= import('./card-group-levels').catch((error: unknown) => {
+		groupModule = undefined;
+		throw error;
+	});
+	return groupModule;
+}
+
+/** What a plan of group cards hands the task, with the code that makes its levels' meshes. */
+interface GroupPlan extends GroupStart {
+	code: typeof import('./card-group-levels');
+}
+
 /** The engine's coded error, which the level planner's start makes its failures with. */
 const levelsError = (
 	code: 'E1405' | 'E1406' | 'E1418' | 'E1420' | 'E1422' | 'E1423',
@@ -414,6 +448,8 @@ const levelsError = (
 interface LevelPlan {
 	promise: Promise<readonly MeshLevel[]>;
 	cards: boolean;
+	/** The material whose maps a plan of leaf cards paints into group cards, if any. */
+	material: Material | undefined;
 	/** True for the automatic default's plan, which a mesh's later state can refuse. */
 	automatic: boolean;
 }
@@ -435,6 +471,8 @@ export class MeshGeometry {
 	private built: MeshGeometry[] = [];
 	/** True when the planned levels came from the automatic default. */
 	private builtAutomatically = false;
+	/** The material copy and the textures that the planned group-card levels draw with, if any. */
+	private drawing: GroupDrawing | undefined;
 	/** The plan that runs, if any. */
 	private planning: LevelPlan | undefined;
 	/** Counts the plans and the changes that end one, so a plan that a later call ended changes nothing. */
@@ -534,8 +572,11 @@ export class MeshGeometry {
 				`${call}() was called on a mesh that ${user} still uses. Destroy the objects and instance batches that use it first.`,
 			);
 		this.plans++;
+		const drawing = this.drawing;
+		this.drawing = undefined;
 		destroyMeshes(this.core, meshes, call);
 		for (const mesh of meshes) this.maker?.forget(mesh);
+		drawing?.free();
 	}
 
 	/**
@@ -666,7 +707,8 @@ export class MeshGeometry {
 	 * Throws E1101 for a destroyed mesh.
 	 */
 	buildLevels(options: BuildLevelsOptions = {}): Promise<readonly MeshLevel[]> {
-		return this.plan(options.cards ?? false, false, 'mesh.buildLevels');
+		const cards = options.cards ?? false;
+		return this.plan(cards, false, 'mesh.buildLevels', false, false, options.material);
 	}
 
 	/**
@@ -680,12 +722,13 @@ export class MeshGeometry {
 		if (option === false || option === 'pieces') this.automaticOff = true;
 		this.piecesOnly = option === 'pieces' && triangles >= PIECES_MIN_TRIANGLES;
 		if (option === undefined || option === false || option === 'pieces') return;
-		this.planQuietly(typeof option === 'object' && option.cards === true, false, call);
+		const given = typeof option === 'object' ? option : {};
+		this.planQuietly(given.cards === true, false, call, given.material);
 	}
 
 	/** Starts a plan whose failure keeps the full mesh, with a warning in development. */
-	private planQuietly(cards: boolean, automatic: boolean, call: string): void {
-		this.plan(cards, automatic, call).catch((error: unknown) => {
+	private planQuietly(cards: boolean, automatic: boolean, call: string, material?: Material): void {
+		this.plan(cards, automatic, call, false, false, material).catch((error: unknown) => {
 			if (DEV)
 				console.warn(
 					`${call}() left a mesh that draws its full shape at every distance: its levels of detail did not plan. ${error instanceof Error ? error.message : String(error)}`,
@@ -696,7 +739,8 @@ export class MeshGeometry {
 	/**
 	 * Starts a plan of the mesh's levels, or returns the one that runs with the same options. With
 	 * `piecesOnly`, the plan makes no lower levels and sorts the mesh into pieces alone, by space
-	 * alone with `spacePieces`.
+	 * alone with `spacePieces`. A plan of leaf cards with `material` makes group cards where the
+	 * material and the cards allow them.
 	 */
 	private plan(
 		cards: boolean,
@@ -704,6 +748,7 @@ export class MeshGeometry {
 		call: string,
 		piecesOnly = false,
 		spacePieces = piecesOnly,
+		given?: Material,
 	): Promise<readonly MeshLevel[]> {
 		const id = this.id;
 		const { core } = this;
@@ -715,10 +760,16 @@ export class MeshGeometry {
 					`${call}() got a mesh with joints, morph targets or a vertex record, whose shape poses or moves. Give such a mesh levels with setLevels.`,
 				),
 			);
+		const material = cards && !piecesOnly ? given : undefined;
 		const running = this.planning;
-		if (running && running.cards === cards) return running.promise;
+		if (running && running.cards === cards && running.material === material) return running.promise;
 		const plan = ++this.plans;
-		const entry: LevelPlan = { promise: Promise.resolve(this.levels), cards, automatic };
+		const entry: LevelPlan = {
+			promise: Promise.resolve(this.levels),
+			cards,
+			automatic,
+			material,
+		};
 		// The mesh is read from the core one part a frame, between two frames, so no frame reads a
 		// large mesh whole, nor the frame that made it. The plan starts once the planner has loaded
 		// and the parts are in, unless a call such as setLevels has ended it by then, and its levels
@@ -729,6 +780,8 @@ export class MeshGeometry {
 		);
 		entry.promise = (async () => {
 			try {
+				// The maps' texels come from the GPU while the mesh's parts are read.
+				const grouping = material && this.startGroups(material, format);
 				let read: PlanningWords | undefined;
 				for (let part = 0; part < (read?.parts ?? 1); part++) {
 					await this.nextFrame();
@@ -744,6 +797,7 @@ export class MeshGeometry {
 					}
 				}
 				const planner = await levelPlanner(call);
+				const group = await grouping;
 				if (plan !== this.plans) return this.levels;
 				const output = await planner.planLevels(
 					{
@@ -761,13 +815,20 @@ export class MeshGeometry {
 						// the own pieces of a list under the pieces' floor, whose copy costs little.
 						basePieces: piecesOnly || this.copies <= 1,
 						...(masks && { masks: masks.buffer as ArrayBuffer }),
+						...(typeof group === 'object' && { groups: group.input }),
 					},
 					call,
 					levelsError,
 				);
+				const refused = typeof group === 'string' ? group : output.groupsRefused;
+				if (DEV && refused !== undefined && output.levels.length > 0)
+					console.warn(
+						`${call}() gave a mesh of leaf cards levels that keep every second card, not group cards: ${refused}.`,
+					);
 				// Hold mode hands the plans' levels over in the order the plans started.
 				await planTurn(counted);
-				return await this.takePlan(output, plan, entry, call);
+				const groups = typeof group === 'object' ? group : undefined;
+				return await this.takePlan(output, plan, entry, call, groups);
 			} catch (error) {
 				if (plan === this.plans) this.planning = undefined;
 				throw error;
@@ -777,6 +838,21 @@ export class MeshGeometry {
 		})();
 		this.planning = entry;
 		return entry.promise;
+	}
+
+	/**
+	 * What a plan of leaf cards with `material` hands the task to make group cards, or why it
+	 * keeps the levels that thin the cards. It never rejects.
+	 */
+	private async startGroups(material: Material, format: number): Promise<GroupPlan | string> {
+		let code: typeof import('./card-group-levels');
+		try {
+			code = await groupPlanner();
+		} catch (error) {
+			return `the group-card code did not download: ${messageOf(error)}`;
+		}
+		const start = await code.groupStart(material, format, this.maker?.makers, this.core);
+		return typeof start === 'string' ? start : { code, ...start };
 	}
 
 	/**
@@ -791,6 +867,7 @@ export class MeshGeometry {
 		plan: number,
 		entry: LevelPlan,
 		call: string,
+		group?: GroupPlan,
 	): Promise<readonly MeshLevel[]> {
 		const ended = () => plan !== this.plans || !this.live;
 		if (ended()) return this.levels;
@@ -808,15 +885,28 @@ export class MeshGeometry {
 			return error;
 		});
 		const old = this.built;
+		const oldDrawing = this.drawing;
 		const made: MeshGeometry[] = [];
+		// Group-card levels draw meshes of their own, with a copy of the material that reads the
+		// generated textures.
+		const groups = group && output.groups;
+		const makers = this.maker?.makers;
+		let drawing: GroupDrawing | undefined;
 		try {
+			if (groups && makers && this.maker)
+				drawing = group.code.groupDrawing(group.setup, groups, makers.textures, makers.materials);
 			for (let k = planned.length - 1; k >= 0; k--) {
 				if (made.length > 0) await this.nextFrame();
 				if (ended()) {
 					this.freeMeshes(made, call);
+					drawing?.free();
 					return this.levels;
 				}
-				made.unshift(this.levelMesh(planned[k] as TaskLevel, call));
+				const level =
+					drawing && groups && this.maker
+						? group.code.groupLevelMesh(this, groups.levels[k] as GroupTaskLevel, this.maker)
+						: this.levelMesh(planned[k] as TaskLevel, call);
+				made.unshift(level);
 			}
 			// One hand-over for the whole set: the scene rebuilds its draw tables once, and each
 			// level's mesh still arrives in its own frame.
@@ -827,17 +917,21 @@ export class MeshGeometry {
 						error: errors[j] as number,
 						fade: false,
 						measured: true,
+						...(drawing && { material: drawing.material }),
 					})),
 					{},
 					call,
 				);
 				this.built = made.slice();
 				this.builtAutomatically = entry.automatic;
+				this.drawing = drawing;
 				this.freeMeshes(old, call);
-			}
+				if (oldDrawing !== drawing) oldDrawing?.free();
+			} else drawing?.free();
 		} catch (error) {
 			// The plan's levels that the scene does not name yet go with it.
 			this.freeMeshes(made, call);
+			if (this.drawing !== drawing) drawing?.free();
 			throw error;
 		}
 		// The mesh's own pieces come last, in a frame of their own, since the copy of a large list
@@ -1026,9 +1120,17 @@ export class MeshGeometry {
 		this.freeBuilt(call);
 	}
 
-	/** Frees the planned level meshes that the mesh's levels no longer name. */
+	/**
+	 * Frees the planned level meshes that the mesh's levels no longer name, and the material copy
+	 * and textures of group-card levels once no level draws with the copy.
+	 */
 	private freeBuilt(call: string): void {
 		const old = this.built;
+		const drawing = this.drawing;
+		if (drawing && !this.lowerLevels.some((level) => level.material === drawing.material)) {
+			this.drawing = undefined;
+			drawing.free();
+		}
 		if (old.length === 0) return;
 		this.built = old.filter((mesh) => this.lowerLevels.some((level) => level.mesh === mesh));
 		this.freeMeshes(old, call);
@@ -1044,6 +1146,7 @@ export class MeshGeometry {
 		);
 		if (gone.length === 0 || this.maker?.users?.userOf(new Set(gone))) return;
 		destroyMeshes(this.core, gone, call);
+		for (const mesh of gone) this.maker?.forget(mesh);
 	}
 
 	/** Checks levels and gives them to the core, as `setLevels` takes them. */
@@ -1639,6 +1742,11 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/**
+	 * @internal The scene's textures and materials, which the group-card levels of meshes made in
+	 * code read and make.
+	 */
+	makers: { textures: Textures; materials: Materials } | undefined;
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
@@ -4427,6 +4535,12 @@ const LAYER_OF_MAP: ReadonlyMap<keyof StandardMaps, string> = new Map<keyof Stan
 	['anisotropyMap', 'anisotropy: 0'],
 ]);
 
+/** @internal A copy of a material that takes the material's later changes as they fit it. */
+export interface MaterialFollower {
+	set(values: StandardValues): void;
+	setMaps(changes: MapChanges): void;
+}
+
 /**
  * What `setMaps` reads of a standard material or a decal: the options that created it, with the
  * maps that later calls gave, its feature bits, whether it has layers, and the transforms that
@@ -4435,6 +4549,8 @@ const LAYER_OF_MAP: ReadonlyMap<keyof StandardMaps, string> = new Map<keyof Stan
 class MapState {
 	/** The transform that `uvTransform` last gave every map, or none. */
 	private uvTransform: UvTransform | undefined;
+	/** Each value that `set` gave since creation, its last, which a copy of the material takes too. */
+	readonly given: Record<string, unknown> = {};
 	/** Each map's own transform, from `mapUvTransforms`, since `uvTransform` last placed them all. */
 	private readonly mapTransforms: { [Key in keyof MapUvTransforms]?: UvTransform } = {};
 
@@ -4447,6 +4563,16 @@ class MapState {
 		readonly layered: boolean,
 	) {
 		this.keepTransforms(options);
+	}
+
+	/** Keeps the values that a `set` gives, and its transforms as `keepTransforms` does. */
+	keep(values: StandardValues): void {
+		const given = this.given;
+		for (const key in values) {
+			const value = values[key as keyof StandardValues];
+			if (value !== undefined) given[key] = value;
+		}
+		this.keepTransforms(values);
 	}
 
 	/**
@@ -4584,6 +4710,12 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 
 	/** @internal The name that the material's create call or its model file gave it, or empty. */
 	givenName = '';
+
+	/**
+	 * @internal The copies of the material that follow its changes, such as the copy that a mesh's
+	 * group-card levels draw with, or none.
+	 */
+	followers: Set<MaterialFollower> | undefined;
 
 	/**
 	 * @internal What the material takes light from, as the lighting check last read it from the
@@ -4833,7 +4965,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		// is recorded before `writeValues` writes it, in the order that it writes them.
 		if (values.uvTransform !== undefined) this.recordUv(values.uvTransform);
 		this.recordMapUv(values.mapUvTransforms);
-		this.mapState?.keepTransforms(values);
+		this.mapState?.keep(values);
 		writeValues(
 			core,
 			id,
@@ -4852,6 +4984,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		this.writeHeights(values);
 		if (DEV) this.recordInspector(values as Values, false);
 		this.noteLighting();
+		if (this.followers) for (const follower of this.followers) follower.set(values);
 	}
 
 	/**
@@ -4962,6 +5095,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		}
 		state.options = next;
 		this.noteLighting();
+		if (this.followers) for (const follower of this.followers) follower.setMaps(changes);
 	}
 
 	/**

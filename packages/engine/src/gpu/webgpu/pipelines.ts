@@ -745,6 +745,7 @@ export class Pipelines {
 	/** The pipelines that make mip levels, by the format they draw. */
 	private readonly mipPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
 	private readonly scalePipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+	private readonly copyPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
 
 	/** `shaders` are the WGSL builds that the device loaded, with the bits that it fixes. */
 	constructor(
@@ -2407,10 +2408,18 @@ export class Pipelines {
 		return this.cachedPipeline(this.scalePipelines, format, 'scale');
 	}
 
+	/**
+	 * The pipeline that copies one layer of a texture's first level, texel by texel, into a target
+	 * of `format`, which a read of a texture's texels draws: made at once on its first use.
+	 */
+	mipCopy(format: GPUTextureFormat): GPURenderPipeline {
+		return this.cachedPipeline(this.copyPipelines, format, 'copy');
+	}
+
 	private cachedPipeline(
 		pipelines: Map<GPUTextureFormat, GPURenderPipeline>,
 		format: GPUTextureFormat,
-		entry: 'main' | 'scale',
+		entry: 'main' | 'scale' | 'copy',
 	): GPURenderPipeline {
 		let pipeline = pipelines.get(format);
 		if (!pipeline) {
@@ -2428,14 +2437,14 @@ export class Pipelines {
 	/** How to build the pipeline of `entry` for textures of `format`. */
 	private mipDescriptor(
 		format: GPUTextureFormat,
-		entry: 'main' | 'scale',
+		entry: 'main' | 'scale' | 'copy',
 	): GPURenderPipelineDescriptor {
 		const shader = this.mipmap;
 		if (!shader) throw missingShaderError('mip level', 0);
 		const module = this.module('mipmaps', shader);
 		const entryPoints = shader.pipelines[entry];
 		const descriptor: GPURenderPipelineDescriptor = {
-			label: entry === 'main' ? 'mipmaps' : 'mip scale',
+			label: entry === 'main' ? 'mipmaps' : `mip ${entry}`,
 			layout: 'auto',
 			vertex: { module, entryPoint: entryPoints?.vertex },
 			fragment: { module, entryPoint: entryPoints?.fragment, targets: [{ format }] },

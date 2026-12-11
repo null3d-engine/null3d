@@ -3,11 +3,16 @@
 // sketch's thread reads from the core part by part (`readPlanningPart`), and runs the level
 // planner that the asset tool runs too (levels/planner.js), with meshoptimizer's own simplifier.
 // The levels name the mesh's own vertices, so the mesh keeps its vertex and triangle order. The
-// mesh and each large level get pieces too (scene/level-pieces.ts).
+// mesh and each large level get pieces too (scene/level-pieces.ts). A plan of leaf cards whose
+// material's maps came with it makes its levels as group cards instead, with the step that the
+// asset tool runs too (levels/card-groups.js), which downloads only for such a plan.
 
+import type { CardImage, CardMap } from '../../levels/card-groups.js';
 import { PIECE_LIST_MIN_TRIANGLES } from '../../levels/pieces.js';
 import {
 	longestSide,
+	type PlannedLevel,
+	type PlanningList,
 	planMeshLevels,
 	type Stream,
 	simplifierFlags,
@@ -54,6 +59,35 @@ export interface LevelsTaskInput {
 	 * pieces may follow. A mesh of several parts without them plans no pieces.
 	 */
 	masks?: ArrayBuffer;
+	/** The material's maps, for a plan of leaf cards that makes its levels as group cards. */
+	groups?: GroupsInput;
+}
+
+/** What a plan of group cards reads: the material's maps and how its alpha cuts out. */
+export interface GroupsInput {
+	/** Each map that the material reads with its first texture coordinates, the base color first. */
+	maps: CardMap[];
+	/** The alpha cutoff over the base color's alpha. */
+	cutoff: number;
+	/** The seed of the step's random choices, so a mesh gets the same levels on every run. */
+	seed: number;
+}
+
+/** One level of group cards: its vertices' values by planned attribute, and its triangles. */
+export interface GroupTaskLevel {
+	/**
+	 * The floats of each planned attribute by its location, for each one that the mesh holds: the
+	 * step's own values, or those of each vertex's nearest card vertex.
+	 */
+	streams: (Float32Array | undefined)[];
+	indices: Uint32Array;
+}
+
+/** The levels of a plan of group cards, with the textures that their cells lie in. */
+export interface GroupsOutput {
+	levels: GroupTaskLevel[];
+	/** The generated texture of each map given, in their order. */
+	maps: CardImage[];
 }
 
 /** One planned level: its triangles, its error, and its own positions where the step moved them. */
@@ -73,6 +107,10 @@ export interface LevelsTaskOutput {
 	/** The mesh's longest side, in the units of its positions and of the errors. */
 	side: number;
 	ms: number;
+	/** The levels as group cards, which take the place of the planned levels' cards. */
+	groups?: GroupsOutput;
+	/** Why a plan that asked for group cards keeps the planned levels' cards. */
+	groupsRefused?: string;
 }
 
 /** A mesh lies flat when its shortest side is under this share of its longest. */
@@ -119,8 +157,18 @@ export async function run(
 	input: unknown,
 	wasm: (name: string) => WebAssembly.Module,
 ): Promise<TaskResult> {
-	const { words, cards, maxLevels, skipFlat, parts, masks, basePieces, spacePieces, copies } =
-		input as LevelsTaskInput;
+	const {
+		words,
+		cards,
+		maxLevels,
+		skipFlat,
+		parts,
+		masks,
+		basePieces,
+		spacePieces,
+		copies,
+		groups: asked,
+	} = input as LevelsTaskInput;
 	const meshopt = await start(wasm);
 	const began = performance.now();
 	const header = new Uint32Array(words, 0, 3);
@@ -161,6 +209,13 @@ export async function run(
 	const planned = list
 		? planMeshLevels(meshopt, [list], indexCount / 3, side, simplifierFlags(false), maxLevels)
 		: [];
+	let groups: GroupsOutput | undefined;
+	let groupsRefused: string | undefined;
+	if (asked && list) {
+		const made = await groupLevels(list, streams, planned, asked);
+		if (typeof made === 'string') groupsRefused = made;
+		else groups = made;
+	}
 	// The lists of a mesh of several parts keep the order in which the parts draw them, and a mesh
 	// of more parts than a vertex's bits hold gets no pieces.
 	const split = parts > 1 ? masks && { masks: new Uint32Array(masks), parts } : undefined;
@@ -177,6 +232,8 @@ export async function run(
 					meshopt.clusterOrder,
 				);
 	const levels: TaskLevel[] = planned.map((level) => {
+		// Group cards take the place of the planned cards, which the engine then needs no more.
+		if (groups) return { indices: new Uint32Array(0), error: level.error };
 		const indices = level.indices[0] as Uint32Array;
 		const moved = level.positions[0];
 		// A level of cards moves its vertices into a copy of its own, which draws whole.
@@ -197,6 +254,8 @@ export async function run(
 		side,
 		ms: performance.now() - began,
 		...(pieces && { pieces }),
+		...(groups && { groups }),
+		...(groupsRefused !== undefined && { groupsRefused }),
 	};
 	const transfer: ArrayBufferLike[] = [];
 	const transferPieces = (data: PiecesData) => {
@@ -213,5 +272,73 @@ export async function run(
 		transfer.push(pieces.indices.buffer);
 		transferPieces(pieces);
 	}
+	if (groups) {
+		for (const level of groups.levels) {
+			transfer.push(level.indices.buffer);
+			for (const stream of level.streams) if (stream) transfer.push(stream.buffer);
+		}
+		for (const map of groups.maps) transfer.push(map.data.buffer);
+	}
 	return { output, transfer: transfer as ArrayBuffer[] };
+}
+
+/**
+ * The planned levels of a list of leaf cards as group cards, one card for every 2^level cards at
+ * each level with its planned error, or why the list keeps the planned cards: it holds no cards
+ * that the planner thinned, or the step refuses them, as it does cards that repeat their texture.
+ */
+async function groupLevels(
+	list: PlanningList,
+	streams: ReadonlyMap<number, Stream>,
+	planned: readonly PlannedLevel[],
+	asked: GroupsInput,
+): Promise<GroupsOutput | string> {
+	if (!list.cards || planned.length === 0 || !planned[0]?.positions[0])
+		return 'the planner found no leaf cards in it';
+	const uvs = streams.get(2);
+	if (!uvs) return 'it has no texture coordinates';
+	const { cardGroupLevels, CardGroupRefusal } = await import('../../levels/card-groups.js');
+	const color = streams.get(5);
+	let made: ReturnType<typeof cardGroupLevels>;
+	try {
+		made = cardGroupLevels(
+			[
+				{
+					positions: list.positions,
+					normals: streams.get(1)?.values ?? null,
+					uvs: uvs.values,
+					color: color ? { values: color.values, size: color.size } : null,
+					tangents: streams.get(4)?.values ?? null,
+					cards: list.cards,
+				},
+			],
+			asked.maps,
+			planned.map(({ error }, k) => ({ every: 2 ** (k + 1), error })),
+			{ cutoff: asked.cutoff, seed: asked.seed },
+		);
+	} catch (error) {
+		if (error instanceof CardGroupRefusal) return error.reason;
+		return `the group-card step failed: ${error instanceof Error ? error.message : String(error)}`;
+	}
+	const levels = (made.levels[0] ?? []).map((level): GroupTaskLevel => {
+		const own = [level.positions, level.normals, level.uvs, null, level.tangents, level.colors];
+		const out: (Float32Array | undefined)[] = [];
+		for (const [location, size] of PLANNED_ATTRIBUTES) {
+			const stream = streams.get(location);
+			if (!stream) continue;
+			out[location] = own[location] ?? pickedValues(stream.values, size, level.sources);
+		}
+		return { streams: out, indices: level.indices };
+	});
+	return { levels, maps: made.maps };
+}
+
+/** The values of each vertex's source vertex in a stream of `size` values a vertex. */
+function pickedValues(values: Float32Array, size: number, sources: Uint32Array): Float32Array {
+	const out = new Float32Array(sources.length * size);
+	for (let v = 0; v < sources.length; v++) {
+		const from = (sources[v] as number) * size;
+		for (let c = 0; c < size; c++) out[v * size + c] = values[from + c] as number;
+	}
+	return out;
 }

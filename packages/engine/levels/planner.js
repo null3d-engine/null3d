@@ -169,11 +169,14 @@ function cardKey(centre, box) {
 }
 
 /**
- * The triangle lists of a card, by its vertices: a quad of four vertices and two triangles, or a
- * card folded along its middle, of six vertices and four triangles, as Creek makes its leaves.
+ * The triangle lists of a card, by its vertices: a quad of four vertices and two triangles, a tent
+ * of four corners and a raised middle in five vertices and four triangles, as the Island makes its
+ * leaves, or a card folded along its middle, of six vertices and four triangles, as Creek makes its
+ * leaves.
  */
 const CARD_CORNERS = new Map([
 	[4, 6],
+	[5, 12],
 	[6, 12],
 ]);
 

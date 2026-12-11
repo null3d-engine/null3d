@@ -114,6 +114,7 @@ import {
 	imagesArrived,
 	type PreloadSender,
 	type ShaderSender,
+	type TexelsReceiver,
 } from '../shared/images';
 import { MEMORY_AREA_COUNT } from '../shared/memory-area';
 import { MemoryViews } from '../shared/memory-views';
@@ -240,6 +241,8 @@ export interface SketchCore {
 	sendBuilds: BuildsSender;
 	/** Answers each ask of the thread that draws for a set of a shader's builds. */
 	onAskBuilds(handler: BuildsAsker): void;
+	/** Takes the texels of each read of a texture that the thread that draws hands over. */
+	onTexels(handler: TexelsReceiver): void;
 	/** Asks the thread that draws to load the shader files of features that the sketch will use. */
 	sendPreload: PreloadSender;
 	/**
@@ -1119,6 +1122,8 @@ export class SketchRunner {
 			post,
 			this.residency,
 		);
+		sketch.onTexels((id, texels) => textures.reads?.take(id, texels));
+		textures.texelReadsOff = this.holdsFrames;
 		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
 		// budget wins until the setting changes. The page applies the settings it owns.
 		textures.applyQuality(sketch.quality.settings, SKETCH_SETTINGS);
@@ -1235,6 +1240,7 @@ export class SketchRunner {
 		sketch.onAskBuilds((template, set) => templates.answer(template, set));
 		const materials = new Materials(this.core, templates, this.preloads);
 		const geometry = new Geometry(this.core);
+		geometry.makers = { textures, materials };
 		const scene = new Scene(
 			this.core,
 			this.recorded,
@@ -3394,6 +3400,7 @@ export class SketchRunner {
 			// A new GPU device has none of the old one's objects: this frame creates them all again.
 			if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
 			this.gpuEpoch = epoch;
+			this.textures.reads?.reset();
 		}
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.

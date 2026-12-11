@@ -75,6 +75,10 @@
 			"types": "./levels/planner.d.ts",
 			"default": "./levels/planner.js"
 		},
+		"./levels-card-groups": {
+			"types": "./levels/card-groups.d.ts",
+			"default": "./levels/card-groups.js"
+		},
 		"./pieces-planner": {
 			"types": "./levels/pieces.d.ts",
 			"default": "./levels/pieces.js"

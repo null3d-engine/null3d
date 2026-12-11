@@ -336,6 +336,17 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 			loadedBy: drawing,
 		},
 		{ name: `${prefix}-effect-joiner.js`, module: 'gpu/effect-joiner.ts', loadedBy: shared },
+		// Each path's reads of textures' texels, which load with the first read.
+		{
+			name: `${prefix}-webgpu-image-reads.js`,
+			module: 'gpu/webgpu/image-reads.ts',
+			loadedBy: webgpu,
+		},
+		{
+			name: `${prefix}-webgl2-image-reads.js`,
+			module: 'gpu/webgl2/image-reads.ts',
+			loadedBy: `${prefix}-webgl2.js`,
+		},
 	];
 }
 
@@ -430,6 +441,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'scene/mesh-levels.ts',
 		loadedBy: 'page-sketch-runner.js',
 	},
+	// The group-card levels' setup loads with the first plan that asks for group cards.
+	{
+		name: 'page-card-group-levels.js',
+		module: 'scene/card-group-levels.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
@@ -489,6 +506,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'task-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-grade.js', module: 'scene/grade-task.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-levels.js', module: 'scene/levels-task.ts', loadedBy: 'task-worker.js' },
+	{
+		name: 'task-worker-card-groups.js',
+		module: 'levels/card-groups.js',
+		loadedBy: 'task-worker-levels.js',
+	},
 	{ name: 'page-lut.js', module: 'scene/lut-files.ts', loadedBy: 'page-sketch-runner.js' },
 	// The reader of an environment map file and the built-in environments' descriptions load at the
 	// first call that reads them, from the assets file. The page and the sketch worker each bundle
@@ -576,6 +598,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-mesh-levels.js',
 		module: 'scene/mesh-levels.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-card-group-levels.js',
+		module: 'scene/card-group-levels.ts',
 		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-gltf.js', module: 'scene/gltf.ts', loadedBy: 'sketch-worker.js' },
@@ -725,6 +752,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'job-worker.js', module: 'workers/job-worker.ts' },
 	{ name: 'job-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'job-worker.js' },
 	{ name: 'job-worker-levels.js', module: 'scene/levels-task.ts', loadedBy: 'job-worker.js' },
+	// The group-card step loads with the first plan that brings a material's texels.
+	{
+		name: 'job-worker-card-groups.js',
+		module: 'levels/card-groups.js',
+		loadedBy: 'job-worker-levels.js',
+	},
 	{ name: 'probe-worker.js', module: 'workers/probe-worker.ts' },
 ];
 

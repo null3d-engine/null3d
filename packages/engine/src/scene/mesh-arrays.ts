@@ -221,7 +221,7 @@ const INTEGER_BY_TYPE: ReadonlyMap<number, HeapConstructor<IntegerArray>> = new 
 const NO_TYPES: readonly number[] = [];
 
 /** The integer typed array that holds a vertex type, or undefined when none does. */
-function integerArrayFor(type: number): HeapConstructor<IntegerArray> | undefined {
+export function integerArrayFor(type: number): HeapConstructor<IntegerArray> | undefined {
 	return INTEGER_BY_TYPE.get(type);
 }
 

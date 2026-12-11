@@ -4,10 +4,20 @@
 // its color, red, orange or yellow, over their pale map, and a bare maple stands as its wood alone;
 // each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
-// coordinates and draws the file's own textures.
+// coordinates and draws the file's own textures. The lower levels of the needles, the maple's
+// leaves and the ground plants' tufts are the asset tool's group cards, each level on a picture of
+// its own, which sways in a wind material of its own.
 import type { LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
-import { type Part, partsOf, placed, standPart, swayingPart } from '../../lib/blender-models';
+import {
+	type Part,
+	partsOf,
+	placed,
+	type SwayLook,
+	standPart,
+	swayingLevels,
+	swayingPart,
+} from '../../lib/blender-models';
 import { random } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
@@ -71,9 +81,15 @@ const TUFTED: readonly PlantKind[] = ['rim-conifer', 'clipped-shrub', 'azalea', 
 /** The ground plants with a map of their own and no tint, from the garden's file. */
 const GARDEN_PLANTS: readonly PlantKind[] = [...TUFTED, 'moss-cushion'];
 
-/** The models that the planting draws: each tree's wood and leaves, each ground plant's parts. */
+/**
+ * The models that the planting draws: each tree's wood and leaves, with the bodies of a pine's
+ * needle mats under its needles, and each ground plant's parts.
+ */
 export interface PlantModels {
-	readonly trees: Record<TreeKind, { readonly wood: Part; readonly leaves: Part }>;
+	readonly trees: Record<
+		TreeKind,
+		{ readonly wood: Part; readonly leaves: Part; readonly bodies?: Part }
+	>;
 	readonly plants: Record<PlantKind, readonly Part[]>;
 }
 
@@ -115,7 +131,11 @@ export async function loadPlants(
 			...Object.fromEntries(
 				pineKinds.map((kind) => [
 					kind,
-					{ wood: pine(`${kind}-wood`), leaves: pine(`${kind}-leaves`) },
+					{
+						wood: pine(`${kind}-wood`),
+						leaves: pine(`${kind}-leaves`),
+						bodies: pine(`${kind}-bodies`),
+					},
 				]),
 			),
 			maple: { wood: maple('maple-wood'), leaves: maple('maple-leaves') },
@@ -133,7 +153,7 @@ export interface Plants {
 /**
  * Draws the garden's trees and ground cover from the loaded models. Each part takes the wind
  * material with its file's textures: the bark's color, normal and occlusion maps, and the cards'
- * cutout.
+ * cutout. The lower levels of a part's cards take the wind material of their group cards' picture.
  */
 export function createPlants(
 	ctx: SketchContext,
@@ -142,6 +162,17 @@ export function createPlants(
 	models: PlantModels,
 ): Plants {
 	const sway = createSway(ctx, { wind });
+	/**
+	 * The wind material of a part's cards, once its lower levels draw the wind material of their
+	 * group cards' picture, so the group cards sway as the full cards do.
+	 */
+	const swayingCards = (part: Part, look: SwayLook) => {
+		part.mesh.setLevels(swayingLevels(sway, part, look, true));
+		return swayingPart(sway, part, look, true);
+	};
+	/** The wind material of a ground plant's body, its first part, or of the tufts' cards after it. */
+	const plantMaterial = (part: Part, k: number) =>
+		k > 0 ? swayingCards(part, SWAY.plant) : swayingPart(sway, part, SWAY.plant, false);
 	/** One batch of a part over the spots that stand it. */
 	const stand = (part: Part, spots: readonly Spot[], material: Material) => {
 		if (spots.length === 0) return;
@@ -178,19 +209,22 @@ export function createPlants(
 		batch.markDirty();
 	};
 	const next = random(91);
-	for (const [kind, { wood, leaves }] of Object.entries(models.trees) as [
+	for (const [kind, { wood, leaves, bodies }] of Object.entries(models.trees) as [
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
 		const spots = valley.trees.filter((spot) => spot.kind === kind);
 		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
 		if (kind !== 'maple') {
-			stand(leaves, spots, swayingPart(sway, leaves, SWAY.needles, true));
+			// A pine's needle mats draw the needles' map, and sway with them.
+			const needles = swayingCards(leaves, SWAY.needles);
+			stand(leaves, spots, needles);
+			if (bodies) stand(bodies, spots, needles);
 			continue;
 		}
 		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
 		const leafy = spots.filter((spot) => spot.color !== 'bare');
-		tinted(leaves, leafy, swayingPart(sway, leaves, SWAY.leaves, true), (spot) => {
+		tinted(leaves, leafy, swayingCards(leaves, SWAY.leaves), (spot) => {
 			const shade = 0.9 + 0.2 * next();
 			return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
 				(share) => share * shade,
@@ -216,7 +250,7 @@ export function createPlants(
 				tinted(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					plantMaterial(part, k),
 					() => [0.7, 0.69, 0.74],
 				);
 			});
@@ -228,7 +262,7 @@ export function createPlants(
 				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					plantMaterial(part, k),
 				);
 			});
 			continue;

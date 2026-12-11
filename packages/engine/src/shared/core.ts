@@ -824,6 +824,11 @@ export interface CoreGlue extends CoreErrors {
 	/** Changes one of the texture store's settings, by `TEXTURE_OPTION_*` code. */
 	setTextureOption(option: number, value: number): number;
 	/**
+	 * Asks for the texels of a texture's first level on the GPU as 8-bit RGBA, which the thread
+	 * that draws hands to the sketch's thread under `id` once a recorded frame has read them.
+	 */
+	readTexels(texture: number, id: number): number;
+	/**
 	 * Sets up the shadow atlas of point and spot lights: its most tiles, the texels on each side of
 	 * each, and whether point lights cast shadows.
 	 */
@@ -1682,6 +1687,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'textureStat',
 	'textureLayer',
 	'setTextureOption',
+	'readTexels',
 	'setShadowTiles',
 	'setPerspectiveCamera',
 	'setOrthographicCamera',

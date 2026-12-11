@@ -6,7 +6,9 @@ import {
 	type InstanceBatch,
 	type Material,
 	type MeshGeometry,
+	type MeshLevel,
 	type Prefab,
+	type PrefabMaps,
 	type PrefabNode,
 	type QuatLike,
 	quat,
@@ -15,15 +17,26 @@ import {
 } from '@null3d/engine';
 import type { Sway } from './sway';
 
-/** A part of a model: its mesh, its material, its place within its file and its textures. */
-export type Part = PrefabNode & { readonly mesh: MeshGeometry; readonly material: Material };
+/**
+ * A part of a model: its mesh, its material, its place within its file and its textures, and the
+ * textures of each lower level that draws a material of its own, such as the asset tool's group
+ * cards, or undefined for a level that draws the material before it.
+ */
+export type Part = PrefabNode & {
+	readonly mesh: MeshGeometry;
+	readonly material: Material;
+	readonly levelMaps: readonly (PrefabMaps | undefined)[];
+};
 
 /** The named parts of a loaded file. */
 export function partsOf(prefab: Prefab): (name: string) => Part {
 	return (name) => {
 		const node = prefab.find(name);
 		if (!node?.mesh || !node.material) throw new Error(`${prefab.url} has no part named ${name}`);
-		return { ...node, mesh: node.mesh, material: node.material };
+		const levelMaps = node.mesh.levels.map(
+			(level) => level.material && prefab.mapsOf(level.material),
+		);
+		return { ...node, mesh: node.mesh, material: node.material, levelMaps };
 	};
 }
 
@@ -162,11 +175,40 @@ export interface SwayLook {
  * second texture coordinates. A cutout part draws its texture's alpha as a masked, two-sided card.
  */
 export function swayingPart(sway: Sway, part: Part, look: SwayLook, cutout: boolean): Material {
+	return swayingMaps(sway, part.maps, look, cutout);
+}
+
+/**
+ * A part's lower levels, where each level that draws a material of its own draws a wind material
+ * of that material's textures instead, as `swayingPart` makes the part's. The levels that share a
+ * material share its wind material, and a level that draws the material before it stays as it is.
+ */
+export function swayingLevels(
+	sway: Sway,
+	part: Part,
+	look: SwayLook,
+	cutout: boolean,
+): MeshLevel[] {
+	const made = new Map<Material, Material>();
+	return part.mesh.levels.map((level, k) => {
+		const maps = part.levelMaps[k];
+		if (!level.material || !maps) return level;
+		let material = made.get(level.material);
+		if (!material) {
+			material = swayingMaps(sway, maps, look, cutout);
+			made.set(level.material, material);
+		}
+		return { ...level, material };
+	});
+}
+
+/** The wind material that draws a model's textures, as `swayingPart` says. */
+function swayingMaps(sway: Sway, maps: PrefabMaps, look: SwayLook, cutout: boolean): Material {
 	return sway.material({
-		...(part.maps.map && { map: part.maps.map }),
-		...(part.maps.normalMap && { normalMap: part.maps.normalMap }),
+		...(maps.map && { map: maps.map }),
+		...(maps.normalMap && { normalMap: maps.normalMap }),
 		// The scripts pack the occlusion with the metalness and roughness, in one texture.
-		...(part.maps.metalnessRoughnessMap && { ormMap: part.maps.metalnessRoughnessMap }),
+		...(maps.metalnessRoughnessMap && { ormMap: maps.metalnessRoughnessMap }),
 		...(cutout && { cutout: true }),
 		weight: 'uv1',
 		...look,

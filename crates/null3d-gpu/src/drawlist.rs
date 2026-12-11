@@ -253,12 +253,24 @@ pub enum Op {
     /// shaders read as the image's place (null3d::tables). The backends draw it with the mipmap
     /// shader's scale pipeline.
     CopyIntoImage = 59,
+    /// [texture id, layer, width, height, read id]: reads the first mip level of one layer of a
+    /// 2D array as 8-bit RGBA texels, outside every pass, and hands them to the sketch's thread
+    /// under the read id, rows as stored. The texture is any live 2D array with texture binding
+    /// usage whose first level is `width` by `height` texels, in any format that a shader samples,
+    /// compressed ones too. The backends draw the layer texel by texel with the mipmap shader's copy
+    /// pipeline into a target of their own: an sRGB target for an sRGB source, which sampling
+    /// decodes and the target encodes again, so the texels come out as stored, and a linear one
+    /// otherwise. The command is asynchronous: the texels arrive one or more frames after it
+    /// replays, and a read that the GPU cannot finish arrives as a failure with its reason. A list
+    /// that replays again, as a capture's does, reads again under the same id, which the sketch's
+    /// thread has forgotten by then.
+    ReadImage = 60,
     /// []: submits everything recorded since the previous submit.
     Submit = 63,
 }
 
 impl Op {
-    pub const ALL: [Op; 47] = [
+    pub const ALL: [Op; 48] = [
         Op::CreateBuffer,
         Op::WriteBuffer,
         Op::DestroyBuffer,
@@ -305,6 +317,7 @@ impl Op {
         Op::CreateBindView,
         Op::ClearTexture,
         Op::CopyIntoImage,
+        Op::ReadImage,
         Op::Submit,
     ];
 
@@ -360,6 +373,7 @@ impl Op {
             Op::CreateBindView => "CREATE_BIND_VIEW",
             Op::ClearTexture => "CLEAR_TEXTURE",
             Op::CopyIntoImage => "COPY_INTO_IMAGE",
+            Op::ReadImage => "READ_IMAGE",
             Op::Submit => "SUBMIT",
         }
     }

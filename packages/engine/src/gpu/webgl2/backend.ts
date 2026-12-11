@@ -37,6 +37,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { LoadedReads } from '../texel-reads';
 import {
 	MissingVariantError,
 	reportMissingVariant,
@@ -52,6 +53,7 @@ import {
 } from '../vertex-format';
 import { type DepthSetup, setDepthMode } from './depth';
 import type { CubeGenerator } from './environment';
+import type { ImageReads } from './image-reads';
 import type { Generators, ProbeTexture } from './probes';
 import {
 	buildPermutation,
@@ -629,6 +631,8 @@ export class WebGL2Backend {
 	 * copies into its place, by format.
 	 */
 	private readonly spares = new Map<number, GlTexture>();
+	/** The reads of textures' first levels, whose texels go to the sketch's thread. */
+	private readonly imageReads: LoadedReads<ImageReads>;
 	/** The GPU memory of every buffer, texture and renderbuffer that the backend holds. */
 	readonly gpuMemory = new GpuMemory();
 	/** Where drawing into the canvas goes during a capture; the canvas itself otherwise. */
@@ -753,6 +757,11 @@ export class WebGL2Backend {
 		this.scaleTemplate = mipmapTemplate(shaders, 'scale');
 		this.images = images ?? new ImageTable();
 		this.ownsImages = !images;
+		this.imageReads = new LoadedReads(
+			(helpers) =>
+				import('./image-reads').then(({ ImageReads }) => new ImageReads(gl, this.images, helpers)),
+			this.images,
+		);
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
 		this.parallel = parallelCompile ? gl.getExtension('KHR_parallel_shader_compile') : null;
@@ -1228,6 +1237,8 @@ export class WebGL2Backend {
 		draws: boolean,
 	): void {
 		const gl = this.gl;
+		// A capture replays a frame that the loop replayed already, whose reads would land twice.
+		if (!this.canvasTarget) this.imageReads.runWaiting((list, at) => this.readImage(list, at));
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const op = header & 0xff;
@@ -1303,6 +1314,10 @@ export class WebGL2Backend {
 					break;
 				case G.OP_COPY_INTO_IMAGE:
 					this.copyIntoImage(words, a);
+					break;
+				// A capture replays a frame that the loop replayed already, whose read would land twice.
+				case G.OP_READ_IMAGE:
+					if (!this.canvasTarget) this.readImage(words, a);
 					break;
 				case G.OP_COPY_TEXTURE_TO_TEXTURE:
 					this.copyTexture(words, a);
@@ -2521,6 +2536,26 @@ export class WebGL2Backend {
 	}
 
 	/**
+	 * Binds the copy framebuffer for reading, with one level and layer of `source` at `attachment`,
+	 * which `copyTexSubImage` and `readPixels` read from.
+	 */
+	private readFrom(attachment: number, source: GlTexture, level: number, layer: number): void {
+		const gl = this.gl;
+		if (!this.copyFramebuffer) this.copyFramebuffer = gl.createFramebuffer();
+		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
+		this.attachLevel(gl.READ_FRAMEBUFFER, attachment, source, level, layer);
+	}
+
+	/**
+	 * Takes the source off the bound copy framebuffer: a framebuffer that is not bound keeps what it
+	 * holds alive.
+	 */
+	private endReadFrom(attachment: number): void {
+		const gl = this.gl;
+		gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, attachment, gl.TEXTURE_2D, null, 0);
+	}
+
+	/**
 	 * Copies texels layer by layer. Rows count as stored, the same as on WebGPU. A layer of a color
 	 * texture array draws into the spare texture, which then copies into the destination: Chrome
 	 * on Adreno 830 copies layer 0 from a framebuffer that holds another layer of an array. Other
@@ -2555,11 +2590,9 @@ export class WebGL2Backend {
 				return;
 			}
 		}
-		if (!this.copyFramebuffer) this.copyFramebuffer = gl.createFramebuffer();
-		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
 		this.editTexture(UPLOAD_UNIT, destination.target, destination.texture);
 		for (let k = 0; k < layers; k++) {
-			this.attachLevel(gl.READ_FRAMEBUFFER, attachment, source, sourceLevel, sourceLayer + k);
+			this.readFrom(attachment, source, sourceLevel, sourceLayer + k);
 			if (this.layered(destination.target)) {
 				gl.copyTexSubImage3D(
 					destination.target,
@@ -2585,8 +2618,7 @@ export class WebGL2Backend {
 				);
 			}
 		}
-		// A framebuffer that is not bound keeps what it holds alive, so the source leaves it.
-		gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, attachment, gl.TEXTURE_2D, null, 0);
+		this.endReadFrom(attachment);
 	}
 
 	/**
@@ -2601,9 +2633,7 @@ export class WebGL2Backend {
 		const layer = words[a + 4] as number;
 		const record = this.need(this.buffers, words[a + 5] as number, 'buffer');
 		const { attachment, format, type, bytes } = source.format;
-		if (!this.copyFramebuffer) this.copyFramebuffer = gl.createFramebuffer();
-		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
-		this.attachLevel(gl.READ_FRAMEBUFFER, attachment, source, level, layer);
+		this.readFrom(attachment, source, level, layer);
 		gl.readBuffer(attachment);
 		gl.bindBuffer(gl.PIXEL_PACK_BUFFER, record.buffer);
 		gl.pixelStorei(gl.PACK_ROW_LENGTH, (words[a + 7] as number) / bytes);
@@ -2618,8 +2648,52 @@ export class WebGL2Backend {
 		);
 		gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
 		gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-		// A framebuffer that is not bound keeps what it holds alive, so the source leaves it.
-		gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, attachment, gl.TEXTURE_2D, null, 0);
+		this.endReadFrom(attachment);
+	}
+
+	/**
+	 * Reads one layer of a texture's first level as 8-bit RGBA, for the sketch's thread, as
+	 * `ImageReads` describes. An 8-bit RGBA layer reads as stored, sRGB or not. Any other format,
+	 * such as a block format, draws with the copy program into a spare first. A spare that the read
+	 * made or grew goes with the read, so a large texture's read leaves no spare of its size behind.
+	 * A read before the read code has loaded waits for it.
+	 */
+	private readImage(words: ArrayLike<number>, a: number): void {
+		const reads = this.imageReads.orWait(words, a);
+		if (!reads) return;
+		const source = this.textures[words[a] as number];
+		const layer = words[a + 1] as number;
+		const width = words[a + 2] as number;
+		const height = words[a + 3] as number;
+		const id = words[a + 4] as number;
+		if (!source?.texture || source.view) {
+			reads.fail(id, 'gone');
+			return;
+		}
+		const direct = reads.copiesOut(source.format.internal);
+		const format = this.format(
+			reads.srgb(source.format.internal) ? G.FORMAT_RGBA8_UNORM_SRGB : G.FORMAT_RGBA8_UNORM,
+		);
+		const before = this.spares.get(format.internal);
+		if (direct) this.readFrom(format.attachment, source, 0, layer);
+		else {
+			const program = this.beginSpareDraws(COPY_PROGRAM, source, format, width, height);
+			if (!program) {
+				reads.fail(id, 'shader');
+				return;
+			}
+			this.drawIntoSpare(program, source, 0, layer, width, height);
+		}
+		reads.record(format.attachment, width, height, id);
+		if (direct) this.endReadFrom(format.attachment);
+		else {
+			this.endSpareDraws(source, format);
+			const spare = this.spares.get(format.internal);
+			if (spare && spare !== before) {
+				this.spares.delete(format.internal);
+				this.deleteSpare(spare);
+			}
+		}
 	}
 
 	/**
@@ -2650,6 +2724,7 @@ export class WebGL2Backend {
 	 * not signalled waits for a later frame, so a read never stalls the GPU.
 	 */
 	private flushReads(): void {
+		this.imageReads.reads?.flush();
 		const reads = this.pendingReads;
 		if (reads.length === 0) return;
 		const gl = this.gl;
@@ -3492,6 +3567,7 @@ export class WebGL2Backend {
 		if (this.mipSampler) gl.deleteSampler(this.mipSampler);
 		for (const spare of this.spares.values()) this.deleteSpare(spare);
 		this.spares.clear();
+		this.imageReads.reads?.destroy();
 	}
 
 	/** Deletes a spare texture, and takes its bytes off the memory total. */

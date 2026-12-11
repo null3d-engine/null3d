@@ -303,10 +303,13 @@ The `levels` option of `fromArrays` and of every generator controls the plan:
 | Left out | Levels at the first draw, for a mesh of 4,096 triangles or more (`geometry.automaticLevelTriangles`), or of 256 or more whose copies hold 65,536 (`geometry.automaticDrawnTriangles`). A flat mesh plans none, because a shader may give it its shape. A mesh that no object draws plans nothing |
 | `false` | No levels. Give it to a mesh whose shape a shader moves, and to a mesh that you give levels by hand |
 | `true` | Levels when the mesh is made, at any size |
-| `{ cards: true }` | Levels that thin a mesh of separate quads as leaf cards: each level keeps every second card and grows it, so a crown keeps its cover |
+| `{ cards: true }` | Levels that thin a mesh of separate quads as leaf cards. Each level keeps every second card and grows it, so a crown keeps its cover |
+| `{ cards: true, material }` | Levels of [group cards](../concepts/lod.md#leaf-cards-made-in-code), which keep the leaves' size, when `material` cuts out along a base color map. With any other material, the levels thin the cards, and a development build warns with the reason |
 | `'pieces'` | No levels, and pieces by space for a mesh of 32,768 triangles or more, at the first draw by a material that does not blend or let light through. Give it to a large mesh whose levels come from elsewhere, such as a merged far cell |
 
 `mesh.buildLevels(options)` plans the levels of a mesh at any time, and returns a promise of them. Call it to plan a mesh that the default leaves out, to plan again after the vertices change, or to await the levels of a plan that runs: while a plan with the same options runs, it returns that plan's promise.
+
+`buildLevels({ cards: true, material })` plans group cards for the leaf cards that `material` draws. The engine reads the material's maps back from the GPU, and a job worker paints the group cards' textures from them. Each level gets a mesh of its own and a copy of the material that reads the new textures. [Leaf cards made in code](../concepts/lod.md#leaf-cards-made-in-code) gives the rules and the costs.
 
 Some meshes take no levels on their own:
 

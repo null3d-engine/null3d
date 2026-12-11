@@ -669,61 +669,9 @@ def crown_cards(plant, rng, count, up=0.6, depth=0.25):
     return places
 
 
-def quarter_cell(cell):
-    """The texture rectangle of a cell of a 2 x 2 atlas that fills its whole texture."""
-    cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
-    return (cu, cv, cu + 0.5, cv + 0.5)
-
-
-def crown_middle(plant):
-    """The middle of a plant's pads, which the cards' normals bend away from."""
-    return Vector(np.array([tuple(c) for c, _, _ in plant.pads]).mean(axis=0))
-
-
-def card_looks(spec, plant, places, rng):
+def leaf_part(spec, plant, places, rng, grow):
     """
-    The look of each leaf card on the given places, at its usual size, as `leaf_part` draws it:
-    its place, the way it faces and runs, its size and atlas cell, its middle, its color and its
-    sway. The random draws come in the same order for every card, so a crown drawn from the looks
-    keeps every card of a crown drawn from the same stream.
-    """
-    top = plant_top(plant)
-    reach = plant_reach(plant)
-    center = crown_middle(plant)
-    tint = Vector(spec['tint'])
-    shade = spec.get('shade', 0.35)
-    looks = []
-    for p, n, branch in places:
-        facing = (n * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
-        facing = (facing + Vector(rng.normal(0, spec['scatter'], 3))).normalized()
-        # The card runs up and out along the pad's surface, as the twig that bears it does.
-        out = Vector((p.x, p.y, 0))
-        out = out.normalized() if out.length > 1e-3 else Vector((1, 0, 0))
-        along = out + Vector((0, 0, spec.get('slant', 0.8))) + Vector(rng.normal(0, 0.5, 3))
-        along = (along - facing * along.dot(facing))
-        along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-        size = spec['card'] * (0.8 + 0.4 * rng.random())
-        cell = spec['cells'][int(rng.random() * len(spec['cells']))]
-        # Darker under the crown and inside it, lighter on top and at the rim.
-        rim = min(1.0, (p - center).length / max(reach, 1e-3))
-        ao = shade + (1 - shade) * float(smoothstep(-0.7, 0.7, 0.8 * n.z + 0.5 * rim - 0.1))
-        hue = 0.9 + 0.2 * rng.random()
-        # Toward the rim the card keeps its green and loses its blue, so the crown's tips read
-        # yellower than its inside under every copy's tint.
-        warm = spec.get('warm', 0.0) * rim
-        color = tuple(ao * hue * c * (1 - w * warm) for c, w in zip(tint, (0.02, -0.28, 0.62)))
-        sway = (0.75 * max(0.0, p.z) / top + 0.35 * math.hypot(p.x, p.y) / reach, branch_phase(branch))
-        looks.append(dict(
-            place=p, facing=facing, along=along, size=size, cell=cell, color=color, sway=sway,
-            middle=p + along * size * (0.5 - spec['centered']), kind=0,
-        ))
-    return looks
-
-
-def leaf_part(spec, plant, places, rng, grow, cell_rect=quarter_cell):
-    """
-    The leaf cards on the given places, each `grow` times its usual size. `cell_rect` gives the
-    texture rectangle of an atlas cell, a quarter of a 2 x 2 atlas by default. The spec gives:
+    The leaf cards on the given places, each `grow` times its usual size. The spec gives:
       card     a card's size in meters
       lift     how far a card's face turns from its pad's surface toward the sky
       scatter  the random turn of each card's face
@@ -737,288 +685,48 @@ def leaf_part(spec, plant, places, rng, grow, cell_rect=quarter_cell):
       slant    how steeply a card runs up from its place, out along the pad: 0.8 by default, and
                below 0 for a spray that droops
     """
-    return leaf_cards(spec, plant, card_looks(spec, plant, places, rng), grow, cell_rect)
-
-
-def leaf_cards(spec, plant, looks, grow, cell_rect=quarter_cell):
-    """The leaf cards that `card_looks` describes, each `grow` times its usual size, as `leaf_part` says."""
     leaves = Builder()
-    center = crown_middle(plant)
-    shape = tent if spec.get('tent') else card
-    for look in looks:
-        size = look['size'] * grow
-        base = look['place'] - look['along'] * size * spec['centered']
-        shape(leaves, base, look['along'], look['facing'], size, cell_rect(look['cell']), look['color'], center,
-              look['sway'], spec['fold'], spec['bend'])
-    return leaves
-
-
-# ---------------------------------------------------------------------------------------------
-# Lower levels of a crown of cards
-# ---------------------------------------------------------------------------------------------
-#
-# A lower level draws the same crown with fewer, larger cards. Each of its cards stands for a patch
-# of the full crown's cards, and its texture holds such a patch as the eye sees it: the full crown's
-# own cells, each at the size its cards draw, so a leaf keeps its size and shape at every level and
-# only the number of triangles falls. The patches spread evenly over the crown, so no part of it
-# thins out, and each card bends over the crown's outer surface, so it never stands past the outline
-# that the full crown draws.
-
-
-def patches(points, count, rounds=8):
-    """
-    Splits points into `count` patches of neighbours of about equal size: the farthest points seed
-    the patches, and a few rounds of k-means even them out. Returns each point's patch.
-    """
-    pts = np.asarray(points, np.float64)
-    count = max(1, min(count, len(pts)))
-    seeds = [0]
-    nearest = np.linalg.norm(pts - pts[0], axis=1)
-    for _ in range(1, count):
-        seeds.append(int(np.argmax(nearest)))
-        nearest = np.minimum(nearest, np.linalg.norm(pts - pts[seeds[-1]], axis=1))
-    centers = pts[seeds].copy()
-    lengths = (pts ** 2).sum(axis=1)[:, None]
-    for _ in range(rounds + 1):
-        owner = (lengths - 2 * pts @ centers.T + (centers ** 2).sum(axis=1)[None, :]).argmin(axis=1)
-        sums = np.zeros_like(centers)
-        np.add.at(sums, owner, pts)
-        counts = np.bincount(owner, minlength=count)[:, None]
-        centers = np.where(counts > 0, sums / np.maximum(counts, 1), centers)
-    return owner
-
-
-def to_linear(stored):
-    """An atlas's texels as linear color times coverage, for filtering and laying over."""
-    out = np.empty_like(stored)
-    out[..., 3] = stored[..., 3]
-    out[..., :3] = np.clip(stored[..., :3], 0, 1) ** 2.2 * stored[..., 3:4]
-    return out
-
-
-def to_stored(linear):
-    """Linear color times coverage, back to the stored color with its coverage beside it."""
-    out = np.zeros_like(linear)
-    alpha = linear[..., 3:4]
-    out[..., :3] = (linear[..., :3] / np.maximum(alpha, 1e-6)).clip(0, 1) ** (1 / 2.2)
-    out[..., 3] = linear[..., 3]
-    return out
-
-
-def sample(texels, u, v):
-    """Bilinear samples of texels at shares `u` across and `v` down, nothing outside 0 to 1."""
-    h, w = texels.shape[:2]
-    x, y = u * w - 0.5, v * h - 0.5
-    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
-    fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-    def at(yy, xx):
-        return texels[np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)]
-    out = (at(y0, x0) * (1 - fx) + at(y0, x0 + 1) * fx) * (1 - fy) + (at(y0 + 1, x0) * (1 - fx) + at(y0 + 1, x0 + 1) * fx) * fy
-    inside = ((u >= 0) & (u <= 1) & (v >= 0) & (v <= 1))[..., None]
-    return out * inside
-
-
-# The plastic sequence's steps across and up, which spread points evenly over a square.
-PLASTIC = (0.7548776662466927, 0.5698402909980532)
-
-
-def covered_share(texels):
-    """The share of texels whose coverage passes the cut-out's cutoff."""
-    return float((texels[..., 3] > 0.5).mean())
-
-
-def patch_cell(sources, share, scale, rng, texels):
-    """
-    One cell of a lower level: copies of the full crown's cells, each `scale` of the cell's side with
-    the full crown's spread of sizes and turned as a crown's cards run, spread evenly over the cell
-    and laid one over another until they cover `share` of it, as a patch of the crown looks from
-    outside. `sources` holds each source cell's levels of detail as linear color times coverage, the
-    largest first. The cell draws at twice its size and halves, so its leaves keep their edges
-    without stepping.
-    """
-    side = texels * 2
-    out = np.zeros((side, side, 4), np.float32)
-    shift = rng.random(2)
-    for n in range(64):
-        levels = sources[int(rng.random() * len(sources))]
-        size = scale * side * (0.8 + 0.4 * rng.random())
-        turn = rng.normal(0, 0.5)
+    top = plant_top(plant)
+    reach = plant_reach(plant)
+    center = Vector(np.array([tuple(c) for c, _, _ in plant.pads]).mean(axis=0))
+    tint = Vector(spec['tint'])
+    shade = spec.get('shade', 0.35)
+    for p, n, branch in places:
+        facing = (n * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
+        facing = (facing + Vector(rng.normal(0, spec['scatter'], 3))).normalized()
+        # The card runs up and out along the pad's surface, as the twig that bears it does.
+        out = Vector((p.x, p.y, 0))
+        out = out.normalized() if out.length > 1e-3 else Vector((1, 0, 0))
+        along = out + Vector((0, 0, spec.get('slant', 0.8))) + Vector(rng.normal(0, 0.5, 3))
+        along = (along - facing * along.dot(facing))
+        along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
+        size = spec['card'] * (0.8 + 0.4 * rng.random()) * grow
+        cell = spec['cells'][int(rng.random() * len(spec['cells']))]
+        cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
+        base = p - along * size * spec['centered']
+        # Darker under the crown and inside it, lighter on top and at the rim.
+        rim = min(1.0, (p - center).length / max(reach, 1e-3))
+        ao = shade + (1 - shade) * float(smoothstep(-0.7, 0.7, 0.8 * n.z + 0.5 * rim - 0.1))
         hue = 0.9 + 0.2 * rng.random()
-        # Each copy's middle stands far enough in that it keeps most of its leaves inside the cell.
-        inner = min(side * 0.5, size * 0.35)
-        cx = inner + (shift[0] + n * PLASTIC[0]) % 1 * (side - 2 * inner)
-        cy = inner + (shift[1] + n * PLASTIC[1]) % 1 * (side - 2 * inner)
-        # The source level whose texels come nearest one to a texel of the cell, and no fewer.
-        level = levels[min(len(levels) - 1, max(0, int(math.log2(max(1.0, levels[0].shape[0] / size)))))]
-        half_box = size * 0.71
-        x0, x1 = max(0, int(cx - half_box)), min(side, int(cx + half_box) + 2)
-        y0, y1 = max(0, int(cy - half_box)), min(side, int(cy + half_box) + 2)
-        py, px = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
-        px, py = px - cx, py - cy
-        c, s = math.cos(turn), math.sin(turn)
-        u = (px * c + py * s) / size + 0.5
-        v = (-px * s + py * c) / size + 0.5
-        texel = sample(level, u, v)
-        texel[..., :3] *= hue
-        under = out[y0:y1, x0:x1]
-        out[y0:y1, x0:x1] = texel + under * (1 - texel[..., 3:4])
-        if covered_share(out) >= share:
-            break
-    return half(out)
-
-
-def patch_cells(atlas, groups, levels, rng, texels):
-    """
-    The cells of a crown's lower levels, painted from its full atlas: for each level, as (every,
-    variants), and each group of source cells, such as leaves and flowers, `variants` cells that
-    each stand for `every` of the full crown's cards. A level's card is the square root of `every`
-    times a full card's size, so its cell holds copies at the inverse of that share of its side,
-    which keeps each leaf at its own size, and they cover as much of the cell as the group's own
-    cells cover of theirs. Returns them by level, then by group, in stored color with coverage.
-    """
-    cell, offsets = cells(atlas.shape[0])
-    sources = {}
-    shares = {}
-    for k, (oy, ox) in enumerate(offsets):
-        own = atlas[oy:oy + cell, ox:ox + cell]
-        shares[k] = covered_share(own)
-        levels_of = [to_linear(own)]
-        while levels_of[-1].shape[0] > texels // 2:
-            levels_of.append(half(levels_of[-1]))
-        sources[k] = levels_of
-    painted = []
-    for every, variants in levels:
-        scale = 1 / math.sqrt(every)
-        painted.append([
-            [dilate(to_stored(patch_cell([sources[k] for k in group], float(np.mean([shares[k] for k in group])),
-                                         scale, rng, texels)))
-             for _ in range(variants)]
-            for group in groups
-        ])
-    return painted
-
-
-class LevelAtlas:
-    """
-    A crown's atlas with the cells of its lower levels beside it: the full 2 x 2 atlas fills the
-    left half, and the right half holds a 4 x 4 grid of cells a quarter of its side, the lower
-    levels' cells in order, each level's groups in order. `full` gives a full cell's texture
-    rectangle, and `patch` a lower level's.
-    """
-
-    def __init__(self, atlas, painted):
-        size = atlas.shape[0]
-        self.texels = np.zeros((size, size * 2, 4), np.float32)
-        self.texels[:, :size] = atlas
-        side = size // 4
-        self.slots = []
-        slot = 0
-        for groups in painted:
-            level = []
-            for group in groups:
-                rects = []
-                for texel in group:
-                    if slot >= 16:
-                        raise SystemExit('a crown\'s lower levels hold more cells than the atlas has room for')
-                    row, col = divmod(slot, 4)
-                    self.texels[row * side:(row + 1) * side, size + col * side:size + (col + 1) * side] = texel
-                    rects.append((0.5 + col * 0.125, row * 0.25, 0.5 + (col + 1) * 0.125, (row + 1) * 0.25))
-                    slot += 1
-                level.append(rects)
-            self.slots.append(level)
-
-    def full(self, cell):
-        cu, cv, cu1, cv1 = quarter_cell(cell)
-        return (cu * 0.5, cv, cu1 * 0.5, cv1)
-
-    def patch(self, level, group, rng):
-        rects = self.slots[level - 1][group]
-        return rects[int(rng.random() * len(rects))]
-
-
-def patch_card(builder, corners, uv_rect, color, center, sway, bend):
-    """
-    A lower level's card through four corners, in two triangles. Each vertex's normal is the
-    surface's own, bent away from the crown's `center` by `bend`.
-    """
-    u0, v0, u1, v1 = uv_rect
-    faces = [(0, 1, 2), (0, 2, 3)]
-    sums = [Vector((0, 0, 0)) for _ in corners]
-    for a, b, c in faces:
-        n = (corners[b] - corners[a]).cross(corners[c] - corners[a])
-        for i in (a, b, c):
-            sums[i] += n
-    ids = []
-    for i, (q, (u, v)) in enumerate(zip(corners, ((0, 0), (1, 0), (1, 1), (0, 1)))):
-        surface = sums[i].normalized() if sums[i].length > 1e-9 else Vector((0, 0, 1))
-        out = q - center
-        out = out.normalized() if out.length > 1e-4 else surface
-        normal = (surface * (1 - bend) + out * bend).normalized()
-        ids.append(builder.vertex(q, (u0 + (u1 - u0) * u, v0 + (v1 - v0) * v), color, normal, sway))
-    for a, b, c in faces:
-        builder.face(ids[a], ids[b], ids[c])
-
-
-# How far in a corner past the crown's edge may come, as shares of its reach from the card's middle.
-CORNER_SHARES = (1.0, 0.8, 0.6, 0.4)
-
-
-def leaf_level(looks, every, rect_of, center, bend, rng):
-    """
-    A lower level of the crown that `looks` gives, with one card for about every `every` of its
-    cards. Each card stands for a patch of the full crown's cards of one kind: it faces as they face
-    on average, takes their mean color and sway, and is the square root of `every` times their mean
-    size, on a cell of the level that `rect_of(kind, rng)` names. Each corner stands on the full
-    crown's outer surface below it, and a corner past the crown's edge comes in toward the card's
-    middle, so the level keeps the full crown's outline from every side. The normals bend away from
-    `center` by `bend`, as the full crown's do.
-    """
-    leaves = Builder()
-    grow = math.sqrt(every)
-    for kind in sorted({look['kind'] for look in looks}):
-        own = [look for look in looks if look['kind'] == kind]
-        middles = np.array([tuple(look['middle']) for look in own])
-        sizes = np.array([look['size'] for look in own])
-        owner = patches(middles, round(len(own) / every))
-        for k in range(owner.max() + 1):
-            members = np.nonzero(owner == k)[0]
-            if len(members) == 0:
-                continue
-            facing = sum((own[i]['facing'] for i in members), Vector((0, 0, 0)))
-            facing = facing.normalized() if facing.length > 1e-6 else Vector((0, 0, 1))
-            middle = Vector(middles[members].mean(axis=0))
-            reach = float(sizes[members].mean())
-            size = reach * grow
-            first = own[min(members, key=lambda i: (Vector(middles[i]) - middle).length)]
-            along = first['along'] - facing * first['along'].dot(facing)
-            along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-            across = along.cross(facing)
-            # The full crown's cards near the card, as offsets across it and heights along it.
-            rel = middles - np.array(tuple(middle))
-            height = rel @ np.array(tuple(facing))
-            lateral = rel - height[:, None] * np.array(tuple(facing))
-            near = np.abs(height) < size
-
-            def surface(offset):
-                """The full crown's outer height at an offset across the card, or None past its edge."""
-                gap = np.linalg.norm(lateral - np.array(tuple(offset)), axis=1)
-                found = near & (gap < reach * 0.6)
-                return float(height[found].max()) if found.any() else None
-
-            top = surface(Vector((0, 0, 0)))
-            lift = top if top is not None else 0.0
-            corners = []
-            for u, v in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)):
-                offset = across * (u * size) + along * (v * size)
-                for share in CORNER_SHARES:
-                    at = surface(offset * share)
-                    if at is not None:
-                        break
-                corners.append(middle + offset * share + facing * min(lift if at is None else at, lift))
-            color = tuple(np.mean([own[i]['color'] for i in members], axis=0))
-            sway = (float(np.mean([own[i]['sway'][0] for i in members])), first['sway'][1])
-            patch_card(leaves, corners, rect_of(kind, rng), color, center, sway, bend)
+        # Toward the rim the card keeps its green and loses its blue, so the crown's tips read
+        # yellower than its inside under every copy's tint.
+        warm = spec.get('warm', 0.0) * rim
+        color = tuple(ao * hue * c * (1 - w * warm) for c, w in zip(tint, (0.02, -0.28, 0.62)))
+        sway = (0.75 * max(0.0, p.z) / top + 0.35 * math.hypot(p.x, p.y) / reach, branch_phase(branch))
+        if spec.get('tent'):
+            tent(leaves, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, spec['fold'], spec['bend'])
+        else:
+            card(leaves, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, spec['fold'], spec['bend'])
     return leaves
+
+
+# ---------------------------------------------------------------------------------------------
+# Levels of detail
+# ---------------------------------------------------------------------------------------------
+
+# A pixel's size, in meters for each meter away, on a screen 1,080 pixels high at a 45 degree view:
+# a level's error over this is the distance past which it changes the picture by under a pixel.
+PIXEL_PER_METER = 0.00077
 
 
 def surface_points(obj, count, rng):
@@ -1088,8 +796,12 @@ def level_error(level, full, share=0.95, floor=-math.inf, limit=math.inf, count=
 # ---------------------------------------------------------------------------------------------
 
 
-def export(path, objects, masked, levels=(), one_sided=(), animations=False):
+def export(path, objects, masked, levels=(), one_sided=(), animations=False, card_levels=None):
     """Writes the objects as one binary glTF file, then marks the cutout materials masked.
+
+    `card_levels` maps a part's name to the group-card levels that the build gives its leaf cards,
+    each a dict of `every` and `error`, which the part's node carries in its extras as
+    `NULL3D_card_levels` for `build.ts`.
 
     A masked material is double sided, unless `one_sided` names it: a mesh that carries its own
     back faces, each with the normals it needs, draws its cutout with its back faces culled.
@@ -1161,6 +873,9 @@ def export(path, objects, masked, levels=(), one_sided=(), animations=False):
         for scene in doc['scenes']:
             scene['nodes'] = [n for n in scene['nodes'] if n not in lower]
         doc['extensionsUsed'] = sorted(set(doc.get('extensionsUsed', [])) | {'MSFT_lod'})
+    for node in doc['nodes']:
+        if card_levels and node['name'] in card_levels:
+            node.setdefault('extras', {})['NULL3D_card_levels'] = card_levels[node['name']]
     text = json.dumps(doc, separators=(',', ':')).encode()
     text += b' ' * (-len(text) % 4)
     body = struct.pack('<II', len(text), 0x4E4F534A) + text + rest

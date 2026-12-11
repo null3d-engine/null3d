@@ -1,6 +1,7 @@
 // The run-time level planner's start in the thread that runs the sketch, which `mesh.buildLevels`
 // imports the first time a mesh plans its levels, so a sketch without such a mesh downloads none
-// of it, nor meshoptimizer's modules. It hands the mesh's words to the planner's task on a job
+// of it, nor meshoptimizer's modules, nor the group-card step that a plan of leaf cards with a
+// material loads on the worker. It hands the mesh's words to the planner's task on a job
 // worker (scene/levels-task.ts), which the on-demand loader runs (shared/tasks.ts), and the task's
 // modules compile once per page on the first plan.
 //
@@ -52,12 +53,13 @@ export async function planLevels(
 	error: LevelsError,
 ): Promise<LevelsTaskOutput> {
 	try {
-		return await runTaskWithError<LevelsTaskOutput>(
-			PLANNER,
-			input,
-			input.masks ? [input.words, input.masks] : [input.words],
-			error as WasmError,
-		);
+		// The words and the maps move to the worker. Maps in shared memory stay where they are, so
+		// every plan that reads one texture reads the same texels.
+		const transfer: ArrayBuffer[] = [input.words];
+		if (input.masks) transfer.push(input.masks);
+		for (const map of input.groups?.maps ?? [])
+			if (map.data.buffer instanceof ArrayBuffer) transfer.push(map.data.buffer);
+		return await runTaskWithError<LevelsTaskOutput>(PLANNER, input, transfer, error as WasmError);
 	} catch (thrown) {
 		if (!(thrown instanceof TaskFailure)) throw thrown;
 		if (thrown.stage === 'stopped')

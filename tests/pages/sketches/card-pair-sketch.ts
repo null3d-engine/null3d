@@ -2,10 +2,16 @@
 // octahedral card baked from it. ?kind=, ?mode=, ?dist= and ?scale=. ?level= draws one level of the
 // mesh at every distance, from 0 for the full plant, where the scene picks it by distance. ?tilt=
 // and ?turn= set the camera's height and heading in degrees, and ?shadows=on lets the sun cast.
-import { type Camera, defineSketch } from '@null3d/engine';
+import { type Camera, defineSketch, type MeshLevel } from '@null3d/engine';
 import { createImpostors } from '@null3d/impostors';
 import { createWind } from '@null3d/wind';
-import { type Part, partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
+import {
+	type Part,
+	partsOf,
+	standPart,
+	swayingLevels,
+	swayingPart,
+} from '../../../examples/lib/blender-models';
 import { createSway } from '../../../examples/lib/sway';
 import { loadPlantCard, type PlantKind } from '../../../examples/showcase/island/models';
 
@@ -44,6 +50,8 @@ const level = params.has('level') ? Math.max(0, Math.round(number('level', 0))) 
 const turn = (number('turn', 45) * Math.PI) / 180;
 const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefined;
 const shadows = params.get('shadows') === 'on';
+/** The views that the card blends: 1 draws the nearest alone, and any other value blends three. */
+const views = Number(params.get('views'));
 
 function poseFor(camera: Camera, crownY: number): void {
 	// Without a tilt the camera rises by a share of its distance, as the card check has always
@@ -74,7 +82,7 @@ export default defineSketch(async (ctx) => {
 		// The card that the scene's far copies draw: the atlases that the build baked from this plant.
 		const card = await loadPlantCard(ctx, kind === 'oleander' ? 'shrubs' : 'trees', kind);
 		if (!card) throw new Error(`the samples hold no baked card for ${kind}`);
-		createImpostors(ctx, {
+		const cards = createImpostors(ctx, {
 			color: card.color,
 			surface: card.surface,
 			atlas: card.atlas,
@@ -87,42 +95,47 @@ export default defineSketch(async (ctx) => {
 			receiveShadows: shadows,
 			...(roughness !== undefined && { roughness }),
 		});
+		if (views === 1) cards.setViews(1);
 		ctx.page.post('ready', { kind, mode, distance });
 		return { onUpdate() {} };
 	}
 	const prefab = await assets.loadGltf(glb);
 	const part = partsOf(prefab);
-	/** A part as one of its levels draws it: the level's mesh in the part's place, or the part. */
+	/**
+	 * A part as one of its levels draws it: the level's mesh in the part's place, with the textures
+	 * of the last material that a level up to it names, or the part.
+	 */
 	const atLevel = (named: Part): Part => {
 		if (level === undefined || level === 0) return named;
 		const chosen = named.mesh.levels[level - 1];
 		if (!chosen) throw new Error(`${named.name} has no level ${level}`);
-		return { ...named, mesh: chosen.mesh };
+		const maps = named.levelMaps.slice(0, level).findLast((own) => own !== undefined);
+		return { ...named, mesh: chosen.mesh, maps: maps ?? named.maps, levelMaps: [] };
 	};
 	const model = {
 		wood: atLevel(part(`${kind}-wood`)),
 		leaves: atLevel(part(`${kind}-leaves`)),
 	};
-	// The two levels that the island draws, cut at once, so the mesh here is the last one that its
-	// card replaces there. The file's own coarsest level never draws in the scene. A page that names
-	// a level draws that level alone, at every distance.
-	if (level === undefined)
-		for (const part of [model.wood, model.leaves]) {
-			const levels = part.mesh.levels;
-			if (levels.length > 0)
-				part.mesh.setLevels(
-					levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
-					{ fade: false },
-				);
-		}
-	else
-		for (const part of [model.wood, model.leaves])
-			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
 	const wind = createWind(ctx, { camera, box: 160, grid: 64 });
 	const sway = createSway(ctx, { wind });
 	const stands = [{ x: 0, y: 0, z: 0, yaw: 0, size }];
 	const look = SWAY[kind] ?? { sway: 0.02, stiffness: 2, rustle: 0.02 };
 	const bark = { ...look, rustle: 0, roughness: 1 };
+	// The two levels that the island draws, cut at once, so the mesh here is the last one that its
+	// card replaces there. The file's own coarsest level never draws in the scene. A page that names
+	// a level draws that level alone, at every distance.
+	const drawn = (levels: readonly MeshLevel[]) =>
+		levels.slice(0, 2).map((own) => ({ ...own, fade: false }));
+	if (level === undefined) {
+		if (model.wood.mesh.levels.length > 0)
+			model.wood.mesh.setLevels(drawn(model.wood.mesh.levels), { fade: false });
+		if (model.leaves.mesh.levels.length > 0)
+			model.leaves.mesh.setLevels(drawn(swayingLevels(sway, model.leaves, look, true)), {
+				fade: false,
+			});
+	} else
+		for (const part of [model.wood, model.leaves])
+			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
 	standPart(ctx, model.wood, stands, swayingPart(sway, model.wood, bark, false));
 	standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
 	ctx.page.post('ready', { kind, mode, distance });

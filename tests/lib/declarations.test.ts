@@ -29,7 +29,7 @@ function plant(file: string, from: string, to: string): Record<string, string> {
 test('each module that the engine ships with a declaration file declares what it exports, with the same types both ways', () => {
 	const folders = declaredModules();
 	expect(Object.fromEntries(folders)).toEqual({
-		'levels/': ['planner', 'pieces'],
+		'levels/': ['planner', 'card-groups', 'pieces'],
 		'baked-light/': ['half-float', 'payload', 'placement', 'stats'],
 		'textures/': ['index', 'ktx2', 'memory'],
 		'quality/': ['settings'],

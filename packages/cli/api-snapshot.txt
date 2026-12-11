@@ -470,6 +470,12 @@ type EncodedTexture = {
 	width: number;
 };
 
+type KeptCover = {
+	cutoff: number;
+	wrapS: number;
+	wrapT: number;
+};
+
 type LightUvMesh = {
 	collapsed: number;
 	corners: number;
@@ -540,10 +546,16 @@ type ModelReport = {
 	textureMs: number;
 	texturePadding: {
 		gutter: null | number;
+		painted: string[];
 		texels: number;
 		unpadded: string[];
 	};
 	textures: TextureRecord[];
+	thinnedCards: {
+		material: string;
+		mesh: string;
+		reason: string;
+	}[];
 	triangles: number;
 	unbaked: BakeSkip[];
 	vertices: number;
@@ -643,6 +655,7 @@ type TextureJob = {
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
 	imageKey?: string | undefined;
+	keepCover?: KeptCover | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;
@@ -664,6 +677,7 @@ type TextureRecord = {
 	ms: number;
 	name: string;
 	padding: number;
+	painted?: boolean | undefined;
 	sourceHeight: number;
 	sourceWidth: number;
 	uri: string;

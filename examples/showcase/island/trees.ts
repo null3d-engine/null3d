@@ -23,7 +23,13 @@ import {
 	type ImpostorBatch,
 } from '@null3d/impostors';
 import { createWind, type Wind } from '@null3d/wind';
-import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/blender-models';
+import {
+	type Stand,
+	type SwayLook,
+	standPart,
+	swayingLevels,
+	swayingPart,
+} from '../../lib/blender-models';
 import { markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
@@ -654,12 +660,14 @@ export async function createTrees(
 	const plant = (kind: PlantKind, model: Plant, stands: readonly Stand[], handOver: number) => {
 		if (stands.length === 0) return;
 		const { wood, leaves, card } = model;
-		// A level hands over through a dithered band unless its own `fade` says otherwise. The
-		// plants' file carries errors written by hand, so every level dithers, and the pattern
-		// spreads across a whole crown at the switch. The levels differ by less than a pixel at the
-		// distances they switch, so a cut at once keeps the crown whole.
-		const { levels } = leaves.mesh;
-		const drawn = levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
+		// A level that dithers through its hand-over band spreads the pattern across a whole crown.
+		// The leaves' lower levels are group cards that keep the crown's outline, its cover and its
+		// leaves' size, so a cut at once keeps the crown whole. They draw their group cards' picture,
+		// which sways as the full leaves do.
+		const drawn = swayingLevels(sway, leaves, SWAY[kind], true).slice(
+			0,
+			LEVELS_DRAWN[ctx.quality.preset],
+		);
 		if (drawn.length > 0) {
 			const reach = LEVEL_REACH[ctx.quality.preset];
 			leaves.mesh.setLevels(

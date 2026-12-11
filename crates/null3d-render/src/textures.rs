@@ -208,6 +208,11 @@ pub struct TextureDesc {
     pub sampling: Sampling,
 }
 
+/// The most reads of textures' first levels that one frame records. Each read takes a target and a
+/// buffer of its texture's size on the GPU until it lands, so a scene that plans many meshes at
+/// once spreads them over frames.
+const READS_PER_FRAME: usize = 2;
+
 /// Why the store refused a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureError {
@@ -830,6 +835,9 @@ pub struct TextureStore {
     /// A white texture of one texel, which the empty slots of map sets bind, once a map set
     /// needs it.
     placeholder: Handle,
+    /// The reads of textures' first levels that the sketch asked for, each with its read id, which
+    /// wait until the texture's texels are on the GPU.
+    reads: Vec<(Handle, u32)>,
 }
 
 impl TextureStore {
@@ -865,6 +873,7 @@ impl TextureStore {
             layers_changed: false,
             stats: UploadStats::default(),
             placeholder: Handle::NONE,
+            reads: Vec::new(),
         }
     }
 
@@ -1911,6 +1920,57 @@ impl TextureStore {
         ready.then_some(slot.layer + array.pass_layer)
     }
 
+    /// Asks for the texels of a texture's first level on the GPU as 8-bit RGBA, which a later
+    /// recorded frame reads once the texture's texels are there (`Op::ReadImage`), and the thread
+    /// that draws hands to the sketch's thread under `id`. Fails for a texture that is not one
+    /// layer of a 2D texture array of its own texels, such as a cube, a 3D texture, a texture of
+    /// several layers or a pass's target.
+    pub fn read_texels(&mut self, texture: Handle, id: u32) -> Result<(), TextureError> {
+        let slot = self.slot(texture)?;
+        let array = &self.arrays[slot.array as usize];
+        if array.key.kind != Kind::Layers || array.key.depth != 1 || array.pass.is_some() {
+            return Err(TextureError::Unsupported);
+        }
+        self.reads.push((texture, id));
+        Ok(())
+    }
+
+    /// Records the reads whose textures' texels are on the GPU in their array's current
+    /// generation, after the frame's uploads and mip levels, at most a few in a frame, and keeps
+    /// the others for a later frame. A progressive texture waits for its full chain, so a read
+    /// gives its first level. A texture whose largest levels the memory budget dropped reads at
+    /// the size that the GPU holds. A read of a texture that is gone goes with it: the sketch's
+    /// thread rejects its own.
+    fn record_reads(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        let mut recorded = 0;
+        let mut k = 0;
+        while k < self.reads.len() {
+            let (texture, id) = self.reads[k];
+            if let Ok(slot) = self.slot(texture) {
+                let array = &self.arrays[slot.array as usize];
+                let ready = matches!(slot.state, State::Uploaded { .. })
+                    && slot.shown_now(array.generation)
+                    && !slot.moving
+                    && slot.held_back == 0;
+                if !ready || recorded == READS_PER_FRAME {
+                    k += 1;
+                    continue;
+                }
+                let words = [
+                    self.array_id(slot.array),
+                    slot.layer,
+                    array.key.width,
+                    array.key.height,
+                    id,
+                ];
+                list.push(Op::ReadImage, &words)?;
+                recorded += 1;
+            }
+            self.reads.remove(k);
+        }
+        Ok(())
+    }
+
     /// Gives the maps of view `view`'s target the first layer of the state that its pass wrote
     /// last, from this frame on.
     pub fn set_pass_layer(&mut self, view: u32, layer: u32) {
@@ -2201,6 +2261,7 @@ impl TextureStore {
         for &(id, layer) in &self.finished {
             list.push(Op::GenerateMipmaps, &[id, layer])?;
         }
+        self.record_reads(list)?;
         self.create_samplers(list)?;
         self.create_groups(list)
     }
@@ -3022,6 +3083,44 @@ mod tests {
             .into_iter()
             .find(|o| o[0] == group)
             .map(|o| o[5])
+    }
+
+    #[test]
+    fn a_read_waits_for_the_texels_and_reads_the_first_level_once() {
+        let mut h = Harness::new();
+        let texture = h.texture(64, 32);
+        h.store.read_texels(texture, 7).unwrap();
+        // The texels have not arrived, so no frame reads them.
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::ReadImage).is_empty());
+        h.image(texture, 64, 32);
+        h.arrive(1);
+        let mut read = Vec::new();
+        for _ in 0..8 {
+            let (commands, _) = h.frame();
+            read.extend(ops(&commands, Op::ReadImage));
+            if !read.is_empty() {
+                // The read comes after the layer's upload and its mip levels.
+                let at = |op| commands.iter().position(|(o, _)| *o == op);
+                assert!(at(Op::GenerateMipmaps) < at(Op::ReadImage));
+                break;
+            }
+        }
+        let layer = h.store.ready_layer(texture).unwrap();
+        assert_eq!(read.len(), 1, "the read is recorded once");
+        assert_eq!(&read[0][1..], &[layer, 64, 32, 7]);
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::ReadImage).is_empty(), "and never again");
+
+        // A read of a texture that goes first is dropped, and a cube or a pass's target takes none.
+        let gone = h.texture(16, 16);
+        h.store.read_texels(gone, 8).unwrap();
+        h.store.destroy(gone, h.frame).unwrap();
+        let (commands, _) = h.frame();
+        assert!(ops(&commands, Op::ReadImage).is_empty());
+        assert!(h.store.reads.is_empty());
+        let pass = h.store.create_pass(3, 8, 8, format::RGBA16_FLOAT).unwrap();
+        assert_eq!(h.store.read_texels(pass, 9), Err(TextureError::Unsupported));
     }
 
     #[test]

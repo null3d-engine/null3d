@@ -1,7 +1,8 @@
 // The tool's levels of detail. The planner itself is the engine's (`@null3d/engine/levels-planner`),
 // which the engine also runs on meshes made in code: this file reads a glTF file's meshes into its
 // plain arrays, poses a skinned mesh at rest, and writes the planned levels into the file, as
-// MSFT_lod gives them or as separate downloads.
+// MSFT_lod gives them or as separate downloads. A list of leaf cards whose material the tool can
+// paint draws its levels as group cards (card-levels.js).
 import {
 	LOD_FLOOR_TRIANGLES,
 	LOD_MAX_LEVELS,
@@ -14,6 +15,7 @@ import {
 	weldList,
 } from '@null3d/engine/levels-planner';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import { groupCardLists, streamAccessor } from './card-levels.js';
 import {
 	cacheOrder,
 	reorderVertices,
@@ -214,6 +216,14 @@ const bends = (prims) =>
  *   error is the largest distance between the level's surface and the full mesh's, in the units of
  *   the mesh's stored positions, or of the scene that holds its skeleton for a skinned mesh, in
  *   its rest pose.
+ * @property {(Primitive | undefined)[][]} [groups] For each level, the group-card primitive of each
+ *   list of cards that draws one in place of its indices, which are then empty.
+ * @property {{ mesh: string, material: string, reason: string }[]} [thinned] The lists of cards that
+ *   keep the planner's thinning in place of group cards, each with its mesh's and material's names
+ *   and the reason.
+ * @property {boolean} [given] True when the caller chose the errors, rather than the tool measuring
+ *   them: the nodes then store the errors alone, with no screen coverage, so the engine fades the
+ *   levels as set by hand.
  */
 
 /**
@@ -233,7 +243,10 @@ const hasLevels = (mesh) =>
 
 /**
  * Plans levels of detail for each mesh of enough triangles, with the shared planner
- * (`planMeshLevels`). Meshes whose levels the file already has keep them.
+ * (`planMeshLevels`). Meshes whose levels the file already has keep them. A list of leaf cards
+ * whose material cuts out with a PNG or JPEG base color texture draws each level as group cards,
+ * with one card for every 2^level cards and generated textures; any other list of cards keeps the
+ * planner's thinning, and its mesh's plan says why.
  *
  * A mesh with a tree of cluster patches gets the same levels, whatever `simplify` says: a viewer
  * that draws no patches, and every copy that draws whole levels, draws them in place of the tree.
@@ -251,6 +264,8 @@ export async function planLevels(doc, trees = new Map(), simplify = true) {
 	await MeshoptSimplifier.ready;
 	/** @type {Map<Mesh, MeshLevels>} */
 	const plans = new Map();
+	/** @type {{ plan: MeshLevels, p: number, mesh: Mesh, entry: import('./card-levels.js').CardEntry }[]} */
+	const cards = [];
 	for (const mesh of doc.getRoot().listMeshes()) {
 		const prims = triangleLists(mesh);
 		const total = prims.reduce((sum, prim) => {
@@ -262,9 +277,60 @@ export async function planLevels(doc, trees = new Map(), simplify = true) {
 		const { lists, side } = planningLists(mesh, prims);
 		if (side === 0) continue;
 		const levels = planMeshLevels(MESHOPT, lists, total, side, simplifierFlags(bends(prims)));
-		if (levels.length > 0) plans.set(mesh, { prims, side, levels });
+		if (levels.length === 0) continue;
+		const plan = { prims, side, levels };
+		plans.set(mesh, plan);
+		// A list of cards keeps one card of every 2^level at each level, the base mesh's level 0.
+		lists.forEach((list, p) => {
+			if (list.cards && levels[0]?.positions[p])
+				cards.push({
+					plan,
+					p,
+					mesh,
+					entry: {
+						prim: list.prim,
+						list,
+						levels: levels.map(({ error }, k) => ({ every: 2 ** (k + 1), error })),
+					},
+				});
+		});
+	}
+	const groups = groupCardLists(
+		doc,
+		cards.map(({ entry }) => entry),
+	);
+	for (const { plan, p, mesh, entry } of cards) {
+		const found = groups.get(entry);
+		if (Array.isArray(found)) useGroups(plan, p, found);
+		else if (found) {
+			plan.thinned ??= [];
+			plan.thinned.push({
+				mesh: mesh.getName(),
+				material: entry.prim.getMaterial()?.getName() ?? '',
+				reason: found,
+			});
+		}
 	}
 	return plans;
+}
+
+/**
+ * Draws a list's levels with its group-card primitives in place of its thinned cards.
+ *
+ * @param {MeshLevels} plan
+ * @param {number} p The list's place in the mesh.
+ * @param {Primitive[]} prims The list's primitive at each level.
+ */
+function useGroups(plan, p, prims) {
+	plan.groups ??= plan.levels.map(() => []);
+	plan.levels.forEach((level, k) => {
+		const prim = /** @type {Primitive} */ (prims[k]);
+		const kept = /** @type {Uint32Array} */ (level.indices[p]).length / 3;
+		level.triangles += /** @type {Accessor} */ (prim.getIndices()).getCount() / 3 - kept;
+		level.indices[p] = new Uint32Array(0);
+		level.positions[p] = undefined;
+		/** @type {(Primitive | undefined)[]} */ (plan.groups?.[k])[p] = prim;
+	});
 }
 
 /**
@@ -378,40 +444,6 @@ export function levelCoverage(levels, side) {
 		error > 0 ? Math.min(1, side / (LOD_SCREEN_PIXELS * error)) : 1,
 	);
 	return [...coverage, 0];
-}
-
-/**
- * A copy of a position accessor with new values, in the accessor's own component type, so that a
- * mesh keeps one vertex format. Values outside the type's range take its ends.
- *
- * @param {Document} doc
- * @param {Accessor} base
- * @param {Float32Array} values
- * @param {Buffer} buffer
- */
-function positionAccessor(doc, base, values, buffer) {
-	const source = /** @type {Float32Array} */ (base.getArray());
-	const Type =
-		/** @type {Float32ArrayConstructor | Uint16ArrayConstructor | Int16ArrayConstructor | Uint8ArrayConstructor | Int8ArrayConstructor} */ (
-			source.constructor
-		);
-	const out = new Type(values.length);
-	if (Type === Float32Array) out.set(values);
-	else {
-		const normalized = base.getNormalized();
-		const unsigned = Type === Uint8Array || Type === Uint16Array;
-		const bits = 8 * Type.BYTES_PER_ELEMENT;
-		const max = normalized || unsigned ? 2 ** bits - 1 : 2 ** (bits - 1) - 1;
-		const min = normalized || unsigned ? 0 : -(2 ** (bits - 1));
-		for (let i = 0; i < values.length; i++)
-			out[i] = Math.min(max, Math.max(min, Math.round(/** @type {number} */ (values[i]))));
-	}
-	return doc
-		.createAccessor(base.getName())
-		.setType('VEC3')
-		.setNormalized(base.getNormalized())
-		.setArray(out)
-		.setBuffer(buffer);
 }
 
 /**
@@ -539,8 +571,8 @@ function levelIndices(level) {
  * `NULL3D_stages`, with the error of each level, so the engine downloads them from the coarsest
  * down and draws each as it arrives.
  *
- * A mesh whose levels hold positions of their own, such as a level of cards, cannot share its
- * vertices with a stage, so its levels stay in the file as `MSFT_lod` gives them. A mesh with one
+ * A mesh whose levels hold positions or primitives of their own, such as a level of cards, cannot
+ * share its vertices with a stage, so its levels stay in the file as `MSFT_lod` gives them. A mesh with one
  * level has nothing to stream, and keeps its levels in the file too. A mesh with a tree of cluster
  * patches keeps its whole levels in the file as well: the tree's bands are what stream, and the
  * levels draw the mesh whole on the paths that draw no patches.
@@ -563,7 +595,8 @@ export function storeStages(doc, plans, stages, prefix, trees = new Map()) {
 			storeLevels(doc, new Map([[mesh, plan]]), extension);
 			return;
 		}
-		const shared = levels.every((level) => level.positions.every((p) => p === undefined));
+		const shared =
+			!plan.groups && levels.every((level) => level.positions.every((p) => p === undefined));
 		if (!shared || levels.length < 2) {
 			storeLevels(doc, new Map([[mesh, plan]]), extension);
 			return;
@@ -632,7 +665,8 @@ export function storeStages(doc, plans, stages, prefix, trees = new Map()) {
  * triangle lists share the mesh's vertex streams and materials, and a node for each level beside
  * each node that draws the mesh, with that node's transform, skin and instances. A list of cards
  * takes its own positions, with each kept card grown, which the level's primitive reads in place
- * of the base mesh's. The node names its levels and gives each level's error and screen coverage.
+ * of the base mesh's, or draws its group-card primitive. The node names its levels and gives each
+ * level's error, and the screen coverage of errors that the tool measured.
  *
  * @param {Document} doc
  * @param {Map<Mesh, MeshLevels>} plans
@@ -643,10 +677,15 @@ export function storeLevels(doc, plans, own) {
 	if (plans.size === 0) return;
 	const extension = own ?? doc.createExtension(MSFTLod);
 	const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
-	for (const [mesh, { prims, side, levels }] of plans) {
+	for (const [mesh, { prims, side, levels, groups, given }] of plans) {
 		const meshes = levels.map((level, k) => {
 			const lower = doc.createMesh(`${mesh.getName()}_lod${k + 1}`);
 			prims.forEach((prim, p) => {
+				const group = groups?.[k]?.[p];
+				if (group) {
+					lower.addPrimitive(group);
+					return;
+				}
 				const indices = /** @type {Uint32Array} */ (level.indices[p]);
 				if (indices.length === 0) return;
 				const count = /** @type {Accessor} */ (prim.getAttribute('POSITION')).getCount();
@@ -667,7 +706,7 @@ export function storeLevels(doc, plans, own) {
 					copy.setAttribute(
 						semantic,
 						semantic === 'POSITION' && positions
-							? positionAccessor(doc, base, positions, buffer)
+							? streamAccessor(doc, base, positions, buffer)
 							: base,
 					);
 				}
@@ -681,7 +720,8 @@ export function storeLevels(doc, plans, own) {
 		for (const node of mesh.listParents().filter((p) => p.propertyType === 'Node')) {
 			const base = /** @type {Node} */ (node);
 			const instancing = base.getExtension('EXT_mesh_gpu_instancing');
-			const lod = extension.createLod().setCoverage(coverage).setErrors(errors);
+			const lod = extension.createLod().setErrors(errors);
+			if (!given) lod.setCoverage(coverage);
 			meshes.forEach((lower, k) => {
 				const level = doc
 					.createNode(`${base.getName()}_lod${k + 1}`)
@@ -697,4 +737,74 @@ export function storeLevels(doc, plans, own) {
 			base.setExtension(MSFT_LOD, /** @type {any} */ (lod));
 		}
 	}
+}
+
+/**
+ * Stores group-card levels of a mesh's leaf cards in a document whose streams are still floats,
+ * such as the file that Blender writes, as MSFT_lod gives them on every node that draws the mesh.
+ * Each level draws each list of cards as group cards, with one card for every `every` cards, which
+ * may be a fraction of 1 or more, and gives `error` as the distance below which it draws. The
+ * mesh's other lists draw whole at every level. The caller chose or measured the errors, so the
+ * nodes store them alone, as `NULL3D_lod_error` with no `MSFT_screencoverage`, as the Blender
+ * export does: the engine then fades the levels over a band, as it fades the model's other levels
+ * set by hand.
+ *
+ * Throws for a skinned mesh, a mesh that has levels already, a mesh with no list of cards, and a
+ * list of cards whose material or cards the step refuses, with the reason.
+ *
+ * @param {Document} doc
+ * @param {Mesh} mesh
+ * @param {readonly { every: number, error: number }[]} levels From the finest down.
+ */
+export function storeCardGroupLevels(doc, mesh, levels) {
+	const name = mesh.getName() || `mesh ${doc.getRoot().listMeshes().indexOf(mesh)}`;
+	if (levels.length === 0) return;
+	if (skinOf(mesh)) throw new Error(`${name} is skinned, so its cards take no group levels`);
+	if (hasLevels(mesh)) throw new Error(`${name} has levels of detail already`);
+	const prims = triangleLists(mesh);
+	const placed = prims.map((prim) =>
+		decodedValues(/** @type {Accessor} */ (prim.getAttribute('POSITION'))),
+	);
+	const side = placed.reduce((most, positions) => Math.max(most, longestSide(positions)), 0);
+	const entries = prims.map((prim, p) => {
+		const list = weld(prim, /** @type {Float32Array} */ (placed[p]), false, side);
+		return list.cards
+			? { prim, list, levels: levels.map(({ every, error }) => ({ every, error })) }
+			: undefined;
+	});
+	if (entries.every((entry) => entry === undefined))
+		throw new Error(`${name} has no list of leaf cards`);
+	const groups = groupCardLists(
+		doc,
+		entries.filter((entry) => entry !== undefined),
+	);
+	for (const found of groups.values())
+		if (typeof found === 'string')
+			throw new Error(`the leaf cards of ${name} take no group levels: ${found}`);
+	const drawn = levels.map((_, k) =>
+		entries.map((entry) => (entry ? /** @type {Primitive[]} */ (groups.get(entry))[k] : undefined)),
+	);
+	// A list of cards draws its group primitive alone; every other list draws whole.
+	const indices = prims.map((prim, p) =>
+		entries[p]
+			? new Uint32Array(0)
+			: triangleIndices(prim, /** @type {Accessor} */ (prim.getAttribute('POSITION')).getCount()),
+	);
+	/** @type {MeshLevels} */
+	const plan = {
+		prims,
+		side,
+		levels: levels.map(({ error }, k) => ({
+			indices: [...indices],
+			positions: prims.map(() => undefined),
+			error,
+			triangles: indices.reduce(
+				(sum, own, p) => sum + (drawn[k]?.[p]?.getIndices()?.getCount() ?? own.length) / 3,
+				0,
+			),
+		})),
+		groups: drawn,
+		given: true,
+	};
+	storeLevels(doc, new Map([[mesh, plan]]));
 }

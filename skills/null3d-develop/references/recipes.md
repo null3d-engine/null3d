@@ -1038,6 +1038,12 @@ Docs: `concepts/environment` (Where the land ends) has the ground clamp and the 
 
 null3D has no plant generator. Draw trees from a glTF model, such as one exported from Blender, or from a mesh that you build in code. Draw each species' copies as one instance batch, so the engine gives them levels of detail and culling.
 
+Run the model through `bunx @null3d/cli assets optimize --lod`. Leaf cards that cut out along a PNG or JPEG texture then get levels of group cards (`concepts/lod` "Leaf cards"). These keep each leaf's size, and their cover far away. Cards that repeat their texture, or whose group cards miss the full crown's cover, thin instead, and the report says why.
+
+A tree made in code gets group cards too when you name its leaves' material: `await crown.buildLevels({ cards: true, material: leaves })`, or `levels: { cards: true, material: leaves }` in its arrays. The material must cut out (`alphaMode: 'mask'`) along a base color `map`. The engine reads the maps back from the GPU and paints the textures on a job worker, about a second per crown.
+
+The new textures are not compressed, so prefer the asset tool for a model. Without a fitting material, the cards thin, and a development build warns why (`concepts/lod` "Leaf cards made in code").
+
 To make the trees sway, give them one custom material whose vertex offset reads the wind add-on's field:
 
 ```ts

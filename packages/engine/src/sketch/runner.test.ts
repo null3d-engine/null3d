@@ -763,6 +763,7 @@ async function start(
 			sendBuilds: () => {},
 			sendPreload: () => {},
 			onAskBuilds: () => {},
+			onTexels: () => {},
 			pageUrl: 'http://localhost/',
 			sketchUrl: 'http://localhost/sketch.ts',
 			maxTargetFps,

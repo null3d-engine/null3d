@@ -25,6 +25,7 @@ import type { CoreGlue } from '../shared/core';
 import type { GeneratorSource } from '../shared/images';
 import { VIDEO_FOLLOW } from '../shared/videos';
 import { CoreMemory } from './memory';
+import { TEXEL_READ_FRAMES, TextureReads } from './texture-reads';
 import { type TextureOptions, Textures } from './textures';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
@@ -70,6 +71,8 @@ function fakeCore(
 	const progressives: [number, number][] = [];
 	/** The messages that the sketch sent to the page. */
 	const posts: [string, unknown][] = [];
+	/** The texture and read id of each read of a texture's texels that the core was asked for. */
+	const asked: [number, number][] = [];
 	let nextImage = 0;
 	/** True while a texture of the fake core waits for its texels. */
 	let uploading = false;
@@ -136,6 +139,10 @@ function fakeCore(
 			return 0;
 		},
 		setTextureFullChains: () => 0,
+		readTexels: (texture: number, id: number) => {
+			asked.push([texture, id]);
+			return 0;
+		},
 		textureLayer: (texture: number) => (texture === 7 ? 3 : 0),
 		destroyTexture: (texture: number) => {
 			destroyed.push(texture);
@@ -174,6 +181,8 @@ function fakeCore(
 		memory,
 		clock,
 		heldBack,
+		asked,
+		core,
 		priorities,
 		progressives,
 		setUploading: (value: boolean) => {
@@ -993,4 +1002,69 @@ test('the progressive and priority options are checked in every build', () => {
 	expect(() =>
 		textures.fromData({ width: 2, height: 2, data: texels, progressive: true, holdBackLevels: 2 }),
 	).not.toThrow();
+});
+
+describe("reads of textures' texels", () => {
+	const texels = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) };
+	const made = () => {
+		const core = fakeCore();
+		const texture = core.textures.fromData({ width: 1, height: 1, data: new Uint8Array(4) });
+		const reads = new TextureReads(core.core);
+		core.textures.reads = reads;
+		return { ...core, texture, reads };
+	};
+
+	test('a read takes the texels that come back under its id, and ignores other ids', async () => {
+		const { reads, texture, asked } = made();
+		const read = reads.read(texture);
+		expect(asked).toEqual([[texture.handle, 1]]);
+		reads.take(2, texels);
+		reads.take(1, texels);
+		expect(await read).toBe(texels);
+	});
+
+	test('a read rejects with the reason that the thread that draws gives', async () => {
+		const { reads, texture } = made();
+		const read = reads.read(texture);
+		reads.take(1, 'the texture has layers');
+		await expect(read).rejects.toThrow('the texture has layers');
+	});
+
+	test('a read of a destroyed texture rejects at once', async () => {
+		const { reads, texture, asked } = made();
+		texture.destroy();
+		await expect(reads.read(texture)).rejects.toThrow('destroyed');
+		expect(asked).toEqual([]);
+	});
+
+	test('destroying the texture rejects the reads that wait for it', async () => {
+		const { reads, texture } = made();
+		const read = reads.read(texture);
+		texture.destroy();
+		await expect(read).rejects.toThrow('destroyed before its texels were read');
+	});
+
+	test('a read that waits past its limit of frames rejects', async () => {
+		const { textures, reads, texture } = made();
+		const read = reads.read(texture);
+		for (let frame = 0; frame < TEXEL_READ_FRAMES; frame++) textures.pollProgress();
+		reads.take(99, texels);
+		textures.pollProgress();
+		await expect(read).rejects.toThrow(`within ${TEXEL_READ_FRAMES} frames`);
+	});
+
+	test('a reset asks again under new ids, and drops answers to the old ones', async () => {
+		const { textures, reads, texture, asked } = made();
+		const read = reads.read(texture);
+		for (let frame = 0; frame < 1000; frame++) textures.pollProgress();
+		reads.reset();
+		expect(asked).toEqual([
+			[texture.handle, 1],
+			[texture.handle, 2],
+		]);
+		reads.take(1, 'the old device is lost');
+		for (let frame = 0; frame < 1000; frame++) textures.pollProgress();
+		reads.take(2, texels);
+		expect(await read).toBe(texels);
+	});
 });

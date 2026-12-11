@@ -16,7 +16,7 @@ import {
 } from '../../levels/pieces.js';
 import { groupsSplit, type PiecesData } from './gltf-parse';
 import { CLUSTERIZER_MODULE, ENCODER_MODULE, SIMPLIFIER_MODULE } from './level-words';
-import { type LevelsTaskOutput, run } from './levels-task';
+import { type GroupsInput, type GroupsOutput, type LevelsTaskOutput, run } from './levels-task';
 
 /**
  * Separate quads of `size` meters in a `count` x `count` grid, each with vertices of its own, as a
@@ -205,5 +205,133 @@ describe('the level planner on a job worker', () => {
 
 	test('stops at the level cap it is given', async () => {
 		expect((await taskLevels(bumpyGrid(48), false, 2)).levels.length).toBe(2);
+	});
+});
+
+/**
+ * A crown of `count` square cards round a ball of radius 1, each facing out and turned its own
+ * way, with texture coordinates that span `span` of the texture, as a tree's leaf cards do.
+ */
+function cardCrown(count: number, span = 1): LevelArrays {
+	let seed = 7;
+	const random = () => {
+		seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+		return seed / 2 ** 32;
+	};
+	const positions: number[] = [];
+	const normals: number[] = [];
+	const uvs: number[] = [];
+	const indices: number[] = [];
+	for (let k = 0; k < count; k++) {
+		let [x, y, z] = [random() * 2 - 1, random() * 2 - 1, random() * 2 - 1];
+		const length = Math.hypot(x, y, z) || 1;
+		[x, y, z] = [x / length, y / length, z / length];
+		const r = 1 + random() * 0.1;
+		const up = Math.abs(y) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+		let [ux, uy, uz] = [
+			(up[1] as number) * z - (up[2] as number) * y,
+			(up[2] as number) * x - (up[0] as number) * z,
+			(up[0] as number) * y - (up[1] as number) * x,
+		];
+		const ul = Math.hypot(ux, uy, uz);
+		[ux, uy, uz] = [ux / ul, uy / ul, uz / ul];
+		const [vx, vy, vz] = [y * uz - z * uy, z * ux - x * uz, x * uy - y * ux];
+		const first = positions.length / 3;
+		for (const [s, t] of [
+			[-1, -1],
+			[1, -1],
+			[1, 1],
+			[-1, 1],
+		] as const) {
+			positions.push(
+				x * r + (ux * s + vx * t) * 0.1,
+				y * r + (uy * s + vy * t) * 0.1,
+				z * r + (uz * s + vz * t) * 0.1,
+			);
+			normals.push(x, y, z);
+			uvs.push(s < 0 ? 0 : span, t < 0 ? span : 0);
+		}
+		indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+	}
+	return {
+		positions: new Float32Array(positions),
+		normals: new Float32Array(normals),
+		uvs: new Float32Array(uvs),
+		indices: new Uint32Array(indices),
+	};
+}
+
+/**
+ * A leaf picture: a disc of green that fills most of a clear square of 32 texels, as 8-bit RGBA, so
+ * its coarse mip levels stay over the cutoff and far levels keep their cover.
+ */
+function leafMap(): GroupsInput['maps'][number] {
+	const data = new Uint8Array(32 * 32 * 4);
+	for (let y = 0; y < 32; y++)
+		for (let x = 0; x < 32; x++)
+			data.set([40, 160, 40, Math.hypot(x - 16, y - 16) < 15 ? 255 : 0], (y * 32 + x) * 4);
+	return { width: 32, height: 32, data, kind: 'color', wrapS: 33071, wrapT: 33071 };
+}
+
+describe('the group-card levels that the level planner makes', () => {
+	/** The task's answer for a mesh of cards with the leaf picture as its maps. */
+	const grouped = async (arrays: LevelArrays) =>
+		(
+			await run(
+				{
+					words: planningWords(arrays),
+					cards: true,
+					maxLevels: 7,
+					skipFlat: false,
+					parts: 1,
+					basePieces: false,
+					groups: { maps: [leafMap()], cutoff: 0.5, seed: 1 },
+				},
+				vendoredModules(),
+			)
+		).output as LevelsTaskOutput;
+
+	test(
+		'gives each planned level group cards in every stream that the mesh holds',
+		async () => {
+			const arrays = cardCrown(400);
+			const output = await grouped(arrays);
+			const planned = await taskLevels(arrays, true, 7);
+			expect(output.groupsRefused).toBeUndefined();
+			const groups = output.groups as GroupsOutput;
+			expect(groups.levels).toHaveLength(planned.levels.length);
+			// The planned levels keep their errors and give up their cards, which group cards replace.
+			expect(output.levels.map((level) => level.error)).toEqual(
+				planned.levels.map((level) => level.error),
+			);
+			expect(output.levels.every((level) => level.indices.length === 0)).toBe(true);
+			groups.levels.forEach(({ streams, indices }, k) => {
+				const vertices = (streams[0] as Float32Array).length / 3;
+				// Four corners for each group card, about one card for every 2^(k + 1) cards.
+				expect(vertices % 4).toBe(0);
+				expect(vertices / 4).toBeLessThanOrEqual(Math.ceil(400 / 2 ** k));
+				expect(streams[1]?.length).toBe(vertices * 3);
+				expect(streams[2]?.length).toBe(vertices * 2);
+				// The mesh holds no second texture coordinates, tangents or colors.
+				expect(streams[3] ?? streams[4] ?? streams[5]).toBeUndefined();
+				expect(Math.max(...indices)).toBeLessThan(vertices);
+			});
+			const [map] = groups.maps;
+			expect(map?.data.length).toBe((map?.width ?? 0) * (map?.height ?? 0) * 4);
+		},
+		scaledBudget(60_000),
+	);
+
+	test('keeps the planned cards, with the step’s reason, for cards that repeat their texture', async () => {
+		const output = await grouped(cardCrown(200, 2));
+		expect(output.groups).toBeUndefined();
+		expect(output.groupsRefused).toMatch(/repeat|wider|taller/);
+		expect(output.levels[0]?.positions).toBeDefined();
+	});
+
+	test('keeps the planned levels of a mesh that holds no cards', async () => {
+		const output = await grouped(bumpyGrid(32));
+		expect(output.groups).toBeUndefined();
+		expect(output.groupsRefused).toBe('the planner found no leaf cards in it');
 	});
 });

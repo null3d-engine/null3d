@@ -2,6 +2,7 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
+import { cutoutCover, needlePicture, texelCover } from '../../../../tests/lib/cutout-cover.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { encodePng } from '../png.js';
 import { ENCODER_FILES, encodeTexture, texturePixels } from './encoder.js';
@@ -118,6 +119,39 @@ describe('the encoder', () => {
 		const texture = await encodeTexture(job);
 		expect(ktx2Header(texture.ktx2)).toMatchObject({ width: 64, height: 16, levels: 7 });
 		expect(texture.alpha).toBe(true);
+	});
+
+	it("keeps a cut-out color map's cover at each mip level, in UASTC, when the job asks", async () => {
+		const picture = needlePicture();
+		const own = texelCover(picture);
+		const job = {
+			bytes: encodePng(picture),
+			mimeType: 'image/png',
+			kind: 'color',
+			codec: 'uastc',
+			maxSide: 2048,
+		} as const;
+		const repeat = 10497;
+		const kept = await encodeTexture({
+			...job,
+			keepCover: { cutoff: 0.5, wrapS: repeat, wrapT: repeat },
+		});
+		expect(ktx2Header(kept.ktx2)).toMatchObject({
+			width: 64,
+			height: 64,
+			levels: 7,
+			supercompression: 2,
+		});
+		for (const level of [1, 2]) {
+			const side = 64 >> level;
+			const { out } = await transcodeLevel(kept.ktx2, level);
+			expect(Math.abs(cutoutCover({ width: side, height: side, data: out }) - own)).toBeLessThan(
+				0.05,
+			);
+		}
+		// The encoder's own levels average the needles below the cutoff.
+		const { out } = await transcodeLevel((await encodeTexture(job)).ktx2, 1);
+		expect(cutoutCover({ width: 32, height: 32, data: out })).toBeLessThan(own / 2);
 	});
 });
 

@@ -96,6 +96,8 @@ These are meshes that pose or move, meshes that a shader shapes, meshes whose ve
 
 A mesh of separate quads plans as any other mesh unless it asks for cards with `levels: { cards: true }`. The walls of a building kit are separate quads too, and thinning them as cards would cut holes in them. Without cards, a level drops only whole small pieces, such as a shutter's slats, where they cover under a pixel.
 
+A mesh made in code with cards thins them: each level keeps every second card and grows it. Name the material that draws the cards, and the levels get group cards instead, as [Leaf cards made in code](#leaf-cards-made-in-code) describes.
+
 ## Give a mesh its levels by hand
 
 `mesh.setLevels` takes up to 15 lower levels, from the most detailed down. Each level is another mesh with the base mesh's vertex attributes. Each gives the distance at which it switches in, in one of three ways:
@@ -172,7 +174,9 @@ Each level has about half the triangles of the level above, down to a few dozen 
 
 The tool orders the vertices coarsest level first, so a coarse level reads a stretch at the start of the vertex buffer.
 
-Some levels keep a copy of their vertices instead. A level of cards brings positions of its own, and a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
+Some levels keep a copy of their vertices instead. A level of cards brings positions of its own, and a level of group cards brings all its vertex streams. A level whose base mesh the engine had to split into parts cannot share them either.
+
+Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
 
 Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
 
@@ -185,6 +189,110 @@ Other glTF loaders draw the full mesh.
 A measured error changes the picture by less than a pixel at a small threshold, so such a level switches at once there. The loader reads an error as measured only where the file also gives the coverage that the tool writes beside it. A file that gives errors alone holds switch distances that its author set by hand. Those levels fade, as levels given by a distance or a coverage do.
 
 A file may bring its own levels, such as levels made in Blender, with errors in the units of the mesh's positions. `assets optimize` keeps them. It stores each level's positions in its base mesh's integer steps, and converts their errors to those steps.
+
+## Leaf cards
+
+A tree's crown is often a list of leaf cards. Each card is a separate quad that shows a leaf or a spray of leaves, cut out along the picture. A level with fewer cards must grow each one to keep the crown's cover, and a grown card shows larger leaves. The crown would then change its look at each level.
+
+So `--lod` draws the levels of such a list as group cards. It does so when the list's material cuts out (`alphaMode` `MASK`) along a PNG or JPEG base color texture. Each level splits the cards into even patches of neighbours. A patch holds 2 cards at the first level, 4 at the next, and so on.
+
+Each patch draws one flat card of two triangles. The card faces as its patch's cards face on average, and leans outward as far as they tilt. It lies on its own patch's cards, so a crown of layers, such as a pine's pads, keeps the gaps between them. A patch of one card keeps that card's own place, size and leaf picture.
+
+The card draws a cell of a texture that the tool makes from the model's own leaf pictures. The cell holds copies of those pictures at their own size, each turned a little. The copies lie over one another until they cover as much of the cell as a leaf picture covers of itself. A leaf then keeps its size and shape at every level, and only the triangles fall.
+
+A level draws only past the distance where its error spans about one pixel. So each level's cells hold about two texels for each pixel that its group card covers there. A level that starts to draw far away gets small cells, and the generated texture stays small.
+
+Each level has 16 cells. A list of up to four leaf pictures, such as leaves and flowers, gives each picture cells of its own. A patch then draws a cell of the picture that most of its cards show. A list of more pictures mixes them all in every cell.
+
+A flat crown, such as a stone pine's, has cards that mostly face up. Group cards that faced their patch's mean would show their edges from the side, and the crown would thin there. So the tool draws the full crown and each level at low resolution from 16 directions round it, level with it and from above. It picks the lean that gives the level the same share of the full crown's cover from both.
+
+The tool then repaints the level's cells with more or fewer copies, up to two times. It keeps the painting whose cover comes nearest the full crown's. A list whose level still misses that cover by more than a tenth, from the side or from above, keeps the thinning. A picket fence does, since its pickets stand apart in one row.
+
+A far crown reads the generated texture's smaller mip levels. A plain mip level averages each thin leaf with the bare texels round it, and the average falls below the alpha cutoff. So the tool makes the generated base color texture's mip levels itself. Each one scales its alpha, so that as much of it passes the cutoff as of the top level.
+
+The tool then draws each level through those mip levels, from its switch distance out to twice that, or to the next level's switch. There the level must keep three quarters of the full crown's cover. A list whose level misses that keeps the thinning, and the report gives the distance.
+
+The levels draw with a copy of the list's material, whose textures name the generated ones. Each texture that reads the first texture coordinates, a normal map too, gets a generated texture with the same layout. These encode with the model's other textures. A level of group cards has its own vertex streams, in the base list's formats, so the engine keeps a copy of them.
+
+The generated base color texture always encodes in UASTC, since its mip levels are the tool's own. It downloads larger than ETC1S, but takes the same GPU memory as ETC1S with alpha.
+
+A generated texture gives each level a square of 4 by 4 cells. Five levels of the smallest cells fit in 512 × 256 texels, about 0.2 MB of GPU memory with mip levels in a compressed format. A texture holds at most 4,096 × 2,048 texels, about 11 MB, which is two levels of the largest cells.
+
+Any other list of cards keeps the thinning: each level keeps every second card and grows it. This holds for an opaque list, a list with no texture, and a texture that the tool cannot read, such as a KTX2 file. It also holds for a list whose textures move their coordinates with `KHR_texture_transform`, and for cards that repeat their texture, as a fence's boards do. The same goes for cards that show more than 64 parts of a texture atlas.
+
+The tool's report names each list of cards that keeps the thinning, and why. The file that `--report` writes lists them in the model's `thinnedCards` field.
+
+<details>
+<summary>Technical details: how the tool builds the group cards</summary>
+
+The step is plain JavaScript in the engine's [card-groups.js](https://github.com/null3d-engine/null3d/blob/main/packages/engine/levels/card-groups.js), and the asset tool's [card-levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/card-levels.js) writes its levels into the file.
+
+- The farthest card middles seed the patches, and 8 rounds of k-means even them out. From the second round, a step along a patch's mean facing counts as much as three times a step across it. So a patch keeps to one layer of the crown.
+- A group card runs along the texture direction of the card nearest its patch's middle. Its sides are the patch's mean card sides times the square root of the level's cards for each group card.
+- Each corner needs one of its own patch's card middles within 0.85 of a mean card size, measured across the patch's mean facing. A corner that finds none comes in along one side or both, in steps of a fifth down to two fifths. Its texture coordinates come in with it, so the leaves keep their size.
+- Each corner's height, along the patch's mean facing, is that of the highest card that holds it up. The card lies flat at the least of those heights. So it keeps to its patch's layer, and a crown's layers keep their gaps.
+- The lean tips the card toward the way in which its cards' facings spread most, away from the crown's middle. Its sine is the less of the cards' mean tilt and their depth along the facing over the card's size, times a scale. It never passes that depth over the size, so the lean spans no more than the patch's own depth.
+- A group card's vertex takes the patch's mean color and the mean of its cards' normals. Its tangent runs along the texture's u, with the handedness that most of the patch's cards give. Cards that face the group card's way decide it, and the others break a tie. Every other stream, such as a wind weight, takes the value of the nearest card vertex.
+- A card of its own is flat, even when the full card is a tent or folded. Each of its vertices takes every stream of the full card's nearest vertex.
+- A level's cell side is the power of two at or above twice its group card's size over its error. It stays within 32 texels and half the side of the largest leaf picture, up to 512, and within the level above's.
+- All levels share one generated texture for each of the material's textures. When their grids would need more than 4,096 × 2,048 texels, the coarsest level of the largest cells halves its cells, until they fit. A texture wider than `--max-texture-size` scales down with its cells, so the default of 2,048 halves a 4,096-wide texture's smallest cells to 16 texels.
+- A copy's side is the cell's side over the square root of the level's cards for each group card. It then scales by the size of one of its picture's cards against their mean. It turns by an angle with a spread of about 30 degrees, and its brightness follows the spread of the cards' vertex colors.
+- A copy's middle stays its whole reach from the cell's edge, so the copy stays whole. That gap stops at three tenths of the cell's side, which leaves the middles room to spread.
+- The step reads the leaf pictures from the 8-bit maps. It keeps one copy of each picture of each map as floats, at most twice the first level's cell side. It halves those copies until together they hold at most 8 million texels, which is 128 MiB. A list whose cards show more than 64 parts of the texture, or repeat it, takes no group levels.
+- The copies spread over the cell along the plastic sequence. They stop when the texels past the material's alpha cutoff cover the share that the leaf picture covers, times the level's coverage scale. A cell covers at most half of what that share leaves bare. With up to eight leaf pictures, a level that has patches of one card gives each picture a cell that holds it once.
+- The cover measure draws each crown in a picture 128 pixels square, from 8 directions round it level and 8 from 30 degrees above. A pixel counts when a triangle covers its middle and the texture's alpha there passes the material's cutoff.
+- The tool tries lean scales of 0, 0.5, 1, 1.5 and 2. It then tries two more between the pair whose side and above shares cross. The first repaint scales the coverage by the gap in mean cover to the power of 1.5. The second follows the line through the last two.
+- After the repaints, each level's cover from the side and from above must lie within a tenth of the full crown's. Before them, the step measures the group cards as if every texel covered. When even that falls short by more than a tenth, it skips the repaints. It stops at the first level that misses, and the report gives that level's two shares.
+- The generated base color texture's mip levels start as plain means of the four texels above. Each color weighs its texels by their alpha, in linear light. For each block of 4 by 4 texels, the step takes 16 bilinear samples per texel, as a GPU reads them. It scales the block's alpha so that its share of samples past the cutoff matches the share of the top level's texels past it there.
+- The cutoff then falls halfway between the least sample that passes and the highest that fails, so a lossy encode moves few samples across it. BasisU makes its own mip levels from the top level, so the tool encodes each level alone in UASTC and joins them.
+- The distant check draws each level at 1, 1.5 and 2 times its switch distance. It skips a distance past the next level's switch, or where the crown spans fewer than 32 pixels. Each triangle reads the mip level that its texels per pixel pick, as a sampler without anisotropic filtering does, blended with the next. The level must keep three quarters of the full crown's own cover.
+- A level that misses that passes when it keeps three quarters of the full crown's cover at the same distance. The full crown there reads mip levels of its own leaf pictures that keep their cover.
+- A cell draws at twice its side and halves, and its colors lie over one another in linear light. Texels that no copy covers take the color of the nearest covered texel, so the mip levels keep no dark fringe. A copy turns a normal map's x and y with it. The color's coverage decides which copy lies on top in every texture.
+- A seeded generator makes every choice, so a model gives the same file each time.
+
+</details>
+
+## Leaf cards made in code
+
+A crown of leaf cards made in code gets group cards too. Give its plan the material that draws the cards:
+
+```ts
+const leaves = materials.standard({ map: leafMap, alphaMode: 'mask', doubleSided: true });
+const crown = geometry.fromArrays({ positions, normals, uvs, indices, levels: false });
+scene.createMesh({ mesh: crown, material: leaves });
+const levels = await crown.buildLevels({ cards: true, material: leaves });
+```
+
+`levels: { cards: true, material: leaves }` in the arrays does the same at the first draw. The engine waits until the material's maps are on the GPU, and reads their texels back. A job worker then runs the asset tool's step on the cards and the texels, with the same seed. Each level gets a mesh of its own, and all levels draw with one copy of the material, which reads the generated textures.
+
+The material must be a standard material that cuts out (`alphaMode: 'mask'`) along a base color `map` at the first texture coordinates. The mesh needs float positions, and texture coordinates of floats or 16-bit fractions.
+
+A material with a `uvTransform`, a map's own transform or a displacement map keeps the thinning. So does a map of layers, a video or a render pass, and colors multiplied by alpha. A development build warns with the reason. It also warns with the step's reason for a crown that the step refuses, as [Leaf cards](#leaf-cards) describes.
+
+The lower levels draw with the copy for every object that draws the mesh, whatever the object's own material. A call of `setLevels`, `updateVertices` or `destroy` frees the copy and its textures.
+
+The copy takes the material's later `set` calls. Of its `setMaps` calls, the copy takes only maps at the second texture coordinates, such as a light map. Its maps at the first coordinates hold the cells.
+
+Hold mode and replays draw no frame before the held one. So they read no texels, and the levels thin the cards.
+
+The work costs more than a file's group cards, which the asset tool builds before the page loads. So use the asset tool for a model's leaves. These figures come from the Island's tree crowns in headless Chrome on a Mac, on both GPU paths:
+
+- Time: a crown of 1,000 to 3,500 cards takes 0.6 to 1 second from the call to the levels. On a machine busy with other work, it took up to 3 seconds, and once 5. The step runs on a job worker, so no frame waits for it. In every thread mode, no engine thread spent more than 3 ms on a frame during a plan.
+- GPU memory: the generated textures are RGBA8 with mip levels, not compressed. A texture of 512 × 256 texels takes 0.7 MB, four times a compressed one, and the largest, 4,096 × 2,048, takes 45 MB.
+- Download: the step loads with the first plan that asks for group cards. It takes about 12 KB after Brotli on the job workers and 2 KB on the sketch's thread. The read code takes 1 KB on the thread that draws, and loads with the first read.
+
+<details>
+<summary>Technical details: how the engine reads the maps</summary>
+
+- The thread that draws reads a texture's first level into 8-bit RGBA, rows from the top. An RGBA8 texture copies straight out. Every other format, a KTX2 file's compressed one too, draws into an RGBA8 target first.
+- A texture in sRGB, such as a base color map, reads as sRGB bytes. A linear texture, such as a normal map, reads as linear bytes, with no conversion.
+- A read waits until the texture's full mip chain is on the GPU. A texture whose largest levels the memory budget dropped reads at the size that the GPU holds.
+- At most two reads start in one frame. In each frame, the thread that draws copies out at most 2 MiB of texels. So a large map spreads its copy over a few frames.
+- On a cross-origin isolated page, the texels go to shared memory, and plans that wait for one texture share one read. A read that gets no answer within 1,200 frames fails, and the levels thin the cards.
+- The engine keeps textures of one size in a texture array. The first texture of a size makes an array of up to four layers, at most 8 MiB. So the Island's crowns, whose generated textures are 256 × 256 or 512 × 256 texels, each added 1.4 to 2.8 MB of GPU memory.
+- On the Island's crowns, the levels match the asset tool's card for card. Their cover from the side and from 30 degrees above lies within 4 points of the asset tool's. Drawn on the GPU, each level covers 93% to 115% of the full crown's pixels.
+
+</details>
 
 ## Cluster levels
 

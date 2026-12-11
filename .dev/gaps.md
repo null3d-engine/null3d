@@ -27,6 +27,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Scene inputs that custom materials do not read (E1217). docs/api/materials.md.
 - Wind: layered and volume grids; High and Ultra use the flat 128 and 256 grids. docs/api/wind.md.
 - Anisotropy in a surface function (needs the tangent frame). docs/shaders/surface-functions.md.
+- Group cards for leaf cards made in code, in hold mode and in replays. No frame draws before the held one, so the engine reads no texels, and the levels thin the cards. docs/concepts/lod.md, docs/api/geometry.md. Give the crown group cards with the asset tool, or plan them in live mode.
 - A view's `screenToRay` uses the view camera of the last frame that ran, not the frame on screen at the pointer event. A click during a fast turn of a view's camera can land up to one frame of motion away. docs/guides/multiple-views.md.
 - `assets impostor` reads base color factors, PNG and JPEG base color textures, the alpha mode and cutoff, and double-sidedness. A part that needs more, such as a leaf atlas's cells, bakes in the sketch. docs/api/impostors.md, docs/cli/null3d.md.
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.

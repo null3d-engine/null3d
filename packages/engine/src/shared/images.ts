@@ -195,6 +195,11 @@ export class ImageTable {
 	/** Asks the sketch thread for a set of the builds of a template that load on first use. */
 	askBuilds: (template: number, set: number) => void = () => {};
 	/**
+	 * Hands the sketch thread the texels of a texture's first level that a draw list read
+	 * (`ReadImage`), under the read's id, or why the read failed.
+	 */
+	sendTexels: TexelsReceiver = () => {};
+	/**
 	 * The sets of each template's builds that the table asked for or that arrived, by their bits:
 	 * true once a set arrived, false while it is on its way, or why it failed to load.
 	 */
@@ -410,6 +415,7 @@ export class ImageTable {
 		// builds can reach the sketch's objects, so it goes too.
 		this.onPreload = undefined;
 		this.askBuilds = () => {};
+		this.sendTexels = () => {};
 	}
 }
 
@@ -431,6 +437,16 @@ export type BuildsSender = (template: number, set: number, builds: ShaderVariant
 /** Answers an ask of the thread that draws for a set of a template's builds. */
 export type BuildsAsker = (template: number, set: number) => void;
 
+/** The texels of a read of a texture's first level: 8-bit RGBA, row 0 first as stored. */
+export interface ReadTexelsResult {
+	width: number;
+	height: number;
+	data: Uint8Array;
+}
+
+/** Takes the texels of a read of a texture's first level under the read's id, or why it failed. */
+export type TexelsReceiver = (id: number, texels: ReadTexelsResult | string) => void;
+
 /**
  * A message that carries an image, a custom material's shader or features to preload to the
  * thread that draws.
@@ -446,6 +462,12 @@ type DrawingMessage =
 interface AskBuilds {
 	askBuilds: number;
 	set: number;
+}
+
+/** The message in which the thread that draws hands over the texels of a read, or its failure. */
+interface ReadTexels {
+	texels: number;
+	data: ReadTexelsResult | string;
 }
 
 /**
@@ -480,13 +502,17 @@ export function sendThrough(port: MessagePort): DrawingSenders {
 		else port.postMessage(message, transfer);
 	};
 	let answer: BuildsAsker = () => {};
+	let texels: TexelsReceiver = () => {};
 	port.onmessage = (event: MessageEvent<unknown>) => {
-		const data = event.data as ({ type?: string } & Partial<AskBuilds>) | null;
+		const data = event.data as
+			| ({ type?: string } & Partial<AskBuilds> & Partial<ReadTexels>)
+			| null;
 		if (held && data?.type === RECEIVING.type) {
 			for (const [message, transfer] of held) port.postMessage(message, transfer);
 			held = undefined;
 		}
 		if (data?.askBuilds !== undefined) answer(data.askBuilds, data.set ?? 0);
+		if (data?.texels !== undefined) texels(data.texels, data.data as ReadTexels['data']);
 		wakeWaiters();
 	};
 	return {
@@ -500,6 +526,9 @@ export function sendThrough(port: MessagePort): DrawingSenders {
 		sendPreload: (features) => port.postMessage({ preload: features } satisfies DrawingMessage),
 		onAskBuilds(handler) {
 			answer = handler;
+		},
+		onTexels(handler) {
+			texels = handler;
 		},
 	};
 }
@@ -552,6 +581,8 @@ export interface DrawingSenders {
 	sendPreload: PreloadSender;
 	/** Answers each ask of the thread that draws for a set of a template's builds. */
 	onAskBuilds(handler: BuildsAsker): void;
+	/** Takes the texels of each read of a texture that the thread that draws hands over. */
+	onTexels(handler: TexelsReceiver): void;
 }
 
 /**
@@ -573,6 +604,9 @@ export function drawingSenders(
 				onAskBuilds(handler) {
 					table.askBuilds = handler;
 				},
+				onTexels(handler) {
+					table.sendTexels = handler;
+				},
 			};
 }
 
@@ -590,6 +624,13 @@ export function receiveImages(port: MessagePort, table: ImageTable, slots: Int32
 	};
 	table.askBuilds = (template, set) =>
 		port.postMessage({ askBuilds: template, set } satisfies AskBuilds);
+	table.sendTexels = (id, data) =>
+		port.postMessage(
+			{ texels: id, data } satisfies ReadTexels,
+			typeof data === 'string' || !(data.data.buffer instanceof ArrayBuffer)
+				? []
+				: [data.data.buffer],
+		);
 	port.onmessage = (event: MessageEvent<DrawingMessage>) => {
 		const data = event.data;
 		if ('shader' in data) table.setShader(data.template, data.shader);
