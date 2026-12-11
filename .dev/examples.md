@@ -634,6 +634,7 @@ scene hands it.
 - The panel sets each volumetric layer's depth, the sea's cover and the clouds' size. The depth sliders set the layers' `thickness`, the cover sets the sea's and the towers' `coverage`, and the size slider divides each layer's `size`. The growth slider sets `growth` and `boil`, and it thins the sea and the storms after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
 - A turn of the hour dial holds. A clock set past the loop's end runs on through the night and the next day, and loops once it reaches the evening again.
 - The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
+- On a Mac with an Apple M5 Max in Chrome, at 1280 by 720, the demo holds 110 to 118 fps on WebGPU at High. Its clouds' pass takes 7.4 to 8.0 ms of the frame. On WebGL2 at Medium it holds 120 fps, with the whole frame's GPU time at 8.8 to 10.1 ms. The display runs at 120 Hz, and the figures are the stats overlay's readings 15 seconds after the start.
 
 ## The bounce-light demo's room
 

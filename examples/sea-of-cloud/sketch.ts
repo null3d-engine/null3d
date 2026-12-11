@@ -40,10 +40,10 @@ const TARGET = [-0.997, -0.08, 0] as const;
  */
 const CLOUD_STEPS = { low: 16, medium: 32, high: 48, ultra: 64 } as const;
 /**
- * A rough figure for the layered clouds' GPU time in each frame on a desktop at High, in ms, which
- * their budget reports. The engine does not read it.
+ * The layered clouds' GPU time in each frame on a desktop at High, in ms, which their budget
+ * reports. The engine does not read it. On a Mac at 1280 by 720 the clouds' pass took 7.4 to 8.0 ms.
  */
-const CLOUD_MS = 6;
+const CLOUD_MS = 7.5;
 /** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
 const CLOUD_FLOOR = 0.5;
 /**
