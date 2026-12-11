@@ -1,4 +1,4 @@
-# D-467: Every WebGL2 build that tests the WebGL2 define holds it
+# D-469: Every WebGL2 build that tests the WebGL2 define holds it
 
 Status: decided and built. The shader set gives the `WEBGL2` define to every WebGL2 build whose
 code tests it, and a test in the shader crate fails on a build that lacks it. The temporal resolve
