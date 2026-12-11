@@ -3,7 +3,8 @@
 // three states, in turns over several rounds. `clear` draws the sky without clouds, `still` holds
 // the camera still after its clouds have settled, and `turning` sweeps the camera's heading, which
 // keeps the march running in every frame. Each state reports the frame's GPU time and each pass's,
-// as medians per frame, so the clouds' cost is a state's time less the clear sky's.
+// as medians per frame, so the clouds' cost is a state's time less the clear sky's. `?cover=` passes
+// through to the sketch, which then stands a wall over that share of the view.
 import { createEngine, type FrameMetrics } from '@null3d/engine';
 import { progress, run } from './lib/result';
 
@@ -31,11 +32,10 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 run('cloud-cost', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	const engine = await createEngine({
-		canvas,
-		sketch: new URL('./sketches/cloud-grain-sketch.ts', import.meta.url),
-		maxPixelRatio: 1,
-	});
+	const sketch = new URL('./sketches/cloud-grain-sketch.ts', import.meta.url);
+	const cover = params.get('cover');
+	if (cover) sketch.searchParams.set('cover', cover);
+	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
 	await engine.firstFrame;
 	await engine.presetChecked;
 	const taken = new Map<State, Taken>(
