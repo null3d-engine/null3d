@@ -6,12 +6,16 @@
 // sprite templates test a fragment's alpha. Each has a permutation bit of its own, so the plain
 // mask's builds carry none of this code, and the builds of each load on first use.
 //
-// - Alpha to coverage (ALPHA_COVERAGE) fades the alpha from 0 at the cutoff to 1 over about a
-//   pixel, as three.js's `alphaToCoverage` fades it, and writes the faded alpha. MSAA turns it into
-//   the share of the pixel's samples that the fragment covers, so cut edges smooth as polygon
-//   edges do. A multisampled target without alpha, such as WebGPU's rg11b10ufloat scene color,
-//   cannot turn alpha into coverage. There the SAMPLE_MASK builds write the coverage through
-//   `sample_mask` themselves (`masked_fragment`).
+// - Alpha to coverage (ALPHA_COVERAGE) fades the alpha from 0 to 1 over about a pixel and writes
+//   the faded alpha. MSAA turns it into the share of the pixel's samples that the fragment
+//   covers, so cut edges smooth as polygon edges do. The material's row says where the fade
+//   starts: at the cutoff, as three.js's `alphaToCoverage` fades it, or half the fade below it,
+//   centered on the cutoff (Golus, "Anti-aliased Alpha Test"). A fade from the cutoff up takes
+//   half the alpha's change across the pixel off every alpha, so a far surface whose alpha
+//   changes within each pixel thins as it shrinks. The centered fade covers what a cut at the
+//   cutoff keeps, on average. A multisampled target without alpha, such as WebGPU's
+//   rg11b10ufloat scene color, cannot turn alpha into coverage. There the SAMPLE_MASK builds
+//   write the coverage through `sample_mask` themselves (`masked_fragment`).
 // - The alpha hash (ALPHA_HASH) keeps a fragment when its alpha reaches a threshold from a hash of
 //   its place on the mesh, three.js's `alphaHash` (Wyman and McGuire's hashed alpha test). The
 //   alpha then sets the share of the surface that draws, and the pattern stays on the mesh as it
@@ -26,10 +30,13 @@ const MIN_FADE: f32 = 1e-4;
 const ALPHA_HASH_SCALE: f32 = 0.05;
 
 /// How much of the pixel a fragment of alpha to coverage covers, from 0, where the caller discards
-/// it, to 1: its `alpha` faded over `fade`, the alpha's change across the pixel, from `cutoff` up,
-/// by a smooth step.
-fn alpha_coverage(alpha: f32, fade: f32, cutoff: f32) -> f32 {
-    return smoothstep(cutoff, cutoff + max(fade, MIN_FADE), alpha);
+/// it, to 1: its `alpha` faded by a smooth step over `fade`, the alpha's change across the pixel.
+/// The step starts `shift` of the fade below `cutoff`: 0 starts it at the cutoff, and one half
+/// centers it there.
+fn alpha_coverage(alpha: f32, fade: f32, cutoff: f32, shift: f32) -> f32 {
+    let width = max(fade, MIN_FADE);
+    let start = cutoff - shift * width;
+    return smoothstep(start, start + width, alpha);
 }
 
 /// A hash from 0 to 1 of a cell of the mesh's space, given by its whole coordinates. It is the

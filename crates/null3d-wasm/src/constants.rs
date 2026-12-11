@@ -1329,6 +1329,7 @@ pub fn typescript() -> String {
                     "LIGHT_MAP_MIN_RADIANCE",
                     param::LIGHT_MAP_MIN_RADIANCE as u32,
                 ),
+                ("ALPHA_COVERAGE_SHIFT", param::ALPHA_COVERAGE_SHIFT as u32),
                 ("LIGHT_MAP_BAKE_SCALE", param::LIGHT_MAP_BAKE_SCALE as u32),
                 ("ENV_INTENSITY", param::ENV_INTENSITY as u32),
                 ("UV_U", param::UV_U as u32),

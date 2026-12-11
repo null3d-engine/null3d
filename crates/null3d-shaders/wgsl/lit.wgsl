@@ -2728,7 +2728,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w);
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
     if coverage <= 0.0 {
         discard;
     }
@@ -2848,7 +2848,7 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, fwidth(s.alpha), material_row.emissive.w);
+    let coverage = alpha_coverage(s.alpha, fwidth(s.alpha), material_row.emissive.w, material_row.coverage_shift);
     if coverage <= 0.0 {
         discard;
     }
@@ -3141,7 +3141,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    if alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w) < 1.0 {
+    if alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0 {
         discard;
     }
 #else ifdef ALPHA_MASK

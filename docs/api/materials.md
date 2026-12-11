@@ -266,7 +266,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `vertexColors` | Both | false | Multiplies the base color by the mesh's vertex colors, on meshes that have them. [Geometry](geometry.md) makes meshes with colors |
 | `flatShading` | Standard | false | Lights each triangle with the normal of its face, so the mesh looks faceted |
 | `alphaMode` | Both | `'opaque'` | How the material uses its alpha: `'opaque'`, `'mask'`, `'hash'` or `'blend'`. See [Alpha modes](#alpha-modes) |
-| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges. See [Alpha to coverage](#alpha-to-coverage) |
+| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges, and `'centered'` keeps the cover of far foliage. See [Alpha to coverage](#alpha-to-coverage) |
 | `blending` | Both | `'normal'` | With the `blend` alpha mode, how the surface meets what lies behind it: `'normal'`, `'additive'`, `'multiply'` or `'weighted'`. See [Blending](#blending) |
 | `depthWrite` | Both | true | False writes no depth, so the surface hides nothing that draws after it |
 | `depthTest` | Both | true | False draws the surface whatever lies in front of it. It then writes no depth either |
@@ -329,6 +329,8 @@ A masked surface's cut edges are as smooth as its outer edges, as `alphaToCovera
 
 This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
 
+The fade starts at `alphaCutoff`, as three.js's does. Where a surface's alpha changes within each pixel, that fade covers less than a cut at the cutoff keeps. A far crown reads several texels of its leaf map in each pixel, so it thins as it shrinks. `alphaToCoverage: 'centered'` centers the fade on the cutoff instead (Ben Golus, "Anti-aliased Alpha Test"). Each pixel then covers what the cut keeps, on average, so far foliage keeps the cover that it has near. The far cards of [`@null3d/impostors`](impostors.md) take it. The setting is a value of the material, so it loads no shader builds of its own.
+
 On WebGPU, where the scene's colors have no alpha channel, the shader sets the covered samples itself, with the same look.
 
 The first such material loads the shader builds of alpha to coverage, and the first hashed material those of the hash. To load them before the first frame instead, list `'coverage'` and `'hash'` in `createEngine`'s `preload` option.
@@ -336,9 +338,11 @@ The first such material loads the shader builds of alpha to coverage, and the fi
 A [custom material](materials.md#custom-materials) takes both, but only where its WGSL sets or reads the surface's `alpha`. Such a material's shadow caster and motion build run that alpha too, so its shadow and its motion keep the mask's holes. WGSL that never names the alpha throws [E1217](../errors/E1217.md) for `alphaToCoverage` and for the `hash` mode, and it casts its mesh's whole shape.
 
 ```ts
-// sketch.ts: grass cards whose cut edges MSAA smooths, and a fence with hard pixel edges.
+// sketch.ts: grass cards whose cut edges MSAA smooths, a fence with hard pixel edges, and
+// leaves that keep their cover far away.
 const grass = materials.standard({ map: grassTexture, alphaMode: 'mask', alphaCutoff: 0.5 });
 const fence = materials.standard({ map: fenceTexture, alphaMode: 'mask', alphaToCoverage: false });
+const leaves = materials.standard({ map: leafTexture, alphaMode: 'mask', alphaToCoverage: 'centered' });
 ```
 
 ## Invisible surfaces that hide

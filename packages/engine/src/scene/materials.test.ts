@@ -61,6 +61,7 @@ import {
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
 	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
+	MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
 	MATERIAL_PARAM_ANISOTROPY_ROTATION,
@@ -148,6 +149,7 @@ const WIDTHS = new Map([
 	[MATERIAL_PARAM_OCCLUSION_STRENGTH, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_INTENSITY, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE, 1],
+	[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, 1],
 	[MATERIAL_PARAM_LIGHT_MAP_SCALE, 2],
 	[MATERIAL_PARAM_LIGHT_MAP_OFFSET, 2],
@@ -1506,6 +1508,32 @@ describe('Material.set', () => {
 		]);
 	});
 
+	test("centers the alpha-to-coverage fade on the cutoff for 'centered' alone", () => {
+		const { features, table, materials } = fakeCore();
+		const shift = (id: number) => table[id - 1]?.[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT];
+		materials.standard({ alphaMode: 'mask', alphaToCoverage: 'centered' });
+		materials.unlit({ alphaMode: 'mask', alphaToCoverage: 'centered' });
+		materials.standard({ alphaMode: 'mask' });
+		materials.standard({ alphaMode: 'mask', alphaToCoverage: true });
+		// A surface that does not mask fades nothing, so the setting writes no shift there.
+		materials.standard({ alphaMode: 'blend', alphaToCoverage: 'centered' });
+		expect(features.slice(0, 2)).toEqual([
+			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_TO_COVERAGE,
+			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_TO_COVERAGE,
+		]);
+		expect([1, 2, 3, 4, 5].map(shift)).toEqual([0.5, 0.5, 0, 0, 0]);
+		expect(
+			thrown(() =>
+				materials.standard({
+					alphaMode: 'mask',
+					alphaToCoverage: 'center' as unknown as 'centered',
+				}),
+			).message,
+		).toStartWith(
+			`E1217: materials.standard() got the alphaToCoverage "center"; it takes true, false or 'centered'.`,
+		);
+	});
+
 	test('writes the alpha cutoff when created and when set, within 0 to 1', () => {
 		const { table, materials } = fakeCore();
 		const leaves = materials.unlit({ alphaMode: 'mask', alphaCutoff: 0.3 });
@@ -2030,7 +2058,7 @@ describe('materials.shader', () => {
 	});
 
 	test('cuts its shape only where the WGSL sets or reads the surface alpha', () => {
-		const { features, shadings, materials } = fakeCore();
+		const { features, shadings, table, materials } = fakeCore();
 		const wgsl = compiledMaterial();
 		const hashed = thrown(() => materials.shader({ wgsl, alphaMode: 'hash' }));
 		expect(hashed.code).toBe('E1217');
@@ -2043,17 +2071,29 @@ describe('materials.shader', () => {
 		expect(covered.message).toStartWith(
 			"E1217: materials.shader() got alphaToCoverage, but its WGSL never sets or reads the surface's alpha",
 		);
+		const centered = thrown(() =>
+			materials.shader({ wgsl, alphaMode: 'mask', alphaToCoverage: 'centered' }),
+		);
+		expect(centered.message).toStartWith(
+			"E1217: materials.shader() got alphaToCoverage, but its WGSL never sets or reads the surface's alpha",
+		);
 		expect(shadings).toEqual([]);
 		// WGSL that names the alpha has the builds, which its caster and its motion cut by too.
 		const naming = { ...compiledMaterial(), alpha: true };
 		materials.shader({ wgsl: naming, alphaMode: 'hash' });
 		materials.shader({ wgsl: naming, alphaMode: 'mask', alphaToCoverage: true });
+		materials.shader({ wgsl: naming, alphaMode: 'mask', alphaToCoverage: 'centered' });
+		const covers =
+			MATERIAL_FEATURE_ALPHA_MASK |
+			MATERIAL_FEATURE_ALPHA_TO_COVERAGE |
+			MATERIAL_FEATURE_CASTER_COVERAGE;
 		expect(features).toEqual([
 			MATERIAL_FEATURE_ALPHA_MASK | MATERIAL_FEATURE_ALPHA_HASH | MATERIAL_FEATURE_CASTER_COVERAGE,
-			MATERIAL_FEATURE_ALPHA_MASK |
-				MATERIAL_FEATURE_ALPHA_TO_COVERAGE |
-				MATERIAL_FEATURE_CASTER_COVERAGE,
+			covers,
+			covers,
 		]);
+		// The centered fade is a value of the row alone, so it takes no build of its own.
+		expect(table.map((row) => row[MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT])).toEqual([0, 0, 0.5]);
 	});
 
 	test('refuses a coverage function without the cutoff its caster tests', () => {

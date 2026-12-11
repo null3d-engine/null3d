@@ -31,7 +31,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `displacementMap`, `displacementScale`, `displacementBias` | The same names | Shadows, the depth prepass and the culling bounds follow the moved vertices. Without a normal or bump map, the engine also bends the normals by the map's slope. |
 | `alphaMap` | Alpha in the alpha channel of `map`, or a surface function | three.js reads the alpha map's green channel. The [alpha map recipe](#alpha-maps) samples it. |
 | `transparent: true`, `opacity` | `alphaMode: 'blend'`, `opacity` | Blended objects draw after the opaque ones, farthest first. |
-| `alphaTest` | `alphaMode: 'mask'`, `alphaCutoff` | Pass the `alphaTest` value as `alphaCutoff`. The cut edges are smooth by default. `alphaToCoverage: false` gives hard edges. |
+| `alphaTest` | `alphaMode: 'mask'`, `alphaCutoff` | Pass the `alphaTest` value as `alphaCutoff`. The cut edges are smooth by default. `alphaToCoverage: false` gives hard edges, and `alphaToCoverage: 'centered'` keeps the cover of far foliage. |
 | `alphaHash` | `alphaMode: 'hash'` | The alpha sets the share of the surface that draws. The noise pattern differs from three.js's. |
 | `side: DoubleSide` | `doubleSided: true` | Fixed when you create the material. |
 | `side: BackSide` | Flip the geometry | Reverse each triangle's indices and negate the normals in `geometry.fromArrays`. |

@@ -61,7 +61,7 @@ Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-map
 | Texture maps | A shader variant that samples maps, and another for a normal map on a mesh with tangents |
 | `vertexColors` | A shader variant that reads the mesh's colors, on meshes that have them |
 | `alphaMode: 'mask'` or `'hash'` | A shader variant that drops the fragments whose alpha fails its test |
-| `alphaToCoverage` | A shader variant that fades the masked alpha over a pixel, and on WebGPU writes the covered samples, beside the pipeline's MSAA state |
+| `alphaToCoverage` | A shader variant that fades the masked alpha over a pixel, and on WebGPU writes the covered samples, beside the pipeline's MSAA state. `'centered'` moves the fade by a value of the material and adds no variant |
 | `alphaMode: 'blend'`, `blending` | The pipeline's blend state, and the transparent pass |
 | `transmission` | A shader variant that samples a copy of the opaque objects' colors, and the transparent pass |
 | `diffuseTransmission` | A shader variant that lights the surface's back too, and lets that light through to its front |
@@ -94,7 +94,9 @@ The mask and hash alpha modes.
 
 The shader that drops fragments costs more than one that never does: a GPU cannot always test depth before it runs such a shader. Tile GPUs, as in phones and Apple's chips, also lose part of their hidden-surface removal. So only masked and hashed materials draw with that variant. The cutoff is a value, and `set({ alphaCutoff })` changes it at no cost.
 
-`alphaToCoverage`, on by default, smooths a mask's cut edges with MSAA. The masked alpha fades over about one pixel above the cutoff, and MSAA covers that share of each edge pixel's samples. The first such material loads extra shader builds; list `'coverage'` in `createEngine`'s `preload` option to load them before play ([Alpha to coverage](../api/materials.md#alpha-to-coverage)). Without MSAA, alpha to coverage is a plain mask.
+`alphaToCoverage`, on by default, smooths a mask's cut edges with MSAA. The masked alpha fades over about one pixel above the cutoff, and MSAA covers that share of each edge pixel's samples. `alphaToCoverage: 'centered'` centers the fade on the cutoff, so far foliage keeps the cover that it has near.
+
+The first such material loads extra shader builds; list `'coverage'` in `createEngine`'s `preload` option to load them before play ([Alpha to coverage](../api/materials.md#alpha-to-coverage)). Without MSAA, alpha to coverage is a plain mask.
 
 <details>
 <summary>Technical details: alpha to coverage on each path</summary>

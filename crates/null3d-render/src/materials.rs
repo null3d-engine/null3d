@@ -753,6 +753,11 @@ pub mod param {
     /// the material's `lightMapMinRadiance` divided by the bake's scale, or 0 for no floor. It
     /// shares the volume's vec4f with the two map layers.
     pub const LIGHT_MAP_MIN_RADIANCE: usize = 74;
+    /// Where alpha to coverage starts its fade below the cutoff, as a share of the fade's width:
+    /// 0 fades from the cutoff up, as three.js does, and one half centers the fade on the cutoff,
+    /// so a surface whose alpha changes within each pixel keeps the cover that a cut gives it. It
+    /// shares the volume's vec4f with the two map layers and the least radiance.
+    pub const ALPHA_COVERAGE_SHIFT: usize = 75;
     /// The scale of the light map's light that its file carries, apart from the material's
     /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
     /// texel with the black threshold at this scale, as the pixel probe does.
@@ -809,6 +814,7 @@ pub mod param {
             | OCCLUSION_STRENGTH
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
+            | ALPHA_COVERAGE_SHIFT
             | EMISSIVE_INTENSITY
             | ENV_INTENSITY
             | REFLECTANCE
@@ -2608,6 +2614,8 @@ mod tests {
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
         // A light map with no least radiance draws every texel as the file holds it.
         assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
+        // Alpha to coverage fades from the cutoff up, as three.js's does.
+        assert_eq!(row[param::ALPHA_COVERAGE_SHIFT], 0.0);
         assert_eq!(row[param::FLAGS], 0.0);
         assert_eq!(row[param::EMISSIVE_INTENSITY], 1.0);
         assert_eq!(&row[param::UV_U..param::UV_U + 3], &[1.0, 0.0, 0.0]);
@@ -2692,6 +2700,7 @@ mod tests {
             (param::ANISOTROPY_ROTATION, 1),
             (param::DISPERSION, 1),
             (param::LIGHT_MAP_MIN_RADIANCE, 1),
+            (param::ALPHA_COVERAGE_SHIFT, 1),
             (param::LIGHT_MAP_BAKE_SCALE, 1),
         ];
         // Each map of the slots from the second up keeps the two rows of its transform apart from
