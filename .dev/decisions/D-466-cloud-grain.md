@@ -201,6 +201,9 @@ Rejected:
   therefore show the first frame's march, with one place in each pixel and one start.
 - Drifting clouds never settle. A sky at the default cloud speed therefore costs the turning figure
   in every frame: 2.69 ms against 1.18 ms before, on High.
+- Each step adds only the light its length can hold, so 32 and 48 steps draw nearly the same clouds.
+  The steps test's floors fell to half of the new figures, a mean of 0.0003 per channel. A page drawn
+  twice gives the same pixels, so the floors still catch an Ultra tier that draws High's march.
 - The cloud and sky pictures, and the demos whose skies draw clouds, were drawn again. Scenes lit
   by a sky of marched clouds draw 3 to 7 levels darker where the sky lights most.
 - `?cloud-reference` is a development switch: [Debugging](../../docs/guides/debugging.md) lists
