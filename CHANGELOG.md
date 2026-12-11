@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.2.9 - 2026-12-11
+
+### Features
+
+#### @null3d/baked-light
+
+- Harden the pipeline and extract the format contract ([#818](https://github.com/null3d-engine/null3d/pull/818), [5b19f43c4](https://github.com/null3d-engine/null3d/commit/5b19f43c41b4e297416d36fdf6885ab74c7d069d))
+
+#### @null3d/wind
+
+- Add long gusts that blow from a new direction and plants that spring back ([#817](https://github.com/null3d-engine/null3d/pull/817), [c5d0f2f56](https://github.com/null3d-engine/null3d/commit/c5d0f2f56dad5de1f5fbb2aa9ccbb5417b42535c))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Average the volumetric clouds over frames so distant edges show no grain ([#834](https://github.com/null3d-engine/null3d/pull/834), [e8195e2f3](https://github.com/null3d-engine/null3d/commit/e8195e2f371c7bafa381229e6a5305d1a6a8170e))
+- End the sketch's panorama child so no worker outlives destroy ([#828](https://github.com/null3d-engine/null3d/pull/828), [3920d619e](https://github.com/null3d-engine/null3d/commit/3920d619e37b333b293d9638eafd4731f73dae49))
+- Stop the shadow tiles reading a row past a full scene ([#824](https://github.com/null3d-engine/null3d/pull/824), [f61efbc1d](https://github.com/null3d-engine/null3d/commit/f61efbc1dea11398ef40ca084b03897e65a7e61b))
+- Light the physical sky's volumetric clouds as the flat layer ([#820](https://github.com/null3d-engine/null3d/pull/820), [45e539296](https://github.com/null3d-engine/null3d/commit/45e539296bc807b33ff07cd104dbc474611ddeb0))
+- Keep ambient occlusion's light in a picture one texel across ([#814](https://github.com/null3d-engine/null3d/pull/814), [98c7155a4](https://github.com/null3d-engine/null3d/commit/98c7155a4535e2b64aad8e32f45714ad4d9ad887))
+- Keep ambient occlusion's samples on flat surfaces ([#789](https://github.com/null3d-engine/null3d/pull/789), [379844784](https://github.com/null3d-engine/null3d/commit/37984478410ebe403adddf20914d4d1396b2e963))
+- Keep shadow lookups off the receiver's own face, for spot, point and sun lights ([#788](https://github.com/null3d-engine/null3d/pull/788), [19c666d5c](https://github.com/null3d-engine/null3d/commit/19c666d5c28a406065a9ccd2f21950fa0903fc66))
+
+#### @null3d/baked-light
+
+- Report the byte-8 floor and the probe's floored radiance ([#819](https://github.com/null3d-engine/null3d/pull/819), [50246a97f](https://github.com/null3d-engine/null3d/commit/50246a97f24b3d9a20bc7fe32c2cee77e46b8b8b))
+
+#### @null3d/cli
+
+- Check compatibility words on a compatibility-only device and reject an empty recording ([#833](https://github.com/null3d-engine/null3d/pull/833), [72a0b0255](https://github.com/null3d-engine/null3d/commit/72a0b0255a066c6356b6d43debb2271679ba190c))
+
+#### Examples
+
+- End the three.js warm-up waits within their limits ([#830](https://github.com/null3d-engine/null3d/pull/830), [f78821e4f](https://github.com/null3d-engine/null3d/commit/f78821e4fa413846d5a8481dabca7c8412d84e9a))
+- Keep the subsurface tea light out of the jade, the soap and the candles ([#786](https://github.com/null3d-engine/null3d/pull/786), [f004efaff](https://github.com/null3d-engine/null3d/commit/f004efaffd1ab4aadf185d52af8e50ea006f4d10))
+
+#### Repository and tooling
+
+- Fail a picture whose colors move as a whole ([#816](https://github.com/null3d-engine/null3d/pull/816), [9226e9cae](https://github.com/null3d-engine/null3d/commit/9226e9caef53b2654c5f776edf4b4260695e5faf))
+
+### Performance
+
+#### Other parts
+
+- **lightmap:** Draw the probe page with only the captures it reads ([#821](https://github.com/null3d-engine/null3d/pull/821), [dac5344e2](https://github.com/null3d-engine/null3d/commit/dac5344e2096b684513a15489be55436d703ef65))
+
+### Documentation
+
+- Correct the light-map units, the sky figure and two picture records ([#829](https://github.com/null3d-engine/null3d/pull/829), [c6761bed3](https://github.com/null3d-engine/null3d/commit/c6761bed3e1e94428395829e955d3dbd0ead1943))
+- Restore the split Safari note and state the worker runs' conditions ([#827](https://github.com/null3d-engine/null3d/pull/827), [2f4d59401](https://github.com/null3d-engine/null3d/commit/2f4d59401acba14fc65f329c2e018bfc7e40f6ca))
+- Give the sky map's memory and the light shafts picture their real figures ([#826](https://github.com/null3d-engine/null3d/pull/826), [9ad7d9e5a](https://github.com/null3d-engine/null3d/commit/9ad7d9e5a5ea67854463415e46c49f0351f46a11))
+
+### Tests
+
+#### Examples
+
+- Close the warm-up test's two guard gaps ([#831](https://github.com/null3d-engine/null3d/pull/831), [2231feda1](https://github.com/null3d-engine/null3d/commit/2231feda1412eed971570099557508aed47ceea1))
+
+#### Other parts
+
+- **lightmap:** Store the channels page's real setup times ([#823](https://github.com/null3d-engine/null3d/pull/823), [8bdac5879](https://github.com/null3d-engine/null3d/commit/8bdac5879a940f9fd7ef4beb81865f3555cc14f7))
+- **lightmap:** Draw the channels materials page with only the frames it reads ([#822](https://github.com/null3d-engine/null3d/pull/822), [c51fbf1e6](https://github.com/null3d-engine/null3d/commit/c51fbf1e6e9a5d59b066883d527a6080e0d2080d))
+- **taa:** Hold the render scale and turn the governor off in the TAA motion sketch ([#815](https://github.com/null3d-engine/null3d/pull/815), [e08f76ff5](https://github.com/null3d-engine/null3d/commit/e08f76ff57bc6ec2677b942ca42deafa2e8b07d1))
+
+#### Repository and tooling
+
+- Accept the Linux night-town frame and its machine spread ([#825](https://github.com/null3d-engine/null3d/pull/825), [a327042ad](https://github.com/null3d-engine/null3d/commit/a327042ad1e75370230fea9505edf716c9d9739c))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.8...0.2.9
+
 ## 0.2.8 - 2026-12-09
 
 ### Features
