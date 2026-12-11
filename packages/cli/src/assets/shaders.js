@@ -14,6 +14,13 @@ import {
 	KHRMaterialsTransmission,
 } from '@gltf-transform/extensions';
 
+/**
+ * The vertex attribute that holds each vertex's card record in a list of leaf cards: the anchor
+ * that its card grows and shrinks about, in the units of the positions, then its card's rank. The
+ * engine reads it as the vertex record.
+ */
+export const CARD_ATTRIBUTE = '_CARD';
+
 /** The asset field that holds the list, beside the engine's other fields in `asset.extras`. */
 export const NULL3D_SHADERS = 'NULL3D_shaders';
 
@@ -29,6 +36,7 @@ export const ASSET_PERMUTATIONS = /** @type {const} */ ([
 	'VERTEX_TANGENT',
 	'SKIN',
 	'MORPH',
+	'CARDS',
 	'TRANSMISSION',
 	'LOD_FADE',
 	'COAT_SHEEN',
@@ -45,6 +53,7 @@ export const ASSET_SHADER_FILES = /** @type {const} */ ([
 	'lod_fade',
 	'morph',
 	'skinning',
+	'cards',
 	'transmission',
 	'coat_sheen',
 ]);
@@ -176,8 +185,26 @@ function formatOf(prim, morph) {
 		.filter(([attribute]) => prim.getAttribute(attribute) !== null)
 		.map(([, name]) => name);
 	if (morph) held.push('morph');
+	if (holdsCards(prim)) held.push('cards');
 	return held.join('+');
 }
+
+/**
+ * True for a primitive whose vertices hold their leaf cards' records, which the engine's mesh
+ * shaders thin the cards by.
+ *
+ * @param {import('@gltf-transform/core').Primitive} prim
+ */
+const holdsCards = (prim) => prim.getAttribute(CARD_ATTRIBUTE) !== null;
+
+/**
+ * True for a primitive whose cards the engine thins: one with card records whose material does
+ * not blend. The engine sorts blended draws on the CPU and draws their cards whole.
+ *
+ * @param {import('@gltf-transform/core').Primitive} prim
+ * @param {import('@gltf-transform/core').Material | null} material
+ */
+const thinsCards = (prim, material) => holdsCards(prim) && material?.getAlphaMode() !== 'BLEND';
 
 /**
  * The template that draws a primitive, as the engine picks it from the material and the mesh:
@@ -212,6 +239,7 @@ function needsOf({ prim, material, skinned, fades }) {
 	const files = [];
 	const morph = prim.listTargets().length > 0;
 	const masked = material?.getAlphaMode() === 'MASK';
+	const cards = thinsCards(prim, material);
 	if (prim.getAttribute('COLOR_0') !== null) bits.push('VERTEX_COLOR');
 	if (masked) bits.push('ALPHA_MASK');
 	// The core reads the mesh's tangents in the maps template alone, where a normal map draws.
@@ -223,11 +251,13 @@ function needsOf({ prim, material, skinned, fades }) {
 		bits.push('VERTEX_TANGENT');
 	if (skinned) bits.push('SKIN');
 	if (morph) bits.push('MORPH');
+	if (cards) bits.push('CARDS');
 	if (transmits(material)) bits.push('TRANSMISSION');
 	if (fades) bits.push('LOD_FADE');
 	if (layered(material)) bits.push('COAT_SHEEN');
 	if (skinned) files.push('skinning');
 	if (morph) files.push('morph');
+	if (cards) files.push('cards');
 	// A masked material's edges fade by alpha to coverage on a page that draws with MSAA, as the
 	// engine's materials from glTF files do by default.
 	if (masked) files.push('cutout', 'coverage');
@@ -363,6 +393,7 @@ export const PERMUTATION_BITS = /** @type {const} */ ({
 	SKIN: 64,
 	MORPH: 128,
 	VERTEX_TANGENT: 512,
+	CARDS: 1 << 18,
 	PREPASS: 4096,
 	CASTER_OFFSET: 16384,
 	LOD_FADE: 1 << 19,
@@ -384,11 +415,18 @@ export const STATE_BITS = /** @type {const} */ ({
 	ALPHA_TO_COVERAGE: 512,
 });
 
+/** The format bit of the vertex record: a mesh's morph data, or its leaf cards' records. */
+export const MORPH_FORMAT_BIT = 1 << 27;
+
+/** The format bit that marks a vertex record as the records of leaf cards. */
+export const CARDS_FORMAT_BIT = 1 << 29;
+
 /**
  * Each vertex attribute in vertex order, as `vertex::ATTRIBUTES` of
  * `crates/null3d-gpu/src/drawlist.rs` gives it: its glTF name, its format bit (0 for one that
  * every format has), the first bit of its type field, and its types by the field's value. A test
- * keeps each the engine's.
+ * keeps each the engine's. The last is the vertex record, which a list of leaf cards fills with
+ * its card records, as floats or plain 16-bit integers.
  */
 export const VERTEX_ATTRIBUTES = /** @type {const} */ ([
 	['POSITION', 0, 6, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
@@ -399,10 +437,8 @@ export const VERTEX_ATTRIBUTES = /** @type {const} */ ([
 	['COLOR_0', 8, 22, [0, 1, 3]],
 	['JOINTS_0', 16, 24, [5, 7]],
 	['WEIGHTS_0', 32, 25, [0, 1, 3]],
+	[CARD_ATTRIBUTE, MORPH_FORMAT_BIT, 28, [0, 7]],
 ]);
-
-/** The format bit of a mesh with morph targets, whose values are floats alone. */
-export const MORPH_FORMAT_BIT = 1 << 27;
 
 /**
  * The vertex type of each glTF component type, as `vertex::Type` of
@@ -422,12 +458,14 @@ export const VERTEX_TYPES = /** @type {const} */ ({
  * and the type field of each attribute's stored type. The engine keeps a glTF file's component
  * types, so a quantized mesh draws with another pipeline than a float one. An integer attribute
  * reads as fractions where its accessor is normalized, which glTF demands of the attributes that
- * the engine always reads so: the normals, tangents, colors and weights.
+ * the engine always reads so: the normals, tangents, colors and weights. A list of leaf cards
+ * holds its records in the vertex record, as floats or plain 16-bit integers.
  *
  * @param {import('@gltf-transform/core').Primitive} prim
  */
 export function vertexFormatOf(prim) {
 	let format = prim.listTargets().length > 0 ? MORPH_FORMAT_BIT : 0;
+	if (prim.getAttribute(CARD_ATTRIBUTE) !== null) format |= CARDS_FORMAT_BIT;
 	for (const [name, bit, shift, types] of VERTEX_ATTRIBUTES) {
 		const accessor = prim.getAttribute(name);
 		if (accessor === null) continue;
@@ -494,7 +532,11 @@ const BUILT_BITS =
 	PERMUTATION_BITS.ALPHA_MASK |
 	PERMUTATION_BITS.VERTEX_TANGENT |
 	PERMUTATION_BITS.SKIN |
-	PERMUTATION_BITS.MORPH;
+	PERMUTATION_BITS.MORPH |
+	PERMUTATION_BITS.CARDS;
+
+/** The bits of the mesh itself, which every template and pass that draws it keeps. */
+const MESH_BITS = PERMUTATION_BITS.SKIN | PERMUTATION_BITS.MORPH | PERMUTATION_BITS.CARDS;
 
 /**
  * The pipelines that a draw needs, as the engine's core keys them, in each pass: the camera's
@@ -535,7 +577,7 @@ export function pipelineKeysOf(
 	let depthWrite = !blends;
 	if (materials === 'unlit') {
 		template = uv0 && baseMap ? 'unlit_map' : 'unlit';
-		permutation &= PERMUTATION_BITS.SKIN | PERMUTATION_BITS.MORPH;
+		permutation &= MESH_BITS;
 		blends = false;
 		doubleSided = false;
 		depthWrite = true;
@@ -586,7 +628,8 @@ export function pipelineKeysOf(
 		keyText(
 			cutout,
 			(doubleSided ? 0 : PERMUTATION_BITS.CASTER_OFFSET) |
-				(masked ? masked | (permutation & PERMUTATION_BITS.VERTEX_COLOR) : 0),
+				(masked ? masked | (permutation & PERMUTATION_BITS.VERTEX_COLOR) : 0) |
+				(permutation & PERMUTATION_BITS.CARDS),
 			doubleSided ? STATE_BITS.CULL_NONE : STATE_BITS.CULL_FRONT,
 			format,
 		),
@@ -597,7 +640,7 @@ export function pipelineKeysOf(
 	const depthTemplate = (depthState) =>
 		keyText(
 			'shadow_depth',
-			PERMUTATION_BITS.PREPASS | (permutation & PERMUTATION_BITS.SKIN),
+			PERMUTATION_BITS.PREPASS | (permutation & (PERMUTATION_BITS.SKIN | PERMUTATION_BITS.CARDS)),
 			depthState,
 			format,
 		);

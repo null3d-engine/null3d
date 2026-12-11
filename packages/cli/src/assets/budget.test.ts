@@ -62,6 +62,7 @@ import { encodePixels } from './encoder.js';
 import { lodOf } from './lod-extension.js';
 import { glTFIO } from './pipeline.js';
 import {
+	CARDS_FORMAT_BIT,
 	drawsOf,
 	MORPH_FORMAT_BIT,
 	PERMUTATION_BITS,
@@ -430,10 +431,9 @@ describe('the pipeline keys of a draw', () => {
 		]);
 		expect(states.filter(([, same]) => !same)).toEqual([]);
 		const own: unknown[] = VERTEX_ATTRIBUTES.map(([, bit, shift, types]) => [bit, shift, types]);
-		expect(own).toEqual(
-			gpu.VERTEX_ATTRIBUTES.slice(0, -1).map(([bit, , shift, types]) => [bit, shift, types]),
-		);
+		expect(own).toEqual(gpu.VERTEX_ATTRIBUTES.map(([bit, , shift, types]) => [bit, shift, types]));
 		expect(gpu.VERTEX_ATTRIBUTES.at(-1)?.[0]).toBe(MORPH_FORMAT_BIT);
+		expect(gpu.VERTEX_CARDS).toBe(CARDS_FORMAT_BIT);
 		expect(VERTEX_TYPES).toEqual({
 			5126: { fraction: gpu.VERTEX_TYPE_F32, whole: gpu.VERTEX_TYPE_F32 },
 			5121: { fraction: gpu.VERTEX_TYPE_UNORM8, whole: gpu.VERTEX_TYPE_UINT8 },

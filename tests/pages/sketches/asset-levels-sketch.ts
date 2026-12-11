@@ -1,11 +1,12 @@
 // The asset tool's two level scenes, which the picture tests draw: `?scene=tree` loads a tree whose
 // crown is a list of separate leaf cards, and `?scene=grid` loads a flat grid whose texture repeats
-// across it. The tool builds both into levels. The tree's first lower level keeps half its cards and
-// grows them, and a large bias brings that switch near the camera, where the crown is big enough to
-// judge. The grid's coarsest level reports the slide of its texture coordinates: with the weight,
-// that error keeps the level out at a distance, and a finer one draws here, so the checker stays
-// square. The level files come from `tests/lib/asset-levels-scenes.ts`.
-import { defineSketch, type Mesh } from '@null3d/engine';
+// across it. The tool builds both into levels. The tree's crown thins its cards: a low threshold
+// thins it near the camera, where the crown is big enough to judge, to about two fifths of its
+// cards, which the first lower level draws, grown to keep the crown's cover. The grid's coarsest
+// level reports the slide of its texture coordinates: with the weight, that error keeps the level
+// out at a distance, and a finer one draws here, so the checker stays square. The level files come
+// from `tests/lib/asset-levels-scenes.ts`.
+import { defineSketch } from '@null3d/engine';
 import { AMBIENT, SUN } from '../../../bench/scenes/spec';
 
 const params = new URL(import.meta.url).searchParams;
@@ -17,18 +18,16 @@ const FILES = {
 } as const;
 
 /**
- * The threshold in pixels of each scene. The tree takes the most that the setting takes, so that a
- * level switches as near as the tool's errors allow: the card size is a level's error, so its own
- * switch lies where the tree stands a few pixels tall, and only a bias brings it closer. The grid
- * takes 12: its coarsest level's error of about 5.5 cm then switches in 1.42 m out, past the
- * camera's level distance of 1.23 m, to the grid's center less half its radius, so a finer level
- * draws. Without the texture coordinates in the error, that level reports under a millimeter and
- * switches in a few millimeters out, and the checker slides.
+ * The threshold in pixels of each scene. The tree's crown starts to thin where its median card
+ * spans the card-thinning setting's pixels times the threshold. Here a median card spans about 18
+ * pixels, so the tree's threshold keeps about two fifths of the cards: past the share where the
+ * level of seven tenths switches in, and short of the next level's. The grid takes 12: its
+ * coarsest level's error of about 5.5 cm then switches in 1.42 m out, past the camera's level
+ * distance of 1.23 m, to the grid's center less half its radius, so a finer level draws. Without
+ * the texture coordinates in the error, that level reports under a millimeter and switches in a
+ * few millimeters out, and the checker slides.
  */
-const THRESHOLD = { tree: 16, grid: 12 } as const;
-
-/** The tree's bias: about four times nearer, where the crown spans about 100 of the 640 pixels. */
-const TREE_BIAS = 4;
+const THRESHOLD = { tree: 2.4, grid: 12 } as const;
 
 export default defineSketch(async ({ scene, assets, post, quality }) => {
 	const name = (params.get('scene') ?? 'tree') as keyof typeof FILES;
@@ -39,11 +38,8 @@ export default defineSketch(async ({ scene, assets, post, quality }) => {
 	scene.setBackground('#60666e');
 	scene.createDirectionalLight(SUN);
 	scene.createAmbientLight(AMBIENT);
-	const loaded = scene.instantiate(await assets.loadGltf(file));
+	scene.instantiate(await assets.loadGltf(file));
 	if (name === 'tree') {
-		// The bias lands after the file's load, so the structure change that adds the tree applies
-		// it, as the asset scene's own level picture does.
-		(loaded.find('Crown') as Mesh | undefined)?.setLevelBias(TREE_BIAS);
 		scene.setActiveCamera(
 			scene.createPerspectiveCamera({
 				fov: 40,

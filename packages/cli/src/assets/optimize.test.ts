@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, type GLTF, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRDracoMeshCompression } from '@gltf-transform/extensions';
+import { CARD_PIXELS, cardLevelValue } from '@null3d/engine/cards-planner';
 import { MeshoptDecoder } from 'meshoptimizer';
 import {
 	bentGridGlb,
@@ -25,9 +26,11 @@ import {
 } from '../../../engine/src/scene/gltf-parse.ts';
 import { main } from '../cli.js';
 import { encodePng } from '../png.js';
+import { CROWN_CARDS, crownDocument } from './card-fixture.ts';
 import { buildClusterModel } from './cluster-fixture.js';
 import { encodeOnce, encoderPool } from './encoder-pool.js';
 import { glbBytes, readGltfFile } from './glb-patch.js';
+import { NULL3D_CARDS, planCardMeshes } from './levels.js';
 import { lodOf, MSFTLod } from './lod-extension.js';
 import { findModels, parseOptimizeArgs } from './optimize.js';
 import {
@@ -38,6 +41,7 @@ import {
 	refuseWhatTheEngineRefuses,
 } from './pipeline.js';
 import { reportLines, shownBytes } from './report.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 // Texture encodes take seconds each on a busy machine or a CI runner of four cores.
 setDefaultTimeout(scaledBudget(60_000));
@@ -698,6 +702,9 @@ describe('the command', () => {
 			bvh: 5000,
 		});
 		expect(parseOptimizeArgs(['a', 'b', '--bvh', '0']).options.bvh).toBe(0);
+		expect(parseOptimizeArgs(['a', 'b', '--lod']).options.cards).toBe(true);
+		expect(parseOptimizeArgs(['a', 'b', '--lod', '--no-cards']).options.cards).toBe(false);
+		expect(() => parseOptimizeArgs(['a', 'b', '--no-cards'])).toThrow('so it needs --lod');
 		expect(parseOptimizeArgs(['a', 'b']).options).toMatchObject({
 			simplify: 1,
 			simplifyError: 0.01,
@@ -860,22 +867,22 @@ describe('the level scenes that the pictures draw', () => {
 		expect([...card.files.keys()]).toEqual([]);
 		expect([...grid.files.keys()]).toHaveLength(1);
 		expect(readdirSync(at(LEVEL_SCENES.textures)).sort()).toEqual([...grid.files.keys()].sort());
-		// The tree's crown gets levels, and the first keeps half of its cards. Its card list holds a
-		// POSITION accessor of its own, because the kept cards grow about their middles, while the
-		// trunk's mesh shares the base's positions. A quantized file stores the errors in the
-		// mesh's integer steps, so the node's scale gives metres.
+		// The tree's crown thins its cards: its node names their size in the mesh's integer steps,
+		// and each level keeps a share of them on the base mesh's vertices. Its first level's error
+		// is the card size at which that level switches in, over that size's pixels.
 		const tree = glbJson(readFileSync(at(LEVEL_SCENES.cardTreeLod)));
-		const treeLevels = lodLevels(tree);
-		expect(treeLevels.errors.length).toBeGreaterThanOrEqual(1);
-		expect((treeLevels.errors[0] as number) * treeLevels.scale).toBeCloseTo(
-			Math.hypot(0.3, 0.3),
-			3,
+		const crownNode = tree.nodes.find((n: GLTF.INode) => n.extras?.[NULL3D_CARDS] !== undefined);
+		const cards = crownNode?.extras?.[NULL3D_CARDS] as { size: number; shares: number[] };
+		expect(cards.shares.length).toBeGreaterThanOrEqual(1);
+		const errors = crownNode.extras.NULL3D_lod_error as number[];
+		expect(errors[0]).toBeCloseTo(
+			cardLevelValue(cards.size, cards.shares[0] as number) / CARD_PIXELS,
+			6,
 		);
 		const base = tree.meshes.find((m: { name: string }) => m.name === 'crown');
 		const level = tree.meshes.find((m: { name: string }) => m.name === 'crown_lod1');
-		expect(base.primitives[0].attributes.POSITION).not.toBe(
-			level.primitives[0].attributes.POSITION,
-		);
+		expect(level.primitives[0].attributes).toEqual(base.primitives[0].attributes);
+		expect(base.primitives[0].attributes[CARD_ATTRIBUTE]).toBeDefined();
 		const trunk = tree.meshes.find((m: { name: string }) => m.name === 'trunk');
 		const trunkLevel = tree.meshes.find((m: { name: string }) => m.name === 'trunk_lod1');
 		expect(trunk.primitives[0].attributes.POSITION).toBe(
@@ -888,6 +895,94 @@ describe('the level scenes that the pictures draw', () => {
 		const gridLevels = lodLevels(bent);
 		expect(gridLevels.errors.length).toBeGreaterThanOrEqual(2);
 		expect(Math.max(...gridLevels.errors) * gridLevels.scale).toBeGreaterThan(0.02);
+	});
+});
+
+/** A crown of cut-out leaf cards on a trunk, and a floor of separate tiles, as input files. */
+const crownInput = join(scratch, 'crown.glb');
+const floorInput = join(scratch, 'floor.glb');
+writeFileSync(crownInput, await new NodeIO().writeBinary(crownDocument().doc));
+writeFileSync(floorInput, await new NodeIO().writeBinary(crownDocument({ floor: true }).doc));
+
+describe('the leaf card step', () => {
+	const input = crownInput;
+	const meters = planCardMeshes(crownDocument().doc).meshes.values().next().value?.meters ?? 0;
+	const options = { ...DEFAULT_OPTIONS, lod: true };
+	const thinned = optimizeModel(input, options, encode);
+
+	it('writes card records, levels of shares and the node extras, the same bytes each run', async () => {
+		const model = await thinned;
+		expect(Buffer.from((await optimizeModel(input, options, encode)).glb)).toEqual(
+			Buffer.from(model.glb),
+		);
+		const json = glbJson(model.glb) as GLTF.IGLTF & { nodes: GLTF.INode[] };
+		const node = json.nodes.find((n) => n.name === 'tree') as GLTF.INode;
+		const tree = json.meshes?.[node.mesh as number] as GLTF.IMesh;
+		const [leaves, trunk] = tree.primitives as [GLTF.IMeshPrimitive, GLTF.IMeshPrimitive];
+		// The cards' record quantizes with the positions: plain 16-bit integers.
+		const record = json.accessors?.[leaves.attributes[CARD_ATTRIBUTE] as number];
+		expect(record).toMatchObject({ type: 'VEC4', componentType: 5123 });
+		expect(record?.normalized ?? false).toBe(false);
+		expect(trunk.attributes[CARD_ATTRIBUTE]).toBeUndefined();
+		// The node gives the card size in the steps of the stored positions, which the node's scale
+		// turns back into metres.
+		const cards = node.extras?.[NULL3D_CARDS] as {
+			size: number;
+			floor: number;
+			shares: number[];
+		};
+		const scale = node.scale?.[0] ?? 1;
+		expect(cards.size * scale).toBeCloseTo(meters, 4);
+		expect(cards.shares.length).toBeGreaterThan(0);
+		expect(cards.floor).toBeLessThanOrEqual(cards.shares.at(-1) as number);
+		// Each level is a share of the cards, on the base mesh's vertices, with the trunk whole.
+		const lod = node.extensions?.MSFT_lod as { ids: number[] };
+		expect(lod.ids).toHaveLength(cards.shares.length);
+		const errors = node.extras?.NULL3D_lod_error as number[];
+		lod.ids.forEach((id, k) => {
+			const level = json.meshes?.[json.nodes[id]?.mesh as number] as GLTF.IMesh;
+			const [levelLeaves, levelTrunk] = level.primitives as [
+				GLTF.IMeshPrimitive,
+				GLTF.IMeshPrimitive,
+			];
+			expect(levelLeaves.attributes).toEqual(leaves.attributes);
+			expect(levelLeaves.indices).not.toBe(leaves.indices);
+			expect(levelTrunk.indices).toBe(trunk.indices as number);
+			expect(errors[k]).toBeCloseTo(
+				cardLevelValue(cards.size, cards.shares[k] as number) / CARD_PIXELS,
+				6,
+			);
+		});
+		const shaders = (json.asset.extras as { NULL3D_shaders: { permutations: string[] } })
+			.NULL3D_shaders;
+		expect(shaders.permutations).toContain('CARDS');
+		const lines = reportLines(model.report).join('\n');
+		expect(lines).toContain(
+			`  leaf cards of tree: ${CROWN_CARDS} cards of ${Number(meters.toPrecision(3))} across, thinned with distance down to`,
+		);
+	});
+
+	it('keeps the cards and their levels in the file when the levels stream', async () => {
+		const model = await optimizeModel(input, { ...options, stages: true }, encode);
+		expect(model.stages.size).toBe(0);
+		const json = glbJson(model.glb) as GLTF.IGLTF & { nodes: GLTF.INode[] };
+		const node = json.nodes.find((n) => n.name === 'tree') as GLTF.INode;
+		const lod = node.extensions?.MSFT_lod as { ids: number[] } | undefined;
+		expect(lod?.ids.length).toBeGreaterThan(0);
+		expect(node.extras?.[NULL3D_CARDS]).toBeDefined();
+	});
+
+	it('simplifies the crown as any mesh without the card step, and reports a floor of cards', async () => {
+		const plain = await optimizeModel(input, { ...options, cards: false }, encode);
+		const json = glbJson(plain.glb) as GLTF.IGLTF & { nodes: GLTF.INode[] };
+		for (const mesh of json.meshes ?? [])
+			for (const prim of mesh.primitives) expect(prim.attributes[CARD_ATTRIBUTE]).toBeUndefined();
+		for (const node of json.nodes) expect(node.extras?.[NULL3D_CARDS]).toBeUndefined();
+		expect(reportLines(plain.report).join('\n')).not.toContain('leaf cards');
+		const floor = await optimizeModel(floorInput, options, encode);
+		expect(reportLines(floor.report).join('\n')).toContain(
+			`  leaf cards of tree drawn whole: its cards cover the largest face of their box`,
+		);
 	});
 });
 

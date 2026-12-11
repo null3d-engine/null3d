@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'bun:test';
 import { type Accessor, Document, type Mesh, type Node } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing } from '@gltf-transform/extensions';
+import { crownDocument } from './card-fixture.ts';
 import { POSITION_BITS, quantizeMeshes, reorderMeshes } from './geometry.js';
 import {
 	LOD_MAX_LEVELS,
 	LOD_SCREEN_PIXELS,
 	levelCoverage,
+	planCardMeshes,
 	planLevels,
 	simplifyMeshes,
 	storeLevels,
 } from './levels.js';
 import { lodOf, MSFT_LOD, MSFTLod } from './lod-extension.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 type Vec3 = [number, number, number];
 
@@ -328,6 +331,61 @@ describe('quantizeMeshes', () => {
 		expect(prim.getAttribute('TEXCOORD_1')!.getArray()).toBeInstanceOf(Float32Array);
 		expect(prim.getAttribute('TEXCOORD_0')!.getArray()).toBeInstanceOf(Uint16Array);
 		expect(prim.getAttribute('NORMAL')!.getArray()).toBeInstanceOf(Int8Array);
+	});
+
+	it('quantizes card records with the positions, in a volume that holds each anchor', () => {
+		const { doc, mesh, cards } = crownDocument();
+		planCardMeshes(doc);
+		const position = cards.getAttribute('POSITION')!;
+		const record = cards.getAttribute(CARD_ATTRIBUTE)!;
+		// One card's anchor above the crown's top vertex, as a card that hangs from its anchor has.
+		const anchors = Float32Array.from(record.getArray() as Float32Array);
+		const top = Math.max(
+			...Array.from({ length: position.getCount() }, (_, v) => element(position, v)[1]!),
+		);
+		const raised = Array.from(anchors).findIndex((value, i) => i % 4 === 3 && value > 0) - 3;
+		anchors[raised + 1] = top + 2;
+		record.setArray(anchors);
+		const before = Float32Array.from(position.getArray() as Float32Array);
+		const volumes = quantizeMeshes(doc);
+
+		const volume = volumes.get(mesh);
+		expect(volume).toBeDefined();
+		const { offset, scale } = volume as { offset: number[]; scale: number };
+		expect(position.getArray()).toBeInstanceOf(Uint16Array);
+		const stored = record.getArray() as Uint16Array;
+		expect(stored).toBeInstanceOf(Uint16Array);
+		expect(record.getNormalized()).toBe(false);
+		// The anchors take the positions' steps in one volume, so each reads back within half a step,
+		// the raised one included; the ranks keep their whole parts.
+		for (let v = 0; v < record.getCount(); v++) {
+			for (let k = 0; k < 3; k++) {
+				expect(
+					Math.abs(stored[v * 4 + k]! * scale + offset[k]! - anchors[v * 4 + k]!),
+				).toBeLessThanOrEqual(scale * 0.5 + 1e-6);
+				expect(
+					Math.abs(
+						(position.getArray() as Uint16Array)[v * 3 + k]! * scale +
+							offset[k]! -
+							before[v * 3 + k]!,
+					),
+				).toBeLessThanOrEqual(scale * 0.5 + 1e-6);
+			}
+			expect(stored[v * 4 + 3]).toBe(Math.round(anchors[v * 4 + 3]!));
+			expect(stored[v * 4 + 3]).toBeLessThanOrEqual(65535);
+		}
+		expect(stored[raised + 1]! * scale + offset[1]!).toBeCloseTo(top + 2, 3);
+	});
+
+	it('keeps card records as floats where the positions keep their floats', () => {
+		const { doc, mesh, cards } = crownDocument();
+		mesh.setExtras({ quantizePositions: false });
+		planCardMeshes(doc);
+		const record = Float32Array.from(
+			cards.getAttribute(CARD_ATTRIBUTE)!.getArray() as Float32Array,
+		);
+		expect(quantizeMeshes(doc).has(mesh)).toBe(false);
+		expect(cards.getAttribute(CARD_ATTRIBUTE)!.getArray()).toEqual(record);
 	});
 });
 

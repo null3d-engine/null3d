@@ -1350,9 +1350,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { threshold: 0, maxDiffRatio: 0 },
 		swiftShaderTolerance: LEVEL_ROUNDING_TOLERANCE,
 	},
-	// The asset tool's leaf-card step: a tree from a file whose crown is a list of separate leaf
-	// cards. The first lower level keeps half of the cards and grows them about their middles, and
-	// a bias brings that switch near the camera, where the crown spans about 100 of the 640 pixels.
+	// The asset tool's leaf-card step: a tree from a file whose crown is a cut-out list of separate
+	// leaf cards. A low threshold thins the crown near the camera to about two fifths of its cards,
+	// which its first lower level draws, and the cards that stay grow to keep the crown's cover.
 	// Without the step the tool plans no level for the crown, because every card's edges are
 	// borders, which stay.
 	{

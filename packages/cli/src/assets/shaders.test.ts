@@ -17,8 +17,16 @@ import {
 	ASSET_PERMUTATIONS,
 	ASSET_SHADER_FILES,
 	ASSET_TEMPLATES,
+	CARD_ATTRIBUTE,
+	CARDS_FORMAT_BIT,
+	drawsOf,
+	MORPH_FORMAT_BIT,
+	PERMUTATION_BITS,
+	pipelineKeysOf,
 	recordedShaderList,
 	shaderList,
+	VERTEX_ATTRIBUTES,
+	vertexFormatOf,
 	writeShaderList,
 } from './shaders.js';
 
@@ -226,6 +234,47 @@ describe('shaderList', () => {
 		expect(list.permutations).toEqual(['COAT_SHEEN']);
 		expect(list.features).toEqual(['coat_sheen']);
 		expect(list.buckets[0]?.key).toBe('lit uv0 COAT_SHEEN');
+	});
+
+	it("gives a crown of leaf cards the cards' bit, file and vertex record, and a blended one none", () => {
+		const doc = new Document();
+		const scene = doc.createScene();
+		const records = new Uint16Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+		const crown = (name: string, alphaMode: 'MASK' | 'BLEND') => {
+			const prim = triangle(doc, doc.createMaterial(name).setAlphaMode(alphaMode), {
+				[CARD_ATTRIBUTE]: [records, 'VEC4'],
+			});
+			scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+			return prim;
+		};
+		const masked = crown('leaves', 'MASK');
+		const list = shaderList(doc, { lodOf });
+		expect(list.permutations).toEqual(['ALPHA_MASK', 'CARDS']);
+		expect(list.features).toEqual(['cutout', 'coverage', 'cards']);
+		expect(list.buckets.map((bucket) => bucket.key)).toEqual(['lit uv0+cards ALPHA_MASK+CARDS']);
+		// The record sits in the morph record's place, with its own bit and its type: plain 16-bit
+		// integers here, and floats where the positions keep their floats.
+		const [, , shift, types] = VERTEX_ATTRIBUTES.at(-1) as (typeof VERTEX_ATTRIBUTES)[number];
+		const format = vertexFormatOf(masked);
+		expect(format & (MORPH_FORMAT_BIT | CARDS_FORMAT_BIT)).toBe(
+			MORPH_FORMAT_BIT | CARDS_FORMAT_BIT,
+		);
+		expect((format >> shift) & 1).toBe((types as readonly number[]).indexOf(7));
+		masked.setAttribute(CARD_ATTRIBUTE, accessor(doc, new Float32Array(12), 'VEC4'));
+		expect((vertexFormatOf(masked) >> shift) & 1).toBe(0);
+		// A caster thins the cards as the main pass does.
+		const draw = drawsOf(doc, { lodOf })[0];
+		if (!draw) throw new Error('the crown has no draw');
+		const keys = pipelineKeysOf(draw);
+		for (const key of [...keys.main, ...keys.shadow])
+			expect(Number.parseInt(key.split(' ')[1] as string, 16) & PERMUTATION_BITS.CARDS).not.toBe(0);
+		// A blended crown draws its cards whole.
+		crown('veil', 'BLEND');
+		const blended = shaderList(doc, { lodOf });
+		expect(blended.buckets.find((bucket) => bucket.key.includes('veil'))).toBeUndefined();
+		expect(blended.buckets.filter((bucket) => !bucket.permutations.includes('CARDS'))).toHaveLength(
+			1,
+		);
 	});
 
 	it('counts each instance of an instancing node as one object', () => {

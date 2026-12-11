@@ -23,10 +23,13 @@ import { quantizeMeshes, reorderMeshes } from './geometry.js';
 import { MESHOPT, readGltfFile } from './glb-patch.js';
 import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import {
+	cardsInStoredUnits,
 	orderLevels,
+	planCardMeshes,
 	planLevels,
 	SIMPLIFY_MAX_ERROR,
 	simplifyMeshes,
+	storeCards,
 	storeLevels,
 	storeStages,
 } from './levels.js';
@@ -53,6 +56,9 @@ import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './tex
 /**
  * @typedef {object} OptimizeOptions
  * @property {boolean} lod Make levels of detail.
+ * @property {boolean} [cards] With `lod`, find each mesh whose cut-out list of separate cards is a
+ *   crown of leaves, and give it a card record, so the engine thins its cards with distance, and
+ *   levels that keep a leading share of them. The default is true.
  * @property {boolean} stages Write the levels of detail as separate downloads beside the model,
  *   so the engine draws the coarsest level first and refines it as the rest arrive. It needs
  *   `lod`.
@@ -86,6 +92,7 @@ import { encodeTextures, runImages, storedCoverage, TEXTURE_FOLDER } from './tex
 /** The options that a command gives when it says nothing. */
 export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	lod: false,
+	cards: true,
 	stages: false,
 	clusters: false,
 	simplify: 1,
@@ -640,12 +647,22 @@ export async function optimizeModel(path, options, encode, images) {
 		}
 	if (options.simplify < 1) await simplifyMeshes(doc, options.simplify, options.simplifyError);
 	await reorderMeshes(doc);
-	quantizeMeshes(doc);
+	// The card records hold anchors in the positions' units, which quantize with the positions.
+	const cards =
+		options.lod && (options.cards ?? true)
+			? planCardMeshes(doc)
+			: { meshes: new Map(), skipped: [] };
+	cardsInStoredUnits(cards.meshes, quantizeMeshes(doc));
 	// The trees are planned before the levels: a mesh with a tree gets whole levels for the viewers
-	// that draw no patches, and the levels' new vertex order renames the trees' indices too.
+	// that draw no patches, and the levels' new vertex order renames the trees' indices too. A mesh
+	// of leaf cards thins its cards instead, so it takes no tree.
 	const clusters = options.clusters ? await planClusters(doc) : new Map();
+	for (const mesh of cards.meshes.keys())
+		for (const prim of mesh.listPrimitives()) clusters.delete(prim);
 	const levels =
-		options.lod || clusters.size > 0 ? await planLevels(doc, clusters, options.lod) : new Map();
+		options.lod || clusters.size > 0
+			? await planLevels(doc, clusters, options.lod, cards.meshes)
+			: new Map();
 	if (levels.size > 0) orderLevels(doc, levels, clusters);
 	// The base vertices take their last numbering above, and the levels below copy the base mesh's
 	// streams, so the light UV check measures here.
@@ -667,6 +684,7 @@ export async function optimizeModel(path, options, encode, images) {
 		if (levels.size > 0) storeStages(doc, levels, stages, prefix, clusters);
 		else storeLevels(doc, levels);
 	} else storeLevels(doc, levels);
+	storeCards(cards.meshes);
 	// Each large list of a mesh with levels sorts its triangles into pieces, which a viewer that
 	// draws many copies culls one by one. Raycast trees read triangles by their place, so they
 	// come after.
@@ -718,6 +736,7 @@ export async function optimizeModel(path, options, encode, images) {
 		files,
 		stages,
 		levels: [...levels.values()],
+		cards,
 		clusters: trees,
 		merged,
 		spatial,

@@ -1,6 +1,7 @@
 // Two small scenes for the asset tool's two levels-of-detail items, which unit tests hold and
-// picture tests draw. A tree proves the leaf-card step: its crown is a list of separate cards, so
-// a level keeps a share of them and grows the ones it keeps. A grid proves the texture-coordinate
+// picture tests draw. A tree proves the leaf-card step: its crown is a cut-out list of separate
+// cards, so the tool ranks them and writes levels that each keep a leading share, and the engine
+// thins the cards with distance and grows the ones it keeps. A grid proves the texture-coordinate
 // weight: its texture repeats across a flat surface, so a level that slides it reports an error.
 // `tests/pages/sketches/asset-levels-sketch.ts` draws both files, and
 // `packages/cli/src/assets/optimize.test.ts` writes them and holds their bytes.
@@ -17,9 +18,12 @@ export const LEVEL_SCENES = {
 	textures: 'tests/pages/assets/models/optimized/levels/textures',
 } as const;
 
-/** Cards in the tree's crown, and the side of each: 40 cards, so a level can drop one in two. */
-const CARDS = 40;
-const CARD = 0.3;
+/**
+ * Cards in the tree's crown, and the side of each: enough small cards to cover the crown several
+ * times over, as a real crown's leaves do, so the tool counts the list as leaves.
+ */
+const CARDS = 160;
+const CARD = 0.16;
 /** The crown's middle height and the radius of the sphere that its cards sit on. */
 const CROWN_HEIGHT = 0.95;
 const CROWN_RADIUS = 0.42;
@@ -84,8 +88,9 @@ function card(
 }
 
 /**
- * A tree as a separate crown of leaf cards and a trunk, which the tool turns into levels: the
- * crown's cards thin at each level and the ones it keeps grow about their middles.
+ * A tree as a separate crown of cut-out leaf cards and a trunk, which the tool turns into levels:
+ * each level keeps a leading share of the crown's ranked cards, and the engine grows the ones it
+ * keeps about their anchors.
  */
 export function cardTreeGlb(): Uint8Array {
 	const b = new GltfBuilder();
@@ -93,6 +98,7 @@ export function cardTreeGlb(): Uint8Array {
 	const leaves = b.material({
 		name: 'leaves',
 		doubleSided: true,
+		alphaMode: 'MASK',
 		pbrMetallicRoughness: { baseColorFactor: [0.3, 0.55, 0.16, 1], roughnessFactor: 0.8 },
 	});
 	const bark = b.material({
@@ -145,9 +151,8 @@ export function cardTreeGlb(): Uint8Array {
 		material: leaves,
 	};
 
-	// The trunk: a smooth open cylinder, from the ground to the crown's middle. Its sides share
-	// their vertices and smooth normals, so the tool reads it as one surface and never as cards,
-	// which a faceted box's six separate faces would be.
+	// The trunk: a smooth open cylinder, from the ground to the crown's middle, whose sides share
+	// their vertices and smooth normals.
 	const sides = 8;
 	const rings = 5;
 	const trunkPositions: number[] = [];
