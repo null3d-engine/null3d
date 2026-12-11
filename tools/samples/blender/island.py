@@ -1,4 +1,4 @@
-# Builds the plants of the island showcase scene in Blender: three Mediterranean trees and a
+# Builds the plants of the island showcase scene in Blender: four Mediterranean trees and a
 # flowering shrub. Everything comes from this script and a fixed seed: the shapes, and every
 # texture, which numpy paints. Nothing is downloaded.
 #
@@ -8,9 +8,11 @@
 # `bun tools/samples/blender/island.ts <folder>` runs it and optimizes the files for the scene.
 #
 # It writes two binary glTF files into the output folder, and prints each part's triangles:
-#   trees.glb   stone-pine, olive and holm-oak, each a wood node and a leaves node, with two lower
-#               levels of detail (MSFT_lod): fewer, larger leaf cards and fewer, plainer branches
-#   shrubs.glb  oleander, a wood node and a leaves node, with two lower levels the same way
+#   trees.glb   cypress, stone-pine, olive and holm-oak, each a wood node and a leaves node; the
+#               wood has two lower levels of detail (MSFT_lod) of fewer, plainer branches
+#   shrubs.glb  oleander, a wood node and a leaves node, its wood with two lower levels the same way
+# The leaves are written full. The asset tool's leaf-card step ranks their cards into levels, which
+# the engine thins with distance.
 # The far cards are not in these files: `island.ts` bakes each plant's octahedral atlases from the
 # raw model with the engine's own baker, so the cards light from stored normals and blend the views
 # nearest the eye. The card parts themselves are the engine's quads.
@@ -24,8 +26,8 @@
 # Every vertex carries its sway in the second texture coordinates (TEXCOORD_1), as `common.py`
 # says: the first is the bend weight, from 0 at the root to 1 at the freest tips, and the second
 # is the phase of the branch that the vertex hangs from, from 0 to 1. --preview also renders each
-# plant with Cycles, a lineup of all four at their true sizes, and the same lineup at the farthest
-# level of detail, for a quick look without the engine.
+# plant with Cycles, and a lineup of them all at their true sizes, for a quick look without the
+# engine.
 #
 # Blender's axes: z is up, and a model's front faces -y, which glTF's export turns into +z.
 
@@ -470,7 +472,7 @@ def oleander_places(plant, rng):
     return places
 
 
-def oleander_cards(spec, plant, places, rng, grow):
+def oleander_cards(spec, plant, places, rng):
     """The oleander's cards: leaves that run along their stems, and flower heads that face up and out."""
     cards = Builder()
     top = plant_top(plant)
@@ -479,7 +481,7 @@ def oleander_cards(spec, plant, places, rng, grow):
         if flower:
             facing = n
             along = frame_of(facing)[0]
-            size = (0.36 + 0.08 * rng.random()) * grow
+            size = 0.36 + 0.08 * rng.random()
             cell = 2 + int(rng.random() * 2)
             base = p - along * size * 0.5
             color = (1.0, 1.0, 1.0)
@@ -489,7 +491,7 @@ def oleander_cards(spec, plant, places, rng, grow):
             facing = n
             along = (d + Vector((0, 0, 0.3)) - facing * d.dot(facing))
             along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-            size = (0.42 + 0.12 * rng.random()) * grow
+            size = 0.42 + 0.12 * rng.random()
             cell = int(rng.random() * 2)
             base = p - along * size * 0.2
             # Darker deep in the clump and near the ground.
@@ -508,7 +510,7 @@ def oleander_cards(spec, plant, places, rng, grow):
 #   cards    cards at the full level
 #   up       how much more of the cards gather where a pad's surface faces the sky
 #   depth    how deep under the pads' surface the cards reach, as a share of a pad's size
-#   levels   the species' own lower levels, where its cards differ in size from the others'
+#   levels   the species' own lower levels of its wood, where its branches differ from the others'
 #   flare    how far the trunk's foot spreads into roots; sides are each level's sides
 TREES = {
     'cypress': dict(
@@ -516,8 +518,8 @@ TREES = {
         cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0),
         up=0.45, depth=0.55, tent=True, shade=0.55,
         levels=(
-            dict(every=3, grow=1.5, branches=1, sides=2, thin=2, error=0.03),
-            dict(every=8, grow=2.4, branches=1, sides=4, thin=3, error=0.07),
+            dict(branches=1, sides=2, thin=2, error=0.03),
+            dict(branches=1, sides=4, thin=3, error=0.07),
         ),
     ),
     'stone-pine': dict(
@@ -533,66 +535,52 @@ TREES = {
         cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.35, sides=(9, 6, 3), tint=(1.0, 1.0, 1.0),
         up=0.5, depth=0.6,
         levels=(
-            dict(every=4, grow=1.9, branches=1, sides=2, thin=2, error=0.03),
-            dict(every=16, grow=3.7, branches=1, sides=6, thin=3, error=0.07),
+            dict(branches=1, sides=2, thin=2, error=0.03),
+            dict(branches=1, sides=6, thin=3, error=0.07),
         ),
     ),
 }
 SHRUB = dict(bark='stem', sides=(4, 3, 3), flare=0.0)
 
-# The lower levels of detail, from the finest down. Each keeps one card in `every` of the full
-# plant's, larger by `grow` so the crown stays as full, and draws branches up to `branches` levels
-# deep with `sides` fewer sides each (three at least) and one ring in `thin`. `error` is the level's
-# surface error in meters, which the engine compares with the size of a pixel at the plant's
+# The wood's lower levels of detail, from the finest down. Each draws branches up to `branches`
+# levels deep with `sides` fewer sides each (three at least) and one ring in `thin`. `error` is the
+# level's surface error in meters, which the engine compares with the size of a pixel at the plant's
 # distance: on a screen 1,080 pixels high at a 45 degree view, a pixel spans 0.00077 m per meter
-# away, so the trees' levels switch about 40 m and 90 m away.
+# away, so the trees' levels switch about 40 m and 90 m away. The leaves take no levels here: the
+# asset tool ranks their cards into levels, and the engine thins them with distance.
 TREE_LEVELS = (
-    dict(every=3, grow=1.6, branches=1, sides=2, thin=2, error=0.03),
-    dict(every=10, grow=2.9, branches=1, sides=5, thin=3, error=0.07),
+    dict(branches=1, sides=2, thin=2, error=0.03),
+    dict(branches=1, sides=5, thin=3, error=0.07),
 )
 # The shrub's levels switch about 15 m and 35 m away, since it stands a fifth as high.
 SHRUB_LEVELS = (
-    dict(every=2, grow=1.35, branches=1, sides=1, thin=2, error=0.012),
-    dict(every=5, grow=2.1, branches=1, sides=1, thin=4, error=0.027),
+    dict(branches=1, sides=1, thin=2, error=0.012),
+    dict(branches=1, sides=1, thin=4, error=0.027),
 )
 
 
 def build_tree(name, spec, bark_mat, leaf_mat, rng):
-    """A tree's wood and leaves objects, their lower levels, and the triangles of each part."""
+    """A tree's wood and leaves objects, the wood's lower levels, and the tree's skeleton."""
     plant = spec['grow'](rng)
     places = crown_cards(plant, rng, spec['cards'], spec['up'], spec.get('depth', 0.25))
     wood = wood_part(spec, plant, 2, 0, 1)
-    leaves = leaf_part(spec, plant, places, rng, 1.0)
+    leaves = leaf_part(spec, plant, places, rng)
     objects = [wood.build(f'{name}-wood', bark_mat), leaves.build(f'{name}-leaves', leaf_mat)]
     for k, level in enumerate(spec.get('levels', TREE_LEVELS), start=1):
-        # Each level draws with a random stream of its own, so it leaves the other models as they were.
-        own = np.random.default_rng((SEED, k, sum(map(ord, name))))
-        objects += [
-            wood_part(spec, plant, level['branches'], level['sides'], level['thin']).build(f'{name}-wood-{k}', bark_mat),
-            leaf_part(spec, plant, places[:: level['every']], own, level['grow']).build(f'{name}-leaves-{k}', leaf_mat),
-        ]
+        objects.append(wood_part(spec, plant, level['branches'], level['sides'], level['thin']).build(f'{name}-wood-{k}', bark_mat))
     return objects, plant
 
 
 def build_oleander(bark_mat, leaf_mat, rng):
-    """The oleander's stems and cards, and their lower levels."""
+    """The oleander's stems and cards, the stems' lower levels, and the shrub's skeleton."""
     plant = oleander(rng)
     places = oleander_places(plant, rng)
     objects = [
         wood_part(SHRUB, plant, 2, 0, 1).build('oleander-wood', bark_mat),
-        oleander_cards(SHRUB, plant, places, rng, 1.0).build('oleander-leaves', leaf_mat),
+        oleander_cards(SHRUB, plant, places, rng).build('oleander-leaves', leaf_mat),
     ]
     for k, level in enumerate(SHRUB_LEVELS, start=1):
-        own = np.random.default_rng((SEED, k, 7))
-        # The flower heads stay at every level, so the shrub keeps its color far away.
-        kept = [place for i, place in enumerate(places) if place[3] or i % level['every'] == 0]
-        # The far levels keep one head of each cyme, larger.
-        if k == 2:
-            kept = [place for i, place in enumerate(kept) if not place[3] or i % 3 == 0]
-        objects += [
-            wood_part(SHRUB, plant, 1, level['sides'], level['thin']).build(f'oleander-wood-{k}', bark_mat),
-            oleander_cards(SHRUB, plant, kept, own, level['grow']).build(f'oleander-leaves-{k}', leaf_mat),
-        ]
+        objects.append(wood_part(SHRUB, plant, level['branches'], level['sides'], level['thin']).build(f'oleander-wood-{k}', bark_mat))
     return objects, plant
 
 
@@ -673,15 +661,14 @@ def main():
                 cam.rotation_euler = (goal - cam.location).to_track_quat('-Z', 'Y').to_euler()
                 bpy.context.scene.render.filepath = os.path.join(shots, 'cypress-trunk.png')
                 bpy.ops.render.render(write_still=True)
-        lineup(names, '', os.path.join(shots, 'lineup.png'))
-        lineup(names, '-2', os.path.join(shots, 'lineup-far.png'), (480, 160))
+        lineup(names, os.path.join(shots, 'lineup.png'))
 
 
-def lineup(names, level, path, size=(1440, 480)):
+def lineup(names, path):
     """Renders the plants side by side at their true sizes, then puts them back."""
     objects, x = [], 0.0
     for name in names:
-        parts = [bpy.data.objects[f'{name}-wood{level}'], bpy.data.objects[f'{name}-leaves{level}']]
+        parts = [bpy.data.objects[f'{name}-wood'], bpy.data.objects[f'{name}-leaves']]
         width = max(max(abs(v.co.x) for v in o.data.vertices) for o in parts)
         x += width
         for o in parts:
@@ -689,7 +676,7 @@ def lineup(names, level, path, size=(1440, 480)):
         x += width + 1.5
         objects += parts
     bpy.context.view_layer.update()
-    preview(objects, path, (0.0, -2.9, 0.2), size=size)
+    preview(objects, path, (0.0, -2.9, 0.2), size=(1440, 480))
     for o in objects:
         o.location.x = 0
     bpy.context.view_layer.update()

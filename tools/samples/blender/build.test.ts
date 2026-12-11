@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { leafCrown } from '../../../tests/lib/level-meshes.ts';
 import { buildScene, levelMismatches } from './build';
 
 /** A binary glTF file of a JSON chunk and, when given, a binary chunk. */
@@ -28,23 +29,46 @@ function glb(json: object, bin = new Uint8Array(0)): Uint8Array {
 }
 
 /**
- * A square with one lower level, as Blender writes a model: floats throughout. The full level's
- * texture coordinates reach `uvTop` across, and the lower level has normals when `levelNormals`.
+ * Arrays in one buffer, as Blender writes a model: `add` stores an array and returns its accessor,
+ * and `file` writes a binary glTF file of the given JSON with the accessors and the buffer.
  */
-function square({ uvTop = 1, levelNormals = true }: { uvTop?: number; levelNormals?: boolean }) {
+function store() {
 	const chunks: Uint8Array[] = [];
 	const views: { buffer: 0; byteOffset: number; byteLength: number }[] = [];
 	const accessors: object[] = [];
 	let length = 0;
-	const add = (array: Float32Array | Uint16Array, type: string, extra: object = {}) => {
-		chunks.push(new Uint8Array(array.buffer));
+	const add = (
+		array: Float32Array | Uint16Array | Uint32Array,
+		type: string,
+		extra: object = {},
+	) => {
+		chunks.push(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
 		views.push({ buffer: 0, byteOffset: length, byteLength: array.byteLength });
 		length += array.byteLength;
-		const componentType = array instanceof Float32Array ? 5126 : 5123;
+		const componentType =
+			array instanceof Float32Array ? 5126 : array instanceof Uint32Array ? 5125 : 5123;
 		const count = array.length / ({ SCALAR: 1, VEC2: 2, VEC3: 3 } as Record<string, number>)[type]!;
 		accessors.push({ bufferView: views.length - 1, componentType, count, type, ...extra });
 		return accessors.length - 1;
 	};
+	const file = (json: object) => {
+		const bin = new Uint8Array(length);
+		let at = 0;
+		for (const chunk of chunks) {
+			bin.set(chunk, at);
+			at += chunk.length;
+		}
+		return glb({ ...json, accessors, bufferViews: views, buffers: [{ byteLength: length }] }, bin);
+	};
+	return { add, file };
+}
+
+/**
+ * A square with one lower level, as Blender writes a model: floats throughout. The full level's
+ * texture coordinates reach `uvTop` across, and the lower level has normals when `levelNormals`.
+ */
+function square({ uvTop = 1, levelNormals = true }: { uvTop?: number; levelNormals?: boolean }) {
+	const { add, file } = store();
 	const mesh = (top: number, normals: boolean) => {
 		const attributes: Record<string, number> = {
 			POSITION: add(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1]), 'VEC3', {
@@ -59,42 +83,69 @@ function square({ uvTop = 1, levelNormals = true }: { uvTop?: number; levelNorma
 			primitives: [{ attributes, indices: add(new Uint16Array([0, 2, 1, 1, 2, 3]), 'SCALAR') }],
 		};
 	};
-	const meshes = [mesh(uvTop, true), mesh(1, levelNormals)];
-	const bin = new Uint8Array(length);
-	let at = 0;
-	for (const chunk of chunks) {
-		bin.set(chunk, at);
-		at += chunk.length;
-	}
-	return glb(
-		{
-			asset: { version: '2.0' },
-			extensionsUsed: ['MSFT_lod'],
-			scene: 0,
-			scenes: [{ nodes: [0] }],
-			nodes: [
-				{
-					name: 'square',
-					mesh: 0,
-					extensions: { MSFT_lod: { ids: [1] } },
-					extras: { NULL3D_lod_error: [0.05] },
-				},
-				{ name: 'square-1', mesh: 1 },
-			],
-			meshes,
-			accessors,
-			bufferViews: views,
-			buffers: [{ byteLength: length }],
-		},
-		bin,
-	);
+	return file({
+		asset: { version: '2.0' },
+		extensionsUsed: ['MSFT_lod'],
+		scene: 0,
+		scenes: [{ nodes: [0] }],
+		nodes: [
+			{
+				name: 'square',
+				mesh: 0,
+				extensions: { MSFT_lod: { ids: [1] } },
+				extras: { NULL3D_lod_error: [0.05] },
+			},
+			{ name: 'square-1', mesh: 1 },
+		],
+		meshes: [mesh(uvTop, true), mesh(1, levelNormals)],
+	});
+}
+
+/** A plant's leaves as Blender writes them: one crown of separate cut-out cards, with no levels. */
+function crown(): Uint8Array {
+	const { add, file } = store();
+	const { positions, normals, indices } = leafCrown(200);
+	const min = [0, 1, 2].map((k) => Math.min(...positions.filter((_, i) => i % 3 === k)));
+	const max = [0, 1, 2].map((k) => Math.max(...positions.filter((_, i) => i % 3 === k)));
+	const attributes = {
+		POSITION: add(positions, 'VEC3', { min, max }),
+		NORMAL: add(normals, 'VEC3'),
+	};
+	return file({
+		asset: { version: '2.0' },
+		scene: 0,
+		scenes: [{ nodes: [0] }],
+		nodes: [{ name: 'leaves', mesh: 0 }],
+		materials: [{ name: 'leaves', alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true }],
+		meshes: [{ primitives: [{ attributes, indices: add(indices, 'SCALAR'), material: 0 }] }],
+	});
+}
+
+/** The leaves node of a built file, and the attributes of its mesh's first triangle list. */
+function leavesOf(bytes: Uint8Array) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const json = JSON.parse(
+		new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))),
+	) as {
+		nodes: {
+			name?: string;
+			mesh?: number;
+			extensions?: { MSFT_lod?: { ids: number[] } };
+			extras?: Record<string, unknown>;
+		}[];
+		meshes: { primitives: { attributes: Record<string, number> }[] }[];
+	};
+	const node = json.nodes.find((n) => n.name === 'leaves');
+	if (node?.mesh === undefined) throw new Error('The built file has no leaves node');
+	return { node, attributes: json.meshes[node.mesh]?.primitives[0]?.attributes ?? {} };
 }
 
 /**
  * Runs `buildScene` on one model, with a stand-in for Blender that writes the given file into the
- * folder that follows `--`, and returns the built file.
+ * folder that follows `--`, and returns the built file. `leaves` names the model as one whose leaf
+ * cards the asset tool ranks into levels.
  */
-async function build(model: Uint8Array): Promise<Uint8Array> {
+async function build(model: Uint8Array, leaves = false): Promise<Uint8Array> {
 	const dir = mkdtempSync(join(tmpdir(), 'build-scene-'));
 	const blender = process.env.BLENDER;
 	try {
@@ -106,7 +157,10 @@ async function build(model: Uint8Array): Promise<Uint8Array> {
 		);
 		chmodSync(stand, 0o755);
 		process.env.BLENDER = stand;
-		await buildScene({ script: 'square.py', models: ['square'], swaying: [] }, [join(dir, 'out')]);
+		await buildScene(
+			{ script: 'square.py', models: ['square'], swaying: [], leaves: leaves ? ['square'] : [] },
+			[join(dir, 'out')],
+		);
 		return new Uint8Array(readFileSync(join(dir, 'out', 'square.glb')));
 	} finally {
 		if (blender === undefined) delete process.env.BLENDER;
@@ -158,5 +212,22 @@ describe('buildScene', () => {
 		await expect(build(square({ levelNormals: false }))).rejects.toThrow(
 			'square.glb stores levels unlike their full level',
 		);
+	});
+
+	test('ranks the leaf cards of a leaves model into levels that the engine thins', async () => {
+		const { node, attributes } = leavesOf(await build(crown(), true));
+		const cards = node.extras?.NULL3D_cards as { size: number; floor: number; shares: number[] };
+		expect(attributes._CARD).toBeDefined();
+		expect(cards.size).toBeGreaterThan(0);
+		expect(cards.floor).toBeGreaterThan(0);
+		expect(cards.shares.length).toBeGreaterThan(0);
+		expect(node.extensions?.MSFT_lod?.ids).toHaveLength(cards.shares.length);
+	});
+
+	test('keeps every leaf card of a model that is not a leaves model', async () => {
+		const { node, attributes } = leavesOf(await build(crown()));
+		expect(attributes._CARD).toBeUndefined();
+		expect(node.extras?.NULL3D_cards).toBeUndefined();
+		expect(node.extensions?.MSFT_lod).toBeUndefined();
 	});
 });
