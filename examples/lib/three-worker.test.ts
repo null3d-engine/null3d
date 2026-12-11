@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { DrawnFrames, measuredFigures } from './three-worker';
+import {
+	DrawnFrames,
+	gpuFinished,
+	measuredFigures,
+	waitForFence,
+	warmUpFrames,
+} from './three-worker';
 
 describe('the three.js worker', () => {
 	test('frames that draw nothing are not drawn frames', () => {
@@ -50,5 +56,127 @@ describe('the three.js worker', () => {
 		expect(started).toContain("case 'drawn':");
 		expect(started.split("case 'drawn':")[0]).not.toContain('started({');
 		expect(started.split("case 'drawn':")[1]).toContain('if (!held) started({ label });');
+	});
+
+	// A guard on the warm-up's wiring: a live run draws its first frames and waits for the GPU
+	// before it posts started, so the page never measures a driver's program build.
+	test('a live run draws its warm-up frames and waits for the GPU before it starts', () => {
+		const worker = readFileSync(new URL('./three-worker.ts', import.meta.url), 'utf8');
+		expect(worker).toContain('if (options.hold === null) await this.warmUp(renderer);');
+		const warm = worker.slice(
+			worker.indexOf('private async warmUp('),
+			worker.indexOf('private readonly onFrame'),
+		);
+		expect(warm).toContain('warmUpFrames(');
+		expect(warm).toContain('gpuFinished(renderer, WARM_LIMIT_MS)');
+	});
+});
+
+describe('the warm-up before a live run starts', () => {
+	test('draws two frames, then waits for the GPU to finish them', async () => {
+		const order: string[] = [];
+		await warmUpFrames(
+			() => order.push('draw'),
+			async () => {
+				order.push('wait');
+			},
+		);
+		expect(order).toEqual(['draw', 'draw', 'wait']);
+	});
+
+	test('ends at its limit when the GPU never answers', async () => {
+		const started = performance.now();
+		await warmUpFrames(
+			() => {},
+			() => new Promise<void>(() => {}),
+			40,
+		);
+		expect(performance.now() - started).toBeLessThan(1000);
+	});
+});
+
+describe('the WebGL 2 fence wait', () => {
+	/** A context whose fence reports the given wait result, and which counts its deletions. */
+	const context = (waited: () => number) => {
+		let deleted = 0;
+		const gl = {
+			SYNC_GPU_COMMANDS_COMPLETE: 1,
+			TIMEOUT_EXPIRED: 2,
+			fenceSync: () => ({}),
+			clientWaitSync: waited,
+			deleteSync: () => {
+				deleted++;
+			},
+			flush: () => {},
+		};
+		return { gl, deleted: () => deleted };
+	};
+
+	test('stops at once when the fence signals', async () => {
+		let polls = 0;
+		const { gl, deleted } = context(() => {
+			polls++;
+			return 0;
+		});
+		await waitForFence(gl, 60_000);
+		expect(polls).toBe(1);
+		expect(deleted()).toBe(1);
+	});
+
+	test('a fence that never signals ends at its limit and leaves no poll timer', async () => {
+		let polls = 0;
+		const { gl, deleted } = context(() => {
+			polls++;
+			return 2;
+		});
+		const started = performance.now();
+		await waitForFence(gl, 40);
+		expect(performance.now() - started).toBeLessThan(1000);
+		expect(deleted()).toBe(1);
+		const atEnd = polls;
+		await new Promise((resolve) => setTimeout(resolve, 80));
+		expect(polls).toBe(atEnd);
+	});
+});
+
+describe('the GPU wait of a live run', () => {
+	test('waits on the WebGPU queue when the backend names one', async () => {
+		let waited = 0;
+		const backend = {
+			device: {
+				queue: {
+					onSubmittedWorkDone: async () => {
+						waited++;
+					},
+				},
+			},
+		};
+		await gpuFinished({ backend }, 60_000);
+		expect(waited).toBe(1);
+	});
+
+	test('waits on a fence when the backend names a WebGL 2 context', async () => {
+		let polls = 0;
+		const backend = {
+			gl: {
+				SYNC_GPU_COMMANDS_COMPLETE: 1,
+				TIMEOUT_EXPIRED: 2,
+				fenceSync: () => ({}),
+				clientWaitSync: () => {
+					polls++;
+					return 0;
+				},
+				deleteSync: () => {},
+				flush: () => {},
+			},
+		};
+		await gpuFinished({ backend }, 60_000);
+		expect(polls).toBe(1);
+	});
+
+	test('fails the start when the backend names neither a queue nor a context', async () => {
+		await expect(gpuFinished({ backend: {} }, 60_000)).rejects.toThrow(
+			'neither a GPU queue nor a WebGL 2 context',
+		);
 	});
 });

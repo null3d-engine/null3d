@@ -390,9 +390,13 @@ A live three.js run starts at its first frame that draws, as a null3D run starts
 
 The driver builds each GPU program on the GPU at its first use. With the browser's shader cache cold, that held three.js's first frames for 5 to 11 s in Brave and Chrome on a Mac. The guided ramp then measured no frame at its first two counts and ended at once.
 
-So a live three.js run draws two warm-up frames and waits for the GPU to finish them before it posts `started`. WebGPU waits on its queue and WebGL 2 on a fence, for at most 60 s.
+So a live three.js run draws two warm-up frames and waits for the GPU to finish them before it posts `started`. WebGPU waits on its queue and WebGL 2 on a fence, for at most 60 s. The fence's poll stops at the same limit, so a fence that never signals leaves no timer.
 
-`rampComparison` also waits for frames to flow before its first step, measuring a second at a time for at most 30 s (`waitForFrames` in `examples/lib/ramp.ts`). The first of those seconds is the last second of its 2 s warm-up, so a run whose frames flow starts no later. Both engines go through it, so a ramp never measures a GPU build as a count that drew nothing.
+`rampComparison` also waits for frames to flow before its first step (`waitForFrames` in `examples/lib/ramp.ts`). It measures a second at a time, and its limit of 30 s counts elapsed time. A measurement can take twice its length, so the wait ends within about 32 s.
+
+The first of those seconds is the last second of its 2 s warm-up, so a run whose frames flow starts no later. The wait guards only the start, and only within that limit. When it gives up, the ramp measures its first step as usual. A count that still draws nothing then stops the ramp by its usual rule.
+
+null3D never reports a no-frame measurement, so the wait costs it one second. Both engines go through it, so a ramp never measures a GPU build as a count that drew nothing.
 
 Time comparisons in the pinned Chrome for Testing, the Chrome version that people run. Playwright's Chromium 153 fails to build one of three.js's render-to-texture pipelines for Night town on WebGPU. Its shader compiler gives: "renderPipeline_RTT_57: An error occurred while generating Tint IR. error: swizzle view instruction still has usages after lowering". three.js then draws the town without that pass. The installed Chrome 155 builds the same pipeline with no error. Chromium 153 also takes about 90 s to the first frame of null3D's WebGL2 Night town at 300 lights or more. At 120 lights it takes 1 s. Chrome 155 takes 1 to 2 s at every count, with each effect alone and with all of them. So the timing scripts open the pinned Chrome for Testing (`chromeForTesting()` from `tests/lib/chrome-for-testing.ts`), and each record names the browser's version. Check a record's errors before using its figure.
 
