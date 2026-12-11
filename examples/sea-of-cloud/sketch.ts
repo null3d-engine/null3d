@@ -1,12 +1,13 @@
-// Sea of cloud: a sunset timelapse under the engine's volumetric clouds. The camera stands under
-// the cloud layer and looks up at its underside, toward the setting sun. The physical sky gives the
-// sun's path and the air's reddening, and timeOfDay gives the sun's light and the exposure for each
-// hour. The sky's cloud tier marches a noise volume along each ray: a cloud darkens with its depth
-// along the ray, glows most toward the sun, and its thin edges shine. The clock runs the evening at
-// a timelapse's speed: the wind carries the clouds, they swell and fade in a slow cycle, and they
-// thin after sunset. The panel sets the hour, the timelapse, the clouds' speed, thickness, cover,
-// growth and size, and the haze (./panel.ts).
+// Sea of cloud: a sunset timelapse over the physical sky's layered clouds. The camera stands 3 km
+// above the ground, over a sea of stratocumulus, and looks toward the setting sun a little below
+// the horizon. Cumulus towers rise from the sea, storm towers climb to anvils, and a thin sheet of
+// cirrus crosses the high sky. The physical sky gives the sun's path and the air's reddening, and
+// timeOfDay gives the sun's light and the exposure for each hour. The clock runs the evening at a
+// timelapse's speed: the wind carries the clouds and the towers grow, boil, stand and fade. The
+// panel sets the hour, the timelapse, the camera's height, the clouds' speed, the depth of each
+// layer, cover, growth, size and the haze (./panel.ts).
 import {
+	type CloudLayer,
 	defineSketch,
 	emptyTimeOfDay,
 	math,
@@ -26,21 +27,23 @@ import {
 
 /** The sun's path turned about +Y, so that it sets a little right of the view's middle. */
 const DAY: TimeOfDayOptions = { heading: -0.25, model: 'physical' };
-/** The camera's height above the ground, in meters, and where it stands and looks. */
-const ALTITUDE = 2200;
+/** Where the camera stands, in the scene's units. The sky's altitude lifts it over the sea. */
 const EYE = [0, 0, 0] as const;
-/** A point a metre ahead, a little above the horizon, so a drag turns the view in place. */
-const TARGET = [-0.98, 0.19, 0] as const;
+/**
+ * A point a metre ahead and a little below the horizon, so a drag turns the view in place and the
+ * sea fills the lower part of the view.
+ */
+const TARGET = [-0.997, -0.08, 0] as const;
 /**
  * The clouds' march steps on each preset. The sky is the whole scene, so each preset marches the
  * steps that the engine gives the preset above it, and Low, which phones run, half of Medium's.
  */
 const CLOUD_STEPS = { low: 16, medium: 32, high: 48, ultra: 64 } as const;
 /**
- * A rough figure for the clouds' GPU time in each frame on a desktop at High, in ms, which their
- * budget reports. The engine does not read it.
+ * A rough figure for the layered clouds' GPU time in each frame on a desktop at High, in ms, which
+ * their budget reports. The engine does not read it.
  */
-const CLOUD_MS = 4;
+const CLOUD_MS = 6;
 /** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
 const CLOUD_FLOOR = 0.5;
 /**
@@ -52,12 +55,53 @@ const DUSK_STOPS = 3.5;
 /** Seconds between two posts of the panel while its hour moves by itself. */
 const PANEL_EVERY = 0.5;
 
+/**
+ * The scene's four layers: a sea of stratocumulus, cumulus towers that rise from it, storm towers
+ * whose old tops spread into anvils, and a thin sheet of cirrus. The panel sets the depths, the
+ * cover and the sizes; the rest stay as here.
+ */
+const sea = {
+	kind: 'stratocumulus',
+	base: 1500,
+	thickness: START.seaDepth,
+	coverage: START.cover,
+	size: 1800,
+} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
+const towers = {
+	kind: 'cumulus',
+	base: 1200,
+	thickness: START.towerDepth,
+	coverage: 0.5,
+	towers: 0.4,
+	top: 4800,
+	lifetime: 1200,
+	size: 2600,
+} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
+const storms = {
+	kind: 'cumulonimbus',
+	base: 1200,
+	thickness: START.stormDepth,
+	coverage: 0.18,
+	towers: 1,
+	top: 10500,
+	lifetime: 2400,
+	size: 12000,
+} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
+const high = {
+	kind: 'cirrus',
+	base: 9000,
+	thickness: 0,
+	coverage: 0.4,
+	size: 3000,
+	opacity: 0.5,
+} satisfies CloudLayer as CloudLayer & { thickness: number; coverage: number; size: number };
+
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
-	// Low and Medium draw the flat cloud layer, and WebGL2 stops at Medium. The demo shows the
-	// volumetric tier, so it asks for the march on every preset, with the steps of the preset that
-	// runs. The clouds' budget lets the frame-budget governor cut the steps before it lowers the
-	// render scale, and hold mode keeps them whole.
+	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the march,
+	// so it asks for it on every preset, with the steps of the preset that runs. The clouds' budget
+	// lets the frame-budget governor cut the steps before it lowers the render scale, and hold mode
+	// keeps them whole.
 	let share = 1;
 	const fitClouds = () => {
 		const cloudSteps = Math.round(CLOUD_STEPS[quality.preset] * share);
@@ -85,17 +129,22 @@ export default defineSketch(async (ctx) => {
 		enableZoom: false,
 	});
 
-	// The air over a high ridge, with low clouds. Each frame fills in the sun, the moon, the stars,
-	// the haze, the clouds' settings and the exposure, so a frame makes no garbage.
+	// The layered clouds, at their real heights above the ground, with a light wind that the clock
+	// carries. Each frame fills in the sun, the moon, the stars, the haze, the clouds' values and
+	// the exposure, so a frame makes no garbage.
+	const clouds = {
+		layers: [sea, towers, storms, high],
+		wind: 0.5,
+		windDirection: 90,
+		boil: START.growth * 2,
+		growth: START.growth * 2,
+		seed: 5,
+	};
 	const day = emptyTimeOfDay();
 	const sky = {
 		haze: START.haze,
-		altitude: ALTITUDE,
-		cloudElevation: 0.85,
-		cloudScale: 0,
-		cloudCoverage: 0,
-		cloudDensity: 0,
-		cloudSpeed: 0,
+		altitude: START.altitude,
+		clouds,
 		time: 0,
 		sunPosition: day.atmosphere.sunPosition,
 		moonPosition: day.atmosphere.moonPosition,
@@ -107,7 +156,7 @@ export default defineSketch(async (ctx) => {
 	const exposure = { exposure: 1 };
 
 	let state: CloudControls = START;
-	const clock: CloudClock = { hour: START.hour, drift: 0, growth: 0 };
+	const clock: CloudClock = { hour: START.hour, cloud: 0 };
 	let posted = Number.NEGATIVE_INFINITY;
 	const postPanel = (now: number) => {
 		posted = now;

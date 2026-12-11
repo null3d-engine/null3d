@@ -622,15 +622,16 @@ scene hands it.
 
 ## The sea-of-cloud demo
 
-`sea-of-cloud: Sunset timelapse` shows the physical sky's volumetric cloud tier through an evening ([D-297](decisions/D-297-volumetric-clouds.md)). A timelapse clock runs from late afternoon to the end of the blue hour at 120 times real speed, and loops. The camera stands at 2,200 m under the cloud layer and looks up at its underside, toward the sunset. A drag turns the view in place.
+`sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon to the end of the blue hour at 120 times real speed, and loops. The camera stands 3 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. A drag turns the view in place.
 
-- Without a request, Low and Medium draw the flat cloud layer, and so do WebGL2 and compatibility mode, which stop at Medium. So the sketch asks for the cloud march on every preset.
+- The scene is the sky's opt-in `clouds` option, with four layers at their real heights: a sea of stratocumulus at 1.5 km, cumulus towers from 1.2 km that reach 4.8 km, storm towers that reach 10.5 km and spread anvils, and cirrus at 9 km. Without the option, the sky draws the clouds of the five flat keys.
+- Without a request, Low and Medium draw each layer as a plane, and so do WebGL2 and compatibility mode, which stop at Medium. So the sketch asks for the cloud march on every preset.
 - The sky is the whole scene, so the sketch asks for more steps than the engine gives. Each preset takes the steps of the preset above it: 32 on Medium, 48 on High and 64 on Ultra. Low, which phones run, takes 16.
 - The frame-budget governor does not lower `cloudSteps`, so the sketch registers a budget for the clouds. As the budget's scale falls, the sketch sets fewer steps, down to half of the preset's. Hold mode keeps the budget whole. A change of preset sets the preset's steps again.
 - The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
 - `timeOfDay` gives the sun, the moon, the stars and the exposure. The sky past sunset darkens faster than the hour's exposure rises. So the sketch opens the exposure by up to 3.5 stops from just before sunset to the blue hour's end, as a timelapse camera does.
-- The clouds' drift is a clock of its own, which the cloud speed slider advances, and the sky's `cloudSpeed` stays fixed. A change of speed therefore never makes the field jump. The clock wraps where the drift has moved the noise field by whole tiles in every axis, so the wrap never shows.
-- The tier's layer has a fixed depth, so the thickness slider sets `cloudDensity`. Growth is a slow rise and fall of the cover and density, and it thins the clouds after sunset. The size slider divides `cloudScale`, and the haze slider sets the sky's `haze`.
+- The sky's `time` is a clock of the sketch's own, which the cloud speed slider and the timelapse advance, and the clouds' `wind` stays fixed. A change of speed therefore never makes the field jump. The drift, the boil and the towers' growth all read that clock, so the towers grow as fast as the clouds move.
+- The panel sets each volumetric layer's depth, the sea's cover and the clouds' size. The depth sliders set the layers' `thickness`, the cover sets the sea's and the towers' `coverage`, and the size slider divides each layer's `size`. The growth slider sets `growth` and `boil`, and it thins the sea and the storms after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
 - A turn of the hour dial holds. A clock set past the loop's end runs on through the night and the next day, and loops once it reaches the evening again.
 - The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
 

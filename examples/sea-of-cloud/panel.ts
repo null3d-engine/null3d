@@ -1,7 +1,7 @@
 // The sea of cloud demo's control panel and the timelapse clock it drives: the hour on a dial with
-// a play button, the timelapse's speed, the clouds' speed, thickness, cover and size, how much they
-// grow and fade, and the haze in the air. The panel's state turns into the physical sky's settings
-// each frame.
+// a play button, the timelapse's speed, the camera's height, the clouds' speed, the depth of each
+// layer, cover, growth, size, and the haze in the air. The panel's state turns into the physical
+// sky's layered-cloud settings each frame.
 import { math } from '@null3d/engine';
 import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from '../lib/controls';
 
@@ -12,13 +12,19 @@ export interface CloudControls {
 	playing: boolean;
 	/** Simulated seconds per real second. */
 	timelapse: number;
-	/** The wind's speed, as a factor of a light breeze. */
+	/** The camera's height above the ground, in meters. */
+	altitude: number;
+	/** The wind's speed, which also sets how fast the cloud clock runs. */
 	wind: number;
-	/** The clouds' density, which makes them look thin or thick. */
-	thickness: number;
-	/** The share of the sky that the clouds cover, before they grow and fade. */
+	/** The depth of the sea's body, in meters. */
+	seaDepth: number;
+	/** The depth of the cumulus towers' body, in meters. */
+	towerDepth: number;
+	/** The depth of the storm towers' body, in meters. */
+	stormDepth: number;
+	/** The share of the sky that the sea covers. */
 	cover: number;
-	/** How far the cover rises and falls as the clouds grow and fade, from 0 to 1. */
+	/** How fast the towers grow and the clouds' shapes boil, from 0 to 1. */
 	growth: number;
 	/** The size of the clouds, as a factor of large, low heaps. */
 	size: number;
@@ -31,9 +37,12 @@ export const START: CloudControls = {
 	hour: 17.82,
 	playing: true,
 	timelapse: 120,
+	altitude: 3000,
 	wind: 1,
-	thickness: 0.9,
-	cover: 0.42,
+	seaDepth: 500,
+	towerDepth: 700,
+	stormDepth: 1000,
+	cover: 0.8,
 	growth: 0.6,
 	size: 1,
 	haze: 1.6,
@@ -45,31 +54,19 @@ export const START: CloudControls = {
  */
 export const LOOP = [16.5, 19.5] as const;
 
-/**
- * The simulated seconds of the cloud field's drift, per second of the wind's factor. A real
- * timelapse would carry a sky-distance slab across the view in a few seconds, so the drift runs
- * slower than the timelapse.
- */
-const DRIFT = 1 / 40;
+/** The sea's pattern width at size 1, in meters: a few lumps to the view's width. */
+const SEA_SIZE = 1800;
+/** The cumulus towers' pattern width at size 1, in meters. */
+const TOWER_SIZE = 2600;
 
-/**
- * The cloud clock wraps where the drift has moved the noise field by a whole number of its tiles in
- * every axis, so the wrap never shows. With the speed setting below, that is every 8,000 seconds.
- */
-const WRAP = 8000;
-const CLOUD_SPEED = 0.00002;
-
-/** The cloud pattern's scale at size 1: large heaps, a few to the view's width. */
-const SCALE = 0.00012;
-
-/** The simulated seconds of one rise and fall of the clouds as they grow and fade. */
-const BREATH = 1500;
-
-/** The clock's state: the hour, the cloud field's drift clock and the growth clock. */
+/** The clock's state: the hour, and the seconds of the cloud clock. */
 export interface CloudClock {
 	hour: number;
-	drift: number;
-	growth: number;
+	/**
+	 * The sky's cloud time: the drift, the boil and the towers' growth all read it. It runs at the
+	 * timelapse's speed times the wind's, so a change of either never makes the clouds jump.
+	 */
+	cloud: number;
 }
 
 /** Moves the clock on by `dt` real seconds while the state plays. */
@@ -82,34 +79,48 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 		clock.hour < to && hour >= to
 			? from + ((hour - from) % (to - from))
 			: math.euclideanModulo(hour, 24);
-	clock.drift = (clock.drift + seconds * DRIFT * state.wind) % WRAP;
-	clock.growth = (clock.growth + seconds) % BREATH;
+	clock.cloud += seconds * state.wind;
 }
 
-/** The physical sky's cloud and haze settings that `clock` and `state` give, written into `out`. */
-export function cloudSettings(
-	clock: CloudClock,
-	state: CloudControls,
-	out: {
-		cloudCoverage?: number;
-		cloudDensity?: number;
-		cloudScale?: number;
-		cloudSpeed?: number;
-		time?: number;
-		haze?: number;
-	},
-): void {
-	// The clouds swell and thin in a slow cycle, and thin as the evening cools past sunset, as
-	// heaped clouds do when the ground stops heating the air under them.
-	const breath = Math.sin((clock.growth / BREATH) * Math.PI * 2);
+/** The layer values that the controls set, in layer order: the sea, the towers and the storms. */
+export interface CloudLayerOut {
+	thickness: number;
+	coverage: number;
+	size: number;
+}
+
+/** The sky values that the controls set, written into `out` and the layers under its clouds. */
+export interface CloudSkyOut {
+	altitude: number;
+	haze: number;
+	time: number;
+	clouds: {
+		boil?: number;
+		growth?: number;
+		layers: readonly CloudLayerOut[];
+	};
+}
+
+/** The physical sky's layered-cloud and haze settings that `clock` and `state` give, into `out`. */
+export function cloudSettings(clock: CloudClock, state: CloudControls, out: CloudSkyOut): void {
+	// The clouds thin as the evening cools past sunset, as heaped clouds do when the ground stops
+	// heating the air under them.
 	const evening = math.smoothstep(clock.hour, 18.2, 19.4);
-	const cover = state.cover + state.growth * 0.16 * breath - evening * 0.15 * state.growth;
-	out.cloudCoverage = math.clamp(cover, 0.02, 1);
-	out.cloudDensity = state.thickness * (1 + state.growth * 0.25 * breath);
-	out.cloudScale = SCALE / state.size;
-	out.cloudSpeed = CLOUD_SPEED;
-	out.time = clock.drift;
+	const thin = 1 - evening * state.growth * 0.2;
+	const [sea, towers, storms] = out.clouds.layers;
+	out.altitude = state.altitude;
 	out.haze = state.haze;
+	out.time = clock.cloud;
+	out.clouds.boil = state.growth * 2;
+	out.clouds.growth = state.growth * 2;
+	sea.thickness = state.seaDepth;
+	sea.coverage = math.clamp(state.cover * thin, 0.02, 1);
+	sea.size = SEA_SIZE / state.size;
+	towers.thickness = state.towerDepth;
+	towers.coverage = math.clamp((0.12 + state.cover * 0.55) * thin, 0, 1);
+	towers.size = TOWER_SIZE / state.size;
+	storms.thickness = state.stormDepth;
+	storms.coverage = math.clamp(0.18 * thin, 0, 1);
 }
 
 /**
@@ -129,10 +140,16 @@ export function applyCloudControl(
 			return { ...state, hour: math.euclideanModulo(number, 24) };
 		case 'timelapse':
 			return { ...state, timelapse: math.clamp(number, 10, 600) };
+		case 'altitude':
+			return { ...state, altitude: math.clamp(number, 1500, 6000) };
 		case 'wind':
 			return { ...state, wind: math.clamp(number, 0, 3) };
-		case 'thickness':
-			return { ...state, thickness: math.clamp(number, 0.1, 1.6) };
+		case 'seaDepth':
+			return { ...state, seaDepth: math.clamp(number, 200, 1200) };
+		case 'towerDepth':
+			return { ...state, towerDepth: math.clamp(number, 300, 1500) };
+		case 'stormDepth':
+			return { ...state, stormDepth: math.clamp(number, 400, 2000) };
 		case 'cover':
 			return { ...state, cover: math.clamp(number, 0.05, 0.95) };
 		case 'growth':
@@ -195,6 +212,18 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 			],
 			tip: 'How many times faster than real time the sun and the clouds move.',
 		}),
+		sliderGroup('altitude', 'Altitude', {
+			min: 1500,
+			max: 6000,
+			step: 100,
+			value: state.altitude,
+			marks: [
+				{ at: 1500, label: 'low' },
+				{ at: 3000, label: 'sea' },
+				{ at: 6000, label: 'high' },
+			],
+			tip: 'The height of the camera above the ground. Higher sees more of the sea below.',
+		}),
 		sliderGroup('wind', 'Cloud speed', {
 			min: 0,
 			max: 3,
@@ -205,18 +234,43 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 1, label: 'breeze' },
 				{ at: 3, label: 'gale' },
 			],
-			tip: 'How fast the wind carries the clouds across the sky.',
+			tip: 'How fast the wind carries the clouds, and the towers grow, boil and fade.',
 		}),
-		sliderGroup('thickness', 'Thickness', {
-			min: 0.1,
-			max: 1.6,
-			step: 0.05,
-			value: state.thickness,
+		sliderGroup('seaDepth', 'Sea depth', {
+			min: 200,
+			max: 1200,
+			step: 50,
+			value: state.seaDepth,
 			marks: [
-				{ at: 0.1, label: 'thin' },
-				{ at: 1.6, label: 'thick' },
+				{ at: 200, label: 'thin' },
+				{ at: 500, label: 'sea' },
+				{ at: 1200, label: 'deep' },
 			],
-			tip: "How thick and solid the clouds look. The engine's cloud layer has a fixed depth, so this sets its density.",
+			tip: 'How deep the sea of cloud is, in meters. A deeper body looks darker and more solid.',
+		}),
+		sliderGroup('towerDepth', 'Tower depth', {
+			min: 300,
+			max: 1500,
+			step: 50,
+			value: state.towerDepth,
+			marks: [
+				{ at: 300, label: 'flat' },
+				{ at: 700, label: 'heaps' },
+				{ at: 1500, label: 'tall' },
+			],
+			tip: 'How deep the cumulus layer is, in meters. The towers rise from its top.',
+		}),
+		sliderGroup('stormDepth', 'Storm depth', {
+			min: 400,
+			max: 2000,
+			step: 50,
+			value: state.stormDepth,
+			marks: [
+				{ at: 400, label: 'slight' },
+				{ at: 1000, label: 'storm' },
+				{ at: 2000, label: 'heavy' },
+			],
+			tip: 'How deep the storm towers are, in meters. Their old tops spread into anvils.',
 		}),
 		sliderGroup('cover', 'Cover', {
 			min: 0.05,
@@ -227,7 +281,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 0.05, label: 'clear' },
 				{ at: 0.95, label: 'overcast' },
 			],
-			tip: 'How much of the sky the clouds cover.',
+			tip: 'How much of the sky the sea and its towers cover.',
 		}),
 		sliderGroup('growth', 'Growth', {
 			min: 0,
@@ -238,7 +292,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 0, label: 'steady' },
 				{ at: 1, label: 'strong' },
 			],
-			tip: 'How much the clouds swell and fade over time, and thin after sunset.',
+			tip: 'How fast the towers grow and fade, and how much the clouds boil, and thin after sunset.',
 		}),
 		sliderGroup('size', 'Cloud size', {
 			min: 0.4,
