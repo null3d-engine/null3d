@@ -12,7 +12,12 @@ import {
 	type TaskRequest,
 	type TaskSource,
 } from '../workers/tasks';
-import { startHelperWorkers, stopHelperWorkers } from './helper-workers';
+import {
+	hostHelperWorkers,
+	startHelperWorkers,
+	stopHelperWorkers,
+	unhostHelperWorkers,
+} from './helper-workers';
 import { runTask } from './run-task';
 import { TaskFailure } from './task-failure';
 import {
@@ -554,6 +559,56 @@ describe('runTask', () => {
 		void runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(calls).toEqual([]);
+	});
+});
+
+// A page that hosts the thread's helpers starts the task worker and delivers its port, so a task
+// that waits for that port sends its request when the port arrives.
+describe('a page that hosts the task worker', () => {
+	const TASK_HOST = Symbol.for('null3d.taskWorkerHost');
+
+	test('fails a task whose input cannot be copied alone, and sends its module with the next one', async () => {
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(EMPTY_BYTES, {
+				headers: { 'Content-Type': 'application/wasm' },
+			})) as unknown as typeof fetch;
+		hostHelperWorkers();
+		try {
+			setJobTasks({
+				ports: [],
+				running: [],
+				call: () => {},
+				want: jobAsker(0, () => {}),
+			});
+			const file: WasmFile = {
+				name: 'queued',
+				url: new URL('http://localhost/tasks-queued.wasm'),
+				what: 'the queued module',
+			};
+			// A function cannot be copied to a worker, so the first queued request's post throws.
+			const bad = runTaskWithError({ name: 'ktx2', wasm: [file] }, () => {}, [], error);
+			const good = runTaskWithError<string>({ name: 'ktx2', wasm: [file] }, 'ok', [], error);
+			// Both tasks compile the module and wait for the port, so they queue their requests.
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const channel = new MessageChannel();
+			channels.push(channel);
+			const requests: TaskRequest[] = [];
+			channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => {
+				requests.push(event.data);
+				channel.port1.postMessage([event.data[0], 'done'] satisfies TaskAnswer);
+			};
+			const host = (globalThis as { [TASK_HOST]?: { port(port: MessagePort): void } })[TASK_HOST];
+			host?.port(channel.port2);
+			await expect(bad).rejects.toBeDefined();
+			expect(await good).toBe('done');
+			expect(requests).toHaveLength(1);
+			// The failed request never reached the worker, so the next one carried its module.
+			expect(requests[0]?.[4]).toBeDefined();
+		} finally {
+			globalThis.fetch = original;
+			unhostHelperWorkers();
+		}
 	});
 });
 

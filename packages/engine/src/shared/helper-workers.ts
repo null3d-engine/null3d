@@ -38,6 +38,11 @@ export function helpersAreHosted(): boolean {
 	return thread[HOSTED] === true;
 }
 
+/** Forgets the page's hosting, as a test that only simulates a page needs. */
+export function unhostHelperWorkers(): void {
+	thread[HOSTED] = false;
+}
+
 /** Registers how to stop a helper worker; returns a function that forgets it again. */
 export function onEngineStop(stop: () => void): () => void {
 	if (thread[STOPPED] === true) {

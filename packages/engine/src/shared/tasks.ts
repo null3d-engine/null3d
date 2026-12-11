@@ -152,7 +152,11 @@ export function keyOf(task: Task, script: string | undefined, name: string): str
 
 /** A worker that runs tasks, as the loader sees it. */
 interface Runner {
-	send(request: TaskRequest, transfer: Transferable[]): void;
+	/**
+	 * Sends a request. Returns true when it left this thread now, or false when it waits for the
+	 * worker's port: the modules that it carries count as delivered only once it goes.
+	 */
+	send(request: TaskRequest, transfer: Transferable[]): boolean;
 	/** The modules this worker already has. */
 	readonly modules: Set<string>;
 	/** Its tasks that have not answered. */
@@ -440,14 +444,17 @@ class Runners {
 		waiting.long = average === undefined || average >= SHORT_TASK_MS;
 		runner.running++;
 		if (waiting.long) runner.long++;
+		let sent: boolean;
 		try {
-			runner.send(request, transfer);
+			sent = runner.send(request, transfer);
 		} catch (thrown) {
 			// The request never left, so no answer comes.
 			this.refuse(waiting, thrown);
 			return;
 		}
-		if (newModules) for (const [each] of newModules) runner.modules.add(each);
+		// A request that waits for the worker's port carries its modules to the worker when it goes,
+		// which `adopt` records. Until then the next task of its kind carries them too.
+		if (sent && newModules) for (const [each] of newModules) runner.modules.add(each);
 	}
 
 	/** Fails the task of `waiting`, which never reached a worker, with `thrown`. */
@@ -593,6 +600,7 @@ class Runners {
 							port.postMessage(TASK_WAKE);
 							throw thrown;
 						}
+						return true;
 					},
 				};
 				this.jobs[index] = runner;
@@ -650,11 +658,18 @@ class Runners {
 			// The task worker is the only runner, so its tasks have nowhere else to wait for room.
 			most: Number.POSITIVE_INFINITY,
 			send: (request, transfer) => {
-				if (this.port) this.port.postMessage(request, transfer);
-				else if (this.worker) this.worker.postMessage(request, transfer);
+				if (this.port) {
+					this.port.postMessage(request, transfer);
+					return true;
+				}
+				if (this.worker) {
+					this.worker.postMessage(request, transfer);
+					return true;
+				}
 				// The loader refills one request array for each task, so a task that waits for the
 				// port keeps its own copy of the request, and of the objects that move with it.
-				else this.unsent.push({ request: [...request] as TaskRequest, transfer: transfer.slice() });
+				this.unsent.push({ request: [...request] as TaskRequest, transfer: transfer.slice() });
+				return false;
 			},
 		};
 	}
@@ -667,9 +682,13 @@ class Runners {
 		for (const { request, transfer } of this.unsent.splice(0)) {
 			try {
 				port.postMessage(request, transfer);
+				// The worker holds the modules now, so the next task of their kinds leaves them out.
+				const waiting = this.waiting.get(request[0]);
+				for (const [key] of request[4] ?? []) waiting?.runner?.modules.add(key);
 			} catch (thrown) {
 				// A request that cannot be copied, such as an input of a kind that no worker takes,
-				// never reaches the worker, so its task fails alone and the next one is still sent.
+				// never reaches the worker, so its task fails alone. Its modules were not marked, so
+				// the next task of its kind carries them.
 				const waiting = this.waiting.get(request[0]);
 				if (waiting) this.refuse(waiting, thrown);
 			}
