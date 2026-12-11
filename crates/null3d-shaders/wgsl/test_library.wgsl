@@ -407,6 +407,10 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
             return triple(null3d::wrap::wrap_around(f[0].xyz, f[1].xyz, f[2].xyz));
         }
 #endif
+#ifdef VERTEX
+        case 127u: { return quad(null3d::vertex::mesh_record(f[0])); }
+        case 128u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
+#endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
         default: { return whole(u[0]); }
