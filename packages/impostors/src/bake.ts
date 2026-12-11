@@ -16,7 +16,12 @@
 // is than that height.
 // The card stands on the object's lowest point and turns about the object's middle.
 
-import { frameDirection, type OctahedralAtlas } from './octahedral';
+import {
+	decodeOctahedral,
+	frameDirection,
+	type OctahedralAtlas,
+	type OctahedralUv,
+} from './octahedral';
 import { encodeImpostorSurface } from './surface';
 
 export type { OctahedralAtlas } from './octahedral';
@@ -94,6 +99,13 @@ export interface ImpostorBakeOptions {
 	readonly min: readonly [number, number, number];
 	/** The object's bounds in its own frame: the largest corner. */
 	readonly max: readonly [number, number, number];
+	/**
+	 * The samples on each side of a texel, a whole number from 1 to 8; the default is 1. Each texel
+	 * keeps the mean color, normal and depth of the samples that the object covers, and the share of
+	 * all its samples that the object covers as its coverage, so thin leaves and twigs smaller than a
+	 * texel keep their share of the picture instead of showing or vanishing whole.
+	 */
+	readonly samples?: number;
 }
 
 /**
@@ -144,6 +156,8 @@ interface Work {
 
 /** The longest side of the atlas, checked before the bake allocates it. */
 const MAX_SIDE = 4096;
+/** The most samples on each side of a texel. */
+const MAX_SAMPLES = 8;
 
 /** Scratch for one bake, so the loops allocate nothing. */
 interface Scratch {
@@ -165,7 +179,7 @@ interface Scratch {
  * @category api/impostors
  */
 export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
-	const { atlas, texels, parts, min, max } = options;
+	const { atlas, texels, parts, min, max, samples = 1 } = options;
 	if (!(Number.isInteger(atlas.columns) && atlas.columns >= 1))
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${atlas.columns} columns, not a whole number from 1.`,
@@ -175,6 +189,10 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	if (!(Number.isInteger(texels) && texels >= 1))
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${texels} texels a cell, not a whole number from 1.`,
+		);
+	if (!(Number.isInteger(samples) && samples >= 1 && samples <= MAX_SAMPLES))
+		throw new RangeError(
+			`bakeImpostorAtlas() got ${samples} samples a side, not a whole number from 1 to ${MAX_SAMPLES}.`,
 		);
 	if (parts.length === 0)
 		throw new RangeError('bakeImpostorAtlas() got no parts. Give at least one.');
@@ -208,9 +226,13 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	const corners: [number, number, number][] = [];
 	for (const x of [min[0], max[0]])
 		for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
-	const color = new Uint8Array(width * height * 4);
-	const surface = new Uint8Array(width * height * 4);
-	const depth = new Float32Array(width * height);
+	// The views draw at the samples' grid, which `resolve` then folds into the atlas's texels.
+	const fine = texels * samples;
+	const fineWidth = width * samples;
+	const fineHeight = height * samples;
+	const color = new Uint8Array(fineWidth * fineHeight * 4);
+	const surface = new Uint8Array(fineWidth * fineHeight * 4);
+	const depth = new Float32Array(fineWidth * fineHeight);
 	const direction: [number, number, number] = [0, 0, 0];
 	const right: [number, number, number] = [0, 0, 0];
 	const up: [number, number, number] = [0, 0, 0];
@@ -236,20 +258,20 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			if (at < far) far = at;
 		}
 		const span = Math.max(near - far, 1e-6);
-		const left = (frame % atlas.columns) * texels;
+		const left = (frame % atlas.columns) * fine;
 		// The first cell is the top left, and the atlas's first row of texels is at v = 0.
-		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * texels;
-		for (let row = 0; row < texels; row++)
+		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * fine;
+		for (let row = 0; row < fine; row++)
 			depth.fill(
 				-Number.POSITIVE_INFINITY,
-				(bottom + row) * width + left,
-				(bottom + row) * width + left + texels,
+				(bottom + row) * fineWidth + left,
+				(bottom + row) * fineWidth + left + fine,
 			);
 		const cell: Cell = {
-			width,
+			width: fineWidth,
 			left,
 			bottom,
-			texels,
+			texels: fine,
 			center,
 			reach,
 			pictureHeight: Math.hypot(2 * reach, objectHeight),
@@ -259,14 +281,84 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		for (const part of works)
 			draw(part, cell, direction, right, up, depth, color, surface, scratch);
 	}
+	const resolved =
+		samples === 1 ? { color, surface } : resolve(color, surface, depth, width, height, samples);
 	return {
 		atlas,
-		color: { width, height, data: color },
-		surface: { width, height, data: surface },
+		color: { width, height, data: resolved.color },
+		surface: { width, height, data: resolved.surface },
 		size: [2 * reach, objectHeight],
 		room: Math.hypot(2 * reach, objectHeight) / objectHeight,
 		depth: Math.max(max[0] - min[0], max[2] - min[2]),
 	};
+}
+
+/**
+ * Folds each square of `samples` by `samples` drawn texels into one texel of the atlas. A texel
+ * keeps the linear mean color, the mean normal and the mean depth of the samples that the object
+ * covers, and the mean coverage of all its samples, an uncovered one counting as none.
+ */
+function resolve(
+	color: Uint8Array,
+	surface: Uint8Array,
+	depth: Float32Array,
+	width: number,
+	height: number,
+	samples: number,
+): { color: Uint8Array; surface: Uint8Array } {
+	const outColor = new Uint8Array(width * height * 4);
+	const outSurface = new Uint8Array(width * height * 4);
+	const fineWidth = width * samples;
+	const all = samples * samples;
+	const uv: OctahedralUv = [0, 0];
+	const normal: [number, number, number] = [0, 0, 0];
+	const sum: [number, number, number] = [0, 0, 0];
+	const out = new Uint8Array(4);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			let covered = 0;
+			let coverage = 0;
+			let r = 0;
+			let g = 0;
+			let b = 0;
+			let far = 0;
+			sum[0] = 0;
+			sum[1] = 0;
+			sum[2] = 0;
+			for (let sy = 0; sy < samples; sy++)
+				for (let sx = 0; sx < samples; sx++) {
+					const at = (y * samples + sy) * fineWidth + x * samples + sx;
+					if (!((depth[at] as number) > Number.NEGATIVE_INFINITY)) continue;
+					const t4 = at * 4;
+					covered++;
+					coverage += (color[t4 + 3] as number) / 255;
+					r += srgbToLinear((color[t4] as number) / 255);
+					g += srgbToLinear((color[t4 + 1] as number) / 255);
+					b += srgbToLinear((color[t4 + 2] as number) / 255);
+					uv[0] = ((surface[t4] as number) / 255) * 2 - 1;
+					uv[1] = ((surface[t4 + 1] as number) / 255) * 2 - 1;
+					decodeOctahedral(uv, normal);
+					sum[0] += normal[0];
+					sum[1] += normal[1];
+					sum[2] += normal[2];
+					far += (surface[t4 + 2] as number) / 255;
+				}
+			if (covered === 0) continue;
+			const t4 = (y * width + x) * 4;
+			outColor[t4] = linearToSrgb(r / covered);
+			outColor[t4 + 1] = linearToSrgb(g / covered);
+			outColor[t4 + 2] = linearToSrgb(b / covered);
+			outColor[t4 + 3] = Math.round((coverage / all) * 255);
+			const length = Math.hypot(sum[0], sum[1], sum[2]) || 1;
+			encodeImpostorSurface(
+				[sum[0] / length, sum[1] / length, sum[2] / length],
+				far / covered,
+				coverage / all,
+				out,
+			);
+			outSurface.set(out, t4);
+		}
+	return { color: outColor, surface: outSurface };
 }
 
 /** The values that one cell's draw needs. */

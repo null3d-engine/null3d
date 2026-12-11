@@ -89,6 +89,34 @@ describe('bakeImpostorAtlas', () => {
 		expect(bake.color.data[at(3, 2) + 3]).toBe(0);
 	});
 
+	test('keeps the share of a texel that a pattern finer than the texel covers', () => {
+		// Sixteen columns of coverage, every other one clear, over a cell four texels across: each
+		// texel's four samples a side see two covered columns and two clear ones.
+		const data = new Uint8Array(16 * 4);
+		for (let x = 0; x < 16; x++) data[x * 4 + 2] = x % 2 === 0 ? 255 : 0;
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 4,
+			samples: 4,
+			parts: [
+				{
+					...SQUARE,
+					colors: undefined,
+					uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+					color: { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) },
+					coverage: { width: 16, height: 1, data },
+					alphaCutoff: 0.5,
+				},
+			],
+			...BOUNDS,
+		});
+		const middle = (2 * 4 + 2) * 4;
+		// The texel keeps the covered samples' colour and normal, and half the coverage.
+		expect(Array.from(bake.color.data.slice(middle, middle + 4))).toEqual([255, 255, 255, 128]);
+		expect(Array.from(bake.surface.data.slice(middle, middle + 2))).toEqual([128, 128]);
+		expect(bake.surface.data[middle + 3]).toBe(128);
+	});
+
 	test('gives a card the object’s widest reach and its full height', () => {
 		const bake = bakeImpostorAtlas({
 			atlas: FRONT,
@@ -121,6 +149,12 @@ describe('bakeImpostorAtlas', () => {
 			}),
 		).toThrow(RangeError);
 		expect(() => bakeImpostorAtlas({ ...options, parts: [] })).toThrow(RangeError);
+	});
+
+	test('refuses samples that are not a whole number from 1 to 8', () => {
+		const options = { atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS };
+		for (const samples of [0, 1.5, 9])
+			expect(() => bakeImpostorAtlas({ ...options, samples })).toThrow(RangeError);
 	});
 
 	test('refuses bounds of no height and an atlas past the size limit', () => {

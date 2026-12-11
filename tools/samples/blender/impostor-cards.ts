@@ -17,6 +17,12 @@ export const VIEWS = 25;
  * hand-over, and this gives about 0.6 to 1.5 texels for each of those pixels.
  */
 export const TEXELS = 128;
+/**
+ * The samples on each side of a texel. A leaf is a few centimetres across and a texel some ten
+ * centimetres, so each texel keeps the share of the crown that covers it, as the mesh's own
+ * filtered leaves draw it at the hand-over, instead of one leaf or one gap.
+ */
+export const SAMPLES = 4;
 
 /** The file name of a plant's colour atlas, and of its surface atlas. */
 export const colorName = (kind: string): string => `${kind}-card-color.png`;
@@ -264,9 +270,9 @@ function coverageOf(picture: { width: number; height: number; data: Uint8Array }
 }
 
 /**
- * The plants of a model: the leaves part and the wood part that draw just before the far card takes
- * over, by the plant's name. That is the coarsest level that the scene draws: a card replaces the
- * last level before its hand-over, so the card's silhouette matches the mesh that it takes from.
+ * The plants of a model: each one's full leaves part and wood part, by the plant's name. The lower
+ * levels draw the same crown with fewer cards, so a card baked from the full plant matches the mesh
+ * that it takes over from at every preset.
  */
 function plantsOf(json: Gltf): Map<string, { leaves: number; wood: number }> {
 	const plants = new Map<string, { leaves: number; wood: number }>();
@@ -279,9 +285,8 @@ function plantsOf(json: Gltf): Map<string, { leaves: number; wood: number }> {
 			.map((name) => name.slice(0, name.lastIndexOf('-')))
 			.filter((name) => byName.has(`${name}-leaves`) && byName.has(`${name}-wood`)),
 	)) {
-		// The coarsest level that the scene draws, the second level of the file.
-		const leaves = byName.get(`${kind}-leaves-1`) ?? byName.get(`${kind}-leaves`);
-		const wood = byName.get(`${kind}-wood-1`) ?? byName.get(`${kind}-wood`);
+		const leaves = byName.get(`${kind}-leaves`);
+		const wood = byName.get(`${kind}-wood`);
 		if (leaves !== undefined && wood !== undefined) plants.set(kind, { leaves, wood });
 	}
 	return plants;
@@ -377,9 +382,8 @@ export interface BakedCard {
 export const cardsName = (model: string): string => `${model}-cards.json`;
 
 /**
- * Bakes each plant of a raw Blender model from its own leaves and wood, and writes the two atlases
- * and the cards' figures into `out`. A plant is drawn from its full leaves level, which the card can
- * stand for at Medium, so the card matches the most detailed mesh that a hand-over can leave behind.
+ * Bakes each plant of a raw Blender model from its full leaves and wood, and writes the two atlases
+ * and the cards' figures into `out`.
  */
 export async function bakeCards(rawGlb: string, out: string, model: string): Promise<BakedCard[]> {
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
@@ -399,6 +403,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		const bake = bakeImpostorAtlas({
 			atlas,
 			texels: TEXELS,
+			samples: SAMPLES,
 			parts: [leaves, wood],
 			min: bounds.min,
 			max: bounds.max,
