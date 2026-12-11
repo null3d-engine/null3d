@@ -6,11 +6,11 @@ mod common;
 use common::{World, base_sphere, count, grid};
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
-    DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
+    Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
     LightLens, NO_LINK, Picked, Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, permutation, template};
+use null3d_gpu::drawlist::{Op, permutation, template, vertex};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality};
 use null3d_render::geometry::Geometry;
@@ -311,6 +311,47 @@ fn draws(world: &World<CpuCulledRenderer>) -> Vec<(u32, u32)> {
         .filter(|(op, _)| *op == Op::DrawIndexed)
         .map(|(_, o)| (o[0], o[1]))
         .collect()
+}
+
+/// `g`, in the base vertex format, with a card record in each vertex that keeps the vertex where
+/// it is and ranks it first.
+fn with_card_record(g: Geometry) -> Geometry {
+    let format = vertex::MORPH | vertex::CARDS;
+    let vertices: Vec<u8> = g
+        .vertices
+        .chunks(g.stride())
+        .flat_map(|v| {
+            let position: Vec<u8> = v[..12].to_vec();
+            [v.to_vec(), position, 0.0f32.to_le_bytes().to_vec()].concat()
+        })
+        .collect();
+    let out = Geometry {
+        format,
+        vertices,
+        indices: g.indices,
+    };
+    assert_eq!(out.stride(), vertex::stride(format) as usize);
+    out
+}
+
+#[test]
+fn a_card_mesh_without_levels_draws_its_copy_on_the_webgl2_path() {
+    // A mesh of leaf cards lists each copy with its card word, so the culling must read each
+    // row even where no mesh in the scene has a level or a distance range.
+    let mut world = cpu_world();
+    let crown = with_card_record(base_sphere(0.5, [6, 4]));
+    let mesh = world.add_object_with(&crown, Shading::Lit, feature::ALPHA_MASK);
+    let card = Card {
+        size: 0.1,
+        floor: 0.0625,
+    };
+    assert_eq!(
+        world.renderer.settings_mut().set_mesh_card(mesh, card),
+        Some(true)
+    );
+    world.record(true);
+    let drawn = draws(&world);
+    assert!(drawn.contains(&(indices_of(&world, mesh), 1)), "{drawn:?}");
 }
 
 #[test]
