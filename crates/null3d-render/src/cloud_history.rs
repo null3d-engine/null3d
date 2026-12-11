@@ -164,6 +164,8 @@ pub(crate) struct CloudHistoryState {
     last: Option<Seen>,
     /// The frames that the history averages, 0 for none.
     frames: u32,
+    /// The frames in a row that saw the same clouds as the frame before them.
+    held: u32,
     /// The place of the last march in the sequence of starts.
     sequence: u32,
     /// The history that the last march wrote.
@@ -189,10 +191,12 @@ impl CloudHistoryState {
         // The histories are as large as the canvas, so a new canvas makes them again, empty.
         let reset = self.frames == 0 || last.is_none_or(|last| last.view.canvas != view.canvas);
         let changed = last.is_some_and(|last| last != seen);
-        // New clouds after a steady history: the history holds the old clouds, and kept at any
-        // share they would linger in the settled picture. Clouds that change in every frame keep a
-        // few frames, as a turn does.
-        let renewed = self.frames > MOVING_FRAMES && last.is_some_and(|last| last.source != source);
+        let new_clouds = last.is_some_and(|last| last.source != source);
+        // New clouds after clouds that held still: the history holds the old clouds, and kept at
+        // any share they would linger in the settled picture. Clouds that change in most frames,
+        // as moving clouds or a dragged setting do, keep a few frames, as a turn does.
+        let renewed = new_clouds && self.frames > MOVING_FRAMES && self.held > MOVING_FRAMES;
+        self.held = if new_clouds { 0 } else { self.held + 1 };
         let marches = if reset || renewed || (changed && view.orthographic) {
             // An orthographic camera that turns looks a new way at every pixel, and no pixel's
             // history holds that direction.
@@ -226,15 +230,40 @@ impl CloudHistoryState {
         })
     }
 
-    /// Starts the history again from the frame that the step just marched with no history.
-    pub(crate) fn restart(&mut self) {
-        self.frames = self.frames.min(1);
+    /// The step of a frame that records but draws nothing, as a frame that only loads does: the
+    /// frame that [`Self::advance`] gives, marching nothing, with the history left as the last
+    /// frame that drew left it.
+    pub(crate) fn advance_without_drawing(
+        &mut self,
+        view: CloudView,
+        source: CloudSource,
+        settled: u32,
+    ) -> Option<CloudFrame> {
+        let kept = *self;
+        let frame = self.advance(view, source, settled);
+        *self = kept;
+        frame.map(|frame| CloudFrame {
+            marches: false,
+            ..frame
+        })
+    }
+
+    /// Starts the history again after the frame made the histories' textures again: from the
+    /// frame that the step just marched with no history, or, for a frame that drew nothing, from
+    /// the next frame, since the new textures hold nothing.
+    pub(crate) fn restart(&mut self, drawn: bool) {
+        if drawn {
+            self.frames = self.frames.min(1);
+        } else {
+            self.forget();
+        }
     }
 
     /// Forgets the history, so the next frame marches with none: after a frame that drew no step.
     pub(crate) fn forget(&mut self) {
         self.last = None;
         self.frames = 0;
+        self.held = 0;
     }
 }
 
@@ -583,6 +612,15 @@ mod tests {
             let kept = (n as u32 + 2).min(MOVING_FRAMES);
             assert_eq!(frame.share, 1.0 / kept as f32, "coverage {coverage}");
         }
+        // Clouds that change in every other frame, as a setting dragged at half the frame rate
+        // does, never start the history again.
+        for n in 0..12 {
+            let coverage = 0.6 + (n / 2) as f32 * 0.01;
+            let frame = state
+                .advance(view(0.05), source(coverage), SETTLED_FRAMES)
+                .unwrap();
+            assert!(frame.share < 1.0, "frame {n}");
+        }
         // The background's intensity scales the clouds in their draw, after the history.
         let brighter = CloudSource {
             background: Background {
@@ -632,7 +670,7 @@ mod tests {
         );
         // The frame after a restart blends with the one frame that the history then holds.
         state.advance(resized, source(0.4), SETTLED_FRAMES);
-        state.restart();
+        state.restart(true);
         assert_eq!(
             state
                 .advance(resized, source(0.4), SETTLED_FRAMES)
@@ -640,6 +678,36 @@ mod tests {
                 .share,
             0.5
         );
+        // New textures in a frame that drew nothing hold nothing to blend with.
+        state.advance_without_drawing(resized, source(0.4), SETTLED_FRAMES);
+        state.restart(false);
+        assert_eq!(
+            state
+                .advance(resized, source(0.4), SETTLED_FRAMES)
+                .unwrap()
+                .share,
+            1.0
+        );
+    }
+
+    #[test]
+    fn a_frame_that_draws_nothing_leaves_the_history() {
+        let mut state = CloudHistoryState::default();
+        for _ in 0..10 {
+            state.advance(view(0.0), source(0.4), SETTLED_FRAMES);
+        }
+        let kept = state;
+        for turn in [0.0, 0.01] {
+            let frame = state
+                .advance_without_drawing(view(turn), source(0.4), SETTLED_FRAMES)
+                .unwrap();
+            assert!(!frame.marches);
+            assert_eq!(state, kept, "turn {turn}");
+        }
+        let next = state
+            .advance(view(0.0), source(0.4), SETTLED_FRAMES)
+            .unwrap();
+        assert_eq!(next.share, 1.0 / 11.0);
     }
 
     #[test]

@@ -3177,7 +3177,7 @@ impl SceneSettings {
     /// The camera's cloud step in this frame of `scene`'s positions of `parity`, on a canvas of
     /// `canvas` pixels at render scale `scale`, or `None` while the sky draws no volumetric
     /// clouds or there is no camera. Call it once per recorded frame. A frame that does not draw,
-    /// `draws` false, blends nothing, so the next frame starts the history again.
+    /// `draws` false, leaves the history as the last frame that drew left it.
     pub(crate) fn cloud_frame(
         &mut self,
         scene: &SceneStorage,
@@ -3212,20 +3212,20 @@ impl SceneSettings {
             size: view.draw_size(canvas, scale),
             canvas,
         };
-        let mut frame = self
-            .clouds
-            .advance(seen, CloudSource::new(background, steps), settled)?;
-        if !draws {
-            self.clouds.forget();
-            frame.marches = false;
-        }
+        let source = CloudSource::new(background, steps);
+        let mut frame = if draws {
+            self.clouds.advance(seen, source, settled)?
+        } else {
+            self.clouds.advance_without_drawing(seen, source, settled)?
+        };
         frame.reference = self.cloud_reference;
         Some(frame)
     }
 
-    /// Starts the camera's cloud history again from this frame's march, which blended no history.
-    pub(crate) fn restart_clouds(&mut self) {
-        self.clouds.restart();
+    /// Starts the camera's cloud history again after the frame made the histories' textures
+    /// again, as [`CloudHistoryState::restart`] does for a frame that `draws` or not.
+    pub(crate) fn restart_clouds(&mut self, draws: bool) {
+        self.clouds.restart(draws);
     }
 
     /// Forgets the camera's cloud history after a frame that drew no cloud step.

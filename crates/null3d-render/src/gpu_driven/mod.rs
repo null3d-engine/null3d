@@ -2354,7 +2354,7 @@ impl GpuDrivenRenderer {
         self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
         if self.graph.clouds_restarted() {
-            self.settings.restart_clouds();
+            self.settings.restart_clouds(input.draws);
         }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());

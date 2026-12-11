@@ -87,7 +87,9 @@ WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 
-A camera that turns keeps the last few frames, moved to where it now looks. The clouds therefore stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Other views, such as reflections and a second camera, march every frame without the blend.
+A camera that turns keeps the last few frames, moved to where it now looks, so the clouds stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Clouds that change in most frames keep the last few frames, as a turn does. Clouds that drift with a `cloudSpeed` above 0 and a running `time` therefore never settle, and they march in every frame.
+
+Other views, such as reflections and a second camera, march every frame without the blend.
 
 The clouds and the flat layer both keep their fine detail only where a pixel can show it. Near the horizon, where a pixel covers a wide patch of cloud, they draw that patch's average instead of grain. There, each cloud's soft edge widens by the detail that the pixel leaves out. Distant clouds so keep the share of the sky that the coverage gives them.
 

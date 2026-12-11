@@ -13,7 +13,12 @@
 //   so no pattern runs in columns;
 // - just after the camera turns and stops, the clouds differ from the settled view by less than 2
 //   levels, and their fine detail at the soft edges is at most 1.5 times the reference's, so a
-//   turn leaves no trail and no crawling grain. The sweep stops where it started.
+//   turn leaves no trail and no crawling grain. The sweep stops where it started;
+// - at half the render scale, the settled clouds differ from the reference by less than
+//   HALF_SCALE_LIMIT levels, and just after the turn by less than 2 levels from their own settled
+//   view. The final pass scales that picture up, which softens it, so the first limit is wider.
+//   WebGL2 draws a smaller frame into the last rows of its targets, and a march that took the
+//   first rows would show other clouds there.
 //
 // Fine detail is each pixel's luminance less the mean of its 3 x 3 neighbourhood. Grain is the
 // picture's fine detail less the reference's: what the march adds to the clouds. The clouds' own
@@ -46,6 +51,8 @@ const BAND = [3, 20] as const;
  * passes the start of the turn every 60 frames, so it holds at the view that it started from.
  */
 const TURN_FRAMES = 150;
+/** The most that the settled clouds at half the render scale may differ from the reference, in levels. */
+const HALF_SCALE_LIMIT = 4;
 
 interface Frame {
 	error?: string;
@@ -192,8 +199,9 @@ function bandDifference(a: Image, b: Image): number {
 
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	test(`cloud-grain: the settled clouds match the reference on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS * 3);
+		test.setTimeout(PAGE_MS * 4);
 		const { settled: tier, turned } = await draw(page, gpu, `&turn=${TURN_FRAMES}`, 'tier');
+		const half = await draw(page, gpu, `&turn=${TURN_FRAMES}&scale=0.5`, 'half');
 		const reference = (await draw(page, gpu, '&cloud-reference', 'reference')).settled;
 		const clear = (await draw(page, gpu, '&clouds=off', 'clear')).settled;
 		if (!turned) throw new Error('the page returned no frame after its turn');
@@ -228,7 +236,16 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(ratio(detail)).toBeLessThanOrEqual(Math.max(1.5, ratio(referenceDetail) * 1.05));
 		expect(rms(detail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.05);
 		expect(Math.abs(down - across)).toBeLessThanOrEqual(0.05);
+		if (!half.turned)
+			throw new Error('the page at half the scale returned no frame after its turn');
+		const halfDifference = bandDifference(half.settled, reference);
+		const halfTrail = bandDifference(half.turned, half.settled);
+		console.log(
+			`CLOUDGRAIN ${gpu} at half the render scale: difference ${halfDifference.toFixed(3)} levels; just after a turn, ${halfTrail.toFixed(3)} levels from the settled view`,
+		);
 		expect(trail).toBeLessThan(2);
 		expect(rms(turnedDetail, edges)).toBeLessThanOrEqual(rms(referenceDetail, edges) * 1.5);
+		expect(halfDifference).toBeLessThan(HALF_SCALE_LIMIT);
+		expect(halfTrail).toBeLessThan(2);
 	});
 }

@@ -2,7 +2,8 @@
 // clouds at 32 steps, a sun just below the horizon, ACES at a low exposure, fog that the sky takes
 // half of, and bloom and sharpening on. The camera looks toward the sun from 3 to 20 degrees above
 // the horizon, where the clouds' edges stood thinnest and the grain showed most. One unit is an
-// inch. `?clouds=off` draws the same sky without clouds, which marks where the clouds stand. The
+// inch. `?clouds=off` draws the same sky without clouds, which marks where the clouds stand, and
+// `?scale=` fixes the render scale, 1 unless it is given. The
 // page's 'clouds' message turns the clouds on or off, and its 'turn' message starts or stops a slow
 // sweep of the camera's heading, which keeps the cloud march running for a timing. A 'turn' of a
 // number of frames sweeps for those frames and then holds the view where the sweep stopped.
@@ -10,6 +11,7 @@ import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const clouds = params.get('clouds') !== 'off';
+const scale = Number(params.get('scale') ?? 1);
 
 /** The camera's height above the ground, in inches. */
 const EYE = 60;
@@ -54,7 +56,7 @@ export default defineSketch(({ scene, quality, post, page }) => {
 		);
 	sky(clouds ? 0.32 : 0);
 	scene.setFog({ color: '#c9d3dc', density: 0.0002, background: 0.5 });
-	quality.set({ minRenderScale: 1, maxRenderScale: 1, cloudSteps: 32 });
+	quality.set({ minRenderScale: scale, maxRenderScale: scale, cloudSteps: 32 });
 	post.set({
 		toneMapping: 'aces',
 		exposure: 0.42,

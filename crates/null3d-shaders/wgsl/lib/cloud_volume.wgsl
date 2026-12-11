@@ -274,11 +274,51 @@ struct CloudFrame {
     sequence: vec4u,
 }
 
+#ifdef WEBGL2
+/// The cloud block, one texel of four values per 16 bytes, in one row. WebGL2 gives uniform blocks
+/// only the binding points below the fewest that every device has, and the first two groups take
+/// them all, so the WebGL2 backend copies the block that the bind group leaves here into a texture.
+@group(2) @binding(0) var cloud_frame_texels: texture_2d<u32>;
+
+/// Texel `i` of the cloud block, as four floats.
+fn cloud_texel(i: u32) -> vec4f {
+    return bitcast<vec4f>(textureLoad(cloud_frame_texels, vec2u(i, 0u), 0));
+}
+#else
 @group(2) @binding(0) var<uniform> cloud_frame: CloudFrame;
+#endif
+
+/// The cloud block's values for this frame.
+fn cloud_values() -> CloudFrame {
+#ifdef WEBGL2
+    return CloudFrame(
+        mat4x4f(cloud_texel(0u), cloud_texel(1u), cloud_texel(2u), cloud_texel(3u)),
+        mat4x4f(cloud_texel(4u), cloud_texel(5u), cloud_texel(6u), cloud_texel(7u)),
+        cloud_texel(8u),
+        cloud_texel(9u),
+        cloud_texel(10u),
+        textureLoad(cloud_frame_texels, vec2u(11u, 0u), 0),
+    );
+#else
+    return cloud_frame;
+#endif
+}
 /// The history that the step reads: the one the last frame wrote. The camera's opaque pass binds
 /// the one this frame wrote.
 @group(2) @binding(1) var cloud_history: texture_2d<f32>;
 @group(2) @binding(2) var cloud_history_sampler: sampler;
+
+/// The first texel of a corner of `corner` pixels on a target of the frame's size, in the texels
+/// that a fragment's position and a read of the target count. WebGPU draws a corner into a target's
+/// first rows. The WebGL2 backend flips the viewport, and GL counts rows from the bottom, so there
+/// the corner takes the target's last rows.
+fn cloud_corner_origin(corner: vec2f, frame: CloudFrame) -> vec2f {
+#ifdef WEBGL2
+    return vec2f(0.0, frame.size.w - corner.y);
+#else
+    return vec2f(0.0);
+#endif
+}
 
 /// The unit direction relative to the camera of the cloud step's pixel at fragment position
 /// `position`, for the camera at `camera`, the frame's camera position: through the pixel's center
@@ -287,7 +327,8 @@ fn cloud_pixel_direction(position: vec2f, camera: vec4f) -> vec3f {
     if camera.w == 0.0 {
         return normalize(-camera.xyz);
     }
-    let uv = position / cloud_frame.size.xy;
+    let frame = cloud_values();
+    let uv = (position - cloud_corner_origin(frame.size.xy, frame)) / frame.size.xy;
     // WebGL2 counts the fragment's rows from the bottom of the target, as its clip space does.
 #ifdef WEBGL2
     let ndc = vec2f(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0);
@@ -295,7 +336,7 @@ fn cloud_pixel_direction(position: vec2f, camera: vec4f) -> vec3f {
     let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 #endif
     // Any depth inside the view finds a point on the pixel's ray, on both paths' depth ranges.
-    let p = cloud_frame.to_direction * vec4f(ndc, 0.5, 1.0);
+    let p = frame.to_direction * vec4f(ndc, 0.5, 1.0);
     return normalize(p.xyz / p.w);
 }
 
@@ -330,10 +371,11 @@ fn cloud_inside(pixel: vec2u, frame: u32) -> vec2f {
 /// reference march reads the noise's own texels, so its average is the pixel's area seen at full
 /// detail.
 fn cloud_ray(position: vec2f, camera: vec4f) -> CloudRay {
+    let frame = cloud_values();
     let center = cloud_pixel_direction(position, camera);
-    let footprint = select(cloud_footprint(center) * 0.5, 0.0, cloud_frame.blend.z >= 0.5);
+    let footprint = select(cloud_footprint(center) * 0.5, 0.0, frame.blend.z >= 0.5);
     let pixel = vec2u(position);
-    let inside = cloud_inside(pixel, cloud_frame.sequence.x);
+    let inside = cloud_inside(pixel, frame.sequence.x);
     return CloudRay(cloud_pixel_direction(vec2f(pixel) + inside, camera), center, footprint);
 }
 
@@ -345,9 +387,10 @@ fn cloud_history_at(uv: vec2f) -> vec4f {
 /// The history's four values at `texel`, a place on the history target in texels, filtered with
 /// the Catmull-Rom spline through the 4 x 4 texels around it, in five reads of the linear filter:
 /// sharper than one linear read, so a history that is read again each frame while the camera turns
-/// keeps its detail. The reads stay inside the corner of `corner` pixels that the history holds.
-fn cloud_history_filtered(texel: vec2f, corner: vec2f) -> vec4f {
-    let target_size = cloud_frame.size.zw;
+/// keeps its detail. The reads stay inside the corner of `corner` pixels from `origin` that the
+/// history holds.
+fn cloud_history_filtered(texel: vec2f, origin: vec2f, corner: vec2f) -> vec4f {
+    let target_size = cloud_values().size.zw;
     let center = floor(texel - 0.5) + 0.5;
     let f = texel - center;
     let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
@@ -355,8 +398,8 @@ fn cloud_history_filtered(texel: vec2f, corner: vec2f) -> vec4f {
     let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     let w3 = f * f * (-0.5 + 0.5 * f);
     let w12 = w1 + w2;
-    let low = vec2f(0.5);
-    let high = corner - 0.5;
+    let low = origin + 0.5;
+    let high = origin + corner - 0.5;
     let t0 = clamp(center - 1.0, low, high) / target_size;
     let t3 = clamp(center + 2.0, low, high) / target_size;
     let t12 = clamp(center + w2 / w12, low, high) / target_size;
@@ -369,13 +412,17 @@ fn cloud_history_filtered(texel: vec2f, corner: vec2f) -> vec4f {
     return sum / weight;
 }
 
-/// `value`, from 0 up, as a half-precision float: the one just below or the one just above, at
-/// random in proportion to how near each lies, by `chance` from 0 to 1. The history keeps half
-/// precision. A late frame adds less than a half float's step, and a GPU that rounds the store one
-/// way would drag a long average that way. A value that a half float holds exactly stores as it
-/// is on every GPU, and the random choice averages to the value.
+/// The largest half-precision float.
+const HALF_MAX: f32 = 65504.0;
+
+/// `value`, from 0 up to the largest half float, as a half-precision float: the one just below or
+/// the one just above, at random in proportion to how near each lies, by `chance` from 0 to 1. The
+/// history keeps half precision. A late frame adds less than a half float's step, and a GPU that
+/// rounds the store one way would drag a long average that way. A value that a half float holds
+/// exactly stores as it is on every GPU, and the random choice averages to the value. Light past
+/// the largest half float stores as that, not as infinity.
 fn cloud_round_half(value: f32, chance: f32) -> f32 {
-    let size = max(value, 0.0);
+    let size = clamp(value, 0.0, HALF_MAX);
     // The step between half floats about `size`: 2 to the power 10 below its leading bit, and the
     // step of the smallest exponent among the subnormals.
     let exponent = max(i32(bitcast<u32>(size) >> 23u) - 127, -14);
@@ -386,17 +433,34 @@ fn cloud_round_half(value: f32, chance: f32) -> f32 {
 
 /// The pixel's new value from `current`, this frame's march toward the unit direction `d` at
 /// fragment position `position`: blended with the history where the last frame saw `d`, by the
-/// frame's share. A direction that the last frame did not see, and a frame that keeps no history,
-/// take this frame's march alone.
+/// frame's share, and rounded to a value that the history holds exactly.
 fn cloud_accumulate(current: vec4f, d: vec3f, position: vec2f) -> vec4f {
-    let share = cloud_frame.blend.x;
+    let frame = cloud_values();
+    let blended = cloud_blend(current, d, position, frame);
+    let seed = null3d::noise::pixel_hash(vec2u(position)) ^ (frame.sequence.x * 0x9e3779b9u);
+    let bytes = (vec4u(null3d::noise::pcg(seed)) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u);
+    let chances = (vec4f(bytes) + 0.5) / 256.0;
+    return vec4f(
+        cloud_round_half(blended.r, chances.x),
+        cloud_round_half(blended.g, chances.y),
+        cloud_round_half(blended.b, chances.z),
+        min(cloud_round_half(blended.a, chances.w), 1.0),
+    );
+}
+
+/// `current` blended with the history where the last frame saw `d`, by the frame's share. A
+/// direction that the last frame did not see, and a frame that keeps no history, take this frame's
+/// march alone.
+fn cloud_blend(current: vec4f, d: vec3f, position: vec2f, frame: CloudFrame) -> vec4f {
+    let share = frame.blend.x;
     if share >= 1.0 {
         return current;
     }
-    let corner = cloud_frame.last.xy;
-    var texel = position * (corner / cloud_frame.size.xy);
-    if cloud_frame.blend.y < 0.5 {
-        let clip = cloud_frame.last_view_proj * vec4f(d, 0.0);
+    let corner = frame.last.xy;
+    let origin = cloud_corner_origin(corner, frame);
+    var texel = (position - cloud_corner_origin(frame.size.xy, frame)) * (corner / frame.size.xy);
+    if frame.blend.y < 0.5 {
+        let clip = frame.last_view_proj * vec4f(d, 0.0);
         if clip.w <= 0.0 {
             return current;
         }
@@ -413,18 +477,9 @@ fn cloud_accumulate(current: vec4f, d: vec3f, position: vec2f) -> vec4f {
     }
     // The spline overshoots a little at a sharp edge, so the history stays within what a march
     // gives: no negative light, and an opacity from 0 to 1.
-    let read = cloud_history_filtered(texel, corner);
+    let read = cloud_history_filtered(origin + texel, origin, corner);
     let history = vec4f(max(read.rgb, vec3f(0.0)), clamp(read.a, 0.0, 1.0));
-    let blended = mix(history, current, share);
-    let seed = null3d::noise::pixel_hash(vec2u(position)) ^ (cloud_frame.sequence.x * 0x9e3779b9u);
-    let bytes = (vec4u(null3d::noise::pcg(seed)) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u);
-    let chances = (vec4f(bytes) + 0.5) / 256.0;
-    return vec4f(
-        cloud_round_half(blended.r, chances.x),
-        cloud_round_half(blended.g, chances.y),
-        cloud_round_half(blended.b, chances.z),
-        min(cloud_round_half(blended.a, chances.w), 1.0),
-    );
+    return mix(history, current, share);
 }
 
 /// The clouds that the camera's cloud step left at the pixel at fragment position `position`, as
