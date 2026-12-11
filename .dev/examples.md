@@ -119,9 +119,11 @@ A recording shows the words that it has found so far on `__null3dPermutationsHea
 
 Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.
 
-Each demo's image test now records the words that its held frame asks for, and fails on a word that the examples' list lacks. So a demo that gains a word fails its test until the list is recorded again.
+Each demo's image test now records the words that its held frame asks for. It fails on a word that the examples' list lacks, and on a page that recorded no words at all. So a demo that gains a word fails its test until the list is recorded again.
 
 The recorder also runs WebGPU's compatibility mode, which a device without full WebGPU draws with. That mode lacks some of WebGPU's features, so its builds ask for words of their own. The impostors demo at High, held and live, asks for `0x01080010` there and on neither other path. A recording of 210 compatibility pages on an M5 Max found that word alone. The demo tests found it first, on CI's software GPU.
+
+`shaders verify` tests the path that it is about to check. A compatibility adapter answers only a request that names its level, so the check asks for one at that level. A device whose only adapter is a compatibility one therefore checks its compatibility words instead of skipping the path.
 
 The shader build of a checkout takes a list too, and then compiles only those words:
 
