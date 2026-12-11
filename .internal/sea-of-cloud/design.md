@@ -8,7 +8,7 @@ demo itself lives on the branch `hiddentao/sea-of-cloud-demo`.
 ### What runs today
 
 The first version of the demo runs on the engine as it is today. It is on the branch
-`hiddentao/sea-of-cloud-demo`, commit 2dd5c4c53, made from `main` at 72a0b0255. It changes no engine
+`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53 and 82bfb389c, made from `main` at 72a0b0255. It changes no engine
 file: it adds `examples/sea-of-cloud/` (the sketch, the panel and their tests) and one entry in
 `examples/demos.ts`.
 
@@ -37,12 +37,13 @@ What it shows:
   within 20 s.
 - The wind carries the clouds. They swell and fade in a slow cycle and thin after sunset.
 - The panel: an hour dial with Play and Pause; timelapse 10x to 600x; cloud speed; thickness (the
-  clouds' density, because the layer has a fixed depth); cover; growth.
+  clouds' density, because the layer has a fixed depth); cover; growth; cloud size; haze.
 
 Checks:
 
-- The panel's unit tests: 6 of 6 pass. They check the slider limits, the play button, the clock's
-  loop and pause, that the wind alone moves the clouds, and that the clouds thin after sunset.
+- The panel's unit tests: 7 of 7 pass. They check the slider limits, the play button, the clock's
+  loop and pause, that the wind alone moves the clouds, that the clouds thin after sunset, and that
+  the size and haze reach the sky's settings.
 - The commit's checks pass: style, the type check of all 41 projects, generated files, decision
   records and commit message rules.
 - The image test draws the held frame on the WebGPU, compatibility and WebGL2 paths in headless
@@ -68,8 +69,18 @@ show the owner's look:
 - light through the clouds: rims, dark cores, the earth's shadow climbing the towers;
 - haze toward the sky's own horizon colour, and light rays.
 
-Each needs engine work, in sections 4 and 6. Two of the changes need the owner's decision first
-(section 8).
+Each needs engine work, in sections 4 and 6. The owner's decisions on that work are in the next
+section.
+
+### The owner's decisions
+
+1. **The layered clouds are an opt-in.** A page keeps today's clouds by default, and the five flat
+   cloud keys keep working as now. A page opts into the new layered type, which costs more GPU time.
+   The flat keys are not replaced; the choice is the page's (section 5.1).
+2. **Medium stays on the flat cloud layer.** There is no lighter volumetric tier for Medium. On Low
+   and Medium the layered type draws each layer as a flat plane at its height (A3).
+3. **The engine work (phases A to E) starts only after `hiddentao/fix-volumetric-cloud-grain`
+   merges into `main`.** Until then the demo stays on today's engine (phase 0).
 
 ### Time estimate
 
@@ -84,8 +95,8 @@ Each needs engine work, in sections 4 and 6. Two of the changes need the owner's
 | E. Reflection map, CPU diffuse light, flat tier, presets, WebGL2, docs, decision record, device runs | 1 week |
 | Total for the full look | 3 to 4 weeks |
 
-The engine work should start after the branch `hiddentao/fix-volumetric-cloud-grain` merges. It
-adds frame averaging and noise filtering to the same march and edits the same files.
+The engine work starts after the branch `hiddentao/fix-volumetric-cloud-grain` merges (decision 3).
+It adds frame averaging and noise filtering to the same march and edits the same files.
 
 ## 2. The reference video
 
@@ -181,8 +192,9 @@ Read at main: `crates/null3d-shaders/wgsl/lib/cloud_volume.wgsl`,
 
 ### 5.1 Public options
 
-A nested `clouds` option on the physical sky, with layers at real heights in metres from the same
-ground as `altitude`:
+A nested `clouds` option on the physical sky turns on the layered type, with layers at real heights
+in metres from the same ground as `altitude`. Without it, the sky draws today's clouds from the five
+flat keys, as now:
 
 ```ts
 scene.setBackground({
@@ -208,9 +220,18 @@ scene.setBackground({
 });
 ```
 
-On the physical sky `clouds` replaces the five flat cloud keys; giving both throws. The analytic
-`sky` keeps the three.js keys and its tier, so ports keep their look (D-52, D-173 ruling 1). Owner
-decision 1.
+The choice of type (owner decision 1):
+
+- **No `clouds`:** today's clouds. `cloudCoverage`, `cloudDensity`, `cloudElevation`, `cloudScale`
+  and `cloudSpeed` keep their meaning, their defaults and their look on every tier. Every existing
+  page and picture stays as it is.
+- **`clouds` given:** the layered type. The five flat keys are not read while `clouds` is set, and
+  the docs say so. A page switches back by setting `clouds` to `undefined`, so a demo can offer the
+  two types as a control. `time` drives both types.
+- The analytic `sky` keeps the three.js keys and today's tier only, so ports keep their look (D-52,
+  D-173 ruling 1).
+- The layered type loads its shaders, noise and growth map on first use, as today's tier does
+  (`[first_use.clouds]`), so a page that never opts in pays nothing for it.
 
 Each layer, at most 4:
 
@@ -242,12 +263,13 @@ Quality settings:
 
 | Setting | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
-| `cloudSteps` (exists) | 0 | 0 (proposal 24) | 48 | 64 |
-| `cloudLightSteps` (new) | 0 | 2 | 6 | 6 |
+| `cloudSteps` (exists) | 0 | 0 | 48 for the layered type (today's type keeps 32) | 64 (today's type keeps 48) |
+| `cloudLightSteps` (new) | 0 | 0 | 6 | 6 |
 | `cloudResolution` (new) | 0.25 | 0.25 | 0.5 | 0.5 |
 
-Owner decision 2: Medium at 24 steps would show volumetric clouds on WebGL2 and compatibility mode
-by default.
+Owner decision 2: Medium stays on the flat layer, so `cloudSteps` stays 0 on Low and Medium, and
+WebGL2 and compatibility mode keep the flat layer by default. A page may still raise `cloudSteps`
+itself, as the demo does. The new settings only change pages that opt into the layered type.
 
 ### 5.2 Work per gap
 
@@ -262,7 +284,7 @@ Costs are estimates at 1080p on an M1 Pro class GPU, High.
 | B2 | The transmittance table at each sample's height and sun angle, with a ground test: the earth's shadow climbs the towers | 0.1 ms | A smooth step over the sun's disc |
 | B3 | Two Henyey-Greenstein lobes (0.85 and -0.2, 3:1) | free | None |
 | B4 | Three scattering orders after Wrenninge (2013), powder that fades toward the sun | 0.1 ms | None |
-| B5 | Energy-conserving steps (Hillaire 2016), albedo 0.99, sky light by height and bounce from a deck below. Re-measure `tests/image/physical-cloud-brightness.spec.ts` | free | None |
+| B5 | Energy-conserving steps (Hillaire 2016), albedo 0.99, sky light by height and bounce from a deck below. The layered type gets its own brightness test; today's `tests/image/physical-cloud-brightness.spec.ts` stays as it is | free | None |
 | B6 | Haze toward the sky view's light by the air's transmittance, scaled by `aerialPerspective`; later a 32-cube air volume | 0.05 to 0.15 ms | Smooth |
 | C1 | New noise: 64-cube Perlin-Worley shape (128 on Ultra), 32-cube Worley detail, 2D curl. Profiles per kind; erosion | +0.3 to 0.6 ms | Mip by footprint; detail fades with distance |
 | C2 | Growth map: 512 x 512, centred on the camera, texels growing with distance; tower cells per layer; lifecycle grow 45%, stand, decay 30%, rebirth spread by a hash | 0.05 to 0.1 ms; 2 MiB | Full fade before rebirth; the clamp follows growth |
@@ -272,7 +294,7 @@ Costs are estimates at 1080p on an M1 Pro class GPU, High.
 | D3 | `shafts`: quarter-size radial blur of the clouds' transmittance toward the sun | 0.1 to 0.2 ms | Jittered, averaged |
 | E1 | The sky map marches the new tier at up to 16 steps from its centre | 1 ms a map stage, during refreshes | The map's blend |
 | E2 | `sky_light.rs` models each layer above or below the camera | 0.1 ms CPU | None |
-| E3 | A decision record replacing D-297's slab rule; docs; preset tables; `clouds-*` image tests; device notes | | |
+| E3 | A decision record for the layered type beside D-297, which stays the rule for today's type; docs; preset tables; `clouds-*` image tests; device notes | | |
 
 Files: `packages/engine/src/scene/background.ts`, `crates/null3d-wasm/src/constants.rs` and the
 generated `core.ts`, `crates/null3d-render/src/physical_sky.rs`, `background.rs`, `cloud_noise.rs`,
@@ -283,13 +305,16 @@ a new `cloud_weather.rs`, `frame_graph.rs`, `sky_light.rs`, the WGSL files `lib/
 
 ### 5.3 Total cost
 
-| Preset | Estimate a frame at 1080p |
+These costs apply only to pages that opt into the layered type. Pages on today's type keep today's
+cost.
+
+| Preset | Estimate a frame at 1080p, layered type |
 | --- | --- |
 | Ultra | 4 to 6 ms |
 | High | 3 to 5 ms |
-| Medium (proposal) | 3 to 5 ms |
-| Low, phones, if the tier is on | 4 to 7 ms |
-| WebGL2 | 4 to 7 ms |
+| Medium and Low (flat planes, owner decision 2) | 0.05 to 0.1 ms |
+| A page that raises `cloudSteps` on Low, Medium or a phone | 4 to 7 ms |
+| WebGL2 with `cloudSteps` raised | 4 to 7 ms |
 
 Estimated from reads per ray, checked against Creek's 48-step march (about 1 ms) and today's tier
 (at most about 1 ms on an iPad). Phones in this repository run far below theory: measure first.
@@ -299,8 +324,8 @@ Memory: about 18 to 25 MiB.
 
 | Phase | Engine | Demo | Proves |
 | --- | --- | --- | --- |
-| 0 (done) | None; the demo sets `cloudSteps` to 64 on every preset | Physical sky, `timeOfDay`, timelapse clock, panel (time and play, timelapse, cloud speed, thickness as density, cover, growth as a cover cycle that thins after sunset), turn-in-place camera | The panel, the clock, the sunset sky, the engine's clouds on every path; the gaps of section 4 on screen |
-| A | A1 to A3 with the branch's averaging extended | Camera at 3 km over a deck; thickness becomes real; wind direction, altitude, drift | The view from above, no grain at 30x to 600x |
+| 0 (done; the demo until the grain fix merges) | None; the demo sets `cloudSteps` to 64 on every preset | Physical sky, `timeOfDay`, timelapse clock, panel (time and play, timelapse, cloud speed, thickness as density, cover, growth as a cover cycle that thins after sunset, cloud size, haze), turn-in-place camera | The panel, the clock, the sunset sky, the engine's clouds on every path; the gaps of section 4 on screen |
+| A | A1 to A3 with the branch's averaging extended, behind the `clouds` opt-in | The demo opts in; camera at 3 km over a deck; thickness becomes real; wind direction, altitude, drift; a control for the cloud type | The view from above, no grain at 30x to 600x; today's pictures unchanged |
 | B | B1 to B6 | Haze reaches the clouds; looks tuned to the reference | Rims, blue faces, the earth's shadow, far rows melting into the sky |
 | C | C1 to C3 | Tower height and amount, storm towers, growth, boil, new sky | Towers that grow, boil and decay; anvils |
 | D | D1 to D3 | Mid and high layers, light rays, looks | Four layers, long shadows, rays |
@@ -316,11 +341,12 @@ Memory: about 18 to 25 MiB.
 | Thickness | 0.1 to 1.6 | 0.9 | Phase 0: `cloudDensity`. Later `clouds.layers[0].thickness` | 0, A |
 | Cover | 0.05 to 0.95 | 0.42 | Phase 0: `cloudCoverage`. Later `clouds.layers[0].coverage` | 0 |
 | Growth | 0 to 1 | 0.6 | Phase 0: a slow rise and fall of `cloudCoverage` and `cloudDensity`, and a thinning after sunset. Later `clouds.growth` and `clouds.boil` | 0, C |
+| Cloud size | 0.4 to 2.5 | 1 | Phase 0: `cloudScale`, divided by the size. Later `clouds.layers[0].size` | 0 |
 | Tower height, tower amount, storm towers | 2,000 to 8,000 m; 0 to 1; 0 to 1 | 4,500; 0.35; 0.2 | `clouds.layers[0].top`, `.towers`, a cumulonimbus layer | C |
 | Mid and high layers | 0 to 1,500 m and 0 to 1; 0 to 1 and 0 to 1 | off; 0.5 and 0.45 | `clouds.layers[2]`, `clouds.layers[3]` | D |
 | Wind direction | 0 to 360 | 90 | `clouds.windDirection` | A |
 | Sun direction | -90 to 90 degrees | 5 | `timeOfDay` `heading` | A |
-| Haze | 0.5 to 4 | 2 | `atmosphere.haze`, `aerialPerspective` | B |
+| Haze | 0.2 to 4 | 1.6 | Phase 0: `atmosphere.haze`. Later also `aerialPerspective` on the clouds | 0, B |
 | Light rays | 0 to 1 | 0.5 | `clouds.shafts` | D |
 | Exposure | -2 to 2 EV | 0 | `post.set({ exposure })` | A |
 | Altitude | 2,200 to 8,000 m | 3,000 | `atmosphere.altitude` | A |
@@ -335,10 +361,12 @@ group in `examples/lib/controls.ts` and `hud.ts` would let the later controls sh
 
 Risks:
 
-1. Scope: the tier's rework touches Rust, WGSL, TypeScript, docs and every cloud picture; it needs
-   a decision record that replaces D-297's slab rule.
-2. The branch `hiddentao/fix-volumetric-cloud-grain` edits the same files; start after it merges.
-3. Every sky picture with clouds moves, and the brightness ratio test needs a new target.
+1. Scope: the layered type touches Rust, WGSL, TypeScript and docs, and needs a decision record
+   beside D-297. Because it is an opt-in, today's type, its pictures and its tests stay as they are.
+2. The branch `hiddentao/fix-volumetric-cloud-grain` edits the same files; start after it merges
+   (decision 3).
+3. Two cloud types share the sky's shaders and settings. The shared code (the noise, the sun's
+   light, the averaging) must not change today's type's pictures; its image tests guard that.
 4. Phones: measured phone costs run far below theory.
 5. CI's software renderer pins `cloudSteps=0` (`.dev/image-tests.md`); the tier's own tests keep a
    small march there.
@@ -349,10 +377,8 @@ Risks:
 
 Questions for the owner:
 
-1. Should `atmosphere.clouds` replace the five flat cloud keys on the physical sky, the analytic
-   sky keeping them for three.js parity, or should the old keys become the first layer's shorthand?
-2. Should Medium get a light volumetric tier, so WebGL2 and compatibility mode show volumetric
-   clouds by default?
+1. Decided: the layered type is an opt-in beside today's clouds (decision 1).
+2. Decided: Medium stays on the flat layer (decision 2).
 3. Four layers enough? Storm towers on by default, though the reference has none?
 4. 30 fps acceptable on phones?
 5. Cloud shadows on terrain now, or later?
