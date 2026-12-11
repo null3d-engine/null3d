@@ -3011,8 +3011,10 @@ impl SceneSettings {
 
     /// The rule by which shadow view `view` picks its casters' levels and patches in its own texels:
     /// a cascade of `shadow`'s, or a tile of `tiles`'. `None` for a view that is neither, or a
-    /// tile that does not draw in the frame. A tile keeps its depth while the camera moves, so its
-    /// casters draw every leaf card whole: a share that follows the camera would go stale there.
+    /// tile that does not draw in the frame. A cascade keeps the camera's share, so its cached
+    /// depth thins as the leaves the camera sees do. A tile keeps its depth while the camera moves,
+    /// so its casters thin by the tile's own texels: a share that follows the camera would go stale
+    /// there.
     pub fn shadow_rule(
         &self,
         view: ViewId,
@@ -3025,10 +3027,13 @@ impl SceneSettings {
                 let shadow = shadow.filter(|shadow| cascade < shadow.cascades.count)?;
                 Some(self.shadow_level_view(canvas, shadow.lens(cascade)))
             }
-            (None, Some(tile)) => Some(
-                self.shadow_level_view(canvas, tiles.lens(tile)?)
-                    .without_cards(),
-            ),
+            (None, Some(tile)) => {
+                let lens = tiles.lens(tile)?;
+                Some(
+                    self.shadow_level_view(canvas, lens)
+                        .with_light_cards(lens, self.level_quality.card_pixels),
+                )
+            }
             (None, None) => None,
         }
     }

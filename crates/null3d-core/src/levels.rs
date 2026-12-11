@@ -541,9 +541,22 @@ impl LevelRule {
         Self { cards, ..self }
     }
 
-    /// The rule without its card factor, for a view whose casters draw every leaf card whole.
-    pub fn without_cards(self) -> Self {
-        Self { cards: 0.0, ..self }
+    /// The card factor of a light's own view, whose leaf cards start to thin where a median card
+    /// covers `pixels` texels of the view's map: a spot or point light's shadow thins by its own
+    /// map's texels, so it neither draws every card whole nor follows the camera's share, which
+    /// would go stale in a tile that a camera move does not redraw. The factor is the light's own,
+    /// from the size of one of its texels, so it stays as the camera moves.
+    pub fn with_light_cards(self, lens: LightLens, pixels: f32) -> Self {
+        let texel = match lens {
+            LightLens::Parallel { texel } => texel,
+            LightLens::Point { texel, .. } => texel,
+        };
+        let cards = if self.on() && pixels > 0.0 && texel > 0.0 {
+            1.0 / (texel * pixels)
+        } else {
+            0.0
+        };
+        Self { cards, ..self }
     }
 
     /// The rule of a light's shadow view through `lens`, beside the camera's rule `camera`: a level
@@ -1443,6 +1456,24 @@ mod tests {
     /// A camera's rule with a factor, 1,000 pixels high and 90 degrees high: factor 500.
     fn camera_rule() -> LevelRule {
         LevelRule::new(1000.0, 1.0, false, 1.0, FADE_BAND)
+    }
+
+    /// The rule of a light's own view through `lens`. A tile keeps its depth while the camera
+    /// moves, so its casters' cards follow the tile's own texels.
+    #[test]
+    fn a_light_view_thins_cards_by_its_own_texels() {
+        let lens = LightLens::Parallel { texel: 0.02 };
+        let light = LevelRule::for_light(&camera_rule(), lens, 1.0);
+        let own = light.with_light_cards(lens, 12.0);
+        assert!(
+            (own.cards - 1.0 / (0.02 * 12.0)).abs() < 1e-5,
+            "{}",
+            own.cards
+        );
+        // A start of 0 keeps every card, and so does a view whose rule is off.
+        assert_eq!(own.with_light_cards(lens, 0.0).cards, 0.0);
+        let off = LevelRule::new(0.0, 1.0, false, 1.0, 0.0);
+        assert_eq!(off.with_light_cards(lens, 12.0).cards, 0.0);
     }
 
     #[test]
