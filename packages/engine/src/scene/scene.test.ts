@@ -988,6 +988,63 @@ describe('scene.setBackground', () => {
 		expect(backgroundValues()[C.BACKGROUND_VALUE_SUN_DISC]).toBe(1);
 	});
 
+	test("the physical sky's layered clouds take each layer's options and its kind's defaults", () => {
+		const { scene, backgroundValues } = fakeCore();
+		scene.setBackground({ atmosphere: { cloudCoverage: 0.6 } });
+		expect(backgroundValues()[C.BACKGROUND_VALUE_CLOUD_LAYERED]).toBe(0);
+		scene.setBackground({
+			atmosphere: {
+				clouds: {
+					layers: [
+						{ coverage: 0.8, top: 5000 },
+						{ kind: 'cumulonimbus' },
+						{ kind: 'cirrus', thickness: 400 },
+					],
+					wind: 8,
+					seed: 3,
+				},
+			},
+		});
+		const values = backgroundValues();
+		const at = (place: number) => values[place] as number;
+		const layer = (k: number, value: number) =>
+			at(C.BACKGROUND_VALUE_CLOUD_LAYERS + k * C.CLOUD_LAYER_VALUE_COUNT + value);
+		expect(at(C.BACKGROUND_VALUE_CLOUD_LAYERED)).toBe(1);
+		expect(at(C.BACKGROUND_VALUE_CLOUD_LAYER_COUNT)).toBe(3);
+		expect(at(C.BACKGROUND_VALUE_CLOUD_WIND)).toBe(8);
+		expect(at(C.BACKGROUND_VALUE_CLOUD_WIND_DIRECTION)).toBe(90);
+		expect(at(C.BACKGROUND_VALUE_CLOUD_SEED)).toBe(3);
+		// A layer without a kind is cumulus, with cumulus's heights.
+		expect(layer(0, C.CLOUD_LAYER_VALUE_KIND)).toBe(2);
+		expect(layer(0, C.CLOUD_LAYER_VALUE_BASE)).toBe(1200);
+		expect(layer(0, C.CLOUD_LAYER_VALUE_COVERAGE)).toBeCloseTo(0.8, 6);
+		expect(layer(0, C.CLOUD_LAYER_VALUE_TOP)).toBe(5000);
+		expect(layer(1, C.CLOUD_LAYER_VALUE_THICKNESS)).toBe(1000);
+		expect(layer(1, C.CLOUD_LAYER_VALUE_TOWERS)).toBe(1);
+		expect(layer(1, C.CLOUD_LAYER_VALUE_TOP)).toBe(11000);
+		// Cirrus is a sheet, and a kind without towers keeps its top at the body's top.
+		expect(layer(2, C.CLOUD_LAYER_VALUE_THICKNESS)).toBe(0);
+		expect(layer(2, C.CLOUD_LAYER_VALUE_TOP)).toBe(9000);
+		expect(layer(2, C.CLOUD_LAYER_VALUE_OPACITY)).toBeCloseTo(0.5, 6);
+	});
+
+	test('layered clouds outside their ranges throw before the core sees them', () => {
+		const { scene, backgrounds } = fakeCore();
+		const clouds = (value: unknown) => () =>
+			scene.setBackground({ atmosphere: { clouds: value as never } });
+		const cases: [() => void, string][] = [
+			[clouds(4), 'E1213'],
+			[clouds({ layers: [{}, {}, {}, {}, {}] }), 'E1213'],
+			[clouds({ layers: [{ kind: 'nimbus' }] }), 'E1213'],
+			[clouds({ layers: [{ coverage: 1.5 }] }), 'E1108'],
+			[clouds({ layers: [{ base: -1 }] }), 'E1108'],
+			[clouds({ wind: 200 }), 'E1108'],
+			[clouds({ seed: 1.5 }), 'E1108'],
+		];
+		for (const [call, code] of cases) expect(thrown(call).message).toStartWith(`${code}:`);
+		expect(backgrounds).toEqual([]);
+	});
+
 	test('settings that a background does not take throw before the core sees them', () => {
 		const { scene, backgrounds } = fakeCore();
 		const cases: [() => void, string][] = [

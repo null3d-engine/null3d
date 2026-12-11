@@ -17,6 +17,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::sky_scattering::{SkyValues, medium_at, ray_sphere, ground_hit, transmittance_uv, transmittance_point, multiscatter_uv, sky_view_uv, sky_view_direction, panorama_direction, rayleigh_phase, mie_phase, from_texels, TRANSMITTANCE_SIZE, MULTISCATTER_SIZE, SKY_VIEW_SIZE, PI}
 #import null3d::sky_clouds::{clouds}
+#import null3d::sky_cloud_planes::{cloud_planes}
 
 @group(0) @binding(0) var<uniform> values: SkyValues;
 @group(0) @binding(1) var transmittance_table: texture_2d<f32>;
@@ -201,18 +202,51 @@ fn panorama_step(uv: vec2f) -> vec3f {
     let r = values.view.x;
     let bottom = values.air.ground.w;
     let sky = textureSampleLevel(sky_view_table, wrapped, sky_view_uv(bottom, r, d), 0.0).rgb;
-    // The volumetric tier's sky map adds the clouds in its own step, so the panorama carries none.
-    if d.y <= 0.0 || values.clouds.z <= 0.0 || values.view.w > 0.0 {
+    // The volumetric tier's sky map adds the flat keys' clouds in its own step, so the panorama
+    // carries none of them. Every map draws layered clouds here, as planes.
+    let layered = values.layered.x > 0.0;
+    if !layered && (d.y <= 0.0 || values.clouds.z <= 0.0 || values.view.w > 0.0) {
         return sky;
     }
     let zenith = textureSampleLevel(sky_view_table, wrapped, sky_view_uv(bottom, r, vec3f(0.0, 1.0, 0.0)), 0.0).rgb;
     let origin = vec3f(0.0, r, 0.0);
     let sun_light = light_at(origin, values.sun.xyz, values.sun.w);
     let moon_light = light_at(origin, values.moon.xyz, values.moon.w);
-    let through = transmittance(r, d.y);
     // A texel of the panorama spans the same angle across and up.
     let texel = 2.0 * PI / PANORAMA_SIZE.x;
-    return clouds(d, sky, zenith, sun_light, moon_light, through, values, texel);
+    if layered {
+        return cloud_planes(
+            d,
+            sky,
+            zenith,
+            sun_light,
+            moon_light,
+            values.sun.xyz,
+            values.moon.xyz,
+            values.air,
+            values.layered,
+            values.layered_motion,
+            values.cloud_layers[0],
+            values.cloud_layers[1],
+            values.cloud_layers[2],
+            values.cloud_layers[3],
+            texel,
+        );
+    }
+    let through = transmittance(r, d.y);
+    return clouds(
+        d,
+        sky,
+        zenith,
+        sun_light,
+        moon_light,
+        through,
+        values.clouds,
+        values.cloud_place,
+        values.sun.xyz,
+        values.moon.xyz,
+        texel,
+    );
 }
 
 @fragment

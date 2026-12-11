@@ -2,13 +2,18 @@
 // step and captures the frame after it, so a slow software GPU cannot skip a step: every pair is one
 // step apart. It reports the mean difference between steps, before and after the resolve, and how
 // far the first still frame is from the settled one. ?mode=still holds the camera and reports a hash
-// of the frame, which two runs must match. ?taa=0 runs without the resolve.
+// of the frame, which two runs must match, and the settled view's luma over one cycle of the
+// resolve's jitter. ?taa=0 runs without the resolve. ?pitch=1 drags the camera's tilt in place of
+// its heading, and ?scale= sets the render scale.
 import { createEngine } from '@null3d/engine';
-import { run } from './lib/result';
+import { run, toBase64 } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const MODE = params.get('mode') ?? 'motion';
 const ON = params.get('taa') !== '0';
+
+/** The frames in one cycle of the resolve's jitter, whose offsets then repeat. */
+const JITTER_CYCLE = 8;
 
 /** The floor's region of the frame, as shares of its width and height. */
 const FLOOR = [0.2, 0.8, 0.4, 0.85] as const;
@@ -57,6 +62,9 @@ run('taa-motion', async () => {
 	const applied: number[] = [];
 	const sketch = new URL('./sketches/taa-motion-sketch.ts', import.meta.url);
 	sketch.search = `?taa=${ON ? '1' : '0'}${MODE === 'still' ? '&still=1' : ''}`;
+	if (params.has('pitch')) sketch.searchParams.set('pitch', '1');
+	const scale = params.get('scale');
+	if (scale) sketch.searchParams.set('scale', scale);
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -100,6 +108,14 @@ run('taa-motion', async () => {
 	if (MODE === 'still') {
 		const first = await shot(60);
 		const second = await shot(70);
+		// Each frame of a still view holds its own jitter offset, so the mean over a whole cycle
+		// gives the settled view whatever offset a frame takes.
+		const settled = new Float32Array(second.luma.length);
+		for (let step = 0; step < JITTER_CYCLE; step++) {
+			const { luma } = step === 0 ? second : await shot(second.frame + step);
+			for (let i = 0; i < settled.length; i++)
+				settled[i] = (settled[i] as number) + (luma[i] as number) / JITTER_CYCLE;
+		}
 		await engine.destroy();
 		return {
 			mode: MODE,
@@ -109,6 +125,7 @@ run('taa-motion', async () => {
 			firstHash: hash(first.pixels),
 			secondHash: hash(second.pixels),
 			stillChange: distance(first.luma, second.luma),
+			settled: toBase64(new Uint8Array(settled.buffer)),
 		};
 	}
 	// Each step pins the camera, and the capture draws a frame published after it, so the steps

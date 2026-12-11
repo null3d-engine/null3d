@@ -32,6 +32,28 @@ struct Air {
     ground: vec4f,
 }
 
+/// One layer of the physical sky's layered clouds, as the renderer's `cloud_layers` module writes
+/// it. Heights and lengths are in kilometres, and the field's places in its texels.
+struct CloudLayerValues {
+    /// The base, the top of the body and the top of the tallest towers above the ground, and the
+    /// coverage.
+    heights: vec4f,
+    /// The extinction per kilometre at full density, the field's texels per kilometre, the tower
+    /// cells per kilometre, and the share of cells that hold a tower.
+    shape: vec4f,
+    /// The field's place under the camera across and up, and a sheet's opacity.
+    place: vec4f,
+    /// The tower cell under the camera as whole numbers, and the camera's place in it as shares of
+    /// a cell.
+    cells: vec4f,
+    /// The share of the body over which its base fades in, the share at which its top starts to
+    /// fade, the detail's erosion, and the anvil's spread.
+    profile: vec4f,
+    /// The coverage field's place under the camera, the detail's rise, and the towers' clock in
+    /// lifetimes.
+    weather: vec4f,
+}
+
 /// The values that the physical sky's shaders share, in one uniform block.
 struct SkyValues {
     air: Air,
@@ -49,6 +71,12 @@ struct SkyValues {
     clouds: vec4f,
     /// The cloud elevation, the time in seconds, and two spares.
     cloud_place: vec4f,
+    /// The layered clouds: 1 while they draw in place of the clouds above, else 0, the number of
+    /// layers, the camera's height above the ground in kilometres, and the seed's pattern.
+    layered: vec4f,
+    /// The wind's unit direction across the ground, on x and z, and two spares.
+    layered_motion: vec4f,
+    cloud_layers: array<CloudLayerValues, 4>,
 }
 
 /// The air at one height: its scattering and its extinction.

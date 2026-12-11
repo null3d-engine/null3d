@@ -113,5 +113,7 @@ describe('ShaderPreloads', () => {
 		expect(sent).toEqual([]);
 		preloads.needClouds(0.4);
 		expect(sent).toEqual([['clouds']]);
+		preloads.needClouds(1, true);
+		expect(sent).toEqual([['clouds'], ['cloud_layers']]);
 	});
 });

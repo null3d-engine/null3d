@@ -73,6 +73,7 @@ pub mod bounce;
 pub mod camera;
 mod cells;
 mod cloud_history;
+pub mod cloud_layers;
 pub mod cloud_noise;
 pub mod compute;
 pub mod cpu_culled;

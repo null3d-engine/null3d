@@ -113,7 +113,9 @@ The frame-budget governor does not lower `cloudSteps`. A sketch that asks for th
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 
-A camera that turns keeps the last few frames, moved to where it now looks, so the clouds stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Clouds that change in most frames keep the last few frames, as a turn does. Clouds that drift with a `cloudSpeed` above 0 and a running `time` therefore never settle, and they march in every frame.
+A camera that turns keeps the last few frames, moved to where it now looks, so the clouds stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Clouds that change in most frames keep the last few frames, as a turn does.
+
+Clouds that drift with a `cloudSpeed` above 0 and a running `time` never settle. Under a still camera, each frame marches a quarter of the pixels, so drifting clouds cost about a third of a turn. The other pixels keep their blend, moved with the drift, and each pixel blends its last 16 marches. Clouds that cross more than a pixel in a frame march every pixel in every frame, as a turn does.
 
 Other views, such as reflections and a second camera, march every frame without the blend.
 
@@ -185,7 +187,8 @@ export default defineSketch(async ({ scene, assets }) => {
 | `altitude` | 0 | The height of the scene's y = 0 above the ground, in meters |
 | `metersPerUnit` | 1 | The meters in one unit of the scene |
 | `aerialPerspective` | 1 | The factor of the haze on objects: 0 for none, 1 for the real air. More makes a small scene look as large as a landscape |
-| `cloudCoverage`, `cloudDensity`, `cloudElevation`, `cloudScale`, `cloudSpeed`, `time` | As the analytic sky's | The clouds, lit by the physical sky's sun, moon and sky. The preset's `cloudSteps` chooses the flat layer or the volumetric clouds, as for the analytic sky |
+| `cloudCoverage`, `cloudDensity`, `cloudElevation`, `cloudScale`, `cloudSpeed`, `time` | As the analytic sky's | The clouds, lit by the physical sky's sun, moon and sky. The preset's `cloudSteps` chooses the flat layer or the volumetric clouds, as for the analytic sky. The sky does not read the first five while `clouds` is set |
+| `clouds` | none | [Layered clouds](#layered-clouds) at real heights, in place of the clouds of the five keys above |
 | `moonPosition` | `[0, 1, 0]` | A point toward the moon |
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
@@ -195,6 +198,80 @@ The sky's light is in the units of a directional light's intensity, so the expos
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
+
+#### Layered clouds
+
+`clouds` gives the physical sky up to four layers of cloud at real heights above the ground. They draw in place of the clouds of the five cloud keys. The camera can stand under a layer, inside it or over it, so a sketch can fly over a sea of cloud at sunset.
+
+Without `clouds`, the sky draws the clouds of the five keys, as before. To switch back, set `clouds` to `undefined`. The analytic sky has no layered clouds.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(({ scene, post, time }) => {
+  // A camera 3 km up over a deck of cloud, with towers that grow and decay.
+  const day = timeOfDay('goldenHour');
+  post.set({ exposure: day.exposure });
+  const clouds = {
+    layers: [
+      { kind: 'stratocumulus', base: 1500, coverage: 0.8 },
+      { kind: 'cumulus', coverage: 0.3, towers: 0.4, top: 4500 },
+      { kind: 'cirrus', coverage: 0.4 },
+    ],
+    wind: 8,
+  } as const;
+  return {
+    onUpdate() {
+      scene.setBackground({
+        atmosphere: { ...day.atmosphere, altitude: 3000, time: time.now * 60, clouds },
+      });
+    },
+  };
+});
+```
+
+Each layer takes these settings. A setting left out takes its kind's default:
+
+| Setting | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `kind` | `'stratus'`, `'stratocumulus'`, `'cumulus'`, `'cumulonimbus'`, `'altocumulus'`, `'cirrus'` | `'cumulus'` | The shape of the layer's clouds, their towers and their life. Cirrus is a thin sheet |
+| `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
+| `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
+| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer |
+| `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
+| `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
+| `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower |
+| `top` | 0 to 15,000 m | Cumulus 4,500, cumulonimbus 11,000, the others the body's top | The height of the tallest towers. A storm tower's top spreads into an anvil |
+| `lifetime` | 60 to 14,400 s | Cumulonimbus 5,400, the others 1,500 | A tower's mean life in seconds of `time`: it grows, stands, decays and rises again |
+| `opacity` | 0 to 1 | Cirrus 0.5, the others 1 | A sheet's opacity |
+
+These settings apply to every layer:
+
+| Setting | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `wind` | 0 to 100 m/s | 5 | The wind's speed at the ground. Higher layers drift faster, up to twice as fast at 10 km |
+| `windDirection` | 0 to 360 degrees | 90 | The direction that the wind blows toward: 0 toward -Z, 90 toward +X |
+| `boil` | 0 to 4 | 1 | How fast the clouds' shapes change, apart from the drift |
+| `growth` | 0 to 4 | 1 | The factor of the towers' clock. 0 holds every tower as it is |
+| `seed` | 0 to 4,095, a whole number | 0 | Places the pattern and the towers. Another seed gives another sky |
+
+The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.
+
+Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes half again as many steps as the volumetric clouds take, and more for a long path through the layers. It reaches 60 km from the camera.
+
+Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
+
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`.
+
+The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure.
+
+Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
+
+On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
+
+The layered clouds cast no shadow on the ground or on objects, and they draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
+
+The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
 
 ### Rules for every background
 

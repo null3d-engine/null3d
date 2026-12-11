@@ -3,12 +3,22 @@
 // shimmers without the resolve. The sketch turns the camera by a fixed step for 21 frames and then
 // holds, from the frame number alone, so every run draws the same drag. The resolve must at least
 // halve the mean difference between frames that follow one another, leave no ghost beyond the
-// stated threshold once the camera stops, and draw a still frame byte-identically in two runs.
+// stated threshold once the camera stops, and draw a still frame byte-identically in two runs. The
+// same holds for a drag that tilts the camera, which moves the floor down the image.
+//
+// WebGL2 counts rows from the bottom, so its build of the resolve turns the image's rows, and
+// below the whole render scale it finds the drawn corner in the target's last rows. A still view
+// that the resolve settles must therefore look the same on WebGL2 as on WebGPU, at the whole scale
+// and below it. Each path's figure is its mean over one cycle of the jitter, because the two paths
+// may reach a sketch frame at different places in the cycle.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
 /** The most mean change, in 8-bit luma levels, that a still frame may keep after the drag stops. */
 const GHOST_LEVELS = 3;
+
+/** The most mean difference, in 8-bit luma levels, between the settled views of the two paths. */
+const PATH_LEVELS = 2;
 
 interface MotionResult {
 	error?: string;
@@ -29,43 +39,69 @@ interface StillResult {
 	firstHash: string;
 	secondHash: string;
 	stillChange: number;
+	settled: string;
 }
 
-/** The drag's measurement with the resolve in the state that `taa` asks for. */
-async function motion(page: import('@playwright/test').Page, gpu: string, taa: boolean) {
-	await page.goto(`taa-motion.html?gpu=${gpu}&taa=${taa ? 1 : 0}&mode=motion&fps=2`);
+/**
+ * The drag's measurement with the resolve in the state that `taa` asks for, turning the camera or,
+ * with `pitch`, tilting it.
+ */
+async function motion(
+	page: import('@playwright/test').Page,
+	gpu: string,
+	taa: boolean,
+	pitch = false,
+) {
+	const tilt = pitch ? '&pitch=1' : '';
+	await page.goto(`taa-motion.html?gpu=${gpu}&taa=${taa ? 1 : 0}&mode=motion&fps=2${tilt}`);
 	const result = await pageResult<MotionResult>(page, 120_000);
 	expect(result.error).toBeUndefined();
 	return result;
 }
 
-/** One still run's frame hashes. */
-async function still(page: import('@playwright/test').Page, gpu: string) {
-	await page.goto(`taa-motion.html?gpu=${gpu}&taa=1&mode=still&fps=2`);
+/** One still run's frame hashes and settled view, at render scale `scale`. */
+async function still(page: import('@playwright/test').Page, gpu: string, scale = 1) {
+	await page.goto(`taa-motion.html?gpu=${gpu}&taa=1&mode=still&fps=2&scale=${scale}`);
 	const result = await pageResult<StillResult>(page, 120_000);
 	expect(result.error).toBeUndefined();
 	return result;
 }
 
+/** The mean difference of two settled views' luma, in 8-bit levels, over every pixel. */
+function lumaDifference(a: string, b: string): number {
+	const lumas = (text: string) => {
+		const bytes = Buffer.from(text, 'base64');
+		return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+	};
+	const first = lumas(a);
+	const second = lumas(b);
+	expect(second.length).toBe(first.length);
+	let sum = 0;
+	for (let i = 0; i < first.length; i++)
+		sum += Math.abs((first[i] as number) - (second[i] as number));
+	return sum / first.length;
+}
+
 for (const gpu of ['webgpu', 'webgl2'] as const) {
-	test(`the resolve at least halves the frame change of a moving camera, on ${gpu}`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
-		const off = await motion(page, gpu, false);
-		const on = await motion(page, gpu, true);
-		expect(off.pairs).toBeGreaterThanOrEqual(20);
-		expect(on.pairs).toBeGreaterThanOrEqual(20);
-		console.log(
-			`TAA motion on ${gpu}: ${off.motion.toFixed(2)} without the resolve, ${on.motion.toFixed(2)} with it; ghost ${on.ghost.toFixed(2)} levels`,
-		);
-		expect(
-			on.motion,
-			'the resolve at least halves the mean frame-to-frame change',
-		).toBeLessThanOrEqual(off.motion * 0.5);
-		// Once the camera holds, the resolve's history must catch up rather than leave a trail.
-		expect(on.ghost, `no ghost beyond ${GHOST_LEVELS} levels`).toBeLessThanOrEqual(GHOST_LEVELS);
-	});
+	for (const pitch of [false, true])
+		test(`the resolve at least halves the frame change of a camera that ${pitch ? 'tilts' : 'turns'}, on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
+			const off = await motion(page, gpu, false, pitch);
+			const on = await motion(page, gpu, true, pitch);
+			expect(off.pairs).toBeGreaterThanOrEqual(20);
+			expect(on.pairs).toBeGreaterThanOrEqual(20);
+			console.log(
+				`TAA motion on ${gpu}, ${pitch ? 'tilting' : 'turning'}: ${off.motion.toFixed(2)} without the resolve, ${on.motion.toFixed(2)} with it; ghost ${on.ghost.toFixed(2)} levels`,
+			);
+			expect(
+				on.motion,
+				'the resolve at least halves the mean frame-to-frame change',
+			).toBeLessThanOrEqual(off.motion * 0.5);
+			// Once the camera holds, the resolve's history must catch up rather than leave a trail.
+			expect(on.ghost, `no ghost beyond ${GHOST_LEVELS} levels`).toBeLessThanOrEqual(GHOST_LEVELS);
+		});
 
 	test(`a still frame is byte-identical in two runs of the resolve, on ${gpu}`, async ({
 		page,
@@ -83,3 +119,17 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(second.secondHash).toBe(first.secondHash);
 	});
 }
+
+for (const scale of [1, 0.5])
+	test(`the resolve settles a still view on WebGL2 as on WebGPU, at render scale ${scale}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		const webgpu = await still(page, 'webgpu', scale);
+		const webgl2 = await still(page, 'webgl2', scale);
+		const difference = lumaDifference(webgpu.settled, webgl2.settled);
+		console.log(
+			`TAA paths at render scale ${scale}: WebGL2's settled view is ${difference.toFixed(3)} levels from WebGPU's`,
+		);
+		expect(difference).toBeLessThanOrEqual(PATH_LEVELS);
+	});

@@ -63,10 +63,12 @@ export class ShaderPreloads {
 
 	/**
 	 * Asks for the cloud tier's shader file for a sky whose clouds cover `coverage` of it, where the
-	 * settings march the tier: the tier then draws over that sky in the first frame.
+	 * settings march the tier: the tier then draws over that sky in the first frame. A sky with
+	 * `layered` clouds asks for the layered clouds' file instead.
 	 */
-	needClouds(coverage: number): void {
-		if (coverage > 0 && (this.passes?.settings().cloudSteps ?? 0) > 0) this.need('clouds');
+	needClouds(coverage: number, layered = false): void {
+		if (coverage > 0 && (this.passes?.settings().cloudSteps ?? 0) > 0)
+			this.need(layered ? 'cloud_layers' : 'clouds');
 	}
 
 	/**
