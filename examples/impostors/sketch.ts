@@ -22,6 +22,7 @@ import {
 	hills,
 	impostorAtlases,
 	NEAR_EDGE,
+	PINE_ROUGHNESS,
 	pineArrays,
 	pineWithLevels,
 	place,
@@ -53,7 +54,11 @@ export default defineSketch(async (ctx) => {
 	});
 	scene.createAmbientLight(day.ambient);
 
-	const wood = materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true });
+	const wood = materials.standard({
+		vertexColors: true,
+		roughness: PINE_ROUGHNESS,
+		doubleSided: true,
+	});
 	scene.createMesh({
 		mesh: hills(geometry, SIDE),
 		material: materials.standard({ vertexColors: true, roughness: 0.95 }),
@@ -95,6 +100,7 @@ export default defineSketch(async (ctx) => {
 			positions: far.flatMap((tree) => [tree.x, tree.y, tree.z]),
 			turn: far.map((tree) => tree.turn),
 			depth: picture.depth,
+			roughness: picture.roughness,
 			alphaMode: 'mask',
 		},
 	);

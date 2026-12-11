@@ -1,6 +1,6 @@
 {
 	"format": "null3d-impostor",
-	"version": 1,
+	"version": 2,
 	"atlas": {
 		"columns": 8,
 		"rows": 8,
@@ -15,6 +15,7 @@
 	],
 	"room": 1.1,
 	"depth": 2,
+	"roughness": 0.7,
 	"min": [
 		-1,
 		0,

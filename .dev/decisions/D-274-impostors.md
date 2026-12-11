@@ -117,7 +117,10 @@ that darkens itself.
    the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
    holds the point's depth from the view's front to its back. Alpha holds the coverage. Mip levels
    stay off. A mip level mixes the cells beside it, and the cards draw past the range where a cell's
-   detail matters.
+   detail matters. No texel holds a roughness. The bake gives the cards one roughness: the parts'
+   roughness, each weighted by the share of the views that it covers. A crown of glossy leaves then
+   keeps the share of the sun that its highlights take, where a fully matte card is darker in the
+   sun than its mesh.
 2. The surface atlas stores the normal in the object's local frame. The card stands upright and
    turns to the eye about the world's up, so its quad's frame is the camera's frame kept level; the
    quad carries the world's up rather than the camera's, because a tree must stand as its mesh does,
@@ -128,7 +131,9 @@ that darkens itself.
    where the sun puts it. Turning the normal by the card's own frame instead adds the camera's
    azimuth to the tree's turn, and a copy then lights a side that its mesh does not: the error
    grows with the camera's angle from the world's forward, and no cell resolution bounds it. The
-   bake stores the mesh's own normal, which already lies in the object's frame.
+   bake stores the mesh's own normal, which already lies in the object's frame. On the back face of
+   a part that draws both sides, it turns that normal toward the eye, as the engine's materials
+   turn it, so the card lights each leaf from the side that the eye sees.
 3. The three-view blend stays. The shader weights the three cells of the square that holds the
    direction. The two triangles of that square agree on their shared edge. The color is therefore
    continuous across a cell boundary. A single view would hop, and the blend removes the hop. The

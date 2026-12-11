@@ -34,6 +34,7 @@ export interface ImpostorAtlasFile {
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
 	readonly room: number;
+	readonly roughness: number;
 	readonly size: readonly [number, number];
 	readonly surface: string;
 	readonly texels: number;
@@ -49,6 +50,7 @@ export interface ImpostorBake {
 	};
 	readonly depth: number;
 	readonly room: number;
+	readonly roughness: number;
 	readonly size: readonly [number, number];
 	readonly surface: {
 		data: Uint8Array;
@@ -85,6 +87,7 @@ export interface ImpostorBakePart {
 	readonly indices: ArrayLike<number>;
 	readonly normals?: ArrayLike<number>;
 	readonly positions: ArrayLike<number>;
+	readonly roughness?: number;
 	readonly tint?: readonly [number, number, number];
 	readonly uvs?: ArrayLike<number>;
 }
@@ -131,6 +134,7 @@ export interface LoadedImpostorAtlas {
 	readonly color: Texture;
 	readonly depth: number;
 	readonly room: number;
+	readonly roughness: number;
 	readonly size: readonly [number, number];
 	readonly surface: Texture;
 }
@@ -162,7 +166,7 @@ export declare function octahedralCells(atlas: OctahedralAtlas): number;
 // Entry point @null3d/impostors/atlas-file
 
 export { IMPOSTOR_FILE_FORMAT } from '@null3d/impostors';
-export declare const IMPOSTOR_FILE_VERSION = 1;
+export declare const IMPOSTOR_FILE_VERSION = 2;
 export { ImpostorAtlasFile } from '@null3d/impostors';
 export declare function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFile;
 
@@ -176,6 +180,6 @@ export { OctahedralAtlas } from '@null3d/impostors';
 export { bakeImpostorAtlas } from '@null3d/impostors';
 export declare function fillEdge(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export { frameDirection } from '@null3d/impostors';
-export declare function keepCover(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export { octahedralAtlas } from '@null3d/impostors';
+export declare function spreadCover(color: Uint8Array, surface: Uint8Array, width: number, left: number, bottom: number, texels: number): void;
 export declare function viewFrame(direction: readonly [number, number, number], right: [number, number, number], up: [number, number, number]): void;

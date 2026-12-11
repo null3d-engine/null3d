@@ -51,7 +51,9 @@ bun add @null3d/engine @null3d/impostors
 
 ## Create the cards
 
-`createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's vertical axis, with the world's up kept upright in its plane, so a card seen from above holds its mesh's size, and the material blends the three atlas views nearest the direction from the card toward the eye. The batch draws as any batch does, on WebGPU and WebGL2.
+`createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's vertical axis, with the world's up kept upright in its plane. So a card seen from above holds its mesh's size. The material blends the three atlas views nearest the direction from the card toward the eye.
+
+The batch draws as any batch does, on WebGPU and WebGL2.
 
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
@@ -116,6 +118,8 @@ The `depth` option is the object's depth along a view, in world units: the dista
 
 A card's light comes from the scene's lights, as a mesh's does. The surface atlas holds each view's normal, so the sun lights the side of the tree that it would light on the mesh. `roughness` and `metalness` set how the cards light, as the standard material's options do.
 
+Give the cards the bake's `roughness`. Leaves less rough than 1 show part of the sun's light as highlights. A fully matte card misses them, so it is darker in the sun than its mesh.
+
 ### Cast and receive shadows
 
 The cards cast a shadow only if you ask. Give the batch `castShadows: true` and a layer that the sun draws. To keep the caster off the camera's layers, make a second batch from the same options and rows on a layer that only the sun draws, and add that layer to the sun's mask. A caster that no camera draws pays nothing on the camera. When you use a second batch, keep the rows of both batches in step: write and mark the other too.
@@ -154,13 +158,19 @@ A bake needs the direction of each cell and one view per cell, looking from that
 
 The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its coverage. The normal lies in the object's own frame, so a turned copy lights correctly and the cell's own view does not enter it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
 
-`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the distance that the stored depth spans in every view. It is the width of the sphere about the view's middle that holds the object, and the card's own plane lies at one half of it.
+`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
+
+The bake also returns `depth`, the distance that the stored depth spans in every view. It is the width of the sphere about the view's middle that holds the object. The card's own plane lies halfway through it.
+
+It returns `roughness` too, the parts' weighted roughness. Pass it to `createImpostors` as `roughness`.
 
 The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
 
 ## Bake the atlases
 
 `bakeImpostorAtlas(options)` draws a mesh from every cell's direction into the color and surface atlases. It takes the grid, the texels on each side of a cell, the parts that make the object, and the object's bounds in its own frame. A part gives its positions, normals, texture coordinates and indices, and its color: either vertex colors or a color map, with an optional coverage map. A part that draws leaves names the leaf atlas's cell and draws both sides.
+
+A part also gives its material's `roughness`, 1 by default. The bake weights each part's roughness by the share of the views that it covers.
 
 ```ts
 import { bakeImpostorAtlas, octahedralAtlas } from '@null3d/impostors';
@@ -176,9 +186,15 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', mipmaps: fa
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipmaps: false });
 ```
 
-The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`. Its width holds the object's widest horizontal reach from its vertical axis, either way. Its height is that of the object's top above its origin. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
+The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
-`samples` draws each texel from a finer grid of samples, from 1, the default, to 8 on each side. A leaf or a twig thinner than a texel then keeps its share of the picture, where at one sample it would fill the texel or miss it. A texel takes the mean color, normal and depth of the samples that the object covers, and the share of its samples that the object covers as its coverage. The bake then scales each view's coverage so that the texels that a card cut out at one half keeps cover as much of the view as the object does. It also gives the empty texels around the object the object's color with no coverage, so the card's filtered edge keeps that color.
+The bake returns the card's `size`. Its width holds the object's widest horizontal reach from its vertical axis, either way. Its height is that of the object's top above its origin.
+
+`samples` draws each texel from a finer grid of samples, from 1, the default, to 8 on each side. A leaf or a twig thinner than a texel then keeps its share of the picture, where at one sample it would fill the texel or miss it. A texel takes the mean color, normal and depth of the samples that the object covers, and the share of its samples that the object covers as its coverage.
+
+The bake then makes each texel whole or empty. A texel stays covered when its coverage passes a threshold, which an even pattern spreads over the view. So each part of the view keeps the object's cover there, at any sample count. A sparse rim stays a scatter of texels as wide as the object, and a dense core keeps its gaps.
+
+The bake also gives the empty texels around the object the object's color with no coverage, so the card's filtered edge keeps that color.
 
 Bake a crown of fine leaves from its full mesh, at `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
@@ -190,7 +206,7 @@ The bake's `room` is the factor between the two: the picture's height divided by
 
 ## Load a baked atlas
 
-A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room` and `depth`. These are the fields that `createImpostors` takes from a bake:
+A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room`, `depth` and `roughness`. These are the fields that `createImpostors` takes from a bake:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees
@@ -206,7 +222,7 @@ The images load from the JSON file's folder, with no mipmaps. The color atlas lo
 
 The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
-The bake stores each point's normal in the object's own frame. At draw time the card turns that normal by the copy's turn and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none.
+The bake stores each point's normal in the object's own frame. At draw time the card turns that normal by the copy's turn and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none. On the back face of a part that draws both sides, it turns the normal toward the eye, as the engine's materials do.
 
 ## Make a card read as its mesh
 
@@ -272,6 +288,7 @@ const bake = bakeImpostorAtlas({
       coverage: leafAlpha, // the same picture's alpha, linear, in blue
       alphaCutoff: 0.5,
       doubleSided: true,
+      roughness: 0.7, // the material's roughness, which the cards then light with
     },
   ],
   min,
@@ -281,7 +298,7 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clam
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: false });
 // Stand the copies with the bake's own figures:
 // createImpostors(ctx, { color, surface, atlas: bake.atlas, positions, size: bake.size,
-//   room: bake.room, depth: bake.depth })
+//   room: bake.room, depth: bake.depth, roughness: bake.roughness })
 ```
 
 ## Hand the near meshes over to the cards
