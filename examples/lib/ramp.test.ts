@@ -240,7 +240,11 @@ describe('the wait for flowing frames', () => {
 	test('the ramp waits for frames to flow before its first step', () => {
 		const page = readFileSync(new URL('./compare.ts', import.meta.url), 'utf8');
 		const ramp = page.slice(page.indexOf('export async function rampComparison'));
-		const waited = ramp.indexOf('await waitForFrames(run, { signal: options.signal });');
+		// The wait must be a statement of its own at a line's start, so text in a comment or a
+		// string cannot satisfy the guard.
+		const waited = ramp.search(
+			/^[ \t]*await waitForFrames\(run, \{ signal: options\.signal \}\);/m,
+		);
 		expect(waited).toBeGreaterThanOrEqual(0);
 		expect(waited).toBeLessThan(ramp.indexOf('await runRamp(run, plan, options);'));
 	});
