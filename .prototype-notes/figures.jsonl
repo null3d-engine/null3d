@@ -1,0 +1,56 @@
+{"kind":"stone-pine","dist":100,"thin":"on","triangles":5783,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":100,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"stone-pine","dist":140,"thin":"on","triangles":5783,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":140,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"stone-pine","dist":180,"thin":"on","triangles":5783,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":180,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"stone-pine","dist":220,"thin":"on","triangles":5783,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":220,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"stone-pine","dist":260,"thin":"on","triangles":4103,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":260,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"stone-pine","dist":300,"thin":"on","triangles":2983,"draws":29,"log":"thin stone-pine: 701 cards, side 1.48 m, start 160.5 m, radius 6.86 m, levels 0."}
+{"kind":"stone-pine","dist":300,"thin":"off","triangles":5783,"draws":15,"log":""}
+{"kind":"olive","dist":100,"thin":"on","triangles":4419,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":100,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"olive","dist":140,"thin":"on","triangles":4419,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":140,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"olive","dist":180,"thin":"on","triangles":2339,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":180,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"olive","dist":220,"thin":"on","triangles":1715,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":220,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"olive","dist":260,"thin":"on","triangles":1299,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":260,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"olive","dist":300,"thin":"on","triangles":1011,"draws":29,"log":"thin olive: 520 cards, side 0.86 m, start 93.9 m, radius 4.34 m, levels 0.7@138 "}
+{"kind":"olive","dist":300,"thin":"off","triangles":4419,"draws":15,"log":""}
+{"kind":"holm-oak","dist":100,"thin":"on","triangles":10695,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":100,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"holm-oak","dist":140,"thin":"on","triangles":10695,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":140,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"holm-oak","dist":180,"thin":"on","triangles":7535,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":180,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"holm-oak","dist":220,"thin":"on","triangles":5423,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":220,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"holm-oak","dist":260,"thin":"on","triangles":3847,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":260,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"holm-oak","dist":300,"thin":"on","triangles":2791,"draws":29,"log":"thin holm-oak: 1318 cards, side 1.01 m, start 110.3 m, radius 5.47 m, levels 0.7"}
+{"kind":"holm-oak","dist":300,"thin":"off","triangles":10695,"draws":15,"log":""}
+{"kind":"cypress","dist":100,"thin":"on","triangles":14515,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":100,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"cypress","dist":140,"thin":"on","triangles":14515,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":140,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"cypress","dist":180,"thin":"on","triangles":14515,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":180,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"cypress","dist":220,"thin":"on","triangles":10339,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":220,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"cypress","dist":260,"thin":"on","triangles":7547,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":260,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"cypress","dist":300,"thin":"on","triangles":5459,"draws":29,"log":"thin cypress: 1743 cards, side 0.84 m, start 137.7 m, radius 7.07 m, levels 0.7@"}
+{"kind":"cypress","dist":300,"thin":"off","triangles":14515,"draws":15,"log":""}
+{"kind":"oleander","dist":40,"thin":"on","triangles":2759,"draws":29,"log":"thin oleander: 320 cards, side 0.47 m, start 50.6 m, radius 1.48 m, levels 0.7@7"}
+{"kind":"oleander","dist":40,"thin":"off","triangles":2759,"draws":15,"log":""}
+{"kind":"oleander","dist":60,"thin":"on","triangles":2759,"draws":29,"log":"thin oleander: 320 cards, side 0.47 m, start 50.6 m, radius 1.48 m, levels 0.7@7"}
+{"kind":"oleander","dist":60,"thin":"off","triangles":2759,"draws":15,"log":""}
+{"kind":"oleander","dist":80,"thin":"on","triangles":1991,"draws":29,"log":"thin oleander: 320 cards, side 0.47 m, start 50.6 m, radius 1.48 m, levels 0.7@7"}
+{"kind":"oleander","dist":80,"thin":"off","triangles":2759,"draws":15,"log":""}
+{"kind":"oleander","dist":100,"thin":"on","triangles":1479,"draws":29,"log":"thin oleander: 320 cards, side 0.47 m, start 50.6 m, radius 1.48 m, levels 0.7@7"}
+{"kind":"oleander","dist":100,"thin":"off","triangles":2759,"draws":15,"log":""}

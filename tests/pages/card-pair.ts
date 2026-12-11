@@ -135,6 +135,7 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
 	const cut =
 		params.get('pixels') === 'on' ? outline(pixels, frame.width, frame.height) : undefined;
 	await engine.destroy();
-	if (!metrics) throw new Error(`${mode} drew no crown`);
+	// The black-on-white cover view has no green crown to find, so it reports only the cut.
+	if (!metrics && !params.has('cover')) throw new Error(`${mode} drew no crown`);
 	return { mode, kind, dist, scale, ...metrics, white: WHITE, ...(cut && { cut }) };
 });

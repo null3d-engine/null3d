@@ -174,6 +174,7 @@ export default defineSketch(async (ctx) => {
 						...(map && { map }),
 						alphaMode: 'mask',
 						alphaCutoff: 0.5,
+						doubleSided: true,
 						fog: false,
 						toneMapped: false,
 					})
