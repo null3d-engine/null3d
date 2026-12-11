@@ -163,7 +163,11 @@ colour, so one bake lights every material that takes it.
 bunx @null3d/cli assets lightmap encode bake/radiance.exr bake/light-map.json --gltf bake/model.glb
 ```
 
-   The mask keeps a hidden face's chart, because a bake wrote its texels. A `--min-radiance` floor
+   The mask keeps a hidden face's chart, because a bake wrote its texels. The mask takes every
+   visible primitive that carries the set. A model with charts that the game does not target gives
+   `--include <node>` for each node that it does, and the other chart-bearing nodes stay out of the
+   mask, the percentile and the zero fill. A name that matches no drawn node is refused, so a typo
+   cannot shrink the mask silently. A `--min-radiance` floor
    lifts the darkest covered texels. The scale is bounded by the atlas's peak, so a floor below the
    peak keeps the page's variation.
 

@@ -44,6 +44,10 @@ the engine reads its file as it intends?
   texel can fall below the encoder's byte floor. An explicit scale in the bake's units takes the
   place of the peak bound, so the typical light keeps the byte range and the caustic clips. Every
   covered texel keeps at least the light of sRGB byte 8.
+- **Encoder mask.** The chart mask takes every visible primitive in the model's default scene that
+  carries the chosen UV set. `--include <node>` restricts it to the named scene nodes, and a name
+  that matches no drawn node is refused. The percentile, the zero fill and the uniqueness check use
+  the restricted union.
 - **Direction.** A direction is one unit vector per texel from the surface toward the light, in the
   model's glTF world frame, which is y-up, as three signed bytes each axis times 127, with rows in
   the radiance's order. The tool's default sums the unit vectors toward the lights that reach the
@@ -68,16 +72,17 @@ the engine reads its file as it intends?
   0.05 restores the median within one sRGB step, and the caustic clips. A 64 x 64 analytic
   point-light field, taken as a baker's direction file, turns from the tracer's output by a median
   of at most 1 degree and a 99th percentile of at most 5 degrees.
-- `bun test packages/cli/src/assets/lightmap.test.ts` passed 38 tests. On the committed Cycles EXR,
+- `bun test packages/cli/src/assets/lightmap.test.ts` passed 39 tests. On the committed Cycles EXR,
   whose single 5000 spike is 0.13 per cent of the atlas, the peak bounds the scale at the default
   and the 99.5 percentile alike, so the median's byte falls below byte 8. An explicit scale of 4.5
   restores it within one step. The tests also read point, spot and area lights with ranges, cut a
-  spot at its range, and match a z-up light list to its y-up copy byte for byte.
+  spot at its range, match a z-up light list to its y-up copy byte for byte, and restrict the mask
+  to a named node so the other node's half stays zero.
 - `NULL3D_PRODUCTION_PAGES=skip NODE_OPTIONS=--conditions=null3d-source bunx playwright test image/lightmap-physical.spec.ts`
   passed on the real GPU in three paths. The page encodes the committed EXR twice through the
   asset tool, once at an explicit scale of 1 as `rgba16float` and once at an explicit scale of 4.5
-  as `rgb8`, loads both at an intensity of pi and compares the frames. The mean difference was 0.061,
-  0.049 and 0.050 of an 8-bit step on WebGPU, compatibility mode and WebGL2, the largest was 3, 1
+  as `rgb8`, loads both at an intensity of pi and compares the frames. The mean difference was 0.094,
+  0.078 and 0.078 of an 8-bit step on WebGPU, compatibility mode and WebGL2, the largest was 3, 1
   and 1 steps, and 0.00 per cent of pixels changed on every path. 62.2 per cent of the frame was
   lit.
 
@@ -108,8 +113,8 @@ Rejected:
 ## Consequences
 
 - `crates/null3d-assets-wasm/src/lightmap.rs` reads a twelve-word header and an explicit scale.
-- `packages/cli/src/assets/lightmap-encode.js` takes `--scale`, and `lightmap-direction.js` takes
-  `--lights-axis`.
+- `packages/cli/src/assets/lightmap-encode.js` takes `--scale` and `--include`, and
+  `lightmap-direction.js` takes `--lights-axis`.
 - `docs/guides/baked-light-data.md` gives the formula, the caustic-tail choices and the direction
   contract. `skills/null3d-develop/references/api-quickref.md` states them for the skill.
 - `tests/image/lightmap-physical.spec.ts` holds the encode, load and render round trip, with

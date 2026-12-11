@@ -1252,6 +1252,7 @@ The `encode` command reads a 32-bit EXR whose values are scene-linear radiance. 
 
 The command normalises the atlas once: it maps the chosen percentile of each texel's brightest channel to the target. The file's `scale` gives the EXR's value back. Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line. The `--min-radiance` floor raises that least light when the floor is higher.
 The scale is bounded by the atlas's peak, so a caustic tail sets it. A physical map with a caustic tail gives an explicit `--scale` from the body of the map, so the typical light keeps the byte range and the caustic clips.
+The mask takes every visible primitive that carries the chosen set. `--include <node>` restricts it to the named scene nodes, and a name that matches no drawn node is refused. It takes `--gltf`, not `--page-mask`.
 
 The scale is bounded by the atlas's peak, not by the floor. A floor below the peak therefore keeps the page's variation.
 
@@ -1263,6 +1264,7 @@ An atlas with no lit texel takes the floor as its scale, so its file decodes to 
 | --- | --- | --- |
 | `--gltf <model>` | The model whose light map coordinates mask the atlas | Required, unless a `--page-mask` names the charts |
 | `--page-mask <model>` | A model whose charts mask a shared page. Give it once for each model. It replaces `--gltf` as the mask, and `--gltf` may be left out | `--gltf` gives the mask |
+| `--include <node>` | Only the named scene nodes contribute to the chart mask. Give it once for each node. It takes `--gltf`, not `--page-mask` | Every visible primitive with the set |
 | `--min-radiance <linear>` | The least light that a covered texel decodes to, in linear light after the file's `scale`, above 0. A floor at or above the atlas's brightest covered value fails the command | 0, which leaves the near-black floor |
 | `--require-unique-uvs` | Refuses a page whose charts overlap or have no area, before quantization, and lists the overlapping pairs | No check |
 | `--direction <file>` | A direction EXR, or the metadata file that `assets lightmap direction` wrote | No direction |

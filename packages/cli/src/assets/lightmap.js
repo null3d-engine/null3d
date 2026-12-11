@@ -95,19 +95,28 @@ function primitiveName(drawn) {
  * direction tracer, which casts a shadow with every drawn triangle, leaves a hidden face out, so
  * callers choose with `includeHidden`.
  *
+ * `include` names the scene nodes that may contribute, when it is not empty: every drawn node whose
+ * name is in it contributes, and every other node is left out of the mask and the shadows. A name
+ * that matches no drawn node raises a UsageError.
+ *
  * @param {import('@gltf-transform/core').Document} doc
  * @param {0 | 1} set
- * @param {{ includeHidden?: boolean }} [options]
+ * @param {{ includeHidden?: boolean, include?: readonly string[] }} [options]
  * @returns {LightMapMesh & { skipped: string[] }}
  */
-export function modelMesh(doc, set, { includeHidden = false } = {}) {
+export function modelMesh(doc, set, { includeHidden = false, include = [] } = {}) {
 	const positions = [];
 	const normals = [];
 	const uvs = [];
 	const indices = [];
 	const skipped = [];
+	const wanted = new Set(include);
+	const matched = new Set();
 	for (const drawn of drawnPrimitives(doc)) {
 		if (drawn.hidden && !includeHidden) continue;
+		const node = drawn.node.getName();
+		if (wanted.size > 0 && !wanted.has(node)) continue;
+		matched.add(node);
 		const place = worldPositions(drawn.primitive, drawn.matrix);
 		if (!place) continue;
 		let uv = vertexUvs(drawn.primitive, set);
@@ -123,6 +132,13 @@ export function modelMesh(doc, set, { includeHidden = false } = {}) {
 		for (let at = 0; at < place.length; at++) normals.push(normal ? normal[at] : 0);
 		for (let at = 0; at < uv.length; at++) uvs.push(uv[at]);
 		for (const corner of corners) indices.push(base + corner);
+	}
+	if (wanted.size > 0) {
+		const missing = include.filter((name) => !matched.has(name));
+		if (missing.length > 0)
+			throw new UsageError(
+				`${counted(missing.length, 'include name')} matches no drawn node with a mesh: ${missing.join(', ')}`,
+			);
 	}
 	if (positions.length === 0)
 		throw new UsageError(
@@ -147,15 +163,18 @@ export function modelMesh(doc, set, { includeHidden = false } = {}) {
  *
  * @param {import('@gltf-transform/core').Document[]} docs
  * @param {0 | 1} set
+ * @param {readonly string[]} [include]
  * @returns {{ uvs: Float32Array, indices: Uint32Array }}
  */
-export function chartMesh(docs, set) {
+export function chartMesh(docs, set, include = []) {
 	const uvs = [];
 	const indices = [];
 	const seen = new Set();
+	const wanted = new Set(include);
 	let base = 0;
 	for (const doc of docs) {
 		for (const drawn of drawnPrimitives(doc)) {
+			if (wanted.size > 0 && !wanted.has(drawn.node.getName())) continue;
 			const primitive = drawn.primitive;
 			if (seen.has(primitive)) continue;
 			const uv = vertexUvs(primitive, set);

@@ -41,6 +41,7 @@ const OPTIONS = /** @type {const} */ ({
 	scale: { type: 'string' },
 	'radiance-file': { type: 'string' },
 	'direction-file': { type: 'string' },
+	include: { type: 'string', multiple: true },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -49,7 +50,10 @@ export const HELP = `Usage: bunx @null3d/cli assets lightmap encode <radiance.ex
 Makes a version 2 light map from a linear radiance EXR. The EXR must hold scene-linear radiance:
 its values are taken as linear light, so a display-encoded file, such as a PNG-like sRGB save,
 encodes every texel too dark. The model's light map coordinates give the chart mask, so texels
-outside a chart stay zero and the loader's padding fills the gutter. The atlas is normalised once:
+outside a chart stay zero and the loader's padding fills the gutter. Every visible node that
+carries the chosen set contributes to the mask; give --include to restrict it to the named scene
+nodes, so a chart that the game does not target stays out of the mask, the percentile and the zero
+fill. The atlas is normalised once:
 the percentile of each texel's brightest channel maps to the target, and the file's scale gives the
 EXR's value back when the engine multiplies it. When the percentile's mapping would leave the
 atlas's peak above 1, the peak sets the scale instead, and the percentile then maps below the
@@ -75,6 +79,7 @@ Options:
   --gltf <model>            The .glb or .gltf model whose light map coordinates mask the atlas
   --page-mask <model>       A model whose meshes are chart owners on a shared page; give it once
                             for each model. It replaces --gltf as the mask, and --gltf may be left out
+  --include <node>          Only the named scene nodes contribute to the chart mask; repeat it
   --min-radiance <linear>   The least light that a covered texel decodes to, in linear light after
                             the file's scale, above 0 (0, which leaves the near-black floor)
   --require-unique-uvs      Refuse a page whose charts overlap or have no area
@@ -114,6 +119,7 @@ export function parseEncodeArgs(args) {
 			axis: undefined,
 			radianceFile: undefined,
 			directionFile: undefined,
+			include: [],
 		};
 	if (positionals.length !== 2)
 		throw new UsageError(
@@ -130,6 +136,11 @@ export function parseEncodeArgs(args) {
 	if (!gltf && pageMasks.length === 0)
 		throw new UsageError(
 			'it needs --gltf <model> or --page-mask <model>, which gives the chart mask',
+		);
+	const include = values.include ?? [];
+	if (include.length > 0 && pageMasks.length > 0)
+		throw new UsageError(
+			'--include takes --gltf, not --page-mask: the page masks select the models',
 		);
 	const encoding = values.encoding;
 	if (encoding !== 'rgb8' && encoding !== 'rgba16float')
@@ -164,6 +175,7 @@ export function parseEncodeArgs(args) {
 		axis: /** @type {'y-up' | 'z-up' | undefined} */ (axis),
 		radianceFile: values['radiance-file'],
 		directionFile: values['direction-file'],
+		include,
 	};
 }
 
@@ -255,6 +267,7 @@ export async function run(args) {
 		requireUnique,
 		scale,
 		direction,
+		include,
 	} = parsed;
 	const start = performance.now();
 	// A page mask given twice is one chart owner, not two: reading the file twice would make two
@@ -290,14 +303,15 @@ export async function run(args) {
 			: [await readModelToInspect(io, /** @type {string} */ (gltf))];
 	const mesh =
 		masks.length > 0
-			? combinedMask(documents.map((doc) => modelMesh(doc, uv, { includeHidden: true })))
+			? combinedMask(documents.map((doc) => modelMesh(doc, uv, { includeHidden: true, include })))
 			: modelMesh(/** @type {import('@gltf-transform/core').Document} */ (documents[0]), uv, {
 					includeHidden: true,
+					include,
 				});
 	if (requireUnique) {
 		// The check judges chart owners, not drawn copies or occluders: an instanced mesh is one
 		// chart, and a primitive without the set is no chart at all.
-		const faults = uniqueUvFaults(chartMesh(documents, uv));
+		const faults = uniqueUvFaults(chartMesh(documents, uv, include));
 		if (faults.overlapping > 0 || faults.collapsed > 0) {
 			const problems = [
 				faults.overlapping > 0 &&

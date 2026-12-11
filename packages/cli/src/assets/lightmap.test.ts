@@ -147,6 +147,55 @@ function writeLights(name: string, lights: unknown[]): string {
 	return file;
 }
 
+/**
+ * A model with two named nodes, each a quad with its own light map coordinates: `target` covers
+ * the left half of the atlas and `extra` the right half.
+ */
+async function writeTwoNodeModel(name: string): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const quad = (uvs: number[], x: number) => {
+		const positions = doc
+			.createAccessor()
+			.setType('VEC3')
+			.setArray(new Float32Array([x, 0, -1, x + 1, 0, -1, x + 1, 0, 1, x, 0, 1]))
+			.setBuffer(buffer);
+		const normal = doc
+			.createAccessor()
+			.setType('VEC3')
+			.setArray(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]))
+			.setBuffer(buffer);
+		const uv = doc
+			.createAccessor()
+			.setType('VEC2')
+			.setArray(new Float32Array(uvs))
+			.setBuffer(buffer);
+		const indices = doc
+			.createAccessor()
+			.setType('SCALAR')
+			.setArray(new Uint32Array([0, 1, 2, 0, 2, 3]))
+			.setBuffer(buffer);
+		return doc
+			.createPrimitive()
+			.setAttribute('POSITION', positions)
+			.setAttribute('NORMAL', normal)
+			.setAttribute('TEXCOORD_1', uv)
+			.setIndices(indices);
+	};
+	const target = doc
+		.createNode('target')
+		.setMesh(doc.createMesh().addPrimitive(quad([0, 0, 0.5, 0, 0.5, 1, 0, 1], -1)));
+	const extra = doc
+		.createNode('extra')
+		.setMesh(doc.createMesh().addPrimitive(quad([0.5, 0, 1, 0, 1, 1, 0.5, 1], 0)));
+	const scene = doc.createScene();
+	scene.addChild(target);
+	scene.addChild(extra);
+	const file = join(scratch, name);
+	await new NodeIO().write(file, doc);
+	return file;
+}
+
 const bytes = (file: string) => new Uint8Array(readFileSync(file));
 
 /** A signed byte of a direction payload. */
@@ -307,6 +356,46 @@ describe('assets lightmap encode', () => {
 			((table[Math.min(255, scaled.byte + 1)] as number) - (table[scaled.byte] as number)) *
 			scaled.scale;
 		expect(Math.abs(scaled.value - raw)).toBeLessThanOrEqual(step * 0.51 + 1e-6);
+	});
+
+	it('restricts the chart mask to the named scene nodes', async () => {
+		const model = await writeTwoNodeModel('include.gltf');
+		const lit = (payload: Uint8Array, x: number, y: number) => {
+			const at = (y * 21 + x) * 3;
+			return (
+				(payload[at] as number) + (payload[at + 1] as number) + (payload[at + 2] as number) > 0
+			);
+		};
+		const all = join(scratch, 'include-all.json');
+		expect(await assets(['lightmap', 'encode', RADIANCE, all, '--gltf', model])).toBe(0);
+		const allMetadata = JSON.parse(readFileSync(all, 'utf8'));
+		const allPayload = bytes(join(scratch, allMetadata.radianceFile));
+		// Without a restriction both chart-bearing nodes are in the mask.
+		expect(lit(allPayload, 2, 18)).toBe(true);
+		expect(lit(allPayload, 18, 18)).toBe(true);
+		const only = join(scratch, 'include-target.json');
+		expect(
+			await assets(['lightmap', 'encode', RADIANCE, only, '--gltf', model, '--include', 'target']),
+		).toBe(0);
+		const onlyMetadata = JSON.parse(readFileSync(only, 'utf8'));
+		const onlyPayload = bytes(join(scratch, onlyMetadata.radianceFile));
+		// The named node's half stays lit, and the other node's half is outside the mask.
+		expect(lit(onlyPayload, 2, 18)).toBe(true);
+		expect(lit(onlyPayload, 18, 18)).toBe(false);
+		// A name that matches no drawn node is refused, so a typo cannot shrink the mask silently.
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'include-missing.json'),
+				'--gltf',
+				model,
+				'--include',
+				'missing',
+			]),
+		).toBe(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining('include name'));
 	});
 });
 
