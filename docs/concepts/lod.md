@@ -102,15 +102,15 @@ A plant's crown is often a mesh of many separate quads, each with a cut-out pict
 
 A mesh of leaf cards thins its cards instead. As the plant gets smaller on the screen, it draws fewer cards and grows the ones it keeps. The crown keeps its cover, its outline and its brightness, and no level switch shows.
 
-The card planner ranks the cards so that every leading share of them spreads evenly over the crown. Each vertex holds its card's rank and the anchor that the card grows about, which lies a little outward of the card's middle. As a card grows, it moves in toward the crown's middle, so the outline stays where it was.
+The card planner ranks the cards so that every leading share of them spreads evenly over the crown. Each card's rank is the share of the crown's card area that the cards before it cover, so a share of that area keeps its cover where a plant's cards differ in size. Each vertex holds its card's rank and the anchor that the card grows about, which lies a little outward of the card's middle. As a card grows, it moves in toward the crown's middle, so the outline stays where it was.
 
-In each frame, the pass that picks each copy's level also works out the share of the cards that the copy keeps. The share comes from the median card's size on the screen. The render height, the field of view, the render scale, the copy's scale and its level bias all move it, as they move a level given by its error.
+In each frame, the pass that picks each copy's level also works out the share of the crown's card area that the copy keeps. The share comes from the median card's size on the screen. The render height, the field of view, the render scale, the copy's scale and its level bias all move it, as they move a level given by its error.
 
 A copy draws every card while a median card spans more pixels than the `cardThinning` quality setting times the `lodThreshold` setting. `cardThinning` is 12 on every preset. Farther away, the share falls with the square of the distance, so the plant keeps about the same number of cards per pixel of its crown.
 
 The share never falls under the mesh's floor, a sixteenth of the cards. A narrow crown, such as a cypress, has a higher floor, so its grown cards do not stand out past its sides.
 
-The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A cascade of the sun's shadows thins each copy by the camera's share, so the shadow shows the cards that the camera sees. A spot or point light's shadow keeps its depth while the camera moves, so it draws every card whole.
+The vertex shader shrinks the cards past the share to nothing over a short band, and grows the cards that stay. The lower levels hold only the leading cards of the rank. A level switches in only once the shader has shrunk every card that it drops, so the switch changes no pixel and needs no fade. A cascade of the sun's shadows thins each copy by the camera's share, so the shadow shows the cards that the camera sees. A spot or point light's shadow keeps its depth while the camera moves, so it thins by the light's own map's texels: a share that followed the camera would be stale there.
 
 ```ts
 const crown = geometry.fromArrays({ ...crownArrays, levels: { cards: true } });

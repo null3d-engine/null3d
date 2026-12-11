@@ -313,9 +313,8 @@ fn pick_variant(shading: &Variant) -> Variant {
     }
 }
 
-/// The shader defs of every custom material's build: the custom material's built-in values, and
-/// the first texture coordinates.
-const CUSTOM_DEFS: [&str; 2] = ["CUSTOM", "UV0"];
+/// The shader defs of every custom material's build: the custom material's built-in values.
+const CUSTOM_DEFS: [&str; 1] = ["CUSTOM"];
 
 /// The value that holds a field which turns an input on.
 #[derive(Clone, Copy)]
@@ -351,7 +350,11 @@ const OBJECT_IDS_DEF: &str = "OBJECT_IDS";
 /// object's matrices, which pass to the fragment shader as three more values; the four-number
 /// vertex record, a vertex attribute that a generated shape's vertex offset reads; and the mesh's
 /// tangent, a vertex attribute that a foliage role packs a blade's keel in.
-const INPUTS: [Input; 6] = [
+const INPUTS: [Input; 7] = [
+    Input {
+        def: "UV0",
+        fields: &[(Holder::Typed(SURFACE_AND_VERTEX_INPUTS), "uv")],
+    },
     Input {
         def: "CUSTOM_UV1",
         fields: &[(Holder::Typed(SURFACE_AND_VERTEX_INPUTS), "uv1")],
@@ -878,7 +881,13 @@ impl Compiler {
         let alpha = unlit || names_alpha(&tokens);
         let offsets = declared.iter().any(|hook| hook.def == VERTEX_OFFSET_DEF);
         let coverage = declared.iter().any(|hook| hook.def == COVERAGE_DEF);
-        let inputs = read_inputs(&tokens);
+        let mut inputs = read_inputs(&tokens);
+        // A second set of texture coordinates takes the first set's place for the motion pass's
+        // mask, and a masked build reads the first set there however its alpha is found. Keep it
+        // wherever either of those needs it.
+        if alpha || inputs.contains(&"CUSTOM_UV1") {
+            inputs.push("UV0");
+        }
         let surface_fields = named_surface_fields(&tokens);
         let scene_depth = calls_scene_depth(&tokens);
         let mut variants: BTreeMap<String, Variant> = template
@@ -946,6 +955,9 @@ impl Compiler {
                     .iter()
                     .filter(|bit| !left_out.contains(&bit.as_str()))
                     .filter(|bit| alpha || !needs_alpha.contains(&bit.as_str()))
+                    // Leaf cards thin only in a cut-out build, and only a shader that names alpha
+                    // has one: this material draws every card whole.
+                    .filter(|bit| alpha || *bit != "CARDS")
                     .filter(|bit| transmits || *bit != "TRANSMISSION")
                     .filter(|bit| translucent || *bit != "TRANSLUCENCY")
                     .filter(|bit| layered || *bit != "COAT_SHEEN")

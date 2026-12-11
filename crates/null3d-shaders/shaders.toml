@@ -517,8 +517,8 @@ variants.webgl2 = { targets = ["glsl"] }
 file = "outline_mask.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["SKIN", "OUTLINE_VISIBLE", "INSTANCE_INDEX", "CARDS"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "OUTLINE_VISIBLE", "SKIN", "CARDS"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "OUTLINE_VISIBLE", "INSTANCE_INDEX"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "OUTLINE_VISIBLE", "SKIN"], targets = ["glsl"] }
 
 # The tone mask: the objects whose material keeps its color as the display shows it, drawn as
 # instanced meshes, whose visible parts mark the mask's blue channel. It reads each instance as the
@@ -528,8 +528,8 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "OUTLINE_VI
 file = "tone_mask.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX", "CARDS"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "CARDS"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN"], targets = ["glsl"] }
 
 # GPU picking: each object written with the source key of its object or of its instance's row,
 # where the scene's depth leaves it. The pass runs after the opaque pass, uses the scene's depth
@@ -1046,8 +1046,8 @@ file = "shadow_depth.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.mask = { vertex = "vs_mask", fragment = "fs_mask" }
-variants.webgpu = { permutations = ["SKIN", "PREPASS", "CASTER_OFFSET", "INSTANCE_INDEX", "CARDS"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "CASTER_OFFSET", "SKIN", "MORPH", "CARDS"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "PREPASS", "CASTER_OFFSET", "INSTANCE_INDEX"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "CASTER_OFFSET", "SKIN", "MORPH"], targets = ["glsl"] }
 
 # The depth of masked shadow casters, from the same file: the CUTOUT builds test each fragment's
 # alpha as the caster's material does, so masked surfaces cut holes in their shadows. VERTEX_COLOR

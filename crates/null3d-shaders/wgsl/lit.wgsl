@@ -1693,7 +1693,9 @@ fn vertex_input(v: VertexIn, position: vec3f, normal: vec3f, ids: vec2u) -> Vert
     var input: VertexInput;
     input.position = position;
     input.normal = normal;
+#ifdef UV0
     input.uv = mesh_uv(v.uv0);
+#endif
 #ifdef CUSTOM_UV1
     input.uv1 = mesh_second_uv(v.uv1);
 #endif
