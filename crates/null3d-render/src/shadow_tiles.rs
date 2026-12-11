@@ -1047,7 +1047,7 @@ impl ShadowTiles {
         sways: &dyn Fn(u32) -> bool,
     ) {
         let scene = input.scene;
-        let slots = scene.slots().high_water() as usize + 1;
+        let slots = scene.slots().high_water() as usize;
         if self.casters.len() < slots {
             if self.reserve(slots).is_err() {
                 self.slots.iter_mut().for_each(|slot| slot.clean = false);
