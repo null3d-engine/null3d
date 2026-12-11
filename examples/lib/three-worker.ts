@@ -150,6 +150,8 @@ const WINDOW_MS = 500;
 const WARM_FRAMES = 2;
 /** The longest that a live run's start waits for the GPU to finish its first frames. */
 const WARM_LIMIT_MS = 60_000;
+/** How often the fence wait asks again whether the GPU has finished the submitted work. */
+const FENCE_POLL_MS = 16;
 /**
  * The meshlet pipelines' settings. Occlusion culling stays on, as null3D culls by occlusion at its
  * fixed preset. No copy drops out for its size on the screen. A threshold of no error keeps every
@@ -232,26 +234,74 @@ interface FinishingBackend {
 	gl?: WebGL2RenderingContext;
 }
 
+/** The parts of a WebGL 2 context that the fence wait uses. */
+export interface FenceContext {
+	fenceSync(condition: number, flags: number): object | null;
+	clientWaitSync(sync: object, flags: number, timeout: number): number;
+	deleteSync(sync: object | null): void;
+	flush(): void;
+	readonly SYNC_GPU_COMMANDS_COMPLETE: number;
+	readonly TIMEOUT_EXPIRED: number;
+}
+
 /**
- * Waits until the GPU has finished the work submitted so far: WebGPU's queue, or a WebGL 2 fence.
- * A driver compiles each GPU program at its first use inside that work, which takes seconds while
- * its program cache is cold.
+ * Waits until a WebGL 2 fence signals, or the limit passes. The poll stops at the limit, so a fence
+ * that never signals leaves no timer alive after the wait.
  */
-async function gpuFinished(renderer: Renderer): Promise<void> {
-	const { device, gl } = renderer.backend as unknown as FinishingBackend;
-	if (device) {
-		await device.queue.onSubmittedWorkDone();
-		return;
-	}
-	const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-	if (!gl || !sync) return;
+export async function waitForFence(gl: FenceContext, limitMs: number): Promise<void> {
+	const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (!sync) return;
 	gl.flush();
+	const deadline = performance.now() + limitMs;
 	try {
-		while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED)
-			await new Promise((resolve) => setTimeout(resolve, 16));
+		while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) {
+			const left = deadline - performance.now();
+			if (left <= 0) return;
+			await new Promise((resolve) => setTimeout(resolve, Math.min(FENCE_POLL_MS, left)));
+		}
 	} finally {
 		gl.deleteSync(sync);
 	}
+}
+
+/**
+ * Draws a live run's first frames, then waits for the GPU to finish them. The wait starts after
+ * the frames, so it covers the work that they submitted.
+ */
+export async function warmUpFrames(draw: () => void, finished: () => Promise<void>): Promise<void> {
+	for (let i = 0; i < WARM_FRAMES; i++) draw();
+	await finished();
+}
+
+/** Resolves once the work does or the limit passes, whichever comes first; clears the limit's timer. */
+function untilLimit(work: Promise<unknown>, limitMs: number): Promise<void> {
+	let limit: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<void>((resolve) => {
+		limit = setTimeout(resolve, limitMs);
+	});
+	return Promise.race([work.then(() => {}), timeout]).finally(() => clearTimeout(limit));
+}
+
+/**
+ * Waits until the GPU has finished the work submitted so far: WebGPU's queue, or a WebGL 2 fence.
+ * A driver compiles each GPU program at its first use inside that work, which takes seconds while
+ * its program cache is cold. Either path ends at the limit. A backend with neither fails the
+ * start, so a three.js upgrade that moves them cannot disable the wait without a word.
+ */
+export async function gpuFinished(
+	renderer: { readonly backend: unknown },
+	limitMs: number,
+): Promise<void> {
+	const { device, gl } = renderer.backend as FinishingBackend;
+	if (device) {
+		await untilLimit(device.queue.onSubmittedWorkDone(), limitMs);
+		return;
+	}
+	if (!gl)
+		throw new Error(
+			'three.js names neither a GPU queue nor a WebGL 2 context, so it cannot wait for its first frames.',
+		);
+	await waitForFence(gl, limitMs);
 }
 
 /** Times the GPU's work of the frames that it samples, after each frame's render calls. */
@@ -613,15 +663,10 @@ class ThreeRuntime {
 	/** Draws the first frames and waits for the GPU to finish them, for at most a set time. */
 	private async warmUp(renderer: Renderer): Promise<void> {
 		const drawer = this.drawer as Drawer;
-		for (let i = 0; i < WARM_FRAMES; i++) drawer.render();
-		let limit: ReturnType<typeof setTimeout> | undefined;
-		await Promise.race([
-			gpuFinished(renderer),
-			new Promise((resolve) => {
-				limit = setTimeout(resolve, WARM_LIMIT_MS);
-			}),
-		]);
-		clearTimeout(limit);
+		await warmUpFrames(
+			() => drawer.render(),
+			() => gpuFinished(renderer, WARM_LIMIT_MS),
+		);
 	}
 
 	private readonly onFrame = (time: number): void => {

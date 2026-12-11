@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import {
 	countRange,
 	countToSlider,
@@ -190,10 +191,36 @@ describe('the wait for flowing frames', () => {
 		expect(target.calls).toBe(8);
 	});
 
-	test('gives up at its limit', async () => {
-		const target = blankFor(Number.POSITIVE_INFINITY);
-		expect(await waitForFrames(target, { limitSeconds: 5 })).toBe(false);
-		expect(target.calls).toBe(5);
+	test('gives up at its limit, which counts elapsed time', async () => {
+		// A measurement takes the second that it measures, so the limit ends the wait after five.
+		let clock = 0;
+		let calls = 0;
+		const target = {
+			measure: async (seconds: number) => {
+				expect(seconds).toBe(1);
+				calls++;
+				clock += 1000;
+				return { fps: 0, cpuMs: null, noFrame: true };
+			},
+		};
+		expect(await waitForFrames(target, { limitSeconds: 5, now: () => clock })).toBe(false);
+		expect(calls).toBe(5);
+	});
+
+	test('a measurement that takes twice its length leaves half the measurements in the limit', async () => {
+		// A three.js measurement waits up to its own length for the first drawn frame, then measures
+		// that length, so counting measurements would let a 30 s limit run about a minute.
+		let clock = 0;
+		let calls = 0;
+		const target = {
+			measure: async () => {
+				calls++;
+				clock += 2000;
+				return { fps: 0, cpuMs: null, noFrame: true };
+			},
+		};
+		expect(await waitForFrames(target, { limitSeconds: 30, now: () => clock })).toBe(false);
+		expect(calls).toBe(15);
 	});
 
 	test('stops when its signal aborts', async () => {
@@ -206,6 +233,16 @@ describe('the wait for flowing frames', () => {
 		};
 		expect(await waitForFrames(target, { signal: controller.signal })).toBe(false);
 		expect(target.calls).toBe(1);
+	});
+
+	// A guard on the wiring: the ramp waits for frames before its first step, so a live three.js run
+	// never measures the driver's GPU program build as its first count.
+	test('the ramp waits for frames to flow before its first step', () => {
+		const page = readFileSync(new URL('./compare.ts', import.meta.url), 'utf8');
+		const ramp = page.slice(page.indexOf('export async function rampComparison'));
+		const waited = ramp.indexOf('await waitForFrames(run, { signal: options.signal });');
+		expect(waited).toBeGreaterThanOrEqual(0);
+		expect(waited).toBeLessThan(ramp.indexOf('await runRamp(run, plan, options);'));
 	});
 });
 
