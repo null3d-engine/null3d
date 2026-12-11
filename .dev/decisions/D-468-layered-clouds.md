@@ -49,7 +49,7 @@ own heights and change shape, so the history cannot reproject them exactly.
 | Just after the clouds drift and stop | 1.053 | 1.032 | 1.5 levels |
 | At half the render scale, from the reference | 5.641 | 5.621 | 6.5 levels |
 | At half the render scale, just after a turn | 2.719 | 2.301 | 3 levels |
-| At half the render scale, just after a drift | 1.504 | 1.487 | 2 levels |
+| At half the render scale, just after a drift | 1.504 | 1.385 | 2 levels |
 | Fine detail at soft edges over open sky | 1.583x (reference 1.580x) | 1.729x (reference 1.717x) | at most 1.5 times the reference's |
 
 The reference's own fine detail at soft edges is 1.580 times its open sky on WebGPU and 1.717 on
@@ -89,7 +89,9 @@ quarter-pixel saving does not reach the layered march.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
-1-minute load under 8, as the benchmarks guide asks.
+1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
+band of open sky, so the grain test compares its whole frame after a drift: it differs from the
+settled view by 0.401 levels on WebGPU and 0.369 on WebGL2.
 
 ## Look
 
@@ -169,8 +171,9 @@ Rejected:
 - `docs/api/environment.md` describes the option, its tables, the march, the planes and the cost.
   The skill's quick reference and a recipe name it. The first-use guide lists `'cloud_layers'`.
 - The physical sky's block grows by 416 bytes for every scene. The core grows by 3.2 KB after Brotli.
-- The cloud grain and cloud cost tests run each check for the layered clouds too. The cost test
-  times a sea of cloud from 3 km up.
+- The cloud grain and cloud cost tests run each check for the layered clouds too. The grain test
+  checks the sea view from above while it drifts, and the cost test times a sea of cloud from 3 km
+  up.
 - Open: the layers cast no shadow and draw no light shafts, and a tower shades no layer beside it
   ([gaps](../gaps.md)). The layered march runs every pixel while its clouds drift, so a drifting
   layered sky costs about the turning figure ([gaps](../gaps.md)).
