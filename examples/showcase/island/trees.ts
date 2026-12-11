@@ -175,17 +175,10 @@ function placeEdgeScrub(): TreeSpot[] {
  */
 const TREE_CARDS: Record<QualityPreset, number> = { low: 150, medium: 200, high: 260, ultra: 340 };
 /**
- * How much farther each tree level reaches than its measured error allows, by preset. A tree's middle
- * levels are simple forms, and the hills read as flat slabs where they stand past a hundred metres.
- * Standing them farther keeps the hills whole as the camera moves; the cost is triangles between the
- * switch distances. Ultra's cards already stand far out, so it takes a smaller stretch than High.
- */
-const LEVEL_REACH: Record<QualityPreset, number> = { low: 1, medium: 1.6, high: 2.2, ultra: 2 };
-/**
- * The lower levels that a tree draws at each preset. A preset whose coarsest level would switch a
- * few meters before the card hand-over draws one level fewer: on the largest trees that switch lands
- * a fraction of a second before the card's, so a crown would change twice at route speed, and the
- * switch alone takes whole puffs off it.
+ * The lower levels that a tree's wood draws at each preset. A preset whose coarsest level would
+ * switch a few meters before the card hand-over draws one level fewer: on the largest trees that
+ * switch lands a fraction of a second before the card's, so a tree would change twice at route
+ * speed. The leaves thin their cards with distance, so their levels switch with no visible step.
  */
 const LEVELS_DRAWN: Record<QualityPreset, number> = { low: 2, medium: 1, high: 2, ultra: 2 };
 const SHRUB_CARDS: Record<QualityPreset, number> = { low: 40, medium: 55, high: 70, ultra: 90 };
@@ -654,25 +647,9 @@ export async function createTrees(
 	const plant = (kind: PlantKind, model: Plant, stands: readonly Stand[], handOver: number) => {
 		if (stands.length === 0) return;
 		const { wood, leaves, card } = model;
-		// A level hands over through a dithered band unless its own `fade` says otherwise. The
-		// plants' file carries errors written by hand, so every level dithers, and the pattern
-		// spreads across a whole crown at the switch. The levels differ by less than a pixel at the
-		// distances they switch, so a cut at once keeps the crown whole.
-		const { levels } = leaves.mesh;
-		const drawn = levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
-		if (drawn.length > 0) {
-			const reach = LEVEL_REACH[ctx.quality.preset];
-			leaves.mesh.setLevels(
-				drawn.map((level) => ({
-					...level,
-					fade: false,
-					...(level.error !== undefined && { error: level.error * reach }),
-					...(level.coverage !== undefined && { coverage: level.coverage * reach }),
-				})),
-				{ fade: false },
-			);
-		}
-		// The wood cuts between its levels at once too: a dithered band on a trunk shows as a stipple.
+		// The plants' file carries the wood's errors written by hand, so each of its levels would
+		// hand over through a dithered band, which shows on a trunk as a stipple. The levels differ
+		// by less than a pixel where they switch, so the wood cuts between them at once.
 		const woodDrawn = wood.mesh.levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
 		if (woodDrawn.length > 0)
 			wood.mesh.setLevels(

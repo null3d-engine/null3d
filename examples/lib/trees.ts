@@ -195,7 +195,7 @@ export function meshOf(geometry: Geometry, kind: Kind | Part[]) {
 }
 
 /** A plant's costliest mesh from its levels' arrays, which names the coarser ones with their errors. */
-export function meshOfLevels(
+function meshOfLevels(
 	geometry: Geometry,
 	levels: readonly { arrays: Parameters<Geometry['fromArrays']>[0]; error: number }[],
 ) {
