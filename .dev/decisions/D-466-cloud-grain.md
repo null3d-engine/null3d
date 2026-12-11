@@ -3,14 +3,15 @@
 Status: decided and built, for the cloud grain fix. The camera's clouds blend each frame's march
 into a history and stop marching once it settles. The march reads the noise at the pixel's
 footprint, and the flat layer fades the octaves that a pixel cannot resolve. Both widen a cloud's
-edge by the detail they leave out. Under a still camera, drifting clouds march a quarter of the
-pixels in each frame and move the rest of the history with the drift. Their cost on the M5 Max is
-not measured yet: the computer's load stayed far above the timing limit.
+edge by the detail they leave out.
+
+Under a still camera, drifting clouds march a quarter of the pixels in each frame and move the rest
+of the history with the drift.
 
 Summary: Against a reference of 256 frames of 256 steps, the settled clouds differ by 0.34 levels
 of 255 on WebGPU and 0.29 on WebGL2. Before the fix they differed by 2.80 and 2.84. A held
 view's clouds then cost nothing, and a turning view's cost 2.7 ms on WebGPU's High at 1280 x 720,
-against 1.2 ms before.
+against 1.2 ms before. Clouds that drift over a held view cost 0.85 ms.
 
 ## Question
 
@@ -48,8 +49,8 @@ A camera that turns must not smear or crawl. The per-pixel seed must differ for 
 2048 x 2048 target.
 
 Clouds that drift at the default cloud speed under a still camera must cost no more than main's
-march, 1.18 ms on WebGPU's High at 1280 x 720 on an Apple M5 Max. They must keep the settled
-clouds' look: no grain at the soft edges, and no smear, lag or crawl.
+march. That is 1.18 ms on WebGPU's High at 1280 x 720 on an Apple M5 Max. They must keep the
+settled clouds' look: no grain at the soft edges, and no smear, lag or crawl.
 
 Two of the report's measures fail the reference itself, so the test reads them as their intent asks.
 Near the horizon the view flattens the clouds, so their edges run across the screen. The reference's
@@ -64,9 +65,9 @@ open sky carries less dither, and the reference's edges show 1.712 times its fin
 - the correlations of the grain, the picture's fine detail less the reference's, within 0.05;
 - just after the camera turns and stops, a difference from the settled view under 2 levels. The
   fine detail at soft edges then stays at most 1.5 times the reference's;
-- just after the clouds drift forward, back and forward to where they started, under the still
-  camera at the default speed, a difference from the settled view under 1 level. The fine detail
-  at soft edges then stays at most 1.1 times the reference's.
+- just after the clouds drift at the default speed under the still camera, a difference from the
+  settled view under 1 level. The drift runs forward, back and forward to where it started. The
+  fine detail at soft edges then stays at most 1.1 times the reference's.
 
 Fine detail is a pixel's luminance less the mean of its 3 x 3 neighbourhood. A soft edge is a pixel
 where the reference's clouds change the clear sky by 5% to 50% of their largest change. Open sky is a
@@ -92,10 +93,12 @@ Just after the camera turns and stops, the fixed clouds differ from the settled 
 on WebGPU and 0.428 on WebGL2. At half the render scale they differ from the reference by 1.482 and
 1.283 levels, against 2.920 and 2.836 before.
 
-Drifting clouds, just after 240 frames of drift at the default speed under the still camera,
-forward for a quarter of them, back for half and forward again. The view's clouds move up to 0.44
-pixels in a frame. The march of every pixel keeps 4 frames, as a turn does. The march in turns
-marches a quarter of the pixels in each frame and keeps 16 marches of each pixel. Levels are of 255.
+The next table gives the drifting clouds just after 240 frames of drift at the default speed under
+the still camera. The drift runs forward for a quarter of the frames, back for half and forward
+again. The clouds move up to 0.44 pixels in a frame.
+
+The march of every pixel keeps 4 frames, as a turn does. The march in turns marches a quarter of
+the pixels in each frame and keeps 16 marches of each pixel. Levels are of 255.
 
 | Measure | March of every pixel | March in turns | Device and browser |
 | --- | --- | --- | --- |
@@ -107,12 +110,9 @@ marches a quarter of the pixels in each frame and keeps 16 marches of each pixel
 | Grain at soft edges, WebGL2 | 0.580 | 0.475 | Apple M5 Max, Chrome for Testing |
 | Difference from the settled view at half the scale, WebGPU and WebGL2 | 0.521, 0.514 | 0.471, 0.459 | Apple M5 Max, Chrome for Testing |
 
-The drifted picture's difference from the settled view shows no blocks: the variance of its mean
-over the march's 8 x 8 blocks is 0.0094 on WebGPU and 0.0072 on WebGL2, and over blocks offset by
-half a block 0.0093 and 0.0076.
-
-The drifting clouds' cost is not measured. The cloud cost test times only while the computer's
-1-minute load is under 8, and the load stayed from 140 to 540 while other checkouts built.
+The drifted picture's difference from the settled view shows no blocks. Over the march's 8 x 8
+blocks, the variance of its mean is 0.0094 on WebGPU and 0.0072 on WebGL2. Over blocks offset by
+half a block, it is 0.0093 and 0.0076.
 
 The clouds' cost, in ms per frame, on WebGPU's High at 1280 x 720 on the same device. It is the
 frame's GPU time with clouds less the time without them. The fixed engine's figure is the mean of
@@ -124,6 +124,11 @@ two runs, which agree within 1%.
 | Open sky | Turning | 1.18 | 2.69 |
 | A wall over three quarters of the view | Held | 0.45 | 0.00 |
 | A wall over three quarters of the view | Turning | 0.45 | 2.58 |
+| Open sky | Held, clouds drifting | 1.18 | 0.85 |
+| A wall over three quarters of the view | Held, clouds drifting | 0.45 | 0.74 |
+
+Drifting clouds marched every pixel before the march in turns. They then cost 2.74 ms over the open
+sky and 2.61 ms behind the wall, the turning figure.
 
 The maps of the sky that light the scene and its reflections change the scenery they light. The
 table gives each scene's mean change from main's picture, in the channel that moves most, with the
@@ -138,10 +143,13 @@ camera's clouds as the fix draws them.
 How the data was produced: the cloud grain test writes each path's pictures and figures. The old
 engine's figures come from main's build with the same page, against the fixed engine's reference.
 The cost comes from the cloud cost test, with no other test browser running. The drift's figures
-for the march of every pixel come from the grain fix's build with the same page. Each grain run
-settles its own reference, and the settled view's difference from it ranges from 0.32 to 0.52
-levels between runs of one build, so the drift's figures compare each run's drifted view with its
-own settled view and reference.
+for the march of every pixel come from the grain fix's build with the same page. Each drifting cost
+is the mean of two runs of the test's drifting state, which agree within 2%. The 1-minute load
+stood from 2.1 to 7.9 as each page opened.
+
+Each grain run settles its own reference. Two runs of the grain fix's build put the settled view
+0.32 and 0.43 levels from it on WebGPU. So the drift's figures compare each run's drifted view
+with that run's own settled view and reference.
 
 Both tests run with `NULL3D_CLOUD_COST=1 bun run test:browser -- <spec>`, where the spec is
 `cloud-grain.spec.ts` or `cloud-cost.spec.ts`. The maps' figures come from `bun run test:images` on
@@ -181,14 +189,16 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   frame records them. Each short step of a climbing camera keeps a quarter of the history, as a
   turn does, while a long jump starts it again.
 - **Drifting clouds.** A sketch that moves the sky's time moves the clouds by the time times the
-  speed, at every height of the slab. The history therefore finds the last frame's clouds in the
-  direction that the drift leads back to, along the flat layer's place `d.xz / d.y`: exactly at
-  the layer's plane, in the middle of the slab, and within the slab's depth of it elsewhere. A
-  still view under clouds that move at most a pixel in a frame then marches one 8 x 8 block of
-  each square of four in each frame, in an order that a hash of the square turns. The other pixels
-  keep their history, moved with the drift. Four frames march every pixel once, and each pixel
-  averages up to 16 of its marches. Faster clouds march every pixel and keep 4 frames, as a turn
-  does, and a change of the time that moves them more than 16 pixels starts the history again.
+  speed, at every height of the slab. The history finds the last frame's clouds in the direction
+  that the drift leads back to, along the flat layer's place `d.xz / d.y`. That holds exactly at
+  the layer's plane, in the middle of the slab, and nearly so above and below it.
+- **Drift in turns.** Clouds may move up to a pixel in a frame over a still view. Each frame then
+  marches one 8 x 8 block of each square of four, in an order that a hash of the square turns. The
+  other pixels keep their history, moved with the drift. Four frames march every pixel once, and
+  each pixel averages up to 16 of its marches.
+- **Fast drift.** Clouds that move more than a pixel in a frame march every pixel and keep 4
+  frames, as a turn does. A change of the time that moves them more than 16 pixels starts the
+  history again.
 - **Other views.** They march every frame, without the history.
 - **WebGL2.** WebGL2 gives uniform blocks only the binding points below 24, and the first two bind
   groups take them all. The step's block sits in the third group, so the WebGL2 build reads it as a
