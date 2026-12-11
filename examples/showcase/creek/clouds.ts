@@ -204,15 +204,21 @@ fn wall_at(p: vec2f) -> vec4f {
 /// height, low in the clefts between domes; and a fray that eats into the billows' edges. The map's
 /// mip level follows the ray's footprint, so no grain shimmers.
 fn cloud_at(p: vec3f, lod: f32) -> vec4f {
-    let q = p.xz + material.drift * cloud_clock();
+    let clock = cloud_clock();
+    let q = p.xz + material.drift * clock;
     let a = textureSampleLevel(billows, billowsSampler, q / TILE, lod).r;
-    // The larger copy turns and drifts its own way, so the two layers never line up.
-    let s = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 0.92 + vec2f(37.0, 11.0);
+    // The larger copy turns and drifts its own way, and rises on a clock of its own, so the two
+    // layers shear apart and their billows boil as they combine.
+    let s = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 0.92 + vec2f(37.0, 11.0) + vec2f(0.11, 0.07) * clock;
     let b = textureSampleLevel(billows, billowsSampler, s / (TILE * 2.6), max(lod - 1.4, 0.0)).g;
     // A much larger copy sets how high the billows stand: great heaps in places, a calmer sea
-    // between them, so the sea is never one even pattern.
-    let big = textureSampleLevel(billows, billowsSampler, (q * 0.97 + vec2f(13.0, 71.0)) / (TILE * 5.5), max(lod - 2.5, 0.0)).g;
-    let relief = material.depth * mix(0.5, 1.6, smoothstep(0.2, 0.8, big));
+    // between them, so the sea is never one even pattern. It migrates slowly the other way, so the
+    // sea of heaps itself changes over a timelapse.
+    let big = textureSampleLevel(billows, billowsSampler, (q * 0.97 + vec2f(13.0 - clock * 0.035, 71.0 + clock * 0.05)) / (TILE * 5.5), max(lod - 2.5, 0.0)).g;
+    // The billows swell and sink in a slow cycle, each part at its own phase, so the sea grows and
+    // fades as a timelapse shows.
+    let swell = 0.86 + 0.24 * sin(clock * 0.4 + a * 6.2831853);
+    let relief = material.depth * mix(0.5, 1.6, smoothstep(0.2, 0.8, big)) * swell;
     var h = material.top - relief + relief * clamp((0.8 * b + 0.3 * a) / 1.02, 0.0, 1.0);
     var mist = 0.0;
     var fray = 0.0;
@@ -268,9 +274,11 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         }
     } else {
         // Far out, the billows of the largest copy rise into towers past the horizon, and sink
-        // back into the sea before the rays' reach, so no tower is cut where the rays end.
+        // back into the sea before the rays' reach, so no tower is cut where the rays end. Each
+        // tower climbs and sinks on a slow cycle of its own, so the far rows grow and fade.
         let rise = smoothstep(NEAR, 450.0, r) * (1.0 - smoothstep(900.0, 1350.0, r)) * smoothstep(0.3, 1.0, big);
-        h += material.tower * rise * rise;
+        let pulse = 0.55 + 0.45 * sin(clock * 0.22 + big * 6.2831853 + r * 0.02);
+        h += material.tower * rise * rise * pulse;
     }
     return vec4f(h, mist, a, fray);
 }
@@ -421,11 +429,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
             last = lo;
         }
         if parts.x > 0.002 && !lit && t > last {
-            // The step from clear air or mist went past the billow's edge: halve the gap a few
-            // times to find it, so the edge neither rings nor grains with the steps.
+            // The step from clear air or mist went past the billow's edge: halve the gap eight
+            // times to find it, so the edge neither rings nor grains with the steps. Four left
+            // neighbours metres apart on the entry, which grained the far edge; twelve is there for
+            // a measurement that needs a still finer edge.
             var lo = last;
             var hi = t;
-            for (var k = 0; k < select(select(4, 8, probe(2u)), 12, probe(64u)); k++) {
+            for (var k = 0; k < select(8, 12, probe(64u)); k++) {
                 let mid = 0.5 * (lo + hi);
                 let q = eye + dir * mid;
                 let d = density_of(q, cloud_at(q, lod), mid).x;
