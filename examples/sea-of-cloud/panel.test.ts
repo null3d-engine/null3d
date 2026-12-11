@@ -15,6 +15,17 @@ describe('the sea of cloud panel', () => {
 		expect(applyCloudControl(START, 'thickness', '9').thickness).toBe(1.6);
 		expect(applyCloudControl(START, 'cover', '0').cover).toBe(0.05);
 		expect(applyCloudControl(START, 'hour', '25').hour).toBe(1);
+		expect(applyCloudControl(START, 'size', '0').size).toBe(0.4);
+		expect(applyCloudControl(START, 'haze', '2.5').haze).toBe(2.5);
+	});
+
+	it('makes larger clouds with a smaller pattern scale, and passes the haze on', () => {
+		const small: { cloudScale?: number; haze?: number } = {};
+		const large: { cloudScale?: number } = {};
+		cloudSettings({ hour: 17, drift: 0, growth: 0 }, { ...START, size: 0.5, haze: 3 }, small);
+		cloudSettings({ hour: 17, drift: 0, growth: 0 }, { ...START, size: 2 }, large);
+		expect(large.cloudScale).toBeLessThan(small.cloudScale ?? 0);
+		expect(small.haze).toBe(3);
 	});
 
 	it('toggles play and ignores messages for other groups', () => {

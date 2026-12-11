@@ -4,7 +4,7 @@
 // clouds' tops catch the low sun, their bases stay in shade, and their edges glow toward it. The
 // clock runs the evening at a timelapse's speed: the wind carries the clouds, they swell and fade
 // in a slow cycle, and they thin after sunset. The panel sets the hour, the timelapse, the clouds'
-// speed, thickness, cover and growth (./panel.ts).
+// speed, thickness, cover, growth and size, and the haze (./panel.ts).
 import {
 	defineSketch,
 	emptyTimeOfDay,
@@ -58,14 +58,14 @@ export default defineSketch(async (ctx) => {
 		enableZoom: false,
 	});
 
-	// The air of a hazy evening over a high ridge, with large, low clouds. Each frame fills in the
-	// sun, the moon, the stars and the clouds' settings, so a frame makes no garbage.
+	// The air over a high ridge, with low clouds. Each frame fills in the sun, the moon, the stars,
+	// the haze and the clouds' settings, so a frame makes no garbage.
 	const day = emptyTimeOfDay();
 	const sky = {
-		haze: 1.6,
+		haze: START.haze,
 		altitude: ALTITUDE,
 		cloudElevation: 0.85,
-		cloudScale: 0.00012,
+		cloudScale: 0,
 		cloudCoverage: 0,
 		cloudDensity: 0,
 		cloudSpeed: 0,

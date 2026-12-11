@@ -1,6 +1,7 @@
 // The sea of cloud demo's control panel and the timelapse clock it drives: the hour on a dial with
-// a play button, the timelapse's speed, the clouds' speed, their thickness and cover, and how much
-// they grow and fade. The panel's state turns into the physical sky's cloud settings each frame.
+// a play button, the timelapse's speed, the clouds' speed, thickness, cover and size, how much they
+// grow and fade, and the haze in the air. The panel's state turns into the physical sky's settings
+// each frame.
 import { math } from '@null3d/engine';
 import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from '../lib/controls';
 
@@ -19,6 +20,10 @@ export interface CloudControls {
 	cover: number;
 	/** How far the cover rises and falls as the clouds grow and fade, from 0 to 1. */
 	growth: number;
+	/** The size of the clouds, as a factor of large, low heaps. */
+	size: number;
+	/** The haze in the air, which reddens the low sun and glows around it. */
+	haze: number;
 }
 
 /** The demo's opening state: late afternoon, playing at 120 times real speed. */
@@ -30,6 +35,8 @@ export const START: CloudControls = {
 	thickness: 0.9,
 	cover: 0.42,
 	growth: 0.6,
+	size: 1,
+	haze: 1.6,
 };
 
 /** The hours that a playing clock loops over: late afternoon to the end of the blue hour. */
@@ -48,6 +55,9 @@ const DRIFT = 1 / 40;
  */
 const WRAP = 8000;
 const CLOUD_SPEED = 0.00002;
+
+/** The cloud pattern's scale at size 1: large heaps, a few to the view's width. */
+const SCALE = 0.00012;
 
 /** The simulated seconds of one rise and fall of the clouds as they grow and fade. */
 const BREATH = 1500;
@@ -70,15 +80,17 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 	clock.growth = (clock.growth + seconds) % BREATH;
 }
 
-/** The physical sky's cloud settings that `clock` and `state` give, written into `out`. */
+/** The physical sky's cloud and haze settings that `clock` and `state` give, written into `out`. */
 export function cloudSettings(
 	clock: CloudClock,
 	state: CloudControls,
 	out: {
 		cloudCoverage?: number;
 		cloudDensity?: number;
+		cloudScale?: number;
 		cloudSpeed?: number;
 		time?: number;
+		haze?: number;
 	},
 ): void {
 	// The clouds swell and thin in a slow cycle, and thin as the evening cools past sunset, as
@@ -88,8 +100,10 @@ export function cloudSettings(
 	const cover = state.cover + state.growth * 0.16 * breath - evening * 0.15 * state.growth;
 	out.cloudCoverage = math.clamp(cover, 0.02, 1);
 	out.cloudDensity = state.thickness * (1 + state.growth * 0.25 * breath);
+	out.cloudScale = SCALE / state.size;
 	out.cloudSpeed = CLOUD_SPEED;
 	out.time = clock.drift;
+	out.haze = state.haze;
 }
 
 /**
@@ -117,6 +131,10 @@ export function applyCloudControl(
 			return { ...state, cover: math.clamp(number, 0.05, 0.95) };
 		case 'growth':
 			return { ...state, growth: math.clamp(number, 0, 1) };
+		case 'size':
+			return { ...state, size: math.clamp(number, 0.4, 2.5) };
+		case 'haze':
+			return { ...state, haze: math.clamp(number, 0.2, 4) };
 		default:
 			return state;
 	}
@@ -215,6 +233,30 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 1, label: 'strong' },
 			],
 			tip: 'How much the clouds swell and fade over time, and thin after sunset.',
+		}),
+		sliderGroup('size', 'Cloud size', {
+			min: 0.4,
+			max: 2.5,
+			step: 0.05,
+			value: state.size,
+			marks: [
+				{ at: 0.4, label: 'small' },
+				{ at: 1, label: 'heaps' },
+				{ at: 2.5, label: 'huge' },
+			],
+			tip: 'How large the clouds are: many small puffs, or a few large, chunky heaps.',
+		}),
+		sliderGroup('haze', 'Haze', {
+			min: 0.2,
+			max: 4,
+			step: 0.1,
+			value: state.haze,
+			marks: [
+				{ at: 0.2, label: 'clear' },
+				{ at: 1.6, label: 'evening' },
+				{ at: 4, label: 'dusty' },
+			],
+			tip: 'How much haze is in the air. More haze reddens the low sun, glows around it and softens the horizon.',
 		}),
 	];
 }
