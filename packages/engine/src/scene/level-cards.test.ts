@@ -89,11 +89,13 @@ describe('the farthest-point rank', () => {
 
 	test('ranks a hundred thousand points in well under a second', () => {
 		const points = scatter(100_000, [40, 20, 40]);
-		const start = performance.now();
+		// The process's own CPU time, which other work on a busy machine does not stretch as it
+		// stretches the clock's.
+		const start = process.cpuUsage();
 		const order = rankPoints(points, 100_000);
-		const took = performance.now() - start;
+		const used = process.cpuUsage(start);
 		expect(new Set(order).size).toBe(100_000);
-		expect(took).toBeLessThan(1000);
+		expect((used.user + used.system) / 1000).toBeLessThan(1000);
 	});
 });
 
