@@ -104,20 +104,20 @@ camera's clouds as the fix draws them.
 | demo-time-of-day, red | 9.78 | 6.75 | 7.16 |
 | demo-creek, blue | 3.46 | 3.45 | 3.66 |
 
-How the data was produced: `bun run test:images -g cloud-grain` writes each path's pictures and
-figures. The old engine's figures come from main's build with the same page. They are measured
-against the fixed engine's reference. The cost comes from a run of the cloud cost test, with no
-other test browser running.
+How the data was produced: the cloud grain test writes each path's pictures and figures. The old
+engine's figures come from main's build with the same page, against the fixed engine's reference.
+The cost comes from the cloud cost test, with no other test browser running.
 
-The cost test runs with `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-cost.spec.ts`. The maps'
-figures come from `bun run test:images` on the three scenes. Each run changed the maps' steps or
-noise.
+Both tests run with `NULL3D_CLOUD_COST=1 bun run test:browser -- <spec>`, where the spec is
+`cloud-grain.spec.ts` or `cloud-cost.spec.ts`. The maps' figures come from `bun run test:images` on
+the three scenes. Each run changed the maps' steps or noise.
 
 ## Look
 
 The fixed clouds look better. Their soft edges carry no grain, and the settled clouds match the
-reference within half a level. The `cloud-grain` pictures under `tests/image/references` show the
-settled view, the view just after a turn, and the half-scale view on each path.
+reference within half a level. The grain test writes the settled view, the view just after a turn
+and the reference to `test-results/cloud-grain` for each path. The `cloud-grain` image test keeps a
+held frame of the same scene as a reference picture on each path.
 
 Scenes lit by a sky of marched clouds draw darker, by 3 to 7 levels where the sky lights most. A map
 of 256 steps draws them darker still, so the fixed maps stand nearer the true light than main's did.

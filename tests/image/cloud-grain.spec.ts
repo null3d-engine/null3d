@@ -27,15 +27,15 @@
 // reference's clouds change the clear sky by 5% to 50% of their largest change, and open sky a pixel
 // where they change it by less than half a level. Every figure prints for the grain, the picture
 // and the reference. The three pictures go to test-results/cloud-grain. The reference takes minutes, so
-// the spec runs only with NULL3D_CLOUD_GRAIN set, on a computer with a GPU of its own:
-// NULL3D_CLOUD_GRAIN=1 bun run test:browser -- cloud-grain.spec.ts --workers=1.
+// the spec runs only with the clouds' cost switch set, as the cost spec does, on a computer with a
+// GPU of its own: NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts --workers=1.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { encodePng } from '../../packages/cli/src/png.js';
 import { pageResult } from '../lib/page-result.ts';
 
-test.skip(!process.env.NULL3D_CLOUD_GRAIN, 'set NULL3D_CLOUD_GRAIN to measure the settled clouds');
+test.skip(!process.env.NULL3D_CLOUD_COST, 'set NULL3D_CLOUD_COST to measure the settled clouds');
 
 const WIDTH = 640;
 const HEIGHT = 360;
