@@ -85,6 +85,12 @@ The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#setting
 
 WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
+The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
+
+A camera that turns keeps the last few frames, moved to where it now looks. The clouds therefore stay put on screen without a smear. A change of the clouds' settings, the sun or the steps starts the blend again. Other views, such as reflections and a second camera, march every frame without the blend.
+
+The clouds and the flat layer both keep their fine detail only where a pixel can show it. Near the horizon, where a pixel covers a wide patch of cloud, they draw that patch's average instead of grain. There, each cloud's soft edge widens by the detail that the pixel leaves out. Distant clouds so keep the share of the sky that the coverage gives them.
+
 The analytic sky is drawn by [sky.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky.wgsl), and the volumetric clouds by [sky_volume.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky_volume.wgsl).
 
 The sky's environment map takes the clouds too, with two limits. A map marches at most 16 steps. It draws them only when the page starts with `cloudSteps` above 0, because the map picks the tier's shaders at the page's start. To show clouds in reflections on WebGL2, give the `cloudSteps` option of `createEngine`.

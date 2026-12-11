@@ -172,6 +172,7 @@ Switches in the page's address force a choice, so you can find which path shows 
 | `?lightmaps=off` | Draw every material without its light map, in a development build ([Light-map switches](../api/debug.md#light-map-switches)) |
 | `?lightmap-direction=off` | Draw every light map without its direction, in a development build |
 | `?metal-env=off`, `?metal-env=on` | Draw every metal without the environment's light, or with at least its full light, in a development build |
+| `?cloud-reference` | Draw the volumetric clouds with a slow reference march at the noise's full detail, 256 steps blended over 256 frames, in a development build. Compare a still camera's clouds with it |
 
 [Testing your sketch](testing.md#switches-for-tests) lists more switches.
 

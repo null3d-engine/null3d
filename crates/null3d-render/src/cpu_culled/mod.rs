@@ -115,6 +115,7 @@ use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
 use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
+use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
 use crate::compute::ComputePassIds;
 use crate::debug_lines::LinesPass;
@@ -209,8 +210,10 @@ mod ids {
     pub const BACKGROUND: u32 = AO + 1;
     /// The uniform buffer of a sky layer's values.
     pub const BACKGROUND_LAYER: u32 = BACKGROUND + 1;
+    /// The uniform buffer of the camera's cloud step.
+    pub const CLOUD_STEP: u32 = BACKGROUND_LAYER + 1;
     /// The uniform buffer of the custom effects' blocks.
-    pub const EFFECTS: u32 = BACKGROUND_LAYER + 1;
+    pub const EFFECTS: u32 = CLOUD_STEP + 1;
     /// The uniform buffer of depth of field's steps.
     pub const DOF: u32 = EFFECTS + 1;
     /// The uniform buffer of the motion debug view's step.
@@ -423,8 +426,10 @@ mod ids {
     pub const MOMENT_SAMPLER: u32 = TAA_SAMPLER + 1;
     /// The repeating linear sampler of the volumetric cloud tier's noise field.
     pub const CLOUD_SAMPLER: u32 = MOMENT_SAMPLER + 1;
+    /// The linear sampler of the camera's cloud history.
+    pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
     /// The sampler of the texel that particle systems without a wind field bind.
-    pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_SAMPLER + 1;
+    pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
     /// The samplers of materials' maps.
     pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
 
@@ -461,9 +466,11 @@ mod ids {
     pub const BACKGROUND_LAYER_GROUP: u32 = BACKGROUND_GROUP + 1;
     /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
     pub const CLOUD_GROUP: u32 = BACKGROUND_LAYER_GROUP + 1;
+    /// The bind groups of the camera's two cloud histories, after the cloud draw's.
+    pub const CLOUD_HISTORY_GROUPS: u32 = CLOUD_GROUP + 1;
     /// The bind group of each custom effect, and of each group of joined effects, after the
-    /// cloud draw's.
-    pub const EFFECT_GROUPS: u32 = CLOUD_GROUP + 1;
+    /// cloud histories'.
+    pub const EFFECT_GROUPS: u32 = CLOUD_HISTORY_GROUPS + 2;
     /// The bind group of each step of depth of field, after the effects'.
     pub const DOF_GROUPS: u32 = EFFECT_GROUPS + EffectPass::GROUPS;
     /// The bind group of the copy of the camera's opaque color, after depth of field's.
@@ -1002,6 +1009,11 @@ impl CpuCulledRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
                 cloud_group: ids::CLOUD_GROUP,
+                cloud_history: CloudHistoryIds {
+                    buffer: ids::CLOUD_STEP,
+                    sampler: ids::CLOUD_HISTORY_SAMPLER,
+                    first_group: ids::CLOUD_HISTORY_GROUPS,
+                },
             }),
             particles: ParticlePass::new(ParticleIds {
                 buffers: ids::PARTICLE_BUFFERS,
@@ -1976,6 +1988,13 @@ impl CpuCulledRenderer {
             input.render_scale,
             input.draws,
         ));
+        self.graph.set_clouds(self.settings.cloud_frame(
+            input.scene,
+            input.parity(),
+            input.canvas,
+            input.render_scale,
+            input.draws,
+        ));
         self.graph.set_effects(
             self.settings.effects(),
             self.settings.effect_joins(),
@@ -2035,6 +2054,7 @@ impl CpuCulledRenderer {
             &mut self.pipelines,
             self.graph.scene_targets(),
             Place::of(self.layout.depthless),
+            self.graph.clouds_on(),
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
@@ -2071,6 +2091,9 @@ impl CpuCulledRenderer {
         self.graph.set_picking_draws(pick_drawing);
         self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
+        if self.graph.clouds_restarted() {
+            self.settings.restart_clouds();
+        }
         self.graph
             .apply_compute_layers(self.settings.textures_mut());
         let pick_frame = self.begin_pick(list, input, pick_drawing)?;
@@ -2333,10 +2356,14 @@ impl CpuCulledRenderer {
             list,
             arena,
             &self.settings,
-            self.physical_sky.group(),
-            self.physical_sky.cloud_group(),
+            (self.physical_sky.group(), self.physical_sky.cloud_group()),
             (&self.pipelines, input.pipelines_built),
+            self.graph.cloud_steps(),
         )?;
+        // A frame whose cloud step cannot draw blends nothing into the history.
+        if self.graph.clouds_on() && !self.background.clouds_from_history() {
+            self.settings.forget_clouds();
+        }
         let culling = &self.culling;
         self.particles.prepare(
             list,
@@ -2577,6 +2604,7 @@ impl CpuCulledRenderer {
             Role::Shadow(view) if view.tile_index().is_some() => tile_culling.frame(view).is_none(),
             Role::Shadow(view) => cascade_culling.frame(view).is_none(),
             Role::Pick | Role::PickResolve => pick_frame.is_none(),
+            Role::Clouds(_) => !background.clouds_march(),
             _ => false,
         };
         let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
@@ -2593,7 +2621,8 @@ impl CpuCulledRenderer {
                     let light_slot = light_textures.slot(view);
                     let group = ids::frame_group(view) + light_slot;
                     if backdrop {
-                        background.record(list, group, &[slot, slot], Place::First)?;
+                        let camera = view == ViewId::CAMERA;
+                        background.record(list, group, &[slot, slot], Place::First, camera)?;
                     }
                     let starts = culling.culled(frame, view).bucket_starts();
                     let shading = Shading::Lit { light_slot };
@@ -2613,7 +2642,8 @@ impl CpuCulledRenderer {
                         scene_blank,
                     )?;
                     if backdrop {
-                        background.record(list, group, &[slot, slot], Place::Last)?;
+                        let camera = view == ViewId::CAMERA;
+                        background.record(list, group, &[slot, slot], Place::Last, camera)?;
                     }
                     Ok(())
                 }
@@ -2909,6 +2939,12 @@ impl CpuCulledRenderer {
                     let group =
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
                     bind_frame_group(list, group, &[slot, slot])
+                }
+                Role::Clouds(_) => {
+                    let slot = opaque.frame_slot(ViewId::CAMERA);
+                    let group =
+                        ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);
+                    background.record_cloud_step(list, group, &[slot, slot])
                 }
                 _ => Ok(()),
             },

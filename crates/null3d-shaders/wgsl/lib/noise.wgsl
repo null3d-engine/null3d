@@ -32,6 +32,14 @@ fn to_unit(h: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
+/// A hash of a pixel's whole-number column and row: the PCG hash of the two packed into one word,
+/// the column in the low 16 bits and the row in the high 16. The packing and the hash each map
+/// one word to one word, so every pixel of a target up to 65,536 pixels on a side gets a value of
+/// its own, and no two pixels share one.
+fn pixel_hash(pixel: vec2u) -> u32 {
+    return pcg((pixel.x & 0xffffu) | (pixel.y << 16u));
+}
+
 /// A random number from 0 up to 1 for a seed. The same seed gives the same number on every GPU.
 fn random(seed: u32) -> f32 {
     return to_unit(pcg(seed));

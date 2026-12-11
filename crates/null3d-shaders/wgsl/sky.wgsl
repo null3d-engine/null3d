@@ -54,12 +54,14 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     );
     let settings = SkySettings(backdrop.sun, backdrop.scattering, clouds, backdrop.cloud_place);
     let direction = normalize(in.direction);
-    var color = sky_light(direction, whole, settings, backdrop.sun.w * backdrop.layer.x);
+    let pixel = length(fwidth(direction));
+    let disc = backdrop.sun.w * backdrop.layer.x;
+    var color = sky_light(direction, whole, settings, disc, pixel);
     // A second sky, of a second sun, adds its light at its weight.
     let second_sky_weight = backdrop.params.w;
     if second_sky_weight > 0.0 {
         let second = sky_whole(second_sun(backdrop.cloud_place), backdrop.scattering);
-        color += second_sky_weight * sky_light(direction, second, settings, backdrop.sun.w * backdrop.layer.x);
+        color += second_sky_weight * sky_light(direction, second, settings, disc, pixel);
     }
     let scale = backdrop.params.x * frame.output.exposure;
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land

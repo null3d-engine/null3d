@@ -38,6 +38,10 @@ use crate::background::{Background, BackgroundSource, SkyLayer};
 use crate::bloom::{Bloom, ChainFrame};
 use crate::bounce::{self, Bounce, BounceFrame};
 use crate::camera::{Lens, Mat4, multiply};
+use crate::cloud_history::{
+    CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
+    SETTLED_FRAMES,
+};
 use crate::debug_lines::DebugLines;
 use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
 use crate::dof::{self, Dof, DofFrame};
@@ -1240,6 +1244,8 @@ pub struct SceneSettings {
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
     /// draws the flat layer.
     cloud_steps: u32,
+    /// True while the clouds draw with the reference march.
+    cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
     /// quality settings set. Ambient occlusion, contact shadows, the bounce light and screen-space
     /// reflections still draw it while they run, as they read its depth.
@@ -1319,6 +1325,8 @@ pub struct SceneSettings {
     taa_frames: u32,
     /// The exposure that the last frame that temporal anti-aliasing drew resolved at.
     taa_exposure: f32,
+    /// How much the camera's cloud history holds from frame to frame.
+    clouds: CloudHistoryState,
     /// The color grading table while the sketch sets one.
     lut: Option<Lut>,
     /// The built-in grading table's texture while the sketch sets grading values. A job worker
@@ -1483,6 +1491,7 @@ impl SceneSettings {
             air: None,
             physical_sky: true,
             cloud_steps: 0,
+            cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
             views: vec![View::default()],
@@ -1531,6 +1540,7 @@ impl SceneSettings {
             taa_jitter: [0.0; 2],
             taa_frames: 0,
             taa_exposure: 1.0,
+            clouds: CloudHistoryState::default(),
             lut: None,
             grade: None,
             vignette: None,
@@ -3150,7 +3160,77 @@ impl SceneSettings {
 
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
     pub fn cloud_steps(&self) -> u32 {
-        self.cloud_steps
+        if self.cloud_reference && self.cloud_steps > 0 {
+            REFERENCE_STEPS
+        } else {
+            self.cloud_steps
+        }
+    }
+
+    /// Draws the volumetric clouds with the reference march while `on`: far more steps than any
+    /// preset spends, averaged over far more frames before a still view stops marching. A
+    /// development build's page switch turns it on, to measure the tier's own clouds against it.
+    pub fn set_cloud_reference(&mut self, on: bool) {
+        self.cloud_reference = on;
+    }
+
+    /// The camera's cloud step in this frame of `scene`'s positions of `parity`, on a canvas of
+    /// `canvas` pixels at render scale `scale`, or `None` while the sky draws no volumetric
+    /// clouds or there is no camera. Call it once per recorded frame. A frame that does not draw,
+    /// `draws` false, blends nothing, so the next frame starts the history again.
+    pub(crate) fn cloud_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) -> Option<CloudFrame> {
+        let steps = self.cloud_steps();
+        let settled = if self.cloud_reference {
+            REFERENCE_FRAMES
+        } else {
+            SETTLED_FRAMES
+        };
+        let background = self.background().filter(|background| {
+            steps > 0
+                && matches!(
+                    background.source,
+                    BackgroundSource::Sky(_) | BackgroundSource::Atmosphere(_)
+                )
+        });
+        let Some(background) = background else {
+            self.clouds.forget();
+            return None;
+        };
+        let view = self.views.first()?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seen = CloudView {
+            view_proj: camera.view_proj,
+            orthographic: camera.eye[3] == 0.0,
+            size: view.draw_size(canvas, scale),
+            canvas,
+        };
+        let mut frame = self
+            .clouds
+            .advance(seen, CloudSource::new(background, steps), settled)?;
+        if !draws {
+            self.clouds.forget();
+            frame.marches = false;
+        }
+        frame.reference = self.cloud_reference;
+        Some(frame)
+    }
+
+    /// Starts the camera's cloud history again from this frame's march, which blended no history.
+    pub(crate) fn restart_clouds(&mut self) {
+        self.clouds.restart();
+    }
+
+    /// Forgets the camera's cloud history after a frame that drew no cloud step.
+    pub(crate) fn forget_clouds(&mut self) {
+        self.clouds.forget();
     }
 
     /// Turns each camera view's depth prepass on or off from the next recorded frame on. Ambient
