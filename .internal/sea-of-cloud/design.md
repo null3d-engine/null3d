@@ -8,8 +8,7 @@ demo itself lives on the branch `hiddentao/sea-of-cloud-demo`.
 ### What runs today
 
 The first version of the demo runs on the engine as it is today. It is on the branch
-`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53, 82bfb389c and 1c568c72e, made from `main` at
-72a0b0255. It changes no engine
+`hiddentao/sea-of-cloud-demo`, commits 2dd5c4c53 to e68551e1e, made from `main` at 72a0b0255. It changes no engine
 file: it adds `examples/sea-of-cloud/` (the sketch, the panel and their tests) and one entry in
 `examples/demos.ts`.
 
@@ -59,15 +58,22 @@ Limits of this first version:
 - A fine speckle shows where the clouds meet the horizon. The branch
   `hiddentao/fix-volumetric-cloud-grain` fixes it in the engine.
 
-Left before the demo can merge into `main`, all of it GPU work that waits for this computer's GPU
-timing run to end:
+Done toward merging into `main`:
 
-- reference pictures of `demo-sea-of-cloud` on the WebGPU, compatibility and WebGL2 paths in the
-  real-GPU set, and the software set's pictures from CI. The demo asks for 64 cloud steps, which
-  overrides the software set's `cloudSteps=0` switch, so CI's software renderer marches its clouds;
-  its time there needs a look;
-- the examples' shader list, recorded again with the demo in it;
-- the demo's frame rates on a Mac for the guide.
+- The real-GPU reference pictures of `demo-sea-of-cloud` on the WebGPU, compatibility and WebGL2
+  paths, drawn on a Mac's GPU. The test passes 3 of 3 against them.
+- The examples' shader list: the demo's live and held pages at Low and High on the three paths use
+  six words, and the list holds all six, so it needs no change.
+- The software renderer: the demo asks for its own cloud steps, so CI's software renderer marches
+  its clouds. Drawn locally with `CI=1`, each path takes 10 to 13 s of the demo's 180 s budget, and
+  the pictures match the real-GPU ones.
+
+Left before the demo can merge:
+
+- The software set's reference pictures from CI's own drawing: a full CI run on the branch, by hand
+  (`gh workflow run ci.yml --ref hiddentao/sea-of-cloud-demo -f drawn-images=true`) or from the
+  pull request's run, then `bun run images:review --ci <run> --accept demo-sea-of-cloud`.
+- The demo's frame rates on a Mac for the guide, once this computer's GPU is free for timing.
 
 The demos guide (`.dev/examples.md`) already lists the demo and its choices.
 
@@ -100,7 +106,7 @@ section.
 | Work | Estimate |
 | --- | --- |
 | Phase 0, the demo on today's engine | Done, on `hiddentao/sea-of-cloud-demo` |
-| Landing phase 0: image references on every path, shader list, frame rates (the guide is done) | Half a day, after the GPU timing run |
+| Landing phase 0: software references from CI and frame rates (real-GPU references, shader list and guide done) | 1 to 2 hours, plus a CI run |
 | A. Clouds at real heights, seen from above, at reduced size with frame averaging that knows each cloud's distance | 1 week |
 | B. Sunset light: light march, the sun at each cloud's height, phase, multiple scattering, haze toward the sky | 3 days |
 | C. Cloud kinds, towers that grow and decay, boil | 1 week |
