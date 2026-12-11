@@ -28,8 +28,9 @@ the panel.
 
 What it shows:
 
-- The camera stands at 2,200 m and looks west at the sunset under the engine's volumetric cloud
-  layer. A drag turns the view in place.
+- The camera stands at 2,200 m under the engine's volumetric cloud layer and looks west, up at the
+  clouds' undersides, toward the sunset. A drag turns the view in place. The engine shades along
+  the view line: a cloud glows most toward the sun, its thin edges shine, its thick parts darken.
 - The physical sky and `timeOfDay` give the sun's path, its reddening and the exposure. The demo
   opens the exposure by up to 3.5 stops at dusk, as a timelapse camera does, so the blue hour keeps
   its colour.
@@ -38,13 +39,19 @@ What it shows:
   within 20 s.
 - The wind carries the clouds. They swell and fade in a slow cycle and thin after sunset.
 - The panel: an hour dial with Play and Pause; timelapse 10x to 600x; cloud speed; thickness (the
-  clouds' density, because the layer has a fixed depth); cover; growth; cloud size; haze.
+  clouds' density, because the layer has a fixed depth); cover; growth; cloud size; haze. A turn of
+  the dial holds: a clock set past the evening runs on through the night and loops once it reaches
+  the evening again.
+- The cloud steps follow the preset: Low 16, Medium 32, High 48, Ultra 64, each the engine's count
+  for the preset above. A budget lets the frame-budget governor cut them to half before it lowers
+  the render scale.
 
 Checks:
 
-- The panel's unit tests: 7 of 7 pass. They check the slider limits, the play button, the clock's
-  loop and pause, that the wind alone moves the clouds, that the clouds thin after sunset, and that
-  the size and haze reach the sky's settings.
+- The panel's unit tests: 8 of 8 pass. They check the slider limits, the play button, the clock's
+  loop and pause, that a dial set past the evening holds, that the wind alone moves the clouds while
+  the speed setting stays fixed, that the clouds thin after sunset, and that the size and haze reach
+  the sky's settings.
 - The commit's checks pass: style, the type check of all 41 projects, generated files, decision
   records and commit message rules.
 - The image test draws the held frame on the WebGPU, compatibility and WebGL2 paths in headless
@@ -73,10 +80,22 @@ Done toward merging into `main`:
 - The software set's reference pictures, drawn by the pull request's first CI run (48780557856) in
   2.8 to 4.1 s per path, and accepted. The second run (48788090452) passed every job.
 
-Left before the demo can merge:
+The fresh review is done. It found the code sound, and asked for five changes, all made on the
+branch: the pull request's description says plainly that this is phase 0; the demo's text says
+what the camera sees; the sky's docs page links the demo, and the docs and the develop skill say to
+drive the clouds' `time` from the sketch's own clock; a turn of the hour dial holds; and the cloud
+steps follow the preset, which the governor can now cut.
 
-- The demo's frame rates on a Mac for the guide, in a quiet GPU window.
-- A review by a fresh agent that tries to disprove the work, as the repository's rules ask.
+The fixes are on the branch (853f5d76c). The step change moved the compatibility and WebGL2
+pictures by about 1.5 red levels per pixel, as faint even noise; the Mac references are redrawn
+(a2eb7e417) and pass 3 of 3. The software references come from CI run 48796276295, started by
+hand, because a draft runs no checks.
+
+The owner decided to hold pull request #835 open as a draft until the layered clouds land. Then:
+merge `main` into the demo branch, build the full scene (the camera above a sea of cloud, several
+layers, growing cumulus and cumulonimbus towers, and layer thickness controls), redraw the
+pictures, time the frame rates and get a fresh review. Frame rates wait for that scene, because it
+changes the cost.
 
 The demos guide (`.dev/examples.md`) already lists the demo and its choices.
 
@@ -109,7 +128,7 @@ section.
 | Work | Estimate |
 | --- | --- |
 | Phase 0, the demo on today's engine | Done, on `hiddentao/sea-of-cloud-demo` |
-| Landing phase 0: frame rates and a fresh review (references, shader list, guide and CI done) | 1 hour |
+| Phase 0 on hold as a draft until the layered clouds land (review fixes, references, docs done) | None now |
 | A. Clouds at real heights, seen from above, at reduced size with frame averaging that knows each cloud's distance | 1 week |
 | B. Sunset light: light march, the sun at each cloud's height, phase, multiple scattering, haze toward the sky | 3 days |
 | C. Cloud kinds, towers that grow and decay, boil | 1 week |
@@ -346,7 +365,7 @@ Memory: about 18 to 25 MiB.
 
 | Phase | Engine | Demo | Proves |
 | --- | --- | --- | --- |
-| 0 (done; the demo until the grain fix merges) | None; the demo sets `cloudSteps` to 64 on every preset | Physical sky, `timeOfDay`, timelapse clock, panel (time and play, timelapse, cloud speed, thickness as density, cover, growth as a cover cycle that thins after sunset, cloud size, haze), turn-in-place camera | The panel, the clock, the sunset sky, the engine's clouds on every path; the gaps of section 4 on screen |
+| 0 (done; the demo until the grain fix merges) | None; the demo sets `cloudSteps` from the preset (16, 32, 48, 64) under a budget that the governor cuts | Physical sky, `timeOfDay`, timelapse clock, panel (time and play, timelapse, cloud speed, thickness as density, cover, growth as a cover cycle that thins after sunset, cloud size, haze), turn-in-place camera | The panel, the clock, the sunset sky, the engine's clouds on every path; the gaps of section 4 on screen |
 | A | A1 to A3 with the branch's averaging extended, behind the `clouds` opt-in | The demo opts in; camera at 3 km over a deck; thickness becomes real; wind direction, altitude, drift; a control for the cloud type | The view from above, no grain at 30x to 600x; today's pictures unchanged |
 | B | B1 to B6 | Haze reaches the clouds; looks tuned to the reference | Rims, blue faces, the earth's shadow, far rows melting into the sky |
 | C | C1 to C3 | Tower height and amount, storm towers, growth, boil, new sky | Towers that grow, boil and decay; anvils |
