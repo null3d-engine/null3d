@@ -543,6 +543,7 @@ describe('texture padding', () => {
 			texels: 0,
 			gutter: null,
 			unpadded: [],
+			painted: [],
 		});
 	});
 

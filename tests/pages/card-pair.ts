@@ -29,6 +29,9 @@ const forwarded = [
 	'pull',
 	'src',
 	'reach',
+	'cover',
+	'leafmap',
+	'figures',
 ]
 	.filter((name) => params.has(name))
 	.map((name) => `&${name}=${params.get(name)}`)

@@ -70,6 +70,9 @@ struct Uniforms {
     // in full.
     thinCardReach: f32,
     thinPull: f32,
+    // 1 draws the surface black and matte, with no light on it, so a picture of it shows only how
+    // much of the view the cut-out covers.
+    coverView: f32,
 }
 
 // <wind-steady>
@@ -520,6 +523,15 @@ fn surface(input: SurfaceInput) -> Surface {
         s.roughness *= orm.g;
         s.metalness *= orm.b;
     }
+    if (material.coverView > 0.5) {
+        s.baseColor = vec3f(0.0);
+        s.metalness = 0.0;
+        s.roughness = 1.0;
+        s.occlusion = 0.0;
+        s.emissive = vec3f(0.0);
+        s.irradiance = vec3f(0.0);
+        s.reflection = vec4f(0.0, 0.0, 0.0, 1.0);
+    }
     return s;
 }
 `;
@@ -590,6 +602,9 @@ struct Uniforms {
     // in full.
     thinCardReach: f32,
     thinPull: f32,
+    // 1 draws the surface black and matte, with no light on it, so a picture of it shows only how
+    // much of the view the cut-out covers.
+    coverView: f32,
 }
 
 // <wind-steady>
@@ -1074,6 +1089,15 @@ fn surface(input: SurfaceInput) -> Surface {
         s.roughness *= orm.g;
         s.metalness *= orm.b;
     }
+    if (material.coverView > 0.5) {
+        s.baseColor = vec3f(0.0);
+        s.metalness = 0.0;
+        s.roughness = 1.0;
+        s.occlusion = 0.0;
+        s.emissive = vec3f(0.0);
+        s.irradiance = vec3f(0.0);
+        s.reflection = vec4f(0.0, 0.0, 0.0, 1.0);
+    }
     return s;
 }
 `;
@@ -1109,6 +1133,8 @@ export interface SwayMaterialOptions {
 	readonly map?: Texture;
 	/** True cuts the surface, and its shadow, where the map's alpha is under one half. */
 	readonly cutout?: boolean;
+	/** True draws the surface black and matte, so a picture shows only the cover of its cut-out. */
+	readonly coverView?: boolean;
 	/**
 	 * Where each vertex's weight comes from: its height over `height` in the mesh's own units, or
 	 * the second texture coordinates, whose u is the weight from 0 at the root to 1 at the tips and
@@ -1213,6 +1239,7 @@ export function createSway(
 				thinRadius: thin?.radius ?? 0,
 				thinCardReach: thin?.cardReach ?? 0,
 				thinPull: thin?.pull ?? 0,
+				coverView: settings.coverView ? 1 : 0,
 			},
 		});
 	};

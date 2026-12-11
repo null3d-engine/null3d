@@ -13,12 +13,19 @@ import type { MeshGeometry } from './resources';
  * @category api/geometry
  */
 export interface ReadMeshArrays {
+	/** The vertex positions, three floats a vertex. */
 	positions: Float32Array;
+	/** The vertex normals, three floats a vertex. */
 	normals?: Float32Array;
+	/** The first texture coordinates, two floats a vertex. */
 	uvs?: Float32Array;
+	/** The second texture coordinates, two floats a vertex. */
 	uvs1?: Float32Array;
+	/** The tangents, four floats a vertex, the last the handedness. */
 	tangents?: Float32Array;
+	/** The vertex colors, four floats a vertex. */
 	colors?: Float32Array;
+	/** The triangles' vertex indices, three a triangle. */
 	indices: Uint32Array;
 }
 

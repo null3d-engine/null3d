@@ -168,6 +168,8 @@ export interface SwayLook {
 	readonly rustle: number;
 	readonly roughness?: number;
 	readonly spring?: number;
+	/** True draws the part black and matte, so a picture shows only its cut-out's cover. */
+	readonly coverView?: boolean;
 }
 
 /**

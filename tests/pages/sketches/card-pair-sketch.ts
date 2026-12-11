@@ -62,6 +62,14 @@ const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefine
 const shadows = params.get('shadows') === 'on';
 /** ?thin=on thins the leaf cards with distance; ?thinpx=, ?floor= and ?band= tune it. */
 const thinning = params.get('thin') === 'on';
+/**
+ * ?cover=wind or ?cover=unlit draws the leaves alone, black and unlit on a white sky, so a picture
+ * shows only how much the cut-out covers: through the wind material, whose alpha grows in the
+ * smaller mip levels, or through the engine's plain cut-out. ?leafmap= names a leaf map in
+ * tests/pages/cover, `<kind>-leaves-<name>.ktx2`, to draw in place of the file's own.
+ */
+const cover = params.get('cover');
+const leafMap = params.get('leafmap');
 /** The views that the card blends: 1 draws the nearest alone, and any other value blends three. */
 const views = Number(params.get('views'));
 
@@ -75,8 +83,8 @@ function poseFor(camera: Camera, crownY: number): void {
 }
 
 export default defineSketch(async (ctx) => {
-	const { scene, quality, assets } = ctx;
-	scene.setBackground('#8fa6b8');
+	const { scene, quality, assets, materials } = ctx;
+	scene.setBackground(cover ? '#ffffff' : '#8fa6b8');
 	scene.createAmbientLight({ intensity: 1.6 });
 	scene.createDirectionalLight({ intensity: 2.6, castShadows: shadows });
 	quality.set({
@@ -152,6 +160,33 @@ export default defineSketch(async (ctx) => {
 	} else
 		for (const part of [model.wood, model.leaves])
 			if (part.mesh.levels.length > 0) part.mesh.setLevels([]);
+	if (cover === 'wind' || cover === 'unlit') {
+		const map = leafMap
+			? await assets.loadTexture(`/tests/pages/cover/${kind}-leaves-${leafMap}.ktx2`, {
+					colorSpace: 'srgb',
+					wrap: 'repeat',
+				})
+			: model.leaves.maps.map;
+		const material =
+			cover === 'unlit'
+				? materials.unlit({
+						color: 0x000000,
+						...(map && { map }),
+						alphaMode: 'mask',
+						alphaCutoff: 0.5,
+						fog: false,
+						toneMapped: false,
+					})
+				: swayingPart(
+						sway,
+						{ ...model.leaves, maps: { ...model.leaves.maps, ...(map && { map }) } },
+						{ ...look, coverView: true },
+						true,
+					);
+		standPart(ctx, model.leaves, stands, material);
+		ctx.page.post('ready', { kind, mode, distance });
+		return { onUpdate() {} };
+	}
 	standPart(ctx, model.wood, stands, swayingPart(sway, model.wood, bark, false));
 	if (thinning && level === undefined) {
 		const began = performance.now();
@@ -171,5 +206,16 @@ export default defineSketch(async (ctx) => {
 		);
 	} else standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
 	ctx.page.post('ready', { kind, mode, distance });
-	return { onUpdate() {} };
+	// ?figures=on logs the frame's mean triangles and draws every thirty frames, over every pass.
+	if (params.get('figures') !== 'on') return { onUpdate() {} };
+	let frames = 0;
+	return {
+		onUpdate() {
+			const figures = ctx.debug.frameStats();
+			if (++frames % 30 === 0)
+				console.log(
+					`thin figures: ${Math.round(figures.triangles)} triangles, ${Math.round(figures.drawCalls)} draws`,
+				);
+		},
+	};
 });

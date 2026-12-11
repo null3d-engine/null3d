@@ -19,7 +19,8 @@ await page.setViewportSize({ width: 1600, height: 900 });
 const errors: string[] = [];
 page.on('pageerror', (e: Error) => errors.push(`page error: ${e.message}`));
 page.on('console', (m: { type(): string; text(): string }) => {
-	if (m.type() === 'error' || /thin |E1\d\d\d/.test(m.text())) errors.push(`console: ${m.text().slice(0, 300)}`);
+	if (m.type() === 'error' || /thin |E1\d\d\d/.test(m.text()))
+		errors.push(`console: ${m.text().slice(0, 300)}`);
 });
 const url = `${server}/examples/index.html?demo=island&preset=high&grown&at=${at}${extra}`;
 const t0 = Date.now();
@@ -27,7 +28,9 @@ await page.goto(url);
 // The scene is ready once the stats header shows a rate.
 const statsText = () =>
 	page.evaluate(() => {
-		const host = document.querySelector('[data-null3d-overlay], div[data-null3d-stats]') as HTMLElement | null;
+		const host = document.querySelector(
+			'[data-null3d-overlay], div[data-null3d-stats]',
+		) as HTMLElement | null;
 		const hosts = [...document.querySelectorAll('div')].filter((d) => d.shadowRoot);
 		const root = (host?.shadowRoot ?? hosts[0]?.shadowRoot) as ShadowRoot | undefined;
 		return root ? (root.textContent ?? '') : '';
@@ -42,7 +45,8 @@ const openCard = () =>
 	});
 // Wait for the loading screen to end: the first frame of a page with ?grown has every model.
 await page.waitForFunction(
-	() => [...document.querySelectorAll('div')].some((d) => d.shadowRoot?.textContent?.includes('fps')),
+	() =>
+		[...document.querySelectorAll('div')].some((d) => d.shadowRoot?.textContent?.includes('fps')),
 	undefined,
 	{ timeout: 600_000 },
 );
@@ -54,13 +58,21 @@ let shot = 0;
 while ((Date.now() - start) / 1000 < run) {
 	const t = (Date.now() - start) / 1000;
 	if (shot < shots.length && t >= (shots[shot] as number)) {
-		await page.screenshot({ path: join(out as string, `${label}-${String(Math.round(at + (shots[shot] as number))).padStart(3, '0')}.png`) });
+		await page.screenshot({
+			path: join(
+				out as string,
+				`${label}-${String(Math.round(at + (shots[shot] as number))).padStart(3, '0')}.png`,
+			),
+		});
 		shot++;
 	}
 	samples.push({ t, text: await statsText() });
 	await new Promise((r) => setTimeout(r, 2000));
 }
-writeFileSync(join(out as string, `${label}-stats.json`), JSON.stringify({ url, ready, samples, errors }, null, 1));
+writeFileSync(
+	join(out as string, `${label}-stats.json`),
+	JSON.stringify({ url, ready, samples, errors }, null, 1),
+);
 console.log(JSON.stringify({ label, ready, samples: samples.length, errors: errors.slice(0, 8) }));
 console.log(samples.at(-1)?.text);
 await browser.close();

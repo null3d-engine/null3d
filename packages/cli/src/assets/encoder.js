@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cardCoverMips } from '@null3d/engine/levels-card-groups';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
 import { centerMask, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
@@ -58,6 +59,19 @@ export const ENCODER_FILES = {
  *   islands. A bake's normal map reads the same triangles.
  * @property {string} [imageKey] A key of the image's content, which images of equal pixels share,
  *   so the encode of one serves the others.
+ * @property {KeptCover} [keepCover] For a cut-out color map, the cover that its mip levels keep.
+ *   Such a map takes UASTC.
+ */
+
+/**
+ * The cut-out cover that a color map's mip levels keep, as `cardCoverMips` of
+ * `@null3d/engine/levels-card-groups` makes them: the alpha from which a texel counts as covered,
+ * from 0 to 1, and the wrap modes that the map samples with, as glTF's numbers for them.
+ *
+ * @typedef {object} KeptCover
+ * @property {number} cutoff
+ * @property {number} wrapS
+ * @property {number} wrapT
  */
 
 /**
@@ -399,8 +413,9 @@ function encodeImage(basis, pixels, kind, codec, baked, mips = !baked) {
 }
 
 /**
- * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map encodes each of
- * its own levels alone, then joins them, since the encoder makes levels only from the top one.
+ * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map, and a map whose
+ * levels keep their cut-out cover, encode each of their own levels alone, then join them, since
+ * the encoder makes levels only from the top one.
  * A KTX2 input that the fill would barely change, or that the transcoder cannot read, comes
  * back unchanged, so it does not lose detail to a second encode.
  *
@@ -436,6 +451,15 @@ export async function encodeTexture(job) {
 		const normals = paddedPixels(normal, job, 'normal', width, height).pixels;
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
+	} else if (job.keepCover) {
+		const { cutoff, wrapS, wrapT } = job.keepCover;
+		const levels = [
+			pixels,
+			...cardCoverMips({ ...pixels, wrapS, wrapT }, cutoff, job.kind === 'color'),
+		];
+		ktx2 = joinLevels(
+			levels.map((level) => encodeImage(basis, level, job.kind, 'uastc', false, false)),
+		);
 	} else
 		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
 	const padded = gutter !== null && gutter > 0;

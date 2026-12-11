@@ -43,10 +43,13 @@ Each tree now keeps its own leaf cards at every distance. As a tree gets smaller
 | `?src=7302` (Island) or `?src=http://localhost:7302` (card page) | Loads the plant files from another server, such as the group-card build, for a comparison with the same code. Use `&thin=off` with it in the Island demo. |
 | `?still` | Holds the Island camera at the route time `?at=`. |
 | `?reach=2.2` | The card page only: stretches the level errors the way the Island's High preset does, so the group-card levels switch where they do in the demo. |
+| `?cover=wind` or `?cover=unlit` | The card page only: the leaves alone, black and unlit on a white sky, through the wind material or the engine's plain cut-out. |
+| `?leafmap=plain` or `?leafmap=cover` | The card page only: draws the leaves with a leaf map from `tests/pages/cover/` in place of the file's own. |
+| `?figures=on` | The card page only: logs the frame's mean triangles and draw calls every 30 frames. |
 
 ### Files changed in my copy
 
-The copy is `$S/preview-thin`, detached at `ba99672af`. The full diff against that commit, with the new files, is in `$S/leaf-thin.patch`. Before my own changes, I copied these files from the main worktree as you asked: build.ts, common.py, island.py, packages.ts, bake.ts, card-groups.js and .d.ts, planner.js, the engine's package.json, levels.js, card-levels.js, textures.js, report.js and blender-models.ts. I also copied trees.ts, card-pair.ts and the card-pair sketch, so that my starting point matches the group-card preview.
+The copy is `$S/preview-thin`, based on `ba99672af`. Its branch `hiddentao/island-leaf-thinning-prototype` (commit `ba9eb7ab1`, pushed) holds the prototype and an earlier copy of these notes in `.prototype-notes/`. The cover-measure changes after that commit are not committed yet. The full diff against `ba99672af`, with the new files, is in `$S/leaf-thin.patch` (29 files, the notes and the binary maps left out). Before my own changes, I copied these files from the main worktree as you asked: build.ts, common.py, island.py, packages.ts, bake.ts, card-groups.js and .d.ts, planner.js, the engine's package.json, levels.js, card-levels.js, textures.js, report.js and blender-models.ts. I also copied trees.ts, card-pair.ts and the card-pair sketch, so that my starting point matches the group-card preview.
 
 My own changes:
 
@@ -61,11 +64,14 @@ My own changes:
 | `examples/showcase/island/trees.ts` | Thins each plant's leaves at load. The band fade is turned off unless `?fade=on`. |
 | `examples/showcase/island/models.ts` | The per-plant pixel threshold (cypress 8 px). The plant files can come from another server. |
 | `examples/showcase/island/sketch.ts` | The `?thin`, `?thinpx`, `?pull`, `?fade`, `?src` and `?still` options. |
-| `tests/pages/card-pair.ts`, `tests/pages/sketches/card-pair-sketch.ts` | Thinning and its tuning options, `?src` and `?reach`, and a log line with each plant's cards, start distance, level distances and ranking time. |
+| `tests/pages/card-pair.ts`, `tests/pages/sketches/card-pair-sketch.ts` | Thinning and its tuning options, `?src`, `?reach`, `?cover`, `?leafmap` and `?figures`, and a log line with each plant's cards, start distance, level distances and ranking time. |
+| `examples/lib/sway.ts`, `examples/lib/blender-models.ts` (cover view) | A setting that draws the wind material black and matte, for the cover measure. |
+| `packages/cli/src/assets/encoder.js`, `encoder-pool.js`, `packages/engine/levels/card-groups.js` and `.d.ts` | Taken unchanged from branch `hiddentao/island-tree-lod-group-cards-wip` (`84a1f8ed2`): the encoder's cover-keeping mip path. Its tests (`encoder`, `padding-model`, `levels` and `card-levels`, with `tests/lib/cutout-cover.ts`) came with it: 54 pass. |
+| `tests/pages/cover/*.ktx2` (new, binary, not in the patch) | The olive's and the stone pine's leaf maps encoded again, with ordinary and with cover-keeping mips. `$S/make-cover-maps.ts` writes them again. |
 
 ### How to run it
 
-The dev server for port 7303 is stopped. Start it with:
+The dev server on port 7303 serves this copy, and the owner uses it now. To start it again:
 
 ```
 cd /private/tmp/claude-501/-Users-ram-orca-workspaces-null3d-encantado/6e7fd26f-e192-4c86-93be-b8acf83ab1ee/scratchpad/preview-thin && NULL3D_HTTPS=0 NULL3D_PORT=7303 NULL3D_SAMPLES_DIR=/private/tmp/claude-501/-Users-ram-orca-workspaces-null3d-encantado/6e7fd26f-e192-4c86-93be-b8acf83ab1ee/scratchpad/thin-samples bun run dev
@@ -122,6 +128,53 @@ How to read it:
   - stone pine: about 3% more mass past 220 m;
   - olive: about 1.5 luminance darker between 100 and 190 m.
 - Oleander: it hands over to its far card at 70 m on High, so only 35-70 m matters in the demo. There, thinning stays within 2% of the full leaves. Past 100 m the oleander is under 50 px tall and the numbers are mostly noise. Some points at 20-30 m and 220-230 m are missing because the page found no plant in the frame.
+
+### Does the thinning engage on the card page?
+
+Yes. The plot you saw early in the sweep held only the stone pine up to about 80 m. Its thinning starts at 160 m, so there the two lines must match exactly.
+
+The table below gives, for each distance:
+- the keep share k: the shader's formula, with the logged start distance and the distance to the near side of the crown;
+- the cards still drawn at any size;
+- the level the engine draws: the deepest one whose logged switch distance is under that distance;
+- the leaf triangles that level holds. Every card in these files is 4 triangles: olive 2,080 triangles for 520 cards, stone pine 2,804 for 701, holm oak 5,272 for 1,318, cypress 6,972 for 1,743, oleander 1,280 for 320.
+
+The last two columns are measured. Mass and luminance stay close to the full leaves while the triangles fall to a quarter, for example the olive at 260 m.
+
+The full-leaves version does not thin. Its page draws the leaves with the plain wind shader, whose thinning function returns zero. It never logs a thinning line, and its mass and luminance part from the thinning version past each start distance.
+
+The engine's own triangle counts are still to read. See the live check in "Runs still to do".
+
+| Plant | Distance | Keep share k | Cards drawn at any size | Level drawn (share of cards) | Leaf triangles drawn | Full leaves: triangles | Mass, thinning / full | Luminance, thinning − full |
+|---|---|---|---|---|---|---|---|---|
+| Stone pine | 100 m | 1.00 | 701 of 701 | full | 2804 | 2804 | 1.000 | +0.0 |
+| Stone pine | 140 m | 1.00 | 701 of 701 | full | 2804 | 2804 | 1.000 | +0.0 |
+| Stone pine | 180 m | 0.86 | 701 of 701 | full | 2804 | 2804 | 1.017 | -0.8 |
+| Stone pine | 220 m | 0.57 | 568 of 701 | full | 2804 | 2804 | 1.031 | -2.7 |
+| Stone pine | 260 m | 0.40 | 403 of 701 | 0.7 | 1964 | 2804 | 1.008 | -2.2 |
+| Stone pine | 300 m | 0.30 | 300 of 701 | 0.5 | 1404 | 2804 | 1.024 | -3.3 |
+| Olive | 100 m | 0.96 | 520 of 520 | full | 2080 | 2080 | 1.006 | -0.3 |
+| Olive | 140 m | 0.48 | 356 of 520 | full | 2080 | 2080 | 1.020 | -1.1 |
+| Olive | 180 m | 0.29 | 212 of 520 | 0.5 | 1040 | 2080 | 1.047 | -1.3 |
+| Olive | 220 m | 0.19 | 141 of 520 | 0.35 | 728 | 2080 | 0.980 | -0.5 |
+| Olive | 260 m | 0.13 | 100 of 520 | 0.25 | 520 | 2080 | 0.951 | -0.5 |
+| Olive | 300 m | 0.10 | 75 of 520 | 0.18 | 376 | 2080 | 1.043 | -1.6 |
+| Holm oak | 100 m | 1.00 | 1318 of 1318 | full | 5272 | 5272 | 1.000 | -0.1 |
+| Holm oak | 140 m | 0.67 | 1266 of 1318 | full | 5272 | 5272 | 0.971 | -0.4 |
+| Holm oak | 180 m | 0.40 | 752 of 1318 | 0.7 | 3692 | 5272 | 0.992 | -0.1 |
+| Holm oak | 220 m | 0.26 | 498 of 1318 | 0.5 | 2636 | 5272 | 1.000 | -0.4 |
+| Holm oak | 260 m | 0.19 | 354 of 1318 | 0.35 | 1848 | 5272 | 0.965 | +0.9 |
+| Holm oak | 300 m | 0.14 | 264 of 1318 | 0.25 | 1320 | 5272 | 1.018 | -0.3 |
+| Cypress | 100 m | 1.00 | 1743 of 1743 | full | 6972 | 6972 | 0.999 | +0.0 |
+| Cypress | 140 m | 1.00 | 1743 of 1743 | full | 6972 | 6972 | 1.000 | +0.0 |
+| Cypress | 180 m | 0.63 | 1579 of 1743 | full | 6972 | 6972 | 1.006 | -0.5 |
+| Cypress | 220 m | 0.42 | 1041 of 1743 | 0.7 | 4884 | 6972 | 1.012 | +1.1 |
+| Cypress | 260 m | 0.30 | 738 of 1743 | 0.5 | 3488 | 6972 | 1.030 | +1.1 |
+| Cypress | 300 m | 0.22 | 550 of 1743 | 0.35 | 2444 | 6972 | 1.044 | +1.9 |
+| Oleander | 40 m | 1.00 | 320 of 320 | full | 1280 | 1280 | 1.000 | +0.0 |
+| Oleander | 60 m | 0.75 | 320 of 320 | full | 1280 | 1280 | 1.005 | +0.5 |
+| Oleander | 80 m | 0.42 | 190 of 320 | 0.7 | 896 | 1280 | 0.971 | +1.4 |
+| Oleander | 100 m | 0.26 | 121 of 320 | 0.5 | 640 | 1280 | 0.934 | +2.6 |
 
 **The hand-over to the far card (measured apart, `mode=card`, `$S/sweep/card-*.jsonl`).** Mass × d² of the far card against each version, at the switch distance:
 
@@ -221,3 +274,51 @@ The data is in `$S/thin-shots/cost/*-stats.json`.
 5. **Shadow pass.** No change is needed for the cards to thin in shadows. The caster build already runs the vertex function. Cached far cascades should be redrawn when k changes by more than a small step.
 6. **Bounds.** Grow each thinned object's cull bounds by the card reach × (1/√floor − 1) × (1 − pull).
 7. **Far-card bake.** Make the far card's coverage and darkness match the crown at the switch distance, or move the switch to where they match. That step is now the largest that is left.
+
+## Cover of full crowns at a distance (in progress)
+
+This answers the question of whether full leaf crowns lose cut-out cover at a distance, and whether thinning needs cover-keeping mip levels.
+
+**Where the cover-keeping encoder is.** The main worktree no longer has it: the group cards were dropped there. The encoder's cover-keeping mip path is on branch `hiddentao/island-tree-lod-group-cards-wip` (commit `84a1f8ed2`, whose parent is my copy's base). I took its `encoder.js`, `encoder-pool.js`, `textures.js` (already the same) and `card-groups.js` with its `.d.ts` into my copy. Only the asset tool loads `card-groups.js`, so the demo pages are unchanged. Neither my thinning build nor the group-card build on 7302 used cover-keeping mips, so the smoothness comparison above is fair.
+
+**The maps.** `$S/make-cover-maps.ts` takes the olive's and the stone pine's leaf maps from the built trees file. It writes each again twice into `$S/preview-thin/tests/pages/cover/`: once with the encoder's ordinary mip levels ("plain", a control for the second encode) and once with cover-keeping mip levels ("cover").
+
+**First numbers, from the texels (no GPU).** This is the share of texels at or over the 0.5 cut-off at each mip level. "mask" is a plain cut-out. "wind" applies the Island wind material's rule, which multiplies alpha by (1 + 0.25 × the mip level) to keep far leaves from fading.
+
+The column heads are each mip level's side in texels.
+
+| Map | Read as | 1024 | 256 | 64 | 32 | 16 | 8 |
+|---|---|---|---|---|---|---|---|
+| Olive as built | mask | 0.184 | 0.184 | 0.187 | 0.197 | 0.168 | 0.125 |
+| Olive as built | wind | 0.184 | 0.200 | 0.241 | 0.271 | 0.359 | 0.469 |
+| Olive cover-keeping | mask | 0.184 | 0.184 | 0.186 | 0.197 | 0.199 | 0.250 |
+| Stone pine as built | mask | 0.139 | 0.130 | 0.117 | 0.110 | 0.117 | 0.141 |
+| Stone pine as built | wind | 0.139 | 0.168 | 0.203 | 0.214 | 0.215 | 0.297 |
+| Stone pine cover-keeping | mask | 0.140 | 0.153 | 0.147 | 0.136 | 0.152 | 0.203 |
+
+What these numbers say:
+- Through a plain cut-out, the stone pine's built map loses up to 21% of its cover by the 32-texel level, and the olive loses cover only below 32 texels.
+- Cover-keeping mips keep the cover at or a little over level 0's down to 16 texels: olive 0.184 to 0.199, stone pine 0.136 to 0.156.
+- The wind material's alpha rule already raises the cover at every smaller level, by more than the cover-keeping mips do. That would explain why the demo's pixel count barely changes while a model of a plain cut-out predicts a loss.
+
+The texel shares do not say what the screen shows. The measure on the card page settles that.
+
+**The measure, ready to run.** The card page now has a black-on-white view (`&cover=wind` or `&cover=unlit`, and `&leafmap=plain|cover`). It draws the leaves alone, black and matte, on a white sky. Each picture's sum of (1 − luminance) is its covered share. The sweep records this sum twice: on the stored 8-bit values, as you asked, and in linear light. The screen blends a partly covered edge pixel in linear light, so the 8-bit sum counts a half-covered pixel as about a quarter. The linear sum is the true cover.
+- `cover=wind` uses the Island's wind material, with its alpha rule.
+- `cover=unlit` uses the engine's plain unlit cut-out, with no rule.
+
+Distances are 1, 1.5, 2 and 3 times the distance where the crown spans 100 px across, from the sweep's crown widths at 100 m (olive 97 px, stone pine 156 px):
+- olive: 97, 146, 194 and 291 m;
+- stone pine: 156, 234, 312 and 468 m.
+
+That is 2 plants × 4 distances × 2 materials × 3 maps: 48 pictures, about 8 minutes, frame time not used. The runner is `$S/run-cover.sh`, and it writes `$S/cover/*.jsonl`.
+
+## Runs still to do
+
+These wait for the GPU. None needs frame timing.
+
+1. **Live triangle check** (`$S/figures-check.ts`, about 5 minutes). The card page with thinning on and off, shadows off, for each plant at 6 distances. It reads the engine's mean triangles a frame, to check the computed table in "Does the thinning engage on the card page?".
+2. **Cover measure** (`$S/run-cover.sh`, about 8 minutes). The 48 black-on-white pictures above. If cover-keeping maps change the summed cover by more than 5% at any distance, thinning needs them too, and the table will show by how much.
+3. **Check the new shader code compiles.** The black cover view added a field and a branch to both copies of the wind shader. The dev server compiles them when the first page loads. Runs 1 and 2 load it first, so they cover this.
+
+The owner uses the 7303 server, so these runs use a second server from the same copy, over HTTPS on port 7304, with its own cache of prebuilt packages. Start it with `NULL3D_HTTPS=1 NULL3D_PORT=7303 NULL3D_SAMPLES_DIR=$S/thin-samples bun run dev` in the copy. The test browser accepts its certificate.

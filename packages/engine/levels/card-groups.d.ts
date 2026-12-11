@@ -36,6 +36,15 @@ export declare const CARD_GROUP_TEXELS: number;
 export declare const CARD_GROUP_COVER_TOLERANCE: 0.1;
 
 /**
+ * The most that a level's cover at a distance where it draws may fall short of the full lists' own
+ * area, or of their cover at that distance where it is less, as a share of it. Read at a distance,
+ * through the mip levels that the GPU picks there, a cut-out texture covers less than its own
+ * texels, even with mip levels that keep its cover: the full lists, read so, keep as little as
+ * seven tenths of their own area from some views.
+ */
+export declare const CARD_GROUP_DISTANT_TOLERANCE: 0.25;
+
+/**
  * The error of card lists that take no group levels, such as a fence's pickets, whose group cards
  * cannot keep their cover. The lists keep the planner's thinning.
  */
@@ -136,20 +145,21 @@ export interface LevelCover {
 	factor: number;
 	/** The times that the level's cells were painted. */
 	paintings: number;
-	/** The level's cover and the full lists' at one, one and a half and two times its switch distance. */
+	/**
+	 * The level's cover at one, one and a half and two times its switch distance, or at the next
+	 * level's switch distance where that comes first.
+	 */
 	distant: DistantCover[];
 }
 
 /**
- * A level's cover and the full lists' at a distance, through the mip levels that the GPU reads
- * there, as {@link cardCoverMips} makes them for both textures. A screen pixel at the level's
- * switch distance spans the level's error.
+ * A level's cover at a distance, through the mip levels of the generated texture that the GPU reads
+ * there, as {@link cardCoverMips} makes them. A screen pixel at the level's switch distance spans
+ * the level's error.
  */
 export interface DistantCover {
 	/** The distance, as times the level's switch distance. */
 	times: number;
-	/** The full lists' cover there. */
-	full: Cover;
 	/** The level's cover there. */
 	level: Cover;
 }
@@ -233,8 +243,10 @@ export declare function cardPatches(
  * and scales its cells' coverage until its cover from the side and from above meets the full lists'.
  * It throws a {@link CardGroupRefusal} for lists that take no group levels: a position that is not a
  * finite number, a card that repeats its texture, more texture rectangles than
- * {@link CARD_GROUP_RECTANGLES}, or a level whose cover from the side or from above stays more than
- * {@link CARD_GROUP_COVER_TOLERANCE} of the full lists' from theirs.
+ * {@link CARD_GROUP_RECTANGLES}, a level whose cover from the side or from above stays more than
+ * {@link CARD_GROUP_COVER_TOLERANCE} of the full lists' from theirs, or a level whose cover, read
+ * through the generated texture's mip levels at a distance where it draws, falls short of the full
+ * lists' cover there by more than {@link CARD_GROUP_DISTANT_TOLERANCE}.
  */
 export declare function cardGroupLevels(
 	lists: readonly CardList[],

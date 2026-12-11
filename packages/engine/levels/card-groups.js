@@ -58,6 +58,16 @@ export const CARD_GROUP_TEXELS = 4096 * 2048;
 export const CARD_GROUP_COVER_TOLERANCE = 0.1;
 
 /**
+ * The most that a level's cover at a distance where it draws may fall short of the full lists' own
+ * area, or of their cover at that distance where it is less, as a share of it. Read at a distance,
+ * through the mip levels that the GPU picks there, a cut-out texture covers less than its own
+ * texels, even with mip levels that keep its cover: the filter merges thin leaves into blobs that
+ * hide one another, and the blend of two levels loses some more. The full lists, read so, keep as
+ * little as seven tenths of their own area from some views.
+ */
+export const CARD_GROUP_DISTANT_TOLERANCE = 0.25;
+
+/**
  * The error of card lists that take no group levels, such as a fence's pickets, whose group cards
  * cannot keep their cover. The lists keep the planner's thinning.
  */
@@ -154,10 +164,16 @@ const COVER_CLOSE = 0.02;
 
 /**
  * The distances, as times a level's switch distance, at which the step measures the level's cover
- * again through the mip levels that the GPU reads there: from where the level starts to draw to
- * where the next one, with twice its cards to a group card, starts.
+ * again through the mip levels that the GPU reads there, up to where the next level starts to draw.
  */
 const COVER_DISTANCES = [1, 1.5, 2];
+
+/**
+ * The fewest screen pixels across the widest list's frame at a distance where the step measures a
+ * level's cover. Smaller, a texel of the coarse mip levels spans much of the crown, which draws as
+ * a few pixels whose cover says little of its look.
+ */
+const COVER_LEAST_PIXELS = 32;
 
 /** The least and the most that a level's coverage may be scaled to meet the full crown's cover. */
 const FACTOR_LEAST = 0.25;
@@ -175,8 +191,12 @@ const COVER_BLOCK = 4;
 /** The samples along each side of a texel with which {@link cardCoverMips} measures a block's cover. */
 const COVER_SAMPLES = 4;
 
-/** Half a step of an 8-bit alpha: the margin by which a scaled alpha clears the cutoff, or misses it. */
-const HALF_STEP = 0.5 / 255;
+/**
+ * The margin by which a block's alpha clears the cutoff, or misses it, when all its samples pass or
+ * all fail: the compressed formats store alpha within a few steps of 255, and an alpha at the
+ * cutoff would pass or fail by chance.
+ */
+const COVER_MARGIN = 6 / 255;
 
 /** The copies after which a cell stops when they add less than {@link STALL_GAIN} of its texels. */
 const STALL_COPIES = 16;
@@ -348,18 +368,17 @@ const at = (values, i) => /** @type {number} */ (values[i]);
  * @property {number} lean The scale of the group cards' lean that the level keeps.
  * @property {number} factor The scale of the group cells' coverage that the level keeps.
  * @property {number} paintings The times that the level's cells were painted.
- * @property {DistantCover[]} distant The level's cover and the full lists' at each distance of
- *   {@link COVER_DISTANCES}.
+ * @property {DistantCover[]} distant The level's cover at each distance of
+ *   {@link COVER_DISTANCES} where it draws.
  */
 
 /**
- * A level's cover and the full lists' at a distance, through the mip levels that the GPU reads
- * there, as {@link cardCoverMips} makes them for both textures. A screen pixel at the level's
- * switch distance spans the level's error.
+ * A level's cover at a distance, through the mip levels of the generated texture that the GPU reads
+ * there, as {@link cardCoverMips} makes them. A screen pixel at the level's switch distance spans
+ * the level's error.
  *
  * @typedef {object} DistantCover
  * @property {number} times The distance, as times the level's switch distance.
- * @property {Cover} full The full lists' cover there.
  * @property {Cover} level The level's cover there.
  */
 
@@ -2368,32 +2387,36 @@ function sharesOf(cover, full) {
 
 /**
  * Why a level's cover misses the full lists' by more than {@link CARD_GROUP_COVER_TOLERANCE} of
- * theirs from the side or from above, or null when it holds within. A bound on the level's cover,
- * and a cover at a distance, miss only when they fall short: there the full lists' cover through
- * the mip levels falls short of their own area too, so a level that covers more stays nearer it.
+ * theirs from the side or from above, or null when it holds within. A bound on the level's cover
+ * misses only when it falls short. A cover at a distance misses only when it falls short by more
+ * than {@link CARD_GROUP_DISTANT_TOLERANCE}, of a full cover measured at the same distance.
  *
  * @param {number} every
  * @param {Cover} cover
  * @param {Cover} full
  * @param {object} [options]
  * @param {boolean} [options.bound] Whether the cover is the most that the level can reach.
- * @param {number} [options.times] The distance of both covers, as times the level's switch
- *   distance, or 0 for their own area.
+ * @param {number} [options.times] The cover's distance, as times the level's switch distance, or 0
+ *   for its own area.
  * @returns {string | null}
  */
 function coverMiss(every, cover, full, { bound = false, times = 0 } = {}) {
 	const { side, above } = sharesOf(cover, full);
 	const short = bound || times > 0;
-	const [low, high] = [1 - CARD_GROUP_COVER_TOLERANCE, 1 + CARD_GROUP_COVER_TOLERANCE];
+	const tolerance = times > 0 ? CARD_GROUP_DISTANT_TOLERANCE : CARD_GROUP_COVER_TOLERANCE;
+	const [low, high] = [1 - tolerance, 1 + tolerance];
 	const within = (/** @type {number} */ share) => share >= low && (short || share <= high);
 	if (within(side) && within(above)) return null;
 	const percent = (/** @type {number} */ share) => `${(share * 100).toFixed(1)}%`;
-	const where = times > 0 ? ` at ${times} times its switch distance` : '';
+	const where = times > 0 ? ` at ${Number(times.toFixed(2))} times its switch distance` : '';
+	const whole = times > 0 ? "the full cards' cover there" : "the full cards' area";
+	const range = short
+		? `under ${Math.round(low * 100)}%`
+		: `outside ${Math.round(low * 100)}% to ${Math.round(high * 100)}%`;
 	return (
 		`the level of one card for every ${every}${where} covers ${bound ? 'at most ' : ''}` +
-		`${percent(side)} of the full cards' area${times > 0 ? ' there' : ''} from the side and ` +
-		`${percent(above)} from above, ${short ? 'under' : 'outside'} ` +
-		`${short ? '' : `${Math.round(low * 100)}% to `}${Math.round((short ? low : high) * 100)}%`
+		`${percent(side)} of ${whole} from the side and ${percent(above)} from above, ` +
+		range
 	);
 }
 
@@ -2528,8 +2551,10 @@ function nthLeast(values, n) {
  * {@link COVER_BLOCK} texels on a side, the alpha is scaled so that the share of the block where its
  * bilinear filtered alpha reaches the cutoff matches `share`'s mean there, the share of the top
  * level's texels that reach it. The block's samples find the scale directly: the cover's share of
- * them, counted from the highest, names the alpha that the scale lifts to the cutoff. A block whose
- * samples all miss the cutoff, or all reach it, as its cover asks, keeps its alpha.
+ * them, counted from the highest, names the least sample that passes, and the scale puts the cutoff
+ * halfway between it and the highest sample that fails. A lossy encode then moves as few samples
+ * across the cutoff as it can. A block whose samples already pass and fail as its cover asks, with
+ * room on both sides, keeps its alpha.
  *
  * @param {AlphaLevel} level The level's alpha as a box filter gives it.
  * @param {Float32Array} share For each texel, the share of the top level's texels under it that
@@ -2568,7 +2593,12 @@ function keptAlpha({ width: w, height: h, alpha }, share, cutoff, wrapS, wrapT) 
 				}
 			let scale = 1;
 			// Every sample lies between the ring's least and most alpha.
-			if (!((k === 0 && most < cutoff) || (k === count && least >= cutoff))) {
+			if (
+				!(
+					(k === 0 && most <= cutoff - COVER_MARGIN) ||
+					(k === count && least >= cutoff + COVER_MARGIN)
+				)
+			) {
 				for (let j = 0; j < bh + 2; j++) {
 					const row = at(rows, j);
 					for (let x = 0; x < bw; x++)
@@ -2589,21 +2619,48 @@ function keptAlpha({ width: w, height: h, alpha }, share, cutoff, wrapS, wrapT) 
 							samples[s++] =
 								at(filtered, top + c) * (1 - weight) + at(filtered, top + across + c) * weight;
 					}
+				// The least sample that passes, or past any alpha when none does, and the highest
+				// that fails, or below any alpha when none does.
+				let pass = 2;
+				let fail = -1;
 				if (k === 0) {
-					let highest = 0;
-					for (let i = 0; i < count; i++) if (at(samples, i) > highest) highest = at(samples, i);
-					if (highest >= cutoff) scale = (cutoff - HALF_STEP) / highest;
+					for (let i = 0; i < count; i++) if (at(samples, i) > fail) fail = at(samples, i);
 				} else {
-					let pick = nthLeast(samples, count - k);
-					// With fewer samples above 0 than the cover asks for, each of them passes.
-					if (!(pick > 0)) {
-						pick = 2;
-						for (let i = 0; i < count; i++) {
-							const a = at(samples, i);
-							if (a > 0 && a < pick) pick = a;
+					const pick = nthLeast(samples, count - k);
+					// Samples equal to the pick pass or fail with it, so they pass only when that count
+					// lies nearer the cover's than the count above them. A sample of 0 never passes.
+					let less = 0;
+					let more = 0;
+					let below = -1;
+					let next = 2;
+					for (let i = 0; i < count; i++) {
+						const a = at(samples, i);
+						if (a < pick) {
+							less += 1;
+							if (a > below) below = a;
+						} else if (a > pick) {
+							more += 1;
+							if (a < next) next = a;
 						}
 					}
-					if (pick <= 1) scale = (cutoff + HALF_STEP) / pick;
+					if (pick > 0 && count - less - k <= k - more) {
+						pass = pick;
+						fail = below;
+					} else {
+						pass = next;
+						fail = pick;
+					}
+				}
+				if (pass > 1) {
+					if (fail > cutoff - COVER_MARGIN) scale = (cutoff - COVER_MARGIN) / fail;
+				} else if (fail < 0) {
+					if (pass < cutoff + COVER_MARGIN) scale = (cutoff + COVER_MARGIN) / pass;
+				} else {
+					scale = (2 * cutoff) / (pass + fail);
+					// Alpha to coverage covers a pixel by how far its alpha clears the cutoff, so a block
+					// whose samples clear it by the margin both ways keeps its alpha rather than lower it.
+					if (scale < 1 && fail <= cutoff - COVER_MARGIN && pass >= cutoff + COVER_MARGIN)
+						scale = 1;
 				}
 			}
 			for (let y = by; y < by + bh; y++)
@@ -2884,13 +2941,19 @@ function coverArea(positions, uvs, triangles, covers, frame, taken, pixel = 0) {
  * the full lists', at half the weight, as the coverage scale moves the mean. Then it paints the
  * level's group cells again, at most {@link COVER_ROUNDS} times in all, with their coverage scaled
  * until the level covers within a fiftieth of the full lists' area, and keeps the painting whose
- * cover comes nearest.
+ * cover comes nearest. When every level is painted, it measures each level again at each distance
+ * of {@link COVER_DISTANCES} up to the next level's switch distance, through the mip levels of the
+ * generated texture that the GPU reads there, as {@link cardCoverMips} makes them, against the full
+ * lists' own area. Where a level falls short of it, the full lists are measured at that distance
+ * too, through their base color texture's mip levels made the same way, and the level is held to
+ * the less of the two.
  *
  * The step refuses lists with a {@link CardGroupRefusal}, which names the reason, when a position is
  * not a finite number, when a card repeats its texture, when the cards show more than
- * {@link CARD_GROUP_RECTANGLES} texture rectangles, and when a level's cover from the side or from
- * above stays more than {@link CARD_GROUP_COVER_TOLERANCE} of the full lists' from theirs. It stops
- * at the first level that misses.
+ * {@link CARD_GROUP_RECTANGLES} texture rectangles, when a level's cover from the side or from
+ * above stays more than {@link CARD_GROUP_COVER_TOLERANCE} of the full lists' from theirs, and when
+ * a level's cover at a distance falls short of the full cover there by more than
+ * {@link CARD_GROUP_DISTANT_TOLERANCE}. It stops at the first level that misses.
  *
  * @param {readonly CardList[]} lists
  * @param {readonly CardMap[]} maps The material's base color texture first, then each other
@@ -2946,12 +3009,11 @@ export function cardGroupLevels(lists, maps, levels, { cutoff = 0.5, seed = 1 } 
 			},
 			{ side: 0, above: 0 },
 		);
-	const fullTriangles = lists.map((list) => list.cards.flatMap((card) => card.triangles));
 	/** @param {number} l */
-	const fullDrawn = (l) => ({
-		.../** @type {CardList} */ (lists[l]),
-		triangles: /** @type {number[]} */ (fullTriangles[l]),
-	});
+	const fullDrawn = (l) => {
+		const list = /** @type {CardList} */ (lists[l]);
+		return { ...list, triangles: list.cards.flatMap((card) => card.triangles) };
+	};
 	const full = coverOf(fullDrawn, coversOf(color, cutoff));
 	const atlas = coversOf(
 		{ ...layout, data: /** @type {Uint8Array} */ (painter.images[0]), wrapS: CLAMP, wrapT: CLAMP },
@@ -3060,31 +3122,49 @@ export function cardGroupLevels(lists, maps, levels, { cutoff = 0.5, seed = 1 } 
 	// The level's cover at a distance reads coarse mip levels, which mix the cells of every level,
 	// so it waits until each level is painted.
 	const images = painter.finish();
-	const fullAt = coversAt(color, cutoff);
 	const atlasAt = coversAt(
 		{ .../** @type {CardImage} */ (images[0]), wrapS: CLAMP, wrapT: CLAMP },
 		cutoff,
 	);
-	const distant = levels.map(({ every, error }, k) =>
-		COVER_DISTANCES.map((times) => {
-			const pixel = times * error;
-			const near = {
-				times,
-				full: coverOf(fullDrawn, fullAt, pixel),
-				level: coverOf(
-					(l) => {
-						const level = /** @type {GroupLevel} */ (out[l]?.[k]);
-						return { ...level, triangles: level.indices };
-					},
-					atlasAt,
-					pixel,
-				),
-			};
-			const missed = coverMiss(every, near.level, near.full, { times });
+	const widest = frames.reduce((most, frame) => Math.max(most, frame.radius), 0);
+	/** @type {Covers | null} */
+	let sourceAt = null;
+	/**
+	 * The full lists' cover where a screen pixel has a side, through the base color texture's mip
+	 * levels, or their own area from each direction where it is less.
+	 *
+	 * @param {number} pixel
+	 * @returns {Cover}
+	 */
+	const fullAt = (pixel) => {
+		sourceAt ??= coversAt(color, cutoff);
+		const there = coverOf(fullDrawn, sourceAt, pixel);
+		return { side: Math.min(full.side, there.side), above: Math.min(full.above, there.above) };
+	};
+	const distant = levels.map(({ every, error }, k) => {
+		const next = levels[k + 1]?.error ?? 0;
+		const farthest = next > error ? next / error : Number.POSITIVE_INFINITY;
+		const distances = [
+			...new Set(COVER_DISTANCES.map((times) => Math.min(times, farthest))),
+		].filter((times) => 2 * widest >= COVER_LEAST_PIXELS * times * error);
+		return distances.map((times) => {
+			const level = coverOf(
+				(l) => {
+					const built = /** @type {GroupLevel} */ (out[l]?.[k]);
+					return { ...built, triangles: built.indices };
+				},
+				atlasAt,
+				times * error,
+			);
+			// The full lists, read at a distance, may cover less than their own area too, and a level
+			// need not cover more than they would there, which takes a long measure only when needed.
+			const missed =
+				coverMiss(every, level, full, { times }) &&
+				coverMiss(every, level, fullAt(times * error), { times });
 			if (missed) throw new CardGroupRefusal(missed);
-			return near;
-		}),
-	);
+			return { times, level };
+		});
+	});
 	return {
 		levels: out,
 		maps: images,
@@ -3139,7 +3219,7 @@ function classMisfit(classes, width, height) {
  * @param {Cover} full
  * @param {Cover} before
  * @param {boolean} scaled Whether the level has group cells, whose coverage the scale changes.
- * @returns {Omit<LevelCover, 'lean'>}
+ * @returns {Omit<LevelCover, 'lean' | 'distant'>}
  */
 function calibrate(paint, measure, full, before, scaled) {
 	const goal = mean(full);
