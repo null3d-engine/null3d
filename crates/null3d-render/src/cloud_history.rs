@@ -38,6 +38,7 @@ use crate::background::Background;
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert};
 use crate::frame::{RecordError, UploadArena};
+use crate::physical_sky::table_hold;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// The format of the histories: the clouds' light, premultiplied by their opacity, then the
@@ -81,6 +82,24 @@ impl CloudSource {
             },
             steps,
             sky_height,
+        }
+    }
+
+    /// True when `next` differs from these clouds only by a short step of the physical sky's
+    /// tables, as a camera that climbs or descends makes: their light changes as little as a turn
+    /// changes the clouds that a pixel sees.
+    fn stepped_to(&self, next: &Self) -> bool {
+        match (self.sky_height, next.sky_height) {
+            (Some(from), Some(to)) => {
+                from != to
+                    && *next
+                        == Self {
+                            sky_height: next.sky_height,
+                            ..*self
+                        }
+                    && (to - from).abs() <= 2.0 * table_hold(from.max(to))
+            }
+            _ => false,
         }
     }
 }
@@ -195,10 +214,12 @@ impl CloudHistoryState {
         // The histories are as large as the canvas, so a new canvas makes them again, empty.
         let reset = self.frames == 0 || last.is_none_or(|last| last.view.canvas != view.canvas);
         let changed = last.is_some_and(|last| last != seen);
-        let new_clouds = last.is_some_and(|last| last.source != source);
+        let new_clouds =
+            last.is_some_and(|last| last.source != source && !last.source.stepped_to(&source));
         // New clouds after clouds that held still: the history holds the old clouds, and kept at
         // any share they would linger in the settled picture. Clouds that change in most frames,
-        // as moving clouds or a dragged setting do, keep a few frames, as a turn does.
+        // as moving clouds or a dragged setting do, keep a few frames, as a turn does, and so do
+        // clouds that a climbing camera's tables light a step apart.
         let renewed = new_clouds && self.frames > MOVING_FRAMES && self.held > MOVING_FRAMES;
         self.held = if new_clouds { 0 } else { self.held + 1 };
         let marches = if reset || renewed || (changed && view.orthographic) {
@@ -660,8 +681,25 @@ mod tests {
             .advance(view(0.0), lit(Some(0.2)), SETTLED_FRAMES)
             .unwrap();
         assert!(!held.marches, "the clouds settled");
-        // The physical sky's tables light the clouds as their height sees them, so tables drawn
-        // for a camera kilometres up give the clouds new light, with no turn of the camera.
+        // A climbing camera's tables take each new height a short step on, and the light changes
+        // as little as a turn changes the clouds: the history keeps a share, with no restart.
+        let mut height = 0.2;
+        for _ in 0..3 {
+            height += 0.011;
+            let stepped = state
+                .advance(view(0.0), lit(Some(height)), SETTLED_FRAMES)
+                .unwrap();
+            assert!(stepped.marches);
+            assert_eq!(stepped.share, 1.0 / MOVING_FRAMES as f32, "height {height}");
+            for _ in 0..10 {
+                state.advance(view(0.0), lit(Some(height)), SETTLED_FRAMES);
+            }
+        }
+        for _ in 0..SETTLED_FRAMES {
+            state.advance(view(0.0), lit(Some(height)), SETTLED_FRAMES);
+        }
+        // Tables drawn for a camera kilometres up give the clouds new light, with no turn of the
+        // camera, and kept at any share the old light would linger.
         let risen = state
             .advance(view(0.0), lit(Some(3.0)), SETTLED_FRAMES)
             .unwrap();

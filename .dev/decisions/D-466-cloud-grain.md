@@ -142,8 +142,9 @@ of 256 steps draws them darker still, so the fixed maps stand nearer the true li
   clouds never settle. A frame that draws nothing, as a frame that only loads, leaves the history as
   it was.
 - **The camera's height.** The physical sky's tables light the clouds as the camera's height sees
-  them, so a new height of the tables gives new clouds. The step reads the height that the last
-  frame drew the tables for, since it runs before the frame records them.
+  them. The step reads the height that the last frame drew the tables for, since it runs before the
+  frame records them. Each short step of a climbing camera keeps a quarter of the history, as a
+  turn does, while a long jump starts it again.
 - **Other views.** They march every frame, without the history.
 - **WebGL2.** WebGL2 gives uniform blocks only the binding points below 24, and the first two bind
   groups take them all. The step's block sits in the third group, so the WebGL2 build reads it as a
