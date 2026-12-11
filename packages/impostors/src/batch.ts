@@ -82,8 +82,8 @@ export interface ImpostorOptions {
 	/**
 	 * The object's depth along a view, in world units: the distance that the surface atlas's stored
 	 * depth spans. A card that receives shadows reads them where that depth puts the surface that
-	 * it shows, rather than on its own plane, so its own cast does not fall on it. The default is
-	 * the card's width, the widest horizontal reach that the bake fits into it.
+	 * it shows, rather than on its own plane, so its own cast does not fall on it. Pass the bake's
+	 * `depth`. The default is the card's width, for a painted picture with no stored depth.
 	 */
 	readonly depth?: number;
 	/**

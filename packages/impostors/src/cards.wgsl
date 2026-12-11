@@ -1,4 +1,4 @@
-// The impostor cards' surface: a quad that faces the eye about the object's middle, with the
+// The impostor cards' surface: a quad that faces the eye about the object's vertical axis, with the
 // world's up kept upright in its plane, drawn from the three atlas views nearest the direction from
 // the card toward the eye, and lit by the scene's lights from the normal that the bake stored. The
 // bake holds two atlases
@@ -128,8 +128,8 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // The corner's place across the card and up it, in the world. The instance's transform turns
     // it into the local move that lands the corner there, which is its inverse applied to the
     // wanted offset.
-    // The object's middle stays half its height above the object's lowest point, where the instance
-    // stands.
+    // The picture's middle stands on the object's vertical axis, half the object's height above its
+    // origin, where the bake centred each view.
     let wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
         + vec3f(0.0, 0.5 * scaleY, 0.0);

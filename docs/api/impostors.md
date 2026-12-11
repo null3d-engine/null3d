@@ -51,7 +51,7 @@ bun add @null3d/engine @null3d/impostors
 
 ## Create the cards
 
-`createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's middle, with the world's up kept upright in its plane, so a card seen from above holds its mesh's size, and the material blends the three atlas views nearest the direction from the card toward the eye. The batch draws as any batch does, on WebGPU and WebGL2.
+`createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's vertical axis, with the world's up kept upright in its plane, so a card seen from above holds its mesh's size, and the material blends the three atlas views nearest the direction from the card toward the eye. The batch draws as any batch does, on WebGPU and WebGL2.
 
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
@@ -154,7 +154,7 @@ A bake needs the direction of each cell and one view per cell, looking from that
 
 The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its coverage. The normal lies in the object's own frame, so a turned copy lights correctly and the cell's own view does not enter it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
 
-`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the object's widest horizontal extent, which scales that stored depth.
+`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the distance that the stored depth spans in every view. It is the width of the sphere about the view's middle that holds the object, and the card's own plane lies at one half of it.
 
 The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
 
@@ -176,13 +176,15 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', mipmaps: fa
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipmaps: false });
 ```
 
-The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`: the width that holds the object's widest horizontal reach, and its full height. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
+The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`. Its width holds the object's widest horizontal reach from its vertical axis, either way. Its height is that of the object's top above its origin. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
 `samples` draws each texel from a finer grid of samples, from 1, the default, to 8 on each side. A leaf or a twig thinner than a texel then keeps its share of the picture, where at one sample it would fill the texel or miss it. A texel takes the mean color, normal and depth of the samples that the object covers, and the share of its samples that the object covers as its coverage. The bake then scales each view's coverage so that the texels that a card cut out at one half keeps cover as much of the view as the object does. It also gives the empty texels around the object the object's color with no coverage, so the card's filtered edge keeps that color.
 
 Bake a crown of fine leaves from its full mesh, at `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
-A card at scale 1 stands on the object's lowest point. Each view's picture is taller than the card, so that the object fits from every angle, from the side through to straight above. The picture's height is the diagonal of the card's width and the object's height.
+A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on that axis, halfway up to the object's top. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk.
+
+Each view's picture is taller than the card, so that the object fits from every angle, from the side through to straight above. The picture's height is the diameter of the sphere about the view's middle that holds the object's bounds. A part below the origin, such as a sunk root, lies inside that sphere, so it stays in the picture.
 
 The bake's `room` is the factor between the two: the picture's height divided by the card's height. Pass it to `createImpostors` as `room`. A picture that you paint to fit its card takes the default, 1.
 
@@ -221,8 +223,8 @@ The bake decides the result:
 - Store enough views that no direction lies far from one, and choose the texels in a cell against
   the card's apparent size. [Bake several views, not one side](#bake-several-views-not-one-side)
   gives the numbers.
-- Take the bake's `size` and its foot. A card at scale 1 stands on the object's lowest point. A card
-  pivoted at its middle sinks into the ground.
+- Take the bake's `size`, and stand each card where its mesh stands. A card at scale 1 stands on the
+  object's origin and turns about its vertical axis, as the mesh does.
 - Bake the views with `bakeImpostorAtlas` unless the card never covers more than a few tens of
   pixels. A hand-painted side view shows the same picture from every side, and a hand-painted top
   picture on a horizontal plane reads as a flat plate at a shallow sight. A card at 140 to 215
