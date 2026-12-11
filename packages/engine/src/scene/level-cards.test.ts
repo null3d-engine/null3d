@@ -136,6 +136,50 @@ describe('the thinning plan', () => {
 		for (let t = 0; t < stem; t++) expect(plan.record[(plan.indices[t] as number) * 4 + 3]).toBe(0);
 	});
 
+	test("ranks each card by the share of the crown's card area it covers", () => {
+		const uneven = leafCrown(64, [4, 3, 4], 0.8);
+		const found = findCards(uneven.positions, uneven.indices);
+		if (!found) throw new Error('the crown has cards');
+		// Enlarge one card about its middle, so that its area share differs from its count share.
+		const enlarged = found.cards[0] as (typeof found.cards)[number];
+		for (const v of enlarged.vertices)
+			for (let k = 0; k < 3; k++)
+				uneven.positions[v * 3 + k] =
+					(enlarged.middle[k] as number) +
+					((uneven.positions[v * 3 + k] as number) - (enlarged.middle[k] as number)) * 1.8;
+		const unevenPlan = planCards(uneven.positions, uneven.indices);
+		if (!unevenPlan) throw new Error('the uneven crown did not plan');
+		const areaOf = (triangles: number[]) => {
+			let area = 0;
+			for (const t of triangles) {
+				const a = uneven.indices[t * 3] as number;
+				const b = uneven.indices[t * 3 + 1] as number;
+				const c = uneven.indices[t * 3 + 2] as number;
+				const p = [a, b, c].map((v) => [0, 1, 2].map((k) => uneven.positions[v * 3 + k] as number));
+				const u = [0, 1, 2].map((k) => (p[1]?.[k] as number) - (p[0]?.[k] as number));
+				const v = [0, 1, 2].map((k) => (p[2]?.[k] as number) - (p[0]?.[k] as number));
+				area +=
+					0.5 *
+					Math.hypot(
+						(u[1] as number) * (v[2] as number) - (u[2] as number) * (v[1] as number),
+						(u[2] as number) * (v[0] as number) - (u[0] as number) * (v[2] as number),
+						(u[0] as number) * (v[1] as number) - (u[1] as number) * (v[0] as number),
+					);
+			}
+			return area;
+		};
+		const cards = found.cards.map((card) => ({
+			area: areaOf(card.triangles),
+			rank: (unevenPlan.record[(card.vertices[0] as number) * 4 + 3] as number) / CARD_RANK_SCALE,
+		}));
+		cards.sort((a, b) => a.rank - b.rank);
+		const total = cards.reduce((sum, card) => sum + card.area, 0);
+		const drawn = cards
+			.filter((card) => card.rank <= 0.5)
+			.reduce((sum, card) => sum + card.area, 0);
+		expect(drawn / total).toBeCloseTo(0.5, 1);
+	});
+
 	test('gives a vertex of no card its own position as its growth point', () => {
 		const v = plan.indices[0] as number;
 		for (let k = 0; k < 3; k++)
@@ -146,13 +190,19 @@ describe('the thinning plan', () => {
 	test('keeps leading shares of the cards in its levels, down to the floor', () => {
 		expect(plan.floor).toBe(CARD_FLOOR);
 		const kept = plan.levels.map((level) => level.share);
-		expect(kept).toEqual(
-			CARD_SHARES.filter((s) => ((1 - CARD_BAND) * s) / CARD_MARGIN ** 2 >= CARD_FLOOR),
+		const expected = CARD_SHARES.filter(
+			(s) => ((1 - CARD_BAND) * s) / CARD_MARGIN ** 2 >= CARD_FLOOR,
 		);
+		expect(kept.length).toBe(expected.length);
+		// A crown of equal cards keeps the area share that its count share names, within the
+		// float steps that the rank's scale leaves.
+		kept.forEach((share, i) => {
+			expect(share).toBeCloseTo(expected[i] as number, 6);
+		});
 		for (const level of plan.levels) {
 			// The level holds the stem and the cards ranked under its share.
 			const cards = (level.indexCount - stem) / 12;
-			expect(cards).toBe(Math.ceil(level.share * 400));
+			expect(Math.abs(cards - level.share * 400)).toBeLessThanOrEqual(1);
 			for (let t = level.indexCount; t < plan.indices.length; t += 3) {
 				const rank = (plan.record[(plan.indices[t] as number) * 4 + 3] as number) / CARD_RANK_SCALE;
 				expect(rank).toBeGreaterThanOrEqual(level.share);

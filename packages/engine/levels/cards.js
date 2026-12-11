@@ -1,10 +1,11 @@
 // The leaf-card thinning plan that the asset tool and the engine share. A mesh of leaf cards keeps
 // all its cards near the camera and fewer of them as it gets smaller on the screen. The plan finds
 // the cards, ranks them so that every leading share of the order spreads evenly over the crown,
-// and gives each vertex a card record: the point that its card grows about and its card's rank.
-// The engine's vertex shaders shrink the cards past the object's keep share and grow the others
-// from that record. The triangles sort by rank, so each lower level keeps a leading share of them
-// and draws the base mesh's own vertices.
+// and gives each vertex a card record: the point that its card grows about and the card's share of
+// the crown's card area. The engine's vertex shaders shrink the cards past the object's keep share
+// and grow the others from that record, so the crown keeps the area that its dropped cards covered.
+// The triangles sort by rank, so each lower level keeps a leading share of them and draws the base
+// mesh's own vertices.
 //
 // The module reads plain arrays and imports nothing, so the asset tool runs it in Node on a glTF
 // file's accessors, and the engine runs it on a job worker on a mesh made in code.
@@ -96,12 +97,12 @@ const CARD_SHAPES = new Map([
  *
  * @typedef {object} CardPlan
  * @property {Float32Array} record Four values for each vertex: the point that its card grows
- *   about, then its card's rank in parts of {@link CARD_RANK_SCALE}. A vertex of no card holds
- *   its own position and rank 0, so it never moves.
+ *   about, then the card's place in the crown's card area, in parts of {@link CARD_RANK_SCALE}. A
+ *   vertex of no card holds its own position and rank 0, so it never moves.
  * @property {Uint32Array} indices The mesh's triangles: those of no card first, then each card's
  *   in rank order.
  * @property {{ share: number, indexCount: number }[]} levels Each lower level: the share of the
- *   cards that it keeps, and the leading indices that draw them.
+ *   crown's card area that it keeps, and the leading indices that draw them.
  * @property {number} size The median card's size: its reach times the square root of two.
  * @property {number} floor The least share of its cards that the mesh keeps.
  * @property {number} cards The mesh's card count.
@@ -461,6 +462,28 @@ export function cardFloor(size, extent) {
 }
 
 /**
+ * The area of triangle `t` of the mesh.
+ *
+ * @param {Float32Array} positions
+ * @param {Uint32Array} indices
+ * @param {number} t
+ */
+function triangleArea(positions, indices, t) {
+	const a = /** @type {number} */ (indices[t * 3]);
+	const b = /** @type {number} */ (indices[t * 3 + 1]);
+	const c = /** @type {number} */ (indices[t * 3 + 2]);
+	/** @param {number} v @param {number} k */
+	const at = (v, k) => /** @type {number} */ (positions[v * 3 + k]);
+	const ux = at(b, 0) - at(a, 0);
+	const uy = at(b, 1) - at(a, 1);
+	const uz = at(b, 2) - at(a, 2);
+	const vx = at(c, 0) - at(a, 0);
+	const vy = at(c, 1) - at(a, 1);
+	const vz = at(c, 2) - at(a, 2);
+	return 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+}
+
+/**
  * Plans the thinning of a mesh of leaf cards, or returns null for a mesh that does not thin: one
  * with fewer than {@link CARD_MIN} cards, or whose cards hold less than
  * {@link CARD_TRIANGLE_SHARE} of its triangles.
@@ -496,6 +519,15 @@ export function planCards(positions, indices, options = {}) {
 	for (const [i, card] of cards.entries()) middles.set(card.middle, i * 3);
 	const order = rankPoints(middles, cards.length);
 
+	// A card's share of the crown's card area, which its rank follows: the shader's cover rule
+	// replaces the area of the cards that it drops, and a plant's cards differ in area. The areas
+	// are three-dimensional, a proxy for the screen area from any view. The pieces that never drop,
+	// such as a pine's needle mats, draw whole at every share, so the card area alone divides them.
+	const areas = cards.map((card) =>
+		card.triangles.reduce((sum, t) => sum + triangleArea(positions, indices, t), 0),
+	);
+	const totalArea = areas.reduce((sum, area) => sum + area, 0);
+
 	const vertexCount = positions.length / 3;
 	const record = new Float32Array(vertexCount * 4);
 	for (let v = 0; v < vertexCount; v++) record.set(positions.subarray(v * 3, v * 3 + 3), v * 4);
@@ -509,6 +541,9 @@ export function planCards(positions, indices, options = {}) {
 	const fixedIndices = at;
 	/** The index count after each card in rank order. */
 	const ends = new Uint32Array(cards.length);
+	/** The share of the crown's card area that the cards up to each rank cover. */
+	const areaEnds = new Float64Array(cards.length);
+	let cumulativeArea = 0;
 	order.forEach((c, r) => {
 		const card = /** @type {Card} */ (cards[c]);
 		// Straight out from the crown's middle through the card's middle.
@@ -525,8 +560,16 @@ export function planCards(positions, indices, options = {}) {
 				card.middle.map((v, k) => v + /** @type {number} */ (unit[k]) * offset)
 			);
 		}
-		// The rank stays under the scale, so a 16-bit integer holds it whole.
-		const rank = Math.min(CARD_RANK_SCALE - 1, ((r + 0.5) / cards.length) * CARD_RANK_SCALE);
+		// The rank is the card's place in the crown's card area, at its middle, kept under the
+		// scale so that a 16-bit integer holds it whole. A crown of no measured area falls back to
+		// its card count.
+		const area = /** @type {number} */ (areas[c]);
+		const rank =
+			totalArea > 0
+				? Math.min(CARD_RANK_SCALE - 1, ((cumulativeArea + area / 2) / totalArea) * CARD_RANK_SCALE)
+				: Math.min(CARD_RANK_SCALE - 1, ((r + 0.5) / cards.length) * CARD_RANK_SCALE);
+		cumulativeArea += area;
+		areaEnds[r] = totalArea > 0 ? cumulativeArea / totalArea : (r + 1) / cards.length;
 		for (const v of card.vertices) record.set([...anchor, rank], v * 4);
 		for (const t of card.triangles) {
 			indexOut.set(indices.subarray(t * 3, t * 3 + 3), at);
@@ -538,12 +581,15 @@ export function planCards(positions, indices, options = {}) {
 	const levels = [];
 	let last = indices.length;
 	for (const share of CARD_SHARES) {
-		// A level draws while the keep share stays at or below this, which the floor must reach.
-		if (((1 - CARD_BAND) * share) / CARD_MARGIN ** 2 < floor) break;
 		const kept = Math.min(cards.length, Math.ceil(share * cards.length));
+		// The share of the crown's card area that the level's leading cards cover, which its switch
+		// follows: a level draws once the keep share falls to this share's shrink band.
+		const areaShare = kept > 0 ? /** @type {number} */ (areaEnds[kept - 1]) : 0;
+		// A level draws while the keep share stays at or below this, which the floor must reach.
+		if (((1 - CARD_BAND) * areaShare) / CARD_MARGIN ** 2 < floor) break;
 		const indexCount = kept > 0 ? /** @type {number} */ (ends[kept - 1]) : fixedIndices;
 		if (indexCount >= last) continue;
-		levels.push({ share, indexCount });
+		levels.push({ share: areaShare, indexCount });
 		last = indexCount;
 	}
 	return { record, indices: indexOut, levels, size, floor, cards: cards.length };

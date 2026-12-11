@@ -77,7 +77,7 @@ export interface TaskCards {
 	record: Float32Array;
 	/** The median card's size, in the units of the mesh's positions. */
 	size: number;
-	/** The least share of its cards that the mesh draws. */
+	/** The least share of its card area that the mesh draws. */
 	floor: number;
 }
 

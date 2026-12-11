@@ -488,7 +488,7 @@ export class MeshGeometry {
 	private fromFile = false;
 	/**
 	 * The mesh's leaf cards, while its vertex shader thins them: the median card's size in mesh
-	 * units, and the least share of the cards that it draws.
+	 * units, and the least share of its card area that it draws.
 	 */
 	private leafCards: { size: number; floor: number } | undefined;
 	/** True when the file holds pieces of the mesh's list. */
@@ -722,9 +722,9 @@ export class MeshGeometry {
 
 	/**
 	 * @internal Thins the mesh's leaf cards with distance, from the record that its vertices hold:
-	 * `cards` gives the median card's size in mesh units and the least share of the cards that it
-	 * draws. Undefined draws every card whole. The bounds of every object that draws the mesh grow
-	 * to hold each card wherever thinning puts it.
+	 * `cards` gives the median card's size in mesh units and the least share of its card area that
+	 * it draws. Undefined draws every card whole. The bounds of every object that draws the mesh
+	 * grow to hold each card wherever thinning puts it.
 	 */
 	setLeafCards(cards: { size: number; floor: number } | undefined, call: string): void {
 		if (cards === this.leafCards) return;
@@ -1912,8 +1912,8 @@ export class Geometry {
 	/**
 	 * @internal A mesh of leaf cards from a file's arrays, whose `targets` hold the cards' record as
 	 * the asset tool wrote it: each vertex's card anchor and rank. `cards` gives the median card's
-	 * size in mesh units and the least share of the cards that the mesh draws. The mesh plans no
-	 * levels: the file's come from the file.
+	 * size in mesh units and the least share of its card area that the mesh draws. The mesh plans
+	 * no levels: the file's come from the file.
 	 */
 	fromCardArrays(arrays: MeshArrays, cards: { size: number; floor: number }): MeshGeometry {
 		const call = 'geometry.fromArrays';

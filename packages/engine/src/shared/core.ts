@@ -555,9 +555,9 @@ export interface CoreGlue extends CoreErrors {
 	setMeshLevels(base: number, count: number, flags: number): number;
 	/**
 	 * Makes mesh `base`, whose vertex record holds its leaf cards, thin them with distance. The call
-	 * values hold the size of a median card in the mesh's units, then the least share of its cards
-	 * that draws, above 0 and at most 1. A size of 0 stops the thinning. The mesh and what draws it
-	 * grow their bounds to hold every card wherever thinning puts it. 0 for success.
+	 * values hold the size of a median card in the mesh's units, then the least share of its card
+	 * area that draws, above 0 and at most 1. A size of 0 stops the thinning. The mesh and what
+	 * draws it grow their bounds to hold every card wherever thinning puts it. 0 for success.
 	 */
 	setMeshCards(base: number): number;
 	/**

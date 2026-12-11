@@ -640,8 +640,8 @@ const ATTRIBUTE_NAMES = [
 
 /**
  * How a file's mesh thins its leaf cards, from the asset tool's `NULL3D_cards` extras: the median
- * card's size in the units of its stored positions, the least share of its cards that it draws,
- * and the share of the cards that each of its levels keeps, from the most detailed down.
+ * card's size in the units of its stored positions, the least share of its card area that it draws,
+ * and the share of the card area that each of its levels keeps, from the most detailed down.
  */
 interface FileCards {
 	size: number;

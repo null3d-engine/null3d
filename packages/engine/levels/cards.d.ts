@@ -39,7 +39,7 @@ export interface Card {
 
 /** A lower level of a thinned mesh. */
 export interface CardLevel {
-	/** The share of the cards that it keeps. */
+	/** The share of the crown's card area that it keeps. */
 	share: number;
 	/** The leading indices of the plan's triangles that draw them. */
 	indexCount: number;
@@ -48,8 +48,9 @@ export interface CardLevel {
 /** A mesh's thinning plan. */
 export interface CardPlan {
 	/**
-	 * Four values for each vertex: the point that its card grows about, then its card's rank in
-	 * parts of `CARD_RANK_SCALE`. A vertex of no card holds its own position and rank 0.
+	 * Four values for each vertex: the point that its card grows about, then the card's place in the
+	 * crown's card area, in parts of `CARD_RANK_SCALE`. A vertex of no card holds its own position
+	 * and rank 0.
 	 */
 	record: Float32Array;
 	/** The mesh's triangles: those of no card first, then each card's in rank order. */

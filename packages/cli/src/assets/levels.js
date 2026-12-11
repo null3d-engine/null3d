@@ -310,8 +310,8 @@ function cardCover(positions, plan) {
  * Finds each mesh whose one cut-out list of separate cards is a crown of leaves, with the shared
  * card plan (`planCards`), and gives that list its card record as the {@link CARD_ATTRIBUTE}
  * attribute: each vertex's anchor, which its card grows and shrinks about, in the units of the
- * positions, then its card's rank. The list keeps its vertices and triangles as they are; its
- * levels take leading shares of the plan's rank order later.
+ * positions, then its card's place in the crown's card area. The list keeps its vertices and
+ * triangles as they are; its levels take leading shares of the plan's rank order later.
  *
  * A list counts when its material is cut out by a mask, the plan finds enough cards in it, and
  * its cards pass {@link CARD_COVER}. A mesh that a skin poses, that has morph targets or whose
@@ -452,9 +452,9 @@ function cardLevels(prims, card) {
 
 /**
  * Writes the {@link NULL3D_CARDS} extras of each node that draws a mesh of leaf cards: the median
- * card's size in the units of the stored positions, the least share of the cards that the mesh
- * keeps, and the share that each of its levels keeps, in the order of its levels. The engine
- * reads them with the card list's {@link CARD_ATTRIBUTE} attribute, which names the list.
+ * card's size in the units of the stored positions, the least share of its card area that the mesh
+ * keeps, and the share of the card area that each of its levels keeps, in the order of its levels.
+ * The engine reads them with the card list's {@link CARD_ATTRIBUTE} attribute, which names the list.
  *
  * @param {Map<Mesh, CardMesh>} cards
  */

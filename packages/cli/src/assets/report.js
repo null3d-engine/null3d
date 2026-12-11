@@ -49,8 +49,8 @@ import { lightUvLines } from './light-uv-check.js';
  *   added up level by level: the second figure adds each mesh's first lower level.
  * @property {{ name: string, cards: number, size: number, floor: number, shares: number[] }[]} leafCards
  *   The meshes whose cards the engine thins: each one's name, its card count, its median card's
- *   size in the units of the input's positions, the least share of its cards that it keeps, and
- *   the share of its cards that each of its levels keeps.
+ *   size in the units of the input's positions, the least share of its card area that it keeps,
+ *   and the share of the card area that each of its levels keeps.
  * @property {CardSkip[]} wholeCards The meshes with a cut-out list of cards that keep every card,
  *   and why.
  * @property {ClusterSummary} clusters The trees of cluster patches: the meshes, the patches, the

@@ -665,13 +665,13 @@ export interface QualitySettings {
 	lodShadowThreshold: number;
 	/**
 	 * The size in pixels of a median leaf card at which a mesh of leaf cards starts to thin them:
-	 * past that distance it draws a shrinking share of its cards, each grown so the crown keeps
-	 * its cover, and switches to levels that hold only the cards that still draw (see
-	 * `levels: { cards: true }` and the asset tool's `--lod`). The `lodThreshold` setting scales
-	 * it, so a larger threshold thins nearer; the governor's raise of that threshold does not, so
-	 * no step of the governor thins every plant at once. A larger number thins nearer the camera,
-	 * which costs less. 0 draws every card. It takes a number from 0 to 64, and changes during
-	 * play.
+	 * past that distance it draws a shrinking share of the crown's card area, each card grown so
+	 * the crown keeps its cover, and switches to levels that hold only the cards that still draw
+	 * (see `levels: { cards: true }` and the asset tool's `--lod`). The `lodThreshold` setting
+	 * scales it, so a larger threshold thins nearer; the governor's raise of that threshold does
+	 * not, so no step of the governor thins every plant at once. A larger number thins nearer the
+	 * camera, which costs less. 0 draws every card. It takes a number from 0 to 64, and changes
+	 * during play.
 	 */
 	cardThinning: number;
 	/**
