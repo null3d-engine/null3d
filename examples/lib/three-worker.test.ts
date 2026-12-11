@@ -117,14 +117,17 @@ describe('the WebGL 2 fence wait', () => {
 		expect(deleted()).toBe(1);
 	});
 
-	test('polls until the fence signals', async () => {
-		let polls = 0;
+	test('polls until the fence signals, yielding between polls', async () => {
+		const times: number[] = [];
 		const { gl, deleted } = context(() => {
-			polls++;
-			return polls < 3 ? 2 : 0;
+			times.push(performance.now());
+			return times.length < 3 ? 2 : 0;
 		});
 		await waitForFence(gl, 60_000);
-		expect(polls).toBe(3);
+		expect(times).toHaveLength(3);
+		// A retry with no wait would hold the worker for the whole limit, so each poll yields.
+		expect(times[1] - times[0]).toBeGreaterThanOrEqual(8);
+		expect(times[2] - times[1]).toBeGreaterThanOrEqual(8);
 		expect(deleted()).toBe(1);
 	});
 

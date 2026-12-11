@@ -236,11 +236,12 @@ describe('the wait for flowing frames', () => {
 	});
 
 	// A guard on the wiring: the ramp waits for frames before its first step, so a live three.js run
-	// never measures the driver's GPU program build as its first count.
+	// never measures the driver's GPU program build as its first count. The match starts the line, so
+	// a commented-out call does not satisfy it.
 	test('the ramp waits for frames to flow before its first step', () => {
 		const page = readFileSync(new URL('./compare.ts', import.meta.url), 'utf8');
 		const ramp = page.slice(page.indexOf('export async function rampComparison'));
-		const waited = ramp.indexOf('await waitForFrames(run, { signal: options.signal });');
+		const waited = ramp.search(/^\s*await waitForFrames\(run, \{ signal: options\.signal \}\);/m);
 		expect(waited).toBeGreaterThanOrEqual(0);
 		expect(waited).toBeLessThan(ramp.indexOf('await runRamp(run, plan, options);'));
 	});
