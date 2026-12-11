@@ -234,7 +234,9 @@ function primitivePart(primitive, matrix, images) {
 
 /**
  * A material's roughness: its factor, times the mean of its metallic-roughness texture's green
- * channel where it has one, as the engine multiplies the two. A material-less part is fully matte.
+ * channel where it has a PNG or JPEG one, as the engine multiplies the two. A texture of another
+ * type leaves the factor alone, since the bake reads no other image. A material-less part is fully
+ * matte.
  *
  * @param {Material | null} material
  * @param {Map<Texture, ImpostorBakeMap>} images
@@ -244,12 +246,15 @@ function materialRoughness(material, images) {
 	const factor = material?.getRoughnessFactor() ?? 1;
 	const texture = material?.getMetallicRoughnessTexture() ?? null;
 	const info = material?.getMetallicRoughnessTextureInfo() ?? null;
-	if (!texture || !info) return factor;
+	if (!texture || !info || !READABLE.has(texture.getMimeType())) return factor;
 	const { data } = colorMap(texture, info, images);
 	let sum = 0;
 	for (let i = 1; i < data.length; i += 4) sum += /** @type {number} */ (data[i]);
 	return (factor * sum) / ((data.length / 4) * 255);
 }
+
+/** The image types that the bake decodes. */
+const READABLE = new Set(['image/png', 'image/jpeg']);
 
 /**
  * A base color texture as a bake's colour map, decoded once per texture.
@@ -265,7 +270,7 @@ function colorMap(texture, info, images) {
 	const mimeType = texture.getMimeType();
 	const bytes = texture.getImage();
 	if (!bytes) throw new Error(`its texture "${texture.getName()}" holds no image`);
-	if (mimeType !== 'image/png' && mimeType !== 'image/jpeg')
+	if (!READABLE.has(mimeType))
 		throw new Error(
 			`its texture "${texture.getName() || texture.getURI()}" is ${mimeType || 'of an unknown type'}, and the bake reads PNG and JPEG images. Bake the source model, before assets optimize`,
 		);

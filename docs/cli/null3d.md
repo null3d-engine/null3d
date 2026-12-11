@@ -851,7 +851,9 @@ It writes three files, named after the model. `pine-impostor.json` describes the
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
-The bake reads each material's base color factor and texture, its alpha mode and cutoff, whether it draws both sides, and its roughness. A material's roughness is its factor, times the mean of its metallic-roughness texture's green channel where it has one. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
+The bake reads each material's base color factor and texture, its alpha mode and cutoff, whether it draws both sides, and its roughness. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
+
+A material's roughness is its factor, times the mean of its metallic-roughness texture's green channel where that texture is a PNG or JPEG image. A metallic-roughness texture of another type leaves the factor alone.
 
 The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 
