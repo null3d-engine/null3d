@@ -4,9 +4,9 @@
 // cirrus crosses the high sky. The physical sky gives the sun's path and the air's reddening, and
 // timeOfDay gives the sun's light and the exposure for each hour. The clock runs the evening at a
 // timelapse's speed: the wind carries the clouds and the towers grow, boil, stand and fade. The
-// panel sets the hour, the timelapse, the camera's height, the clouds' speed, the depth of each
-// layer, cover, growth, size and the haze (./panel.ts). The scene's layers, sun path and march
-// settings are in ./layers.ts.
+// panel sets the hour, the timelapse, the camera's height, the clouds' speed, the depth of the sea,
+// the towers and the storms, cover, growth, size and the haze (./panel.ts). The scene's layers, sun
+// path and march settings are in ./layers.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {

@@ -1,7 +1,7 @@
 // The sea of cloud demo's control panel and the timelapse clock it drives: the hour on a dial with
-// a play button, the timelapse's speed, the camera's height, the clouds' speed, the depth of each
-// layer, cover, growth, size, and the haze in the air. The panel's state turns into the physical
-// sky's layered-cloud settings each frame.
+// a play button, the timelapse's speed, the camera's height, the clouds' speed, the depth of the
+// sea, the towers and the storms, cover, growth, size, and the haze in the air. The panel's state
+// turns into the physical sky's layered-cloud settings each frame.
 import { math } from '@null3d/engine';
 import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from '../lib/controls';
 
