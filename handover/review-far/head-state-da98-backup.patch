@@ -1,0 +1,486 @@
+diff --git a/crates/null3d-shaders/wgsl/lib/cutout.wgsl b/crates/null3d-shaders/wgsl/lib/cutout.wgsl
+index 3a4de81b2..be2ff6bd1 100644
+--- a/crates/null3d-shaders/wgsl/lib/cutout.wgsl
++++ b/crates/null3d-shaders/wgsl/lib/cutout.wgsl
+@@ -6,12 +6,16 @@
+ // sprite templates test a fragment's alpha. Each has a permutation bit of its own, so the plain
+ // mask's builds carry none of this code, and the builds of each load on first use.
+ //
+-// - Alpha to coverage (ALPHA_COVERAGE) fades the alpha from 0 at the cutoff to 1 over about a
+-//   pixel, as three.js's `alphaToCoverage` fades it, and writes the faded alpha. MSAA turns it into
++// - Alpha to coverage (ALPHA_COVERAGE) writes the share of the pixel that a cut at the cutoff
++//   would keep, for an alpha that changes evenly across the pixel: a fade over the alpha's change
++//   across the pixel, centred on the cutoff (Golus, "Anti-aliased Alpha Test"). MSAA turns it into
+ //   the share of the pixel's samples that the fragment covers, so cut edges smooth as polygon
+-//   edges do. A multisampled target without alpha, such as WebGPU's rg11b10ufloat scene color,
+-//   cannot turn alpha into coverage. There the SAMPLE_MASK builds write the coverage through
+-//   `sample_mask` themselves (`masked_fragment`).
++//   edges do, and a far surface whose alpha changes within each pixel keeps the cover that the cut
++//   gives it near. A fade from the cutoff up, as three.js's `alphaToCoverage` fades, takes half a
++//   pixel's change off every alpha, and thins such a surface as it shrinks. A multisampled target
++//   without alpha, such as WebGPU's rg11b10ufloat scene color, cannot turn alpha into coverage.
++//   There the SAMPLE_MASK builds write the coverage through `sample_mask` themselves
++//   (`masked_fragment`).
+ // - The alpha hash (ALPHA_HASH) keeps a fragment when its alpha reaches a threshold from a hash of
+ //   its place on the mesh, three.js's `alphaHash` (Wyman and McGuire's hashed alpha test). The
+ //   alpha then sets the share of the surface that draws, and the pattern stays on the mesh as it
+@@ -26,10 +30,10 @@ const MIN_FADE: f32 = 1e-4;
+ const ALPHA_HASH_SCALE: f32 = 0.05;
+ 
+ /// How much of the pixel a fragment of alpha to coverage covers, from 0, where the caller discards
+-/// it, to 1: its `alpha` faded over `fade`, the alpha's change across the pixel, from `cutoff` up,
+-/// by a smooth step.
++/// it, to 1: the share of the pixel whose alpha reaches `cutoff`, for an `alpha` at the pixel's
++/// middle that changes evenly by `fade` across it.
+ fn alpha_coverage(alpha: f32, fade: f32, cutoff: f32) -> f32 {
+-    return smoothstep(cutoff, cutoff + max(fade, MIN_FADE), alpha);
++    return saturate((alpha - cutoff) / max(fade, MIN_FADE) + 0.5);
+ }
+ 
+ /// A hash from 0 to 1 of a cell of the mesh's space, given by its whole coordinates. It is the
+diff --git a/examples/lib/sway.ts b/examples/lib/sway.ts
+index 988107454..a9309c7b6 100644
+--- a/examples/lib/sway.ts
++++ b/examples/lib/sway.ts
+@@ -53,6 +53,10 @@ struct Uniforms {
+     ormMapOn: f32,
+     // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
+     spring: f32,
++    // Reviewer switch: how much the alpha grows per mip level.
++    boost: f32,
++    // Reviewer switch: 1 centres the coverage fade on the cutoff.
++    centre: f32,
+ }
+ 
+ // <wind-steady>
+@@ -471,11 +475,13 @@ fn surface(input: SurfaceInput) -> Surface {
+     let duv2 = dpdy(input.uv);
+     // A cut-out's alpha thins in the smaller mip levels, so far leaves would fade away. The alpha
+     // grows with the level the texture reads, which keeps a far crown's cover.
++    let texels = vec2f(textureDimensions(colorMap, 0));
++    let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
++    let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
++    let grown = texel.a * (1.0 + material.boost * mip);
++    let grownWidth = fwidth(grown);
+     if (material.cutout > 0.5) {
+-        let texels = vec2f(textureDimensions(colorMap, 0));
+-        let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
+-        let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
+-        s.alpha = texel.a * (1.0 + 0.25 * mip);
++        s.alpha = grown + material.centre * 0.5 * grownWidth;
+     }
+     if (material.normalMapOn > 0.5) {
+         let n = s.normal;
+@@ -601,6 +607,8 @@ export function createSway(
+ 				normalMapOn: settings.normalMap ? 1 : 0,
+ 				ormMapOn: settings.ormMap ? 1 : 0,
+ 				spring: settings.spring ?? 0.45,
++				boost: 0.25,
++				centre: 0,
+ 			},
+ 		});
+ 	};
+diff --git a/packages/impostors/src/batch.ts b/packages/impostors/src/batch.ts
+index 8b9620e3a..0afb1f7cb 100644
+--- a/packages/impostors/src/batch.ts
++++ b/packages/impostors/src/batch.ts
+@@ -202,9 +202,10 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
+ 		textures: { impostorColor: options.color, impostorSurface: options.surface },
+ 		uniforms: {
+ 			cells: [atlas.columns, atlas.rows, 0, depth],
+-			picture: [options.room ?? 1, 0, 0, 0],
++			picture: [options.room ?? 1, (globalThis as { __reviewCentre?: number }).__reviewCentre ?? 0, 0, 0],
+ 		},
+ 		alphaMode: options.alphaMode ?? 'mask',
++		...((globalThis as { __reviewA2c?: boolean }).__reviewA2c === false && { alphaToCoverage: false }),
+ 		// A card is one flat quad, so a caster must draw it from either side: the shadow pass
+ 		// culls front faces of single-sided geometry and would drop the card whole.
+ 		doubleSided: true,
+diff --git a/packages/impostors/src/cards.wgsl b/packages/impostors/src/cards.wgsl
+index 655fe2f30..f3af1bcb6 100644
+--- a/packages/impostors/src/cards.wgsl
++++ b/packages/impostors/src/cards.wgsl
+@@ -244,7 +244,7 @@ fn surface(input: SurfaceInput) -> Surface {
+     let gy = dpdy(input.uv);
+     let color = cardColor(inside, input.uv, gx, gy);
+     s.baseColor = color.rgb;
+-    s.alpha = color.a;
++    s.alpha = color.a + material.picture.y * 0.5 * fwidth(color.a);
+     // Each stored normal is decoded in the tree's local frame, whose x and y lie across and up the
+     // tree and whose z points along it. The blend of the three is the tree's normal, and the tree's
+     // turn takes it to the world. The card's quad faces the eye, but the normal does not: a light
+diff --git a/tests/pages/card-pair.ts b/tests/pages/card-pair.ts
+index 470bd95a8..167d6030d 100644
+--- a/tests/pages/card-pair.ts
++++ b/tests/pages/card-pair.ts
+@@ -1,7 +1,9 @@
+ // The card check: draws one showcase plant either as its mesh or as its far card, at one pose under
+ // one sun, crops the crown and publishes its mean color, its value and its shading spread. A card
+ // that strays from its mesh reads as another tree, so the picture test compares the two.
+-// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and ?glb= for another trees file.
++// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and the sketch's ?tilt=, ?turn=, ?shadows=,
++// ?lights= and ?views=. ?side= sets the square frame's side in pixels, ?preset= its quality preset, and
++// ?pixels=on adds the plant's pixels to the result, cut to its outline, for a picture of the levels.
+ import { createEngine } from '@null3d/engine';
+ import { run } from './lib/result';
+ 
+@@ -13,6 +15,50 @@ const scale = params.get('scale') ?? '1';
+ /** A roughness for the card's light, as a query, so a species' own roughness can be tried. */
+ const roughness = params.get('roughness');
+ const WHITE = 0.0;
++/** The sketch's own queries, passed through as the page got them. */
++const forwarded = ['tilt', 'turn', 'shadows', 'lights', 'views', 'a2c', 'leafmap', 'boost', 'level', 'centre', 'pan']
++	.filter((name) => params.has(name))
++	.map((name) => `&${name}=${params.get(name)}`)
++	.join('');
++const side = Number(params.get('side')) || 1080;
++const preset = (params.get('preset') ?? 'medium') as 'low' | 'medium' | 'high' | 'ultra';
++
++/**
++ * The frame cut to the plant: the rows and columns whose pixels differ from the corner's
++ * background, with a margin, as base64 of their RGBA bytes.
++ */
++function outline(pixels: Uint8ClampedArray, width: number, height: number) {
++	const [R, G, B] = [pixels[0] as number, pixels[1] as number, pixels[2] as number];
++	let [x0, y0, x1, y1] = [width, height, -1, -1];
++	for (let y = 0; y < height; y++)
++		for (let x = 0; x < width; x++) {
++			const at = (y * width + x) * 4;
++			const off =
++				Math.abs((pixels[at] as number) - R) +
++				Math.abs((pixels[at + 1] as number) - G) +
++				Math.abs((pixels[at + 2] as number) - B);
++			if (off < 12) continue;
++			if (x < x0) x0 = x;
++			if (x > x1) x1 = x;
++			if (y < y0) y0 = y;
++			if (y > y1) y1 = y;
++		}
++	if (x1 < 0) return undefined;
++	const margin = 4;
++	[x0, y0] = [Math.max(0, x0 - margin), Math.max(0, y0 - margin)];
++	[x1, y1] = [Math.min(width - 1, x1 + margin), Math.min(height - 1, y1 + margin)];
++	const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
++	const cut = new Uint8Array(w * h * 4);
++	for (let y = 0; y < h; y++)
++		cut.set(
++			pixels.subarray(((y0 + y) * width + x0) * 4, ((y0 + y) * width + x1 + 1) * 4),
++			y * w * 4,
++		);
++	let text = '';
++	for (let i = 0; i < cut.length; i += 0x8000)
++		text += String.fromCharCode(...cut.subarray(i, i + 0x8000));
++	return { width: w, height: h, at: [x0, y0], rgba: btoa(text) };
++}
+ 
+ /** The crown's color, value and shading spread over a crop of the frame, for its green pixels. */
+ function crown(pixels: Uint8ClampedArray, width: number, height: number) {
+@@ -55,12 +101,12 @@ function crown(pixels: Uint8ClampedArray, width: number, height: number) {
+ run('card-pair', async (): Promise<Record<string, unknown>> => {
+ 	const canvas = document.querySelector('canvas');
+ 	if (!canvas) throw new Error('the page has no canvas');
+-	canvas.style.width = '1080px';
+-	canvas.style.height = '1080px';
++	canvas.style.width = `${side}px`;
++	canvas.style.height = `${side}px`;
+ 	const engine = await createEngine({
+ 		canvas,
+-		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}`,
+-		preset: 'medium',
++		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
++		preset,
+ 		stats: false,
+ 		maxPixelRatio: 1,
+ 	});
+@@ -68,8 +114,11 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
+ 	await engine.presetChecked;
+ 	await new Promise((resolve) => setTimeout(resolve, 2500));
+ 	const frame = await engine.captureFrame();
+-	const metrics = crown(frame.pixels as unknown as Uint8ClampedArray, frame.width, frame.height);
++	const pixels = frame.pixels as unknown as Uint8ClampedArray;
++	const metrics = crown(pixels, frame.width, frame.height);
++	const cut =
++		params.get('pixels') === 'on' ? outline(pixels, frame.width, frame.height) : undefined;
+ 	await engine.destroy();
+-	if (!metrics) throw new Error(`${mode} drew no crown`);
+-	return { mode, kind, dist, scale, ...metrics, white: WHITE };
++	if (!metrics && !cut) throw new Error(`${mode} drew no crown`);
++	return { mode, kind, dist, scale, ...metrics, white: WHITE, ...(cut && { cut }) };
+ });
+diff --git a/tests/pages/sketches/card-pair-sketch.ts b/tests/pages/sketches/card-pair-sketch.ts
+index 5214df8c9..fe4b2d4bf 100644
+--- a/tests/pages/sketches/card-pair-sketch.ts
++++ b/tests/pages/sketches/card-pair-sketch.ts
+@@ -6,6 +6,7 @@ import { createWind } from '@null3d/wind';
+ import { partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
+ import { createSway } from '../../../examples/lib/sway';
+ import { loadPlantCard, type PlantKind } from '../../../examples/showcase/island/models';
++import { atlasTextures, impostorAtlases, pineArrays } from '../../../examples/impostors/forest';
+ 
+ /** The crown's height above the foot, for the plants the check draws. */
+ const CROWN_HEIGHT: Record<string, number> = {
+@@ -13,6 +14,7 @@ const CROWN_HEIGHT: Record<string, number> = {
+ 	'stone-pine': 8,
+ 	olive: 4,
+ 	'holm-oak': 6,
++	'demo-pine': 0.5,
+ };
+ /** How each plant sways, as the trees file gives it. */
+ const SWAY: Record<string, { sway: number; stiffness: number; rustle: number }> = {
+@@ -25,7 +27,7 @@ const SWAY: Record<string, { sway: number; stiffness: number; rustle: number }>
+ const params = new URL(import.meta.url).searchParams;
+ /** A query's number, or the fallback when it is missing or not a number. */
+ const number = (name: string, fallback: number): number => {
+-	const value = Number(params.get(name));
++	const value = params.has(name) ? Number(params.get(name)) : Number.NaN;
+ 	return Number.isFinite(value) ? value : fallback;
+ };
+ const kind = (params.get('kind') ?? 'stone-pine') as PlantKind;
+@@ -34,23 +36,36 @@ const distance = number('dist', 150);
+ const size = number('scale', 1);
+ /** The roughness that the card lights with, or the bake's when the query gives none. */
+ const roughness = params.has('roughness') ? number('roughness', 1) : undefined;
++/** Reviewer's switches: camera turn and tilt, shadows, lights, card views and coverage fade, leaf map, boost and level. */
++const turn = (number('turn', 45) * Math.PI) / 180;
++const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefined;
++const shadows = params.get('shadows') === 'on';
++const lit = params.get('lights') !== 'off';
++const views = Number(params.get('views'));
++const a2c = params.get('a2c') !== 'off';
++const leafMap = params.get('leafmap');
++const boost = params.get('boost') !== 'off';
++const level = params.get('level');
++const centre = params.get('centre') === 'on' ? 1 : 0;
++/** Reviewer's switch: the camera and its target move sideways by this many meters, so the crown moves on the screen. */
++const pan = number('pan', 0);
+ /** The file that holds this plant: the oleander is in the shrubs file, the rest in the trees file. */
+ const glb = `/samples/sources/showcase/island/${kind === 'oleander' ? 'shrubs' : 'trees'}.glb`;
+ 
+ function poseFor(camera: Camera, crownY: number): void {
+-	camera.setPosition(
+-		Math.cos(0.785) * distance,
+-		crownY + Math.sin(0.524) * distance,
+-		Math.sin(0.785) * distance,
+-	);
+-	camera.lookAt(0, crownY, 0);
++	const across = tilt === undefined ? distance : Math.cos(tilt) * distance;
++	const rise = tilt === undefined ? Math.sin(0.524) * distance : Math.sin(tilt) * distance;
++	const sideX = -Math.sin(turn) * pan;
++	const sideZ = Math.cos(turn) * pan;
++	camera.setPosition(Math.cos(turn) * across + sideX, crownY + rise, Math.sin(turn) * across + sideZ);
++	camera.lookAt(sideX, crownY, sideZ);
+ }
+ 
+ export default defineSketch(async (ctx) => {
+ 	const { scene, quality, assets } = ctx;
+ 	scene.setBackground('#8fa6b8');
+-	scene.createAmbientLight({ intensity: 1.6 });
+-	scene.createDirectionalLight({ intensity: 2.6, castShadows: false });
++	scene.createAmbientLight({ intensity: lit ? 1.6 : 0 });
++	scene.createDirectionalLight({ intensity: lit ? 2.6 : 0, castShadows: shadows });
+ 	quality.set({
+ 		minRenderScale: 1,
+ 		maxRenderScale: 1,
+@@ -62,11 +77,40 @@ export default defineSketch(async (ctx) => {
+ 	const camera = scene.createPerspectiveCamera({ fov: 45, near: 0.3, far: 4000 });
+ 	poseFor(camera, crownY);
+ 	scene.setActiveCamera(camera);
++	if (kind === 'demo-pine') {
++		// Reviewer's switch: the far-cards demo's code-made pine, its mesh with the demo's material,
++		// or its card from the demo's own bake.
++		(globalThis as { __reviewA2c?: boolean }).__reviewA2c = a2c;
++		(globalThis as { __reviewCentre?: number }).__reviewCentre = centre;
++		if (mode === 'card') {
++			const picture = impostorAtlases();
++			const { color, surface } = atlasTextures(ctx.textures, picture);
++			createImpostors(ctx, {
++				color,
++				surface,
++				atlas: picture.atlas,
++				positions: [0, 0, 0],
++				size: [picture.size[0] * size, picture.size[1] * size],
++				room: picture.room,
++				depth: picture.depth * size,
++				roughness: picture.roughness,
++				alphaMode: 'mask',
++			});
++		} else {
++			const material = ctx.materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true });
++			const mesh = scene.createMesh({ mesh: ctx.geometry.fromArrays(pineArrays(0)), material });
++			mesh.setScale(size, size, size);
++		}
++		ctx.page.post('ready', { kind, mode, distance });
++		return { onUpdate() {} };
++	}
+ 	if (mode === 'card') {
+ 		// The card that the scene's far copies draw: the atlases that the build baked from this plant.
+ 		const card = await loadPlantCard(ctx, kind === 'oleander' ? 'shrubs' : 'trees', kind);
+ 		if (!card) throw new Error(`the samples hold no baked card for ${kind}`);
+-		createImpostors(ctx, {
++		(globalThis as { __reviewA2c?: boolean }).__reviewA2c = a2c;
++		(globalThis as { __reviewCentre?: number }).__reviewCentre = centre;
++		const cards = createImpostors(ctx, {
+ 			color: card.color,
+ 			surface: card.surface,
+ 			atlas: card.atlas,
+@@ -74,15 +118,17 @@ export default defineSketch(async (ctx) => {
+ 			size: [card.size[0] * size, card.size[1] * size],
+ 			room: card.room,
+ 			depth: card.depth,
+-			castShadows: false,
++			castShadows: shadows,
++			receiveShadows: shadows,
+ 			roughness: roughness ?? card.roughness,
+ 		});
++		if (views === 1) cards.setViews(1);
+ 		ctx.page.post('ready', { kind, mode, distance });
+ 		return { onUpdate() {} };
+ 	}
+ 	const prefab = await assets.loadGltf(glb);
+ 	const part = partsOf(prefab);
+-	const model = {
++	const model: { wood: ReturnType<typeof part>; leaves: ReturnType<typeof part> } = {
+ 		wood: part(`${kind}-wood`),
+ 		leaves: part(`${kind}-leaves`),
+ 	};
+@@ -90,19 +136,32 @@ export default defineSketch(async (ctx) => {
+ 	// card replaces there. The file's own coarsest level never draws in the scene.
+ 	for (const part of [model.wood, model.leaves]) {
+ 		const levels = part.mesh.levels;
+-		if (levels.length > 0)
++		if (level === '0') {
++			if (levels.length > 0) part.mesh.setLevels([]);
++		} else if (levels.length > 0)
+ 			part.mesh.setLevels(
+ 				levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
+ 				{ fade: false },
+ 			);
+ 	}
++	if (leafMap) {
++		const map = await assets.loadTexture(`/tests/pages/cover/${kind}-leaves-${leafMap}.ktx2`, {
++			colorSpace: 'srgb',
++			wrap: 'repeat',
++		});
++		model.leaves = { ...model.leaves, maps: { ...model.leaves.maps, map } };
++	}
+ 	const wind = createWind(ctx, { camera, box: 160, grid: 64 });
+ 	const sway = createSway(ctx, { wind });
+ 	const stands = [{ x: 0, y: 0, z: 0, yaw: 0, size }];
+ 	const look = SWAY[kind] ?? { sway: 0.02, stiffness: 2, rustle: 0.02 };
+ 	const bark = { ...look, rustle: 0, roughness: 1 };
+ 	standPart(ctx, model.wood, stands, swayingPart(sway, model.wood, bark, false));
+-	standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
++	const leavesMaterial = swayingPart(sway, model.leaves, look, true);
++	const tune = leavesMaterial as unknown as { setUniform(name: string, value: number): void };
++	if (!boost) tune.setUniform('boost', 0);
++	tune.setUniform('centre', centre);
++	standPart(ctx, model.leaves, stands, leavesMaterial);
+ 	ctx.page.post('ready', { kind, mode, distance });
+ 	return { onUpdate() {} };
+ });
+diff --git a/tools/samples/manifest.json b/tools/samples/manifest.json
+index 7ec2d267f..94f47e5c9 100644
+--- a/tools/samples/manifest.json
++++ b/tools/samples/manifest.json
+@@ -5788,73 +5788,73 @@
+ 			"files": [
+ 				{
+ 					"path": "sources/showcase/island/cypress-card-color.png",
+-					"bytes": 312113,
+-					"sha256": "00fd8d227ef2130ab3603f42792ab29465a48aa846ca81b63ea22a4d7e75e61f"
++					"bytes": 304988,
++					"sha256": "d06b6a255905b3cf65ae367ff05de00a9b549f9004d69a096d417c85979a3a9b"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/cypress-card-surface.png",
+-					"bytes": 458101,
+-					"sha256": "fd5630253601182b5597c68e73a9a401e31e080a646e6b30a6f11b218ce98a67"
++					"bytes": 483243,
++					"sha256": "a688d80ac532f343fa337c9596072d1ab646ab3760d95a9ec4636f3d1bcc2891"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/holm-oak-card-color.png",
+-					"bytes": 194067,
+-					"sha256": "89bfe7ab0a7b0ee37e4342fe67f1ac4543bcc6b22ddccdf7b6de8d0ad5e20908"
++					"bytes": 212150,
++					"sha256": "88a28c41f17cd5d7b2b367465e34e6aa493681e7ccfbe44abe1df873db2a87f2"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/holm-oak-card-surface.png",
+-					"bytes": 299626,
+-					"sha256": "6bb332206e89285468ca9eddb9daee03f9e23258da48f02bceda8e30ab3d586c"
++					"bytes": 372314,
++					"sha256": "9a9ff76b5d285150429394275803201e9ada8287850a5aa924b3fd57e8621ce5"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/oleander-card-color.png",
+-					"bytes": 190493,
+-					"sha256": "cfc0e7d834356b902321d41c2dbbb50a47aab8d34c6cc049721d92ac7b27149f"
++					"bytes": 275024,
++					"sha256": "8b24e344039879e108b6b11cacd3851bc93bbbffebd02bd880e03f33576b42f1"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/oleander-card-surface.png",
+-					"bytes": 280599,
+-					"sha256": "b3ac06f555ef60d82f3ef3e02328b4e1f313bd11d42891b241d6e73661b3493a"
++					"bytes": 344312,
++					"sha256": "b420ec6ae44980f0231d2c58dccf328da089deccd7f768181eb57fdc5dc6dde3"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/olive-card-color.png",
+-					"bytes": 151701,
+-					"sha256": "3ba4d29f03b0099bebbefa7fc55303abb009b9c4f62623a75e7a1e6de8f1641e"
++					"bytes": 208212,
++					"sha256": "c6c112435fd301afccc51e312215478f4cae1e2701d2e475a0e515b496dd7942"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/olive-card-surface.png",
+-					"bytes": 201207,
+-					"sha256": "3dbb81a4018e18211b166a6b999c5771ea9c9be2b8d91bb8791d044ac1b55416"
++					"bytes": 269770,
++					"sha256": "a5bb766645776f4113db2d2dd4ab21923f72d43e42a319b01f90aa6ce2e0abbd"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/shrubs-cards.json",
+-					"bytes": 210,
+-					"sha256": "c8091055c4af3a5f844c7b785f3a14bb2b64d0710d658eae9c4643ce834b095c"
++					"bytes": 246,
++					"sha256": "a1c4af2433fb5a85a72a57ef0c755d48f12d0626c6f0c9db72f5033647716b38"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/shrubs.glb",
+-					"bytes": 226160,
+-					"sha256": "0caa7f22f5dc70dedbd90d63a623929e6204221911d9a21800f74df3e5bfb932"
++					"bytes": 198956,
++					"sha256": "5c0cdb0bf481d9d7fe4f7790217a9531bb397fc7ce41047df8570e321fc3a463"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/stone-pine-card-color.png",
+-					"bytes": 135130,
+-					"sha256": "467efc3997cb655074e93c57360e62eccccf34890904363ccc52dc98aabdfa52"
++					"bytes": 139754,
++					"sha256": "8c1ab68417d707d48a3fd8ecf285d6687ccbbfca08e575a76411fe04d640a515"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/stone-pine-card-surface.png",
+-					"bytes": 180366,
+-					"sha256": "105485fed150dc834712d15be61e3a649620c259120b8003c25bac56f80eb097"
++					"bytes": 222442,
++					"sha256": "a664c06ba2f1b3a68f95edad5c9cb6d97d4cd368df7f35b730543489ca439d5b"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/trees-cards.json",
+-					"bytes": 654,
+-					"sha256": "dc98516989103a83934f353866a44f1a8d9e7917a1647ee2f3ff307e1981ab20"
++					"bytes": 793,
++					"sha256": "a7d3c3307bf363ba9c22db93aeb2adb9ba162f813fd60bf37feaac074ce30bc3"
+ 				},
+ 				{
+ 					"path": "sources/showcase/island/trees.glb",
+-					"bytes": 1506068,
+-					"sha256": "2efa2a9d47fb7df649beb882b976a7a567b7f06d34d4d0b00f5f81e948b9d31c"
++					"bytes": 1387508,
++					"sha256": "5d574446456941dca861fa80fbe4fd0088ed07842952a177b492cc58dd44b9b9"
+ 				}
+ 			]
+ 		},

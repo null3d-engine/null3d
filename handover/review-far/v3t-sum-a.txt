@@ -1,0 +1,18 @@
+== cards v3-tilt0-unlit against v3t-high-tilt0: narrow-lens target | near crown | near against target; linear (sRGB)
+stone-pine 260 m [4 turns] +4.1 (+0.4) | -7.3 (-10.2) | +13.1 (+12.6)  target by turn 45:+0.8 135:+3.4 225:+5.2 315:+6.9
+olive      260 m [4 turns] +2.3 (-1.9) | +0.7 (-3.4) | +1.6 (+1.6)  target by turn 45:+2.9 135:+2.2 225:+2.5 315:+1.6
+holm-oak   260 m [4 turns] +0.6 (-0.9) | -1.7 (-3.1) | +2.4 (+2.3)  target by turn 45:+0.5 135:+0.4 225:+1.1 315:+0.3
+cypress    260 m [4 turns] +1.2 (+0.1) | +0.4 (-0.7) | +0.8 (+0.9)  target by turn 45:+1.6 135:+0.5 225:+1.3 315:+1.3
+oleander   70 m [4 turns] +2.6 (+0.8) | -1.3 (-3.0) | +3.9 (+3.9)  target by turn 45:+0.7 135:+0.0 225:+4.7 315:+4.9
+== cards v3-high-unlit against v3t-high-tilt8: narrow-lens target | near crown | near against target; linear (sRGB)
+stone-pine 260 m [4 turns] -4.6 (-7.9) | -2.2 (-5.2) | -2.1 (-2.6)  target by turn 45:-8.1 135:+2.0 225:-1.6 315:-10.7
+olive      260 m [4 turns] +2.4 (-1.2) | +1.6 (-1.8) | +0.9 (+0.8)  target by turn 45:+2.6 135:+0.8 225:+1.5 315:+4.9
+holm-oak   260 m [4 turns] -0.0 (-1.4) | -2.7 (-4.1) | +2.8 (+2.9)  target by turn 45:+1.1 135:+0.8 225:-0.7 315:-1.3
+cypress    260 m [4 turns] +1.3 (+0.2) | +2.5 (+1.4) | -1.2 (-1.2)  target by turn 45:+2.1 135:+0.6 225:+1.1 315:+1.4
+oleander   70 m [4 turns] +4.1 (+2.0) | +4.7 (+2.4) | -0.6 (-0.5)  target by turn 45:+1.6 135:+1.1 225:+7.0 315:+6.6
+== cards v3-tilt20-unlit against v3t-high-tilt20: narrow-lens target | near crown | near against target; linear (sRGB)
+stone-pine 260 m [4 turns] -23.0 (-27.9) | -19.4 (-25.0) | -4.3 (-3.8)  target by turn 45:-21.9 135:-20.6 225:-23.3 315:-26.0
+olive      260 m [4 turns] +1.3 (-3.6) | +0.5 (-4.4) | +0.9 (+0.9)  target by turn 45:+3.3 135:-2.8 225:-2.9 315:+7.7
+holm-oak   260 m [4 turns] -0.8 (-2.7) | -3.4 (-5.4) | +2.7 (+2.9)  target by turn 45:+0.2 135:+1.2 225:-2.3 315:-2.2
+cypress    260 m [4 turns] +1.8 (-0.9) | +6.2 (+3.6) | -4.2 (-4.3)  target by turn 45:+3.1 135:+2.1 225:+0.5 315:+1.5
+oleander   70 m [4 turns] +1.2 (-3.0) | +12.2 (+7.6) | -9.8 (-9.8)  target by turn 45:-4.7 135:+0.3 225:+5.3 315:+3.8

@@ -1,0 +1,342 @@
+diff --git a/examples/lib/sway.ts b/examples/lib/sway.ts
+index 988107454..a9309c7b6 100644
+--- a/examples/lib/sway.ts
++++ b/examples/lib/sway.ts
+@@ -53,6 +53,10 @@ struct Uniforms {
+     ormMapOn: f32,
+     // The plant's own swing after a long gust, in hertz, and 0 for a plant that follows the air.
+     spring: f32,
++    // Reviewer switch: how much the alpha grows per mip level.
++    boost: f32,
++    // Reviewer switch: 1 centres the coverage fade on the cutoff.
++    centre: f32,
+ }
+ 
+ // <wind-steady>
+@@ -471,11 +475,13 @@ fn surface(input: SurfaceInput) -> Surface {
+     let duv2 = dpdy(input.uv);
+     // A cut-out's alpha thins in the smaller mip levels, so far leaves would fade away. The alpha
+     // grows with the level the texture reads, which keeps a far crown's cover.
++    let texels = vec2f(textureDimensions(colorMap, 0));
++    let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
++    let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
++    let grown = texel.a * (1.0 + material.boost * mip);
++    let grownWidth = fwidth(grown);
+     if (material.cutout > 0.5) {
+-        let texels = vec2f(textureDimensions(colorMap, 0));
+-        let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
+-        let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
+-        s.alpha = texel.a * (1.0 + 0.25 * mip);
++        s.alpha = grown + material.centre * 0.5 * grownWidth;
+     }
+     if (material.normalMapOn > 0.5) {
+         let n = s.normal;
+@@ -601,6 +607,8 @@ export function createSway(
+ 				normalMapOn: settings.normalMap ? 1 : 0,
+ 				ormMapOn: settings.ormMap ? 1 : 0,
+ 				spring: settings.spring ?? 0.45,
++				boost: 0.25,
++				centre: 0,
+ 			},
+ 		});
+ 	};
+diff --git a/packages/impostors/src/batch.ts b/packages/impostors/src/batch.ts
+index 8b9620e3a..0afb1f7cb 100644
+--- a/packages/impostors/src/batch.ts
++++ b/packages/impostors/src/batch.ts
+@@ -202,9 +202,10 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
+ 		textures: { impostorColor: options.color, impostorSurface: options.surface },
+ 		uniforms: {
+ 			cells: [atlas.columns, atlas.rows, 0, depth],
+-			picture: [options.room ?? 1, 0, 0, 0],
++			picture: [options.room ?? 1, (globalThis as { __reviewCentre?: number }).__reviewCentre ?? 0, 0, 0],
+ 		},
+ 		alphaMode: options.alphaMode ?? 'mask',
++		...((globalThis as { __reviewA2c?: boolean }).__reviewA2c === false && { alphaToCoverage: false }),
+ 		// A card is one flat quad, so a caster must draw it from either side: the shadow pass
+ 		// culls front faces of single-sided geometry and would drop the card whole.
+ 		doubleSided: true,
+diff --git a/packages/impostors/src/cards.wgsl b/packages/impostors/src/cards.wgsl
+index f6adc92ca..23a5afc88 100644
+--- a/packages/impostors/src/cards.wgsl
++++ b/packages/impostors/src/cards.wgsl
+@@ -241,7 +241,7 @@ fn surface(input: SurfaceInput) -> Surface {
+     let gy = dpdy(input.uv);
+     let color = cardColor(inside, input.uv, gx, gy);
+     s.baseColor = color.rgb;
+-    s.alpha = color.a;
++    s.alpha = color.a + material.picture.y * 0.5 * fwidth(color.a);
+     // Each stored normal is decoded in the tree's local frame, whose x and y lie across and up the
+     // tree and whose z points along it. The blend of the three is the tree's normal, and the tree's
+     // turn takes it to the world. The card's quad faces the eye, but the normal does not: a light
+diff --git a/tests/pages/card-pair.ts b/tests/pages/card-pair.ts
+index 470bd95a8..128e7eb49 100644
+--- a/tests/pages/card-pair.ts
++++ b/tests/pages/card-pair.ts
+@@ -1,7 +1,9 @@
+ // The card check: draws one showcase plant either as its mesh or as its far card, at one pose under
+ // one sun, crops the crown and publishes its mean color, its value and its shading spread. A card
+ // that strays from its mesh reads as another tree, so the picture test compares the two.
+-// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and ?glb= for another trees file.
++// ?mode=mesh or card, ?kind=, ?dist=, ?scale=, and the sketch's ?tilt=, ?turn=, ?shadows=,
++// ?lights= and ?views=. ?side= sets the square frame's side in pixels, ?preset= its quality preset, and
++// ?pixels=on adds the plant's pixels to the result, cut to its outline, for a picture of the levels.
+ import { createEngine } from '@null3d/engine';
+ import { run } from './lib/result';
+ 
+@@ -13,6 +15,50 @@ const scale = params.get('scale') ?? '1';
+ /** A roughness for the card's light, as a query, so a species' own roughness can be tried. */
+ const roughness = params.get('roughness');
+ const WHITE = 0.0;
++/** The sketch's own queries, passed through as the page got them. */
++const forwarded = ['tilt', 'turn', 'shadows', 'lights', 'views', 'a2c', 'leafmap', 'boost', 'level', 'centre', 'pan', 'shadist', 'fov']
++	.filter((name) => params.has(name))
++	.map((name) => `&${name}=${params.get(name)}`)
++	.join('');
++const side = Number(params.get('side')) || 1080;
++const preset = (params.get('preset') ?? 'medium') as 'low' | 'medium' | 'high' | 'ultra';
++
++/**
++ * The frame cut to the plant: the rows and columns whose pixels differ from the corner's
++ * background, with a margin, as base64 of their RGBA bytes.
++ */
++function outline(pixels: Uint8ClampedArray, width: number, height: number) {
++	const [R, G, B] = [pixels[0] as number, pixels[1] as number, pixels[2] as number];
++	let [x0, y0, x1, y1] = [width, height, -1, -1];
++	for (let y = 0; y < height; y++)
++		for (let x = 0; x < width; x++) {
++			const at = (y * width + x) * 4;
++			const off =
++				Math.abs((pixels[at] as number) - R) +
++				Math.abs((pixels[at + 1] as number) - G) +
++				Math.abs((pixels[at + 2] as number) - B);
++			if (off < 12) continue;
++			if (x < x0) x0 = x;
++			if (x > x1) x1 = x;
++			if (y < y0) y0 = y;
++			if (y > y1) y1 = y;
++		}
++	if (x1 < 0) return undefined;
++	const margin = 4;
++	[x0, y0] = [Math.max(0, x0 - margin), Math.max(0, y0 - margin)];
++	[x1, y1] = [Math.min(width - 1, x1 + margin), Math.min(height - 1, y1 + margin)];
++	const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
++	const cut = new Uint8Array(w * h * 4);
++	for (let y = 0; y < h; y++)
++		cut.set(
++			pixels.subarray(((y0 + y) * width + x0) * 4, ((y0 + y) * width + x1 + 1) * 4),
++			y * w * 4,
++		);
++	let text = '';
++	for (let i = 0; i < cut.length; i += 0x8000)
++		text += String.fromCharCode(...cut.subarray(i, i + 0x8000));
++	return { width: w, height: h, at: [x0, y0], rgba: btoa(text) };
++}
+ 
+ /** The crown's color, value and shading spread over a crop of the frame, for its green pixels. */
+ function crown(pixels: Uint8ClampedArray, width: number, height: number) {
+@@ -55,12 +101,12 @@ function crown(pixels: Uint8ClampedArray, width: number, height: number) {
+ run('card-pair', async (): Promise<Record<string, unknown>> => {
+ 	const canvas = document.querySelector('canvas');
+ 	if (!canvas) throw new Error('the page has no canvas');
+-	canvas.style.width = '1080px';
+-	canvas.style.height = '1080px';
++	canvas.style.width = `${side}px`;
++	canvas.style.height = `${side}px`;
+ 	const engine = await createEngine({
+ 		canvas,
+-		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}`,
+-		preset: 'medium',
++		sketch: `/tests/pages/sketches/card-pair-sketch.ts?kind=${kind}&mode=${mode}&dist=${dist}&scale=${scale}${roughness ? `&roughness=${roughness}` : ''}${forwarded}`,
++		preset,
+ 		stats: false,
+ 		maxPixelRatio: 1,
+ 	});
+@@ -68,8 +114,11 @@ run('card-pair', async (): Promise<Record<string, unknown>> => {
+ 	await engine.presetChecked;
+ 	await new Promise((resolve) => setTimeout(resolve, 2500));
+ 	const frame = await engine.captureFrame();
+-	const metrics = crown(frame.pixels as unknown as Uint8ClampedArray, frame.width, frame.height);
++	const pixels = frame.pixels as unknown as Uint8ClampedArray;
++	const metrics = crown(pixels, frame.width, frame.height);
++	const cut =
++		params.get('pixels') === 'on' ? outline(pixels, frame.width, frame.height) : undefined;
+ 	await engine.destroy();
+-	if (!metrics) throw new Error(`${mode} drew no crown`);
+-	return { mode, kind, dist, scale, ...metrics, white: WHITE };
++	if (!metrics && !cut) throw new Error(`${mode} drew no crown`);
++	return { mode, kind, dist, scale, ...metrics, white: WHITE, ...(cut && { cut }) };
+ });
+diff --git a/tests/pages/sketches/card-pair-sketch.ts b/tests/pages/sketches/card-pair-sketch.ts
+index 959f86955..9422fde46 100644
+--- a/tests/pages/sketches/card-pair-sketch.ts
++++ b/tests/pages/sketches/card-pair-sketch.ts
+@@ -6,6 +6,7 @@ import { createWind } from '@null3d/wind';
+ import { partsOf, standPart, swayingPart } from '../../../examples/lib/blender-models';
+ import { createSway } from '../../../examples/lib/sway';
+ import { loadPlantCard, type PlantKind } from '../../../examples/showcase/island/models';
++import { atlasTextures, impostorAtlases, pineArrays } from '../../../examples/impostors/forest';
+ 
+ /** The crown's height above the foot, for the plants the check draws. */
+ const CROWN_HEIGHT: Record<string, number> = {
+@@ -13,6 +14,7 @@ const CROWN_HEIGHT: Record<string, number> = {
+ 	'stone-pine': 8,
+ 	olive: 4,
+ 	'holm-oak': 6,
++	'demo-pine': 0.5,
+ };
+ /** How each plant sways, as the trees file gives it. */
+ const SWAY: Record<string, { sway: number; stiffness: number; rustle: number }> = {
+@@ -34,23 +36,43 @@ const distance = number('dist', 150);
+ const size = number('scale', 1);
+ /** The roughness that the card lights with, or the bake's when the query gives none. */
+ const roughness = params.has('roughness') ? number('roughness', 1) : undefined;
++/** Reviewer's switches: camera turn and tilt, shadows, lights, card views and coverage fade, leaf map, boost and level. */
++const turn = (number('turn', 45) * Math.PI) / 180;
++const tilt = params.has('tilt') ? (number('tilt', 0) * Math.PI) / 180 : undefined;
++const shadows = params.get('shadows') === 'on';
++const lit = params.get('lights') !== 'off';
++const views = Number(params.get('views'));
++const a2c = params.get('a2c') !== 'off';
++const leafMap = params.get('leafmap');
++const boost = params.get('boost') !== 'off';
++const level = params.get('level');
++const centre = params.get('centre') === 'on' ? 1 : 0;
++/** Reviewer's switch: the camera and its target move sideways by this many meters, so the crown moves on the screen. */
++const pan = number('pan', 0);
++/** Reviewer's switches: the sun's shadow reach in meters with the Island's biases (0 keeps the default), and the lens's vertical angle in degrees. */
++const shadowReach = number('shadist', 0);
++const fov = number('fov', 45);
+ /** The file that holds this plant: the oleander is in the shrubs file, the rest in the trees file. */
+ const glb = `/samples/sources/showcase/island/${kind === 'oleander' ? 'shrubs' : 'trees'}.glb`;
+ 
+ function poseFor(camera: Camera, crownY: number): void {
+-	camera.setPosition(
+-		Math.cos(0.785) * distance,
+-		crownY + Math.sin(0.524) * distance,
+-		Math.sin(0.785) * distance,
+-	);
+-	camera.lookAt(0, crownY, 0);
++	const across = tilt === undefined ? distance : Math.cos(tilt) * distance;
++	const rise = tilt === undefined ? Math.sin(0.524) * distance : Math.sin(tilt) * distance;
++	const sideX = -Math.sin(turn) * pan;
++	const sideZ = Math.cos(turn) * pan;
++	camera.setPosition(Math.cos(turn) * across + sideX, crownY + rise, Math.sin(turn) * across + sideZ);
++	camera.lookAt(sideX, crownY, sideZ);
+ }
+ 
+ export default defineSketch(async (ctx) => {
+ 	const { scene, quality, assets } = ctx;
+ 	scene.setBackground('#8fa6b8');
+-	scene.createAmbientLight({ intensity: 1.6 });
+-	scene.createDirectionalLight({ intensity: 2.6, castShadows: false });
++	scene.createAmbientLight({ intensity: lit ? 1.6 : 0 });
++	scene.createDirectionalLight({
++		intensity: lit ? 2.6 : 0,
++		castShadows: shadows,
++		...(shadowReach > 0 ? { shadow: { distance: shadowReach, normalBias: 1, bias: 1, contactDistance: 0.25 } } : {}),
++	});
+ 	quality.set({
+ 		minRenderScale: 1,
+ 		maxRenderScale: 1,
+@@ -59,14 +81,43 @@ export default defineSketch(async (ctx) => {
+ 		lodFade: false,
+ 	});
+ 	const crownY = (CROWN_HEIGHT[kind] ?? 6) * size;
+-	const camera = scene.createPerspectiveCamera({ fov: 45, near: 0.3, far: 4000 });
++	const camera = scene.createPerspectiveCamera({ fov, near: 0.3, far: 4000 });
+ 	poseFor(camera, crownY);
+ 	scene.setActiveCamera(camera);
++	if (kind === 'demo-pine') {
++		// Reviewer's switch: the far-cards demo's code-made pine, its mesh with the demo's material,
++		// or its card from the demo's own bake.
++		(globalThis as { __reviewA2c?: boolean }).__reviewA2c = a2c;
++		(globalThis as { __reviewCentre?: number }).__reviewCentre = centre;
++		if (mode === 'card') {
++			const picture = impostorAtlases();
++			const { color, surface } = atlasTextures(ctx.textures, picture);
++			createImpostors(ctx, {
++				color,
++				surface,
++				atlas: picture.atlas,
++				positions: [0, 0, 0],
++				size: [picture.size[0] * size, picture.size[1] * size],
++				room: picture.room,
++				depth: picture.depth * size,
++				roughness: picture.roughness,
++				alphaMode: 'mask',
++			});
++		} else {
++			const material = ctx.materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true });
++			const mesh = scene.createMesh({ mesh: ctx.geometry.fromArrays(pineArrays(0)), material });
++			mesh.setScale(size, size, size);
++		}
++		ctx.page.post('ready', { kind, mode, distance });
++		return { onUpdate() {} };
++	}
+ 	if (mode === 'card') {
+ 		// The card that the scene's far copies draw: the atlases that the build baked from this plant.
+ 		const card = await loadPlantCard(ctx, kind === 'oleander' ? 'shrubs' : 'trees', kind);
+ 		if (!card) throw new Error(`the samples hold no baked card for ${kind}`);
+-		createImpostors(ctx, {
++		(globalThis as { __reviewA2c?: boolean }).__reviewA2c = a2c;
++		(globalThis as { __reviewCentre?: number }).__reviewCentre = centre;
++		const cards = createImpostors(ctx, {
+ 			color: card.color,
+ 			surface: card.surface,
+ 			atlas: card.atlas,
+@@ -74,15 +125,17 @@ export default defineSketch(async (ctx) => {
+ 			size: [card.size[0] * size, card.size[1] * size],
+ 			room: card.room,
+ 			depth: card.depth,
+-			castShadows: false,
++			castShadows: shadows,
++			receiveShadows: shadows,
+ 			roughness: roughness ?? card.roughness,
+ 		});
++		if (views === 1) cards.setViews(1);
+ 		ctx.page.post('ready', { kind, mode, distance });
+ 		return { onUpdate() {} };
+ 	}
+ 	const prefab = await assets.loadGltf(glb);
+ 	const part = partsOf(prefab);
+-	const model = {
++	const model: { wood: ReturnType<typeof part>; leaves: ReturnType<typeof part> } = {
+ 		wood: part(`${kind}-wood`),
+ 		leaves: part(`${kind}-leaves`),
+ 	};
+@@ -90,19 +143,32 @@ export default defineSketch(async (ctx) => {
+ 	// card replaces there. The file's own coarsest level never draws in the scene.
+ 	for (const part of [model.wood, model.leaves]) {
+ 		const levels = part.mesh.levels;
+-		if (levels.length > 0)
++		if (level === '0') {
++			if (levels.length > 0) part.mesh.setLevels([]);
++		} else if (levels.length > 0)
+ 			part.mesh.setLevels(
+ 				levels.slice(0, 2).map((level) => ({ ...level, fade: false })),
+ 				{ fade: false },
+ 			);
+ 	}
++	if (leafMap) {
++		const map = await assets.loadTexture(`/tests/pages/cover/${kind}-leaves-${leafMap}.ktx2`, {
++			colorSpace: 'srgb',
++			wrap: 'repeat',
++		});
++		model.leaves = { ...model.leaves, maps: { ...model.leaves.maps, map } };
++	}
+ 	const wind = createWind(ctx, { camera, box: 160, grid: 64 });
+ 	const sway = createSway(ctx, { wind });
+ 	const stands = [{ x: 0, y: 0, z: 0, yaw: 0, size }];
+ 	const look = SWAY[kind] ?? { sway: 0.02, stiffness: 2, rustle: 0.02 };
+ 	const bark = { ...look, rustle: 0, roughness: 1 };
+ 	standPart(ctx, model.wood, stands, swayingPart(sway, model.wood, bark, false));
+-	standPart(ctx, model.leaves, stands, swayingPart(sway, model.leaves, look, true));
++	const leavesMaterial = swayingPart(sway, model.leaves, look, true);
++	const tune = leavesMaterial as unknown as { setUniform(name: string, value: number): void };
++	if (!boost) tune.setUniform('boost', 0);
++	tune.setUniform('centre', centre);
++	standPart(ctx, model.leaves, stands, leavesMaterial);
+ 	ctx.page.post('ready', { kind, mode, distance });
+ 	return { onUpdate() {} };
+ });
