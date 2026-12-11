@@ -3,8 +3,8 @@
 // draws one row of four rgba32uint texels per case, and the page compares the bits it reads back
 // with the TypeScript references of `lib/shader-library-cases.ts`. The values are numbers, not an
 // image, so the page reads them straight from the GPU objects it made. The page binds three.js's
-// table of specular terms where the engine binds it, in the texture of a material's custom values
-// at binding 2, for `lighting::dfg_lut`.
+// table of specular terms where the engine binds it, for `lighting::dfg_lut`: in the texture of a
+// material's custom values on WebGPU, and in the material table on WebGL2.
 //
 // The test shader has one variant per library module, and the page draws each variant over the
 // rows of its module's cases. A variant that does not compile, link or build a pipeline is a
@@ -39,6 +39,8 @@ const RESULT_TEXELS = RESULT_VALUES / 4;
 const COPY_ROW_ALIGNMENT = 256;
 /** The frame group's binding of the texture that holds a material's custom values. */
 const CUSTOM_VALUES_BINDING = 2;
+/** The frame group's binding of the material table, which holds the split-sum table on WebGL2. */
+const MATERIALS_BINDING = 1;
 
 /**
  * The test shader's variants, by name: one for each library module, and one more where a module's
@@ -310,11 +312,11 @@ function linkProgram(gl: WebGL2RenderingContext, vertex: string, fragment: strin
 /** Links a module's program, makes it current, and points its samplers at their units. */
 function useProgram(gl: WebGL2RenderingContext, glsl: GlslProgram): void {
 	const program = linkProgram(gl, glsl.vertex.source, glsl.fragment.source);
-	// The cases go in unit 0 and the texture of a material's custom values in unit 1.
+	// The cases go in unit 0 and the texture of the split-sum table in unit 1.
 	for (const texture of glsl.fragment.textures)
 		gl.uniform1i(
 			gl.getUniformLocation(program, texture.name),
-			texture.binding === CUSTOM_VALUES_BINDING ? 1 : 0,
+			texture.binding === CUSTOM_VALUES_BINDING || texture.binding === MATERIALS_BINDING ? 1 : 0,
 		);
 }
 
@@ -357,8 +359,8 @@ function runWebGL2(cases: readonly Case[], input: Uint32Array): Drawn {
 		gl.UNSIGNED_INT,
 		withProbeRow(input),
 	);
-	// The split-sum table sits in the texture of a material's custom values, in the columns after a
-	// material's texels, as it does on WebGPU.
+	// The split-sum table sits in the columns after a material's texels, in the material table of
+	// the WebGL2 builds as in the texture of a material's custom values on WebGPU.
 	const values = gl.createTexture();
 	gl.activeTexture(gl.TEXTURE1);
 	gl.bindTexture(gl.TEXTURE_2D, values);

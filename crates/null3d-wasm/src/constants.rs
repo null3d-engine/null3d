@@ -378,8 +378,42 @@ pub mod background_value {
     pub const MOON_POSITION: u32 = 30;
     pub const MOON_INTENSITY: u32 = 33;
     pub const STARS: u32 = 34;
+    /// The physical sky's layered clouds: 1 while they draw in place of the clouds of the five flat
+    /// keys, else 0, then the number of layers, the wind in metres a second, the direction it blows
+    /// toward in degrees, the boil, the growth and the seed.
+    pub const CLOUD_LAYERED: u32 = 35;
+    pub const CLOUD_LAYER_COUNT: u32 = 36;
+    pub const CLOUD_WIND: u32 = 37;
+    pub const CLOUD_WIND_DIRECTION: u32 = 38;
+    pub const CLOUD_BOIL: u32 = 39;
+    pub const CLOUD_GROWTH: u32 = 40;
+    pub const CLOUD_SEED: u32 = 41;
+    /// The layers, [`cloud_layer_value::COUNT`] values each, in order.
+    pub const CLOUD_LAYERS: u32 = 42;
     /// The values in the block.
-    pub const COUNT: u32 = 35;
+    pub const COUNT: u32 =
+        CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
+}
+
+/// The places of one cloud layer's values among the background's layered cloud values, from the
+/// layer's first place: its kind, then its heights and sizes in metres and its lifetime in seconds.
+pub mod cloud_layer_value {
+    /// The kind, as its place in `stratus`, `stratocumulus`, `cumulus`, `cumulonimbus`,
+    /// `altocumulus` and `cirrus`.
+    pub const KIND: u32 = 0;
+    pub const BASE: u32 = 1;
+    pub const THICKNESS: u32 = 2;
+    pub const COVERAGE: u32 = 3;
+    pub const DENSITY: u32 = 4;
+    pub const SIZE: u32 = 5;
+    pub const TOWERS: u32 = 6;
+    pub const TOP: u32 = 7;
+    pub const LIFETIME: u32 = 8;
+    pub const OPACITY: u32 = 9;
+    /// The values of one layer.
+    pub const COUNT: u32 = 10;
+    /// The most layers.
+    pub const MOST: u32 = 4;
 }
 
 /// What `setBackgroundSource` draws behind every object.
@@ -1536,7 +1570,35 @@ pub fn typescript() -> String {
                 ("MOON_POSITION", background_value::MOON_POSITION),
                 ("MOON_INTENSITY", background_value::MOON_INTENSITY),
                 ("STARS", background_value::STARS),
+                ("CLOUD_LAYERED", background_value::CLOUD_LAYERED),
+                ("CLOUD_LAYER_COUNT", background_value::CLOUD_LAYER_COUNT),
+                ("CLOUD_WIND", background_value::CLOUD_WIND),
+                (
+                    "CLOUD_WIND_DIRECTION",
+                    background_value::CLOUD_WIND_DIRECTION,
+                ),
+                ("CLOUD_BOIL", background_value::CLOUD_BOIL),
+                ("CLOUD_GROWTH", background_value::CLOUD_GROWTH),
+                ("CLOUD_SEED", background_value::CLOUD_SEED),
+                ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
                 ("COUNT", background_value::COUNT),
+            ],
+        ),
+        (
+            "CLOUD_LAYER_VALUE",
+            &[
+                ("KIND", cloud_layer_value::KIND),
+                ("BASE", cloud_layer_value::BASE),
+                ("THICKNESS", cloud_layer_value::THICKNESS),
+                ("COVERAGE", cloud_layer_value::COVERAGE),
+                ("DENSITY", cloud_layer_value::DENSITY),
+                ("SIZE", cloud_layer_value::SIZE),
+                ("TOWERS", cloud_layer_value::TOWERS),
+                ("TOP", cloud_layer_value::TOP),
+                ("LIFETIME", cloud_layer_value::LIFETIME),
+                ("OPACITY", cloud_layer_value::OPACITY),
+                ("COUNT", cloud_layer_value::COUNT),
+                ("MOST", cloud_layer_value::MOST),
             ],
         ),
         (

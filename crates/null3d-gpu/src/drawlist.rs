@@ -2356,6 +2356,14 @@ pub mod template {
     pub const BACKGROUND_CLOUDS_HISTORY: u32 = 112;
     /// [`BACKGROUND_CLOUDS_HISTORY`] for the physical sky.
     pub const BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY: u32 = 113;
+    /// The physical sky's layered clouds, drawn as [`BACKGROUND_CLOUDS_ATMOSPHERE`] is, from the
+    /// same group of layout [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), whose values
+    /// hold the layers.
+    pub const BACKGROUND_CLOUD_LAYERS: u32 = 114;
+    /// [`CLOUD_MARCH_ATMOSPHERE`] for the layered clouds.
+    pub const CLOUD_MARCH_LAYERS: u32 = 115;
+    /// [`BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY`] for the layered clouds.
+    pub const BACKGROUND_CLOUD_LAYERS_HISTORY: u32 = 116;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2394,7 +2402,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 111] = [
+    pub const NAMES: [(&str, u32); 114] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2501,6 +2509,12 @@ pub mod template {
         (
             "BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY",
             BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+        ),
+        ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
+        ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
+        (
+            "BACKGROUND_CLOUD_LAYERS_HISTORY",
+            BACKGROUND_CLOUD_LAYERS_HISTORY,
         ),
         ("SINGLE_COMPOSITE", SINGLE_COMPOSITE),
         ("SINGLE_DEPTH", SINGLE_DEPTH),
@@ -2727,6 +2741,30 @@ pub mod groups {
         ),
         (
             template::BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::BACKGROUND_CLOUD_LAYERS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::TEXTURES, layout::INSTANCES],
+            ],
+        ),
+        (
+            template::CLOUD_MARCH_LAYERS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
+                &[layout::CLOUD_HISTORY],
+            ],
+        ),
+        (
+            template::BACKGROUND_CLOUD_LAYERS_HISTORY,
             &[
                 &[layout::FRAME],
                 &[layout::CLOUDS_ATMOSPHERE],

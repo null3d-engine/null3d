@@ -2,13 +2,17 @@
 // yaws by a fixed step for a set of sketch frames, then holds, so every run draws the same move.
 // The floor carries a one-texel checker at a grazing angle, which shimmers without the resolve.
 // ?taa=0 starts the resolve off, and ?still=1 keeps the camera still so its history can converge.
-// The page compares frames of play, so the sketch holds the whole render scale with the frame-budget
-// governor off: a governor step on a slow frame would change what the resolve's history holds.
+// ?pitch=1 tilts the camera by each drag step in place of turning it, so the floor moves down the
+// image. The page compares frames of play, so the sketch holds one render scale with the
+// frame-budget governor off: a governor step on a slow frame would change what the resolve's
+// history holds. ?scale= sets that scale, 1 unless it is given.
 import { defineSketch, type MeshArrays } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const STILL = params.has('still');
 const ON = params.get('taa') !== '0';
+const PITCH = params.has('pitch');
+const SCALE = Number(params.get('scale') ?? 1);
 
 /** Radians of yaw per drag step: about a fifth of a pixel at the canvas, so fine detail shimmers. */
 const STEP = 0.002;
@@ -58,7 +62,7 @@ function stone(): Uint8Array {
 
 export default defineSketch((context) => {
 	const { scene, materials, geometry, textures, post, time, page, quality } = context;
-	quality.set({ minRenderScale: 1, maxRenderScale: 1, governor: false });
+	quality.set({ minRenderScale: SCALE, maxRenderScale: SCALE, governor: false });
 	post.set({ toneMapping: 'none' });
 	scene.setBackground('#0a0c10');
 	const camera = scene.createPerspectiveCamera({
@@ -96,7 +100,10 @@ export default defineSketch((context) => {
 
 	// The page pins each drag step: it sets the camera, then captures the next published frame. A
 	// slow software GPU then cannot skip steps between captures, so every pair is one step apart.
-	const place = (step: number) => camera.setRotationEuler(-0.45, STILL ? 0 : step * STEP, 0);
+	const place = (step: number) => {
+		const turn = STILL ? 0 : step * STEP;
+		camera.setRotationEuler(-0.45 + (PITCH ? turn : 0), PITCH ? 0 : turn, 0);
+	};
 	place(0);
 	page.onMessage((type, data) => {
 		if (type !== 'step') return;

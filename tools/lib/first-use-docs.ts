@@ -152,6 +152,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			"with the first sky background with clouds while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that draws the sky's volumetric cloud tier after `quality.set({ cloudSteps })`. A page that draws the flat layer downloads none of it, and the noise field of its march is made in the browser when the tier first draws",
 	},
+	cloud_layers: {
+		group: 'Sky and background',
+		downloads:
+			'with the first physical sky background with layered clouds (`atmosphere.clouds`) while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that marches the layers after `quality.set({ cloudSteps })`. A page whose preset draws the layers as flat planes downloads none of it',
+	},
 	physical_sky: {
 		group: 'Sky and background',
 		downloads: 'with the first physical sky background (`atmosphere`)',

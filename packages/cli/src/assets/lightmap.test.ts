@@ -147,6 +147,55 @@ function writeLights(name: string, lights: unknown[]): string {
 	return file;
 }
 
+/**
+ * A model with two named nodes, each a quad with its own light map coordinates: `target` covers
+ * the left half of the atlas and `extra` the right half.
+ */
+async function writeTwoNodeModel(name: string): Promise<string> {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	const quad = (uvs: number[], x: number) => {
+		const positions = doc
+			.createAccessor()
+			.setType('VEC3')
+			.setArray(new Float32Array([x, 0, -1, x + 1, 0, -1, x + 1, 0, 1, x, 0, 1]))
+			.setBuffer(buffer);
+		const normal = doc
+			.createAccessor()
+			.setType('VEC3')
+			.setArray(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]))
+			.setBuffer(buffer);
+		const uv = doc
+			.createAccessor()
+			.setType('VEC2')
+			.setArray(new Float32Array(uvs))
+			.setBuffer(buffer);
+		const indices = doc
+			.createAccessor()
+			.setType('SCALAR')
+			.setArray(new Uint32Array([0, 1, 2, 0, 2, 3]))
+			.setBuffer(buffer);
+		return doc
+			.createPrimitive()
+			.setAttribute('POSITION', positions)
+			.setAttribute('NORMAL', normal)
+			.setAttribute('TEXCOORD_1', uv)
+			.setIndices(indices);
+	};
+	const target = doc
+		.createNode('target')
+		.setMesh(doc.createMesh().addPrimitive(quad([0, 0, 0.5, 0, 0.5, 1, 0, 1], -1)));
+	const extra = doc
+		.createNode('extra')
+		.setMesh(doc.createMesh().addPrimitive(quad([0.5, 0, 1, 0, 1, 1, 0.5, 1], 0)));
+	const scene = doc.createScene();
+	scene.addChild(target);
+	scene.addChild(extra);
+	const file = join(scratch, name);
+	await new NodeIO().write(file, doc);
+	return file;
+}
+
 const bytes = (file: string) => new Uint8Array(readFileSync(file));
 
 /** A signed byte of a direction payload. */
@@ -225,6 +274,129 @@ describe('assets lightmap encode', () => {
 		expect(radiance[(3 * 21 + 7) * 3]).toBe(255);
 		expect(radiance[(33 * 21 + 7) * 3]).toBeLessThan(255);
 	});
+
+	it('takes an explicit scale, so the EXR keeps its own units', async () => {
+		const model = await writeModel('scaled.gltf', { min: [0, 0], max: [1, 1] });
+		const output = join(scratch, 'scaled.json');
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				output,
+				'--gltf',
+				model,
+				'--encoding',
+				'rgba16float',
+				'--scale',
+				'1',
+			]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.scale).toBe(1);
+		const payload = bytes(join(scratch, metadata.radianceFile));
+		const halves = new Uint16Array(payload.buffer, payload.byteOffset, payload.length / 2);
+		// A half float holds the EXR's value to its own precision, at the scale the tool was given.
+		for (const [x, y] of [
+			[2, 10],
+			[7, 3],
+			[15, 30],
+		] as const) {
+			for (let channel = 0; channel < 3; channel++) {
+				const expected = fixtureLight(x, y, channel);
+				const value = halfToFloat(halves[(y * 21 + x) * 4 + channel] as number);
+				expect(Math.abs(value - expected)).toBeLessThanOrEqual(
+					Math.max(2e-3, Math.abs(expected) * 1e-3),
+				);
+			}
+		}
+		// A scale of 0 cannot hold the division, so the tool refuses it.
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'zero.json'),
+				'--gltf',
+				model,
+				'--scale',
+				'0',
+			]),
+		).toBe(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining('--scale'));
+	});
+
+	it('takes an explicit scale for a caustic tail', async () => {
+		const model = await writeModel('caustic.gltf', { min: [0, 0], max: [1, 1] });
+		const table = srgbLinearTable();
+		const median = { x: 10, y: 18 };
+		const raw = fixtureLight(median.x, median.y, 0);
+		const encode = async (name: string, options: string[]) => {
+			const output = join(scratch, name);
+			expect(
+				await assets(['lightmap', 'encode', RADIANCE, output, '--gltf', model, ...options]),
+			).toBe(0);
+			const metadata = JSON.parse(readFileSync(output, 'utf8'));
+			const payload = bytes(join(scratch, metadata.radianceFile));
+			const byte = payload[(median.y * 21 + median.x) * 3] as number;
+			const scale = metadata.scale;
+			return { byte, scale, value: (table[byte] as number) * scale };
+		};
+		// The fixture's 5000 spike bounds the scale at either percentile, so the median's byte
+		// falls below the encoder's floor and each byte step is huge.
+		for (const percentile of ['99.9', '99.5']) {
+			const bounded = await encode(`caustic-${percentile}.json`, ['--percentile', percentile]);
+			expect(bounded.byte).toBeLessThan(8);
+		}
+		// The explicit scale keeps the body of the map, and the spike clips. The median's byte
+		// stays above the floor, and the file's scale gives the EXR's value back within one step.
+		const scaled = await encode('caustic-scale.json', ['--scale', '4.5']);
+		expect(scaled.byte).toBeGreaterThanOrEqual(8);
+		const step =
+			((table[Math.min(255, scaled.byte + 1)] as number) - (table[scaled.byte] as number)) *
+			scaled.scale;
+		expect(Math.abs(scaled.value - raw)).toBeLessThanOrEqual(step * 0.51 + 1e-6);
+	});
+
+	it('restricts the chart mask to the named scene nodes', async () => {
+		const model = await writeTwoNodeModel('include.gltf');
+		const lit = (payload: Uint8Array, x: number, y: number) => {
+			const at = (y * 21 + x) * 3;
+			return (
+				(payload[at] as number) + (payload[at + 1] as number) + (payload[at + 2] as number) > 0
+			);
+		};
+		const all = join(scratch, 'include-all.json');
+		expect(await assets(['lightmap', 'encode', RADIANCE, all, '--gltf', model])).toBe(0);
+		const allMetadata = JSON.parse(readFileSync(all, 'utf8'));
+		const allPayload = bytes(join(scratch, allMetadata.radianceFile));
+		// Without a restriction both chart-bearing nodes are in the mask.
+		expect(lit(allPayload, 2, 18)).toBe(true);
+		expect(lit(allPayload, 18, 18)).toBe(true);
+		const only = join(scratch, 'include-target.json');
+		expect(
+			await assets(['lightmap', 'encode', RADIANCE, only, '--gltf', model, '--include', 'target']),
+		).toBe(0);
+		const onlyMetadata = JSON.parse(readFileSync(only, 'utf8'));
+		const onlyPayload = bytes(join(scratch, onlyMetadata.radianceFile));
+		// The named node's half stays lit, and the other node's half is outside the mask.
+		expect(lit(onlyPayload, 2, 18)).toBe(true);
+		expect(lit(onlyPayload, 18, 18)).toBe(false);
+		// A name that matches no drawn node is refused, so a typo cannot shrink the mask silently.
+		expect(
+			await assets([
+				'lightmap',
+				'encode',
+				RADIANCE,
+				join(scratch, 'include-missing.json'),
+				'--gltf',
+				model,
+				'--include',
+				'missing',
+			]),
+		).toBe(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining('include name'));
+	});
 });
 
 describe('assets lightmap direction', () => {
@@ -284,6 +456,125 @@ describe('assets lightmap direction', () => {
 		const metadata = JSON.parse(readFileSync(output, 'utf8'));
 		const direction = bytes(join(scratch, metadata.file));
 		expect(directionStats(direction).zero).toBe(direction.length / 3);
+	});
+
+	it('reads point, spot and area lights with their ranges', async () => {
+		const model = await writeModel('kinds.gltf', { min: [0, 0], max: [1, 1] });
+		const lights = writeLights('kinds-lights.json', [
+			{ type: 'point', position: [-1, 2, 0], intensity: 5, range: 10 },
+			{
+				type: 'spot',
+				position: [1, 2, 0],
+				direction: [0, -1, 0],
+				intensity: 5,
+				range: 10,
+				innerConeAngle: 0.2,
+				outerConeAngle: 0.5,
+			},
+			{
+				type: 'area',
+				position: [0, 2, 1],
+				direction: [0, -1, 0],
+				intensity: 5,
+				range: 10,
+				width: 1,
+				height: 1,
+				samples: 2,
+			},
+		]);
+		const output = join(scratch, 'kinds-direction.json');
+		expect(
+			await assets(['lightmap', 'direction', model, output, '--size', '8', '--lights', lights]),
+		).toBe(0);
+		const metadata = JSON.parse(readFileSync(output, 'utf8'));
+		expect(metadata.extras.lights).toBe(3);
+	});
+
+	it('cuts a spot at its range, and --no-range-cut drops the cut', async () => {
+		const model = await writeModel('range.gltf', { min: [0, 0], max: [1, 1] });
+		const lights = writeLights('range-lights.json', [
+			{
+				type: 'spot',
+				position: [0, 10, 0],
+				direction: [0, -1, 0],
+				intensity: 1,
+				range: 1,
+				outerConeAngle: 0.5,
+			},
+		]);
+		const cut = join(scratch, 'range-cut.json');
+		expect(
+			await assets(['lightmap', 'direction', model, cut, '--size', '8', '--lights', lights]),
+		).toBe(0);
+		const cutMetadata = JSON.parse(readFileSync(cut, 'utf8'));
+		expect(directionStats(bytes(join(scratch, cutMetadata.file))).zero).toBe(8 * 8);
+		const open = join(scratch, 'range-open.json');
+		expect(
+			await assets([
+				'lightmap',
+				'direction',
+				model,
+				open,
+				'--size',
+				'8',
+				'--lights',
+				lights,
+				'--no-range-cut',
+			]),
+		).toBe(0);
+		const openMetadata = JSON.parse(readFileSync(open, 'utf8'));
+		expect(openMetadata.extras.rangeCut).toBe(false);
+		expect(directionStats(bytes(join(scratch, openMetadata.file))).zero).toBe(0);
+	});
+
+	it('turns a z-up light list into the scene frame', async () => {
+		const model = await writeModel('zup.gltf', { min: [0, 0], max: [1, 1] });
+		const up = writeLights('up-lights.json', [
+			{ type: 'point', position: [0, 2, 0], intensity: 10 },
+		]);
+		// The same place in Blender's z-up frame: above the quad.
+		const zup = writeLights('zup-lights.json', [
+			{ type: 'point', position: [0, 0, 2], intensity: 10 },
+		]);
+		const yUp = join(scratch, 'up-direction.json');
+		const zUp = join(scratch, 'zup-direction.json');
+		expect(await assets(['lightmap', 'direction', model, yUp, '--size', '8', '--lights', up])).toBe(
+			0,
+		);
+		expect(
+			await assets([
+				'lightmap',
+				'direction',
+				model,
+				zUp,
+				'--size',
+				'8',
+				'--lights',
+				zup,
+				'--lights-axis',
+				'z-up',
+			]),
+		).toBe(0);
+		const yMetadata = JSON.parse(readFileSync(yUp, 'utf8'));
+		const zMetadata = JSON.parse(readFileSync(zUp, 'utf8'));
+		expect(zMetadata.extras.lightsAxis).toBe('z-up');
+		expect(
+			Buffer.from(bytes(join(scratch, zMetadata.file))).equals(
+				Buffer.from(bytes(join(scratch, yMetadata.file))),
+			),
+		).toBe(true);
+		// The frame option describes a light list, so it needs one.
+		expect(
+			await assets([
+				'lightmap',
+				'direction',
+				model,
+				join(scratch, 'axis-only.json'),
+				'--lights-axis',
+				'z-up',
+			]),
+		).toBe(1);
+		expect(error).toHaveBeenCalledWith(expect.stringContaining('--lights-axis'));
 	});
 });
 

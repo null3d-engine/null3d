@@ -485,6 +485,9 @@ const FIRST_USE_SWITCHES: Partial<Record<ShaderFeature, string>> = {
 	occlusion: '&occlusion=on',
 	// The tier starts above Medium, which WebGL2 and compatibility mode stop at.
 	clouds: '&cloudSteps=32',
+	// The layered clouds load on a preset that marches them; WebGL2 and compatibility stop at
+	// Medium, which draws their planes.
+	cloud_layers: '&cloudSteps=32',
 	// A sky at High draws the tier over it, which would download the clouds' file as well. These
 	// pages draw the flat layer alone, so each keeps the one file that its own feature loads.
 	sky: '&cloudSteps=0',
@@ -532,6 +535,8 @@ const FEATURE_FILE_OWNERS: Partial<
 const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	transmission: 'color_copy',
 	color_copy: 'transmission',
+	// The layered clouds draw only in the physical sky, whose own shader loads with them.
+	cloud_layers: 'physical_sky',
 };
 
 /**

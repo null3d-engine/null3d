@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.10 - 2026-12-11
+
+_No notable changes._
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.9...0.2.10
+
 ## 0.2.9 - 2026-12-11
 
 ### Features

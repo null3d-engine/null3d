@@ -35,17 +35,19 @@
 //!   engine's `createClip` reads them. It returns 0 when the response holds the baked clip, and 1
 //!   when it holds a message that says why the clip could not be baked.
 //! - `lightmap_encode()` turns a linear radiance EXR and an optional direction into a light map's
-//!   payloads (see [`lightmap::encode_bytes`]). The request is ten little-endian 32-bit words:
+//!   payloads (see [`lightmap::encode_bytes`]). The request is twelve little-endian 32-bit words:
 //!   the radiance's bytes, the direction's bytes, the vertex count, the triangle count, the
 //!   encoding (0 for `rgb8` and 1 for `rgba16float`), the flags, the raw direction's width and
-//!   height, and the percentile and target as floats. The radiance EXR, the direction (an EXR or
-//!   the tool's raw bytes), and the mesh follow. The mesh holds eight floats for each vertex,
+//!   height, the percentile and target as floats, the minimum radiance as a float, and the
+//!   explicit scale as a float. The radiance EXR, the direction (an EXR or the tool's raw bytes),
+//!   and the mesh follow. The mesh holds eight floats for each vertex,
 //!   its position, normal and light map coordinates, then three indices for each triangle. The
 //!   response starts with eight words: the radiance's width and height, the direction's width and
 //!   height, the scale, the percentile's value, the file's floor and the atlas's peak. The radiance
 //!   payload follows,
 //!   then the direction's. The flags set bit 0 for a raw direction, bit 1 for a direction in
-//!   Blender's Z-up frame, and bit 2 to leave a direction unclamped.
+//!   Blender's Z-up frame, bit 2 to leave a direction unclamped, and bit 3 to use the explicit
+//!   scale instead of the percentile's.
 //! - `lightmap_direction()` traces each covered texel's main light direction (see
 //!   [`lightmap::direction_bytes`]). The request is five little-endian 32-bit words and a reserved
 //!   sixth: the vertex count, the triangle count, the light count, the width, the height and 0. The

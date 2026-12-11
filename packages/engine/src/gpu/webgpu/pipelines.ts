@@ -116,6 +116,8 @@ import {
 	TEMPLATE_AO_DEPTH_MS,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
@@ -127,6 +129,7 @@ import {
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
+	TEMPLATE_CLOUD_MARCH_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
 	TEMPLATE_DEBUG_LINES,
@@ -1861,6 +1864,14 @@ export class Pipelines {
 			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
+		// The physical sky's layered clouds: the same groups, from a shader of their own.
+		this.defineTemplate(TEMPLATE_BACKGROUND_CLOUD_LAYERS, {
+			label: 'background cloud layers',
+			shader: shaders.sky_volume_layers,
+			pipeline: 'main',
+			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
+			vertexBuffers: [],
+		});
 		// The camera's cloud step marches each pixel over the history target and blends the march
 		// into its history; the camera's draw over the sky then reads the history in place of a
 		// march. Both bind the cloud draw's groups and the step's own.
@@ -1884,6 +1895,20 @@ export class Pipelines {
 				TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
 				'background clouds atmosphere history',
 				shaders.sky_volume_physical,
+				'composite',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_CLOUD_MARCH_LAYERS,
+				'cloud march layers',
+				shaders.sky_volume_layers,
+				'accumulate',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
+				'background cloud layers history',
+				shaders.sky_volume_layers,
 				'composite',
 				LAYOUT_CLOUDS_ATMOSPHERE,
 			],
