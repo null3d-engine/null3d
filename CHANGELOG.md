@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.12 - 2026-12-12
+
+### Features
+
+#### Other parts
+
+- **lod:** One tree look from near to far ([#839](https://github.com/null3d-engine/null3d/pull/839), [1a3dc734e](https://github.com/null3d-engine/null3d/commit/1a3dc734e0ed5b969dc733bab3e2aa7717b17a21))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.11...0.2.12
+
 ## 0.2.11 - 2026-12-12
 
 ### Features

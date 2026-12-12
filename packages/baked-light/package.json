@@ -1,6 +1,6 @@
 {
 	"name": "@null3d/baked-light",
-	"version": "0.2.11",
+	"version": "0.2.12",
 	"description": "The dependency-free baked-light format contract that null3D's engine and asset tool share: the light-map payload reader, its figures, the half-float conversions and a model's light-map placement.",
 	"license": "MIT OR Apache-2.0",
 	"author": "Ramesh Nair (https://hiddentao.com)",
