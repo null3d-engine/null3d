@@ -1716,6 +1716,7 @@ different light: the far view's soft edges grained. The search now halves eight 
 the far view's fine detail at its soft edges to 1.43 times the fine reference's on WebGPU and 1.49
 on WebGL2. The grain test allows 1.5, the bar that this work's brief names; the engine's own tier
 follows the 5% rule of [D-466](decisions/D-466-cloud-grain.md), which these clouds would not meet.
+The owner accepted the brief's bar for Creek.
 
 The sea moves as a timelapse apart from the wind: the two billow copies shear apart and rise on
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far

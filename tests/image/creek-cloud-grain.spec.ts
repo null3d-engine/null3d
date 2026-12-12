@@ -12,7 +12,7 @@
 //
 // The 1.5 bar is this work's brief. The engine's own tier follows D-466's stricter rule, at most 5%
 // above the reference (1.05), and these clouds measure 1.43 on WebGPU and 1.49 on WebGL2, so they
-// pass the brief's bar and not the engine's; the owner decides which applies to this scene.
+// pass the brief's bar and not the engine's; the owner accepted that bar for this scene.
 //
 // Fine detail is each pixel's luminance less the mean of its 3 x 3 neighbourhood. Grain is the
 // picture's fine detail less the reference's: what the march adds to the cloud. A cloud pixel is one

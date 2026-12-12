@@ -53,6 +53,8 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - An add-on that draws text with MSDF fonts. The `geo-text` entry. DOM labels, a text texture or a text mesh in glTF.
 - An official Rapier adapter, `@null3d/rapier`. The `physics` entry. Run the physics library in the sketch worker.
 
+- Creek's near spray. The showcase cloud's bright mist at the west fall's foot draws up to 30 levels too dark, so the opening view's grain check reads 5.5 levels from its reference against a limit of 2. The error is that one bright patch; the far sea and the rest of the view match. The owner accepted it as an open gap with the cloud's grain work.
+
 ## Decided limits
 
 The owner ruled that null3D does not build these. The docs state each one as a limit, with its workaround, and they are not work to do.
