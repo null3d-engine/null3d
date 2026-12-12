@@ -328,6 +328,8 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap:
 
 `handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. `handOverDistance({ height, pixels, fov, renderHeight })` gives the distance at which an object of `height` meters covers `pixels` pixels of a view: hand over there, so the swap happens at one screen size whatever the screen, the render scale or the object. A tree keeps its mesh while it stands taller than that. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
 
+The Island showcase hands every plant over this way: each plant stands 40 pixels tall at its swap, following its own height and the drawn view. One card per species is baked at that size, so the card carries the crown that the mesh shows there on any screen and at any quality preset.
+
 ![Three pines in the hand-over band with full crowns.](../images/api/impostors/impostor-handover.webp)
 
 Each pine draws as its mesh and its card at once, and no sky shows through the crowns.

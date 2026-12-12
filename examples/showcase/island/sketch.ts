@@ -355,9 +355,7 @@ export default defineSketch(
 		// A first frame that waits for every model starts every download now, beside the build, and
 		// each load below takes its bytes from memory. A file that fails is reported by its load.
 		if (grownFirst)
-			void assets
-				.preload([...TOWN_FILES, ...plantFiles(ctx.quality.preset), LIFE_MODEL])
-				.catch(() => {});
+			void assets.preload([...TOWN_FILES, ...plantFiles(), LIFE_MODEL]).catch(() => {});
 		// The sky's light map builds on the GPU, and on a software GPU that takes minutes. Nothing that
 		// the visitor's controls need depends on it, so it builds beside the scene's own build and the
 		// stage takes it when it arrives. The room lights the studio alone, so the stage makes its map

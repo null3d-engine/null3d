@@ -19,8 +19,8 @@ import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
  */
 export const VIEWS = 25;
 /**
- * The texels on each side of one view's cell. A plant's card reaches about 140 to 215 pixels at its
- * hand-over, and this gives about 0.6 to 1.5 texels for each of those pixels.
+ * The texels on each side of one view's cell. A plant's card stands about 40 pixels tall at its
+ * hand-over, so this keeps several texels for each of those pixels.
  */
 export const TEXELS = 128;
 /**
@@ -44,22 +44,21 @@ export const OCCLUSION = 0.7;
 export const OCCLUSION_REACH = 0.5;
 
 /**
- * The island's quality presets, and the distance at which each hands its trees over to the cards.
- * The card bake follows the scene's plan: the mesh keeps fewer leaf cards the farther it hands over,
- * and its leaf maps reach a smaller level, so each preset gets its own card pictures.
+ * The screen that the cards are baked for: the island camera's field of view and a 1080-pixel
+ * view. The hand-over itself follows the drawn view, so it lands at the same plant size on any
+ * screen and the one baked card serves every preset.
  */
-export const HAND_OVERS = { low: 150, medium: 200, high: 260, ultra: 340 } as const;
-/** A preset of {@link HAND_OVERS}. */
-export type HandOverPreset = keyof typeof HAND_OVERS;
-/** The screen that the cards are baked for: the island camera's field of view and 1080 pixels. */
 const DESIGN_FOV = 45;
 const DESIGN_PIXELS = 1080;
+/**
+ * The height on the screen at which a plant hands its mesh over to its card. The bake stores the
+ * crown and the map level that the mesh shows at this size, where the card's flatness cannot show.
+ */
+export const HAND_OVER_PIXELS = 40;
 
 /** The file name of a plant's colour atlas, and of its surface atlas. */
-export const colorName = (kind: string, preset?: HandOverPreset): string =>
-	preset ? `${kind}-card-color-${preset}.png` : `${kind}-card-color.png`;
-export const surfaceName = (kind: string, preset?: HandOverPreset): string =>
-	preset ? `${kind}-card-surface-${preset}.png` : `${kind}-card-surface.png`;
+export const colorName = (kind: string): string => `${kind}-card-color.png`;
+export const surfaceName = (kind: string): string => `${kind}-card-surface.png`;
 
 interface Gltf {
 	accessors?: {
@@ -401,10 +400,11 @@ function boundsOf(...lists: readonly Float32Array[]): {
 	return { min, max };
 }
 
-/** What a plant's bake gave: the card's size, its room and the two pictures' files. */
+/** What a plant's bake gave: the card's size, its room, its hand-over and the pictures' files. */
 export interface BakedCard {
 	readonly kind: string;
 	readonly seconds: number;
+	readonly distance: number;
 	readonly size: readonly [number, number];
 	readonly room: number;
 	readonly depth: number;
@@ -416,8 +416,16 @@ export interface BakedCard {
 }
 
 /** Where a model's cards' sizes and rooms are written, for the scene to stand its cards with. */
-export const cardsName = (model: string, preset?: HandOverPreset): string =>
-	preset ? `${model}-cards-${preset}.json` : `${model}-cards.json`;
+export const cardsName = (model: string): string => `${model}-cards.json`;
+
+/**
+ * The distance at which a plant `top` meters tall covers {@link HAND_OVER_PIXELS} pixels of the
+ * design view, by the impostors package's own hand-over rule: the swap lands at one screen size
+ * whatever the plant and the screen.
+ */
+function handOverOf(top: number): number {
+	return (top * DESIGN_PIXELS) / (2 * Math.tan((DESIGN_FOV * Math.PI) / 360) * HAND_OVER_PIXELS);
+}
 
 /**
  * The share of the leaves' cards that the mesh keeps at `distance`, by the engine's rule: the
@@ -466,96 +474,91 @@ function mapMip(part: ReturnType<typeof partOf>, distance: number): number {
 
 /**
  * Bakes each plant of a raw Blender model from its full leaves and wood, and writes the two atlases
- * and the cards' figures into `out`. With presets, it bakes one card for each preset at the share
- * and the texture level that the mesh shows at that preset's hand-over, and names the files after
- * the preset; with none, it bakes one full-resolution card under the plain names.
+ * and the cards' figures into `out`. A plant's card is baked at the share of its leaf cards and the
+ * texture level that its mesh shows where it stands {@link HAND_OVER_PIXELS} pixels tall, so one
+ * card serves every screen and quality preset.
  */
-export async function bakeCards(
-	rawGlb: string,
-	out: string,
-	model: string,
-	presets: readonly HandOverPreset[] = [],
-): Promise<BakedCard[]> {
+export async function bakeCards(rawGlb: string, out: string, model: string): Promise<BakedCard[]> {
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
 	const plants = plantsOf(json);
 	const made: BakedCard[] = [];
 	const atlas = octahedralAtlas(VIEWS);
-	const variants: readonly (HandOverPreset | undefined)[] =
-		presets.length > 0 ? presets : [undefined];
-	for (const preset of variants) {
-		const figures: {
-			atlas: { columns: number; rows: number };
-			species: Record<
-				string,
-				{
-					size: [number, number];
-					room: number;
-					depth: number;
-					offset: [number, number, number];
-					roughness: number;
-				}
-			>;
-		} = { atlas, species: {} };
-		const distance = preset === undefined ? 0 : HAND_OVERS[preset];
-		for (const [kind, nodes] of plants) {
-			if (nodes.leaves < 0 || nodes.wood < 0) continue;
-			const leaves = partOf(json, bin, nodes.leaves);
-			const wood = partOf(json, bin, nodes.wood);
-			// The leaves' card plan, so the bake can show the crown that the mesh shows where it
-			// hands over to the card. The plan is the engine's own, over the same positions.
-			const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
-			const keep = preset !== undefined && plan ? keepShare(plan, distance) : 1;
-			const leafMip = preset === undefined ? 0 : mapMip(leaves, distance);
-			const woodMip = preset === undefined ? 0 : mapMip(wood, distance);
-			const bounds = boundsOf(leaves.positions, wood.positions);
-			const started = performance.now();
-			const bake = bakeImpostorAtlas({
-				atlas,
-				texels: TEXELS,
-				samples: SAMPLES,
-				parts: [
-					{ ...leaves, ...(plan && { records: plan.record }), mip: leafMip },
-					{ ...wood, mip: woodMip },
-				],
-				keep,
-				occlusion: OCCLUSION,
-				occlusionReach: OCCLUSION_REACH,
-				min: bounds.min,
-				max: bounds.max,
-			});
-			const seconds = (performance.now() - started) / 1000;
-			const color = join(out, colorName(kind, preset));
-			const surface = join(out, surfaceName(kind, preset));
-			writePng(color, bake.color);
-			writePng(surface, bake.surface);
-			const textureBytes = bake.color.width * bake.color.height * 8;
-			figures.species[kind] = {
-				size: [...bake.size],
-				room: bake.room,
-				depth: bake.depth,
-				offset: [...bake.offset],
-				roughness: bake.roughness,
-			};
-			made.push({
-				kind,
-				seconds,
-				size: bake.size,
-				room: bake.room,
-				depth: bake.depth,
-				offset: bake.offset,
-				roughness: bake.roughness,
-				color,
-				surface,
-				textureBytes,
-			});
-			console.log(
-				`${kind}${preset ? ` (${preset})` : ''} card: ${bake.color.width}x${bake.color.height} texels, ` +
-					`${(textureBytes / 1024 / 1024).toFixed(2)} MB of texture, card ` +
-					`${bake.size[0].toFixed(1)} x ${bake.size[1].toFixed(1)} m, room ${bake.room.toFixed(2)}, ` +
-					`keep ${keep.toFixed(2)}, mip ${leafMip.toFixed(1)}, baked in ${seconds.toFixed(2)} s`,
-			);
-		}
-		writeFileSync(join(out, cardsName(model, preset)), `${JSON.stringify(figures, null, '\t')}\n`);
+	const figures: {
+		atlas: { columns: number; rows: number };
+		species: Record<
+			string,
+			{
+				size: [number, number];
+				room: number;
+				depth: number;
+				offset: [number, number, number];
+				roughness: number;
+			}
+		>;
+	} = { atlas, species: {} };
+	for (const [kind, nodes] of plants) {
+		if (nodes.leaves < 0 || nodes.wood < 0) continue;
+		const leaves = partOf(json, bin, nodes.leaves);
+		const wood = partOf(json, bin, nodes.wood);
+		const bounds = boundsOf(leaves.positions, wood.positions);
+		// The distance at which the plant stands the hand-over size in the design view, where its
+		// mesh hands over to its card.
+		const distance = handOverOf(bounds.max[1]);
+		// The leaves' card plan, so the bake can show the crown that the mesh shows where it hands
+		// over to the card. The plan is the engine's own, over the same positions.
+		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
+		const keep = plan ? keepShare(plan, distance) : 1;
+		const leafMip = mapMip(leaves, distance);
+		const woodMip = mapMip(wood, distance);
+		const started = performance.now();
+		const bake = bakeImpostorAtlas({
+			atlas,
+			texels: TEXELS,
+			samples: SAMPLES,
+			parts: [
+				{ ...leaves, ...(plan && { records: plan.record }), mip: leafMip },
+				{ ...wood, mip: woodMip },
+			],
+			keep,
+			occlusion: OCCLUSION,
+			occlusionReach: OCCLUSION_REACH,
+			min: bounds.min,
+			max: bounds.max,
+		});
+		const seconds = (performance.now() - started) / 1000;
+		const color = join(out, colorName(kind));
+		const surface = join(out, surfaceName(kind));
+		writePng(color, bake.color);
+		writePng(surface, bake.surface);
+		const textureBytes = bake.color.width * bake.color.height * 8;
+		figures.species[kind] = {
+			size: [...bake.size],
+			room: bake.room,
+			depth: bake.depth,
+			offset: [...bake.offset],
+			roughness: bake.roughness,
+		};
+		made.push({
+			kind,
+			seconds,
+			distance,
+			size: bake.size,
+			room: bake.room,
+			depth: bake.depth,
+			offset: bake.offset,
+			roughness: bake.roughness,
+			color,
+			surface,
+			textureBytes,
+		});
+		console.log(
+			`${kind} card: ${bake.color.width}x${bake.color.height} texels, ` +
+				`${(textureBytes / 1024 / 1024).toFixed(2)} MB of texture, card ` +
+				`${bake.size[0].toFixed(1)} x ${bake.size[1].toFixed(1)} m, room ${bake.room.toFixed(2)}, ` +
+				`hand-over ${distance.toFixed(1)} m, keep ${keep.toFixed(2)}, mip ${leafMip.toFixed(1)}, ` +
+				`baked in ${seconds.toFixed(2)} s`,
+		);
 	}
+	writeFileSync(join(out, cardsName(model)), `${JSON.stringify(figures, null, '\t')}\n`);
 	return made;
 }

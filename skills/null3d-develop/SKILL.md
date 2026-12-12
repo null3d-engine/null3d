@@ -115,7 +115,7 @@ Each rule gives its reason, which covers cases the rule does not name.
 12. Never branch on GPU names or user agents; read `engine.capabilities`. A name does not say what is enabled; `capabilities.drawPath` says why the direct path is on or off.
 13. Put performance-sensitive work in Rust, where the engine's per-frame loops run; your TypeScript is an interface to it. Use bulk calls over many objects. For a loop that grows with the scene, use a Rust WebAssembly module on the job workers through `runTask`; a task answers between frames, so a loop for the current frame belongs in the engine's calls. Keep setup, wiring and page logic in TypeScript. (`guides/performance`, `api/tasks`)
 14. Night scenes: make the sky's stand-in light follow the hour. A fixed ambient or hemisphere light lights sand and walls as bright at night as at noon. Scale and cool it; set exposure at the hour shown longest. (`concepts/lighting`)
-15. A far card must read as its mesh: bake its views (five by five or more), unlit sRGB, a normal per texel, check a matched crop. One side view serves only cards of a few tens of pixels. (`api/impostors`)
+15. A far card must read as its mesh: five by five views or more, unlit sRGB, a normal per texel, matched crop. One side view serves cards of a few tens of pixels; hand over and bake there. (`api/impostors`)
 16. A repeat visit keeps the engine's stored preset check and its transcoded textures. Keep generated arrays in the engine's cache of derived data, `assets.cache(name, version)`: a new version deletes the older entries. (`api/assets`, `getting-started/hosting` "Caches between visits")
 
 ## 5. When a request names no engine feature

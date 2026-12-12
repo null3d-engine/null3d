@@ -6,12 +6,12 @@
 import { buildScene } from './build';
 import { bakeCards } from './impostor-cards';
 
-// One card for each quality preset, baked at the share of the leaf cards and the texture level
-// that the mesh shows where that preset hands its trees over to the cards.
+// One card for each plant, baked at the share of the leaf cards and the texture level that the
+// mesh shows where the plant stands the hand-over size on the screen.
 await buildScene({
 	script: 'island.py',
 	models: ['trees', 'shrubs'],
 	swaying: ['trees', 'shrubs'],
 	leaves: ['trees', 'shrubs'],
-	cards: (raw, model, out) => bakeCards(raw, out, model, ['low', 'medium', 'high', 'ultra']),
+	cards: (raw, model, out) => bakeCards(raw, out, model),
 });
