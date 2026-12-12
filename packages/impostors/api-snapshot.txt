@@ -73,6 +73,7 @@ export interface ImpostorBakeMap {
 
 export interface ImpostorBakeOptions {
 	readonly atlas: OctahedralAtlas;
+	readonly keep?: number;
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
 	readonly parts: readonly ImpostorBakePart[];
@@ -89,6 +90,7 @@ export interface ImpostorBakePart {
 	readonly indices: ArrayLike<number>;
 	readonly normals?: ArrayLike<number>;
 	readonly positions: ArrayLike<number>;
+	readonly records?: ArrayLike<number>;
 	readonly roughness?: number;
 	readonly tint?: readonly [number, number, number];
 	readonly uvs?: ArrayLike<number>;

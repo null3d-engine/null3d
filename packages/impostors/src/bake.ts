@@ -87,6 +87,13 @@ export interface ImpostorBakePart {
 	 * is 1.
 	 */
 	readonly roughness?: number;
+	/**
+	 * The part's leaf-card records, four numbers each as the engine's plan gives them: the point
+	 * that the vertex's card grows about, then the card's rank in the crown's card area, in parts
+	 * of 65536. A bake with a `keep` share thins the cards exactly as the engine does, so the card
+	 * shows the crown that the mesh shows at that share. A part without records draws whole.
+	 */
+	readonly records?: ArrayLike<number>;
 }
 
 /**
@@ -116,6 +123,15 @@ export interface ImpostorBakeOptions {
 	 * color, normal and depth with no coverage, so the card's filtered edge keeps the object's color.
 	 */
 	readonly samples?: number;
+	/**
+	 * The share of the leaf cards to keep, from 0 to 1; the default is 1. A part with records
+	 * thins by the engine's rule: the cards ranked under the share draw whole, the next ones
+	 * shrink away over the band past it, and the kept cards grow about their anchors, so the
+	 * crown keeps its cover. Bake at the share that the mesh shows where it hands over to the
+	 * card, so the picture shows the same crown that the hand-over replaces. The bake draws the
+	 * grown cards within the bounds that the caller gives.
+	 */
+	readonly keep?: number;
 }
 
 /**
@@ -186,6 +202,46 @@ interface Work {
 const MAX_SIDE = 4096;
 /** The most samples on each side of a texel. */
 const MAX_SAMPLES = 8;
+/** The band past the keep share over which the cards that it drops shrink away, as its share. */
+const CARD_BAND = 0.3;
+/** The share of the band's cards' cover that the kept cards grow to hold, from the engine's rule. */
+const CARD_BAND_COVER = 0.3714;
+/** A card record's rank counts in parts of this many, so a 16-bit integer holds it. */
+const CARD_RANK_SCALE = 65536;
+
+/** The smoothstep of the shaders: smooth from 0 at `edge0` to 1 at `edge1`. */
+function smoothstep(edge0: number, edge1: number, x: number): number {
+	if (!(edge1 > edge0)) return x < edge0 ? 0 : 1;
+	const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+	return t * t * (3 - 2 * t);
+}
+
+/**
+ * The engine's leaf-card thinning, on the CPU: each card's rank against the keep share, then the
+ * kept cards grown about their anchors by the root of the cover that the share drops. The result
+ * is the mesh that the engine draws at that share, so a bake of it shows the same crown.
+ */
+function thinnedPositions(
+	positions: ArrayLike<number>,
+	records: ArrayLike<number>,
+	keep: number,
+): Float32Array {
+	const vertices = positions.length / 3;
+	const out = Float32Array.from(positions);
+	const gone = keep / (1 - CARD_BAND);
+	const cover = Math.min(1, keep + CARD_BAND_COVER * (Math.min(gone, 1) - keep));
+	const grow = 1 / Math.sqrt(Math.max(cover, 1e-4));
+	for (let i = 0; i < vertices; i++) {
+		const at = i * 4;
+		const rank = (records[at + 3] as number) / CARD_RANK_SCALE;
+		const scale = (1 - smoothstep(keep, gone, rank)) * grow;
+		for (let k = 0; k < 3; k++) {
+			const anchor = records[at + k] as number;
+			out[i * 3 + k] = anchor + ((positions[i * 3 + k] as number) - anchor) * scale;
+		}
+	}
+	return out;
+}
 
 /** Scratch for one bake, so the loops allocate nothing. */
 interface Scratch {
@@ -207,7 +263,7 @@ interface Scratch {
  * @category api/impostors
  */
 export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
-	const { atlas, texels, parts, min, max, samples = 1 } = options;
+	const { atlas, texels, parts, min, max, samples = 1, keep = 1 } = options;
 	if (!(Number.isInteger(atlas.columns) && atlas.columns >= 1))
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${atlas.columns} columns, not a whole number from 1.`,
@@ -221,6 +277,10 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	if (!(Number.isInteger(samples) && samples >= 1 && samples <= MAX_SAMPLES))
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${samples} samples a side, not a whole number from 1 to ${MAX_SAMPLES}.`,
+		);
+	if (!(keep > 0 && keep <= 1))
+		throw new RangeError(
+			`bakeImpostorAtlas() got a keep of ${keep}. Give the share of the leaf cards to keep, past 0 and up to 1.`,
 		);
 	if (parts.length === 0)
 		throw new RangeError('bakeImpostorAtlas() got no parts. Give at least one.');
@@ -259,7 +319,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	// width, so a stored depth of one half lies on the card's plane in every view and one figure
 	// turns the stored depth back into world units.
 	const radius = Math.hypot(reach, (max[1] - min[1]) / 2);
-	const works = parts.map((part) => work(part));
+	const works = parts.map((part) => work(part, keep));
 	// The views draw at the samples' grid, which `resolve` then folds into the atlas's texels.
 	const fine = texels * samples;
 	const fineWidth = width * samples;
@@ -511,7 +571,7 @@ interface Cell {
 }
 
 /** Makes a part's normals and reads its color's stride. */
-function work(part: ImpostorBakePart): Work {
+function work(part: ImpostorBakePart, keep: number): Work {
 	const vertices = part.positions.length / 3;
 	const colorStride = part.colors === undefined ? 0 : part.colors.length === vertices * 4 ? 4 : 3;
 	if (colorStride === 0 && part.color === undefined)
@@ -527,8 +587,16 @@ function work(part: ImpostorBakePart): Work {
 		throw new RangeError(
 			`bakeImpostorAtlas() got a part with a roughness of ${roughness}. Give one from 0 to 1.`,
 		);
+	if (part.records !== undefined && part.records.length !== vertices * 4)
+		throw new RangeError(
+			`bakeImpostorAtlas() got ${part.records.length} card record numbers for ${vertices} vertices. Give four for each, or none.`,
+		);
+	const positions =
+		keep < 1 && part.records !== undefined
+			? thinnedPositions(part.positions, part.records, keep)
+			: part.positions;
 	return {
-		positions: part.positions,
+		positions,
 		normals: part.normals
 			? Float32Array.from(part.normals)
 			: vertexNormals(part.positions, part.indices, vertices),

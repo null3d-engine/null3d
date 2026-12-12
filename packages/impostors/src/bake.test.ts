@@ -459,4 +459,62 @@ describe('a card must read as its mesh', () => {
 		expect(worst(16)).toBeGreaterThan(35);
 		expect(worst(100)).toBeLessThanOrEqual(16);
 	});
+
+	test('thins the leaf cards to the keep share before it draws them', () => {
+		/** One card of half a unit's width, centred at `x`, with its card record's rank. */
+		const card = (x: number, rank: number): ImpostorBakePart => ({
+			positions: [x - 0.25, 0, 0, x + 0.25, 0, 0, x + 0.25, 1, 0, x - 0.25, 1, 0],
+			normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+			colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			indices: [0, 1, 2, 0, 2, 3],
+			// Each vertex grows about its card's middle, and holds the card's rank in the crown.
+			records: [
+				x,
+				0.5,
+				0,
+				rank * 65536,
+				x,
+				0.5,
+				0,
+				rank * 65536,
+				x,
+				0.5,
+				0,
+				rank * 65536,
+				x,
+				0.5,
+				0,
+				rank * 65536,
+			],
+		});
+		const bounds = { min: [-1, 0, 0] as const, max: [1, 1, 0] as const };
+		/** The covered texels of each half of the cell, across the width. */
+		const halves = (keep: number) => {
+			const bake = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 16,
+				parts: [card(-0.5, 0.1), card(0.5, 0.9)],
+				keep,
+				...bounds,
+			});
+			let left = 0;
+			let right = 0;
+			for (let y = 0; y < 16; y++)
+				for (let x = 0; x < 16; x++)
+					if (bake.color.data[(y * 16 + x) * 4 + 3] !== 0) {
+						if (x < 8) left++;
+						else right++;
+					}
+			return { left, right };
+		};
+		// With every card kept, both cards draw, one each side of the middle.
+		const whole = halves(1);
+		expect(whole.left).toBeGreaterThan(0);
+		expect(whole.right).toBeGreaterThan(0);
+		// At half the cards, the early card grows about its middle and the late one shrinks to its
+		// anchor, which draws no area. The kept card's growth stays on its own side.
+		const half = halves(0.5);
+		expect(half.left).toBeGreaterThan(whole.left);
+		expect(half.right).toBe(0);
+	});
 });

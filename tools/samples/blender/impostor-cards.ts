@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 import { writePng } from '../../../packages/cli/src/png.js';
+import { planCards } from '../../../packages/engine/levels/cards.js';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
@@ -394,7 +395,12 @@ export const cardsName = (model: string): string => `${model}-cards.json`;
  * Bakes each plant of a raw Blender model from its full leaves and wood, and writes the two atlases
  * and the cards' figures into `out`.
  */
-export async function bakeCards(rawGlb: string, out: string, model: string): Promise<BakedCard[]> {
+export async function bakeCards(
+	rawGlb: string,
+	out: string,
+	model: string,
+	keep = 1,
+): Promise<BakedCard[]> {
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
 	const plants = plantsOf(json);
 	const made: BakedCard[] = [];
@@ -416,13 +422,17 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
 		const leaves = partOf(json, bin, nodes.leaves);
 		const wood = partOf(json, bin, nodes.wood);
+		// The leaves' card plan, so the bake can show the crown that the mesh shows where it hands
+		// over to the card. The plan is the engine's own, over the same positions.
+		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
 		const bounds = boundsOf(leaves.positions, wood.positions);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
 			atlas,
 			texels: TEXELS,
 			samples: SAMPLES,
-			parts: [leaves, wood],
+			parts: [{ ...leaves, ...(plan && { records: plan.record }) }, wood],
+			keep,
 			min: bounds.min,
 			max: bounds.max,
 		});
