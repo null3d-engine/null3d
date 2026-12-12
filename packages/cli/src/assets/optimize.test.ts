@@ -112,36 +112,6 @@ function glbJson(glb: Uint8Array) {
 	return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length)));
 }
 
-/** The paths at which two JSON values differ, with both values, for a diagnostic log. */
-function jsonDiff(a: unknown, b: unknown, path = ''): string[] {
-	if (typeof a !== typeof b || Array.isArray(a) !== Array.isArray(b))
-		return [`${path}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`];
-	if (a === null || b === null || typeof a !== 'object')
-		return a === b ? [] : [`${path}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`];
-	if (Array.isArray(a) && Array.isArray(b)) {
-		if (a.length !== b.length) return [`${path}: ${a.length} entries -> ${b.length} entries`];
-		return a.flatMap((value, i) => jsonDiff(value, b[i], `${path}[${i}]`));
-	}
-	const left = a as Record<string, unknown>;
-	const right = b as Record<string, unknown>;
-	return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap((key) =>
-		jsonDiff(left[key], right[key], `${path}/${key}`),
-	);
-}
-
-/** Where two files differ, in bytes and in their JSON, for a diagnostic log. */
-function bytesReport(a: Uint8Array, b: Uint8Array): string {
-	const differing: number[] = [];
-	for (let at = 0; at < Math.max(a.length, b.length) && differing.length < 12; at++)
-		if (a[at] !== b[at]) differing.push(at);
-	const json = differing.length > 0 ? jsonDiff(glbJson(a), glbJson(b)).slice(0, 20) : [];
-	return [
-		`${process.platform}/${process.arch}, ${a.length} bytes drawn against ${b.length} bytes held`,
-		`first differing offsets: ${differing.join(', ')}`,
-		...json.map((line) => `  ${line}`),
-	].join('\n');
-}
-
 /** The meshopt decoder that the engine's glTF worker loads. */
 const decode = await shippedDecoder();
 
@@ -892,14 +862,8 @@ describe('the level scenes that the pictures draw', () => {
 			for (const [name, bytes] of [...card.files, ...grid.files])
 				writeFileSync(join(at(LEVEL_SCENES.textures), name), bytes);
 		}
-		const heldCard = readFileSync(at(LEVEL_SCENES.cardTreeLod));
-		if (!sameModel(card.glb, heldCard))
-			console.log(`card tree:\n${bytesReport(card.glb, heldCard)}`);
-		expect(sameModel(card.glb, heldCard)).toBe(true);
-		const heldGrid = readFileSync(at(LEVEL_SCENES.bentGridLod));
-		if (!sameModel(grid.glb, heldGrid))
-			console.log(`bent grid:\n${bytesReport(grid.glb, heldGrid)}`);
-		expect(sameModel(grid.glb, heldGrid)).toBe(true);
+		expect(sameModel(card.glb, readFileSync(at(LEVEL_SCENES.cardTreeLod)))).toBe(true);
+		expect(sameModel(grid.glb, readFileSync(at(LEVEL_SCENES.bentGridLod)))).toBe(true);
 		expect([...card.files.keys()]).toEqual([]);
 		expect([...grid.files.keys()]).toHaveLength(1);
 		expect(readdirSync(at(LEVEL_SCENES.textures)).sort()).toEqual([...grid.files.keys()].sort());
