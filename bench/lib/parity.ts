@@ -476,7 +476,12 @@ const NO_TONE = 'tone=none';
  */
 const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	ktx2: 0.14,
-	'transmission-mask': ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
+	// The centered fade is the engine's default, and these two models' masked surfaces show its
+	// half-pixel edge against three.js's ramp: 0.14 to 0.27% of the alpha-modes model's pixels
+	// differ, and 0.44% of the transmission-mask model's. The limits sit above those shares; a
+	// future loader option can give a comparison scene three.js's ramp instead.
+	'alpha-modes': 0.35,
+	'transmission-mask': 0.6,
 	clearcoat: 0.15,
 	'metal-rough': SPECULAR_AA_LIMITS['gltf-metal-rough'],
 	specular: SPECULAR_AA_LIMITS['gltf-specular'],
