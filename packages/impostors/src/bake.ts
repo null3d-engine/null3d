@@ -591,7 +591,12 @@ function mipMap(map: ImpostorBakeMap, level: number, srgb: boolean): ImpostorBak
 	return current;
 }
 
-/** One level down: each texel is the mean of the 2 by 2 block at it, with the edge held. */
+/**
+ * One level down: each texel is the mean of the 2 by 2 block at it, with the edge held. A colour
+ * map's light is weighted by its alpha, so the surface's colour survives the levels that average
+ * it with the transparent space around it, as the GPU's own filtered maps keep it; a map of values,
+ * such as the coverage, takes a plain mean.
+ */
 function halfMap(map: ImpostorBakeMap, srgb: boolean): ImpostorBakeMap {
 	const width = Math.max(1, map.width >> 1);
 	const height = Math.max(1, map.height >> 1);
@@ -599,21 +604,25 @@ function halfMap(map: ImpostorBakeMap, srgb: boolean): ImpostorBakeMap {
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
 			const sums = [0, 0, 0, 0];
+			let weight = 0;
 			for (let dy = 0; dy < 2; dy++)
 				for (let dx = 0; dx < 2; dx++) {
 					const sx = Math.min(map.width - 1, x * 2 + dx);
 					const sy = Math.min(map.height - 1, y * 2 + dy);
 					const at = (sy * map.width + sx) * 4;
+					const alpha = (map.data[at + 3] as number) / 255;
 					for (let k = 0; k < 3; k++) {
 						const value = (map.data[at + k] as number) / 255;
-						sums[k] = (sums[k] as number) + (srgb ? srgbToLinear(value) : value);
+						sums[k] = (sums[k] as number) + (srgb ? srgbToLinear(value) * alpha : value);
 					}
-					sums[3] = (sums[3] as number) + (map.data[at + 3] as number) / 255;
+					sums[3] = (sums[3] as number) + alpha;
+					weight += srgb ? alpha : 1;
 				}
 			const out = (y * width + x) * 4;
 			for (let k = 0; k < 3; k++) {
-				const mean = (sums[k] as number) / 4;
-				data[out + k] = Math.round((srgb ? linearToSrgb(mean) : mean) * 255);
+				const mean = weight > 0 ? (sums[k] as number) / weight : 0;
+				// `linearToSrgb` gives the stored byte itself; a value map's mean scales to bytes.
+				data[out + k] = srgb ? linearToSrgb(mean) : Math.round(mean * 255);
 			}
 			data[out + 3] = Math.round(((sums[3] as number) / 4) * 255);
 		}

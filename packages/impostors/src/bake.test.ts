@@ -554,5 +554,41 @@ describe('a card must read as its mesh', () => {
 		};
 		expect(greys(0)).toBe(0);
 		expect(greys(1)).toBeGreaterThan(0);
+
+		// A leaf map's transparent space does not wash its colour at the smaller level: the colour
+		// is weighted by the alpha, as the GPU filters a map with soft cut-out edges.
+		const leaf = new Uint8Array([
+			255, 0, 0, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+		]);
+		const covered = new Uint8Array(16);
+		for (let i = 0; i < 4; i++) {
+			covered[i * 4 + 2] = 255;
+			covered[i * 4 + 3] = 255;
+		}
+		const leafBake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 8,
+			parts: [
+				{
+					positions: SQUARE.positions,
+					normals: SQUARE.normals,
+					uvs,
+					indices: SQUARE.indices,
+					color: { width: 2, height: 2, data: leaf },
+					coverage: { width: 2, height: 2, data: covered },
+					mip: 1,
+				},
+			],
+			...BOUNDS,
+		});
+		let red = 0;
+		for (let at = 0; at < leafBake.color.data.length; at += 4)
+			if (
+				leafBake.color.data[at + 3] !== 0 &&
+				(leafBake.color.data[at] as number) > 200 &&
+				(leafBake.color.data[at + 1] as number) < 20
+			)
+				red++;
+		expect(red).toBeGreaterThan(0);
 	});
 });
