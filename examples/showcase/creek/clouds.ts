@@ -865,6 +865,11 @@ export interface CloudOptions {
 	reference?: boolean;
 	/** True leaves the cloud out and keeps its dome, for the picture that the cloud covers. */
 	hidden?: boolean;
+	/**
+	 * Diagnostic bits, each turned on by a measurement of a candidate fix: the mist's edge search,
+	 * the mid-step density read, the two step counts and the readouts. 0 draws the picture as a
+	 * page shows it.
+	 */
 	probe?: number;
 }
 
