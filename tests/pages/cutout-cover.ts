@@ -4,13 +4,14 @@
 // paths resolve MSAA's samples. `display` is the same share of the stored display value, where
 // compatibility mode's 8-bit path resolves them after the tone mapping. A pixel that the square
 // covers in part reads as its coverage in the space where its samples resolved. ?a2c=centered draws
-// the square with the fade centered on the cutoff, ?a2c=on with the default fade, and ?a2c=off cut
-// at the cutoff with no fade, the cover that the centered fade must keep on average.
+// the square with the fade centered on the cutoff, ?a2c=three with three.js's fade from the cutoff
+// up, and ?a2c=off cut at the cutoff with no fade, the cover that the centered fade must keep on
+// average.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
 const asked = new URLSearchParams(location.search).get('a2c');
-const a2c = asked === 'off' || asked === 'centered' ? asked : 'on';
+const a2c = asked === 'off' || asked === 'centered' || asked === 'three' ? asked : 'centered';
 
 /** A stored sRGB byte in linear light, from 0 to 1. */
 function linear(value: number): number {
