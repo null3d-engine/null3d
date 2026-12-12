@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	PERMUTATION_CARDS,
 	PERMUTATION_VERTEX_COLOR,
 	PERMUTATION_VERTEX_TANGENT,
 	VERTEX_ALL,
@@ -83,6 +84,12 @@ describe('vertex formats', () => {
 		expect(variantLocations([0, 1], 0)).toEqual([0, 1]);
 		const both = PERMUTATION_VERTEX_COLOR | PERMUTATION_VERTEX_TANGENT;
 		expect(variantLocations([0, 1, 2, 3], both)).toEqual([0, 1, 2, 3, 4, 5]);
+	});
+
+	test('a template without card builds reads no vertex record for the shared bit', () => {
+		// The multisampled depth bit holds the same value as the cards bit, and a decal's shader
+		// has no card build to read the record with.
+		expect(variantLocations([0, 1], PERMUTATION_CARDS, false)).toEqual([0, 1]);
 	});
 
 	test('a variant reads each location once when its template already reads the colors', () => {

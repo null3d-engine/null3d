@@ -606,11 +606,16 @@ const SCALE_ID = 1000;
 /** The id of the skinning pass's pipeline constant that writes normals and tangents in 8 bits. */
 const NARROW_DIRECTIONS_ID = 1100;
 
+/** True when a template's shader has a build that thins a mesh's leaf cards. */
+function buildsCards(shader: ShaderVariants): boolean {
+	return Object.keys(shader).some((name) => name.endsWith('_cards'));
+}
+
 /** The mesh locations that a template's variant reads, or undefined for a template without meshes. */
 function meshLocations(t: RenderTemplate, permutation: number): number[] | undefined {
 	if (!t.meshLocations) return undefined;
 	const masked = t.maskLocations && permutation & PERMUTATION_ALPHA_MASK ? t.maskLocations : [];
-	return variantLocations([...t.meshLocations, ...masked], permutation);
+	return variantLocations([...t.meshLocations, ...masked], permutation, buildsCards(t.shader));
 }
 
 /**
@@ -635,7 +640,9 @@ function vertexBuffers(
 	const attributes = locations.map((shaderLocation): GPUVertexAttribute => {
 		const attribute = vertexAttribute(vertexFormat, shaderLocation);
 		if (!attribute)
-			throw new Error(`vertex format ${vertexFormat} has no attribute at ${shaderLocation}`);
+			throw new Error(
+				`vertex format ${vertexFormat} has no attribute at ${shaderLocation} (template ${t.label}, permutation ${permutation})`,
+			);
 		return { shaderLocation, offset: attribute.offset, format: gpuVertexFormat(attribute) };
 	});
 	const mesh: GPUVertexBufferLayout = {
