@@ -3,7 +3,9 @@
 // larger domes, as cumulus tops are; two copies of it at two sizes and turns make the sea's tops, so
 // no repeat shows. Against the walls the tops heap up, in places and not across the front wall that
 // the opening view looks at, and far out they rise into towers past the horizon, so no view meets a
-// level line. A wisp of mist drifts across the walls' foot.
+// level line. The sea moves on its own clocks apart from the wind: the two copies shear apart and
+// rise, the billows swell and sink each at its own phase, and the far towers climb and fade, so a
+// view shows a timelapse of the sea. A wisp of mist drifts across the walls' foot.
 //
 // One sphere round the camera draws the cloud: each pixel follows its view ray into the field and
 // sums the cloud it passes, which gives soft, wispy edges where a ray grazes a billow, and stops at
