@@ -261,14 +261,14 @@ async function cardOf(
 			...order,
 			colorSpace: 'srgb',
 			wrap: 'clamp',
-			mipmaps: true,
+			mipmaps: false,
 			flipY: false,
 		}),
 		assets.loadTexture(files.surface, {
 			...order,
 			colorSpace: 'linear',
 			wrap: 'clamp',
-			mipmaps: true,
+			mipmaps: false,
 			flipY: false,
 		}),
 	]);
