@@ -77,15 +77,20 @@ function image(levels: Float32Array | Uint8Array, name: string): Image {
 	return { rgb, luminance };
 }
 
-/** The page's averaged frame and its later frame, when `switches` asks for one. */
+/**
+ * The page's averaged frame and its later frame, when `switches` asks for one. `clock` holds the
+ * clouds at that time, and null lets their own clock run, as a live page shows them.
+ */
 async function draw(
 	page: Page,
 	gpu: string,
 	switches: string,
 	name: string,
+	clock: number | null = CLOCK,
 ): Promise<{ frame: Image; later?: Image }> {
+	const held = clock === null ? '' : `&cloud-clock=${clock}`;
 	await page.goto(
-		`/tests/pages/creek-clouds.html?gpu=${gpu}&preset=high&render-scale=1&still-route&width=${WIDTH}&height=${HEIGHT}&cloud-clock=${CLOCK}${switches}`,
+		`/tests/pages/creek-clouds.html?gpu=${gpu}&preset=high&render-scale=1&still-route&width=${WIDTH}&height=${HEIGHT}${held}${switches}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -223,3 +228,50 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(cloudDifference).toBeLessThan(2);
 			expect(ratio).toBeLessThanOrEqual(1.5);
 		});
+
+/**
+ * The moving view: the clouds run on their own clock while the camera holds, as a live page shows
+ * them. Two captures a second apart must differ over the sea, and the picture's fine detail must
+ * stay within the frozen reference's bound, so the motion adds no grain.
+ */
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`creek-cloud-grain: the moving clouds add no grain on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 3);
+		const name = `${gpu}-motion`;
+		const at = `&view=${VIEWS.opening}&wait=600&again=120`;
+		const live = await draw(page, gpu, at, `${name}-tier`, null);
+		const reference = (
+			await draw(
+				page,
+				gpu,
+				`&view=${VIEWS.opening}&cloud-reference&frames=${REFERENCE_FRAMES}`,
+				`${name}-reference`,
+			)
+		).frame;
+		const clear = await draw(
+			page,
+			gpu,
+			`&view=${VIEWS.opening}&without=clouds&again=${LATER_FRAMES}`,
+			`${name}-clear`,
+		);
+		if (!live.later || !clear.later) throw new Error('the page returned no later frame');
+		const still = moving(clear.frame, clear.later, 3).map((on) => 1 - on);
+		const { cloud, edges } = regions(reference, clear.frame, still);
+		const detail = fineDetail(live.frame.luminance);
+		const referenceDetail = fineDetail(reference.luminance);
+		const ratio = rms(detail, edges) / rms(referenceDetail, edges);
+		let moved = 0;
+		let n = 0;
+		for (let p = 0; p < cloud.length; p++)
+			if (cloud[p]) {
+				moved += Math.abs((live.later.luminance[p] ?? 0) - (live.frame.luminance[p] ?? 0));
+				n += 1;
+			}
+		const meanMove = moved / Math.max(n, 1);
+		console.log(
+			`CREEKGRAIN ${name}: the clouds moved by ${meanMove.toFixed(2)} levels over ${n} cloud pixels; fine detail ${ratio.toFixed(3)}x the reference's`,
+		);
+		expect(n).toBeGreaterThan(20_000);
+		expect(meanMove).toBeGreaterThan(0.1);
+		expect(ratio).toBeLessThanOrEqual(1.5);
+	});
