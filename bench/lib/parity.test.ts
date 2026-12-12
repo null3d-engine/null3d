@@ -349,6 +349,7 @@ describe('feature scenes', () => {
 			'gltf-iridescence-metallic',
 			'gltf-iridescence-suzanne',
 			'gltf-anisotropy',
+			'gltf-texture-linear-interpolation',
 			'gltf-anisotropy-strength',
 			'gltf-transmission-mask',
 			'gltf-clearcoat',

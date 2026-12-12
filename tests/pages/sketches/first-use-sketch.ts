@@ -181,6 +181,39 @@ const CASES: Record<string, Case> = {
 		});
 	},
 	hash: (context) => card(context, { alphaMode: 'hash' }),
+	// A crown of three leaf cards: the engine thins them by distance and grows the ones that stay,
+	// from the record that a card mesh keeps. The mask cuts each card's round shape.
+	cards: (context) => {
+		const { scene, geometry, materials } = context;
+		const side = 0.55;
+		const positions: number[] = [];
+		const normals: number[] = [];
+		const uvs: number[] = [];
+		const indices: number[] = [];
+		for (let k = 0; k < 3; k++) {
+			const start = k * 4;
+			for (const [i, j] of [
+				[-0.5, -0.5],
+				[0.5, -0.5],
+				[0.5, 0.5],
+				[-0.5, 0.5],
+			] as const) {
+				positions.push((k - 1) * 0.7 + i * side, 1 + j * side, 0);
+				normals.push(0, 0, 1);
+				uvs.push(i + 0.5, j + 0.5);
+			}
+			indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+		}
+		scene.createMesh({
+			mesh: geometry.fromArrays({ positions, normals, uvs, indices, levels: { cards: true } }),
+			material: materials.standard({
+				map: roundCard(context),
+				alphaMode: 'mask',
+				alphaCutoff: 0.5,
+				alphaToCoverage: false,
+			}),
+		});
+	},
 	sky: ({ scene }) => scene.setBackground({ sky: { sunPosition: [0, 0.2, -1] } }),
 	physical_sky: ({ scene }) => scene.setBackground({ atmosphere: { sunPosition: [0, 0.2, -1] } }),
 	skinning: skinnedCharacter,
