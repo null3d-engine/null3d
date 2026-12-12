@@ -5788,23 +5788,23 @@
 			"files": [
 				{
 					"path": "sources/showcase/island/cypress-card-color-high.png",
-					"bytes": 215256,
-					"sha256": "834a93bc3e5562e5c9e6044bb203410eac94d68125ce2f89384e10326fe25db9"
+					"bytes": 261659,
+					"sha256": "4b15882ede6b36524a6da1fdba428ff777695710b35b664bd7d33b26813ff225"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-color-low.png",
-					"bytes": 263695,
-					"sha256": "4a3f3a02d3560b33094845b82c3881fb0a8086a298f4c154a29e4b984266f949"
+					"bytes": 305138,
+					"sha256": "4e3f5738f6b1f2c37b1b9c412635444c79bed0039ffe5d3f657fbdfd0ae2a3cd"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-color-medium.png",
-					"bytes": 257783,
-					"sha256": "95fa53cf41b45e42e6778f1dd549f5ac3561ec64894ac5805a37517ae86a2295"
+					"bytes": 301339,
+					"sha256": "4c1e0fe6546bbd5a368f29f0ff50401a3b30f084e8ecf643715099332dfae44a"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-color-ultra.png",
-					"bytes": 214960,
-					"sha256": "7cb93d36e825ef201c49f06c09598e4fd5d8cbb3cdb7bf9022d0c33d0bc5d106"
+					"bytes": 261409,
+					"sha256": "db37174776591d613c4c04aeb958b55fb77380ea287288d0a630fcab0d5aac14"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-surface-high.png",
@@ -5828,23 +5828,23 @@
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color-high.png",
-					"bytes": 136200,
-					"sha256": "3e3b02c8e47a5ebd3556e5b500f433f40c34835b94a5a1faaf7f77cfab894295"
+					"bytes": 161881,
+					"sha256": "823c7e4ddb56b55cfd4e2a3b8ff081531a082a46425fbff5f424821c161f8a99"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color-low.png",
-					"bytes": 164481,
-					"sha256": "3cba7fc0e68493c25ddedfa78207fb146d3944986e1edb2d8231a7e2e7c9bdaa"
+					"bytes": 189713,
+					"sha256": "8f059447a8bf13fd63626c8c0b425b5d5bc35c4ad8ff50adfe4575c9e5147459"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color-medium.png",
-					"bytes": 157542,
-					"sha256": "a0bb11a8869a56e762a5e51fd4125e9b751c02534177f0b42a2284046df18df8"
+					"bytes": 181451,
+					"sha256": "1098e736d93901028cd16cd8d3ea3fb82a5d2e1b8fdc62fb8745632507d74658"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color-ultra.png",
-					"bytes": 125756,
-					"sha256": "5f87983c77f3dd9115a73ab2ad82ff0aca3bac005fc8b956170a214f91231de9"
+					"bytes": 150354,
+					"sha256": "29823dd2a82e723ebecc58b0b43d6bde4f2f6711634a3092e6a32cf52848f45c"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-surface-high.png",
@@ -5868,23 +5868,23 @@
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color-high.png",
-					"bytes": 64161,
-					"sha256": "9a57416c2e21643cc243b58df19ad1836871e81af68758c05a4476f4bf15b765"
+					"bytes": 88611,
+					"sha256": "50b9d94eff0e4bc20d01639db908f631fe411101fac0ed03a91916ddd67cb4e3"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color-low.png",
-					"bytes": 215372,
-					"sha256": "c5c31c3f023c5986f46b970bc34ec5734adda55a8f574f741484f70c21d6a00d"
+					"bytes": 251396,
+					"sha256": "e582b2cb0c44f379d247a223e059d7b221f90b37584ede6072b88e61fb142c2f"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color-medium.png",
-					"bytes": 215372,
-					"sha256": "c5c31c3f023c5986f46b970bc34ec5734adda55a8f574f741484f70c21d6a00d"
+					"bytes": 251396,
+					"sha256": "e582b2cb0c44f379d247a223e059d7b221f90b37584ede6072b88e61fb142c2f"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color-ultra.png",
-					"bytes": 64161,
-					"sha256": "9a57416c2e21643cc243b58df19ad1836871e81af68758c05a4476f4bf15b765"
+					"bytes": 88611,
+					"sha256": "50b9d94eff0e4bc20d01639db908f631fe411101fac0ed03a91916ddd67cb4e3"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-surface-high.png",
@@ -5908,23 +5908,23 @@
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color-high.png",
-					"bytes": 138053,
-					"sha256": "80493e30de8a559cd17b2976009ec907221a6ba7cebdf9b5edd0375a5248772a"
+					"bytes": 154678,
+					"sha256": "36f46a188447d37e972ecf457e52b5de0fc5f43644517cf88732616a661bb456"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color-low.png",
-					"bytes": 190662,
-					"sha256": "1809934d8cc8edcbac166a2b22dba19af8ec34af3342fc0fde73a7847c0cb2a2"
+					"bytes": 204338,
+					"sha256": "88dec06d58aedb0774ad9b340c6639f8829f9df5504d24bcef47552320606d8f"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color-medium.png",
-					"bytes": 186321,
-					"sha256": "b31c73cf9becf35503591850f1ec71dd833178f13b30239dfa40ac54521e205f"
+					"bytes": 201173,
+					"sha256": "051165ea1d081cc615443e2f12fd69953d93a55107fad3f1b873aaa62d4bbb75"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color-ultra.png",
-					"bytes": 126113,
-					"sha256": "57620e42043ef57b28110232bb8281c3369b6c2b57072aa3f65479dd5fab97c0"
+					"bytes": 144039,
+					"sha256": "507d4bd6c3e9947d04e99c8d435e9d2cc8c0cdb7f18165a528f035783b33d320"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-surface-high.png",
@@ -5973,23 +5973,23 @@
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color-high.png",
-					"bytes": 98593,
-					"sha256": "906cfedcde43c66ede8e424c891929fb886e02603c21e08d831b751f7b928b4a"
+					"bytes": 116455,
+					"sha256": "9813e482c7fecf57b9d99721a45c046eab2d48b904e3ec07f512341c4727ec5e"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color-low.png",
-					"bytes": 120917,
-					"sha256": "6585ed3851f602e2bc51123f949afa3d2ff53d1b5e1f0ae05a551ee66d7bd909"
+					"bytes": 135004,
+					"sha256": "896dd7c7614fff22fa2070222b2be3d39969c4118a2802d6fc554920246b37cb"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color-medium.png",
-					"bytes": 102563,
-					"sha256": "755eb9270e60ab81c4cd3dde7f9e4e8c69b358cba1832590517c097521a7466c"
+					"bytes": 120398,
+					"sha256": "a2525af56bf64bad705556945c1bb615b795845aeeaea3f5b3cfa8d51511b456"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color-ultra.png",
-					"bytes": 92833,
-					"sha256": "408d766c3a415a7b8b42f30d9c0259f00508bf1ea9c786cbc708d7a906669fff"
+					"bytes": 110418,
+					"sha256": "1a2b61d7907cc6b080646c69b8ee16ce3a4235ba881e8de04fe8e175414bb8d9"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-surface-high.png",
