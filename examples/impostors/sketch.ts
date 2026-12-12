@@ -27,6 +27,7 @@ import {
 	pineWithLevels,
 	place,
 	SIDE,
+	sizeCards,
 	type Tree,
 	turnSun,
 } from './forest';
@@ -106,9 +107,7 @@ export default defineSketch(async (ctx) => {
 			alphaMode: 'mask',
 		},
 	);
-	for (const [k, tree] of far.entries())
-		cards.batch.scales.set([tree.scale * picture.size[0], tree.scale * picture.size[1], 1], k * 3);
-	cards.markDirty(0, far.length);
+	sizeCards(cards.batch, far, picture.size);
 
 	// L swaps the far band between the cards and a batch of detail meshes, for comparison.
 	const detail = scene.createInstances(pineWithLevels(geometry), far.length, { material: wood });
@@ -135,14 +134,10 @@ export default defineSketch(async (ctx) => {
 			if (input.wasPressed('KeyL')) {
 				cardsOn = !cardsOn;
 				page.post('toast', `Far cards: ${cardsOn ? 'on' : 'off, every tree draws as a mesh'}`);
-				if (cardsOn) {
-					cards.batch.setActiveCount(far.length);
-					handOverToCards(detail, cards.batch, SWITCH);
-				} else {
-					// Every far tree draws as its mesh, past the switch too.
-					cards.batch.setActiveCount(0);
-					detail.setDrawRange(0, Number.POSITIVE_INFINITY);
-				}
+				cards.batch.setActiveCount(cardsOn ? far.length : 0);
+				// On, the meshes hand over to the cards again; off, every far tree draws its mesh.
+				if (cardsOn) handOverToCards(detail, cards.batch, SWITCH);
+				else detail.setDrawRange(0, Number.POSITIVE_INFINITY);
 			}
 			if (!view.userCamera) fly(camera, time.now);
 			view.update(dt);

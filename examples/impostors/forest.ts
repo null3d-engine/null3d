@@ -95,6 +95,17 @@ export function fillTrees(batch: Batch, trees: readonly Tree[], first = 0): void
 	batch.markDirty(first, trees.length);
 }
 
+/** Sizes each far card's quad by its tree, in the atlas picture's proportions. */
+export function sizeCards(
+	batch: Batch,
+	trees: readonly Tree[],
+	size: readonly [number, number],
+): void {
+	for (const [k, tree] of trees.entries())
+		batch.scales.set([tree.scale * size[0], tree.scale * size[1], 1], k * 3);
+	batch.markDirty(0, trees.length);
+}
+
 /** A copy's transform, column-major: moved to the tree, turned about y and scaled. */
 export function place({ x, y, z, turn, scale }: Tree): number[] {
 	const [c, s] = [Math.cos(turn) * scale, Math.sin(turn) * scale];

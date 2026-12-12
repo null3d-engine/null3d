@@ -225,8 +225,8 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		},
 		alphaMode: options.alphaMode ?? 'mask',
 		// A far card reads several texels a pixel, so its alpha changes within each pixel. A fade
-		// centered on the cutoff keeps the cover that the cut gives the card near, where three.js's
-		// fade from the cutoff up thins the card as it shrinks.
+		// centered on the cutoff keeps the cover that the cut gives the card near, where a fade
+		// from the cutoff up thins the card as it shrinks.
 		alphaToCoverage: 'centered',
 		// A card is one flat quad, so a caster must draw it from either side: the shadow pass
 		// culls front faces of single-sided geometry and would drop the card whole.
