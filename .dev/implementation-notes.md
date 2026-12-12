@@ -1707,3 +1707,30 @@ The water's surface fades a wave's slope as the wave grows finer than a pixel's 
 - A run that spans a change of the checkout has mixed results. Even a small commit can stop a page that loads after it. Start a gate run when the tree is still, name the commit in the run's record, and run one showcase scene at a time so a stop costs one scene.
 - Bind group layout ids are unique for each WebGPU renderer. The constants live in the `layout` module of `crates/null3d-gpu/src/drawlist.rs`, and the generated TypeScript constants follow them. If the motion-vector pass took the subsurface blur's id 43, every WebGPU page would fail at the render worker's start with E1405. The unit test `generated_layout_ids_are_unique` in the same file fails on such a collision.
 - Run one device runner at a time. Two runners on one checkout write the same run folder, and the results mix.
+
+## Creek's cloud grain and its sea's motion
+
+Creek's cloud is a height field that each view ray marches. Each pixel searched for its ray's entry
+into the cloud with four halvings, so neighbours landed metres apart on the entry and took
+different light: the far view's soft edges grained. The search now halves eight times, which brings
+the far view's fine detail at its soft edges to 1.43 times the fine reference's on WebGPU and 1.49
+on WebGL2. The grain test allows 1.5, the bar that this work's brief names; the engine's own tier
+follows the 5% rule of [D-466](decisions/D-466-cloud-grain.md), which these clouds would not meet.
+The owner accepted the brief's bar for Creek.
+
+The sea moves as a timelapse apart from the wind: the two billow copies shear apart and rise on
+their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
+towers climb and fade on slow cycles. The measured clock still freezes all of it for the grain
+test. The moving-view test draws the live opening view against a live page without the cloud, so
+the mask follows the clouds where they are now. The picture moves 1.8 to 2.4 levels between the
+two captures, and its edge detail stays at 1.04 times the frozen reference's.
+
+The opening view's near spray at the west fall's foot draws up to 30 levels too dark, and the view
+measures 5.5 levels from the reference against a limit of 2. Shorter steps in the spray, a finer
+mist-edge search and a mid-step density read each recovered about two levels. Together they made
+the view worse by running rays out of their steps, so they are not in the picture. The spray stays
+open.
+
+The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
+--workers=1` on a quiet machine: four settled checks and two moving checks. The far and moving
+views pass, and the opening views fail as the spray section says.
