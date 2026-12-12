@@ -620,6 +620,22 @@ scene hands it.
 - The held frame, 6 seconds in, stands inside the hall. Hold mode meters its one frame and takes the result at once, so the image test shows the adapted hall.
 - The walk stops at each end and turns there, with each leg eased, so the eye's change shows while the view holds still.
 
+## The sea-of-cloud demo
+
+`sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon to the end of the blue hour at 120 times real speed, and loops. The camera stands 3 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. A drag turns the view in place.
+
+- The scene is the sky's opt-in `clouds` option, with four layers at their real heights: a sea of stratocumulus at 1.5 km, cumulus towers from 1.2 km that reach 4.8 km, storm towers that reach 10.5 km and spread anvils, and cirrus at 9 km. Without the option, the sky draws the clouds of the five flat keys.
+- Without a request, Low and Medium draw each layer as a plane, and so do WebGL2 and compatibility mode, which stop at Medium. So the sketch asks for the cloud march on every preset.
+- The sky is the whole scene, so the sketch asks for more steps than the engine gives. Each preset takes the next preset's: 32 on Medium and 48 on High, from the engine's 32 and 48, and 64 on Ultra, above the engine's highest. Low, which phones run, takes 16.
+- The frame-budget governor does not lower `cloudSteps`, so the sketch registers a budget for the clouds. As the budget's scale falls, the sketch sets fewer steps, down to half of the preset's. Hold mode keeps the budget whole. A change of preset sets the preset's steps again.
+- The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
+- `timeOfDay` gives the sun, the moon, the stars and the exposure. The sky past sunset darkens faster than the hour's exposure rises. So the sketch opens the exposure by up to 3.5 stops from just before sunset to the blue hour's end, as a timelapse camera does.
+- The sky's `time` is a clock of the sketch's own, which the cloud speed slider and the timelapse advance, and the clouds' `wind` stays fixed. A change of speed therefore never makes the field jump. The drift, the boil and the towers' growth all read that clock, so the towers grow as fast as the clouds move.
+- The panel sets each volumetric layer's depth, the sea's cover and the clouds' size. The depth sliders set the three bodies' `thickness`; the cirrus is a sheet, so it takes no depth and no slider. The cover sets the sea's and the towers' `coverage`, and the size slider scales the sea's and the towers' `size`, so a larger value makes larger clouds. The growth slider sets `growth` and `boil`, and it thins the sea, the towers and the storms after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
+- A turn of the hour dial holds. A clock set past the loop's end runs on through the night and the next day, and loops once it reaches the evening again.
+- The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
+- On a Mac with an Apple M5 Max in Chrome, at 1280 by 720, the demo holds 110 to 118 fps on WebGPU at High. Its clouds' pass takes 7.4 to 8.0 ms of the frame. On WebGL2 at Medium it holds 120 fps. Its whole-frame GPU figure reads 8.8 to 10.1 ms, more than one frame at 120 Hz; the WebGL2 timer can count work from beside the page, as the note on the post-effects demos says, while the overlay still counts the frames. The display runs at 120 Hz, and the figures are the stats overlay's readings 15 seconds after the start.
+
 ## The bounce-light demo's room
 
 `bounce-light: Red and green room` shows one bounce of screen-space light. A red wall at the left and a green wall at the right throw their color onto the gray floor and back wall ([D-284](decisions/D-284-screen-space-bounce-light.md)).
@@ -1172,7 +1188,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |
