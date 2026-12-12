@@ -410,11 +410,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
         // meter, so it runs on up to the rock and veils it.
         let touch = vec2f(contact, select(1.0, smoothstep(0.0, 1.0, limit - t), limitHit));
         var parts = density_of(p, here, t) * touch;
-        // The spray at a fall's foot is a thin, bright veil, so a ray finds its edge as finely as a
-        // billow's; the mist elsewhere is found by the ordinary steps, since a finer search there
-        // moved the whole cliff's shading.
-        let sprayNear = near_falls(p.xz, material.spray, 6.0, 20.0) > 0.001;
-        let mistEntry = (probe(32768u) || sprayNear) && wasClear && parts.x + parts.y > 0.002 && t > last;
+        let mistEntry = probe(32768u) && wasClear && parts.x + parts.y > 0.002 && t > last;
         if mistEntry {
             var lo = last;
             var hi = t;
@@ -529,15 +525,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 litAt = t;
             }
             // The last step ends at the scene's surface, so the cloud before a wall thins smoothly.
-            // A mist step near a fall's spray stays short and reads its density at its middle, so
-            // the thin, bright veil integrates by its own brightness; the billow keeps the usual
-            // stride, so a ray in the spray does not run out of its steps before the body behind.
-            let glow = near_falls(p.xz, material.spray, 6.0, 20.0);
-            let mistHere = parts.y > 0.002;
-            var stride = min((0.35 + t * 0.008) / fineCloud, limit - t);
-            if (mistHere && glow > 0.001) {
-                stride = min(stride, 0.12);
-            }
+            let stride = min((0.35 + t * 0.008) / fineCloud, limit - t);
             // Deeper in the billow the cloud darkens a little.
             let deep = exp(-max(-above, 0.0) / 3.0);
             // Mist is a grey that the sun barely reaches; the billow takes its own light. Mist met
@@ -555,6 +543,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 let mottle = textureSampleLevel(billows, billowsSampler, (p.xz + vec2f(p.y * 0.7, 0.0)) / 7.0 + vec2f(0.31, 0.17), 0.0).b;
                 shaded = 1.0 - material.shade * under * (0.4 + 1.2 * mottle);
             }
+            let glow = near_falls(p.xz, material.spray, 6.0, 20.0);
             var spraylit = 0.7 * shaded;
             if glow > 0.001 {
                 let grain = textureSampleLevel(billows, billowsSampler, (p.xz + vec2f(p.y * 0.7, 0.0)) / 9.0, 0.0).b;
@@ -564,7 +553,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
             let greyed = form * shaded;
             let tone = cloud_color(mix(greyed, spraylit, misty), sunlit * (1.0 - misty)) * mix(0.72, 1.0, deep);
             var dAlpha = density;
-            if mistHere || probe(1024u) {
+            if probe(1024u) {
                 let tm = t + 0.5 * stride;
                 let qm = eye + dir * tm;
                 let cm = select(1.0, smoothstep(0.0, 5.0, limit - tm), limitHit);
