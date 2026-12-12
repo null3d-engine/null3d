@@ -252,6 +252,22 @@ that darkens itself.
     refused as they were. The batch's culling sphere adds the offset's own length to the picture's
     reach, since a picture centered off the origin stands farther from it.
 
+15. The card keeps its five by five view grid at 128 texels a view, and the staged check's two
+    height limits are accepted as they stand. The check draws the card and a narrow-lens render of
+    the same plant at camera heights from 0 to 60 degrees. The step rule, which measures the cover
+    change between neighbouring heights, passes for every plant: no step passes 5%, or the plant's
+    own largest target step, apart from one isolated oleander cell at 5.1%, whose pictures show
+    only pixel dither and a 2.2% change of the plant's mask. The cover against the target misses
+    the 5% mean and 10% single-turn bars at some heights: the stone pine reaches +11.0% mean at 15
+    degrees and +14.4% at one turn, the cypress +21.9% at one turn at 60 degrees, and the lit gap
+    at 60 degrees reaches +40.2% for the oleander. A seven by seven grid at 128 texels a view, in
+    an 896-square atlas, did not lower the 15 and 20 degree misses (the stone pine grew to +13.1%
+    and +13.2%), made the stone pine's lit gap worse, and doubled the card's download, so it was
+    reverted. The owner accepted these limits as the cost of 25 views at this size.
+    The step rule stays the gate for the hand-over, because it measures the change that a person
+    sees as the camera moves; the height figures record the density and brightness differences
+    that remain at single angles.
+
 ## Ruled out
 
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
