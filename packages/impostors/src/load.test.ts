@@ -70,6 +70,10 @@ describe('loadImpostorAtlas', () => {
 		await expect(
 			loadImpostorAtlas(fakeAssets({ ...FILE, version: 1 }).assets, 'a.json'),
 		).rejects.toThrow('its version is 1');
+		// The version that held no offset is refused too, so a stale bake cannot pass.
+		await expect(
+			loadImpostorAtlas(fakeAssets({ ...FILE, version: 3 }).assets, 'a.json'),
+		).rejects.toThrow('its version is 3');
 	});
 });
 
@@ -86,10 +90,9 @@ describe('checkImpostorFile', () => {
 		expect(checkImpostorFile(FILE, 'f')).toBe(FILE as never);
 	});
 
-	test('keeps a file of the earlier bake, which centred every view on the vertical axis', () => {
+	test('refuses a file that holds no offset, which an earlier bake wrote', () => {
 		const before: Record<string, unknown> = { ...FILE };
 		delete before.offset;
-		// The earlier bake centred halfway up to the object's top, which the file still holds.
-		expect(checkImpostorFile(before, 'f').offset).toEqual([0, 7.4 / 2, 0]);
+		expect(() => checkImpostorFile(before, 'f')).toThrow('its offset needs three numbers');
 	});
 });

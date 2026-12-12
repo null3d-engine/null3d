@@ -242,15 +242,15 @@ that darkens itself.
     halfway up to its top, and the card file stores that middle as an offset from the origin. The
     card turns the offset by its own turn and scales it with its own scale, so the picture sits
     over the crown that it replaces: a plant that reaches below its origin no longer stands too
-    high, and the stone pine's leaning crown no longer sits beside its trunk. Centring the picture
+    high, and the stone pine's leaning crown no longer sits beside its trunk. Centering the picture
     on the crown also keeps the crown's texels: the axis bake grew the picture to hold the space
     between the axis and the crown's far side, and 79 to 98% of its texels lay on the crown. The
     picture's width holds the bounds' widest reach from the middle's vertical axis, its height the
     sphere about the middle that holds the bounds, and `size` and `depth` keep their meanings. The
-    file format stays at version 3: a file without an offset is an earlier bake about the vertical
-    axis, whose reader keeps that point as the offset, so it draws as it did. The batch's culling
-    sphere adds the offset's own length to the picture's reach, since a picture centered off the
-    origin stands farther from it.
+    file format is version 4, and every file of it carries the offset: a file without one is
+    refused, so a stale bake cannot pass as a current one. The previously published versions are
+    refused as they were. The batch's culling sphere adds the offset's own length to the picture's
+    reach, since a picture centered off the origin stands farther from it.
 
 ## Ruled out
 

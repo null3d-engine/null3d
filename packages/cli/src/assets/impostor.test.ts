@@ -9,7 +9,7 @@ import {
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
-import { checkImpostorFile } from '@null3d/impostors/atlas-file';
+import { checkImpostorFile, IMPOSTOR_FILE_VERSION } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
 import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { UsageError } from '../args.js';
@@ -345,6 +345,9 @@ describe('assets impostor', () => {
 			'square-impostor.json',
 		);
 		const atlas = octahedralAtlas(9);
+		// The file's version needs the offset, which every current bake writes.
+		expect(file.version).toBe(IMPOSTOR_FILE_VERSION);
+		expect(file.version).toBe(4);
 		expect(file.atlas).toEqual(atlas);
 		expect(file.texels).toBe(8);
 		expect(file.color).toBe('square-impostor-color.png');
