@@ -33,6 +33,52 @@ export const HAND_OVER_GROUPS = 4;
 export const HAND_OVER_SPREAD = 0.06;
 
 /**
+ * The size that a hand-over is measured by: an object `height` meters tall that covers `pixels`
+ * pixels of a view `renderHeight` pixels high, whose vertical field of view is `fov` degrees.
+ *
+ * @category api/impostors
+ */
+export interface HandOverSize {
+	/** The object's height, in meters. */
+	readonly height: number;
+	/** The height on the screen, in pixels, at which the cards take over. */
+	readonly pixels: number;
+	/** The view's vertical field of view, in degrees. */
+	readonly fov: number;
+	/** The view's height, in pixels, at the render scale that draws it. */
+	readonly renderHeight: number;
+}
+
+/**
+ * The distance at which an object of `size.height` meters covers `size.pixels` pixels of the view:
+ * the hand-over distance that puts the swap at one screen size, whatever the screen, the render
+ * scale or the object. A tree keeps its mesh while it stands taller than that, and hands over to
+ * its card once the card's difference is small.
+ *
+ * @category api/impostors
+ */
+export function handOverDistance(size: HandOverSize): number {
+	const { height, pixels, fov, renderHeight } = size;
+	if (!(height > 0))
+		throw new RangeError(
+			`handOverDistance() got ${height} as the height, not a number of meters above 0.`,
+		);
+	if (!(pixels > 0))
+		throw new RangeError(
+			`handOverDistance() got ${pixels} as the screen height, not a number of pixels above 0.`,
+		);
+	if (!(fov > 0 && fov < 180))
+		throw new RangeError(
+			`handOverDistance() got ${fov} as the field of view, not a number of degrees between 0 and 180.`,
+		);
+	if (!(renderHeight > 0))
+		throw new RangeError(
+			`handOverDistance() got ${renderHeight} as the render height, not a number of pixels above 0.`,
+		);
+	return (height * renderHeight) / (2 * Math.tan((fov * Math.PI) / 360) * pixels);
+}
+
+/**
  * The switch distances of `count` groups, spread evenly either side of `switchDistance`: the first
  * group hands over earliest and the last latest, and their mean is the switch distance itself. A
  * group draws its meshes up to its own distance, so a camera crossing the plant's hand-over meets
