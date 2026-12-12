@@ -99,6 +99,7 @@ export default defineSketch(async (ctx) => {
 			size: [card.size[0] * size, card.size[1] * size],
 			room: card.room,
 			depth: card.depth,
+			offset: card.offset,
 			castShadows: shadows,
 			receiveShadows: shadows,
 			...(roughness !== undefined && { roughness }),

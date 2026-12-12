@@ -380,6 +380,7 @@ export interface BakedCard {
 	readonly size: readonly [number, number];
 	readonly room: number;
 	readonly depth: number;
+	readonly offset: readonly [number, number, number];
 	readonly roughness: number;
 	readonly color: string;
 	readonly surface: string;
@@ -402,7 +403,13 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		atlas: { columns: number; rows: number };
 		species: Record<
 			string,
-			{ size: [number, number]; room: number; depth: number; roughness: number }
+			{
+				size: [number, number];
+				room: number;
+				depth: number;
+				offset: [number, number, number];
+				roughness: number;
+			}
 		>;
 	} = { atlas, species: {} };
 	for (const [kind, nodes] of plants) {
@@ -429,6 +436,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			size: [...bake.size],
 			room: bake.room,
 			depth: bake.depth,
+			offset: [...bake.offset],
 			roughness: bake.roughness,
 		};
 		made.push({
@@ -437,6 +445,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			size: bake.size,
 			room: bake.room,
 			depth: bake.depth,
+			offset: bake.offset,
 			roughness: bake.roughness,
 			color,
 			surface,

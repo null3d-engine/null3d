@@ -31,6 +31,7 @@ function fakeContext(count: number) {
 	const seen: {
 		quad?: MeshArrays;
 		uniformCells?: readonly number[];
+		uniformOffset?: readonly number[];
 		alphaMode?: string;
 		alphaToCoverage?: boolean | string;
 		castsStill?: boolean;
@@ -47,13 +48,14 @@ function fakeContext(count: number) {
 		} as unknown as ImpostorContext['scene'],
 		materials: {
 			shader: (options: {
-				uniforms?: { cells?: readonly number[] };
+				uniforms?: { cells?: readonly number[]; offset?: readonly number[] };
 				alphaMode?: string;
 				alphaToCoverage?: boolean | string;
 				castsStill?: boolean;
 				doubleSided?: boolean;
 			}) => {
 				seen.uniformCells = options.uniforms?.cells;
+				seen.uniformOffset = options.uniforms?.offset;
 				seen.alphaMode = options.alphaMode;
 				seen.alphaToCoverage = options.alphaToCoverage;
 				seen.castsStill = options.castsStill;
@@ -83,7 +85,7 @@ function cardsOf(
 	atlas: OctahedralAtlas = ATLAS,
 	turn?: readonly number[],
 	castsStill?: boolean,
-	more: { depth?: number; room?: number } = {},
+	more: { depth?: number; room?: number; offset?: readonly [number, number, number] } = {},
 ) {
 	const { ctx, batch, seen } = fakeContext(positions.length / 3);
 	const cards = createImpostors(ctx, {
@@ -131,6 +133,15 @@ describe('createImpostors', () => {
 		expect(seen.uniformCells?.[3]).toBe(2);
 	});
 
+	test('places the picture where the bake centred it, as a share of the card', () => {
+		// The default centres the picture halfway up the card, as a painted picture stands.
+		const flat = cardsOf([0, 0, 0]);
+		expect(flat.seen.uniformOffset).toEqual([0, 0.5, 0, 0]);
+		// A bake's offset is in its own world units, which the shader scales with each card.
+		const moved = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { offset: [1, 2, 3] });
+		expect(moved.seen.uniformOffset).toEqual([1 / 2, 2 / 3, 3 / 2, 0]);
+	});
+
 	test("grows each card's culling sphere to its picture's reach from the origin", () => {
 		// A picture as tall as the card reaches its corners from the quad's middle, half its height
 		// up: the sphere about the origin holds that.
@@ -142,6 +153,13 @@ describe('createImpostors', () => {
 		const tall = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { room: 1.8 });
 		expect((tall.batch.radii[0] as number) * 3).toBeCloseTo(reach(1.8), 6);
 		expect(tall.batch.radii).toHaveLength(1);
+		// A picture centred off the origin reaches farther still, by the offset's own length.
+		const offset = [1, 2, 3] as const;
+		const moved = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { room: 1.8, offset });
+		expect((moved.batch.radii[0] as number) * 3).toBeCloseTo(
+			Math.hypot(...offset) + 0.5 * Math.hypot(2, 3 * 1.8),
+			6,
+		);
 	});
 
 	test('makes the card quad without levels of its own', () => {

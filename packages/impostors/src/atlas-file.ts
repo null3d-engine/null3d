@@ -18,7 +18,7 @@ import type { OctahedralAtlas } from './octahedral';
 export const IMPOSTOR_FILE_FORMAT = 'null3d-impostor';
 
 /** The version of the impostor atlas file's format that this package reads and writes. */
-export const IMPOSTOR_FILE_VERSION = 3;
+export const IMPOSTOR_FILE_VERSION = 4;
 
 /**
  * What an impostor atlas file holds: the bake's grid and figures, and the names of its two images.
@@ -28,7 +28,7 @@ export const IMPOSTOR_FILE_VERSION = 3;
 export interface ImpostorAtlasFile {
 	/** Always `"null3d-impostor"`. */
 	readonly format: typeof IMPOSTOR_FILE_FORMAT;
-	/** The format's version: 3. */
+	/** The format's version: 4. */
 	readonly version: number;
 	/** The cells across and down. */
 	readonly atlas: OctahedralAtlas;
@@ -44,6 +44,11 @@ export interface ImpostorAtlasFile {
 	readonly room: number;
 	/** The object's depth along a view, in world units, as the bake's `depth`. */
 	readonly depth: number;
+	/**
+	 * The middle of the object's bounds in its own frame, where every view centres its picture, as
+	 * the bake's `offset`.
+	 */
+	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with, from 0 to 1, as the bake's `roughness`. */
 	readonly roughness: number;
 	/** The object's bounds in its own frame: the smallest corner. */
@@ -86,5 +91,6 @@ export function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFi
 	if (!(typeof roughness === 'number' && roughness >= 0 && roughness <= 1))
 		return fail('its roughness needs a number from 0 to 1');
 	if (!(triple(file.min) && triple(file.max))) return fail('its bounds need two corners');
+	if (!triple(file.offset)) return fail('its offset needs three numbers');
 	return file as ImpostorAtlasFile;
 }

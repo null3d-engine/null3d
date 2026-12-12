@@ -6,6 +6,7 @@ declare const shader: CompiledMaterial<
 	{
 		readonly cells: 'vec4f';
 		readonly picture: 'vec4f';
+		readonly offset: 'vec4f';
 	},
 	'impostorColor' | 'impostorSurface'
 >;

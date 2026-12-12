@@ -121,6 +121,7 @@ export function impostorAtlases(): {
 	size: readonly [number, number];
 	room: number;
 	depth: number;
+	offset: readonly [number, number, number];
 	roughness: number;
 } {
 	const arrays = pineArrays(0);
@@ -148,6 +149,7 @@ export function impostorAtlases(): {
 		size: bake.size,
 		room: bake.room,
 		depth: bake.depth,
+		offset: bake.offset,
 		roughness: bake.roughness,
 	};
 }

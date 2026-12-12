@@ -98,6 +98,7 @@ export default defineSketch(async (ctx) => {
 			atlas: picture.atlas,
 			size: picture.size,
 			room: picture.room,
+			offset: picture.offset,
 			positions: far.flatMap((tree) => [tree.x, tree.y, tree.z]),
 			turn: far.map((tree) => tree.turn),
 			depth: picture.depth,

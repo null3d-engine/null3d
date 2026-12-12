@@ -48,6 +48,8 @@ export interface PlantCard {
 	readonly room: number;
 	/** The plant's depth along a view, which places a card's own shadow lookup. */
 	readonly depth: number;
+	/** The middle of the plant's bounds, which its card's picture is centered on. */
+	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with: the plant's own, weighted by what the views show. */
 	readonly roughness: number;
 }
@@ -75,6 +77,7 @@ interface CardFigures {
 			readonly size: [number, number];
 			readonly room: number;
 			readonly depth: number;
+			readonly offset: [number, number, number];
 			readonly roughness: number;
 		}
 	>;
@@ -117,15 +120,33 @@ const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
 	},
 };
 
-/** A model's card figures, or undefined when the build wrote none. */
+/**
+ * A model's card figures, or undefined when the build wrote none. A figures file that carries no
+ * crown offset for a species is an older bake, whose cards would stand at the old place, so it
+ * stops the load with an error instead.
+ */
 async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | undefined> {
+	let value: unknown;
 	try {
 		const response = await fetch(CARD_FIGURES[model]);
 		if (!response.ok) return undefined;
-		return (await response.json()) as CardFigures;
+		value = await response.json();
 	} catch {
 		return undefined;
 	}
+	const figures = value as CardFigures;
+	for (const [kind, at] of Object.entries(figures?.species ?? {})) {
+		const offset = at?.offset;
+		if (
+			!Array.isArray(offset) ||
+			offset.length !== 3 ||
+			!offset.every((part) => Number.isFinite(part))
+		)
+			throw new Error(
+				`The ${model} card figures for ${kind} carry no crown offset. Rebuild the sample cards.`,
+			);
+	}
+	return figures;
 }
 
 /** Both atlases for one plant and the figures that stand its cards, or undefined when unbaked. */
@@ -164,6 +185,7 @@ async function cardOf(
 		size: at.size,
 		room: at.room,
 		depth: at.depth,
+		offset: at.offset,
 		roughness: at.roughness,
 	};
 }
