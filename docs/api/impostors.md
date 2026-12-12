@@ -215,6 +215,8 @@ The bake also gives the empty texels around the object the object's color with n
 
 `mip` reads a part's maps at a smaller texture level, from 0 up, the default. The bake filters the color map in linear light and the coverage map in its own values, as the GPU filters the mesh's mipmapped maps. Bake at the level that the mesh's maps reach where it hands over, so the card loses the thin leaves and the color detail that the small mesh has lost.
 
+`occlusion` bakes the crown's own shelter into the color, from 0, the default, to 1. A flat card has no inner crown shading, so its middle reads as light as its rim. The bake casts a fixed spread of rays over the hemisphere above each covered texel's surface, and darkens the texel by the share that the object's own parts block. A cut-out leaf lets a ray through its clear texels, as the mesh's leaves pass the light. `occlusionReach` sets how far a ray reaches, as a share of the radius of the sphere that holds the object; the default is 0.5. Pass about 0.7 for a far crown, and check the card beside its mesh as [Make a card read as its mesh](#make-a-card-read-as-its-mesh) says.
+
 Bake a crown of fine leaves from its full mesh at the hand-over's share and texture level, with `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
 A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on the middle of the object's bounds, which the card places by its `offset`. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk or a root below the origin.
@@ -255,6 +257,8 @@ The bake decides the result:
   the light and fixes it to one hour.
 - Store a normal for every texel, in the object's own frame, in the surface atlas. Without it a card
   catches the sun everywhere. It reads flat and bright, and its trunk lights like a crown.
+- Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
+  middle as brightly as its rim, where the mesh's crown shades its inside.
 - Store enough views that no direction lies far from one, and choose the texels in a cell against
   the card's apparent size. [Bake several views, not one side](#bake-several-views-not-one-side)
   gives the numbers.
@@ -286,7 +290,7 @@ An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times t
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
-The Island's five plants bake their full meshes on a five by five grid at 128 texels a cell, at four samples a side: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and one to three and a half seconds a plant in its build.
+The Island's five plants bake their full meshes on a five by five grid at 128 texels a cell, at four samples a side: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and about two to six seconds a plant in its build, the crown's occlusion included.
 
 </details>
 

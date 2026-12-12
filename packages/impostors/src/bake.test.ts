@@ -376,6 +376,89 @@ describe('bakeImpostorAtlas', () => {
 			expect(() => bakeImpostorAtlas({ ...options, samples })).toThrow(RangeError);
 	});
 
+	test('darkens the texels that the object shelters from the sky, and leaves the open face bright', () => {
+		// A card fills the view from x 0 to 1, facing +z, and a short wall stands across its left
+		// edge, reaching a third of the way toward the eye.
+		const face: ImpostorBakePart = {
+			positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
+			normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+			colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			indices: [0, 1, 2, 0, 2, 3],
+		};
+		const wall: ImpostorBakePart = {
+			positions: [0, 0, 0, 0, 0, 0.3, 0, 1, 0.3, 0, 1, 0],
+			normals: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+			colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			indices: [0, 1, 2, 0, 2, 3],
+		};
+		const options = {
+			atlas: FRONT,
+			texels: 16,
+			parts: [face, wall],
+			min: [0, 0, 0] as const,
+			max: [1, 1, 0.3] as const,
+		};
+		const open = bakeImpostorAtlas(options);
+		const shaded = bakeImpostorAtlas({ ...options, occlusion: 1, occlusionReach: 0.15 });
+		/** The mean red of the covered texels of one column, from the bottom up. */
+		const column = (bake: typeof open, x: number) => {
+			let sum = 0;
+			let count = 0;
+			for (let y = 0; y < 16; y++) {
+				const at = (y * 16 + x) * 4;
+				if ((bake.color.data[at + 3] as number) === 0) continue;
+				sum += bake.color.data[at] as number;
+				count++;
+			}
+			return count === 0 ? 0 : sum / count;
+		};
+		// The wall stands at the left edge: the texels beside it lose part of their sky, and those
+		// across the open face keep all of theirs.
+		expect(column(shaded, 0)).toBeLessThan(column(open, 0) - 10);
+		expect(column(shaded, 1)).toBeLessThan(column(open, 1));
+		expect(column(shaded, 15)).toBe(column(open, 15));
+		// A cut-out wall lets the ray through its clear texels, as the mesh's own leaves do.
+		const clearWall: ImpostorBakePart = {
+			...wall,
+			uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+			color: { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) },
+			coverage: { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) },
+		};
+		const clear = bakeImpostorAtlas({
+			...options,
+			parts: [face, clearWall],
+			occlusion: 1,
+			occlusionReach: 0.15,
+		});
+		expect(column(clear, 0)).toBe(column(open, 0));
+		// Coverage and the surface atlas do not change, since only the light of the picture does.
+		expect(shaded.surface.data).toEqual(open.surface.data);
+		for (let at = 3; at < shaded.color.data.length; at += 4)
+			expect(shaded.color.data[at]).toBe(open.color.data[at] as number);
+	});
+
+	test('leaves the bake byte-identical when the occlusion is off', () => {
+		const defaulted = bakeImpostorAtlas({ atlas: FRONT, texels: 8, parts: [SQUARE], ...BOUNDS });
+		const off = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 8,
+			parts: [SQUARE],
+			...BOUNDS,
+			occlusion: 0,
+			occlusionReach: 0.25,
+		});
+		expect(off.color.data).toEqual(defaulted.color.data);
+		expect(off.surface.data).toEqual(defaulted.surface.data);
+	});
+
+	test('refuses an occlusion strength outside 0 to 1 and a reach that is not a length', () => {
+		const options = { atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS };
+		for (const occlusion of [-0.1, 1.5, Number.NaN])
+			expect(() => bakeImpostorAtlas({ ...options, occlusion })).toThrow(RangeError);
+		for (const occlusionReach of [0, -0.5, Number.POSITIVE_INFINITY, Number.NaN])
+			expect(() => bakeImpostorAtlas({ ...options, occlusionReach })).toThrow(RangeError);
+	});
+
 	test('refuses bounds of no height, bounds below the origin and an atlas past the size limit', () => {
 		const options = { atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS };
 		expect(() => bakeImpostorAtlas({ ...options, min: [0, 0, 0], max: [1, 0, 0] })).toThrow(

@@ -140,6 +140,19 @@ export interface ImpostorBakeOptions {
 	 * grown cards within the bounds that the caller gives.
 	 */
 	readonly keep?: number;
+	/**
+	 * How strongly the crown's own shading darkens the picture, from 0 (off) to 1; the default is 0.
+	 * A texel darkens by the share of the hemisphere above its surface that the object itself blocks,
+	 * so a leaf in the crown's middle darkens and one at its outside stays bright, as the mesh's own
+	 * shading shows. A flat card otherwise reads its middle as bright as its rim.
+	 */
+	readonly occlusion?: number;
+	/**
+	 * How far each occlusion ray reaches, as a share of the radius of the sphere about the bounds'
+	 * middle that holds the object; the default is 0.5. A shorter reach shades only the tight gaps,
+	 * and a longer one shades a leaf that a neighbour far away covers.
+	 */
+	readonly occlusionReach?: number;
 }
 
 /**
@@ -271,7 +284,17 @@ interface Scratch {
  * @category api/impostors
  */
 export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
-	const { atlas, texels, parts, min, max, samples = 1, keep = 1 } = options;
+	const {
+		atlas,
+		texels,
+		parts,
+		min,
+		max,
+		samples = 1,
+		keep = 1,
+		occlusion = 0,
+		occlusionReach = 0.5,
+	} = options;
 	if (!(Number.isInteger(atlas.columns) && atlas.columns >= 1))
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${atlas.columns} columns, not a whole number from 1.`,
@@ -289,6 +312,14 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	if (!(keep > 0 && keep <= 1))
 		throw new RangeError(
 			`bakeImpostorAtlas() got a keep of ${keep}. Give the share of the leaf cards to keep, past 0 and up to 1.`,
+		);
+	if (!(occlusion >= 0 && occlusion <= 1))
+		throw new RangeError(
+			`bakeImpostorAtlas() got an occlusion of ${occlusion}. Give the strength of the crown's shading, from 0 to 1.`,
+		);
+	if (!(Number.isFinite(occlusionReach) && occlusionReach > 0))
+		throw new RangeError(
+			`bakeImpostorAtlas() got an occlusion reach of ${occlusionReach}. Give a length past 0, as a share of the object's radius.`,
 		);
 	if (parts.length === 0)
 		throw new RangeError('bakeImpostorAtlas() got no parts. Give at least one.');
@@ -374,6 +405,23 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	}
 	const resolved =
 		samples === 1 ? { color, surface } : resolve(color, surface, depth, width, height, samples);
+	if (occlusion > 0)
+		occlude(
+			resolved.color,
+			resolved.surface,
+			width,
+			atlas,
+			texels,
+			center,
+			reach,
+			2 * radius,
+			radius,
+			2 * radius,
+			buildOccluders(works),
+			occlusion,
+			occlusionReach * radius,
+			radius * OCCLUSION_BIAS,
+		);
 	for (let bottom = 0; bottom < height; bottom += texels)
 		for (let left = 0; left < width; left += texels) {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
@@ -468,6 +516,362 @@ function resolve(
 			outSurface.set(out, t4);
 		}
 	return { color: outColor, surface: outSurface };
+}
+
+/** The rays that one texel casts, spread evenly over the hemisphere about its normal. */
+const OCCLUSION_SAMPLES = 8;
+/** The golden angle, which spaces the rays' headings around the normal. */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+/**
+ * The shelf that a ray starts beyond the surface, as a share of the object's radius. The surface
+ * atlas stores depth in a byte, so a rebuilt point can sit just behind its triangle; the shelf and
+ * the nearest hit that counts clear the point's own surface.
+ */
+const OCCLUSION_BIAS = 2 / 255;
+/** The most triangles in one leaf of the occluders' tree. */
+const OCCLUDER_LEAF = 4;
+
+/**
+ * The rays that a texel casts, in the frame about its normal: a cosine-weighted spread over the
+ * hemisphere, so a ray that stands more upright counts for more of the sky that it samples.
+ */
+const OCCLUSION_RAYS = Array.from({ length: OCCLUSION_SAMPLES }, (_, i) => {
+	const u = (i + 0.5) / OCCLUSION_SAMPLES;
+	const across = Math.sqrt(u);
+	const angle = i * GOLDEN_ANGLE;
+	return [Math.cos(angle) * across, Math.sin(angle) * across, Math.sqrt(1 - u)] as const;
+});
+
+/** The stack that one ray's walk through the tree uses, so a texel's rays allocate nothing. */
+const RAY_STACK = new Int32Array(64);
+
+/** The parts' triangles in one tree: a leaf holds a few triangles, and a branch the box around it. */
+interface Occluders {
+	/** The parts that the triangles come from, so a hit reads a cut-out leaf's coverage. */
+	readonly parts: readonly Work[];
+	/** Nine numbers a triangle: its three corners. */
+	readonly triangles: Float32Array;
+	/** The part of each triangle. */
+	readonly partOf: Int32Array;
+	/** The three vertices of each triangle, in its part's arrays. */
+	readonly vertices: Int32Array;
+	/** The triangle each leaf's run names, so a branch's and a leaf's runs stay disjoint. */
+	readonly order: Int32Array;
+	/** Six numbers a node: its box's smallest and largest corner. */
+	readonly boxes: Float32Array;
+	/** The right child of a branch, or -1 for a leaf. */
+	readonly left: Int32Array;
+	/** The other child of a branch, or -1 for a leaf. */
+	readonly right: Int32Array;
+	/** The first triangle of a leaf's run in `order`, or -1 for a branch. */
+	readonly first: Int32Array;
+	/** How many triangles a leaf's run holds. */
+	readonly counts: Int32Array;
+}
+
+/**
+ * Gathers every part's triangles into one tree, so an occlusion ray tests the few that its segment
+ * can meet instead of every triangle of the crown. The build splits each range at the median of the
+ * triangles' middles along its longest side, which keeps the tree shallow for a crown of scattered
+ * leaves as well as for a solid trunk.
+ */
+function buildOccluders(works: readonly Work[]): Occluders {
+	let total = 0;
+	for (const part of works) total += part.indices.length / 3;
+	const triangles = new Float32Array(total * 9);
+	const middles = new Float32Array(total * 3);
+	const partOf = new Int32Array(total);
+	const vertices = new Int32Array(total * 3);
+	const order = new Int32Array(total);
+	let at = 0;
+	for (let p = 0; p < works.length; p++) {
+		const part = works[p] as Work;
+		const { positions, indices } = part;
+		for (let t = 0; t < indices.length; t += 3) {
+			partOf[at] = p;
+			for (let k = 0; k < 3; k++) {
+				const index = indices[t + k] as number;
+				const vertex = index * 3;
+				const corner = at * 9 + k * 3;
+				vertices[at * 3 + k] = index;
+				for (let axis = 0; axis < 3; axis++) {
+					const value = positions[vertex + axis] as number;
+					triangles[corner + axis] = value;
+					middles[at * 3 + axis] = (middles[at * 3 + axis] as number) + value / 3;
+				}
+			}
+			order[at] = at;
+			at++;
+		}
+	}
+	const nodes = total * 2 + 1;
+	const boxes = new Float32Array(nodes * 6);
+	const left = new Int32Array(nodes).fill(-1);
+	const right = new Int32Array(nodes).fill(-1);
+	const first = new Int32Array(nodes).fill(-1);
+	const counts = new Int32Array(nodes);
+	let used = 0;
+	const build = (start: number, end: number): number => {
+		const node = used++;
+		const box = node * 6;
+		if (start === end) {
+			boxes[box] = 0;
+			boxes[box + 1] = 0;
+			boxes[box + 2] = 0;
+			boxes[box + 3] = 0;
+			boxes[box + 4] = 0;
+			boxes[box + 5] = 0;
+			first[node] = start;
+			return node;
+		}
+		let minX = Number.POSITIVE_INFINITY;
+		let minY = Number.POSITIVE_INFINITY;
+		let minZ = Number.POSITIVE_INFINITY;
+		let maxX = Number.NEGATIVE_INFINITY;
+		let maxY = Number.NEGATIVE_INFINITY;
+		let maxZ = Number.NEGATIVE_INFINITY;
+		for (let i = start; i < end; i++) {
+			const corner = (order[i] as number) * 9;
+			for (let k = 0; k < 3; k++) {
+				const x = triangles[corner + k * 3] as number;
+				const y = triangles[corner + k * 3 + 1] as number;
+				const z = triangles[corner + k * 3 + 2] as number;
+				if (x < minX) minX = x;
+				if (y < minY) minY = y;
+				if (z < minZ) minZ = z;
+				if (x > maxX) maxX = x;
+				if (y > maxY) maxY = y;
+				if (z > maxZ) maxZ = z;
+			}
+		}
+		boxes[box] = minX;
+		boxes[box + 1] = minY;
+		boxes[box + 2] = minZ;
+		boxes[box + 3] = maxX;
+		boxes[box + 4] = maxY;
+		boxes[box + 5] = maxZ;
+		if (end - start <= OCCLUDER_LEAF) {
+			first[node] = start;
+			counts[node] = end - start;
+			return node;
+		}
+		const ex = maxX - minX;
+		const ey = maxY - minY;
+		const ez = maxZ - minZ;
+		const axis = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2;
+		order
+			.subarray(start, end)
+			.sort((a, b) => (middles[a * 3 + axis] as number) - (middles[b * 3 + axis] as number));
+		const middle = (start + end) >> 1;
+		left[node] = build(start, middle);
+		right[node] = build(middle, end);
+		return node;
+	};
+	build(0, total);
+	return { parts: works, triangles, partOf, vertices, order, boxes, left, right, first, counts };
+}
+
+/**
+ * True when the segment from `origin` along `direction` of length `reach` meets one of the tree's
+ * triangles past `bias`. A hit at the segment's own start is the surface itself, not shelter.
+ */
+function occluded(
+	occluders: Occluders,
+	origin: readonly [number, number, number],
+	direction: readonly [number, number, number],
+	reach: number,
+	bias: number,
+): boolean {
+	const { parts, triangles, partOf, vertices, order, boxes, left, right, first, counts } =
+		occluders;
+	const ox = origin[0];
+	const oy = origin[1];
+	const oz = origin[2];
+	const dx = direction[0];
+	const dy = direction[1];
+	const dz = direction[2];
+	const stack = RAY_STACK;
+	let top = 0;
+	stack[top++] = 0;
+	while (top > 0) {
+		const node = stack[--top] as number;
+		const box = node * 6;
+		let near = 0;
+		let far = reach;
+		let missed = false;
+		for (let axis = 0; axis < 3; axis++) {
+			const d = direction[axis] as number;
+			const low = (boxes[box + axis] as number) - (origin[axis] as number);
+			const high = (boxes[box + 3 + axis] as number) - (origin[axis] as number);
+			if (Math.abs(d) < 1e-12) {
+				if (low > 0 || high < 0) {
+					missed = true;
+					break;
+				}
+				continue;
+			}
+			let a = low / d;
+			let b = high / d;
+			if (a > b) {
+				const swap = a;
+				a = b;
+				b = swap;
+			}
+			if (a > near) near = a;
+			if (b < far) far = b;
+			if (near > far) {
+				missed = true;
+				break;
+			}
+		}
+		if (missed) continue;
+		const start = first[node] as number;
+		if (start >= 0) {
+			const end = start + (counts[node] as number);
+			for (let i = start; i < end; i++) {
+				const triangle = order[i] as number;
+				const at = triangle * 9;
+				const ax = triangles[at] as number;
+				const ay = triangles[at + 1] as number;
+				const az = triangles[at + 2] as number;
+				const e1x = (triangles[at + 3] as number) - ax;
+				const e1y = (triangles[at + 4] as number) - ay;
+				const e1z = (triangles[at + 5] as number) - az;
+				const e2x = (triangles[at + 6] as number) - ax;
+				const e2y = (triangles[at + 7] as number) - ay;
+				const e2z = (triangles[at + 8] as number) - az;
+				const px = dy * e2z - dz * e2y;
+				const py = dz * e2x - dx * e2z;
+				const pz = dx * e2y - dy * e2x;
+				const det = e1x * px + e1y * py + e1z * pz;
+				if (Math.abs(det) < 1e-12) continue;
+				const inverse = 1 / det;
+				const tx = ox - ax;
+				const ty = oy - ay;
+				const tz = oz - az;
+				const u = (tx * px + ty * py + tz * pz) * inverse;
+				if (u < 0 || u > 1) continue;
+				const qx = ty * e1z - tz * e1y;
+				const qy = tz * e1x - tx * e1z;
+				const qz = tx * e1y - ty * e1x;
+				const v = (dx * qx + dy * qy + dz * qz) * inverse;
+				if (v < 0 || u + v > 1) continue;
+				const t = (e2x * qx + e2y * qy + e2z * qz) * inverse;
+				if (!(t > bias && t <= reach)) continue;
+				// A cut-out leaf lets the ray through its clear texels, as the mesh's own leaves do.
+				const part = parts[partOf[triangle] as number] as Work;
+				const ia = vertices[triangle * 3] as number;
+				const ib = vertices[triangle * 3 + 1] as number;
+				const ic = vertices[triangle * 3 + 2] as number;
+				const w0 = 1 - u - v;
+				let coverage = 1;
+				if (part.colors !== undefined && part.colorStride === 4)
+					coverage =
+						(part.colors[ia * 4 + 3] as number) * w0 +
+						(part.colors[ib * 4 + 3] as number) * u +
+						(part.colors[ic * 4 + 3] as number) * v;
+				if (part.color !== undefined && part.coverage !== undefined && part.uvs !== undefined)
+					coverage = sampleMapBlue(
+						part.coverage,
+						(part.uvs[ia * 2] as number) * w0 +
+							(part.uvs[ib * 2] as number) * u +
+							(part.uvs[ic * 2] as number) * v,
+						(part.uvs[ia * 2 + 1] as number) * w0 +
+							(part.uvs[ib * 2 + 1] as number) * u +
+							(part.uvs[ic * 2 + 1] as number) * v,
+					);
+				if (coverage >= part.alphaCutoff) return true;
+			}
+		} else {
+			stack[top++] = left[node] as number;
+			stack[top++] = right[node] as number;
+		}
+	}
+	return false;
+}
+
+/**
+ * Darkens each covered texel of every view by the share of the hemisphere above its surface that
+ * the object blocks, so the crown's middle falls away from its rim as the mesh's own shading shows.
+ * A texel's surface point and normal come from the cell's frame and the surface atlas, and a fixed
+ * spread of rays about the normal tests the parts' triangles. The colour is stored in sRGB, so the
+ * shading multiplies it in linear light. Coverage stays as it was.
+ */
+function occlude(
+	color: Uint8Array,
+	surface: Uint8Array,
+	width: number,
+	atlas: OctahedralAtlas,
+	texels: number,
+	center: readonly [number, number, number],
+	reach: number,
+	pictureHeight: number,
+	near: number,
+	span: number,
+	occluders: Occluders,
+	strength: number,
+	rayLength: number,
+	bias: number,
+): void {
+	const direction: [number, number, number] = [0, 0, 0];
+	const right: [number, number, number] = [0, 0, 0];
+	const up: [number, number, number] = [0, 0, 0];
+	const uv: OctahedralUv = [0, 0];
+	const normal: [number, number, number] = [0, 0, 0];
+	const point: [number, number, number] = [0, 0, 0];
+	const ray: [number, number, number] = [0, 0, 0];
+	for (let frame = 0; frame < atlas.columns * atlas.rows; frame++) {
+		frameDirection(frame, atlas, direction);
+		viewFrame(direction, right, up);
+		const left = (frame % atlas.columns) * texels;
+		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * texels;
+		for (let y = bottom; y < bottom + texels; y++) {
+			const upPlace = (y - bottom + 0.5) / texels;
+			for (let x = left; x < left + texels; x++) {
+				const at = (y * width + x) * 4;
+				if ((color[at + 3] as number) === 0) continue;
+				const across = ((x - left + 0.5) / texels) * 2 - 1;
+				const depth = (surface[at + 2] as number) / 255;
+				const z = near - depth * span;
+				for (let axis = 0; axis < 3; axis++)
+					point[axis] =
+						(center[axis] as number) +
+						(right[axis] as number) * across * reach +
+						(up[axis] as number) * (upPlace - 0.5) * pictureHeight +
+						(direction[axis] as number) * z;
+				uv[0] = ((surface[at] as number) / 255) * 2 - 1;
+				uv[1] = ((surface[at + 1] as number) / 255) * 2 - 1;
+				decodeOctahedral(uv, normal);
+				// Start the rays beyond the stored surface, whose depth rounds to a byte.
+				for (let axis = 0; axis < 3; axis++)
+					point[axis] = (point[axis] as number) + (normal[axis] as number) * bias;
+				// An orthonormal frame about the normal, from Duff and others' branchless build.
+				const sign = normal[2] >= 0 ? 1 : -1;
+				const a = -1 / (sign + normal[2]);
+				const diagonal = normal[0] * normal[1] * a;
+				const tanX = 1 + sign * normal[0] * normal[0] * a;
+				const tanY = sign * diagonal;
+				const tanZ = -sign * normal[0];
+				const bitX = diagonal;
+				const bitY = sign + normal[1] * normal[1] * a;
+				const bitZ = -normal[1];
+				let hits = 0;
+				for (let k = 0; k < OCCLUSION_SAMPLES; k++) {
+					const [acrossRay, upRay, outRay] = OCCLUSION_RAYS[k] as readonly [number, number, number];
+					ray[0] = tanX * acrossRay + bitX * upRay + normal[0] * outRay;
+					ray[1] = tanY * acrossRay + bitY * upRay + normal[1] * outRay;
+					ray[2] = tanZ * acrossRay + bitZ * upRay + normal[2] * outRay;
+					if (occluded(occluders, point, ray, rayLength, bias)) hits++;
+				}
+				if (hits === 0) continue;
+				const shade = 1 - strength * (hits / OCCLUSION_SAMPLES);
+				for (let channel = 0; channel < 3; channel++)
+					color[at + channel] = linearToSrgb(
+						srgbToLinear((color[at + channel] as number) / 255) * shade,
+					);
+			}
+		}
+	}
 }
 
 /** The rings of empty texels around the object that take its neighbours' color. */

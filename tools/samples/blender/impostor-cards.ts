@@ -29,6 +29,19 @@ export const TEXELS = 128;
  * filtered leaves draw it at the hand-over, instead of one leaf or one gap.
  */
 export const SAMPLES = 4;
+/**
+ * The strength of the crown's own shading that the bake adds to the colour, from 0 to 1. A flat card
+ * carries no inner crown shading, so its middle reads lighter than the mesh's; the bake darkens each
+ * texel by the share of the sky above it that the crown blocks, and this strength is how much of
+ * that shading the card shows.
+ */
+export const OCCLUSION = 0.7;
+/**
+ * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
+ * within half its radius of the middle, so a longer reach would read the trunk and the far side of
+ * the crown as shelter.
+ */
+export const OCCLUSION_REACH = 0.5;
 
 /**
  * The island's quality presets, and the distance at which each hands its trees over to the cards.
@@ -505,6 +518,8 @@ export async function bakeCards(
 					{ ...wood, mip: woodMip },
 				],
 				keep,
+				occlusion: OCCLUSION,
+				occlusionReach: OCCLUSION_REACH,
 				min: bounds.min,
 				max: bounds.max,
 			});

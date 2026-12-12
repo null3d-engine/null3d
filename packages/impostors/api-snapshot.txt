@@ -24,6 +24,14 @@ export interface FarPart {
 
 export declare const HAND_OVER_GROUPS = 4;
 export declare const HAND_OVER_SPREAD = 0.06;
+
+export interface HandOverSize {
+	readonly fov: number;
+	readonly height: number;
+	readonly pixels: number;
+	readonly renderHeight: number;
+}
+
 export declare const IMPOSTOR_FILE_FORMAT = "null3d-impostor";
 
 export interface ImpostorAtlasFile {
@@ -76,6 +84,8 @@ export interface ImpostorBakeOptions {
 	readonly keep?: number;
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
+	readonly occlusion?: number;
+	readonly occlusionReach?: number;
 	readonly parts: readonly ImpostorBakePart[];
 	readonly samples?: number;
 	readonly texels: number;
@@ -160,6 +170,7 @@ export declare function encodeOctahedral(direction: Direction, out?: OctahedralU
 export declare function farCellGroups(centers: readonly (readonly [number, number, number])[], cellSize: number): number[][];
 export declare function frameDirection(frame: number, atlas: OctahedralAtlas, out?: [number, number, number]): Direction;
 export declare function handOverCards(cards: InstanceBatch, earliestSwitch: number): void;
+export declare function handOverDistance(size: HandOverSize): number;
 export declare function handOverMeshes(meshes: InstanceBatch, switchDistance: number, start?: number): void;
 export declare function handOverSwitches(switchDistance: number, count?: number, spread?: number): number[];
 export declare function handOverToCards(meshes: InstanceBatch, cards: InstanceBatch, switchDistance: number, start?: number): void;
