@@ -347,6 +347,7 @@ export async function bakeModelImpostor(input, out, views, texels) {
 		size: bake.size,
 		room: bake.room,
 		depth: bake.depth,
+		offset: bake.offset,
 		roughness: bake.roughness,
 		min,
 		max,

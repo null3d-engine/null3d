@@ -43,6 +43,11 @@ struct Uniforms {
     // x: how many times taller a view's picture is than the card's height. A bake leaves room for
     // the object from every view, and a painted picture fills the card.
     picture: vec4f,
+    // x and z: the picture's middle across and along the object, as a share of the card's width.
+    // y: the middle up the object, as a share of the card's height. The card turns it by the
+    // object's turn and scales it with the card, so the picture's middle stands where the bake
+    // centred it, on the middle of the object's bounds.
+    offset: vec4f,
 }
 
 /// The sign of a number, with 0 counted as positive, so the fold sends each back direction home.
@@ -160,11 +165,20 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // The corner's place across the card and up it, in the world. The instance's transform turns
     // it into the local move that lands the corner there, which is its inverse applied to the
     // wanted offset.
-    // The picture's middle stands on the object's vertical axis, half the object's height above its
-    // origin, where the bake centred each view.
+    // The picture's middle stands where the bake centred it: on the middle of the object's bounds,
+    // turned by the object's own turn and scaled with the card. A crown that leans off its trunk
+    // then shows its picture over the crown, and a root below the origin is placed below it.
+    let turn = object.values.x;
+    let cosTurn = cos(turn);
+    let sinTurn = sin(turn);
+    let middle = vec3f(
+        (cosTurn * material.offset.x + sinTurn * material.offset.z) * scaleX,
+        material.offset.y * scaleY,
+        (-sinTurn * material.offset.x + cosTurn * material.offset.z) * scaleX,
+    );
     let wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
-        + vec3f(0.0, 0.5 * scaleY, 0.0);
+        + middle;
     let columnZ = m[2].xyz;
     // The local point that lands there, less the vertex's own local point: the offset.
     return vec3f(

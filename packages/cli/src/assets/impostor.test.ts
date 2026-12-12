@@ -371,6 +371,10 @@ describe('assets impostor', () => {
 		expect(file.size).toEqual(bake.size);
 		expect(file.room).toBe(bake.room);
 		expect(file.depth).toBe(bake.depth);
+		// The file holds the middle of the bounds, which places the card's picture where the bake
+		// centred it, and the reader gives it back unchanged.
+		expect(file.offset).toEqual(bake.offset);
+		expect(file.offset).toEqual([0, 1, 0]);
 		// The cards light with the material's roughness.
 		expect(file.roughness).toBeCloseTo(0.4, 2);
 		expect(file.roughness).toBe(bake.roughness);

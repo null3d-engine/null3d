@@ -14,6 +14,7 @@ const FILE = {
 	size: [2.4, 7.4],
 	room: 1.2,
 	depth: 2.4,
+	offset: [-0.1, 3.7, 0.1],
 	roughness: 0.7,
 	min: [-1.2, 0, -1.1],
 	max: [1.1, 7.4, 1.3],
@@ -44,6 +45,8 @@ describe('loadImpostorAtlas', () => {
 		expect(pine.size).toEqual([2.4, 7.4]);
 		expect(pine.room).toBe(1.2);
 		expect(pine.depth).toBe(2.4);
+		// The picture's middle comes from the file, so the card places it where the bake centred it.
+		expect(pine.offset).toEqual([-0.1, 3.7, 0.1]);
 		// The cards take the bake's roughness when a sketch spreads the result into their options.
 		expect(pine.roughness).toBe(0.7);
 		expect(String((pine.color as unknown as { url: string }).url)).toBe(
@@ -77,8 +80,16 @@ describe('checkImpostorFile', () => {
 		);
 		expect(() => checkImpostorFile({ ...FILE, size: [1] }, 'f')).toThrow('a width and a height');
 		expect(() => checkImpostorFile({ ...FILE, max: [1, 2] }, 'f')).toThrow('two corners');
+		expect(() => checkImpostorFile({ ...FILE, offset: [1, 2] }, 'f')).toThrow('three numbers');
 		expect(() => checkImpostorFile({ ...FILE, roughness: 1.5 }, 'f')).toThrow('from 0 to 1');
 		expect(() => checkImpostorFile(null, 'f')).toThrow('no JSON object');
 		expect(checkImpostorFile(FILE, 'f')).toBe(FILE as never);
+	});
+
+	test('keeps a file of the earlier bake, which centred every view on the vertical axis', () => {
+		const before: Record<string, unknown> = { ...FILE };
+		delete before.offset;
+		// The earlier bake centred halfway up to the object's top, which the file still holds.
+		expect(checkImpostorFile(before, 'f').offset).toEqual([0, 7.4 / 2, 0]);
 	});
 });

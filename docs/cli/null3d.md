@@ -847,7 +847,7 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 | `--views <count>` | The fewest views in the grid: the command takes the squarest grid that holds them | 25, a five by five grid |
 | `--texels <count>` | The texels on each side of a cell | 64 |
 
-It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
+It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 

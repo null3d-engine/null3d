@@ -107,6 +107,8 @@ export default defineSketch((ctx) => {
 			color,
 			surface,
 			atlas: bake.atlas,
+			size: bake.size,
+			offset: bake.offset,
 			room: bake.room,
 			positions: [right[0] * PAIR, 0, right[2] * PAIR],
 			turn: [TURN],

@@ -111,6 +111,8 @@ export default defineSketch(async (ctx) => {
 			color,
 			surface,
 			atlas: bake.atlas,
+			size: bake.size,
+			offset: bake.offset,
 			room: bake.room,
 			positions,
 			turn: TURNS,

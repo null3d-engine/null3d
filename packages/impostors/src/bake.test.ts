@@ -235,9 +235,11 @@ describe('bakeImpostorAtlas', () => {
 		expect(bake.room).toBeCloseTo(Math.hypot(2 * Math.hypot(2, 1), 3) / 3);
 		// Every view stores depth over that diagonal too.
 		expect(bake.depth).toBeCloseTo(Math.hypot(2 * Math.hypot(2, 1), 3));
+		// The bounds are symmetric about x and z, so their middle stands above the origin only.
+		expect(bake.offset).toEqual([0, 1.5, 0]);
 	});
 
-	test('draws each view about the object’s vertical axis, where its card turns', () => {
+	test('draws each view about the bounds’ middle, where its card stands', () => {
 		// The square stands one unit to the right of the axis, from x = 0.5 to 1.5.
 		const right: ImpostorBakePart = {
 			...SQUARE,
@@ -250,15 +252,46 @@ describe('bakeImpostorAtlas', () => {
 			min: [0.5, 0, 0],
 			max: [1.5, 1, 0],
 		});
-		// The card reaches the square's far edge on both sides of the axis, so it is three wide.
-		expect(bake.size[0]).toBeCloseTo(3);
-		// Seen from the front, the square fills the cell's right third: the two thirds left of it hold
-		// the axis and its mirror, which the square does not reach.
+		// The picture centres on the square, so it is as wide as the square and the card moves to it.
+		expect(bake.size[0]).toBeCloseTo(1);
+		expect(bake.offset).toEqual([1, 0.5, 0]);
+		// Seen from the front, the square fills the cell across.
 		const row = 3;
 		const covered = [0, 1, 2, 3, 4, 5].map(
 			(x) => (bake.color.data[(row * 6 + x) * 4 + 3] as number) > 127,
 		);
-		expect(covered).toEqual([false, false, false, false, true, true]);
+		expect(covered).toEqual([true, true, true, true, true, true]);
+	});
+
+	test('centres the picture on the bounds’ middle for a crown below the origin and off the axis', () => {
+		// A square from (-1.5, -0.5) to (0.5, 0.5), so its bounds' middle is half a unit left of the
+		// origin and on it vertically.
+		const crown: ImpostorBakePart = {
+			...SQUARE,
+			positions: [-1.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -1.5, 0.5, 0],
+		};
+		const bake = bakeImpostorAtlas({
+			atlas: FRONT,
+			texels: 8,
+			parts: [crown],
+			min: [-1.5, -0.5, 0],
+			max: [0.5, 0.5, 0],
+		});
+		const reach = Math.hypot(1, 0);
+		const radius = Math.hypot(reach, 0.5);
+		// The card keeps its width on the middle of the bounds, its height of the object's top above
+		// the origin, and hands the offset to `createImpostors` so the picture lands on the crown.
+		expect(bake.size[0]).toBeCloseTo(2 * reach);
+		expect(bake.size[1]).toBe(0.5);
+		expect(bake.offset).toEqual([-0.5, 0, 0]);
+		expect(bake.room).toBeCloseTo((2 * radius) / 0.5);
+		expect(bake.depth).toBeCloseTo(2 * radius);
+		// The square fills the picture across, so the middle row is covered edge to edge.
+		const row = 4;
+		const covered = [0, 1, 2, 3, 4, 5, 6, 7].map(
+			(x) => (bake.color.data[(row * 8 + x) * 4 + 3] as number) > 127,
+		);
+		expect(covered).toEqual([true, true, true, true, true, true, true, true]);
 	});
 
 	test('stands the card on the object’s origin, with a sunk root in the picture', () => {
@@ -274,11 +307,12 @@ describe('bakeImpostorAtlas', () => {
 			min: [-0.5, -0.5, 0],
 			max: [0.5, 0.5, 0],
 		});
-		// The card's height is the object's top above its origin, and the picture centres halfway up
-		// it, as the card's quad does.
+		// The card's height is the object's top above its origin, and the picture centres on the
+		// bounds' middle, which here is the origin.
 		expect(bake.size[1]).toBe(0.5);
+		expect(bake.offset).toEqual([0, 0, 0]);
 		const pictureHeight = bake.room * bake.size[1];
-		const middle = bake.size[1] / 2;
+		const middle = 0;
 		/** The rows of the cell, from the bottom, that the square covers at the cell's middle column. */
 		const rows = [0, 1, 2, 3, 4, 5, 6, 7].filter(
 			(y) => (bake.color.data[(y * 8 + 4) * 4 + 3] as number) > 127,

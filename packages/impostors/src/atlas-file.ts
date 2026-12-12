@@ -44,6 +44,12 @@ export interface ImpostorAtlasFile {
 	readonly room: number;
 	/** The object's depth along a view, in world units, as the bake's `depth`. */
 	readonly depth: number;
+	/**
+	 * The middle of the object's bounds in its own frame, where every view centres its picture, as
+	 * the bake's `offset`. A file without one was baked about the object's vertical axis halfway up
+	 * to its top, which the reader keeps as that point.
+	 */
+	readonly offset: readonly [number, number, number];
 	/** The roughness that the cards light with, from 0 to 1, as the bake's `roughness`. */
 	readonly roughness: number;
 	/** The object's bounds in its own frame: the smallest corner. */
@@ -86,5 +92,12 @@ export function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFi
 	if (!(typeof roughness === 'number' && roughness >= 0 && roughness <= 1))
 		return fail('its roughness needs a number from 0 to 1');
 	if (!(triple(file.min) && triple(file.max))) return fail('its bounds need two corners');
+	// A file of an earlier bake held no offset, and centred every view on the vertical axis halfway
+	// up to the object's top. Keep that point, so the file draws as it did.
+	if (file.offset === undefined) {
+		const top = (file.max as readonly [number, number, number])[1];
+		return { ...file, offset: [0, top / 2, 0] } as ImpostorAtlasFile;
+	}
+	if (!triple(file.offset)) return fail('its offset needs three numbers');
 	return file as ImpostorAtlasFile;
 }

@@ -5,17 +5,17 @@
 // each point's normal in the object's own frame, its depth and its coverage, which
 // `encodeImpostorSurface` writes.
 //
-// The view of a cell looks from the cell's direction at the point on the object's vertical axis
-// halfway up to its top, with the world's up kept upright. A point's normal comes from the mesh's
-// own normals, which already lie in the object's frame, so no turn of the view enters the stored
-// surface. The card's turn turns that frame toward the camera at draw time.
+// The view of a cell looks from the cell's direction at the middle of the object's bounds, with the
+// world's up kept upright. A point's normal comes from the mesh's own normals, which already lie in
+// the object's frame, so no turn of the view enters the stored surface. The card's turn turns that
+// frame toward the camera at draw time.
 //
-// A cell's picture fills a square atlas cell. The card stands where the mesh stands, on the
-// object's origin, and turns about the object's vertical axis, so every view centres on that axis,
-// halfway up to the object's top. The picture's width holds the object's widest horizontal reach
-// from the axis either way, and its height every point of the bounds from every view. `size` gives
-// the width and the height of the object's top above its origin, and `room` how much taller the
-// picture is than that height.
+// A cell's picture fills a square atlas cell. The card stands on the object's origin and turns
+// about the object's vertical axis, so every view centres on the middle of the bounds, which the
+// card file stores as the middle's offset from the origin. The picture's width holds the object's
+// widest horizontal reach from the middle's axis either way, and its height every point of the
+// bounds from every view. `size` gives the width and the height of the object's top above its
+// origin, and `room` how much taller the picture is than that height.
 
 import {
 	decodeOctahedral,
@@ -133,8 +133,9 @@ export interface ImpostorBake {
 	readonly surface: { width: number; height: number; data: Uint8Array };
 	/**
 	 * The world size of one card's quad at scale 1: the width that holds the object's widest
-	 * horizontal reach from its vertical axis either way, and the height of its top above its origin.
-	 * The card stands on the object's origin, where the mesh stands.
+	 * horizontal reach from the bounds' middle either way, and the height of its top above its
+	 * origin. The card stands on the object's origin, where the mesh stands, and its picture's
+	 * middle lies at `offset`.
 	 */
 	readonly size: readonly [number, number];
 	/**
@@ -142,6 +143,13 @@ export interface ImpostorBake {
 	 * every view: `createImpostors` takes it as `room`.
 	 */
 	readonly room: number;
+	/**
+	 * The middle of the object's bounds in its own frame, where every view centres its picture.
+	 * `createImpostors` takes it as `offset`, so a card whose mesh stands on its origin shows the
+	 * picture where the mesh is, also when the crown leans off its trunk or reaches below the
+	 * origin.
+	 */
+	readonly offset: readonly [number, number, number];
 	/**
 	 * The object's depth along a view, in world units: twice the farthest reach of its bounds from
 	 * the view's middle. The surface atlas stores each point's depth over this distance in every
@@ -236,18 +244,21 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			'bakeImpostorAtlas() got bounds that lie below the object’s origin. A card stands on the origin, as its mesh does, so give an object that reaches above it.',
 		);
 	// The card stands on the object's origin and turns about its vertical axis, as the mesh does, so
-	// every view centres on that axis, halfway up to the object's top.
+	// every view centres on the middle of the bounds, which the card places by its offset.
 	const top = max[1];
-	const center: [number, number, number] = [0, top / 2, 0];
-	// The widest horizontal reach of the bounds from the axis, which the card's width holds.
-	let reach = 1e-6;
-	for (const x of [min[0], max[0]])
-		for (const z of [min[2], max[2]]) reach = Math.max(reach, Math.hypot(x, z));
+	const center: [number, number, number] = [
+		(min[0] + max[0]) / 2,
+		(min[1] + max[1]) / 2,
+		(min[2] + max[2]) / 2,
+	];
+	// The widest horizontal reach of the bounds from the middle's vertical axis, which the card's
+	// width holds.
+	const reach = Math.max(Math.hypot((max[0] - min[0]) / 2, (max[2] - min[2]) / 2), 1e-6);
 	// The radius of the sphere about the view's middle that holds the bounds. Every view's picture
 	// is that sphere's height, so no view cuts the object, and every view stores depth over its
 	// width, so a stored depth of one half lies on the card's plane in every view and one figure
 	// turns the stored depth back into world units.
-	const radius = Math.hypot(reach, Math.max(top / 2, top / 2 - min[1]));
+	const radius = Math.hypot(reach, (max[1] - min[1]) / 2);
 	const works = parts.map((part) => work(part));
 	// The views draw at the samples' grid, which `resolve` then folds into the atlas's texels.
 	const fine = texels * samples;
@@ -308,6 +319,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		size: [2 * reach, top],
 		room: (2 * radius) / top,
 		depth: 2 * radius,
+		offset: center,
 		roughness: meanRoughness(roughness, depth),
 	};
 }

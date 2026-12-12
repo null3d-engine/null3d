@@ -275,6 +275,7 @@ const IMPOSTOR = {
 	size: [2, 3],
 	room: 1.1,
 	depth: 2,
+	offset: [0, 1.5, 0],
 	roughness: 0.7,
 	min: [-1, 0, -1],
 	max: [1, 3, 1],

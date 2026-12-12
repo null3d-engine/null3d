@@ -105,6 +105,7 @@ The options give the atlases, the cards and their look:
 | `alphaCutoff` | The alpha under which a masked card draws nothing | 0.5 |
 | `room` | How many times taller a view's picture is than a card's height | 1 |
 | `depth` | The object's depth along a view on a card of `size`, which its stored depth spans | The card's width |
+| `offset` | The middle of the object's bounds in its own frame, where every view's picture is centered | Half the card's height, which centers a painted picture |
 | `layers` | The layers every card is on, as a 32-bit mask | 1, layer 0 |
 | `castShadows` | Whether the cards cast the sun's shadow | false |
 | `receiveShadows` | Whether other objects' shadows fall on the cards | false |
@@ -120,7 +121,7 @@ The blend mixes the three views' colors, normals and depths by their weights, bu
 
 The `depth` option is the object's depth along a view, in world units, on a card of `size`: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows. A card that `trees.batch.scales` makes taller or shorter than `size` scales its depth with its height, so pass the bake's `depth` with the bake's `size`.
 
-A bake's picture is taller than the card by its `room`. It reaches below the card's origin and, seen from above, out along the ground. So each card's culling sphere holds the picture's reach from the origin, for cards of the shape of `size`.
+A bake's picture is taller than the card by its `room`, and its `offset` places the picture's middle on the middle of the object's bounds. The picture reaches below the card's origin and, seen from above, out along the ground, and a middle off the origin reaches farther still. So each card's culling sphere holds the picture's reach from the origin, for cards of the shape of `size`.
 
 A card's light comes from the scene's lights, as a mesh's does. The surface atlas holds each view's normal, so the sun lights the side of the tree that it would light on the mesh. `roughness` and `metalness` set how the cards light, as the standard material's options do.
 
@@ -200,7 +201,9 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipma
 
 The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
-The bake returns the card's `size`. Its width holds the object's widest horizontal reach from its vertical axis, either way. Its height is that of the object's top above its origin.
+The bake returns the card's `size`. Its width holds the object's widest horizontal reach from the bounds' middle, either way. Its height is that of the object's top above its origin.
+
+It returns the middle of the bounds as `offset`, which every view is centered on. Pass it to `createImpostors` as `offset`: the card turns it by its own turn and scales it with its own scale, so the picture stands over the crown that it replaces, also when the crown leans off its trunk or reaches below the origin.
 
 `samples` draws each texel from a finer grid of samples, from 1, the default, to 8 on each side. A leaf or a twig thinner than a texel then keeps its share of the picture, where at one sample it would fill the texel or miss it. A texel takes the mean color, normal and depth of the samples that the object covers, and the share of its samples that the object covers as its coverage.
 
@@ -210,7 +213,7 @@ The bake also gives the empty texels around the object the object's color with n
 
 Bake a crown of fine leaves from its full mesh, at `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
-A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on that axis, halfway up to the object's top. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk.
+A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on the middle of the object's bounds, which the card places by its `offset`. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk or a root below the origin.
 
 Each view's picture is taller than the card, so that the object fits from every angle, from the side through to straight above. The picture's height is the diameter of the sphere about the view's middle that holds the object's bounds. A part below the origin, such as a sunk root, lies inside that sphere, so it stays in the picture.
 
@@ -218,7 +221,7 @@ The bake's `room` is the factor between the two: the picture's height divided by
 
 ## Load a baked atlas
 
-A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room`, `depth` and `roughness`. These are the fields that `createImpostors` takes from a bake:
+A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room`, `depth`, `offset` and `roughness`. These are the fields that `createImpostors` takes from a bake:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees
@@ -310,7 +313,7 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clam
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: false });
 // Stand the copies with the bake's own figures:
 // createImpostors(ctx, { color, surface, atlas: bake.atlas, positions, size: bake.size,
-//   room: bake.room, depth: bake.depth, roughness: bake.roughness })
+//   room: bake.room, depth: bake.depth, offset: bake.offset, roughness: bake.roughness })
 ```
 
 ## Hand the near meshes over to the cards

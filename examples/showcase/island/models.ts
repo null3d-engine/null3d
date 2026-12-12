@@ -48,6 +48,8 @@ export interface PlantCard {
 	readonly room: number;
 	/** The plant's depth along a view, which places a card's own shadow lookup. */
 	readonly depth: number;
+	/** The middle of the plant's bounds, which its card's picture is centred on. */
+	readonly offset?: readonly [number, number, number];
 	/** The roughness that the cards light with: the plant's own, weighted by what the views show. */
 	readonly roughness: number;
 }
@@ -75,6 +77,7 @@ interface CardFigures {
 			readonly size: [number, number];
 			readonly room: number;
 			readonly depth: number;
+			readonly offset?: [number, number, number];
 			readonly roughness: number;
 		}
 	>;
@@ -164,6 +167,7 @@ async function cardOf(
 		size: at.size,
 		room: at.room,
 		depth: at.depth,
+		...(at.offset !== undefined && { offset: at.offset }),
 		roughness: at.roughness,
 	};
 }

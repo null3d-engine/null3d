@@ -77,6 +77,7 @@ export default defineSketch(({ scene, materials, geometry, textures, quality, pa
 			room: bake.room,
 			positions,
 			size: [WIDTH, HEIGHT],
+			offset: bake.offset,
 			alphaMode: 'mask',
 		},
 	);
