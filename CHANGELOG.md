@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.11 - 2026-12-12
+
+### Features
+
+#### @null3d/engine
+
+- Add layered clouds, cheaper drifting clouds and a WebGL2 resolve fix ([#837](https://github.com/null3d-engine/null3d/pull/837), [c3e8f945c](https://github.com/null3d-engine/null3d/commit/c3e8f945cb4f38964bfdb2ec4b4096fd3165c82e))
+
+#### @null3d/baked-light
+
+- State the engine contract for physical light maps ([#836](https://github.com/null3d-engine/null3d/pull/836), [c5919219d](https://github.com/null3d-engine/null3d/commit/c5919219db7216d545b9701b5fec82ae6b0031b9))
+
+#### Examples
+
+- Add a sea-of-cloud timelapse over the layered clouds ([#835](https://github.com/null3d-engine/null3d/pull/835), [645afdf2d](https://github.com/null3d-engine/null3d/commit/645afdf2d9c1a742c1dffd38c3d9a47e80af1fbc))
+
+### Bug fixes
+
+#### Examples
+
+- Fix Creek's cloud grain and move its sea like a timelapse ([#838](https://github.com/null3d-engine/null3d/pull/838), [c5bb2415b](https://github.com/null3d-engine/null3d/commit/c5bb2415b2587cb83125c927adb95214c2b9b973))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.10...0.2.11
+
 ## 0.2.10 - 2026-12-11
 
 _No notable changes._

@@ -12,7 +12,7 @@ import { DEV } from './dev';
  *
  * @category api/engine
  */
-export const VERSION = '0.2.10';
+export const VERSION = '0.2.11';
 
 /**
  * The key of the engine build that a thread runs, on its global object. Every copy of this module
