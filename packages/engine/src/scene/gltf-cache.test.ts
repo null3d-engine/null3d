@@ -195,7 +195,7 @@ describe('the parsed data of a glTF file', () => {
 		const data = parseGltf(readContainer(bytes, URL_OF), new Map(), URL_OF, { meshopt: decoder });
 		expect(data.meshes).toHaveLength(7);
 		const encoded = encodeGltfData(data);
-		expect(encoded.byteLength).toBe(2_569_359);
+		expect(encoded.byteLength).toBe(2_569_548);
 		expect(decodeGltfData(encoded)).toStrictEqual(data);
 	});
 

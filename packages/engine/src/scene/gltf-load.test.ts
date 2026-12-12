@@ -1052,6 +1052,40 @@ test("a file level that matches the base after one with its own copy names the b
 	expect(named[1]).toBe(of(base));
 });
 
+test("a file's mesh of leaf cards keeps each level's share of its cards, and its other parts draw whole", () => {
+	const { data, materials } = assetSceneMaterials();
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const base = [0, 1].map(() => primitive(ACCESSORS, { material: painted }));
+	const levelMeshes = [0, 1].map((k) => data.meshes.length + k);
+	data.meshes.push(...levelMeshes.map(() => ({ name: 'level', primitives: base }) as MeshData));
+	const given: unknown[][] = [];
+	const meshes = [true, false].map(
+		(thinsCards) =>
+			({
+				thinsCards,
+				setLevels: (set: unknown[]) => given.push(set),
+			}) as unknown as MeshGeometry,
+	);
+	// The card list's levels draw meshes of their own, and the other list's levels draw its base.
+	const cardLevels = levelMeshes.map(() => ({}) as MeshGeometry);
+	setFileLevels(
+		meshes,
+		{ meshes: levelMeshes, errors: [0.1, 0.2], coverage: [0.02, 0.01] },
+		data,
+		(k) => [cardLevels[k - (levelMeshes[0] as number)] as MeshGeometry, meshes[1] as MeshGeometry],
+		materials,
+		base,
+		undefined,
+		[0.7, 0.5],
+	);
+	expect(given).toEqual([
+		[
+			{ mesh: cardLevels[0], cards: 0.7, fade: false },
+			{ mesh: cardLevels[1], cards: 0.5, fade: false },
+		],
+	]);
+});
+
 test("each file material's values, in the file's order, make the material that the loader makes", () => {
 	const { data, made, materials } = assetSceneMaterials();
 	const list = materials.list();

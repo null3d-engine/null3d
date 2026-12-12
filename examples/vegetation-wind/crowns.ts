@@ -1,8 +1,9 @@
 // Leafy trees for the wind scene, made in code: a trunk and limbs of bark, and a crown of leaf sprays
 // on cut-out cards that fill the crown's outer shell. Up close a crown then reads as leaves and
 // light through gaps, where a closed surface would read as a blob. The cards' normals point out
-// from the crown's middle, so the crown lights as one rounded mass. Each coarser level keeps a
-// share of the sprays and makes them larger, so the crown's outline holds at a distance.
+// from the crown's middle, so the crown lights as one rounded mass. The sprays are leaf cards: the
+// engine draws fewer of them as a tree gets smaller on the screen, and grows the ones it keeps, so
+// the crown's cover and outline hold at a distance.
 import { math } from '@null3d/engine';
 import { BARK, band, build, type Part, TURN, woodTexture } from '../lib/trees';
 
@@ -130,37 +131,31 @@ function sprays(crown: Crown): Spray[] {
 }
 
 /**
- * A leafy tree 1 high at each of its four levels: the arrays, and the error of each level after
- * the base. A coarser level keeps one spray in two, larger by the square root of two, so the crown
- * keeps its cover, and its bark takes coarser rings.
+ * A leafy tree 1 high, as arrays of leaf cards: its bark, then one card for each spray of its
+ * crown. The bark stays whole while the engine thins the sprays.
  */
-export function crownLevels(crown: Crown) {
+export function crownArrays(crown: Crown) {
 	math.seed(crown.seed);
 	const parts = wood(crown);
-	const all = sprays(crown);
-	return [0, 1, 2, 3].map((level) => {
-		const out = build(parts, level) as ReturnType<typeof build> & { indices: number[] };
-		const keep = 2 ** level;
-		const size = crown.spray * Math.SQRT2 ** level;
-		for (let k = 0; k < all.length; k += keep) {
-			const { at, face, up, normal, shade, flip } = all[k] as Spray;
-			const right = cross(up, face);
-			const start = out.positions.length / 3;
-			for (const [i, j] of [
-				[-0.5, -0.5],
-				[0.5, -0.5],
-				[0.5, 0.5],
-				[-0.5, 0.5],
-			] as const) {
-				out.positions.push(...add(add(at, right, i * size), up, j * size));
-				out.normals.push(...normal);
-				out.uvs.push(flip === i > 0 ? 0 : 1, LEAF_ROW + (1 - LEAF_ROW) * (j + 0.5));
-				out.colors.push(shade, shade, shade);
-			}
-			out.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+	const out = build(parts, 0) as ReturnType<typeof build> & { indices: number[] };
+	const size = crown.spray;
+	for (const { at, face, up, normal, shade, flip } of sprays(crown)) {
+		const right = cross(up, face);
+		const start = out.positions.length / 3;
+		for (const [i, j] of [
+			[-0.5, -0.5],
+			[0.5, -0.5],
+			[0.5, 0.5],
+			[-0.5, 0.5],
+		] as const) {
+			out.positions.push(...add(add(at, right, i * size), up, j * size));
+			out.normals.push(...normal);
+			out.uvs.push(flip === i > 0 ? 0 : 1, LEAF_ROW + (1 - LEAF_ROW) * (j + 0.5));
+			out.colors.push(shade, shade, shade);
 		}
-		return { arrays: out, error: level === 0 ? 0 : crown.spray * 0.5 * 2 ** level };
-	});
+		out.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+	}
+	return { ...out, levels: { cards: true } } as const;
 }
 
 /** A kind of leaf: its length and width on the card, its lobes, and its green. */

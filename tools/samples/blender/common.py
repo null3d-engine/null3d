@@ -669,9 +669,9 @@ def crown_cards(plant, rng, count, up=0.6, depth=0.25):
     return places
 
 
-def leaf_part(spec, plant, places, rng, grow):
+def leaf_part(spec, plant, places, rng):
     """
-    The leaf cards on the given places, each `grow` times its usual size. The spec gives:
+    The leaf cards on the given places. The spec gives:
       card     a card's size in meters
       lift     how far a card's face turns from its pad's surface toward the sky
       scatter  the random turn of each card's face
@@ -700,7 +700,7 @@ def leaf_part(spec, plant, places, rng, grow):
         along = out + Vector((0, 0, spec.get('slant', 0.8))) + Vector(rng.normal(0, 0.5, 3))
         along = (along - facing * along.dot(facing))
         along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-        size = spec['card'] * (0.8 + 0.4 * rng.random()) * grow
+        size = spec['card'] * (0.8 + 0.4 * rng.random())
         cell = spec['cells'][int(rng.random() * len(spec['cells']))]
         cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
         base = p - along * size * spec['centered']

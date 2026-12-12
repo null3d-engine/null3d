@@ -552,6 +552,9 @@ pub mod mesh_arrays {
     pub const WEIGHTS: u32 = 1024;
     /// The four-number vertex record of a generated mesh, which a material's vertex offset reads.
     pub const TARGETS: u32 = 2048;
+    /// The vertex record holds the mesh's leaf cards (`vertex::CARDS`): each vertex's card anchor
+    /// and rank, which the mesh shaders thin the cards by. Needs `TARGETS`.
+    pub const CARDS: u32 = 4096;
 }
 
 /// The morph target arrays that `createMeshFromArrays` finds in the staging words after the
@@ -633,6 +636,10 @@ pub mod level_switch {
     pub const DISTANCE: u32 = Switch::Distance as u32;
     /// The share of the render's height that the bounds cover.
     pub const COVERAGE: u32 = Switch::Coverage as u32;
+    /// A leading share of a leaf-card mesh's cards: the size in the mesh's units of a median card
+    /// over the root of the share, which switches where a median card covers the quality's card
+    /// size in pixels.
+    pub const CARDS: u32 = Switch::Cards as u32;
 }
 
 /// The arrays of the animation table that `animationArrays` returns.
@@ -1363,6 +1370,7 @@ pub fn typescript() -> String {
                     "LIGHT_MAP_MIN_RADIANCE",
                     param::LIGHT_MAP_MIN_RADIANCE as u32,
                 ),
+                ("ALPHA_COVERAGE_SHIFT", param::ALPHA_COVERAGE_SHIFT as u32),
                 ("LIGHT_MAP_BAKE_SCALE", param::LIGHT_MAP_BAKE_SCALE as u32),
                 ("ENV_INTENSITY", param::ENV_INTENSITY as u32),
                 ("UV_U", param::UV_U as u32),
@@ -1796,6 +1804,7 @@ pub fn typescript() -> String {
                 ("JOINTS", mesh_arrays::JOINTS),
                 ("WEIGHTS", mesh_arrays::WEIGHTS),
                 ("TARGETS", mesh_arrays::TARGETS),
+                ("CARDS", mesh_arrays::CARDS),
             ],
         ),
         // The morph target arrays of `createMeshFromArrays`, the morph weight table, and the bytes of
@@ -1961,6 +1970,7 @@ pub fn typescript() -> String {
                 ("ERROR", level_switch::ERROR),
                 ("DISTANCE", level_switch::DISTANCE),
                 ("COVERAGE", level_switch::COVERAGE),
+                ("CARDS", level_switch::CARDS),
             ],
         ),
         (

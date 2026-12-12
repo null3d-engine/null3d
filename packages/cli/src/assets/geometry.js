@@ -12,6 +12,7 @@ import {
 import { MeshoptClusterizer, MeshoptEncoder } from 'meshoptimizer';
 import { lodOf, MSFT_LOD } from './lod-extension.js';
 import { areaCorners, collapsedTriangle, collapsedVertices } from './mesh-reader.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Document, Mesh, Node, PrimitiveTarget, Skin } from '@gltf-transform/core' */
 
@@ -23,6 +24,9 @@ export const POSITION_BITS = 14;
 
 /** The largest value of a quantized position. */
 const POSITION_MAX = 2 ** POSITION_BITS - 1;
+
+/** The largest value of a quantized card record: a rank of 16 bits. */
+const CARD_RECORD_MAX = 0xffff;
 
 /** A vertex index that a reorder's map gives to a vertex that no triangle uses. */
 const UNUSED = 0xffffffff;
@@ -387,13 +391,16 @@ const keepsFloatPositions = (mesh) =>
 
 /**
  * Quantizes each position stream into a volume, as unsigned integers of {@link POSITION_BITS}
- * bits, and each morph target's position offsets as signed 16-bit integers at the same step.
+ * bits, each morph target's position offsets as signed 16-bit integers at the same step, and each
+ * card record as unsigned 16-bit integers: its anchor at the positions' step in the same volume,
+ * and its rank rounded.
  *
  * @param {Accessor[]} positions
  * @param {Accessor[]} offsets
+ * @param {Accessor[]} cards
  * @param {Volume} volume
  */
-function quantizePositions(positions, offsets, { offset, scale }) {
+function quantizePositions(positions, offsets, cards, { offset, scale }) {
 	for (const accessor of positions) {
 		const source = /** @type {Float32Array} */ (accessor.getArray());
 		const out = new Uint16Array(source.length);
@@ -416,22 +423,41 @@ function quantizePositions(positions, offsets, { offset, scale }) {
 		}
 		if (fits) accessor.setArray(out).setNormalized(false);
 	}
+	for (const accessor of cards) {
+		const source = /** @type {Float32Array} */ (accessor.getArray());
+		const out = new Uint16Array(source.length);
+		for (let i = 0; i < source.length; i++) {
+			const value = /** @type {number} */ (source[i]);
+			const k = i % 4;
+			const q =
+				k === 3
+					? Math.round(value)
+					: Math.round((value - /** @type {number} */ (offset[k])) / scale);
+			const max = k === 3 ? CARD_RECORD_MAX : POSITION_MAX;
+			out[i] = q < 0 ? 0 : q > max ? max : q;
+		}
+		accessor.setArray(out).setNormalized(false);
+	}
 }
 
 /**
- * The mesh's corner and step for a group of position streams.
+ * The mesh's corner and step for a group of position streams, with the anchors of its card
+ * records inside the volume too.
  *
  * @param {Accessor[]} positions
+ * @param {Accessor[]} [cards]
  * @returns {Volume}
  */
-function volumeOf(positions) {
+function volumeOf(positions, cards = []) {
 	const min = [Infinity, Infinity, Infinity];
 	const max = [-Infinity, -Infinity, -Infinity];
-	for (const accessor of positions) {
+	for (const accessor of [...positions, ...cards]) {
 		const array = /** @type {Float32Array} */ (accessor.getArray());
+		const size = accessor.getElementSize();
 		for (let i = 0; i < array.length; i++) {
+			const k = i % size;
+			if (k > 2) continue;
 			const v = /** @type {number} */ (array[i]);
-			const k = i % 3;
 			if (v < /** @type {number} */ (min[k])) min[k] = v;
 			if (v > /** @type {number} */ (max[k])) max[k] = v;
 		}
@@ -548,11 +574,12 @@ const floatInstances = (instancing) =>
  * else a new child node that takes the mesh.
  *
  * @param {Document} doc
- * @returns {boolean} True when some positions are now integers.
+ * @returns {Map<Mesh, Volume>} The volume of each mesh whose positions it turns into integers.
  */
 function quantizeGroupPositions(doc) {
 	const plain = plainNodes(doc);
-	let quantized = false;
+	/** @type {Map<Mesh, Volume>} */
+	const volumes = new Map();
 	for (const group of volumeGroups(doc)) {
 		const prims = group.flatMap(triangleLists);
 		const positions = [
@@ -575,9 +602,21 @@ function quantizeGroupPositions(doc) {
 				),
 			),
 		];
-		const volume = volumeOf(positions);
-		quantizePositions(positions, /** @type {Accessor[]} */ (offsets), volume);
-		quantized = true;
+		const cards = [
+			...new Set(
+				prims
+					.map((prim) => prim.getAttribute(CARD_ATTRIBUTE))
+					.filter((a) => a !== null && isFloat(a)),
+			),
+		];
+		const volume = volumeOf(positions, /** @type {Accessor[]} */ (cards));
+		quantizePositions(
+			positions,
+			/** @type {Accessor[]} */ (offsets),
+			/** @type {Accessor[]} */ (cards),
+			volume,
+		);
+		for (const mesh of group) volumes.set(mesh, volume);
 		const skins = new Set();
 		for (const node of users) {
 			const skin = node.getSkin();
@@ -610,7 +649,7 @@ function quantizeGroupPositions(doc) {
 			}
 		}
 	}
-	return quantized;
+	return volumes;
 }
 
 /**
@@ -784,9 +823,12 @@ export function roundedTexcoords(doc) {
  * mesh's forms.
  *
  * @param {Document} doc
+ * @returns {Map<Mesh, Volume>} The volume of each mesh whose positions it turns into integers,
+ *   whose step is the size of one integer step in the units of the positions before quantizing.
  */
 export function quantizeMeshes(doc) {
-	let quantized = quantizeGroupPositions(doc);
+	const volumes = quantizeGroupPositions(doc);
+	let quantized = volumes.size > 0;
 	const fractions = fractionStreams(doc, (semantic, accessor) => {
 		if (semantic === 'NORMAL' || semantic === 'TANGENT') {
 			quantizeUnit(accessor);
@@ -799,4 +841,5 @@ export function quantizeMeshes(doc) {
 	for (const { accessors, bits } of fractions)
 		for (const accessor of accessors) quantizeFraction(accessor, bits);
 	if (quantized || fractions.length > 0) doc.createExtension(KHRMeshQuantization).setRequired(true);
+	return volumes;
 }

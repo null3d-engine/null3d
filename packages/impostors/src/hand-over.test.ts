@@ -5,6 +5,7 @@ import {
 	HAND_OVER_GROUPS,
 	HAND_OVER_SPREAD,
 	handOverCards,
+	handOverDistance,
 	handOverMeshes,
 	handOverSwitches,
 	handOverToCards,
@@ -105,5 +106,38 @@ describe('the groups of a plant', () => {
 			expect((switches[0] as number) < 200).toBe(true);
 			expect((switches.at(-1) as number) > 200).toBe(true);
 		}
+	});
+});
+
+describe('handOverDistance', () => {
+	test('places a hand-over where the object covers the chosen pixels', () => {
+		// A ten-meter tree at 40 pixels of a 1080-pixel view of a 45-degree field of view.
+		const distance = handOverDistance({
+			height: 10,
+			pixels: 40,
+			fov: 45,
+			renderHeight: 1080,
+		});
+		expect(distance).toBeCloseTo((10 * 1080) / (2 * Math.tan(Math.PI / 8) * 40), 6);
+		// The same size at the distance it gives: the angle the tree covers over one pixel's angle.
+		const screen = (10 / distance) * (1080 / (2 * Math.tan(Math.PI / 8)));
+		expect(screen).toBeCloseTo(40, 6);
+	});
+
+	test('a taller screen or a taller tree hands over farther out', () => {
+		const size = { height: 10, pixels: 40, fov: 45, renderHeight: 1080 };
+		expect(handOverDistance({ ...size, renderHeight: 2160 })).toBeCloseTo(
+			2 * handOverDistance(size),
+			6,
+		);
+		expect(handOverDistance({ ...size, height: 20 })).toBeCloseTo(2 * handOverDistance(size), 6);
+	});
+
+	test('refuses a size it cannot measure', () => {
+		const size = { height: 10, pixels: 40, fov: 45, renderHeight: 1080 };
+		expect(() => handOverDistance({ ...size, height: 0 })).toThrow(RangeError);
+		expect(() => handOverDistance({ ...size, pixels: 0 })).toThrow(RangeError);
+		expect(() => handOverDistance({ ...size, fov: 0 })).toThrow(RangeError);
+		expect(() => handOverDistance({ ...size, renderHeight: 0 })).toThrow(RangeError);
 	});
 });

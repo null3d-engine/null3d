@@ -186,10 +186,22 @@ impl Variant {
         word
     }
 
+    /// True when leaf cards thin only in a cut-out build of this variant: it names both bits, so
+    /// the rule follows its names and not the bit they share with multisampled depth.
+    fn cut_out_cards(&self) -> bool {
+        self.permutations.iter().any(|bit| bit == "CARDS")
+            && self.permutations.iter().any(|bit| bit == "ALPHA_MASK")
+    }
+
     /// True when `word` makes a build: it holds `required` and the bits each of its bits needs
-    /// (`permutation::NEEDS`), and no pair of bits kept apart (`permutation::APART`).
-    fn makes_build(word: u32, required: u32) -> bool {
-        permutation::buildable(word) && word & required == required
+    /// (`permutation::NEEDS`), and no pair of bits kept apart (`permutation::APART`). A variant
+    /// that names leaf cards with the mask builds them only together.
+    fn makes_build(&self, word: u32, required: u32) -> bool {
+        permutation::buildable(word)
+            && word & required == required
+            && (!self.cut_out_cards()
+                || word & permutation::CARDS == 0
+                || word & permutation::ALPHA_MASK != 0)
     }
 
     /// Every build of the variant `name`, one for each combination of its permutation bits that
@@ -202,7 +214,7 @@ impl Variant {
         let required = self.required_bits();
         let mut builds: Vec<Build> = (0..1usize << bits.len())
             .map(|combination| Self::word_of(&bits, combination))
-            .filter(|&word| Self::makes_build(word, required))
+            .filter(|&word| self.makes_build(word, required))
             .map(|word| {
                 let mut build = Build {
                     name: name.to_owned(),
@@ -230,7 +242,7 @@ impl Variant {
         let bits = self.free_bits();
         let required = self.required_bits();
         (0..1usize << bits.len())
-            .filter(|&combination| Self::makes_build(Self::word_of(&bits, combination), required))
+            .filter(|&combination| self.makes_build(Self::word_of(&bits, combination), required))
             .count()
     }
 }
@@ -262,15 +274,16 @@ pub struct BuildCounts {
 /// standard material's maps builds 3.33 times as many. The shader build's shared tables are split
 /// (D-190), which keeps that growth out of every page's start. The count also holds the
 /// translucency bit and the two subsurface templates of M2-EX36, the two templates of the
-/// light-map debug views (D-451), and the two lit-channel templates of the pixel probe (D-451).
-/// The implementation notes give the measurement and the reason to
+/// light-map debug views (D-451), the two lit-channel templates of the pixel probe (D-451), and
+/// the leaf-card bit on every template that draws a mesh's view (D-466). The implementation notes
+/// give the measurement and the reason to
 /// raise a figure ([the count the manifest may not
 /// pass](../../../.dev/implementation-notes.md#the-count-the-manifest-may-not-pass)). A commit
 /// that adds builds on purpose raises the figure it passes and records why there. The test
 /// `the_manifests_builds_stay_within_the_recorded_figure` refuses a count past it.
 pub const BUILD_BUDGET: BuildCounts = BuildCounts {
-    glsl: 66_996,
-    wgsl: 25_906,
+    glsl: 68_030,
+    wgsl: 27_465,
 };
 
 impl Manifest {
@@ -784,6 +797,42 @@ variants.lonely = { permutations = ["SAMPLE_MASK"], targets = ["wgsl"] }
                 "webgpu_alpha_mask",
                 "webgpu_alpha_mask_alpha_coverage",
                 "webgpu_alpha_mask_sample_mask_alpha_coverage"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_variant_that_names_leaf_cards_builds_them_only_with_the_mask() {
+        let text = r#"
+[shaders.lit]
+file = "lit.wgsl"
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { permutations = ["ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+"#;
+        let manifest = Manifest::parse(text).unwrap();
+        let builds = manifest.shaders["lit"].variants["webgpu"].builds("webgpu");
+        let names: Vec<&str> = builds.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["webgpu", "webgpu_alpha_mask", "webgpu_alpha_mask_cards"]
+        );
+        // The multisampled depth bit shares the value but not the name, so its variant keeps both.
+        let text = r#"
+[shaders.decal]
+file = "decal.wgsl"
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { permutations = ["ALPHA_MASK", "DEPTH_MULTISAMPLED"], targets = ["wgsl"] }
+"#;
+        let manifest = Manifest::parse(text).unwrap();
+        let builds = manifest.shaders["decal"].variants["webgpu"].builds("webgpu");
+        let names: Vec<&str> = builds.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "webgpu",
+                "webgpu_alpha_mask",
+                "webgpu_depth_multisampled",
+                "webgpu_alpha_mask_depth_multisampled"
             ]
         );
     }

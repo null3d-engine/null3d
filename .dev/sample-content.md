@@ -13,7 +13,7 @@ Tests, benchmarks and demos load large models, characters, textures, environment
 
 `bun run samples:fetch` downloads the pinned commit's archive into a staging folder in the cache. It checks that the archive's manifest is the pinned copy, and checks each file's size and SHA-256 against it. Then it moves the folder into place and writes a marker with the manifest's hash. A later run sees the marker and returns at once. `--verify` hashes the cached files again and downloads a copy that fails. A fetch that fails never leaves a partial copy, and two fetches at once end with one good copy.
 
-The pinned commit holds 794 files, 372 MB in all. A fetch with the cache in place returns at once, in about 0.02 seconds on a Mac.
+The pinned commit holds 794 files, 371 MB in all. A fetch with the cache in place returns at once, in about 0.02 seconds on a Mac.
 
 ## Programs the sample tools need
 
@@ -89,7 +89,7 @@ The showcase scenes' trees and plants, and Creek's cave, are organic shapes that
 | `build.ts` | Runs a script in Blender, optimizes each model with the asset tool, packs each model's KTX2 textures into its own file, and checks that every part that sways kept its sway. Blender runs with four threads in every build, since some meshes come out in an order that depends on the thread count. The options after the output folder go to the script, and `--models` picks the models to build. A part whose origin a scene reads, such as a wheel turning on its axle, can keep its positions as floats, because the quantizer otherwise moves the origin into the node |
 | `creek.ts`, `island.ts`, `island-town.ts`, `island-houses.ts`, `island-props.ts`, `island-life.ts`, `creek_tripo.ts` | Each scene's models for `build.ts` |
 
-Build a scene's models with `bun tools/samples/blender/creek.ts <folder>` or one of the island's five runners: `island.ts`, `island-town.ts`, `island-houses.ts`, `island-props.ts` and `island-life.ts`. The life runner also takes `--raw <folder>` with its Tripo3D inputs. `--models <a,b>` builds only those models. The Creek's pines and maple read their raw trunks from the pinned sample content, and `creek.py` checks each file's hash. `--raw <folder>` names another copy of the same files, such as the `sources/showcase/creek-raw` folder of a sample-assets checkout whose commit is not pinned yet. They need Blender 5.3, on the path or where `BLENDER` names it, and the engine's build for the asset tool. Each takes under a minute, and prints each part's triangles and each file's size. It stops when a part's lower level stores a vertex attribute in another form than its full level, as the engine would not draw that level. `--preview <folder>` also renders each model with Cycles there. To publish them:
+Build a scene's models with `bun tools/samples/blender/creek.ts <folder>` or one of the island's five runners: `island.ts`, `island-town.ts`, `island-houses.ts`, `island-props.ts` and `island-life.ts`. The life runner also takes `--raw <folder>` with its Tripo3D inputs. `--models <a,b>` builds only those models. The island's build bakes one card for each plant, at the share of the leaf cards and the texture level that the mesh shows where the plant stands 40 pixels tall. One card serves every screen and quality preset, so the card files carry no preset's name. The Creek's pines and maple read their raw trunks from the pinned sample content, and `creek.py` checks each file's hash. `--raw <folder>` names another copy of the same files, such as the `sources/showcase/creek-raw` folder of a sample-assets checkout whose commit is not pinned yet. They need Blender 5.3, on the path or where `BLENDER` names it, and the engine's build for the asset tool. Each takes under a minute, and prints each part's triangles and each file's size. It stops when a part's lower level stores a vertex attribute in another form than its full level, as the engine would not draw that level. `--preview <folder>` also renders each model with Cycles there. To publish them:
 
 1. Copy the files into `sources/showcase/<scene>/` of the sample-assets repository, and run `bun scripts/manifest.ts --write` there.
 2. Commit, push, and pin the commit here, as "Add or change an asset" says.
@@ -104,41 +104,46 @@ Every vertex of a tree or a plant carries its sway in the second texture coordin
 
 A scene reads each part's textures from its node's `maps`, which `prefab.find` gives, and the wind material draws them in the file's material's place.
 
-Each model draws with few triangles, so a scene can place many copies. The trees' leaves are cards. Each card holds a cluster of small leaves from an atlas, and its alpha cuts their outline. The alpha fades over two texels at each leaf's edge, which softens the outline where alpha to coverage runs. The cards' normals bend away from the crown's middle, so the crown shades as one soft mass. The materials of the cards are masked and double sided. Each tree part also has two lower levels of detail, in the MSFT_lod extension, with each level's error in `NULL3D_lod_error`. The error is the largest distance between the level's surface and the full one. For a part that drops cards, such as the pines' needles, it is the distance that 95% of points spread over both surfaces stay within, measured in the build: a dropped card moves a few points far, which the eye does not see as a change of the whole crown. The asset tool keeps each level in its base mesh's frame.
+Each model draws with few triangles, so a scene can place many copies. The trees' leaves are cards. Each card holds a cluster of small leaves from an atlas, and its alpha cuts their outline. The alpha fades over two texels at each leaf's edge, which softens the outline where alpha to coverage runs. The cards' normals bend away from the crown's middle, so the crown shades as one soft mass. The materials of the cards are masked and double sided.
+
+The scripts write the leaves, needles and tufts full. The build's asset tool runs its leaf-card step on them: it ranks each crown's cards into levels that keep from 70% of the cards down to the crown's floor, and the engine thins the cards with distance ([Leaf cards](../docs/concepts/lod.md#leaf-cards)). A pine's solid needle mats are a node of their own, apart from its needle cards. Every other part, such as the wood or a garden shrub's body, has two lower levels of detail from the script, in the MSFT_lod extension, with each level's error in `NULL3D_lod_error`. The error is the distance that 95% of points spread over both surfaces stay within, measured in the build, or the largest distance for a solid model. The asset tool keeps each level in its base mesh's frame.
+
+In the table, a part of cards gives its full triangles and those of its coarsest card level.
 
 | Part | Triangles at each level |
 | --- | --- |
-| Creek oak: wood, leaves | 5,072, 1,704, 568; 31,036, 10,348, 3,880 |
-| Creek beech: wood, leaves | 5,284, 1,762, 588; 34,340, 11,448, 4,296 |
-| Creek birch: wood, leaves | 3,872, 1,374, 504; 13,968, 4,656, 1,748 |
+| Creek oak: wood, leaves | 5,072, 1,704, 568; 31,036 to 3,880 |
+| Creek beech: wood, leaves | 5,284, 1,762, 588; 34,340 to 4,296 |
+| Creek birch: wood, leaves | 3,872, 1,374, 504; 13,968 to 1,748 |
 | Creek fern | 416, 208, 104 |
 | Creek hosta | 560, 200, 120 |
 | Creek shrub, wildflowers | 504, 564 |
 | Creek cave mouth | 9,863 |
-| Island stone pine: wood, leaves | 766, 150, 84; 2,804, 936, 284 |
-| Island olive: wood, leaves | 960, 228, 126; 2,080, 696, 208 |
-| Island holm oak: wood, leaves | 612, 148, 72; 5,272, 1,320, 332 |
-| Island oleander: stems, leaves and flowers | 192, 96, 96; 1,280, 768, 288 |
+| Island stone pine: wood, leaves | 766, 150, 84; 2,804 to 352 |
+| Island olive: wood, leaves | 960, 228, 126; 2,080 to 260 |
+| Island holm oak: wood, leaves | 612, 148, 72; 5,272 to 660 |
+| Island cypress: wood, leaves | 868, 322, 282; 6,972 to 3,488 |
+| Island oleander: stems, leaves and flowers | 192, 96, 96; 1,280 to 448 |
 | Each island plant's far card | 20 |
-| Creek tall pine: wood, needles | 13,994, 6,499, 4,499; 19,994, 9,220, 4,004 |
-| Creek narrow pine: wood, needles | 11,982, 4,491, 1,495; 14,696, 6,752, 2,944 |
-| Creek low pine: wood, needles | 7,989, 2,995, 996; 18,852, 8,684, 3,772 |
+| Creek tall pine: wood, needle mats, needles | 13,994, 6,499, 4,499; 5,590, 2,016, 1,120; 14,404 to 1,804 |
+| Creek narrow pine: wood, needle mats, needles | 11,982, 4,491, 1,495; 4,288, 1,548, 860; 10,408 to 1,304 |
+| Creek low pine: wood, needle mats, needles | 7,989, 2,995, 996; 5,300, 1,908, 1,060; 13,552 to 1,696 |
 | Creek garden statue: figure, slab | 29,999, 10,199, 2,999; 1,456, 728, 312 |
 | Creek garden lantern | 1,500, 900, 450 |
 | Creek garden gate | 5,969, 2,371, 871 |
 | Creek garden roof dragon | 2,999, 1,649, 749 |
 | Creek garden boulders 1 and 2, each | 1,500, 900, 450 |
 | Creek garden boulder 3 | 1,499, 899, 599 |
-| Creek garden azalea: body, tufts | 852, 498, 394; 1,568, 784, 392 |
-| Creek garden clipped shrub: body, tufts | 534, 330, 256; 2,640, 1,320, 660 |
+| Creek garden azalea: body, tufts | 852, 498, 394; 1,568 to 196 |
+| Creek garden clipped shrub: body, tufts | 534, 330, 256; 2,640 to 332 |
 | Creek garden moss cushion | 384, 128, 60 |
-| Creek garden autumn clump: body, tufts | 1,744, 1,154, 724; 2,352, 1,176, 588 |
-| Creek garden rim conifer: body, sprays | 1,088, 722, 618; 4,708, 2,356, 1,180 |
-| Creek garden maple: wood, leaves | 13,447, 4,779, 1,519; 27,984, 13,992, 5,600 |
+| Creek garden autumn clump: body, tufts | 1,744, 1,154, 724; 2,352 to 296 |
+| Creek garden rim conifer: body, sprays | 1,088, 722, 618; 4,708 to 848 |
+| Creek garden maple: wood, leaves | 13,447, 4,779, 1,519; 27,984 to 3,500 |
 
-The Creek's trees file takes 4,198 KB, its plants file 486 KB, its cave file 784 KB and its pines file 3,179 KB. The island's trees file takes 1,237 KB and its shrubs file 256 KB. The Creek garden's statue file takes 3,153 KB, its lantern 572 KB, its gate 2,250 KB, its roof dragon 672 KB, and its boulders 2,029 KB, 2,075 KB and 514 KB. Its ground plants file takes 1,183 KB and its maple 2,069 KB. A Creek tree's lower levels keep one leaf spray in three and one in eight, each a little larger, so the leaves keep near their size. They switch about 50 m and 100 m away on a screen 1,080 pixels high. The island's tree levels switch about 40 m and 90 m away, and the oleander's about 15 m and 35 m away. The tall pine's needles switch about 89 m and 149 m away, and the narrow pine's about 93 m and 153 m away. The low pine's switch about 35 m and 62 m away. The fern's levels switch about 24 m and 72 m away, and the hosta's about 21 m and 91 m away. The garden's azalea switches about 60 m to 100 m away, and its clipped shrub about 60 m to 105 m. Its moss cushion switches about 23 m and 49 m away, its autumn clump about 55 m to 80 m, and its rim conifer about 40 m to 120 m. The maple's wood switches about 9 m and 29 m away and its leaves about 90 m and 152 m. Each switch follows the error that the build measures. A pine's lower levels keep one needle card in two and one in five, each a little larger, and coarser pad bodies. They cut the wood to about a third and an eighth of its triangles, and the tall pine's restored limbs leave its wood at about a half and a third.
+The Creek's trees file takes 4,272 KB, its plants file 486 KB, its cave file 784 KB and its pines file 2,930 KB. The island's trees file takes 1,509 KB and its shrubs file 207 KB. The Creek garden's statue file takes 3,153 KB, its lantern 572 KB, its gate 2,250 KB, its roof dragon 672 KB, and its boulders 2,029 KB, 2,075 KB and 514 KB. Its ground plants file takes 1,053 KB and its maple 2,069 KB. A Creek tree's wood switches about 50 m and 100 m away on a screen 1,080 pixels high, and the island's tree wood about 40 m and 90 m away. The fern's levels switch about 24 m and 72 m away, and the hosta's about 21 m and 91 m away. The maple's wood switches about 9 m and 29 m away. Each switch follows the error that the build measures. A pine's lower levels have coarser needle mats. They cut the wood to about a third and an eighth of its triangles, and the tall pine's restored limbs leave its wood at about a half and a third. The cards of every crown start to thin where a median card spans the `cardThinning` setting's pixels, whatever the plant.
 
-An island plant's card is two upright quads crossed through its trunk and a level quad at two thirds of its crown's height. Cycles renders the plant from the side and from above onto a transparent film, with each surface's own color and no light, so the engine lights the card once. The views fill the card's atlas, the side on the left and the top on the right. Each quad carries its own back face, so the card's material draws one side. A two-sided material would turn the back's normals inward, and half of every card would light dark. The scene hands each plant over from its meshes to its card past a distance that its preset sets.
+An island plant's card is two upright quads crossed through its trunk and a level quad at two thirds of its crown's height. Cycles renders the plant from the side and from above onto a transparent film, with each surface's own color and no light, so the engine lights the card once. The views fill the card's atlas, the side on the left and the top on the right. Each quad carries its own back face, so the card's material draws one side. A two-sided material would turn the back's normals inward, and half of every card would light dark. The scene hands each plant over where its card stands 40 pixels tall in the drawn view, so the distance follows the plant's own height, the screen and the render scale.
 
 ## The sounds
 

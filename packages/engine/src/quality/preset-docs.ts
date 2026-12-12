@@ -215,6 +215,11 @@ export const SETTING_DOCS: {
 		print: (value) =>
 			Number(value) > 0 ? `${value} texel${Number(value) === 1 ? '' : 's'}` : 'base levels only',
 	},
+	cardThinning: {
+		label: 'Leaf card thinning starts at',
+		page: 'concepts/lod.md#leaf-cards',
+		print: (value) => (Number(value) > 0 ? `${value} px` : 'every card draws'),
+	},
 	lodFade: {
 		label: 'Distance band fades',
 		page: 'concepts/lod.md#fading-between-levels',

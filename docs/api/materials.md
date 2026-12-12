@@ -266,7 +266,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `vertexColors` | Both | false | Multiplies the base color by the mesh's vertex colors, on meshes that have them. [Geometry](geometry.md) makes meshes with colors |
 | `flatShading` | Standard | false | Lights each triangle with the normal of its face, so the mesh looks faceted |
 | `alphaMode` | Both | `'opaque'` | How the material uses its alpha: `'opaque'`, `'mask'`, `'hash'` or `'blend'`. See [Alpha modes](#alpha-modes) |
-| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges. See [Alpha to coverage](#alpha-to-coverage) |
+| `alphaToCoverage` | Both | `'centered'` | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges, and `'three'` fades from the cutoff up as three.js does. See [Alpha to coverage](#alpha-to-coverage) |
 | `blending` | Both | `'normal'` | With the `blend` alpha mode, how the surface meets what lies behind it: `'normal'`, `'additive'`, `'multiply'` or `'weighted'`. See [Blending](#blending) |
 | `depthWrite` | Both | true | False writes no depth, so the surface hides nothing that draws after it |
 | `depthTest` | Both | true | False draws the surface whatever lies in front of it. It then writes no depth either |
@@ -325,9 +325,11 @@ leaves.set({ alphaCutoff: 0.2 });
 
 ### Alpha to coverage
 
-A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades from nothing at `alphaCutoff` to full over about one pixel. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
+A masked surface's cut edges are as smooth as its outer edges, as `alphaToCoverage` is on by default. The alpha fades over about one pixel across `alphaCutoff`. MSAA then draws the surface on that share of each edge pixel's samples. Foliage and fences lose their stair steps, and their objects still draw in any order.
 
 This is the best technique for cut-out shapes, so it is the default, as in Filament. For hard cut edges, give `alphaToCoverage: false`. The option needs MSAA, the default anti-aliasing. With FXAA or no anti-aliasing, as on the Low preset, the mask cuts as without it.
+
+The fade centers on `alphaCutoff` by default, as Bevy, Godot and Filament center it (Ben Golus, "Anti-aliased Alpha Test"): each pixel covers what a cut at the cutoff keeps, on average. A far crown reads several texels of its leaf map in each pixel, so the centered fade keeps the cover that it has near. `alphaToCoverage: 'three'` starts the fade at the cutoff instead, as three.js does; that only takes coverage away, so a far surface thins as it shrinks. Use it for a scene that must match three.js. The setting is a value of the material, so it loads no shader builds of its own.
 
 On WebGPU, where the scene's colors have no alpha channel, the shader sets the covered samples itself, with the same look.
 
@@ -336,9 +338,11 @@ The first such material loads the shader builds of alpha to coverage, and the fi
 A [custom material](materials.md#custom-materials) takes both, but only where its WGSL sets or reads the surface's `alpha`. Such a material's shadow caster and motion build run that alpha too, so its shadow and its motion keep the mask's holes. WGSL that never names the alpha throws [E1217](../errors/E1217.md) for `alphaToCoverage` and for the `hash` mode, and it casts its mesh's whole shape.
 
 ```ts
-// sketch.ts: grass cards whose cut edges MSAA smooths, and a fence with hard pixel edges.
+// sketch.ts: grass cards whose cut edges MSAA smooths, a fence with hard pixel edges, and
+// leaves that keep their cover far away.
 const grass = materials.standard({ map: grassTexture, alphaMode: 'mask', alphaCutoff: 0.5 });
 const fence = materials.standard({ map: fenceTexture, alphaMode: 'mask', alphaToCoverage: false });
+const leaves = materials.standard({ map: leafTexture, alphaMode: 'mask', alphaToCoverage: 'centered' });
 ```
 
 ## Invisible surfaces that hide

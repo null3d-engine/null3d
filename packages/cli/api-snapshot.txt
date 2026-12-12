@@ -54,6 +54,7 @@ export const ASSET_PERMUTATIONS: readonly [
 	"VERTEX_TANGENT",
 	"SKIN",
 	"MORPH",
+	"CARDS",
 	"TRANSMISSION",
 	"LOD_FADE",
 	"COAT_SHEEN"
@@ -65,6 +66,7 @@ export const ASSET_SHADER_FILES: readonly [
 	"lod_fade",
 	"morph",
 	"skinning",
+	"cards",
 	"transmission",
 	"coat_sheen"
 ];
@@ -73,6 +75,7 @@ export const ASSET_TEMPLATES: readonly ["lit", "standard_maps", "unlit", "unlit_
 
 export namespace DEFAULT_OPTIONS {
 	export let lod: false;
+	export let cards: true;
 	export let stages: false;
 	export let clusters: false;
 	export let simplify: 1;
@@ -241,6 +244,7 @@ null3d assets optimize <arguments>
 	--lod: boolean = false
 	--max-texture-size: string
 	--no-blockers: boolean = false
+	--no-cards: boolean = false
 	--no-roughness-bake: boolean = false
 	--report: string
 	--simplify: string
@@ -423,6 +427,11 @@ type BakeSkip = {
 	reason: string;
 };
 
+type CardSkip = {
+	mesh: string;
+	reason: string;
+};
+
 type ClusterSummary = {
 	base: number;
 	bytes: number;
@@ -511,6 +520,13 @@ type ModelReport = {
 	droppedExtensions?: string[] | undefined;
 	droppedExtras?: number[] | undefined;
 	inputBytes: number;
+	leafCards: {
+		cards: number;
+		floor: number;
+		name: string;
+		shares: number[];
+		size: number;
+	}[];
 	lightUvs?: LightUvReport | undefined;
 	lodMeshes: number;
 	lodTriangles: number[];
@@ -550,11 +566,13 @@ type ModelReport = {
 	triangles: number;
 	unbaked: BakeSkip[];
 	vertices: number;
+	wholeCards: CardSkip[];
 };
 
 type OptimizeOptions = {
 	blockers: boolean;
 	bvh: number;
+	cards?: boolean | undefined;
 	clusters: boolean;
 	lightUvCheck: "error" | "off" | "warn";
 	lightUvSet: 0 | 1;

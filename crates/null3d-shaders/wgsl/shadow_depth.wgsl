@@ -32,6 +32,9 @@ enable draw_index;
 // in the ALPHA_MASK builds, or against the alpha hash in the ALPHA_HASH builds, whose pattern then
 // takes the light's pixels. Alpha to coverage casts at its cutoff, where its fade starts.
 #import null3d::mesh::{InstanceIn, caster_clip, find_instance, relative_position}
+#ifdef CARDS
+#import null3d::mesh::{thinned}
+#endif
 #import null3d::vertex::{mesh_position}
 #import null3d::mesh::{material_of}
 #import null3d::surface_term::{diffuse_share}
@@ -82,6 +85,9 @@ struct VertexIn {
 #endif
 #ifdef MORPH
     @location(8) morph: vec2f,
+#else ifdef CARDS
+    /// The vertex record, which holds each leaf card's anchor and rank.
+    @location(8) vertex_record: vec4f,
 #endif
 }
 
@@ -120,7 +126,11 @@ fn vs(v: VertexIn, i: InstanceIn) -> @invariant @builtin(position) vec4f {
     let rest_position = rest.position;
     let rest_normal = rest.normal;
 #else
+#ifdef CARDS
+    let rest_position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest_position = mesh_position(v.position);
+#endif
     let rest_normal = v.normal;
 #endif
 #ifdef SKIN
@@ -214,7 +224,11 @@ fn vs_mask(v: VertexIn, i: InstanceIn) -> MaskOut {
     let rest_position = rest.position;
     let rest_normal = rest.normal;
 #else
+#ifdef CARDS
+    let rest_position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest_position = mesh_position(v.position);
+#endif
     let rest_normal = v.normal;
 #endif
 #ifdef SKIN

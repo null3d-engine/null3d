@@ -10,6 +10,7 @@ import {
 	type Camera,
 	type InstanceBatch,
 	type LoadGltfOptions,
+	type PerspectiveCamera,
 	type QualityPreset,
 	quat,
 	type SketchContext,
@@ -18,6 +19,7 @@ import { createGrass } from '@null3d/grass';
 import {
 	createImpostors,
 	handOverCards,
+	handOverDistance,
 	handOverMeshes,
 	handOverSwitches,
 	type ImpostorBatch,
@@ -169,26 +171,18 @@ function placeEdgeScrub(): TreeSpot[] {
 }
 
 /**
- * The distance at which a tree and a shrub hand over from their meshes to their cards, in meters
- * at each preset. A tree's coarsest level switches in at about 90 m, so the cards take over once a
- * crown is a few dozen pixels across.
+ * The height on the screen at which a plant hands its meshes over to its card: small enough that
+ * the card's flatness cannot show. Every plant follows it at every preset, so the swap happens at
+ * one size whatever the screen, the render scale or the plant, and one baked card serves them all.
  */
-const TREE_CARDS: Record<QualityPreset, number> = { low: 150, medium: 200, high: 260, ultra: 340 };
+const CARD_HAND_OVER_PIXELS = 40;
 /**
- * How much farther each tree level reaches than its measured error allows, by preset. A tree's middle
- * levels are simple forms, and the hills read as flat slabs where they stand past a hundred metres.
- * Standing them farther keeps the hills whole as the camera moves; the cost is triangles between the
- * switch distances. Ultra's cards already stand far out, so it takes a smaller stretch than High.
- */
-const LEVEL_REACH: Record<QualityPreset, number> = { low: 1, medium: 1.6, high: 2.2, ultra: 2 };
-/**
- * The lower levels that a tree draws at each preset. A preset whose coarsest level would switch a
- * few meters before the card hand-over draws one level fewer: on the largest trees that switch lands
- * a fraction of a second before the card's, so a crown would change twice at route speed, and the
- * switch alone takes whole puffs off it.
+ * The lower levels that a tree's wood draws at each preset. A preset whose coarsest level would
+ * switch a few meters before the card hand-over draws one level fewer: on the largest trees that
+ * switch lands a fraction of a second before the card's, so a tree would change twice at route
+ * speed. The leaves thin their cards with distance, so their levels switch with no visible step.
  */
 const LEVELS_DRAWN: Record<QualityPreset, number> = { low: 2, medium: 1, high: 2, ultra: 2 };
-const SHRUB_CARDS: Record<QualityPreset, number> = { low: 40, medium: 55, high: 70, ultra: 90 };
 
 /** The side of the grid that stands the forest floor's plants, in meters. */
 const FLOOR_CELL = 3.6;
@@ -474,6 +468,32 @@ export function handOverGroups<T>(stands: readonly T[], handOver: number): HandO
 	return groups.filter((group) => group.stands.length > 0);
 }
 
+/** The median of a plant's stand sizes: the copy that stands for the plant at its hand-over. */
+function typicalSize(stands: readonly Stand[]): number {
+	const sizes = stands.map((stand) => stand.size).sort((a, b) => a - b);
+	return sizes[sizes.length >> 1] as number;
+}
+
+/**
+ * The distance at which a plant hands its meshes over to its card: where a copy of the plant's
+ * typical size stands {@link CARD_HAND_OVER_PIXELS} pixels tall in the drawn view. The drawn view
+ * is the canvas in device pixels at the render scale that draws it.
+ */
+function cardHandOver(
+	ctx: SketchContext,
+	camera: PerspectiveCamera,
+	card: PlantCard,
+	stands: readonly Stand[],
+): number {
+	const viewport = ctx.engine.viewport;
+	return handOverDistance({
+		height: card.size[1] * typicalSize(stands),
+		pixels: CARD_HAND_OVER_PIXELS,
+		fov: camera.fov,
+		renderHeight: viewport.height * viewport.pixelRatio * ctx.quality.renderScale,
+	});
+}
+
 /** The trees that stand at a preset's share, and the far canopy, with the wall's share left out. */
 interface TreeStands {
 	readonly kept: readonly TreeSpot[];
@@ -603,6 +623,8 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 		size: card.size,
 		room: card.room,
 		depth: card.depth,
+		offset: card.offset,
+		roughness: card.roughness,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -624,7 +646,7 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
  */
 export async function createTrees(
 	ctx: SketchContext,
-	camera: Camera,
+	camera: PerspectiveCamera,
 	{
 		spires = true,
 		wind: shared,
@@ -651,28 +673,12 @@ export async function createTrees(
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.
 	 */
-	const plant = (kind: PlantKind, model: Plant, stands: readonly Stand[], handOver: number) => {
+	const plant = (kind: PlantKind, model: Plant, stands: readonly Stand[]) => {
 		if (stands.length === 0) return;
 		const { wood, leaves, card } = model;
-		// A level hands over through a dithered band unless its own `fade` says otherwise. The
-		// plants' file carries errors written by hand, so every level dithers, and the pattern
-		// spreads across a whole crown at the switch. The levels differ by less than a pixel at the
-		// distances they switch, so a cut at once keeps the crown whole.
-		const { levels } = leaves.mesh;
-		const drawn = levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
-		if (drawn.length > 0) {
-			const reach = LEVEL_REACH[ctx.quality.preset];
-			leaves.mesh.setLevels(
-				drawn.map((level) => ({
-					...level,
-					fade: false,
-					...(level.error !== undefined && { error: level.error * reach }),
-					...(level.coverage !== undefined && { coverage: level.coverage * reach }),
-				})),
-				{ fade: false },
-			);
-		}
-		// The wood cuts between its levels at once too: a dithered band on a trunk shows as a stipple.
+		// The plants' file carries the wood's errors written by hand, so each of its levels would
+		// hand over through a dithered band, which shows on a trunk as a stipple. The levels differ
+		// by less than a pixel where they switch, so the wood cuts between them at once.
 		const woodDrawn = wood.mesh.levels.slice(0, LEVELS_DRAWN[ctx.quality.preset]);
 		if (woodDrawn.length > 0)
 			wood.mesh.setLevels(
@@ -688,7 +694,7 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const cards = standCards(ctx, card, stands);
-		const groups = handOverGroups(stands, handOver);
+		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands));
 		for (const { stands: own, switchDistance } of groups) {
 			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
 			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
@@ -703,13 +709,12 @@ export async function createTrees(
 			.map((spot) => ({ ...spot, yaw: spot.turn, size: spot.scale }));
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
-	for (const { kind, species: name } of KINDS)
-		plant(name, species[name], standsOf(kind), TREE_CARDS[preset]);
+	for (const { kind, species: name } of KINDS) plant(name, species[name], standsOf(kind));
 	// The cypresses stand as their model at every distance, and as the code spires only while that
 	// model is missing.
 	if (cypressModel) {
 		clearFallbackSpires();
-		plant('cypress', cypressModel, standsOf(CYPRESS), TREE_CARDS[preset]);
+		plant('cypress', cypressModel, standsOf(CYPRESS));
 	} else if (spires) {
 		fallbackSpires = placeCypresses(ctx, kept, fills);
 	}
@@ -728,7 +733,6 @@ export async function createTrees(
 			yaw: Math.imul(k + 1, 2654435761) / 683565275,
 			size: spot.scale,
 		})),
-		SHRUB_CARDS[preset],
 	);
 	// The floor under the near woods: low scrub that holds the shade, and fallen litter beneath it.
 	standFloor(

@@ -782,10 +782,10 @@ impl<'a> ModuleSet<'a> {
         }
         for target in [Target::Wgsl, Target::Glsl] {
             let combined = first_use_files(&devices, target, true);
-            let depths = combined_depths(target, &combined);
+            let tables = combined_tables(target, &combined);
             for half in [false, true] {
                 let files = split_by_half(&combined, half);
-                for family in combined_families(&depths, &files).keys() {
+                for family in combined_families(&tables, &files).keys() {
                     plan.insert(
                         format!("{}.ts", combined_module_name(target, half, family)),
                         ModuleKind::Combined(target, half, family.clone()),
@@ -834,9 +834,9 @@ impl<'a> ModuleSet<'a> {
             }
             ModuleKind::Combined(target, half, family) => {
                 let combined = first_use_files(&self.devices, *target, true);
-                let depths = combined_depths(*target, &combined);
+                let tables = combined_tables(*target, &combined);
                 let files = split_by_half(&combined, *half);
-                let of_family = combined_families(&depths, &files)
+                let of_family = combined_families(&tables, &files)
                     .remove(family)
                     .expect("a planned family holds at least one key");
                 Some(combined_module(*target, &of_family))
@@ -938,14 +938,16 @@ fn combined_family(file: &str, depth: usize) -> String {
         .join(&FEATURE_JOIN.to_string())
 }
 
-/// The number of a key's first features that name its combination table, by the key's first
-/// feature: the fewest that keep every table of that family within [`COMBINED_TABLE_TARGET`]. A
-/// family whose keys have no more features left keeps its table as it is. The runtime reads these
-/// numbers, so a page loads the table of the family of the build it asks for alone.
-fn combined_depths(
+/// The families whose tables hold the keys of builds that need several features. A family is a
+/// prefix of its keys' sorted feature names. Each feature starts a family of the keys that it
+/// leads, and a family whose table would pass [`COMBINED_TABLE_TARGET`] splits by the next
+/// feature name, while a key of exactly the family's names keeps the family's own table. So only
+/// the families that outgrow the target split, and a small family keeps one table. A key belongs
+/// to the longest family that is a prefix of it, which the runtime finds the same way.
+fn combined_tables(
     target: Target,
     files: &BTreeMap<&str, (u32, Vec<&DeviceModule>)>,
-) -> BTreeMap<String, usize> {
+) -> BTreeSet<String> {
     let mut roots: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for &file in files.keys() {
         roots
@@ -953,47 +955,59 @@ fn combined_depths(
             .or_default()
             .push(file);
     }
-    let mut depths = BTreeMap::new();
-    for (root, keys) in roots {
-        let longest = keys
+    let mut pending: Vec<(String, usize, Vec<&str>)> = roots
+        .into_iter()
+        .map(|(family, keys)| (family, 1, keys))
+        .collect();
+    let mut tables = BTreeSet::new();
+    while let Some((family, depth, keys)) = pending.pop() {
+        let deeper: Vec<&str> = keys
             .iter()
-            .map(|file| file.split(FEATURE_JOIN).count())
-            .max()
-            .unwrap_or(1);
-        let mut depth = 1;
-        while depth < longest {
-            let mut groups: BTreeMap<String, BTreeMap<&str, (u32, Vec<&DeviceModule>)>> =
-                BTreeMap::new();
-            for &file in &keys {
-                groups
-                    .entry(combined_family(file, depth))
-                    .or_default()
-                    .insert(file, files[file].clone());
-            }
-            if groups
-                .values()
-                .all(|group| combined_module(target, group).len() <= COMBINED_TABLE_TARGET)
-            {
-                break;
-            }
-            depth += 1;
+            .copied()
+            .filter(|file| file.split(FEATURE_JOIN).count() > depth)
+            .collect();
+        let group: BTreeMap<&str, (u32, Vec<&DeviceModule>)> = keys
+            .iter()
+            .map(|&file| (file, files[file].clone()))
+            .collect();
+        if deeper.is_empty() || combined_module(target, &group).len() <= COMBINED_TABLE_TARGET {
+            tables.insert(family);
+            continue;
         }
-        depths.insert(root, depth);
+        if deeper.len() < keys.len() {
+            tables.insert(family);
+        }
+        let mut children: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for file in deeper {
+            children
+                .entry(combined_family(file, depth + 1))
+                .or_default()
+                .push(file);
+        }
+        pending.extend(
+            children
+                .into_iter()
+                .map(|(family, keys)| (family, depth + 1, keys)),
+        );
     }
-    depths
+    tables
 }
 
-/// `files`, grouped by the family that `depths` names for each key's first feature.
+/// `files`, grouped by the longest family of `tables` that is a prefix of each key.
 fn combined_families<'a>(
-    depths: &BTreeMap<String, usize>,
+    tables: &BTreeSet<String>,
     files: &BTreeMap<&'a str, (u32, Vec<&'a DeviceModule>)>,
 ) -> BTreeMap<String, BTreeMap<&'a str, (u32, Vec<&'a DeviceModule>)>> {
     let mut families: BTreeMap<String, BTreeMap<&str, (u32, Vec<&DeviceModule>)>> = BTreeMap::new();
     for (&file, (bits, modules)) in files {
-        let root = combined_family(file, 1);
-        let depth = depths.get(&root).copied().unwrap_or(1);
+        let names = file.split(FEATURE_JOIN).count();
+        let family = (1..=names)
+            .rev()
+            .map(|depth| combined_family(file, depth))
+            .find(|family| tables.contains(family))
+            .unwrap_or_else(|| combined_family(file, 1));
         families
-            .entry(combined_family(file, depth))
+            .entry(family)
             .or_default()
             .insert(file, (*bits, modules.clone()));
     }
@@ -1397,9 +1411,9 @@ fn first_use_tables(
             ));
         } else {
             let mask = permutation::bit("HALF").unwrap_or(0);
-            let depths = combined_depths(target, &combined);
-            let halves = combined_families(&depths, &split_by_half(&combined, true));
-            let families = combined_families(&depths, &split_by_half(&combined, false));
+            let tables = combined_tables(target, &combined);
+            let halves = combined_families(&tables, &split_by_half(&combined, true));
+            let families = combined_families(&tables, &split_by_half(&combined, false));
             ts.open(&format!(
                 "const {name}_COMBINED_TABLES: Readonly<Record<string, (bits: number) => Promise<Readonly<Record<string, FirstUseFiles>>>>> = {{"
             ));
@@ -1418,24 +1432,18 @@ fn first_use_tables(
             ts.close("};");
             ts.line("");
             ts.line(&format!(
-                "/** How many of a key's first features name its {name} combination table. */"
+                "/** The family of the {name} combination table that holds `file`: the longest that is a prefix of its features. */"
             ));
-            ts.open(&format!(
-                "const {name}_COMBINED_DEPTH: Readonly<Record<string, number>> = {{"
-            ));
-            for (root, depth) in &depths {
-                ts.line(&format!("{}: {depth},", quote(root)));
-            }
-            ts.close("};");
             ts.line(&format!(
                 "function {}CombinedFamily(file: string): string {{",
                 target_word(target)
             ));
-            ts.line("\tconst root = file.split(FEATURE_JOIN)[0] ?? file;");
+            ts.line("\tconst names = file.split(FEATURE_JOIN);");
+            ts.line("\tlet depth = names.length;");
             ts.line(&format!(
-                "\tconst depth = {name}_COMBINED_DEPTH[root] ?? 1;"
+                "\twhile (depth > 1 && !(names.slice(0, depth).join(FEATURE_JOIN) in {name}_COMBINED_TABLES)) depth--;"
             ));
-            ts.line("\treturn file.split(FEATURE_JOIN).slice(0, depth).join(FEATURE_JOIN);");
+            ts.line("\treturn names.slice(0, depth).join(FEATURE_JOIN);");
             ts.line("}");
             ts.line(&format!(
                 "const load{}Combined = (bits: number, file: string): Promise<Readonly<Record<string, FirstUseFiles>>> => {{",
@@ -2190,8 +2198,8 @@ mod tests {
             "the main module loads the table of the family that a key names"
         );
         assert!(
-            main.contains("const WGSL_COMBINED_DEPTH: Readonly<Record<string, number>> = {"),
-            "the main module knows how many names a family takes"
+            main.contains("function WgslCombinedFamily(file: string): string {"),
+            "the main module finds the family whose table holds a key"
         );
         assert!(main.contains("export const FEATURE_JOIN = '+';"));
         assert!(main.contains("export function firstUseFile(shader: string, permutation: number)"));
@@ -2230,6 +2238,71 @@ mod tests {
             assert_eq!(set.text(name).as_deref(), Some(text.as_str()), "`{name}`");
         }
         assert_eq!(set.text("not-a-module.ts"), None);
+    }
+
+    #[test]
+    fn only_a_family_that_outgrows_its_table_splits() {
+        // A family of many keys passes the table target and splits by its next feature, while a
+        // family of a few keys under the same first feature keeps one table.
+        let mut keys: Vec<String> = (0..1000).map(|k| format!("area+big+k{k:03}")).collect();
+        keys.push("area+big".to_owned());
+        keys.extend(["area+small+one", "area+small+two", "lone+pair"].map(str::to_owned));
+        let modules: Vec<DeviceModule> = keys
+            .iter()
+            .map(|key| DeviceModule {
+                file: Some(key.clone()),
+                target: Target::Wgsl,
+                bits: 0,
+            })
+            .collect();
+        let files: BTreeMap<&str, (u32, Vec<&DeviceModule>)> = modules
+            .iter()
+            .map(|module| (module.file.as_deref().unwrap(), (0, vec![module])))
+            .collect();
+        let tables = combined_tables(Target::Wgsl, &files);
+        assert!(tables.contains("area+small"), "{tables:?}");
+        assert!(
+            !tables.contains("area+small+one"),
+            "a small family keeps one table"
+        );
+        assert!(
+            tables.contains("lone"),
+            "a family under the target keeps its first feature's name"
+        );
+        assert!(
+            tables.contains("area+big"),
+            "the family's own key keeps the family's table"
+        );
+        assert!(
+            tables.contains("area+big+k000"),
+            "a large family splits by its next feature"
+        );
+        assert!(
+            !tables.contains("area"),
+            "no key holds the root's own table"
+        );
+        let families = combined_families(&tables, &files);
+        assert_eq!(
+            families["area+small"].keys().copied().collect::<Vec<_>>(),
+            ["area+small+one", "area+small+two"]
+        );
+        assert_eq!(
+            families["area+big"].keys().copied().collect::<Vec<_>>(),
+            ["area+big"]
+        );
+        assert_eq!(
+            families["area+big+k007"]
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            ["area+big+k007"]
+        );
+        for (family, members) in &families {
+            assert!(
+                combined_module(Target::Wgsl, members).len() <= COMBINED_TABLE_TARGET,
+                "`{family}` stays within the target"
+            );
+        }
     }
 
     #[test]

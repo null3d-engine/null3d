@@ -249,12 +249,14 @@ fn a_surface_function_builds_into_every_variant_of_the_template() {
     let skinned = plain.iter().map(|name| format!("{name}_skin"));
     // Rows with row values never skin, so the builds that read them have no twin that skins.
     let rows = plain.iter().map(|name| format!("{name}_row_values"));
-    // Every build that does not skin has a twin that fades its level of detail. A fading build
+    // Every build that does not skin has twins that fade its level of detail. A fading build
     // names its fade before the row values, in bit order.
     let fades = plain.iter().map(|name| format!("{name}_lod_fade"));
     let faded_rows = plain
         .iter()
         .map(|name| format!("{name}_lod_fade_row_values"));
+    // This shader never names alpha, so it has no build that thins leaf cards: an opaque material
+    // draws every card whole.
     let mut expected: Vec<String> = plain
         .iter()
         .map(|&name| name.to_owned())
@@ -442,8 +444,10 @@ fn a_vertex_offset_moves_the_vertex_in_every_variant_and_reads_the_uniforms() {
     // caster's builds: with and without the caster offset, each plain, with row values or skinned,
     // and on WebGL2 with and without the draw index. Then the motion builds, with and without row
     // values: one on WebGPU, and on WebGL2 with and without the draw index. Then the pick builds,
-    // each plain, with row values or skinned, and on WebGL2 with and without the draw index.
-    assert_eq!(built.variants.len(), 240 + 6 + 12 + 6 + 3 + 6);
+    // each plain, with row values or skinned, and on WebGL2 with and without the draw index. This
+    // shader never names alpha, so it has no build that thins leaf cards: an opaque material draws
+    // every card whole.
+    assert_eq!(built.variants.len(), 273);
     // A pick build moves each vertex by the offset, finds the instance's ids and writes them.
     let pick = &built.variants["webgpu_pick_pick"]
         .wgsl
@@ -783,6 +787,38 @@ fn a_surface_function_reads_the_first_texture_coordinates() {
     assert!(built.base_color);
 }
 
+/// A vertex offset that names no texture coordinates of its own.
+const PLAIN_OFFSET: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
+    return input.normal * 0.01;
+}
+";
+
+/// A surface that sets its opacity without naming any texture coordinates.
+const MASKED_ALPHA: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.alpha = 0.5;
+    return s;
+}
+";
+
+#[test]
+fn a_custom_material_that_names_no_texture_coordinates_needs_none() {
+    // Every build of the material compiles without the attribute, so no pass reads it behind the
+    // material's back.
+    let plain = compile(PLAIN_OFFSET).expect("the offset builds in every variant");
+    assert_eq!(plain.attributes & vertex::UV0, 0);
+    assert!(!plain.locations.contains(&2), "{:?}", plain.locations);
+    // A surface that names them takes both the attribute and its location.
+    let named = compile_with(STRIPES, None, &[0]).expect("the stripes build");
+    assert_eq!(named.attributes & vertex::UV0, vertex::UV0);
+    assert!(named.locations.contains(&2), "{:?}", named.locations);
+    // A masked build reads them for the motion pass's mask, whose alpha the shader may find
+    // without them.
+    let masked = compile_with(MASKED_ALPHA, None, &[0]).expect("the masked surface builds");
+    assert_eq!(masked.attributes & vertex::UV0, vertex::UV0);
+    assert!(masked.locations.contains(&2), "{:?}", masked.locations);
+}
+
 /// A vertex offset and a surface function that read every input of custom materials.
 const INPUTS: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     let lift = input.uv1.x + f32(input.instance) * 0.01 + f32(object.id % 7u) * 0.001;
@@ -871,12 +907,12 @@ fn reading_one_input_turns_on_only_its_own_code() {
     let (ids, locations, wgsl) = reads("s.roughness = input.uv1.y;");
     assert!(!ids && locations == [0, 1, 2, 3] && !wgsl.contains("world_x"));
     let (ids, locations, wgsl) = reads("s.roughness = f32(object.id & 1u);");
-    assert!(ids && locations == [0, 1, 2] && !wgsl.contains("world_x"));
+    assert!(ids && locations == [0, 1] && !wgsl.contains("world_x"));
     let (ids, _, wgsl) = reads("s.roughness = object.worldMatrix[3].y;");
     assert!(!ids && wgsl.contains("world_x") && !wgsl.contains("object_ranges"));
     // The pixel's position and the camera's values cost nothing, so they need no code of their own.
     let (ids, locations, wgsl) = reads("s.roughness = input.fragCoord.z * camera.near;");
-    assert!(!ids && locations == [0, 1, 2] && !wgsl.contains("object_ranges"));
+    assert!(!ids && locations == [0, 1] && !wgsl.contains("object_ranges"));
 }
 
 #[test]
@@ -1915,6 +1951,10 @@ fn every_buildable_permutation_of(variant_name: &str) {
         .map(|name| bit(name))
         .filter(|bit| left_out & bit == 0)
         .collect();
+    // A variant that names leaf cards builds them only beside the mask, so the words that thin an
+    // opaque surface are no builds there.
+    let cut_out_cards = variant.permutations.iter().any(|name| name == "CARDS")
+        && variant.permutations.iter().any(|name| name == "ALPHA_MASK");
     let mut expected: BTreeSet<u32> = BTreeSet::new();
     let mut not_builds = 0usize;
     for combination in 0..(1u32 << free.len()) {
@@ -1924,7 +1964,9 @@ fn every_buildable_permutation_of(variant_name: &str) {
                 word |= bit;
             }
         }
-        if !permutation::buildable(word) {
+        if !permutation::buildable(word)
+            || (cut_out_cards && word & bit("CARDS") != 0 && word & bit("ALPHA_MASK") == 0)
+        {
             not_builds += 1;
             continue;
         }

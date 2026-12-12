@@ -5576,18 +5576,18 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek/cave.glb",
-					"bytes": 803020,
-					"sha256": "3ee7bff76b7097dd45855b0fb674aa83426e426bc4bcc09c221ed7e6b070270e"
+					"bytes": 803048,
+					"sha256": "b139e945d03064594fcf344cd9cf0c20fcbdfe9fa10ef6ffdfdc1dcf00c54ed5"
 				},
 				{
 					"path": "sources/showcase/creek/plants.glb",
-					"bytes": 497192,
-					"sha256": "49c9f74c3a0809a9f2aba77b92f14d75a1c6f3d2a96aa12e7666b4bd98b0eccc"
+					"bytes": 496868,
+					"sha256": "c5e4023aee169b42d8ead56370a6bf211c34b1efd547260824b1c723b784cb04"
 				},
 				{
 					"path": "sources/showcase/creek/trees.glb",
-					"bytes": 4298484,
-					"sha256": "674419a6d41989476436f814aaa9bac80b026b4613c66efc41863da4d1cdf3e4"
+					"bytes": 4228040,
+					"sha256": "763dd45ccc9fd53fd02a7ae1fde913b0cb71a147f4be85772e477bd059750101"
 				}
 			]
 		},
@@ -5615,8 +5615,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-pines/pines.glb",
-					"bytes": 3255288,
-					"sha256": "91e6ae7e8a3acfcd6d0054a8a75ed513942e88db4c49bf0fc767981420de7936"
+					"bytes": 3181224,
+					"sha256": "133e6b31f8022492cdfec831dad275270b304f10f01d94fa06b216d923bc4483"
 				}
 			]
 		},
@@ -5643,8 +5643,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden-plants/garden.glb",
-					"bytes": 1211140,
-					"sha256": "2238bdb2ac2532a8ae82cc919760ffd20a1167ebf004b92b3308b5e205028eba"
+					"bytes": 1105116,
+					"sha256": "22f20f09f13c84f13a4f235b546311d230071133b89ac99aa2f687133e2ed98d"
 				}
 			]
 		},
@@ -5672,8 +5672,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-maples/maples.glb",
-					"bytes": 2118900,
-					"sha256": "2048a5a0b499f2b602fd3019e45257dfd25fdcd9685434d73ebbab40e430dfd7"
+					"bytes": 2064144,
+					"sha256": "13063824fc7430445eb4fc12620c454c4188ea9be9d2eec0f4a70b3bbc4e5433"
 				}
 			]
 		},
@@ -5779,7 +5779,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/island.py",
 			"fetched": "2026-11-23",
-			"changes": "Built in Blender 5.3 by tools/samples/blender/island.py in the engine repository, with every texture made by the script. Each plant carries its sway in its second texture coordinates: the bend weight from its root to its tips, and a phase for each branch. The cypress joined the trees file as a short trunk under a tall, dense dark-green spire, its foliage and bark painted by the script. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into each file, by tools/samples/blender/island.ts. The far cards are no longer part of the models: island.ts bakes each plant's colour and surface atlases with the engine's own bakeImpostorAtlas, a five by five octahedral grid of 128-texel views, so the cards blend the views nearest the eye and light from stored normals. The figures that stand the cards are in <model>-cards.json.",
+			"changes": "Built in Blender 5.3 by tools/samples/blender/island.py in the engine repository, with every texture made by the script. Each plant carries its sway in its second texture coordinates: the bend weight from its root to its tips, and a phase for each branch. The cypress joined the trees file as a short trunk under a tall, dense dark-green spire, its foliage and bark painted by the script. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into each file, by tools/samples/blender/island.ts. The far cards are no longer part of the models: island.ts bakes each plant's colour and surface atlases with the engine's own bakeImpostorAtlas, a five by five octahedral grid of 128-texel views, so the cards blend the views nearest the eye and light from stored normals. One card for each plant is baked at the share of the leaf cards and the texture level that the mesh shows where the plant stands 40 pixels tall, so one set serves every screen and quality preset. The figures that stand the cards are in <model>-cards.json.",
 			"dir": "sources/showcase/island",
 			"origin": {
 				"kind": "blender",
@@ -5788,73 +5788,73 @@
 			"files": [
 				{
 					"path": "sources/showcase/island/cypress-card-color.png",
-					"bytes": 312113,
-					"sha256": "00fd8d227ef2130ab3603f42792ab29465a48aa846ca81b63ea22a4d7e75e61f"
+					"bytes": 42045,
+					"sha256": "6e26e6198cbe51b4c37a344a2f75ff3b79feda62e5232813bb53b4082434a718"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-surface.png",
-					"bytes": 458101,
-					"sha256": "fd5630253601182b5597c68e73a9a401e31e080a646e6b30a6f11b218ce98a67"
+					"bytes": 138002,
+					"sha256": "fe64bce05e8771c2aa0253a90c579ca55f05bfba5dbc0bcf92b581cb6f94a001"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color.png",
-					"bytes": 194067,
-					"sha256": "89bfe7ab0a7b0ee37e4342fe67f1ac4543bcc6b22ddccdf7b6de8d0ad5e20908"
+					"bytes": 151712,
+					"sha256": "a44d68e91117f01e0df85cf0e6d5d8e6db039194ad641c1b1d031075e1ccd6b1"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-surface.png",
-					"bytes": 299626,
-					"sha256": "6bb332206e89285468ca9eddb9daee03f9e23258da48f02bceda8e30ab3d586c"
+					"bytes": 331626,
+					"sha256": "3934cffb97b24e7f98c04cd46ad2daaaad4103979e86a8089ada02aa1b54dd96"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color.png",
-					"bytes": 190493,
-					"sha256": "cfc0e7d834356b902321d41c2dbbb50a47aab8d34c6cc049721d92ac7b27149f"
+					"bytes": 291101,
+					"sha256": "8f7879f97544780531c3c2db08c0bf1185d8d54d5b9a905b4792124f79f4fa78"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-surface.png",
-					"bytes": 280599,
-					"sha256": "b3ac06f555ef60d82f3ef3e02328b4e1f313bd11d42891b241d6e73661b3493a"
+					"bytes": 361516,
+					"sha256": "1fddaf9aa9db512b6346c118df4b19d5e9068ed36a5c90c8aa1fa12202eb9565"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color.png",
-					"bytes": 151701,
-					"sha256": "3ba4d29f03b0099bebbefa7fc55303abb009b9c4f62623a75e7a1e6de8f1641e"
+					"bytes": 160127,
+					"sha256": "89d560c46487c7909f96fff5eb3f1f7d8baea5ff9c79b6857545df653fe8e814"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-surface.png",
-					"bytes": 201207,
-					"sha256": "3dbb81a4018e18211b166a6b999c5771ea9c9be2b8d91bb8791d044ac1b55416"
+					"bytes": 229988,
+					"sha256": "985993e621bee9630b40275ddf3543c356d4e9d38143977ab7705865ad8fa93c"
 				},
 				{
 					"path": "sources/showcase/island/shrubs-cards.json",
-					"bytes": 210,
-					"sha256": "c8091055c4af3a5f844c7b785f3a14bb2b64d0710d658eae9c4643ce834b095c"
+					"bytes": 343,
+					"sha256": "f333a4b10900b0c1ea23afa6b5229d249b851190989dec66190dccff8a040084"
 				},
 				{
 					"path": "sources/showcase/island/shrubs.glb",
-					"bytes": 226160,
-					"sha256": "0caa7f22f5dc70dedbd90d63a623929e6204221911d9a21800f74df3e5bfb932"
+					"bytes": 214376,
+					"sha256": "fd4c4bb0993ed15b3c18c19acdae9f2340f186c0cd674b51fc1c671866c36830"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color.png",
-					"bytes": 135130,
-					"sha256": "467efc3997cb655074e93c57360e62eccccf34890904363ccc52dc98aabdfa52"
+					"bytes": 99568,
+					"sha256": "cdac4aae08c5d7f1bab96ee3b5872bd2a004c1a27539b768948f2e37462033d1"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-surface.png",
-					"bytes": 180366,
-					"sha256": "105485fed150dc834712d15be61e3a649620c259120b8003c25bac56f80eb097"
+					"bytes": 177516,
+					"sha256": "fcc8c1e1c416cdecd8b5f3ca2b84bfb7ec229c90685659134fbfc145181a00ce"
 				},
 				{
 					"path": "sources/showcase/island/trees-cards.json",
-					"bytes": 654,
-					"sha256": "dc98516989103a83934f353866a44f1a8d9e7917a1647ee2f3ff307e1981ab20"
+					"bytes": 1153,
+					"sha256": "1cbea9bb5d2600a3d5769f235b9a1f2ced18f0c23995ac296933ab7cd2bb4bf5"
 				},
 				{
 					"path": "sources/showcase/island/trees.glb",
-					"bytes": 1506068,
-					"sha256": "2efa2a9d47fb7df649beb882b976a7a567b7f06d34d4d0b00f5f81e948b9d31c"
+					"bytes": 1508152,
+					"sha256": "d9feee557e625103f0334f6d1765c877f4eb072dbd37f41c0a971c2ff3e62106"
 				}
 			]
 		},

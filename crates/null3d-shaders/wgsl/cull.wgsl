@@ -216,7 +216,8 @@ struct CullParams {
     measure: vec4f,
     /// The first word is 1 while the levels debug view draws, whose copies carry each source's
     /// level code in place of the fade value. The second is 1 for a view whose positions start at
-    /// its eye, where pieces take the cone test. The rest are spare.
+    /// its eye, where pieces take the cone test. The third holds the bits of the camera's card
+    /// factor, which thins leaf cards in every view, 0 where cards never thin. The last is spare.
     debug: vec4u,
     /// Each run: its first position in the cell order, its end, and its first workgroup.
     ranges: array<vec4u, MAX_RANGES>,
@@ -262,6 +263,10 @@ struct Bucket {
     /// The level of detail that the bucket draws, from 0, which the levels debug view writes
     /// beside each copy.
     level: u32,
+    /// The size of a median leaf card of the bucket's mesh, in its units, 0 for a mesh without
+    /// cards, and the least share of its cards that draws.
+    card_size: f32,
+    card_floor: f32,
     /// The copies that the bucket's slice holds. A copy past it stays out, since it would land in
     /// the next bucket's slice and draw that bucket's mesh with this copy's matrix.
     capacity: u32,
@@ -301,6 +306,9 @@ struct Bucket {
 const SWITCH_ERROR: u32 = 0u;
 const SWITCH_DISTANCE: u32 = 1u;
 const SWITCH_COVERAGE: u32 = 2u;
+/// A leading share of a leaf-card mesh's cards: a size in the mesh's units, which switches at the
+/// camera's card factor and level distance in every view.
+const SWITCH_CARDS: u32 = 3u;
 
 /// The first joint of each source that a bucket of skinned objects shares: texel x of row y holds
 /// source y << INDEX_ROW_SHIFT | x's.
@@ -442,7 +450,43 @@ fn switch_distance(bucket: Bucket, scale: f32, radius: f32, factor: f32, bias: f
         }
         return radius * p11 / (bucket.value * bias);
     }
+    if bucket.level_switch == SWITCH_CARDS {
+        let cards = bitcast<f32>(params.debug.z);
+        if cards <= 0.0 {
+            return 1e38;
+        }
+        return bucket.value * scale * cards / bias;
+    }
     return bucket.value * scale * factor;
+}
+
+/// The camera's distance for leaf cards to a sphere whose nearest point lies `nearest` away: that
+/// distance, or 1 for an orthographic camera, whose pixels do not shrink with distance
+/// (`Distances::level` in `levels.rs`).
+fn card_distance(nearest: f32) -> f32 {
+    return select(nearest, 1.0, params.levels.y > 0.5);
+}
+
+/// The share of its leaf cards that an instance in view draws through bucket `b`, as
+/// `LevelRule::keep_share` gives it: the square of the distance at which a median card covers the
+/// view's card size over the camera's distance, from the cards' floor to 1, and no more than the
+/// bucket's level holds (`LevelLink::card_share`). 1 for a bucket without cards and for a view
+/// whose cards never thin.
+fn keep_share(s: Survivor, b: u32) -> f32 {
+    let cards = bitcast<f32>(params.debug.z);
+    let size = buckets[b].card_size;
+    if size <= 0.0 || cards <= 0.0 {
+        return 1.0;
+    }
+    let bias = select(1.0, buckets[s.bucket].bias, buckets[s.bucket].bias > 0.0);
+    let distance = card_distance(max(length(s.center) - s.radius, LEAST_DISTANCE));
+    let ratio = size * s.scale * cards / bias / distance;
+    let keep = clamp(ratio * ratio, buckets[b].card_floor, 1.0);
+    if buckets[b].level_switch == SWITCH_CARDS && buckets[b].value > 0.0 {
+        let most = size / buckets[b].value;
+        return min(keep, most * most);
+    }
+    return keep;
 }
 
 /// The level of detail that an instance in view draws: its bucket, the bucket of the level before
@@ -473,8 +517,12 @@ fn error_distance(center: vec3f, radius: f32, camera: f32) -> f32 {
 }
 
 /// The distance that a level's switch compares with: the error distance for a level given by its
-/// error, and the camera's distance for one given by a distance or by coverage.
-fn distance_for(bucket: Bucket, camera: f32, error: f32) -> f32 {
+/// error, the camera's distance for leaf cards for a card level, and the camera's distance for
+/// one given by a distance or by coverage.
+fn distance_for(bucket: Bucket, camera: f32, error: f32, cards: f32) -> f32 {
+    if bucket.level_switch == SWITCH_CARDS {
+        return cards;
+    }
     return select(camera, error, bucket.level_switch == SWITCH_ERROR);
 }
 
@@ -497,14 +545,15 @@ fn level_of(s: Survivor) -> Level {
     out.distance = distance;
     var next = buckets[s.bucket].next;
     if next != 0u && whole > 0.0 {
-        while next != 0u && switch_distance(buckets[next - 1u], s.scale, s.radius, factor, bias) < distance_for(buckets[next - 1u], distance, error) {
+        let cards = card_distance(nearest);
+        while next != 0u && switch_distance(buckets[next - 1u], s.scale, s.radius, factor, bias) < distance_for(buckets[next - 1u], distance, error, cards) {
             out.before = out.bucket;
             out.bucket = next - 1u;
             next = buckets[out.bucket].next;
         }
         if out.bucket != s.bucket {
             let level = buckets[out.bucket];
-            out.past = distance_for(level, distance, error) / switch_distance(level, s.scale, s.radius, factor, bias) - 1.0;
+            out.past = distance_for(level, distance, error, cards) / switch_distance(level, s.scale, s.radius, factor, bias) - 1.0;
         }
     }
     // A bound that covers fewer pixels, or texels, than the threshold draws nothing: the last level
@@ -552,7 +601,10 @@ fn append(s: Survivor, level: Level, draws_before: u32) {
             return;
         }
     }
-    if level.bucket != s.bucket && band > 0.0 && new_fade != 0u && old_fade != 0u {
+    // A card level switches where the shader has already shrunk every card that it drops, so it
+    // needs no band.
+    let cards = buckets[level.bucket].level_switch == SWITCH_CARDS;
+    if level.bucket != s.bucket && band > 0.0 && new_fade != 0u && old_fade != 0u && !cards {
         let t = level.past / band;
         if t < 1.0 {
             append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);
@@ -706,6 +758,10 @@ fn append_copy(s: Survivor, b: u32, draws_before: u32, fade: f32, hidden: bool) 
         let row = (1u << INDEX_ROW_SHIFT) - 1u;
         first_joint = textureLoad(skin_firsts, vec2u(s.index & row, s.index >> INDEX_ROW_SHIFT), 0).x;
     }
+    // A bucket of leaf cards never skins: the copy carries its share of the cards in that word.
+    if bucket.card_size > 0.0 {
+        first_joint = bitcast<u32>(keep_share(s, b));
+    }
     let dst = (bucket.base + slot) * 4u;
     visible[dst] = bitcast<vec4u>(s.r0);
     visible[dst + 1u] = bitcast<vec4u>(s.r1);
@@ -778,6 +834,9 @@ fn main(
     if first_joint == PER_SOURCE_JOINT {
         let row = (1u << INDEX_ROW_SHIFT) - 1u;
         first_joint = textureLoad(skin_firsts, vec2u(s.index & row, s.index >> INDEX_ROW_SHIFT), 0).x;
+    }
+    if bucket.card_size > 0.0 {
+        first_joint = bitcast<u32>(keep_share(s, level.bucket));
     }
     visible[dst + 3u] = vec4u(bucket.material, first_joint, s.index, 0u);
     visible[dst + 4u] = bitcast<vec4u>(previous_row(i, 0u, now[0], offset.x));

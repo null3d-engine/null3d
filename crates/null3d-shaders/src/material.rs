@@ -180,8 +180,8 @@ fn without_scene_depth(defs: &[String]) -> Vec<String> {
 }
 
 /// The bits of a custom material's shading builds that its shadow caster builds keep: the draw
-/// index and skins on WebGL2.
-const CASTER_KEEPS: [&str; 2] = ["DRAW_INDEX", "SKIN"];
+/// index, skins on WebGL2, and the thinning of leaf cards, so its shadow thins as its surface does.
+const CASTER_KEEPS: [&str; 3] = ["DRAW_INDEX", "SKIN", "CARDS"];
 
 /// The bits of a custom material's shading builds that its shadow caster builds keep beside the
 /// ones every caster keeps: row values, which a vertex offset may read, and the mask that the
@@ -244,8 +244,9 @@ fn prepass_variant(shading: &Variant) -> Option<Variant> {
     })
 }
 
-/// The bits of a custom material's shading builds that its motion builds keep: the draw index.
-const MOTION_KEEPS: [&str; 1] = ["DRAW_INDEX"];
+/// The bits of a custom material's shading builds that its motion builds keep: the draw index, and
+/// the thinning of leaf cards.
+const MOTION_KEEPS: [&str; 2] = ["DRAW_INDEX", "CARDS"];
 
 /// The bits of a custom material's shading builds that its motion builds keep beside the draw
 /// index: row values, and the mask that the motion's fragment stage tests, with the vertex color
@@ -284,8 +285,9 @@ fn motion_variant(shading: &Variant, alpha: bool, coverage: bool) -> Variant {
 }
 
 /// The bits of a custom material's shading builds that its pick builds keep: the draw index, and
-/// what moves vertices or a vertex offset may read, skins and row values.
-const PICK_KEEPS: [&str; 3] = ["DRAW_INDEX", "SKIN", "ROW_VALUES"];
+/// what moves vertices or a vertex offset may read, skins, row values and the thinning of leaf
+/// cards.
+const PICK_KEEPS: [&str; 4] = ["DRAW_INDEX", "SKIN", "ROW_VALUES", "CARDS"];
 
 /// The variant of a custom material's pick builds beside one of its shading variants: the same
 /// defs with the instance's ids, which the fragment shader writes, and every build with the PICK
@@ -311,9 +313,8 @@ fn pick_variant(shading: &Variant) -> Variant {
     }
 }
 
-/// The shader defs of every custom material's build: the custom material's built-in values, and
-/// the first texture coordinates.
-const CUSTOM_DEFS: [&str; 2] = ["CUSTOM", "UV0"];
+/// The shader defs of every custom material's build: the custom material's built-in values.
+const CUSTOM_DEFS: [&str; 1] = ["CUSTOM"];
 
 /// The value that holds a field which turns an input on.
 #[derive(Clone, Copy)]
@@ -349,7 +350,11 @@ const OBJECT_IDS_DEF: &str = "OBJECT_IDS";
 /// object's matrices, which pass to the fragment shader as three more values; the four-number
 /// vertex record, a vertex attribute that a generated shape's vertex offset reads; and the mesh's
 /// tangent, a vertex attribute that a foliage role packs a blade's keel in.
-const INPUTS: [Input; 6] = [
+const INPUTS: [Input; 7] = [
+    Input {
+        def: "UV0",
+        fields: &[(Holder::Typed(SURFACE_AND_VERTEX_INPUTS), "uv")],
+    },
     Input {
         def: "CUSTOM_UV1",
         fields: &[(Holder::Typed(SURFACE_AND_VERTEX_INPUTS), "uv1")],
@@ -876,7 +881,13 @@ impl Compiler {
         let alpha = unlit || names_alpha(&tokens);
         let offsets = declared.iter().any(|hook| hook.def == VERTEX_OFFSET_DEF);
         let coverage = declared.iter().any(|hook| hook.def == COVERAGE_DEF);
-        let inputs = read_inputs(&tokens);
+        let mut inputs = read_inputs(&tokens);
+        // A second set of texture coordinates takes the first set's place for the motion pass's
+        // mask, and a masked build reads the first set there however its alpha is found. Keep it
+        // wherever either of those needs it.
+        if alpha || inputs.contains(&"CUSTOM_UV1") {
+            inputs.push("UV0");
+        }
         let surface_fields = named_surface_fields(&tokens);
         let scene_depth = calls_scene_depth(&tokens);
         let mut variants: BTreeMap<String, Variant> = template
@@ -944,6 +955,9 @@ impl Compiler {
                     .iter()
                     .filter(|bit| !left_out.contains(&bit.as_str()))
                     .filter(|bit| alpha || !needs_alpha.contains(&bit.as_str()))
+                    // Leaf cards thin only in a cut-out build, and only a shader that names alpha
+                    // has one: this material draws every card whole.
+                    .filter(|bit| alpha || *bit != "CARDS")
                     .filter(|bit| transmits || *bit != "TRANSMISSION")
                     .filter(|bit| translucent || *bit != "TRANSLUCENCY")
                     .filter(|bit| layered || *bit != "COAT_SHEEN")

@@ -71,6 +71,12 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		untilBuilt: 'Until its shaders are built, each effect draws a pass of its own',
 	},
 	sprites: { group: 'Meshes and animation', downloads: 'with the first sprite batch' },
+	cards: {
+		group: 'Meshes and animation',
+		downloads:
+			'with the first mesh whose leaf cards thin with distance, or as soon as the sketch reads a glTF file with such a mesh',
+		untilBuilt: 'Until its shaders are built, such a mesh draws nothing, for a frame or two',
+	},
 	picking: {
 		group: 'Meshes and animation',
 		downloads: 'with the first `scene.pick()` call',

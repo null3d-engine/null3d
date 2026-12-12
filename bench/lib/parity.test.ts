@@ -283,10 +283,10 @@ describe('feature scenes', () => {
 		expect(featureScene('alpha-mask-shadows')?.limit).toBe(SHADOW_MAX_DIFFERENT_PERCENT);
 		// Coverage flips a sample at some cut edges, so its scene takes a small limit of its own.
 		expect(featureScene('alpha-coverage')?.limit).toBe(ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT);
-		// The masked glass's WebGL2 pane edge takes the same sample flip as the coverage scene.
-		expect(featureScene('gltf-transmission-mask')?.limit).toBe(
-			ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
-		);
+		// The masked glass's WebGL2 pane edge takes the same sample flip as the coverage scene,
+		// and the centered fade gives it half a pixel's edge against three.js's ramp, so the glTF
+		// model keeps the wider limit that the parity table records.
+		expect(featureScene('gltf-transmission-mask')?.limit).toBe(0.6);
 		// null3D's integer hash draws its own pattern, so the hash scene is a sanity comparison.
 		expect(featureScene('alpha-hash')?.limit).toBe(ALPHA_HASH_MAX_DIFFERENT_PERCENT);
 		// The strong bloom is a sanity comparison; the soft one keeps three.js's rule.
@@ -341,6 +341,7 @@ describe('feature scenes', () => {
 			'lights-fills',
 			'gltf-metal-rough',
 			'gltf-ktx2',
+			'gltf-alpha-modes',
 			'gltf-specular',
 			'gltf-ior',
 			'gltf-iridescence',
@@ -348,6 +349,7 @@ describe('feature scenes', () => {
 			'gltf-iridescence-metallic',
 			'gltf-iridescence-suzanne',
 			'gltf-anisotropy',
+			'gltf-texture-linear-interpolation',
 			'gltf-anisotropy-strength',
 			'gltf-transmission-mask',
 			'gltf-clearcoat',

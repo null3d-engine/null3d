@@ -181,6 +181,12 @@ export interface SceneModels {
 	readonly blockers?: readonly string[];
 	/** The models whose every part sways, which the build checks after the asset tool. */
 	readonly swaying: readonly string[];
+	/**
+	 * The models whose cut-out leaf cards the asset tool ranks into levels that the engine thins
+	 * with distance. The build runs the asset tool on them with `--lod`, which also gives levels to
+	 * their meshes that the file gives none.
+	 */
+	readonly leaves?: readonly string[];
 	/** Node name prefixes whose meshes keep float positions, so their node origins stay put. */
 	readonly floatPositions?: readonly string[];
 	/**
@@ -219,7 +225,16 @@ export function chosenModels(
  * those models, and a script that reads inputs names its own, such as `--raw`.
  */
 export async function buildScene(
-	{ script, models, blockers = [], swaying, floatPositions = [], options = {}, cards }: SceneModels,
+	{
+		script,
+		models,
+		blockers = [],
+		swaying,
+		leaves = [],
+		floatPositions = [],
+		options = {},
+		cards,
+	}: SceneModels,
 	args: readonly string[] = process.argv.slice(2),
 ): Promise<void> {
 	const out = args[0];
@@ -253,7 +268,7 @@ export async function buildScene(
 		if (built.exitCode !== 0) throw new Error(`Blender failed:\n${built.stdout}\n${built.stderr}`);
 		// Blender quits with status 0 when a script raises before it writes anything, so the build
 		// checks each model that the script promised instead of trusting its status alone.
-		for (const model of models) {
+		for (const model of chosen) {
 			const written = join(scratch, 'blender', `${model}.glb`);
 			if (!existsSync(written))
 				throw new Error(`Blender wrote no ${model}.glb:\n${built.stdout}\n${built.stderr}`);
@@ -269,6 +284,7 @@ export async function buildScene(
 				raw,
 				optimized,
 				...(blockers.includes(model) ? [] : ['--no-blockers']),
+				...(leaves.includes(model) ? ['--lod'] : []),
 			]);
 			if (code !== 0) throw new Error(`The asset tool failed on ${model}.glb`);
 			const packed = pack(join(optimized, `${model}.glb`));

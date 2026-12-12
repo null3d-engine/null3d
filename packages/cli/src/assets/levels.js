@@ -1,7 +1,10 @@
 // The tool's levels of detail. The planner itself is the engine's (`@null3d/engine/levels-planner`),
 // which the engine also runs on meshes made in code: this file reads a glTF file's meshes into its
 // plain arrays, poses a skinned mesh at rest, and writes the planned levels into the file, as
-// MSFT_lod gives them or as separate downloads.
+// MSFT_lod gives them or as separate downloads. A crown of leaf cards takes the engine's card plan
+// (`@null3d/engine/cards-planner`) in place of simplification: each vertex gets a card record, and
+// each level keeps a leading share of the cards in rank order.
+import { CARD_PIXELS, cardLevelValue, planCards } from '@null3d/engine/cards-planner';
 import {
 	LOD_FLOOR_TRIANGLES,
 	LOD_MAX_LEVELS,
@@ -23,8 +26,10 @@ import {
 } from './geometry.js';
 import { lodOf, MSFT_LOD, MSFTLod } from './lod-extension.js';
 import { decodedValues, multiplyMatrices } from './mesh-reader.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Accessor, Buffer, Document, Mesh, Node, Primitive, Skin } from '@gltf-transform/core' */
+/** @import { CardPlan } from '@null3d/engine/cards-planner' */
 /** @import { Meshopt, PlannedLevel, PlanningList as ListPlan, SimplifierFlag } from '@null3d/engine/levels-planner' */
 /** @import { ClusterPlan } from './clusters.js' */
 
@@ -203,17 +208,18 @@ const bends = (prims) =>
 	prims.some((prim) => prim.getAttribute('JOINTS_0') !== null || prim.listTargets().length > 0);
 
 /**
- * The levels of detail of one mesh: each level's indices for each triangle list, its error, and
- * the positions of the lists whose vertices a step moved.
+ * The levels of detail of one mesh: each level's indices for each triangle list, and its error.
  *
  * @typedef {object} MeshLevels
  * @property {Primitive[]} prims The mesh's triangle lists, in the order of each level's indices.
  * @property {number} side The mesh's longest side, in the units of its errors.
- * @property {PlannedLevel[]} levels The lower levels, from the most detailed down. A list of cards
- *   keeps its own positions, with each kept card grown; the other lists share the mesh's. The
- *   error is the largest distance between the level's surface and the full mesh's, in the units of
- *   the mesh's stored positions, or of the scene that holds its skeleton for a skinned mesh, in
- *   its rest pose.
+ * @property {PlannedLevel[]} levels The lower levels, from the most detailed down. Each names the
+ *   mesh's own vertices. The error is the largest distance between the level's surface and the
+ *   full mesh's, in the units of the mesh's stored positions, or of the scene that holds its
+ *   skeleton for a skinned mesh, in its rest pose. A level of leaf cards stores the error that
+ *   switches it where the engine does at the presets' default card size.
+ * @property {CardMesh} [cards] The mesh's list of leaf cards, whose levels keep a share of its
+ *   cards; the mesh's other lists draw whole at every level.
  */
 
 /**
@@ -232,11 +238,252 @@ const hasLevels = (mesh) =>
 		);
 
 /**
+ * The least ratio of the area of a list's cards, added up, to the largest face of the box around
+ * them, for the list to count as a crown of leaves. The cards of a crown overlap, so they cover
+ * that face more than once: a dense tree's crown many times, a low clump of a few broad leaves
+ * about one and a half times. A floor, a wall or a fence of separate quads covers it once at most,
+ * and would show holes if its cards thinned.
+ */
+export const CARD_COVER = 1.25;
+
+/** The node extras that give the engine a mesh's leaf cards. */
+export const NULL3D_CARDS = 'NULL3D_cards';
+
+/**
+ * A mesh's list of leaf cards, with its card plan.
+ *
+ * @typedef {object} CardMesh
+ * @property {string} name The mesh's name, or its place in the file for a mesh without one.
+ * @property {Primitive} prim The list of cards.
+ * @property {number} list Its place among the mesh's triangle lists.
+ * @property {CardPlan} plan
+ * @property {number} meters The median card's size, in the units of the positions before they
+ *   were quantized.
+ * @property {number} size The median card's size, in the units of the stored positions.
+ */
+
+/**
+ * A mesh with a list of cut-out cards that keeps all its cards, and why.
+ *
+ * @typedef {object} CardSkip
+ * @property {string} mesh
+ * @property {string} reason
+ */
+
+/**
+ * The area of a list's cards, added up, over the largest face of the box around them. A card's
+ * vertices hold a rank above 0 in the plan's record; the vertices of the list's other pieces hold
+ * 0.
+ *
+ * @param {Float32Array} positions
+ * @param {CardPlan} plan
+ */
+function cardCover(positions, plan) {
+	const { indices, record } = plan;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	const p = (/** @type {number} */ i) => /** @type {number} */ (positions[i]);
+	let area = 0;
+	for (let t = 0; t < indices.length; t += 3) {
+		const a = /** @type {number} */ (indices[t]) * 3;
+		if (/** @type {number} */ (record[(a / 3) * 4 + 3]) === 0) continue;
+		const b = /** @type {number} */ (indices[t + 1]) * 3;
+		const c = /** @type {number} */ (indices[t + 2]) * 3;
+		const [ux, uy, uz] = [p(b) - p(a), p(b + 1) - p(a + 1), p(b + 2) - p(a + 2)];
+		const [wx, wy, wz] = [p(c) - p(a), p(c + 1) - p(a + 1), p(c + 2) - p(a + 2)];
+		const [x, y, z] = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+		// The square root rounds exactly as IEEE 754 says, where the hypotenuse may not, so the
+		// cover counts the same on every machine.
+		area += Math.sqrt(x * x + y * y + z * z) / 2;
+		for (const v of [a, b, c])
+			for (let k = 0; k < 3; k++) {
+				const value = p(v + k);
+				if (value < /** @type {number} */ (min[k])) min[k] = value;
+				if (value > /** @type {number} */ (max[k])) max[k] = value;
+			}
+	}
+	const [x, y, z] = /** @type {[number, number, number]} */ (
+		max.map((v, k) => v - /** @type {number} */ (min[k]))
+	);
+	const face = Math.max(x * y, y * z, z * x);
+	return face > 0 ? area / face : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Finds each mesh whose one cut-out list of separate cards is a crown of leaves, with the shared
+ * card plan (`planCards`), and gives that list its card record as the {@link CARD_ATTRIBUTE}
+ * attribute: each vertex's anchor, which its card grows and shrinks about, in the units of the
+ * positions, then its card's place in the crown's card area. The list keeps its vertices and
+ * triangles as they are; its levels take leading shares of the plan's rank order later.
+ *
+ * A list counts when its material is cut out by a mask, the plan finds enough cards in it, and
+ * its cards pass {@link CARD_COVER}. A mesh that a skin poses, that has morph targets or whose
+ * file gives it levels of its own keeps its cards, and so does a mesh with more than one such
+ * list; the second figure of the result names each one with the reason. A blended list keeps its
+ * cards too, since the engine sorts blended draws on the CPU and draws their cards whole.
+ *
+ * Run after the vertex reorder and before quantizing: the record's anchors take the positions'
+ * own units, and the quantizing box takes the anchors in.
+ *
+ * @param {Document} doc
+ * @returns {{ meshes: Map<Mesh, CardMesh>, skipped: CardSkip[] }}
+ */
+export function planCardMeshes(doc) {
+	/** @type {Map<Mesh, CardMesh>} */
+	const meshes = new Map();
+	/** @type {CardSkip[]} */
+	const skipped = [];
+	/** @type {Buffer | undefined} */
+	let buffer;
+	doc
+		.getRoot()
+		.listMeshes()
+		.forEach((mesh, index) => {
+			const name = mesh.getName() || `mesh ${index}`;
+			const prims = triangleLists(mesh);
+			/** @type {{ prim: Primitive, list: number, plan: CardPlan }[]} */
+			const found = [];
+			/** @type {string[]} */
+			const reasons = [];
+			prims.forEach((prim, list) => {
+				const mode = prim.getMaterial()?.getAlphaMode();
+				if (mode !== 'MASK' && mode !== 'BLEND') return;
+				const position = /** @type {Accessor} */ (prim.getAttribute('POSITION'));
+				const positions = decodedValues(position);
+				const plan = planCards(positions, triangleIndices(prim, position.getCount()));
+				if (!plan) return;
+				if (mode === 'BLEND') {
+					reasons.push('its cards blend, and the engine draws blended cards whole');
+					return;
+				}
+				const cover = cardCover(positions, plan);
+				if (cover < CARD_COVER) {
+					reasons.push(
+						`its cards cover the largest face of their box ${cover.toFixed(2)} times, under the ${CARD_COVER} of leaves, as a floor or a fence of separate quads does`,
+					);
+					return;
+				}
+				found.push({ prim, list, plan });
+			});
+			if (found.length === 0) {
+				if (reasons.length > 0) skipped.push({ mesh: name, reason: reasons.join('; ') });
+				return;
+			}
+			const refusal =
+				skinOf(mesh) !== null
+					? 'a skin poses it'
+					: prims.some((prim) => prim.listTargets().length > 0)
+						? 'it has morph targets'
+						: hasLevels(mesh)
+							? 'the file gives it levels of detail of its own'
+							: found.length > 1
+								? `it holds ${found.length} lists of leaf cards; give each list a mesh of its own`
+								: undefined;
+			if (refusal) {
+				skipped.push({ mesh: name, reason: refusal });
+				return;
+			}
+			const { prim, list, plan } = /** @type {(typeof found)[number]} */ (found[0]);
+			buffer ??= doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+			prim.setAttribute(
+				CARD_ATTRIBUTE,
+				doc
+					.createAccessor()
+					.setType('VEC4')
+					.setArray(/** @type {Float32Array<ArrayBuffer>} */ (plan.record))
+					.setBuffer(buffer),
+			);
+			meshes.set(mesh, {
+				name,
+				prim,
+				list,
+				plan,
+				meters: plan.size,
+				size: plan.size,
+			});
+		});
+	return { meshes, skipped };
+}
+
+/**
+ * Gives each mesh of leaf cards its card size in the units of its stored positions: the size over
+ * the step of the box that its positions quantized into, as the file's level errors take it.
+ *
+ * @param {Map<Mesh, CardMesh>} cards
+ * @param {Map<Mesh, { scale: number }>} volumes The quantizing box of each mesh whose positions
+ *   the tool stores as integers.
+ */
+export function cardsInStoredUnits(cards, volumes) {
+	for (const [mesh, card] of cards) card.size = card.meters / (volumes.get(mesh)?.scale ?? 1);
+}
+
+/**
+ * The levels of a mesh of leaf cards, one for each level of its card plan: the card list draws a
+ * leading share of the plan's rank order of its triangles, and the mesh's other lists draw whole.
+ * A level's error is the one at which a reader that picks levels by error switches it where the
+ * engine does at the presets' default card size: the card size at which the level switches in,
+ * over that size's pixels.
+ *
+ * @param {Primitive[]} prims The mesh's triangle lists.
+ * @param {CardMesh} card
+ * @returns {MeshLevels}
+ */
+function cardLevels(prims, card) {
+	const { plan, list, size } = card;
+	const own = prims.map((prim) => {
+		const count = /** @type {Accessor} */ (prim.getAttribute('POSITION')).getCount();
+		return triangleIndices(prim, count);
+	});
+	const side = Math.max(
+		0,
+		...prims.map((prim) =>
+			longestSide(decodedValues(/** @type {Accessor} */ (prim.getAttribute('POSITION')))),
+		),
+	);
+	const levels = plan.levels.map(({ share, indexCount }) => {
+		const indices = own.map((indices, p) =>
+			p === list ? plan.indices.slice(0, indexCount) : indices,
+		);
+		return {
+			indices,
+			error: cardLevelValue(size, share) / CARD_PIXELS,
+			triangles: indices.reduce((sum, list) => sum + list.length / 3, 0),
+		};
+	});
+	return { prims, side, levels, cards: card };
+}
+
+/**
+ * Writes the {@link NULL3D_CARDS} extras of each node that draws a mesh of leaf cards: the median
+ * card's size in the units of the stored positions, the least share of its card area that the mesh
+ * keeps, and the share of the card area that each of its levels keeps, in the order of its levels.
+ * The engine reads them with the card list's {@link CARD_ATTRIBUTE} attribute, which names the list.
+ *
+ * @param {Map<Mesh, CardMesh>} cards
+ */
+export function storeCards(cards) {
+	for (const [mesh, { size, plan }] of cards) {
+		const value = {
+			size,
+			floor: plan.floor,
+			shares: plan.levels.map((level) => level.share),
+		};
+		for (const parent of mesh.listParents()) {
+			if (parent.propertyType !== 'Node') continue;
+			const node = /** @type {Node} */ (parent);
+			node.setExtras({ ...node.getExtras(), [NULL3D_CARDS]: value });
+		}
+	}
+}
+
+/**
  * Plans levels of detail for each mesh of enough triangles, with the shared planner
  * (`planMeshLevels`). Meshes whose levels the file already has keep them.
  *
  * A mesh with a tree of cluster patches gets the same levels, whatever `simplify` says: a viewer
  * that draws no patches, and every copy that draws whole levels, draws them in place of the tree.
+ *
+ * A mesh of leaf cards takes its card plan's levels instead (see {@link cardLevels}).
  *
  * Run after quantizing: the planning reads the positions as stored, so the errors are in the
  * units that the file's mesh has.
@@ -245,14 +492,22 @@ const hasLevels = (mesh) =>
  * @param {Map<Primitive, ClusterPlan>} [trees] The trees of cluster patches, by the primitive that
  *   draws each.
  * @param {boolean} [simplify] Whether meshes without a tree get levels too.
+ * @param {Map<Mesh, CardMesh>} [cards] The meshes of leaf cards, with their card size in the units
+ *   of their stored positions.
  * @returns {Promise<Map<Mesh, MeshLevels>>}
  */
-export async function planLevels(doc, trees = new Map(), simplify = true) {
+export async function planLevels(doc, trees = new Map(), simplify = true, cards = new Map()) {
 	await MeshoptSimplifier.ready;
 	/** @type {Map<Mesh, MeshLevels>} */
 	const plans = new Map();
 	for (const mesh of doc.getRoot().listMeshes()) {
 		const prims = triangleLists(mesh);
+		const card = cards.get(mesh);
+		if (card) {
+			const plan = cardLevels(prims, card);
+			if (plan.levels.length > 0) plans.set(mesh, plan);
+			continue;
+		}
 		const total = prims.reduce((sum, prim) => {
 			const count = /** @type {Accessor} */ (prim.getAttribute('POSITION')).getCount();
 			return sum + (prim.getIndices()?.getCount() ?? count) / 3;
@@ -312,15 +567,6 @@ export function orderLevels(doc, plans, trees = new Map()) {
 					indices,
 					(vertex) => /** @type {number} */ (remap[vertex]),
 				);
-				const positions = level.positions[p];
-				if (!positions) continue;
-				const moved = new Float32Array(positions.length);
-				for (let vertex = 0; vertex < count; vertex++)
-					for (let c = 0; c < 3; c++)
-						moved[/** @type {number} */ (remap[vertex]) * 3 + c] = /** @type {number} */ (
-							positions[vertex * 3 + c]
-						);
-				level.positions[p] = moved;
 			}
 			const tree = trees.get(prim);
 			if (tree)
@@ -378,40 +624,6 @@ export function levelCoverage(levels, side) {
 		error > 0 ? Math.min(1, side / (LOD_SCREEN_PIXELS * error)) : 1,
 	);
 	return [...coverage, 0];
-}
-
-/**
- * A copy of a position accessor with new values, in the accessor's own component type, so that a
- * mesh keeps one vertex format. Values outside the type's range take its ends.
- *
- * @param {Document} doc
- * @param {Accessor} base
- * @param {Float32Array} values
- * @param {Buffer} buffer
- */
-function positionAccessor(doc, base, values, buffer) {
-	const source = /** @type {Float32Array} */ (base.getArray());
-	const Type =
-		/** @type {Float32ArrayConstructor | Uint16ArrayConstructor | Int16ArrayConstructor | Uint8ArrayConstructor | Int8ArrayConstructor} */ (
-			source.constructor
-		);
-	const out = new Type(values.length);
-	if (Type === Float32Array) out.set(values);
-	else {
-		const normalized = base.getNormalized();
-		const unsigned = Type === Uint8Array || Type === Uint16Array;
-		const bits = 8 * Type.BYTES_PER_ELEMENT;
-		const max = normalized || unsigned ? 2 ** bits - 1 : 2 ** (bits - 1) - 1;
-		const min = normalized || unsigned ? 0 : -(2 ** (bits - 1));
-		for (let i = 0; i < values.length; i++)
-			out[i] = Math.min(max, Math.max(min, Math.round(/** @type {number} */ (values[i]))));
-	}
-	return doc
-		.createAccessor(base.getName())
-		.setType('VEC3')
-		.setNormalized(base.getNormalized())
-		.setArray(out)
-		.setBuffer(buffer);
 }
 
 /**
@@ -539,9 +751,10 @@ function levelIndices(level) {
  * `NULL3D_stages`, with the error of each level, so the engine downloads them from the coarsest
  * down and draws each as it arrives.
  *
- * A mesh whose levels hold positions of their own, such as a level of cards, cannot share its
- * vertices with a stage, so its levels stay in the file as `MSFT_lod` gives them. A mesh with one
- * level has nothing to stream, and keeps its levels in the file too. A mesh with a tree of cluster
+ * A mesh of leaf cards keeps its levels in the file as `MSFT_lod` gives them: the engine thins
+ * its cards from the record, and each level switches in only once the shader has shrunk the cards
+ * that it drops, so its levels draw no coarser picture to stream first. A mesh with one level has
+ * nothing to stream, and keeps its levels in the file too. A mesh with a tree of cluster
  * patches keeps its whole levels in the file as well: the tree's bands are what stream, and the
  * levels draw the mesh whole on the paths that draw no patches.
  *
@@ -563,8 +776,7 @@ export function storeStages(doc, plans, stages, prefix, trees = new Map()) {
 			storeLevels(doc, new Map([[mesh, plan]]), extension);
 			return;
 		}
-		const shared = levels.every((level) => level.positions.every((p) => p === undefined));
-		if (!shared || levels.length < 2) {
+		if (plan.cards || levels.length < 2) {
 			storeLevels(doc, new Map([[mesh, plan]]), extension);
 			return;
 		}
@@ -630,9 +842,9 @@ export function storeStages(doc, plans, stages, prefix, trees = new Map()) {
 /**
  * Stores the planned levels in the document, as MSFT_lod gives them: a mesh for each level, whose
  * triangle lists share the mesh's vertex streams and materials, and a node for each level beside
- * each node that draws the mesh, with that node's transform, skin and instances. A list of cards
- * takes its own positions, with each kept card grown, which the level's primitive reads in place
- * of the base mesh's. The node names its levels and gives each level's error and screen coverage.
+ * each node that draws the mesh, with that node's transform, skin and instances. The lists of a
+ * mesh of leaf cards that hold no cards draw whole at every level, so their levels name the base
+ * list's own indices. The node names its levels and gives each level's error and screen coverage.
  *
  * @param {Document} doc
  * @param {Map<Mesh, MeshLevels>} plans
@@ -643,34 +855,21 @@ export function storeLevels(doc, plans, own) {
 	if (plans.size === 0) return;
 	const extension = own ?? doc.createExtension(MSFTLod);
 	const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
-	for (const [mesh, { prims, side, levels }] of plans) {
+	for (const [mesh, { prims, side, levels, cards }] of plans) {
 		const meshes = levels.map((level, k) => {
 			const lower = doc.createMesh(`${mesh.getName()}_lod${k + 1}`);
 			prims.forEach((prim, p) => {
 				const indices = /** @type {Uint32Array} */ (level.indices[p]);
 				if (indices.length === 0) return;
-				const count = /** @type {Accessor} */ (prim.getAttribute('POSITION')).getCount();
+				const positions = /** @type {Accessor} */ (prim.getAttribute('POSITION'));
+				const whole = cards !== undefined && p !== cards.list ? prim.getIndices() : null;
 				const copy = doc
 					.createPrimitive()
 					.setMode(prim.getMode())
 					.setMaterial(prim.getMaterial())
-					.setIndices(
-						doc
-							.createAccessor()
-							.setType('SCALAR')
-							.setArray(count <= 0xffff ? Uint16Array.from(indices) : Uint32Array.from(indices))
-							.setBuffer(buffer),
-					);
-				const positions = level.positions[p];
-				for (const semantic of prim.listSemantics()) {
-					const base = /** @type {Accessor} */ (prim.getAttribute(semantic));
-					copy.setAttribute(
-						semantic,
-						semantic === 'POSITION' && positions
-							? positionAccessor(doc, base, positions, buffer)
-							: base,
-					);
-				}
+					.setIndices(whole ?? indicesAccessor(doc, positions, indices, buffer));
+				for (const semantic of prim.listSemantics())
+					copy.setAttribute(semantic, /** @type {Accessor} */ (prim.getAttribute(semantic)));
 				for (const target of prim.listTargets()) copy.addTarget(target);
 				lower.addPrimitive(copy);
 			});

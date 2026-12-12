@@ -14,12 +14,18 @@
 # the scene.
 #
 # It writes four binary glTF files into the output folder, and prints each model's triangles:
-#   trees.glb   oak, beech and birch, each a wood node and a leaves node, with lower levels of
-#               detail (MSFT_lod): fewer, larger leaf cards and fewer, plainer branches
+#   trees.glb   oak, beech and birch, each a wood node and a leaves node; the wood has lower levels
+#               of detail (MSFT_lod) of fewer, plainer branches
 #   plants.glb  fern, hosta, shrub and flowers, one node each
 #   cave.glb    cave, one node
-#   pines.glb   the tall and the low pine, each a wood node and a leaves node, with lower levels:
-#               fewer, larger needle cards and the wood cut to fewer triangles
+#   pines.glb   the tall, the low and the narrow pine, each a wood node, a leaves node of needle
+#               cards and a bodies node of the pads' solid needle mat; the wood has lower levels cut
+#               to fewer triangles, and the bodies lower levels of fewer sides and rows
+#   garden.glb  the garden's ground plants, each a body node with lower levels and, on a mound or a
+#               conifer, a tufts node
+#   maples.glb  the maple, a wood node with lower levels and a leaves node
+# The leaves, needles and tufts are written full. The asset tool's leaf-card step ranks their cards
+# into levels, which the engine thins with distance.
 # Leaves, fronds, needles and plant leaves are cards whose texture's alpha cuts their outline, so
 # their materials are masked and double sided. The wood, the plants and the rock carry ambient
 # occlusion and tints in their vertex colors, which glTF multiplies into the base color. The trees,
@@ -46,7 +52,7 @@ from mathutils.kdtree import KDTree
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
-    PIXEL_PER_METER, Builder, Plant, arguments, at_distance, blend_up, branch_phase, cells, close_up, crown_cards,
+    PIXEL_PER_METER, Builder, Plant, arguments, blend_up, branch_phase, cells, close_up, crown_cards,
     dilate, export, fbm, frame_of, half, image, inside, leaf_color, leaf_mask, leaf_part, level_error, link,
     material, needle_atlas, normal_map, occlusion_of, orm, over, paint_leaf, paint_line, plant_reach, plant_top,
     preview, rock_texture, smoothstep, sprig_atlas, stage, strip, tent, tube, value_noise,
@@ -214,16 +220,15 @@ TREES = {
 }
 
 
-# The trees' lower levels of detail, from the finest down. Each keeps one card in `every` of the
-# full tree's, larger by `grow` so the crown stays as full, and draws branches up to `branches`
-# levels deep with `sides` fewer sides each (three at least). The cards grow little, so a crown's
-# leaves keep nearly one size from near to far: the scene stands few trees, and its views reach
-# them from 25 m on. `error` is the level's surface error in meters, which the engine compares with
-# the size of a pixel at the tree's distance: on a screen 1,080 pixels high, at the scene's 45
-# degree view, a pixel spans 0.00077 m per meter away, so these switch about 50 m and 100 m away.
+# The wood's lower levels of detail, from the finest down. Each draws branches up to `branches`
+# levels deep with `sides` fewer sides each (three at least). `error` is the level's surface error
+# in meters, which the engine compares with the size of a pixel at the tree's distance: on a screen
+# 1,080 pixels high, at the scene's 45 degree view, a pixel spans 0.00077 m per meter away, so these
+# switch about 50 m and 100 m away. The leaves take no levels here: the asset tool ranks their
+# cards into levels, and the engine thins them with distance.
 TREE_LEVELS = (
-    dict(every=3, grow=1.5, branches=2, sides=2, error=0.038),
-    dict(every=8, grow=2.2, branches=1, sides=4, error=0.077),
+    dict(branches=2, sides=2, error=0.038),
+    dict(branches=1, sides=4, error=0.077),
 )
 
 
@@ -373,8 +378,8 @@ def tree_wood(spec, branches, rng, depth=None, fewer=0):
     return wood
 
 
-def tree_leaves(spec, cards, top, rng, grow=1.0):
-    """The leaf cards of a tree, each `grow` times its usual size, under a crown `top` meters high."""
+def tree_leaves(spec, cards, top, rng):
+    """The leaf cards of a tree, under a crown `top` meters high."""
     # The crown's middle and size, which shade the cards: darker inside and underneath.
     places = np.array([tuple(p) for p, _, _ in cards])
     center = Vector(places.mean(axis=0))
@@ -389,7 +394,7 @@ def tree_leaves(spec, cards, top, rng, grow=1.0):
         along = (d - facing * d.dot(facing))
         along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
         across = along.cross(facing)
-        size = spec['card'] * (0.8 + 0.4 * rng.random()) * grow
+        size = spec['card'] * (0.8 + 0.4 * rng.random())
         cell = int(rng.random() * 4)
         cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
         base = p - along * size * 0.08
@@ -404,7 +409,7 @@ def tree_leaves(spec, cards, top, rng, grow=1.0):
 
 
 def build_tree(name, spec, bark_mat, leaf_mat, rng):
-    """The tree's wood and leaves objects, their lower levels, and the full tree's triangles.
+    """The tree's wood and leaves objects, the wood's lower levels, and the full tree's triangles.
 
     The leaves' normals bend away from the crown's middle, so the crown shades as one soft mass.
     Each lower level draws with a random stream of its own, so the levels leave the full tree,
@@ -419,12 +424,7 @@ def build_tree(name, spec, bark_mat, leaf_mat, rng):
     levels = []
     for k, level in enumerate(TREE_LEVELS, start=1):
         own = np.random.default_rng((SEED, k, len(name), sum(map(ord, name))))
-        coarse_wood = tree_wood(spec, branches, own, level['branches'], level['sides'])
-        coarse_leaves = tree_leaves(spec, cards[:: level['every']], top, own, level['grow'])
-        levels += [
-            coarse_wood.build(f'{name}-wood-{k}', bark_mat),
-            coarse_leaves.build(f'{name}-leaves-{k}', leaf_mat),
-        ]
+        levels.append(tree_wood(spec, branches, own, level['branches'], level['sides']).build(f'{name}-wood-{k}', bark_mat))
     return parts, levels, wood.triangles(), leaves.triangles()
 
 
@@ -846,7 +846,7 @@ def build_cave(mat, rng):
 #            reach over which the wood moves as one, so a limb keeps its round section
 #   wood     the wood's triangles at the full level, then at each lower one
 #   limit    the largest surface error a lower level may have, as a share of the height, which
-#            `level_error` measures for each level of each part
+#            `level_error` measures for each level of the wood and of the bodies
 #   bark     the bark's mean color in the concept, which the wood's vertex colors bring it to
 #   bare     the share of the wood's height that carries no pad
 #   stub     the shortest limb, as a share of the wood's height, that carries a pad; twig is the
@@ -883,8 +883,8 @@ def build_cave(mat, rng):
 #            card, lift, scatter, centered, cells, fold, bend, tint and shade shape them as
 #            `leaf_part` says
 #   body     the size of each pad's body against the pad; bodies gives its sides around and its
-#            rows up at each level, and underside how much darker its underside is
-#   levels   each lower level's (every, grow): it keeps one card in every, each grow times larger
+#            rows up at the full level and each lower one, and underside how much darker its
+#            underside is
 # The tall trunk, which the wide pine and the narrow one are both finished from.
 TALL_TRUNK = dict(
     raw='pine-tall/model.glb', sha256='907b52ee4e6bed5b47760243d8f4e917b194c23a962bda28531d47cbc7884cd6',
@@ -899,7 +899,7 @@ PINES = {
         inner=0.1,
         body=0.6, bodies=((10, 5), (6, 3), (5, 2)), underside=0.05,
         cards=3600, up=0.6, depth=0.2, card=0.35, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.8, levels=((2, 1.3), (5, 1.7)),
+        fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.8,
     ),
     'pine-low': dict(
         raw='pine-low/model.glb', sha256='0220c9fd94322434bc66b47af260208f4e9ad72e964db39c67ef41973101569f',
@@ -909,7 +909,7 @@ PINES = {
         floor=0.3, spread=2.0, deep=(0.5,), flat=2.2, rise=0.1, droop=0.35, stagger=0.15, inner=0.0,
         body=0.45, bodies=((10, 5), (6, 3), (5, 2)), underside=0.1,
         cards=3400, up=0.6, depth=0.3, card=0.3, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.7, levels=((2, 1.3), (5, 1.7)),
+        fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.7,
     ),
     # The concept's top pine: the tall trunk with its limbs kept short, broad from its rounded top
     # down, about four fifths as wide as it is tall.
@@ -921,7 +921,7 @@ PINES = {
         inner=0.1,
         body=0.6, bodies=((10, 5), (6, 3), (5, 2)), underside=0.05,
         cards=2600, up=0.6, depth=0.2, card=0.35, lift=0.6, scatter=0.2, centered=0.5, cells=(0, 1, 2),
-        fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.8, levels=((2, 1.3), (5, 1.7)),
+        fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.8,
     ),
 }
 
@@ -1829,8 +1829,10 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
 
 def build_pine(name, spec, raw, leaf_mat, rng):
     """
-    The pine's wood and needles objects at each level, its pads, its number of limb ends and of
-    tiers, how many vertices of bare twig it cut, and each part's measured level errors.
+    The pine's wood and pad bodies objects at each level and its needle cards object, its pads, its
+    number of limb ends and of tiers, how many vertices of bare twig it cut, and the measured errors
+    of the wood's and the bodies' levels. The bodies are a mesh of their own, so the needle mesh
+    holds only cards, which the engine thins with distance.
     """
     path = os.path.join(raw, spec['raw'])
     with open(path, 'rb') as f:
@@ -1864,23 +1866,19 @@ def build_pine(name, spec, raw, leaf_mat, rng):
     if spec.get('tubes'):
         round_limbs(wood, plant, tiers, middles, axis, phase, shade, name)
     places = crown_cards(plant, rng, spec['cards'], spec['up'], spec['depth'])
+    keep = 8 if spec.get('tubes') else 0
 
-    def needles(chosen, stream, grow, body):
-        leaves = leaf_part(spec, plant, chosen, stream, grow)
-        pad_bodies(leaves, plant, spec, *body)
-        return leaves
+    def bodies(k):
+        """The pads' bodies at level `k`, where level 0 is the full one."""
+        builder = Builder()
+        pad_bodies(builder, plant, spec, *spec['bodies'][k])
+        return builder.build(f'{name}-bodies' + (f'-{k}' if k else ''), leaf_mat)
 
-    full = {
-        'wood': decimated(wood, spec['wood'][0], f'{name}-wood', 8 if spec.get('tubes') else 0),
-        'leaves': needles(places, rng, 1.0, spec['bodies'][0]).build(f'{name}-leaves', leaf_mat),
-    }
-    objects, errors = list(full.values()), {f'{name}-{part}': [] for part in full}
-    for k, (every, grow) in enumerate(spec['levels'], start=1):
-        own = np.random.default_rng((SEED, 60 + k, sum(map(ord, name))))
-        level = {
-            'wood': decimated(wood, spec['wood'][k], f'{name}-wood-{k}', 8 if spec.get('tubes') else 0),
-            'leaves': needles(places[::every], own, grow, spec['bodies'][k]).build(f'{name}-leaves-{k}', leaf_mat),
-        }
+    full = {'wood': decimated(wood, spec['wood'][0], f'{name}-wood', keep), 'bodies': bodies(0)}
+    objects = [full['wood'], leaf_part(spec, plant, places, rng).build(f'{name}-leaves', leaf_mat), full['bodies']]
+    errors = {f'{name}-{part}': [] for part in full}
+    for k in range(1, len(spec['wood'])):
+        level = {'wood': decimated(wood, spec['wood'][k], f'{name}-wood-{k}', keep), 'bodies': bodies(k)}
         for part, obj in level.items():
             # Each level's error is measured, and one past the limit stops the build.
             errors[f'{name}-{part}'].append(level_error(obj, full[part], limit=spec['limit'] * spec['height']))
@@ -2263,15 +2261,13 @@ GARDEN = {
                     'sprays': {'lift': 0.35, 'scatter': 0.3, 'centered': 0.2, 'fold': 0.12, 'slant': -0.25, 'shade': 0.78, 'body': 0.6},
                     'bodies': ((8, 4), (7, 3), (6, 3))},
 }
-# Each lower level keeps every `every`th tuft at `grow` times its size, as the pines' do.
-GARDEN_LEVELS = ((2, 1.35), (4, 1.7))
 
 
 def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
     """
-    One ground plant's parts at the full level and the two lower ones: its opaque body and, on a
-    mound, its tufts. Returns the objects, the plant's size (high, across) and each part's level
-    errors.
+    One ground plant's parts: its opaque body at the full level and the two lower ones and, on a
+    mound or a conifer, its tufts. Returns the objects, the plant's size (high, across) and the
+    body's level errors.
     """
     plant, tints, tones = None, None, None
     shape = [spec.get(key) for key in ('swells', 'swell', 'uneven', 'flat')]
@@ -2309,37 +2305,32 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
         builder.sways = [(w * spec['sway'], phase) for w, phase in builder.sways]
         return builder
 
-    def parts(k, every, grow, stream):
-        suffix = '' if k == 0 else f'-{k}'
+    def body_at(k, stream):
+        """The opaque body at level `k`, where level 0 is the full one."""
         body = Builder()
         if plant:
             mound_bodies(body, plant, tufts_spec, *spec['bodies'][k], spec['cell'], spec['scale'], stream, tints)
         else:
             cushion(body, waves, spec['across'], spec['high'], *spec['bodies'][k], spec['cell'], spec['scale'])
-        made = {'body': calmed(body).build(f'{name}-body{suffix}', mat_mat)}
-        if plant:
-            chosen = places[::every]
-            tufts = leaf_part(tufts_spec, plant, chosen, stream, grow)
-            if tones:
-                # Each card (six vertices) takes its own tone, the same at every level.
-                for i, tone in enumerate(tones[::every]):
-                    for v in range(6 * i, 6 * i + 6):
-                        tufts.colors[v] = tuple(c * t for c, t in zip(tufts.colors[v], tone))
-            made['tufts'] = calmed(tufts).build(f'{name}-tufts{suffix}', tuft_mat)
-        return made
+        return calmed(body).build(f'{name}-body' + (f'-{k}' if k else ''), mat_mat)
 
-    full = parts(0, 1, 1.0, rng)
-    objects, errors = list(full.values()), {f'{name}-{part}': [] for part in full}
-    for k, (every, grow) in enumerate(GARDEN_LEVELS, start=1):
-        level = parts(k, every, grow, np.random.default_rng((SEED, 90 + k, ident)))
-        for part, obj in level.items():
-            # A low plant's limit follows its width, with a floor: 5 cm for its body, which keeps
-            # its switch past 60 m, and 12 cm for its tufts, whose thinning the measure counts in
-            # full though the body under them hardly changes.
-            floor = 0.12 if part == 'tufts' else 0.05
-            errors[f'{name}-{part}'].append(level_error(obj, full[part], limit=max(0.07 * spec['across'], floor)))
-        objects += list(level.values())
-    corners = [Vector(c) for o in full.values() for c in o.bound_box]
+    full = [body_at(0, rng)]
+    if plant:
+        tufts = leaf_part(tufts_spec, plant, places, rng)
+        if tones:
+            # Each card (six vertices) takes its own tone.
+            for i, tone in enumerate(tones):
+                for v in range(6 * i, 6 * i + 6):
+                    tufts.colors[v] = tuple(c * t for c, t in zip(tufts.colors[v], tone))
+        full.append(calmed(tufts).build(f'{name}-tufts', tuft_mat))
+    objects, errors = list(full), {f'{name}-body': []}
+    for k in range(1, len(spec['bodies'])):
+        level = body_at(k, np.random.default_rng((SEED, 90 + k, ident)))
+        # A low plant's limit follows its width, with a floor of 5 cm, which keeps its switch past
+        # 60 m.
+        errors[f'{name}-body'].append(level_error(level, full[0], limit=max(0.07 * spec['across'], 0.05)))
+        objects.append(level)
+    corners = [Vector(c) for o in full for c in o.bound_box]
     size = (max(c.z for c in corners), max(max(c.x for c in corners) - min(c.x for c in corners),
                                            max(c.y for c in corners) - min(c.y for c in corners)))
     return objects, size, errors
@@ -2366,14 +2357,13 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 #   pad      a pad's half-width and half-height, in meters
 #   cards, up, depth, card, lift, scatter, centered, cells, fold, bend, tint and shade as the
 #            pines' needles take them
-#   levels   each lower level's (every, grow), as the pines' are
 MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
     turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.52, 0.39, 0.27),
     hang=0.3, low=0.3, stub=0.3, taper=0.35, base=0.32, clear=0.35, spacing=0.5, past=0.9, pad=(0.66, 0.17),
     layers=7, settle=0.6, droop=0.4,
     cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.55, scatter=0.25, centered=0.4, cells=(0, 1, 2, 3),
-    fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9, levels=((2, 1.3), (5, 1.7)),
+    fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9,
 )
 # The leaves' pale tones, a little warmer or cooler leaf by leaf, so the color that the scene gives
 # each copy sets its hue while the leaves keep their light and shade; and the twigs' grey.
@@ -2508,8 +2498,8 @@ def cut_wood(obj, gone):
 
 def build_maple(name, spec, raw, leaf_mat, rng):
     """
-    The maple's wood and leaves objects at each level, its plant, its number of limb ends and of
-    broken limbs cut, and each part's measured level errors.
+    The maple's wood objects at each level and its leaves object, its plant, its number of limb ends
+    and of broken limbs cut, and the wood levels' measured errors.
     """
     path = os.path.join(raw, spec['raw'])
     with open(path, 'rb') as f:
@@ -2538,20 +2528,12 @@ def build_maple(name, spec, raw, leaf_mat, rng):
     gone = np.isin(limb, list(broken)) & out
     cut_wood(wood, gone[inverse])
     places = crown_cards(plant, rng, spec['cards'], spec['up'], spec['depth'])
-    full = {
-        'wood': decimated(wood, spec['wood'][0], f'{name}-wood'),
-        'leaves': leaf_part(spec, plant, places, rng, 1.0).build(f'{name}-leaves', leaf_mat),
-    }
-    objects, errors = list(full.values()), {f'{name}-{part}': [] for part in full}
-    for k, (every, grow) in enumerate(spec['levels'], start=1):
-        own = np.random.default_rng((SEED, 110 + k))
-        level = {
-            'wood': decimated(wood, spec['wood'][k], f'{name}-wood-{k}'),
-            'leaves': leaf_part(spec, plant, places[::every], own, grow).build(f'{name}-leaves-{k}', leaf_mat),
-        }
-        for part, obj in level.items():
-            errors[f'{name}-{part}'].append(level_error(obj, full[part], limit=spec['limit'] * spec['height']))
-        objects += list(level.values())
+    full = decimated(wood, spec['wood'][0], f'{name}-wood')
+    objects, errors = [full, leaf_part(spec, plant, places, rng).build(f'{name}-leaves', leaf_mat)], {f'{name}-wood': []}
+    for k in range(1, len(spec['wood'])):
+        level = decimated(wood, spec['wood'][k], f'{name}-wood-{k}')
+        errors[f'{name}-wood'].append(level_error(level, full, limit=spec['limit'] * spec['height']))
+        objects.append(level)
     raw_mesh = wood.data
     bpy.data.objects.remove(wood)
     bpy.data.meshes.remove(raw_mesh)
@@ -2715,60 +2697,47 @@ def main():
             parts = [bpy.data.objects[f'{name}-wood'], bpy.data.objects[f'{name}-leaves']]
             preview(parts, os.path.join(shots, f'{name}.png'))
             close_up(parts, os.path.join(shots, f'{name}-close.png'))
-            # The full tree beside its two lower levels, as a page's camera sees them at 40 m and 80 m.
-            levels = [parts] + [[bpy.data.objects[f'{name}-wood-{k}'], bpy.data.objects[f'{name}-leaves-{k}']] for k in (1, 2)]
-            for distance in (40, 80):
-                at_distance(levels, os.path.join(shots, f'{name}-levels-{distance}m.png'), distance)
         for plant in plants if 'plants' in chosen else ():
             preview([plant], os.path.join(shots, f'{plant.name}.png'))
             close_up([plant], os.path.join(shots, f'{plant.name}-close.png'), box=(0.25, 0.75, 0.2, 0.7))
         if 'cave' in chosen:
             preview([cave], os.path.join(shots, 'cave.png'), (0.3, -2.2, 0.35))
-        preview_pines(shots, wanted, errors if wanted else {})
+        preview_pines(shots, wanted)
         preview_grounds(shots, grounds)
         if 'maples' in chosen:
-            preview_maple(shots, maple_errors)
+            preview_maple(shots)
 
 
-def preview_maple(shots, errors):
+def preview_maple(shots):
     """
     Renders the maple under the overcast sky with its leaves in each copy's color: from the
-    concept's height, with and without the ground, from the side, close up, and orange at its
-    levels' switches.
+    concept's height, with and without the ground, from the side, and close up.
     """
-    leaves = [bpy.data.objects['maple-leaves']] + [bpy.data.objects[f'maple-leaves-{k}'] for k in (1, 2)]
-    plain = leaves[0].data.materials[0]
-    parts = [bpy.data.objects['maple-wood'], leaves[0]]
+    leaves = bpy.data.objects['maple-leaves']
+    plain = leaves.data.materials[0]
+    parts = [bpy.data.objects['maple-wood'], leaves]
     for color, tint in MAPLE_TINTS.items():
-        mat = tinted(plain, f'maple-leaves-{color}', tint)
-        for obj in leaves:
-            obj.data.materials[0] = mat
+        leaves.data.materials[0] = tinted(plain, f'maple-leaves-{color}', tint)
         overcast(parts, os.path.join(shots, f'maple-{color}-concept.png'), 0, 15, (960, 960))
         if color == 'orange':
             overcast(parts, os.path.join(shots, f'maple-{color}-concept-matte.png'), 0, 15, (960, 960), matte=True)
             overcast(parts, os.path.join(shots, f'maple-{color}-side.png'), 90, 10, (960, 960))
             overcast(parts, os.path.join(shots, f'maple-{color}-close.png'), 0, 15, (1440, 960), 2.2, 0.7)
-            levels = [parts] + [[bpy.data.objects[f'maple-wood-{k}'], leaves[k]] for k in (1, 2)]
-            for distance in (round(e / PIXEL_PER_METER) for e in errors['maple-leaves']):
-                overcast_levels(levels, os.path.join(shots, f'maple-levels-{distance}m-concept.png'), distance, 15)
-    for obj in leaves:
-        obj.data.materials[0] = plain
+    leaves.data.materials[0] = plain
 
 
 def preview_grounds(shots, grounds):
     """
     Renders each ground plant under the overcast sky: from the concept's height, with and without
-    the ground, from the side, and its levels at a page's size.
+    the ground, from the side, and its body's levels at a page's size, each under the full tufts.
     """
     for name in grounds:
-        def level(suffix):
-            return [o for o in (bpy.data.objects.get(f'{name}-body{suffix}'), bpy.data.objects.get(f'{name}-tufts{suffix}')) if o]
-
-        parts = level('')
+        tufts = [o for o in (bpy.data.objects.get(f'{name}-tufts'),) if o]
+        levels = [[bpy.data.objects[f'{name}-body{suffix}'], *tufts] for suffix in ('', '-1', '-2')]
+        parts = levels[0]
         overcast(parts, os.path.join(shots, f'{name}-concept.png'), 0, 20, (640, 640))
         overcast(parts, os.path.join(shots, f'{name}-concept-matte.png'), 0, 20, (640, 640), matte=True)
         overcast(parts, os.path.join(shots, f'{name}-side.png'), 90, 8, (640, 640))
-        levels = [parts, level('-1'), level('-2')]
         overcast_levels(levels, os.path.join(shots, f'{name}-levels-20m-concept.png'), 20, 27)
 
 
@@ -2777,13 +2746,10 @@ def preview_grounds(shots, grounds):
 GARDEN_DOWN = {'pine-tall': 8, 'pine-narrow': 7, 'pine-low': 11}
 
 
-def preview_pines(shots, pines, errors):
-    """
-    Renders each pine's views, close views and levels under the overcast sky into `shots`. The
-    levels show side by side at each switch of the needles, from their measured `errors`.
-    """
-    for name, spec in pines.items():
-        parts = [bpy.data.objects[f'{name}-wood'], bpy.data.objects[f'{name}-leaves']]
+def preview_pines(shots, pines):
+    """Renders each pine's views and close views under the overcast sky into `shots`."""
+    for name in pines:
+        parts = [bpy.data.objects[f'{name}-{part}'] for part in ('wood', 'leaves', 'bodies')]
         # The concept's camera looks down about 27 degrees under an overcast sky, at the pine's flat
         # face, and the garden's opening camera at the pine's own angle; the other views show the
         # sides they hide: the side, where the pine shows end-on, the back, the top and the crown
@@ -2798,11 +2764,6 @@ def preview_pines(shots, pines, errors):
         # Close views of the crown's middle, from the concept's camera and from below.
         overcast(parts, os.path.join(shots, f'{name}-close.png'), 0, 27, (1440, 960), 2.2, 0.7)
         overcast(parts, os.path.join(shots, f'{name}-close-below.png'), 0, -25, (1440, 960), 2.2, 0.6)
-        # Each level beside the others, from the concept's camera and from below, at each switch.
-        levels = [parts] + [[bpy.data.objects[f'{name}-wood-{k}'], bpy.data.objects[f'{name}-leaves-{k}']] for k in (1, 2)]
-        for distance in (round(e / PIXEL_PER_METER) for e in errors[f'{name}-leaves']):
-            for view, down in (('concept', 27), ('below', -15)):
-                overcast_levels(levels, os.path.join(shots, f'{name}-levels-{distance}m-{view}.png'), distance, down)
 
 
 def chosen_models():

@@ -747,7 +747,8 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 
 | Option | Effect | Without it |
 | --- | --- | --- |
-| `--lod` | Adds levels of detail to each mesh of 64 triangles or more, and stores each level's error. Sorts each large level into pieces that copies cull one by one | No levels |
+| `--lod` | Adds levels of detail to each mesh of 64 triangles or more, and stores each level's error. Sorts each large level into pieces that copies cull one by one. A mesh of cut-out leaf cards thins its cards with distance instead ([Leaf cards](../guides/assets-pipeline.md#leaf-cards)) | No levels |
+| `--no-cards` | With `--lod`, keeps every mesh's leaf cards, and simplifies those meshes the usual way | Leaf cards thin |
 | `--stages` | With `--lod` or `--clusters`, writes finer levels and cluster bands as separate files beside the model, so the page draws a coarse first picture | Levels and bands in the file |
 | `--clusters` | Adds a tree of cluster patches to each large static mesh of 20,000 triangles or more, and gives that mesh the levels that `--lod` makes | No trees |
 | `--simplify <share>` | Keeps this share of each mesh's triangles, above 0 and up to 1, as far as `--simplify-error` allows | 1: every triangle |
@@ -847,11 +848,15 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 | `--views <count>` | The fewest views in the grid: the command takes the squarest grid that holds them | 25, a five by five grid |
 | `--texels <count>` | The texels on each side of a cell | 64 |
 
-It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room and its depth. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
+It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
-The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
+The card stands where the model stands: on the model's origin, turned about its vertical axis, as a tree stands on its trunk's foot. So the model must reach above its origin, and the command exits with 1 for a model wholly below it. Each view centers on the vertical axis, halfway up to the model's top, and its picture holds the model from every side. A model whose origin lies at its middle, not at its foot, bakes a picture up to one and a half times as tall, with fewer texels on the model. Put the origin at the foot before the bake.
+
+The bake reads each material's base color factor and texture, its alpha mode and cutoff, whether it draws both sides, and its roughness. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures.
+
+A material's roughness is its factor, times the mean of its metallic-roughness texture's green channel where that texture is a PNG or JPEG image. A metallic-roughness texture of another type leaves the factor alone.
 
 The command draws triangle lists, strips and fans, and leaves out points and lines. It draws each copy of a node that `EXT_mesh_gpu_instancing` repeats. It leaves out a node that `KHR_node_visibility` hides, and the nodes below it, as the engine does. It reads a base color texture through its slot's `KHR_texture_transform`.
 

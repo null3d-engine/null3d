@@ -25,6 +25,7 @@ struct Transform {
 @id(1000) override position_scale: f32 = 1.0;
 @id(1002) override uv_scale: f32 = 1.0;
 @id(1003) override second_uv_scale: f32 = 1.0;
+@id(1008) override record_scale: f32 = 1.0;
 
 /// A mesh's position as its vertex shader reads it, at location 0, in the mesh's own units. Plain
 /// integer positions keep their whole values on every GPU path, as glTF reads them.
@@ -42,6 +43,36 @@ fn mesh_uv(uv: vec2f) -> vec2f {
 /// integer coordinates keep their whole values on every GPU path, as glTF reads them.
 fn mesh_second_uv(uv: vec2f) -> vec2f {
     return uv * second_uv_scale;
+}
+
+/// A mesh's vertex record as its vertex shader reads it, at location 8. Plain integer records keep
+/// their whole values on every GPU path, as positions do.
+fn mesh_record(r: vec4f) -> vec4f {
+    return r * record_scale;
+}
+
+/// The parts of one that a leaf card's rank counts in the vertex record (`vertex::CARD_RANK_SCALE`).
+const CARD_RANK_SCALE: f32 = 65536.0;
+/// The share of the cards past the keep share over which a dropped card shrinks to nothing: a card
+/// of rank `r` draws whole under the keep share `k` and nothing from `k / (1 - CARD_BAND)` on.
+const CARD_BAND: f32 = 0.3;
+/// The mean of a smoothstep's square over its band: the share of the band's width that its
+/// shrinking cards still cover.
+const CARD_BAND_COVER: f32 = 0.3714;
+
+/// A vertex of a leaf card at `position`, with its card's vertex `record`, for an instance that
+/// draws the share `keep` of its cards. The cards ranked under the share draw whole, the next ones
+/// shrink to nothing over the band past it, and every card grows by the root of the cover that the
+/// share drops, so the crown keeps its cover. A card grows and shrinks about the anchor that its
+/// record names, which lies outward of its middle, so a grown card moves in toward the crown's
+/// middle as it grows. A vertex of no card has its own position as its anchor, and stays.
+fn card_place(position: vec3f, record: vec4f, keep: f32) -> vec3f {
+    let rank = record.w / CARD_RANK_SCALE;
+    let gone = keep / (1.0 - CARD_BAND);
+    let kept = 1.0 - smoothstep(keep, gone, rank);
+    let cover = min(1.0, keep + CARD_BAND_COVER * (min(gone, 1.0) - keep));
+    let grow = kept * inverseSqrt(max(cover, 1e-4));
+    return record.xyz + (position - record.xyz) * grow;
 }
 
 /// A clip-space position outside the clip volume on every axis. A triangle whose three corners

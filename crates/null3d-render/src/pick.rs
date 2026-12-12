@@ -231,7 +231,8 @@ pub fn key_of(shading: DrawKey, custom_sways: bool, webgl2: bool) -> Option<(Dra
         // skin, and writes the ids in the fragment stage.
         let pick = DrawKey {
             template: shading.template,
-            permutation: (shading.permutation & (permutation::ROW_VALUES | permutation::SKIN))
+            permutation: (shading.permutation
+                & (permutation::ROW_VALUES | permutation::SKIN | permutation::CARDS))
                 | permutation::PICK,
             vertex_format: shading.vertex_format,
             state: faces | state,
@@ -269,7 +270,8 @@ pub fn key_of(shading: DrawKey, custom_sways: bool, webgl2: bool) -> Option<(Dra
                 | permutation::INSTANCE_INDEX
                 | permutation::MORPH
                 | permutation::VERTEX_COLOR
-                | permutation::ALPHA_MASK),
+                | permutation::ALPHA_MASK
+                | permutation::CARDS),
         vertex_format: shading.vertex_format,
         state: faces | state,
         bias,

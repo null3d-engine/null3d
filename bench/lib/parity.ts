@@ -475,8 +475,17 @@ const NO_TONE = 'tone=none';
  * limits, and the toy car's glossy trim, glass and coat take it too.
  */
 const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
-	ktx2: 0.14,
-	'transmission-mask': ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
+	// The centered fade shows its half-pixel edge on the lamp's masked glass: 0.152 to 0.218% of
+	// the pixels differ, and compatibility mode takes the larger share.
+	ktx2: 0.24,
+	// The centered fade is the engine's default, and these models' masked surfaces show its
+	// half-pixel edge against three.js's ramp: 0.14 to 0.27% of the alpha-modes model's pixels
+	// differ, 0.44% of the transmission-mask model's and 0.253% of the interpolation test's masked
+	// sphere. The limits sit above those shares; a future loader option can give a comparison
+	// scene three.js's ramp instead.
+	'alpha-modes': 0.35,
+	'transmission-mask': 0.6,
+	'texture-linear-interpolation': 0.3,
 	clearcoat: 0.15,
 	'metal-rough': SPECULAR_AA_LIMITS['gltf-metal-rough'],
 	specular: SPECULAR_AA_LIMITS['gltf-specular'],
@@ -498,16 +507,15 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The shared lit shader's
  * two-level light map changes every lit material's compiled shader, and the lamp has no light map
  * of its own: its explicit level-0 radiance sample shifts SwiftShader's edge rounding on the
- * masked glass. The scene measures 0.147% in compatibility mode under SwiftShader and 0.148% on a
- * Mac's GPU, against the 0.120% and 0.093% by which three.js's two renderers differ, so its
- * compatibility limit is 0.16%. Its difference is fine marks on the same rim, beads and glass
- * edges, and the pictures look the same.
+ * masked glass. The lamp measures 0.218% in compatibility mode under SwiftShader and 0.185% on the
+ * other tiers, against the 0.120% by which three.js's two renderers differ. The scene's own limit
+ * covers that share, so it keeps no limit for its compatibility tier alone. Its difference is fine
+ * marks on the same rim, beads and glass edges, and the pictures look the same.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
 	'meshopt-ext': 0.5,
 	clearcoat: 0.3,
-	ktx2: 0.16,
 };
 
 /**

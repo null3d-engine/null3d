@@ -95,11 +95,25 @@ export function fillTrees(batch: Batch, trees: readonly Tree[], first = 0): void
 	batch.markDirty(first, trees.length);
 }
 
+/** Sizes each far card's quad by its tree, in the atlas picture's proportions. */
+export function sizeCards(
+	batch: Batch,
+	trees: readonly Tree[],
+	size: readonly [number, number],
+): void {
+	for (const [k, tree] of trees.entries())
+		batch.scales.set([tree.scale * size[0], tree.scale * size[1], 1], k * 3);
+	batch.markDirty(0, trees.length);
+}
+
 /** A copy's transform, column-major: moved to the tree, turned about y and scaled. */
 export function place({ x, y, z, turn, scale }: Tree): number[] {
 	const [c, s] = [Math.cos(turn) * scale, Math.sin(turn) * scale];
 	return [c, 0, -s, 0, 0, scale, 0, 0, s, 0, c, 0, x, y, z, 1];
 }
+
+/** The pine's roughness, which its meshes and its cards light with. */
+export const PINE_ROUGHNESS = 0.9;
 
 /** The texels on each side of an atlas cell, and the cells of the atlas. */
 const TEXELS = 64;
@@ -118,6 +132,8 @@ export function impostorAtlases(): {
 	size: readonly [number, number];
 	room: number;
 	depth: number;
+	offset: readonly [number, number, number];
+	roughness: number;
 } {
 	const arrays = pineArrays(0);
 	const bounds = boundsOf(arrays.positions);
@@ -131,6 +147,7 @@ export function impostorAtlases(): {
 				indices: arrays.indices,
 				// The near material draws both sides, so the bake does too.
 				doubleSided: true,
+				roughness: PINE_ROUGHNESS,
 			},
 		],
 		min: bounds.min,
@@ -143,6 +160,8 @@ export function impostorAtlases(): {
 		size: bake.size,
 		room: bake.room,
 		depth: bake.depth,
+		offset: bake.offset,
+		roughness: bake.roughness,
 	};
 }
 

@@ -20,7 +20,7 @@ interface NpmMeshopt {
 }
 
 /** The levels that the asset tool's planner gives in this process, through the npm package. */
-export async function nodeLevels(arrays: LevelArrays, cards: boolean, maxLevels: number) {
+export async function nodeLevels(arrays: LevelArrays, maxLevels: number) {
 	const { meshoptPackage } = await import('../../tools/lib/meshopt-wasm.ts');
 	const { MeshoptEncoder, MeshoptSimplifier } = (await import(
 		pathToFileURL(join(meshoptPackage(), 'index.js')).href
@@ -53,7 +53,6 @@ export async function nodeLevels(arrays: LevelArrays, cards: boolean, maxLevels:
 		},
 		false,
 		side,
-		cards,
 	);
 	return planner.planMeshLevels(
 		meshopt,

@@ -168,6 +168,9 @@ enable draw_index;
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish, finish_exposed_material, finish_material, fogged, fragment_color}
 #import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
 #import null3d::mesh::{relative_position, world_normal}
+#ifdef CARDS
+#import null3d::mesh::{thinned}
+#endif
 #ifndef DECAL
 #import null3d::probes::{has_probes, probe_light}
 #endif
@@ -918,6 +921,9 @@ struct VertexIn {
 #endif
 #ifdef CUSTOM_TARGET
     /// The four-number record of a generated mesh, which a vertex offset reads.
+    @location(8) vertex_record: vec4f,
+#else ifdef CARDS
+    /// The vertex record, which holds each leaf card's anchor and rank.
     @location(8) vertex_record: vec4f,
 #endif
 }
@@ -1687,7 +1693,9 @@ fn vertex_input(v: VertexIn, position: vec3f, normal: vec3f, ids: vec2u) -> Vert
     var input: VertexInput;
     input.position = position;
     input.normal = normal;
+#ifdef UV0
     input.uv = mesh_uv(v.uv0);
+#endif
 #ifdef CUSTOM_UV1
     input.uv1 = mesh_second_uv(v.uv1);
 #endif
@@ -1774,7 +1782,11 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
 #ifdef CUSTOM_TEXTURES
     load_custom_texture_layers(found.material);
 #endif
+#ifdef CARDS
+    let position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let position = mesh_position(v.position);
+#endif
     let input = vertex_input(v, position, v.normal, ids);
     let now = relative_position(found, position + vertexOffset(input));
     frame.time = motion_block.last_clock.x;
@@ -1948,7 +1960,11 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     let rest_normal = rest.normal;
     let rest_tangent = rest.tangent;
 #else
+#ifdef CARDS
+    let rest_position = thinned(i, mesh_position(v.position), v.vertex_record);
+#else
     let rest_position = mesh_position(v.position);
+#endif
     let rest_normal = v.normal;
     let rest_tangent = source_tangent;
 #endif
@@ -2728,7 +2744,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w);
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
     if coverage <= 0.0 {
         discard;
     }
@@ -2848,7 +2864,7 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    let coverage = alpha_coverage(s.alpha, fwidth(s.alpha), material_row.emissive.w);
+    let coverage = alpha_coverage(s.alpha, fwidth(s.alpha), material_row.emissive.w, material_row.coverage_shift);
     if coverage <= 0.0 {
         discard;
     }
@@ -3141,7 +3157,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
         discard;
     }
 #else ifdef ALPHA_COVERAGE
-    if alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w) < 1.0 {
+    if alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0 {
         discard;
     }
 #else ifdef ALPHA_MASK

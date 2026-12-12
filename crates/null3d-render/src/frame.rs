@@ -18,7 +18,7 @@ use null3d_core::handle::Handle;
 use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::JobSystem;
 use null3d_core::layers::ALL_LAYERS;
-use null3d_core::levels::{FADE_BAND, LevelRule, LightLens, MEASURED_FADE_FROM, Switch};
+use null3d_core::levels::{Card, FADE_BAND, LevelRule, LightLens, MEASURED_FADE_FROM, Switch};
 use null3d_core::lights::{
     AUTO_FALLBACK, FillLight, LightShadow, LightTable, LightView, MAX_FILL_DIRECTIONAL_LIGHTS,
     SunShadow, VisibleLight, farthest_receiver_distance, ladder_distance,
@@ -1442,6 +1442,10 @@ pub struct LevelQuality {
     /// patches draw in that map's view, and the size below which a caster draws nothing there. 0
     /// draws every caster's base level and finest patches.
     pub shadow_threshold: f32,
+    /// The size in pixels of a median leaf card at which a mesh of leaf cards starts to thin its
+    /// cards, in every view, times the quality's own threshold, which the governor's raise leaves
+    /// out. 0 keeps every card.
+    pub card_pixels: f32,
     /// True when a source's distance band fades at each edge. A level's own hand-over fades
     /// where the level says so, whatever this setting.
     pub distance_bands: bool,
@@ -1463,6 +1467,7 @@ impl Default for LevelQuality {
         Self {
             threshold: 1.0,
             shadow_threshold: 1.0,
+            card_pixels: 0.0,
             distance_bands: true,
             governed: false,
         }
@@ -2832,6 +2837,21 @@ impl SceneSettings {
         Ok(())
     }
 
+    /// Makes the live mesh with engine id `base`, whose vertex record holds its leaf cards, thin
+    /// them with distance as `card` says, or stop with [`Card::NONE`]. The mesh and its levels
+    /// grow their bounding spheres to hold every card wherever thinning puts it. Returns whether
+    /// the thinning changed, which the frame builders take when the scene's structure changes
+    /// next, or `None` for a mesh that is not live or whose format has no cards.
+    pub fn set_mesh_card(&mut self, base: u32, card: Card) -> Option<bool> {
+        let mesh = base.checked_sub(1)?;
+        if card.on() {
+            self.meshes.grow_for_cards(mesh, card.floor)?;
+        } else {
+            self.meshes.mesh(mesh)?;
+        }
+        Some(self.levels.set_card(base, card))
+    }
+
     /// Takes the levels away from the meshes that are no longer live, and from the meshes whose
     /// levels name one, and stops the watches of the staged levels that are gone.
     pub(crate) fn forget_removed_levels(&mut self) {
@@ -3001,23 +3021,31 @@ impl SceneSettings {
 
     /// The rule by which shadow view `view` picks its casters' levels and patches in its own texels:
     /// a cascade of `shadow`'s, or a tile of `tiles`'. `None` for a view that is neither, or a
-    /// tile that does not draw in the frame.
-    pub(crate) fn shadow_rule(
+    /// tile that does not draw in the frame. A cascade keeps the camera's share, so its cached
+    /// depth thins as the leaves the camera sees do. A tile keeps its depth while the camera moves,
+    /// so its casters thin by the tile's own texels: a share that follows the camera would go stale
+    /// there.
+    pub fn shadow_rule(
         &self,
         view: ViewId,
         shadow: Option<&crate::shadows::ShadowFrame>,
         tiles: &crate::shadow_tiles::ShadowTiles,
         canvas: (u32, u32),
     ) -> Option<LevelRule> {
-        let lens = match (view.cascade_index(), view.tile_index()) {
+        match (view.cascade_index(), view.tile_index()) {
             (Some(cascade), _) => {
                 let shadow = shadow.filter(|shadow| cascade < shadow.cascades.count)?;
-                shadow.lens(cascade)
+                Some(self.shadow_level_view(canvas, shadow.lens(cascade)))
             }
-            (None, Some(tile)) => tiles.lens(tile)?,
-            (None, None) => return None,
-        };
-        Some(self.shadow_level_view(canvas, lens))
+            (None, Some(tile)) => {
+                let lens = tiles.lens(tile)?;
+                Some(
+                    self.shadow_level_view(canvas, lens)
+                        .with_light_cards(lens, self.level_quality.card_pixels),
+                )
+            }
+            (None, None) => None,
+        }
     }
 
     /// The level inputs of a view drawn from `view`'s camera with `threshold` and `band`.
@@ -3038,6 +3066,7 @@ impl SceneSettings {
         let p11 = lens.projection(width as f32 / height.max(1) as f32)[5];
         let orthographic = matches!(lens, Lens::Orthographic(_));
         LevelRule::new(height as f32, p11, orthographic, threshold, band)
+            .with_cards(height as f32, self.level_quality.card_pixels)
     }
 
     pub fn meshes(&self) -> &MeshStorage {
@@ -4224,7 +4253,7 @@ impl SceneSettings {
                 template: pipeline.template,
                 permutation: permutation
                     | permutation::CASTER
-                    | (pipeline.permutation & permutation::ROW_VALUES)
+                    | (pipeline.permutation & (permutation::ROW_VALUES | permutation::CARDS))
                     | mask,
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
@@ -4250,6 +4279,8 @@ impl SceneSettings {
         }
         let mut template = template::SHADOW_DEPTH;
         let mut group = 0;
+        // A caster of leaf cards thins its cards as the camera's view does.
+        permutation |= pipeline.permutation & permutation::CARDS;
         let masked = pipeline.permutation & permutation::ALPHA_MASK != 0;
         if masked && cuts_shadows(pipeline.template) {
             permutation |= permutation::ALPHA_MASK
@@ -4544,29 +4575,32 @@ impl SceneSettings {
         let bumped = shading == Shading::StandardMaps && !wireframe && self.materials.bumps(id);
         let parallax = displaced && self.draws_parallax(id);
         let bit = |on: bool, bit: u32| if on { bit } else { 0 };
-        let key = ((format & needs) == needs).then_some(DrawKey {
-            template: shading.template(),
-            permutation: bit(base_color && vertex_colors, permutation::VERTEX_COLOR)
-                | bit(masked, permutation::ALPHA_MASK)
-                | bit(hashed, permutation::ALPHA_HASH)
-                | bit(tangents, permutation::VERTEX_TANGENT)
-                | bit(transmits, permutation::TRANSMISSION)
-                | bit(rows, permutation::ROW_VALUES)
-                | bit(translucent, permutation::TRANSLUCENCY)
-                | bit(layers, permutation::COAT_SHEEN)
-                | bit(bumped, permutation::BUMP)
-                | bit(displaced, permutation::DISPLACEMENT)
-                | bit(parallax, permutation::PARALLAX),
-            vertex_format: format,
-            state: bit(has(feature::DOUBLE_SIDED), state_flags::CULL_NONE)
-                | bit(wireframe, state_flags::LINE_LIST)
-                | bit(has(feature::NO_DEPTH_WRITE), state_flags::NO_DEPTH_WRITE)
-                | bit(has(feature::NO_DEPTH_TEST), state_flags::NO_DEPTH_TEST)
-                | bit(has(feature::NO_COLOR_WRITE), state_flags::NO_COLOR_WRITE)
-                | bit(covers, state_flags::ALPHA_TO_COVERAGE)
-                | blend_state(features),
-            bias: self.materials.depth_bias(id),
-        });
+        let key = ((format & needs) == needs)
+            .then_some(DrawKey {
+                template: shading.template(),
+                permutation: bit(cards_of(shading, format), permutation::CARDS)
+                    | bit(base_color && vertex_colors, permutation::VERTEX_COLOR)
+                    | bit(masked, permutation::ALPHA_MASK)
+                    | bit(hashed, permutation::ALPHA_HASH)
+                    | bit(tangents, permutation::VERTEX_TANGENT)
+                    | bit(transmits, permutation::TRANSMISSION)
+                    | bit(rows, permutation::ROW_VALUES)
+                    | bit(translucent, permutation::TRANSLUCENCY)
+                    | bit(layers, permutation::COAT_SHEEN)
+                    | bit(bumped, permutation::BUMP)
+                    | bit(displaced, permutation::DISPLACEMENT)
+                    | bit(parallax, permutation::PARALLAX),
+                vertex_format: format,
+                state: bit(has(feature::DOUBLE_SIDED), state_flags::CULL_NONE)
+                    | bit(wireframe, state_flags::LINE_LIST)
+                    | bit(has(feature::NO_DEPTH_WRITE), state_flags::NO_DEPTH_WRITE)
+                    | bit(has(feature::NO_DEPTH_TEST), state_flags::NO_DEPTH_TEST)
+                    | bit(has(feature::NO_COLOR_WRITE), state_flags::NO_COLOR_WRITE)
+                    | bit(covers, state_flags::ALPHA_TO_COVERAGE)
+                    | blend_state(features),
+                bias: self.materials.depth_bias(id),
+            })
+            .map(without_unbuilt_cards);
         let light_map = if self.debug_view.shows_light_maps() {
             self.light_map_use(id, shading, format, layers)
         } else {
@@ -5091,6 +5125,37 @@ const fn cuts_shadows(template: u32) -> bool {
             | template::INSTANCED_UNLIT
             | template::INSTANCED_UNLIT_MAP
     )
+}
+
+/// True when a pair of `shading` on a mesh of vertex format `format` thins the mesh's leaf cards:
+/// the mesh's vertex record holds them, and the shading is one of the engine's mesh templates of
+/// the standard and unlit materials, or a custom material built from the standard material's
+/// template, whose vertex stage is the engine's. A whole shader of the sketch's places its own
+/// vertices, and a custom material whose vertex offset reads the vertex record reads it as its own
+/// data, so both draw every card.
+const fn cards_of(shading: Shading, format: u32) -> bool {
+    format & vertex::CARDS != 0
+        && match shading {
+            Shading::Lit | Shading::StandardMaps | Shading::Unlit | Shading::UnlitMap => true,
+            Shading::Custom(custom) => custom.row_values && custom.attributes & vertex::MORPH == 0,
+            _ => false,
+        }
+}
+
+/// The key without its CARDS bit where the pair's other bits have no CARDS build, or where it
+/// blends: the transparent pass culls and sorts its rows on the job workers, which give no share of
+/// the cards. Such a pair draws its mesh's cards whole, and its mesh's card levels stay unpicked.
+const fn without_unbuilt_cards(key: DrawKey) -> DrawKey {
+    if key.permutation & permutation::CARDS != 0
+        && (key.sorts() || !permutation::buildable(key.permutation))
+    {
+        DrawKey {
+            permutation: key.permutation & !permutation::CARDS,
+            ..key
+        }
+    } else {
+        key
+    }
 }
 
 /// True for the shadings whose masked builds test alpha by alpha to coverage's fade or by the

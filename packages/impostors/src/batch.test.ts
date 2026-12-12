@@ -7,14 +7,19 @@ import { encodeImpostorSurface } from './surface';
 /** A stand-in for the engine's instance batch: its row arrays, and the ranges marked dirty. */
 function fakeBatch(count: number) {
 	const marks: [number, number][] = [];
+	const radii: number[] = [];
 	return {
 		count,
 		positions: new Float32Array(count * 3),
 		scales: new Float32Array(count * 3),
 		values: new Float32Array(count * 4),
 		marks,
+		radii,
 		markDirty(start = 0, rows = count - start) {
 			marks.push([start, rows]);
+		},
+		setBoundingRadius(radius: number) {
+			radii.push(radius);
 		},
 		destroy() {},
 	};
@@ -26,7 +31,9 @@ function fakeContext(count: number) {
 	const seen: {
 		quad?: MeshArrays;
 		uniformCells?: readonly number[];
+		uniformOffset?: readonly number[];
 		alphaMode?: string;
+		alphaToCoverage?: boolean | string;
 		castsStill?: boolean;
 		doubleSided?: boolean;
 		instances?: Record<string, unknown>;
@@ -41,13 +48,16 @@ function fakeContext(count: number) {
 		} as unknown as ImpostorContext['scene'],
 		materials: {
 			shader: (options: {
-				uniforms?: { cells?: readonly number[] };
+				uniforms?: { cells?: readonly number[]; offset?: readonly number[] };
 				alphaMode?: string;
+				alphaToCoverage?: boolean | string;
 				castsStill?: boolean;
 				doubleSided?: boolean;
 			}) => {
 				seen.uniformCells = options.uniforms?.cells;
+				seen.uniformOffset = options.uniforms?.offset;
 				seen.alphaMode = options.alphaMode;
+				seen.alphaToCoverage = options.alphaToCoverage;
 				seen.castsStill = options.castsStill;
 				seen.doubleSided = options.doubleSided;
 				return {
@@ -75,6 +85,7 @@ function cardsOf(
 	atlas: OctahedralAtlas = ATLAS,
 	turn?: readonly number[],
 	castsStill?: boolean,
+	more: { depth?: number; room?: number; offset?: readonly [number, number, number] } = {},
 ) {
 	const { ctx, batch, seen } = fakeContext(positions.length / 3);
 	const cards = createImpostors(ctx, {
@@ -85,6 +96,7 @@ function cardsOf(
 		size: [2, 3],
 		...(turn !== undefined && { turn }),
 		...(castsStill !== undefined && { castsStill }),
+		...more,
 	});
 	return { cards, batch, seen };
 }
@@ -101,14 +113,53 @@ describe('createImpostors', () => {
 
 	test("gives the material the atlas's cells and the mask that a bake needs", () => {
 		const { seen } = cardsOf([0, 0, 0]);
-		// The card's width spans the stored depth, so it places the card's shadow lookup, and the
-		// three nearest views blend until a sketch asks for one.
-		expect(seen.uniformCells).toEqual([3, 3, 0, 2]);
+		// The card's width spans the stored depth, as a share of its height, so it places the
+		// card's shadow lookup, and the three nearest views blend until a sketch asks for one.
+		expect(seen.uniformCells).toEqual([3, 3, 0, 2 / 3]);
 		expect(seen.alphaMode).toBe('mask');
+		// A far card's alpha changes within each pixel, so its fade centers on the cutoff and keeps
+		// the card's cover as it shrinks.
+		expect(seen.alphaToCoverage).toBe('centered');
 		expect(seen.castsStill).toBe(true);
 		// A card is one flat quad: a single-sided one would be culled whole by the shadow pass,
 		// whose casters draw with front faces culled.
 		expect(seen.doubleSided).toBe(true);
+	});
+
+	test('scales the stored depth with each card, as a share of the height of `size`', () => {
+		// A card that `batch.scales` makes ten times taller than `size` reads its shadows ten
+		// times as deep: the shader multiplies the share by the card's own height.
+		const { seen } = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { depth: 6 });
+		expect(seen.uniformCells?.[3]).toBe(2);
+	});
+
+	test('places the picture where the bake centred it, as a share of the card', () => {
+		// The default centres the picture halfway up the card, as a painted picture stands.
+		const flat = cardsOf([0, 0, 0]);
+		expect(flat.seen.uniformOffset).toEqual([0, 0.5, 0, 0]);
+		// A bake's offset is in its own world units, which the shader scales with each card.
+		const moved = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { offset: [1, 2, 3] });
+		expect(moved.seen.uniformOffset).toEqual([1 / 2, 2 / 3, 3 / 2, 0]);
+	});
+
+	test("grows each card's culling sphere to its picture's reach from the origin", () => {
+		// A picture as tall as the card reaches its corners from the quad's middle, half its height
+		// up: the sphere about the origin holds that.
+		const flat = cardsOf([0, 0, 0]);
+		const reach = (room: number) => 0.5 * 3 + 0.5 * Math.hypot(2, 3 * room);
+		expect((flat.batch.radii[0] as number) * 3).toBeCloseTo(reach(1), 6);
+		// A bake's picture leaves room for the object from every view, so it reaches below the
+		// origin and, seen from above, out along the ground: the sphere grows with it.
+		const tall = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { room: 1.8 });
+		expect((tall.batch.radii[0] as number) * 3).toBeCloseTo(reach(1.8), 6);
+		expect(tall.batch.radii).toHaveLength(1);
+		// A picture centred off the origin reaches farther still, by the offset's own length.
+		const offset = [1, 2, 3] as const;
+		const moved = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { room: 1.8, offset });
+		expect((moved.batch.radii[0] as number) * 3).toBeCloseTo(
+			Math.hypot(...offset) + 0.5 * Math.hypot(2, 3 * 1.8),
+			6,
+		);
 	});
 
 	test('makes the card quad without levels of its own', () => {
@@ -124,9 +175,9 @@ describe('createImpostors', () => {
 	test('draws the nearest view alone when a sketch asks for one', () => {
 		const { cards, seen } = cardsOf([0, 0, 0]);
 		cards.setViews(1);
-		expect(seen.setCells).toEqual([3, 3, 1, 2]);
+		expect(seen.setCells).toEqual([3, 3, 1, 2 / 3]);
 		cards.setViews(3);
-		expect(seen.setCells).toEqual([3, 3, 0, 2]);
+		expect(seen.setCells).toEqual([3, 3, 0, 2 / 3]);
 		expect(() => cards.setViews(2 as 1)).toThrow(RangeError);
 	});
 

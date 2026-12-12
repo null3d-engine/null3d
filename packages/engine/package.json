@@ -79,6 +79,10 @@
 			"types": "./levels/pieces.d.ts",
 			"default": "./levels/pieces.js"
 		},
+		"./cards-planner": {
+			"types": "./levels/cards.d.ts",
+			"default": "./levels/cards.js"
+		},
 		"./light-map-stats": {
 			"types": "./baked-light/stats.d.ts",
 			"default": "./baked-light/stats.js"

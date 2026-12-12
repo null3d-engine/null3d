@@ -7,16 +7,54 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 import { writePng } from '../../../packages/cli/src/png.js';
+import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/** The views that one plant's atlas holds: a five by five octahedral grid, its widest gap 42.5 degrees. */
+/**
+ * The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant.
+ * A seven by seven grid at the same atlas size was tried and moved the card's per-height wobble
+ * between cameras without lowering it, so the grid stays five by five and keeps the sharper
+ * picture: 128 texels a view rather than 91.
+ */
 export const VIEWS = 25;
 /**
- * The texels on each side of one view's cell. A plant's card reaches about 140 to 215 pixels at its
- * hand-over, and this gives about 0.6 to 1.5 texels for each of those pixels.
+ * The texels on each side of one view's cell. A plant's card stands about 40 pixels tall at its
+ * hand-over, so this keeps several texels for each of those pixels.
  */
 export const TEXELS = 128;
+/**
+ * The samples on each side of a texel. A leaf is a few centimetres across and a texel some ten
+ * centimetres, so each texel keeps the share of the crown that covers it, as the mesh's own
+ * filtered leaves draw it at the hand-over, instead of one leaf or one gap.
+ */
+export const SAMPLES = 4;
+/**
+ * The strength of the crown's own shading that the bake adds to the colour, from 0 to 1. A flat card
+ * carries no inner crown shading, so its middle reads lighter than the mesh's; the bake darkens each
+ * texel by the share of the sky above it that the crown blocks, and this strength is how much of
+ * that shading the card shows.
+ */
+export const OCCLUSION = 0.7;
+/**
+ * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
+ * within half its radius of the middle, so a longer reach would read the trunk and the far side of
+ * the crown as shelter.
+ */
+export const OCCLUSION_REACH = 0.5;
+
+/**
+ * The screen that the cards are baked for: the island camera's field of view and a 1080-pixel
+ * view. The hand-over itself follows the drawn view, so it lands at the same plant size on any
+ * screen and the one baked card serves every preset.
+ */
+const DESIGN_FOV = 45;
+const DESIGN_PIXELS = 1080;
+/**
+ * The height on the screen at which a plant hands its mesh over to its card. The bake stores the
+ * crown and the map level that the mesh shows at this size, where the card's flatness cannot show.
+ */
+export const HAND_OVER_PIXELS = 40;
 
 /** The file name of a plant's colour atlas, and of its surface atlas. */
 export const colorName = (kind: string): string => `${kind}-card-color.png`;
@@ -47,7 +85,7 @@ interface Gltf {
 		alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
 		alphaCutoff?: number;
 		doubleSided?: boolean;
-		pbrMetallicRoughness?: { baseColorTexture?: { index: number } };
+		pbrMetallicRoughness?: { baseColorTexture?: { index: number }; roughnessFactor?: number };
 	}[];
 	textures?: { source?: number }[];
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
@@ -264,9 +302,9 @@ function coverageOf(picture: { width: number; height: number; data: Uint8Array }
 }
 
 /**
- * The plants of a model: the leaves part and the wood part that draw just before the far card takes
- * over, by the plant's name. That is the coarsest level that the scene draws: a card replaces the
- * last level before its hand-over, so the card's silhouette matches the mesh that it takes from.
+ * The plants of a model: each one's full leaves part and wood part, by the plant's name. The lower
+ * levels draw the same crown with fewer cards, so a card baked from the full plant matches the mesh
+ * that it takes over from at every preset.
  */
 function plantsOf(json: Gltf): Map<string, { leaves: number; wood: number }> {
 	const plants = new Map<string, { leaves: number; wood: number }>();
@@ -279,9 +317,8 @@ function plantsOf(json: Gltf): Map<string, { leaves: number; wood: number }> {
 			.map((name) => name.slice(0, name.lastIndexOf('-')))
 			.filter((name) => byName.has(`${name}-leaves`) && byName.has(`${name}-wood`)),
 	)) {
-		// The coarsest level that the scene draws, the second level of the file.
-		const leaves = byName.get(`${kind}-leaves-1`) ?? byName.get(`${kind}-leaves`);
-		const wood = byName.get(`${kind}-wood-1`) ?? byName.get(`${kind}-wood`);
+		const leaves = byName.get(`${kind}-leaves`);
+		const wood = byName.get(`${kind}-wood`);
 		if (leaves !== undefined && wood !== undefined) plants.set(kind, { leaves, wood });
 	}
 	return plants;
@@ -302,6 +339,7 @@ function partOf(
 	coverage: ImpostorBakeMap | undefined;
 	alphaCutoff: number | undefined;
 	doubleSided: boolean;
+	roughness: number;
 } {
 	const node = json.nodes?.[nodeIndex];
 	const primitive = json.meshes?.[node?.mesh ?? -1]?.primitives[0];
@@ -334,6 +372,7 @@ function partOf(
 		coverage: cutOut && picture ? coverageOf(picture) : undefined,
 		alphaCutoff: cutOut ? (material?.alphaCutoff ?? 0.5) : undefined,
 		doubleSided: material?.doubleSided === true,
+		roughness: material?.pbrMetallicRoughness?.roughnessFactor ?? 1,
 	};
 }
 
@@ -361,13 +400,16 @@ function boundsOf(...lists: readonly Float32Array[]): {
 	return { min, max };
 }
 
-/** What a plant's bake gave: the card's size, its room and the two pictures' files. */
+/** What a plant's bake gave: the card's size, its room, its hand-over and the pictures' files. */
 export interface BakedCard {
 	readonly kind: string;
 	readonly seconds: number;
+	readonly distance: number;
 	readonly size: readonly [number, number];
 	readonly room: number;
 	readonly depth: number;
+	readonly offset: readonly [number, number, number];
+	readonly roughness: number;
 	readonly color: string;
 	readonly surface: string;
 	readonly textureBytes: number;
@@ -377,9 +419,64 @@ export interface BakedCard {
 export const cardsName = (model: string): string => `${model}-cards.json`;
 
 /**
- * Bakes each plant of a raw Blender model from its own leaves and wood, and writes the two atlases
- * and the cards' figures into `out`. A plant is drawn from its full leaves level, which the card can
- * stand for at Medium, so the card matches the most detailed mesh that a hand-over can leave behind.
+ * The distance at which a plant `top` meters tall covers {@link HAND_OVER_PIXELS} pixels of the
+ * design view, by the impostors package's own hand-over rule: the swap lands at one screen size
+ * whatever the plant and the screen.
+ */
+function handOverOf(top: number): number {
+	return (top * DESIGN_PIXELS) / (2 * Math.tan((DESIGN_FOV * Math.PI) / 360) * HAND_OVER_PIXELS);
+}
+
+/**
+ * The share of the leaves' cards that the mesh keeps at `distance`, by the engine's rule: the
+ * square of the distance at which a median card covers the quality setting's pixels, over the
+ * distance, from the plan's floor up to 1.
+ */
+function keepShare(plan: { size: number; floor: number }, distance: number): number {
+	const cards = DESIGN_PIXELS / Math.tan((DESIGN_FOV * Math.PI) / 360) / (2 * CARD_PIXELS);
+	const ratio = (plan.size * cards) / distance;
+	return Math.min(1, Math.max(plan.floor, ratio * ratio));
+}
+
+/**
+ * The smaller texture level that a part's map reaches at `distance`, where its texels cover a
+ * screen pixel: the map's texels for a meter of its surface, over the meters that a pixel spans.
+ */
+function mapMip(part: ReturnType<typeof partOf>, distance: number): number {
+	const map = part.color;
+	const uvs = part.uvs;
+	if (!map || !uvs) return 0;
+	const { positions, indices } = part;
+	let world = 0;
+	let texels = 0;
+	for (let t = 0; t < indices.length; t += 3) {
+		const [a, b, c] = [indices[t] as number, indices[t + 1] as number, indices[t + 2] as number];
+		const ab = [0, 1, 2].map(
+			(k) => (positions[b * 3 + k] as number) - (positions[a * 3 + k] as number),
+		);
+		const ac = [0, 1, 2].map(
+			(k) => (positions[c * 3 + k] as number) - (positions[a * 3 + k] as number),
+		);
+		const crossX = (ab[1] as number) * (ac[2] as number) - (ab[2] as number) * (ac[1] as number);
+		const crossY = (ab[2] as number) * (ac[0] as number) - (ab[0] as number) * (ac[2] as number);
+		const crossZ = (ab[0] as number) * (ac[1] as number) - (ab[1] as number) * (ac[0] as number);
+		world += Math.hypot(crossX, crossY, crossZ) / 2;
+		const u = (uvs[b * 2] as number) - (uvs[a * 2] as number);
+		const v = (uvs[b * 2 + 1] as number) - (uvs[a * 2 + 1] as number);
+		const w = (uvs[c * 2] as number) - (uvs[a * 2] as number);
+		const z = (uvs[c * 2 + 1] as number) - (uvs[a * 2 + 1] as number);
+		texels += (Math.abs(u * z - w * v) / 2) * map.width * map.height;
+	}
+	const texelsPerMeter = Math.sqrt(texels / Math.max(world, 1e-12));
+	const metersPerPixel = (2 * distance * Math.tan((DESIGN_FOV * Math.PI) / 360)) / DESIGN_PIXELS;
+	return Math.max(0, Math.log2(texelsPerMeter * metersPerPixel));
+}
+
+/**
+ * Bakes each plant of a raw Blender model from its full leaves and wood, and writes the two atlases
+ * and the cards' figures into `out`. A plant's card is baked at the share of its leaf cards and the
+ * texture level that its mesh shows where it stands {@link HAND_OVER_PIXELS} pixels tall, so one
+ * card serves every screen and quality preset.
  */
 export async function bakeCards(rawGlb: string, out: string, model: string): Promise<BakedCard[]> {
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
@@ -388,18 +485,43 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 	const atlas = octahedralAtlas(VIEWS);
 	const figures: {
 		atlas: { columns: number; rows: number };
-		species: Record<string, { size: [number, number]; room: number; depth: number }>;
+		species: Record<
+			string,
+			{
+				size: [number, number];
+				room: number;
+				depth: number;
+				offset: [number, number, number];
+				roughness: number;
+			}
+		>;
 	} = { atlas, species: {} };
 	for (const [kind, nodes] of plants) {
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
 		const leaves = partOf(json, bin, nodes.leaves);
 		const wood = partOf(json, bin, nodes.wood);
 		const bounds = boundsOf(leaves.positions, wood.positions);
+		// The distance at which the plant stands the hand-over size in the design view, where its
+		// mesh hands over to its card.
+		const distance = handOverOf(bounds.max[1]);
+		// The leaves' card plan, so the bake can show the crown that the mesh shows where it hands
+		// over to the card. The plan is the engine's own, over the same positions.
+		const plan = planCards(leaves.positions, Uint32Array.from(leaves.indices));
+		const keep = plan ? keepShare(plan, distance) : 1;
+		const leafMip = mapMip(leaves, distance);
+		const woodMip = mapMip(wood, distance);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
 			atlas,
 			texels: TEXELS,
-			parts: [leaves, wood],
+			samples: SAMPLES,
+			parts: [
+				{ ...leaves, ...(plan && { records: plan.record }), mip: leafMip },
+				{ ...wood, mip: woodMip },
+			],
+			keep,
+			occlusion: OCCLUSION,
+			occlusionReach: OCCLUSION_REACH,
 			min: bounds.min,
 			max: bounds.max,
 		});
@@ -409,13 +531,22 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		writePng(color, bake.color);
 		writePng(surface, bake.surface);
 		const textureBytes = bake.color.width * bake.color.height * 8;
-		figures.species[kind] = { size: [...bake.size], room: bake.room, depth: bake.depth };
+		figures.species[kind] = {
+			size: [...bake.size],
+			room: bake.room,
+			depth: bake.depth,
+			offset: [...bake.offset],
+			roughness: bake.roughness,
+		};
 		made.push({
 			kind,
 			seconds,
+			distance,
 			size: bake.size,
 			room: bake.room,
 			depth: bake.depth,
+			offset: bake.offset,
+			roughness: bake.roughness,
 			color,
 			surface,
 			textureBytes,
@@ -424,6 +555,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 			`${kind} card: ${bake.color.width}x${bake.color.height} texels, ` +
 				`${(textureBytes / 1024 / 1024).toFixed(2)} MB of texture, card ` +
 				`${bake.size[0].toFixed(1)} x ${bake.size[1].toFixed(1)} m, room ${bake.room.toFixed(2)}, ` +
+				`hand-over ${distance.toFixed(1)} m, keep ${keep.toFixed(2)}, mip ${leafMip.toFixed(1)}, ` +
 				`baked in ${seconds.toFixed(2)} s`,
 		);
 	}

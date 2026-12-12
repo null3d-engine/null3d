@@ -80,12 +80,23 @@ export interface ImpostorOptions {
 	/** The layers every card is on, as a 32-bit mask. The default, 1, is layer 0. */
 	readonly layers?: number;
 	/**
-	 * The object's depth along a view, in world units: the distance that the surface atlas's stored
-	 * depth spans. A card that receives shadows reads them where that depth puts the surface that
-	 * it shows, rather than on its own plane, so its own cast does not fall on it. The default is
-	 * the card's width, the widest horizontal reach that the bake fits into it.
+	 * The object's depth along a view on a card of `size`, in world units: the distance that the
+	 * surface atlas's stored depth spans. A card that receives shadows reads them where that depth
+	 * puts the surface that it shows, rather than on its own plane, so its own cast does not fall
+	 * on it. A card that `batch.scales` makes taller or shorter than `size` scales its depth with
+	 * its height. Pass the bake's `depth` with the bake's `size`. The default is the card's width,
+	 * for a painted picture with no stored depth.
 	 */
 	readonly depth?: number;
+	/**
+	 * The middle of the object's bounds in its own frame, which every view's picture is centred on:
+	 * the bake's `offset`. The card moves its picture by that offset, turned about the world's up
+	 * by the card's turn and scaled with the card, so a crown that leans off its trunk or reaches
+	 * below the origin stands where its mesh does. Pass the bake's `offset` with the bake's `size`.
+	 * The default centres the picture halfway up the card, where a picture painted to fill its card
+	 * stands.
+	 */
+	readonly offset?: readonly [number, number, number];
 	/**
 	 * True makes the cards cast the sun's shadow, cut to the crown's shape that the bake stored. A
 	 * card batch that only casts draws on a layer that the light sees and no camera does, so it
@@ -196,15 +207,27 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		typeof options.size === 'number'
 			? [options.size, options.size]
 			: (options.size ?? [atlas.columns, atlas.rows]);
-	const depth = options.depth ?? width;
+	// The stored depth's span on a card one unit tall, which the shader scales by each card's height.
+	const depth = (options.depth ?? width) / height;
+	const room = options.room ?? 1;
+	// The picture's middle in the object's frame, as a share of the card's width and height, which
+	// the shader turns by each card's turn and scales with the card.
+	const offset = options.offset ?? [0, 0.5 * height, 0];
 	const material = ctx.materials.shader({
 		wgsl: cardsShader,
 		textures: { impostorColor: options.color, impostorSurface: options.surface },
 		uniforms: {
 			cells: [atlas.columns, atlas.rows, 0, depth],
-			picture: [options.room ?? 1, 0, 0, 0],
+			// The card's picture: how much taller it is than the object's top, and three values
+			// the shader does not read.
+			picture: [room, 0, 0, 0],
+			offset: [offset[0] / width, offset[1] / height, offset[2] / width, 0],
 		},
 		alphaMode: options.alphaMode ?? 'mask',
+		// A far card reads several texels a pixel, so its alpha changes within each pixel. A fade
+		// centered on the cutoff keeps the cover that the cut gives the card near, where a fade
+		// from the cutoff up thins the card as it shrinks.
+		alphaToCoverage: 'centered',
 		// A card is one flat quad, so a caster must draw it from either side: the shadow pass
 		// culls front faces of single-sided geometry and would drop the card whole.
 		doubleSided: true,
@@ -227,6 +250,14 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		...(options.castShadows === true && { castShadows: true }),
 		...(options.receiveShadows === true && { receiveShadows: true }),
 	});
+	// The quad's own sphere holds a picture as tall as the card. A picture with room reaches past
+	// it, below the origin and, seen from above, out along the ground, and a picture centred off
+	// the origin reaches farther still, so the sphere grows to the picture's reach from the origin,
+	// for cards of the batch's shape.
+	const radius =
+		(Math.hypot(offset[0], offset[1], offset[2]) + 0.5 * Math.hypot(width, room * height)) /
+		Math.max(width, height, 1);
+	batch.setBoundingRadius(radius);
 	batch.positions.set(positions);
 	const values = batch.values as Float32Array;
 	for (let i = 0; i < count; i++) {

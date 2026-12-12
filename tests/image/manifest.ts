@@ -1350,9 +1350,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { threshold: 0, maxDiffRatio: 0 },
 		swiftShaderTolerance: LEVEL_ROUNDING_TOLERANCE,
 	},
-	// The asset tool's leaf-card step: a tree from a file whose crown is a list of separate leaf
-	// cards. The first lower level keeps half of the cards and grows them about their middles, and
-	// a bias brings that switch near the camera, where the crown spans about 100 of the 640 pixels.
+	// The asset tool's leaf-card step: a tree from a file whose crown is a cut-out list of separate
+	// leaf cards. A low threshold thins the crown near the camera to about two fifths of its cards,
+	// which its first lower level draws, and the cards that stay grow to keep the crown's cover.
 	// Without the step the tool plans no level for the crown, because every card's edges are
 	// borders, which stay.
 	{
@@ -3939,6 +3939,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 				// compare with their own, so a real change still fails.
 				devices: ['linux'],
 			}),
+			// The rebuilt garden's leaves and the stream's mirror are fine detail that Linux
+			// Firefox's software renderer rounds on other pixels than a Mac's GPU does: 0.566 per
+			// cent of the pixels, past the device tolerance. Its pictures compare with their own,
+			// so a real change still fails. The Creek's other pictures keep the shared Mac set.
+			...(demo.name === 'creek' && { devices: ['linux'] }),
 			...(demo.group === 'Showcase' && { swiftShaderSwitches: ['preset=low'] }),
 			// The hero shadow is fine detail on one object, so its demo draws larger than the
 			// other demos, where the tile size's difference shows.
@@ -3987,6 +3992,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
+		// Linux Firefox's software renderer rounds the rebuilt garden's leaves and the softened
+		// mirror on other pixels than a Mac's GPU does: 0.979 per cent of them, past the device
+		// tolerance. It keeps its own reference, as the two Creek views beside it do.
+		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	{
@@ -3995,6 +4004,11 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 17,
 		swiftShaderSwitches: ['preset=low'],
+		// Linux Firefox's software renderer rounds the rebuilt garden's fine leaves and the
+		// softened mirror on other pixels, 0.800 per cent of them, past the device tolerance the
+		// other devices take against a Mac's picture. It keeps its own reference, as the close-up
+		// beside this one does.
+		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	// The Creek's water from just above the stream, looking along it, so its surface fills the

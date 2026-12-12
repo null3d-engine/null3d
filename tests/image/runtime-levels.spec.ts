@@ -53,7 +53,7 @@ for (const path of PATHS)
 			page,
 		}) => {
 			test.setTimeout(360_000);
-			expected ??= (await nodeLevels(bumpyGrid(CELLS), false, LOD_MAX_LEVELS)).map((level) => ({
+			expected ??= (await nodeLevels(bumpyGrid(CELLS), LOD_MAX_LEVELS)).map((level) => ({
 				triangles: (level.indices[0] as Uint32Array).length / 3,
 				hash: indicesHash(level.indices[0] as Uint32Array),
 				error: level.error,

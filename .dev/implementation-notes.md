@@ -1522,7 +1522,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,996 GLSL builds and 25,906 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 68,030 GLSL builds and 27,465 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1619,6 +1619,13 @@ An instance batch whose rows bring values takes its mask's own test, as a mesh w
 over the row bit, and `SAMPLE_MASK` adds its WebGPU builds beside them, where a multisampled target
 has no alpha. The light clusters' depth fit walks the slices by a compute pass of its own,
 `light_depth.wgsl`, which adds two WGSL builds.
+
+The leaf-card bit of [D-470](decisions/D-470-look-alike-leaf-card-levels.md), `CARDS`, joins every
+template that draws a camera's or a light's view of a mesh: the shading, the casters and the
+prepass, motion, picking, and the outline and tone masks, and the custom materials' builds. It takes
+the manifest from 63,156 GLSL and 24,226 WGSL builds to 68,030 and 27,465, adding 4,874 GLSL and
+3,239 WGSL builds. They load on the first use of a mesh whose cards thin, so no page without one
+downloads them.
 
 The moment transparency layer adds its builds in two parts ([D-261](decisions/D-261-moment-transparency.md)).
 Its moment pass is a variant of the six mesh templates that a blended surface draws through, so

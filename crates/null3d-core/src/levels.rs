@@ -54,6 +54,24 @@
 //!
 //! The frame builders keep a bucket per level, each with a [`LevelLink`]: the level's switch
 //! measure, the bucket of the next coarser level, and the level's fade bucket.
+//!
+//! A mesh of leaf cards thins its own cards with distance ([`Card`]). Its cards are ranked so that
+//! each leading share of them covers the crown evenly, and the vertex shaders draw a leading share
+//! of them, the keep share `k`, enlarged so the crown keeps its cover:
+//!
+//! ```text
+//! start: size × scale × cards / bias
+//! k:     clamp((start / distance)², floor, 1)
+//! ```
+//!
+//! `size` is the mesh's median card size, in the units of its positions, and `cards` is the
+//! camera's card factor ([`LevelRule::with_cards`]), so `start` is the distance at which a median
+//! card covers the quality's card size in pixels. `distance` is the camera's distance to the
+//! nearest point of the bounds, in every view, so a shadow thins as the leaves it falls from do,
+//! and the near side of a mesh that holds many plants never thins more than its own pixels allow.
+//! The mesh's levels are leading shares of its cards ([`Switch::Cards`]); each draws once the
+//! shader has shrunk every card past its share to nothing, and a copy that draws a level never
+//! keeps more of its cards than the level holds ([`LevelLink::card_share`]).
 
 /// The bucket of a link that names none.
 pub const NO_LINK: u32 = u32::MAX;
@@ -134,6 +152,10 @@ pub enum Switch {
     /// The share of the render's height that the bounds cover, from 0 to 1: the level draws while
     /// the bounds cover less than this, whatever the distance.
     Coverage = 2,
+    /// A leading share of a leaf-card mesh's cards: a size in the units of the base mesh's
+    /// positions, which switches as an error does at the camera's card factor, at the camera's
+    /// distance in every view ([`Card`]).
+    Cards = 3,
 }
 
 impl Switch {
@@ -143,6 +165,7 @@ impl Switch {
         match bits {
             1 => Switch::Distance,
             2 => Switch::Coverage,
+            3 => Switch::Cards,
             _ => Switch::Error,
         }
     }
@@ -184,8 +207,40 @@ impl Default for DrawRange {
     }
 }
 
+/// How a mesh of leaf cards thins its cards: the median size of a card, and the least share of the
+/// cards that draws. A mesh without cards has a size of 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Card {
+    /// The median size of a card, in the units of the mesh's positions, 0 for no cards.
+    pub size: f32,
+    /// The least share of the cards that draws, at any distance.
+    pub floor: f32,
+}
+
+impl Card {
+    /// No cards: the mesh draws whole.
+    pub const NONE: Card = Card {
+        size: 0.0,
+        floor: 1.0,
+    };
+
+    /// Cards that never thin, for a mesh whose vertices hold card records but no measured cards,
+    /// such as one whose plan has not arrived: each copy lists a card word whose share is 1, so a
+    /// build that reads the word draws every card whole.
+    pub const WHOLE: Card = Card {
+        size: 1.0,
+        floor: 1.0,
+    };
+
+    /// True for a mesh that thins its cards.
+    #[inline(always)]
+    pub fn on(&self) -> bool {
+        self.size > 0.0
+    }
+}
+
 /// A bucket's level of detail: the level's switch measure, the bucket of the next coarser level,
-/// and the level's fade bucket, each [`NO_LINK`] for none.
+/// and the level's fade bucket, each [`NO_LINK`] for none, and how the mesh thins its cards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelLink {
     /// The level's switch value, 0 for a base level.
@@ -196,6 +251,8 @@ pub struct LevelLink {
     pub next: u32,
     /// The level's fade bucket.
     pub fade: u32,
+    /// How the mesh thins its cards, [`Card::NONE`] for a mesh without.
+    pub card: Card,
 }
 
 impl LevelLink {
@@ -205,12 +262,34 @@ impl LevelLink {
         switch: Switch::Error,
         next: NO_LINK,
         fade: NO_LINK,
+        card: Card::NONE,
     };
 
     /// True when the bucket has a coarser level after it.
     #[inline(always)]
     pub fn has_next(&self) -> bool {
         self.next != NO_LINK
+    }
+
+    /// True when a source of the bucket must be read on its own: it picks a level, or it thins
+    /// its cards by its distance.
+    #[inline(always)]
+    pub fn picks(&self) -> bool {
+        self.has_next() || self.card.on()
+    }
+
+    /// The largest share of its mesh's cards that the bucket's level holds whole: the keep share
+    /// at the level's switch for a level of cards, 1 for any other level. A copy that draws the
+    /// level keeps no more than this, so a level that draws before its switch, as a staged file's
+    /// coarser level does while a finer one downloads, grows its cards to the crown's cover.
+    #[inline(always)]
+    pub fn card_share(&self) -> f32 {
+        if self.switch == Switch::Cards && self.value > 0.0 {
+            let share = self.card.size / self.value;
+            (share * share).min(1.0)
+        } else {
+            1.0
+        }
     }
 }
 
@@ -257,9 +336,10 @@ pub enum LightLens {
     },
 }
 
-/// The two distances that a view's rule compares for one bounding sphere: the camera's, which
-/// distance bands and levels given by a distance or by coverage read, and the one that errors and
-/// the hiding of small bounds read ([`Measure`]). In a camera's view the two are the same.
+/// The distances that a view's rule compares for one bounding sphere: the camera's, which
+/// distance bands and levels given by a distance or by coverage read, the one that errors and the
+/// hiding of small bounds read ([`Measure`]), and the camera's distance for leaf cards, which card
+/// levels and the keep share read in every view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Distances {
     /// The distance from the camera to the nearest point of the bounds, or 1 for an orthographic
@@ -267,15 +347,19 @@ pub struct Distances {
     pub camera: f32,
     /// The distance at which errors are compared.
     pub error: f32,
+    /// The camera's distance to the nearest point of the bounds, or 1 for an orthographic camera,
+    /// whose pixels do not shrink with distance: the distance by which leaf cards thin.
+    pub level: f32,
 }
 
 impl Distances {
-    /// Both distances times `k`.
+    /// Every distance times `k`.
     #[inline(always)]
     pub fn scaled(self, k: f32) -> Self {
         Self {
             camera: self.camera * k,
             error: self.error * k,
+            level: self.level * k,
         }
     }
 
@@ -285,17 +369,19 @@ impl Distances {
         match switch {
             Switch::Error => self.error,
             Switch::Distance | Switch::Coverage => self.camera,
+            Switch::Cards => self.level,
         }
     }
 }
 
 impl From<f32> for Distances {
-    /// One distance for both measures, as a camera's view compares them.
+    /// One distance for every measure, as a camera's view compares them.
     #[inline(always)]
     fn from(distance: f32) -> Self {
         Self {
             camera: distance,
             error: distance,
+            level: distance,
         }
     }
 }
@@ -317,6 +403,10 @@ pub struct LevelRule {
     pub band: f32,
     /// Where the view measures errors.
     pub measure: Measure,
+    /// The camera's card factor: its render height times `P[1][1]`, over twice the size in pixels
+    /// of a median card at which a mesh of leaf cards starts to thin, in every view, or 0 where
+    /// cards never thin ([`Card`]).
+    pub cards: f32,
 }
 
 /// The buckets that a source draws in a view: one level's bucket, or inside a fading band the fade
@@ -367,34 +457,37 @@ pub struct PickedEntry {
     pub fade: f32,
     /// True for a source that a levels view draws at its base bucket, marked hidden.
     pub hidden: bool,
+    /// True for an entry that takes two words of a view's list: the entry, then its fade value,
+    /// its level code or its card word.
+    pub pair: bool,
 }
 
 impl Picked {
     /// The buckets that this pick writes: one, two for a fading band, or the base bucket of a
-    /// hidden source in a levels view. Returns the entries, how many are used, and the words that
-    /// each takes in a view's list: one for a level without a band or a levels view, two otherwise.
-    /// The count pass, the place pass and the copy count all write their lists through this, so
-    /// one rule names the buckets and the words they take.
-    pub fn entries(&self, home: u32, codes: bool) -> ([PickedEntry; 2], usize, usize) {
+    /// hidden source in a levels view, and how many are used. Each entry says whether it takes two
+    /// words of a view's list in place of one: in a band's fade buckets, in a levels view, and in
+    /// a bucket that `thins` its cards. The count pass, the place pass and the copy count all write
+    /// their lists through this, so one rule names the buckets and the words they take.
+    pub fn entries(
+        &self,
+        home: u32,
+        codes: bool,
+        thins: impl Fn(u32) -> bool,
+    ) -> ([PickedEntry; 2], usize) {
         let fading = !matches!(self, Self::One(_));
-        let words = if codes || fading { 2 } else { 1 };
         let entry = |bucket, fade, hidden| PickedEntry {
             bucket,
             fade,
             hidden,
+            pair: codes || fading || thins(bucket),
         };
         match *self {
-            Self::One(bucket) => (
-                [entry(bucket, 0.0, false), PickedEntry::default()],
-                1,
-                words,
-            ),
+            Self::One(bucket) => ([entry(bucket, 0.0, false), PickedEntry::default()], 1),
             Self::Fade { new, old, t } => {
                 let (fade_new, fade_old) = fade_values(t);
                 (
                     [entry(new, fade_new, false), entry(old, fade_old, false)],
                     2,
-                    words,
                 )
             }
             Self::FadeIn { bucket, t } => (
@@ -403,11 +496,10 @@ impl Picked {
                     PickedEntry::default(),
                 ],
                 1,
-                words,
             ),
-            Self::FadeOut { old, t } => ([entry(old, -t, false), PickedEntry::default()], 1, words),
-            Self::Hidden if codes => ([entry(home, 0.0, true), PickedEntry::default()], 1, words),
-            Self::Hidden => ([PickedEntry::default(); 2], 0, words),
+            Self::FadeOut { old, t } => ([entry(old, -t, false), PickedEntry::default()], 1),
+            Self::Hidden if codes => ([entry(home, 0.0, true), PickedEntry::default()], 1),
+            Self::Hidden => ([PickedEntry::default(); 2], 0),
         }
     }
 }
@@ -433,7 +525,38 @@ impl LevelRule {
             orthographic,
             band,
             measure: Measure::Camera,
+            cards: 0.0,
         }
+    }
+
+    /// The rule of a camera drawn `render_height` pixels high, whose leaf cards start to thin
+    /// where a median card covers `pixels` pixels. 0 keeps every card. The governor's raised
+    /// threshold leaves it as it is, so no step of the governor moves every plant's cards at once.
+    pub fn with_cards(self, render_height: f32, pixels: f32) -> Self {
+        let cards = if pixels > 0.0 && render_height > 0.0 {
+            render_height * self.p11.abs() / (2.0 * pixels)
+        } else {
+            0.0
+        };
+        Self { cards, ..self }
+    }
+
+    /// The card factor of a light's own view, whose leaf cards start to thin where a median card
+    /// covers `pixels` texels of the view's map: a spot or point light's shadow thins by its own
+    /// map's texels, so it neither draws every card whole nor follows the camera's share, which
+    /// would go stale in a tile that a camera move does not redraw. The factor is the light's own,
+    /// from the size of one of its texels, so it stays as the camera moves.
+    pub fn with_light_cards(self, lens: LightLens, pixels: f32) -> Self {
+        let texel = match lens {
+            LightLens::Parallel { texel } => texel,
+            LightLens::Point { texel, .. } => texel,
+        };
+        let cards = if self.on() && pixels > 0.0 && texel > 0.0 {
+            1.0 / (texel * pixels)
+        } else {
+            0.0
+        };
+        Self { cards, ..self }
     }
 
     /// The rule of a light's shadow view through `lens`, beside the camera's rule `camera`: a level
@@ -457,6 +580,7 @@ impl LevelRule {
             orthographic: camera.orthographic,
             band: 0.0,
             measure,
+            cards: camera.cards,
         }
     }
 
@@ -533,10 +657,28 @@ impl LevelRule {
     /// camera, of radius `radius`.
     #[inline(always)]
     pub fn distances(&self, center: [f32; 3], radius: f32) -> Distances {
+        let camera = self.distance(center, radius);
         Distances {
-            camera: self.distance(center, radius),
+            camera,
             error: self.error_distance(center, radius),
+            level: if self.orthographic { 1.0 } else { camera },
         }
+    }
+
+    /// The share of a leaf-card mesh's cards that a source draws, with `card` its mesh's cards, at
+    /// the camera's distance for leaf cards `distance` ([`Distances::level`]), with a world matrix
+    /// of largest axis scale `scale` and a threshold bias of `bias`: the square of the distance at
+    /// which a median card covers the rule's card size in pixels over `distance`, from the cards'
+    /// floor to 1. 1 for a mesh without cards and for a rule whose cards never thin.
+    #[inline(always)]
+    pub fn keep_share(&self, card: &Card, scale: f32, distance: f32, bias: f32) -> f32 {
+        if !card.on() || self.cards <= 0.0 {
+            return 1.0;
+        }
+        let bias = if bias > 0.0 { bias } else { 1.0 };
+        let start = card.size * scale * self.cards / bias;
+        let ratio = start / distance.max(LEAST_DISTANCE);
+        (ratio * ratio).clamp(card.floor, 1.0)
     }
 
     /// The distance at which a level with `link` switches in, for a source of largest axis scale
@@ -546,6 +688,8 @@ impl LevelRule {
         let bias = if bias > 0.0 { bias } else { 1.0 };
         match link.switch {
             Switch::Error => link.value * scale * (self.factor / bias),
+            Switch::Cards if self.cards > 0.0 => link.value * scale * (self.cards / bias),
+            Switch::Cards => f32::INFINITY,
             Switch::Distance => link.value * scale / bias,
             Switch::Coverage => {
                 if link.value > 0.0 && self.p11 > 0.0 {
@@ -610,7 +754,7 @@ impl LevelRule {
     ) -> [Picked; 2] {
         let (near, far) = (near.into(), far.into());
         debug_assert!(
-            !(near.camera > far.camera || near.error > far.error),
+            !(near.camera > far.camera || near.error > far.error || near.level > far.level),
             "the near distance lies past the far one"
         );
         let ((near_level, near_before), (far_level, far_before)) =
@@ -708,7 +852,7 @@ impl LevelRule {
             let picked = self.settle(
                 links, home, level, before, scale, radius, distance, bias, range,
             );
-            let (entries, len, _) = picked.entries(home, codes);
+            let (entries, len) = picked.entries(home, codes, |_| false);
             for entry in &entries[..len] {
                 let (buckets, count) = if index == 0 {
                     (&mut starts, &mut starts_len)
@@ -825,8 +969,15 @@ impl LevelRule {
             }
         }
         let (new, old) = (new_fade, links[before as usize].fade);
-        if level != home && self.band > 0.0 && new != NO_LINK && old != NO_LINK {
-            let link = &links[level as usize];
+        // A card level switches where the shader has already shrunk every card that it drops to
+        // nothing, so both sides of the switch draw the same picture and it needs no band.
+        let link = &links[level as usize];
+        if level != home
+            && self.band > 0.0
+            && new != NO_LINK
+            && old != NO_LINK
+            && link.switch != Switch::Cards
+        {
             let switch = self.switch_distance(link, scale, radius, bias);
             let t = (distances.of(link.switch) / switch - 1.0) / self.band;
             if t < 1.0 {
@@ -874,6 +1025,32 @@ fn level_distance(center: [f32; 3], radius: f32) -> f32 {
 fn nearest(center: [f32; 3], radius: f32) -> f32 {
     let length = (center[0] * center[0] + center[1] * center[1] + center[2] * center[2]).sqrt();
     (length - radius).max(LEAST_DISTANCE)
+}
+
+/// Steps of a card word's fade value, each way from 0.
+const CARD_WORD_FADE: f32 = 32767.0;
+/// Steps of a card word's keep share, from 0 to 1.
+const CARD_WORD_KEEP: f32 = 65535.0;
+
+/// The word that a source of a leaf-card mesh lists after its entry where the CPU culls: its fade
+/// value in the low 16 bits, a signed whole number of [`CARD_WORD_FADE`] steps that stays off 0
+/// for a fade that is not 0, and its keep share in the high 16 bits, in [`CARD_WORD_KEEP`] steps.
+/// The mesh shaders read both from it.
+#[inline(always)]
+pub fn card_word(fade: f32, keep: f32) -> u32 {
+    let steps = (fade.abs().min(1.0) * CARD_WORD_FADE)
+        .round()
+        .max(if fade != 0.0 { 1.0 } else { 0.0 });
+    let fade = (if fade < 0.0 { -steps } else { steps }) as i16 as u16 as u32;
+    let keep = (keep.clamp(0.0, 1.0) * CARD_WORD_KEEP).round() as u32;
+    fade | (keep << 16)
+}
+
+/// The fade value and the keep share that a card word holds ([`card_word`]).
+pub fn card_word_values(word: u32) -> (f32, f32) {
+    let fade = f32::from(word as u16 as i16) / CARD_WORD_FADE;
+    let keep = (word >> 16) as f32 / CARD_WORD_KEEP;
+    (fade, keep)
 }
 
 /// The fade values that the new level and the old level of a band draw with: the new level keeps
@@ -964,6 +1141,7 @@ mod tests {
                 switch: Switch::Error,
                 next: if k < 3 { k as u32 + 1 } else { NO_LINK },
                 fade: if fades { 4 + k as u32 } else { NO_LINK },
+                ..LevelLink::NONE
             })
             .collect();
         links.extend([LevelLink::NONE; 4]);
@@ -978,6 +1156,7 @@ mod tests {
                 switch,
                 next: if k < 3 { k as u32 + 1 } else { NO_LINK },
                 fade: if fades { 4 + k as u32 } else { NO_LINK },
+                ..LevelLink::NONE
             })
             .collect();
         links.extend([LevelLink::NONE; 4]);
@@ -1277,6 +1456,24 @@ mod tests {
     /// A camera's rule with a factor, 1,000 pixels high and 90 degrees high: factor 500.
     fn camera_rule() -> LevelRule {
         LevelRule::new(1000.0, 1.0, false, 1.0, FADE_BAND)
+    }
+
+    /// The rule of a light's own view through `lens`. A tile keeps its depth while the camera
+    /// moves, so its casters' cards follow the tile's own texels.
+    #[test]
+    fn a_light_view_thins_cards_by_its_own_texels() {
+        let lens = LightLens::Parallel { texel: 0.02 };
+        let light = LevelRule::for_light(&camera_rule(), lens, 1.0);
+        let own = light.with_light_cards(lens, 12.0);
+        assert!(
+            (own.cards - 1.0 / (0.02 * 12.0)).abs() < 1e-5,
+            "{}",
+            own.cards
+        );
+        // A start of 0 keeps every card, and so does a view whose rule is off.
+        assert_eq!(own.with_light_cards(lens, 0.0).cards, 0.0);
+        let off = LevelRule::new(0.0, 1.0, false, 1.0, 0.0);
+        assert_eq!(off.with_light_cards(lens, 12.0).cards, 0.0);
     }
 
     #[test]
@@ -1654,18 +1851,21 @@ mod tests {
                 switch: Switch::Distance,
                 next: 1,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 10.0,
                 switch: Switch::Distance,
                 next: 2,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
             LevelLink {
                 value: 10.01,
                 switch: Switch::Distance,
                 next: NO_LINK,
                 fade: NO_LINK,
+                ..LevelLink::NONE
             },
         ];
         let rule = LevelRule::new(1000.0, 1.0, false, 1.0, 0.0);
@@ -1700,9 +1900,9 @@ mod tests {
         let ends: Vec<u32> = [near, far]
             .into_iter()
             .flat_map(|at| {
-                let (entries, len, _) = rule
+                let (entries, len) = rule
                     .pick(&links, 0, 1.0, 1.0, at, 1.0, DrawRange::NONE)
-                    .entries(0, false);
+                    .entries(0, false, |_| false);
                 entries[..len]
                     .iter()
                     .map(|entry| entry.bucket)
@@ -1749,6 +1949,7 @@ mod tests {
                     } else {
                         NO_LINK
                     },
+                    ..LevelLink::NONE
                 })
                 .collect();
             for link in &mut links[levels as usize..] {
@@ -1792,5 +1993,184 @@ mod tests {
                 "{links:?} {rule:?} {range:?} {scale} {radius} {bias} {near} {far}"
             );
         }
+    }
+
+    /// A mesh of leaf cards: a median card of half a meter that keeps no less than a sixteenth of
+    /// its cards.
+    const LEAVES: Card = Card {
+        size: 0.5,
+        floor: 1.0 / 16.0,
+    };
+
+    /// The camera's rule with cards that start to thin where a median card covers 10 pixels: a
+    /// card factor of 50, so a median card of the mesh starts to thin at 25 m.
+    fn card_rule() -> LevelRule {
+        camera_rule().with_cards(1000.0, 10.0)
+    }
+
+    /// The levels of a mesh of leaf cards: the base, then the levels that keep `shares` of its
+    /// cards, each switching where the cards that it drops have shrunk away.
+    fn card_links(shares: &[f32]) -> Vec<LevelLink> {
+        let mut links = vec![LevelLink {
+            next: if shares.is_empty() { NO_LINK } else { 1 },
+            card: LEAVES,
+            ..LevelLink::NONE
+        }];
+        for (k, share) in shares.iter().enumerate() {
+            links.push(LevelLink {
+                value: LEAVES.size * 1.03 / (0.7 * share).sqrt(),
+                switch: Switch::Cards,
+                next: if k + 1 < shares.len() {
+                    k as u32 + 2
+                } else {
+                    NO_LINK
+                },
+                card: LEAVES,
+                ..LevelLink::NONE
+            });
+        }
+        links
+    }
+
+    #[test]
+    fn a_card_mesh_keeps_a_share_that_falls_with_the_square_of_the_distance() {
+        let rule = card_rule();
+        assert_eq!(rule.cards, 50.0);
+        let keep =
+            |scale: f32, distance: f32, bias: f32| rule.keep_share(&LEAVES, scale, distance, bias);
+        assert_eq!(keep(1.0, 10.0, 1.0), 1.0);
+        assert_eq!(keep(1.0, 25.0, 1.0), 1.0);
+        assert!((keep(1.0, 50.0, 1.0) - 0.25).abs() < 1e-6);
+        // Past four times the start, the floor holds.
+        assert_eq!(keep(1.0, 200.0, 1.0), LEAVES.floor);
+        // Twice the scale starts twice as far, and a bias of 2 half as far.
+        assert!((keep(2.0, 100.0, 1.0) - 0.25).abs() < 1e-6);
+        assert!((keep(1.0, 25.0, 2.0) - 0.25).abs() < 1e-6);
+        // A mesh without cards, and a rule whose cards never thin, keep every card.
+        assert_eq!(rule.keep_share(&Card::NONE, 1.0, 500.0, 1.0), 1.0);
+        let off = camera_rule().with_cards(1000.0, 0.0);
+        assert_eq!(off.cards, 0.0);
+        assert_eq!(off.keep_share(&LEAVES, 1.0, 500.0, 1.0), 1.0);
+    }
+
+    #[test]
+    fn the_governors_raised_threshold_leaves_the_card_share_alone() {
+        // The governor doubles the threshold: levels switch nearer, and cards thin as before.
+        let governed = LevelRule::new(1000.0, 1.0, false, 2.0, FADE_BAND).with_cards(1000.0, 10.0);
+        assert_eq!(governed.factor, card_rule().factor / 2.0);
+        assert_eq!(governed.cards, card_rule().cards);
+    }
+
+    #[test]
+    fn a_shadow_view_thins_cards_by_the_camera_and_its_distance() {
+        let camera = card_rule();
+        let lenses = [
+            LightLens::Parallel { texel: 0.02 },
+            LightLens::Point {
+                eye: [40.0, 30.0, 0.0],
+                texel: 0.02,
+            },
+        ];
+        for lens in lenses {
+            let light = LevelRule::for_light(&camera, lens, 1.0);
+            assert_eq!(light.cards, camera.cards);
+            // A source 60 m in front of the camera, of radius 2 m: the camera's nearest point.
+            let at = light.distances([0.0, 0.0, -60.0], 2.0);
+            assert_eq!(at.level, 58.0);
+            assert_eq!(at.level, camera.distances([0.0, 0.0, -60.0], 2.0).level);
+        }
+    }
+
+    #[test]
+    fn an_orthographic_camera_thins_cards_by_scale_alone() {
+        let rule = LevelRule::new(1000.0, 0.02, true, 1.0, 0.0).with_cards(1000.0, 10.0);
+        // A view 100 m high: a median card of half a meter covers 5 pixels, past the start.
+        for distance in [5.0, 500.0] {
+            let at = rule.distances([0.0, 0.0, -distance], 1.0);
+            assert_eq!(at.level, 1.0);
+            let keep = rule.keep_share(&LEAVES, 1.0, at.level, 1.0);
+            assert!((keep - 0.25).abs() < 1e-6, "{distance}: {keep}");
+        }
+    }
+
+    #[test]
+    fn a_card_level_switches_once_the_cards_that_it_drops_have_shrunk_away() {
+        let rule = card_rule();
+        let links = card_links(&[0.5, 0.25]);
+        for (k, share) in [(1u32, 0.5f32), (2, 0.25)] {
+            let switch = rule.switch_distance(&links[k as usize], 1.0, 0.5, 1.0);
+            let before = rule.pick(&links, 0, 1.0, 0.5, switch * 0.99, 1.0, DrawRange::NONE);
+            let after = rule.pick(&links, 0, 1.0, 0.5, switch * 1.01, 1.0, DrawRange::NONE);
+            assert_eq!(before, Picked::One(k - 1));
+            assert_eq!(after, Picked::One(k), "a card level switches at once");
+            // At its switch, the shader draws no card past the level's share: the last rank that
+            // it keeps lies under the share, past the band over which dropped cards shrink.
+            let keep = rule.keep_share(&LEAVES, 1.0, switch, 1.0);
+            let gone = keep / 0.7;
+            assert!(gone < share, "{share}: cards up to {gone} still draw");
+            assert!((links[k as usize].card_share() - keep).abs() < 1e-5);
+        }
+        // Cards that never thin never switch to a card level.
+        let off = camera_rule().with_cards(1000.0, 0.0);
+        assert_eq!(off.switch_distance(&links[1], 1.0, 0.5, 1.0), f32::INFINITY);
+        assert_eq!(
+            off.pick(&links, 0, 1.0, 0.5, 400.0, 1.0, DrawRange::NONE),
+            Picked::One(0)
+        );
+    }
+
+    #[test]
+    fn a_copy_keeps_no_more_cards_than_its_level_holds() {
+        let links = card_links(&[0.5]);
+        assert_eq!(links[0].card_share(), 1.0);
+        let most = links[1].card_share();
+        assert!((most - 0.7 * 0.5 / (1.03 * 1.03)).abs() < 1e-6);
+        assert_eq!(LevelLink::NONE.card_share(), 1.0);
+    }
+
+    #[test]
+    fn a_card_word_holds_its_fade_and_its_share() {
+        for (fade, keep) in [
+            (0.0, 1.0),
+            (0.5, 0.25),
+            (-0.75, 0.0625),
+            (1e-6, 0.5),
+            (-1.0, 0.0),
+        ] {
+            let (got_fade, got_keep) = card_word_values(card_word(fade, keep));
+            // A fade under one step takes one step, so that it stays off 0.
+            assert!((got_fade - fade).abs() <= 1.0 / 32767.0, "{fade}");
+            assert!((got_keep - keep).abs() <= 0.5 / 65535.0, "{keep}");
+            // A fade that is not 0 keeps its sign, which tells the shader its side of the band.
+            assert_eq!(got_fade == 0.0, fade == 0.0, "{fade}");
+            assert_eq!(got_fade < 0.0, fade < 0.0, "{fade}");
+        }
+    }
+
+    #[test]
+    fn each_entry_takes_the_words_of_its_own_bucket() {
+        let thins = |bucket: u32| bucket == 1;
+        let pairs = |picked: Picked, codes: bool| {
+            let (entries, len) = picked.entries(0, codes, thins);
+            entries[..len]
+                .iter()
+                .map(|entry| (entry.bucket, entry.pair))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pairs(Picked::One(0), false), [(0, false)]);
+        assert_eq!(pairs(Picked::One(1), false), [(1, true)]);
+        assert_eq!(pairs(Picked::One(0), true), [(0, true)]);
+        assert_eq!(
+            pairs(
+                Picked::Fade {
+                    new: 2,
+                    old: 3,
+                    t: 0.5
+                },
+                false
+            ),
+            [(2, true), (3, true)]
+        );
+        assert_eq!(pairs(Picked::Hidden, false), []);
     }
 }

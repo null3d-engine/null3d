@@ -237,7 +237,7 @@ impl DrawKey {
             return None;
         }
         let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
-        let kept = permutation::SKIN | permutation::INSTANCE_INDEX;
+        let kept = permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS;
         Some(DrawKey {
             template: template::SHADOW_DEPTH,
             permutation: permutation::PREPASS | (self.permutation & kept),

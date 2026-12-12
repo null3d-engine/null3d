@@ -25,7 +25,7 @@ import {
 import { glTFIO, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
-/** @import { Document, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { Document, Material, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { ImpostorBakeMap, ImpostorBakePart } from '@null3d/impostors/bake' */
 
 /** The views when the command names none: a five by five grid, which a far crown needs. */
@@ -127,8 +127,8 @@ export function impostorFileNames(input) {
 /**
  * The parts that a bake draws for a model: every triangle that a mesh of its scene draws, from
  * lists, strips and fans, once for each copy that the scene draws, in the scene's frame, with each
- * material's colour, coverage and sides. A node that KHR_node_visibility hides draws nothing, nor
- * do the nodes below it.
+ * material's colour, coverage, sides and roughness. A node that KHR_node_visibility hides draws
+ * nothing, nor do the nodes below it.
  *
  * @param {Document} doc
  * @returns {{ parts: ImpostorBakePart[], min: [number, number, number], max: [number, number, number] }}
@@ -200,6 +200,7 @@ function primitivePart(primitive, matrix, images) {
 		],
 		alphaCutoff: alphaMode === 'MASK' ? (material?.getAlphaCutoff() ?? 0.5) : 0.5,
 		doubleSided: material?.getDoubleSided() ?? false,
+		roughness: materialRoughness(material, images),
 	};
 	if (texture && info) {
 		const slot = slotCoordinates(info);
@@ -232,6 +233,30 @@ function primitivePart(primitive, matrix, images) {
 }
 
 /**
+ * A material's roughness: its factor, times the mean of its metallic-roughness texture's green
+ * channel where it has a PNG or JPEG one, as the engine multiplies the two. A texture of another
+ * type leaves the factor alone, since the bake reads no other image. A material-less part is fully
+ * matte.
+ *
+ * @param {Material | null} material
+ * @param {Map<Texture, ImpostorBakeMap>} images
+ * @returns {number}
+ */
+function materialRoughness(material, images) {
+	const factor = material?.getRoughnessFactor() ?? 1;
+	const texture = material?.getMetallicRoughnessTexture() ?? null;
+	const info = material?.getMetallicRoughnessTextureInfo() ?? null;
+	if (!texture || !info || !READABLE.has(texture.getMimeType())) return factor;
+	const { data } = colorMap(texture, info, images);
+	let sum = 0;
+	for (let i = 1; i < data.length; i += 4) sum += /** @type {number} */ (data[i]);
+	return (factor * sum) / ((data.length / 4) * 255);
+}
+
+/** The image types that the bake decodes. */
+const READABLE = new Set(['image/png', 'image/jpeg']);
+
+/**
  * A base color texture as a bake's colour map, decoded once per texture.
  *
  * @param {Texture} texture
@@ -245,7 +270,7 @@ function colorMap(texture, info, images) {
 	const mimeType = texture.getMimeType();
 	const bytes = texture.getImage();
 	if (!bytes) throw new Error(`its texture "${texture.getName()}" holds no image`);
-	if (mimeType !== 'image/png' && mimeType !== 'image/jpeg')
+	if (!READABLE.has(mimeType))
 		throw new Error(
 			`its texture "${texture.getName() || texture.getURI()}" is ${mimeType || 'of an unknown type'}, and the bake reads PNG and JPEG images. Bake the source model, before assets optimize`,
 		);
@@ -322,6 +347,8 @@ export async function bakeModelImpostor(input, out, views, texels) {
 		size: bake.size,
 		room: bake.room,
 		depth: bake.depth,
+		offset: bake.offset,
+		roughness: bake.roughness,
 		min,
 		max,
 	};

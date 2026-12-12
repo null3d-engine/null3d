@@ -162,6 +162,13 @@
 # keep the pixels of its side of the band, after the mask's own test by its cutoff or by coverage.
 # It builds without skins, morph targets, the alpha hash, transmission and index-read instances,
 # and loads on first use. Custom materials build it too, which their levels use.
+# CARDS thins a mesh's leaf cards with distance (null3d::vertex, `card_place`): each vertex moves
+# about its card's anchor in the mesh's vertex record by the share of the cards that its instance
+# draws. Every template that draws a camera's or a light's view of the mesh builds it, so its
+# shadow, motion, pick and masks match its shading. It builds without skins, morph targets, the
+# alpha hash, transmission, the weighted layer, the clear coat and sheen, relief maps and
+# index-read instances, and loads on first use. Custom materials build it too, where the engine
+# places their vertices.
 # WEIGHTED draws a surface of the weighted blending into the camera's weighted layer
 # (null3d::weighted), in any order with the other weighted surfaces. It builds without a mask, light
 # through the surface, index-read instances, a fading level of detail, a prepass or a caster, and
@@ -175,8 +182,8 @@ by_device = true
 custom_materials = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
-variants.webgpu = { defs = ["PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN"], targets = ["glsl"] }
+variants.webgpu = { defs = ["PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "CARDS"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["MOMENT", "WEBGL2"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY"], targets = ["glsl"] }
 # The moment layer's colour pass for the standard material: the same shading as the builds above,
@@ -209,8 +216,8 @@ file = "lit.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
-variants.webgpu = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "VERTEX_TANGENT", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "MAPS", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "VERTEX_TANGENT", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP"], targets = ["glsl"] }
+variants.webgpu = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "VERTEX_TANGENT", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "MAPS", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "VERTEX_TANGENT", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP", "CARDS"], targets = ["glsl"] }
 variants.webgpu_caster = { defs = ["MAPS", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "CASTER_OFFSET", "CASTER", "DISPLACEMENT", "PARALLAX"], required = ["CASTER", "DISPLACEMENT"], targets = ["wgsl"] }
 variants.webgl2_caster = { defs = ["WEBGL2", "MAPS"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "CASTER_OFFSET", "CASTER", "DISPLACEMENT", "PARALLAX"], required = ["CASTER", "DISPLACEMENT"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY", "DISPLACEMENT"], targets = ["wgsl"] }
@@ -281,8 +288,8 @@ shaders = ["decal", "decal_maps"]
 file = "unlit.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["MOMENT", "WEBGL2"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["glsl"] }
 # The moment layer's colour pass for the basic material.
@@ -299,8 +306,8 @@ variants.webgl2 = { defs = ["MOMENT_COLOUR", "WEBGL2"], permutations = ["DRAW_IN
 file = "unlit_map.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED"], targets = ["glsl"] }
+variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["JOINTS_AFTER_MAPS", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["WEBGL2", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["glsl"] }
 # The moment layer's colour pass for the basic material with a map.
@@ -537,8 +544,8 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN"], ta
 file = "pick.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["glsl"] }
 
 # The pick template of a masked material that reads its base color map: the same mask's texels cut
 # the same pixels that the shading cuts. It binds the material's maps, as the shading does. A
@@ -547,15 +554,15 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "SKIN", "MO
 file = "pick.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["MAP", "MATERIAL_MAPS"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "MAP", "MATERIAL_MAPS"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["glsl"] }
+variants.webgpu = { defs = ["MAP", "MATERIAL_MAPS"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "MAP", "MATERIAL_MAPS"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["glsl"] }
 
 [shaders.pick_texture_maps]
 file = "pick.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["MAP"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "MAP"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK"], targets = ["glsl"] }
+variants.webgpu = { defs = ["MAP"], permutations = ["SKIN", "INSTANCE_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "MAP"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "VERTEX_COLOR", "ALPHA_MASK", "CARDS"], targets = ["glsl"] }
 
 # GPU picking's resolve: one triangle over the render size, which copies the id target that the
 # device resolved into one sample per pixel, so the frame can copy the picked pixel into a buffer.
@@ -1051,15 +1058,15 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "CASTER_OFF
 file = "shadow_depth.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["CUTOUT"], permutations = ["SKIN", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "ALPHA_HASH"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "CUTOUT"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "SKIN", "MORPH", "ALPHA_HASH"], targets = ["glsl"] }
+variants.webgpu = { defs = ["CUTOUT"], permutations = ["SKIN", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "ALPHA_HASH", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "CUTOUT"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "SKIN", "MORPH", "ALPHA_HASH", "CARDS"], targets = ["glsl"] }
 
 [shaders.shadow_cutout_map]
 file = "shadow_depth.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["CUTOUT", "MAP", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "ALPHA_HASH"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2", "CUTOUT", "MAP"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "SKIN", "MORPH", "ALPHA_HASH"], targets = ["glsl"] }
+variants.webgpu = { defs = ["CUTOUT", "MAP", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "ALPHA_HASH", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "CUTOUT", "MAP"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "CASTER_OFFSET", "SKIN", "MORPH", "ALPHA_HASH", "CARDS"], targets = ["glsl"] }
 
 # A page downloads both with its first masked shadow caster. Until they are built, such a caster
 # casts nothing.
@@ -1108,8 +1115,8 @@ variants.webgpu = { permutations = ["MOTION"], required = ["MOTION"], targets = 
 file = "motion.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["VERTEX_COLOR", "ALPHA_MASK", "SKIN", "ALPHA_HASH"], targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_HASH"], targets = ["glsl"] }
+variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["VERTEX_COLOR", "ALPHA_MASK", "SKIN", "ALPHA_HASH", "CARDS"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_HASH", "CARDS"], targets = ["glsl"] }
 
 # A page downloads the motion pass's shaders when a pass first reads the motion.
 [first_use.motion]
@@ -1413,6 +1420,12 @@ bits = ["BUMP"]
 # levels.
 [first_use.lod_fade]
 bits = ["LOD_FADE"]
+
+# A page downloads the CARDS builds of the mesh templates with its first file or mesh made in code
+# whose leaf cards thin with distance. Until they arrive, such a mesh draws nothing, for a frame or
+# two.
+[first_use.cards]
+bits = ["CARDS"]
 
 # The depth pyramid of two-phase occlusion culling, a batch of levels per dispatch; its compute
 # entry point is `main`. WebGPU only.

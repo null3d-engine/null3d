@@ -53,7 +53,7 @@ use null3d_core::culling::{
     self as core_culling, BY_ROW, BucketedCull, CullRun, CullSet, CullView, Frustum, LevelChoice,
     LevelRows, NO_BUCKET, RowBiases, RowRadii, RowRanges, SetLayers, SetOrder,
 };
-use null3d_core::levels::LevelRule;
+use null3d_core::levels::{LevelLink, LevelRule};
 use null3d_core::world::MATRIX_FLOATS;
 use null3d_gpu::drawlist::DrawList;
 
@@ -799,7 +799,7 @@ impl Culling {
         // A row reads its own entry when it picks a level or draws in a distance range. A scene
         // with neither takes culling's plain path, which never reads a row.
         let rows_look_up = layout.codes
-            || !layout.level_buckets.is_empty()
+            || links.iter().any(LevelLink::picks)
             || scene_has_ranges
             || layout.batches.iter().any(|slot| {
                 batches

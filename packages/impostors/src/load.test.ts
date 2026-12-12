@@ -14,6 +14,8 @@ const FILE = {
 	size: [2.4, 7.4],
 	room: 1.2,
 	depth: 2.4,
+	offset: [-0.1, 3.7, 0.1],
+	roughness: 0.7,
 	min: [-1.2, 0, -1.1],
 	max: [1.1, 7.4, 1.3],
 };
@@ -43,6 +45,10 @@ describe('loadImpostorAtlas', () => {
 		expect(pine.size).toEqual([2.4, 7.4]);
 		expect(pine.room).toBe(1.2);
 		expect(pine.depth).toBe(2.4);
+		// The picture's middle comes from the file, so the card places it where the bake centred it.
+		expect(pine.offset).toEqual([-0.1, 3.7, 0.1]);
+		// The cards take the bake's roughness when a sketch spreads the result into their options.
+		expect(pine.roughness).toBe(0.7);
 		expect(String((pine.color as unknown as { url: string }).url)).toBe(
 			'trees/pine-impostor-color.png',
 		);
@@ -62,8 +68,12 @@ describe('loadImpostorAtlas', () => {
 			'a.json is not an impostor atlas file: its format is not "null3d-impostor".',
 		);
 		await expect(
-			loadImpostorAtlas(fakeAssets({ ...FILE, version: 2 }).assets, 'a.json'),
-		).rejects.toThrow('its version is 2');
+			loadImpostorAtlas(fakeAssets({ ...FILE, version: 1 }).assets, 'a.json'),
+		).rejects.toThrow('its version is 1');
+		// The version that held no offset is refused too, so a stale bake cannot pass.
+		await expect(
+			loadImpostorAtlas(fakeAssets({ ...FILE, version: 3 }).assets, 'a.json'),
+		).rejects.toThrow('its version is 3');
 	});
 });
 
@@ -74,7 +84,15 @@ describe('checkImpostorFile', () => {
 		);
 		expect(() => checkImpostorFile({ ...FILE, size: [1] }, 'f')).toThrow('a width and a height');
 		expect(() => checkImpostorFile({ ...FILE, max: [1, 2] }, 'f')).toThrow('two corners');
+		expect(() => checkImpostorFile({ ...FILE, offset: [1, 2] }, 'f')).toThrow('three numbers');
+		expect(() => checkImpostorFile({ ...FILE, roughness: 1.5 }, 'f')).toThrow('from 0 to 1');
 		expect(() => checkImpostorFile(null, 'f')).toThrow('no JSON object');
 		expect(checkImpostorFile(FILE, 'f')).toBe(FILE as never);
+	});
+
+	test('refuses a file that holds no offset, which an earlier bake wrote', () => {
+		const before: Record<string, unknown> = { ...FILE };
+		delete before.offset;
+		expect(() => checkImpostorFile(before, 'f')).toThrow('its offset needs three numbers');
 	});
 });

@@ -447,12 +447,6 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	createLevelMesh(base: number, indices: number): number;
 	/**
-	 * A level of the live mesh `base` that holds its own copy of the vertices that the `indices`
-	 * triangles at `meshArrays`'s address name, which the call frees: the level of a split base,
-	 * which cannot share its vertices. Returns the mesh id, or 0 on failure.
-	 */
-	createLevelCopy(base: number, indices: number): number;
-	/**
 	 * A level of the live mesh `base`, which is split into parts, that draws the base's own
 	 * vertices from triangles at `meshArrays`'s address, which the call frees, and copies only the
 	 * vertices of the triangles that span the parts' seams. The words hold the level's `count`
@@ -564,6 +558,13 @@ export interface CoreGlue extends CoreErrors {
 	 * 0 the mesh loses its levels. 0 for success.
 	 */
 	setMeshLevels(base: number, count: number, flags: number): number;
+	/**
+	 * Makes mesh `base`, whose vertex record holds its leaf cards, thin them with distance. The call
+	 * values hold the size of a median card in the mesh's units, then the least share of its card
+	 * area that draws, above 0 and at most 1. A size of 0 stops the thinning. The mesh and what
+	 * draws it grow their bounds to hold every card wherever thinning puts it. 0 for success.
+	 */
+	setMeshCards(base: number): number;
 	/**
 	 * Watches the levels that the views pick for the mesh `base`, from the frame that the renderer
 	 * began last on, in place of a watch that the mesh had. The loader of a model with staged levels
@@ -1341,8 +1342,9 @@ export interface CoreGlue extends CoreErrors {
 	setShadowQuality(filter: number, farInterval: number, followMovers: boolean): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
-	 * values give the error in pixels under which a coarser level draws, 0 for none, and what the
-	 * shadow maps' views multiply it by. `fades` says whether two levels hand over in a fading band,
+	 * values give the error in pixels under which a coarser level draws, 0 for none, the error in
+	 * texels under which a shadow caster's coarser level draws, 0 for none, and the size in pixels
+	 * of a median leaf card at which leaf cards start to thin, 0 for none. `fades` says whether two levels hand over in a fading band,
 	 * and `governed` whether the frame-time governor raised the thresholds above the settings' own.
 	 */
 	setLevelQuality(fades: boolean, governed: boolean): number;
@@ -1619,7 +1621,6 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'meshArrays',
 	'createMeshFromArrays',
 	'createLevelMesh',
-	'createLevelCopy',
 	'createSplitLevel',
 	'meshPlanningPart',
 	'replaceMeshIndices',
@@ -1637,6 +1638,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'updateVertices',
 	'destroyMeshes',
 	'setMeshLevels',
+	'setMeshCards',
 	'watchStageLevels',
 	'stageLevelPicks',
 	'stageBandPicks',

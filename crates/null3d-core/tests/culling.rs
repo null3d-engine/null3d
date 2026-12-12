@@ -628,6 +628,7 @@ fn cull_levels_with_ranges(
         switch: Switch::Error,
         next,
         fade,
+        ..LevelLink::NONE
     };
     let links = [
         link(0.0, 1, 3),

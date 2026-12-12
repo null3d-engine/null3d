@@ -288,4 +288,7 @@ struct Material {
     /// The least radiance that a light map's texels draw, divided by the bake's scale, or 0 for
     /// none, as the row's volume holds it.
     least_radiance: f32,
+    /// Where alpha to coverage starts its fade below the cutoff, as a share of the fade: 0 for a
+    /// fade from the cutoff up, one half for a fade centered on it, as the row's volume holds it.
+    coverage_shift: f32,
 }

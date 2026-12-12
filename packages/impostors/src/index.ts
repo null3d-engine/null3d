@@ -20,11 +20,13 @@ export type {
 export { bakeImpostorAtlas } from './bake';
 export type { ImpostorContext, ImpostorOptions } from './batch';
 export { createImpostors, ImpostorBatch } from './batch';
+export type { HandOverSize } from './hand-over';
 export {
 	EDGE_BAND,
 	HAND_OVER_GROUPS,
 	HAND_OVER_SPREAD,
 	handOverCards,
+	handOverDistance,
 	handOverMeshes,
 	handOverSwitches,
 	handOverToCards,

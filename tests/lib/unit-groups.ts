@@ -76,6 +76,36 @@ export interface UnitGroup {
 /** The seconds each package's folder took in a whole run; a folder not named here weighs nothing. */
 const PACKAGE_SECONDS: Readonly<Record<string, number>> = { cli: 23, engine: 18, 'vite-plugin': 2 };
 
+/** The test files directly in `folder`, as paths that the run takes. */
+function testsIn(folder: string): string[] {
+	return readdirSync(join(REPO_ROOT, folder))
+		.filter((name) => name.endsWith(TEST_SUFFIX))
+		.sort()
+		.map((name) => `${folder}/${name}`);
+}
+
+/**
+ * A package's groups. The command line tool's tests run in four parts: its asset tests alone hold
+ * the largest scenes the repository generates, and the whole group passed the run's 4 GiB ceiling.
+ * The parsing and browser tests, the bench tests and the asset scenes then run each in a process of
+ * its own, which keeps every part under the ceiling and stops a scene's memory reaching test files
+ * that follow it ([Test memory](../../.dev/tests.md)).
+ */
+function packageGroups(name: string): UnitGroup[] {
+	if (name !== 'cli') return [{ paths: [`packages/${name}`], seconds: PACKAGE_SECONDS[name] ?? 0 }];
+	const assets = testsIn('packages/cli/src/assets');
+	const [heaviest = [], others = []] = [
+		assets.filter((path) => path.endsWith('/optimize.test.ts')),
+		assets.filter((path) => !path.endsWith('/optimize.test.ts')),
+	];
+	return [
+		{ paths: heaviest, seconds: 20 },
+		{ paths: others, seconds: 20 },
+		{ paths: ['packages/cli/src/bench'], seconds: 6 },
+		{ paths: testsIn('packages/cli/src'), seconds: 20 },
+	];
+}
+
 /**
  * The groups of the run: the tools, each package, the benchmark's scenes and pages, the test
  * helpers, and every demo folder that holds a test file.
@@ -87,10 +117,7 @@ const PACKAGE_SECONDS: Readonly<Record<string, number>> = { cli: 23, engine: 18,
 export const UNIT_GROUPS: readonly UnitGroup[] = (
 	[
 		{ paths: ['tools'], seconds: 66 },
-		...readdirSync(join(REPO_ROOT, 'packages')).map((name) => ({
-			paths: [`packages/${name}`],
-			seconds: PACKAGE_SECONDS[name] ?? 0,
-		})),
+		...readdirSync(join(REPO_ROOT, 'packages')).flatMap((name) => packageGroups(name)),
 		{ paths: ['bench/scenes', 'bench/pages', 'bench/lib'], seconds: 11 },
 		{ paths: ['tests/lib'], seconds: 30 },
 		{ paths: foldersHoldingTests('examples').map((name) => `examples/${name}`), seconds: 25 },

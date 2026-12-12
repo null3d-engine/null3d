@@ -26,6 +26,7 @@ import { Extension, ExtensionProperty, PropertyType } from '@gltf-transform/core
 import { listPieces, piecesInOrder, planGroups } from '@null3d/engine/pieces-planner';
 import { cacheOrder, clusterOrder, triangleIndices, triangleLists } from './geometry.js';
 import { lodOf } from './lod-extension.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Accessor, Document, Mesh, Node, Primitive, ReaderContext, WriterContext } from '@gltf-transform/core' */
 
@@ -247,6 +248,8 @@ export function storePieces(doc) {
 	const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
 	for (const mesh of meshes)
 		for (const prim of triangleLists(mesh)) {
+			// A list of leaf cards takes no pieces: its cards grow past the bounds that pieces hold.
+			if (prim.getAttribute(CARD_ATTRIBUTE)) continue;
 			const position = /** @type {Accessor} */ (prim.getAttribute('POSITION'));
 			const vertices = position.getCount();
 			const indices = triangleIndices(prim, vertices);

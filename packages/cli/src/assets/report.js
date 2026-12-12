@@ -10,7 +10,7 @@ import { lightUvLines } from './light-uv-check.js';
 /** @import { BakeSkip, TextureRecord } from './textures.js' */
 /** @import { SpatialReport } from './spatial.js' */
 /** @import { DedupReport } from './dedup.js' */
-/** @import { MeshLevels } from './levels.js' */
+/** @import { CardMesh, CardSkip, MeshLevels } from './levels.js' */
 /** @import { ClusterSummary } from './clusters.js' */
 /** @import { DrawBucket, ShaderList } from './shaders.js' */
 /** @import { LightUvReport } from './light-uv-check.js' */
@@ -47,6 +47,12 @@ import { lightUvLines } from './light-uv-check.js';
  * @property {number} lodMeshes Meshes with levels of detail.
  * @property {number[]} lodTriangles The triangles of each mesh's levels, the full meshes first,
  *   added up level by level: the second figure adds each mesh's first lower level.
+ * @property {{ name: string, cards: number, size: number, floor: number, shares: number[] }[]} leafCards
+ *   The meshes whose cards the engine thins: each one's name, its card count, its median card's
+ *   size in the units of the input's positions, the least share of its card area that it keeps,
+ *   and the share of the card area that each of its levels keeps.
+ * @property {CardSkip[]} wholeCards The meshes with a cut-out list of cards that keep every card,
+ *   and why.
  * @property {ClusterSummary} clusters The trees of cluster patches: the meshes, the patches, the
  *   leaf patches, the triangles that every patch adds up to against the base mesh's, and the
  *   bytes that the trees take.
@@ -433,7 +439,7 @@ function levelTriangles(levels) {
  * The report's figures for a model, from its document after every step.
  *
  * @param {Document} doc
- * @param {{ name: string, inputBytes: number, modelBytes: number, textures: TextureRecord[], padding?: number, unbaked: BakeSkip[], files: Map<string, Uint8Array>, stages?: Map<string, Uint8Array>, levels: MeshLevels[], clusters: ClusterSummary, merged: DedupReport, spatial: SpatialReport, shaders: ShaderList, ms: number }} facts
+ * @param {{ name: string, inputBytes: number, modelBytes: number, textures: TextureRecord[], padding?: number, unbaked: BakeSkip[], files: Map<string, Uint8Array>, stages?: Map<string, Uint8Array>, levels: MeshLevels[], cards?: { meshes: Map<unknown, CardMesh>, skipped: CardSkip[] }, clusters: ClusterSummary, merged: DedupReport, spatial: SpatialReport, shaders: ShaderList, ms: number }} facts
  * @returns {ModelReport}
  */
 export function modelReport(
@@ -448,6 +454,7 @@ export function modelReport(
 		files,
 		stages = new Map(),
 		levels,
+		cards = { meshes: new Map(), skipped: [] },
 		clusters,
 		merged,
 		spatial,
@@ -481,6 +488,14 @@ export function modelReport(
 		vertices: [...positions].reduce((sum, a) => sum + /** @type {any} */ (a).getCount(), 0),
 		lodMeshes: levels.length,
 		lodTriangles: levelTriangles(levels),
+		leafCards: [...cards.meshes.values()].map(({ name, plan, meters }) => ({
+			name,
+			cards: plan.cards,
+			size: meters,
+			floor: plan.floor,
+			shares: plan.levels.map((level) => level.share),
+		})),
+		wholeCards: cards.skipped,
 		clusters,
 		stages: [...stages].map(([name, bytes]) => ({
 			name,
@@ -707,6 +722,19 @@ export function reportLines(report) {
 		lines.push(
 			`  levels of detail for ${meshes(report.lodMeshes)}: ${report.lodTriangles.map((n) => n.toLocaleString('en-US')).join(', ')} triangles`,
 		);
+	/** @param {number} value */
+	const share = (value) => `${Number((100 * value).toPrecision(3))}%`;
+	for (const mesh of report.leafCards ?? []) {
+		const levels =
+			mesh.shares.length > 0
+				? `, and levels that keep ${mesh.shares.map(share).join(', ')} of them`
+				: '';
+		lines.push(
+			`  leaf cards of ${mesh.name}: ${counted(mesh.cards, 'card')} of ${Number(mesh.size.toPrecision(3))} across, thinned with distance down to ${share(mesh.floor)}${levels}`,
+		);
+	}
+	for (const { mesh, reason } of report.wholeCards ?? [])
+		lines.push(`  leaf cards of ${mesh} drawn whole: ${reason}`);
 	if (report.clusters.meshes > 0)
 		lines.push(
 			`  cluster trees for ${meshes(report.clusters.meshes)}: ${report.clusters.patches.toLocaleString('en-US')} patches, ${report.clusters.leaves.toLocaleString('en-US')} of them leaves, ${report.clusters.triangles.toLocaleString('en-US')} triangles against the base meshes' ${report.clusters.base.toLocaleString('en-US')}, in ${shownBytes(report.clusters.bytes)}`,

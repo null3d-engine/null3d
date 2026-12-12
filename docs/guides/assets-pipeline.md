@@ -352,17 +352,40 @@ The command plans the levels as follows:
 
 1. It welds the vertices of each mesh part for planning. Copies of a vertex at one place merge when their texture coordinates and colors match and their normals lie within 20 degrees. Exporters often leave such copies, and they stop the simplifier.
 2. It simplifies with meshoptimizer, with the normals and the vertex colors in the error. Texture seams and the borders between mesh parts stay in place. Normal seams may move, so a model of flat faces still simplifies.
-3. A part of separate cards, such as a tree's leaves, takes a step of its own. A card is a quad of four vertices and two triangles, or a folded card of six vertices and four triangles, alone in the part. Each level keeps half of the cards, spread over the crown. It grows each kept card about its middle, so the cards cover the same surface. The level's error is the size of the largest card that it drops. A part of any other shape simplifies the usual way.
-4. A skinned mesh simplifies in its skeleton's rest pose, as it draws. Meshes with joints or morph targets keep their triangles more even, so they bend well.
-5. Each level stores its error: the largest distance between its surface and the full mesh's, in the units of the mesh's positions. Each level's error is at least 1.5 times the error of the level above, so the levels change at distances well apart.
+3. A skinned mesh simplifies in its skeleton's rest pose, as it draws. Meshes with joints or morph targets keep their triangles more even, so they bend well.
+4. Each level stores its error: the largest distance between its surface and the full mesh's, in the units of the mesh's positions. Each level's error is at least 1.5 times the error of the level above, so the levels change at distances well apart.
 
 A large mesh also gets pieces: `--lod` sorts each of its levels of 32,768 triangles or more into 8 to 16 runs that each face about one way, and stores each run's bounds in `NULL3D_pieces`. Each copy then skips the pieces of its level that lie outside the view or face away from the camera, as [Levels of detail](../concepts/lod.md#pieces-of-a-large-level) explains. Only the order of the triangles changes, so other viewers draw the same mesh.
 
 </details>
 
-A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone. A card level stores its own positions, because its kept cards grew.
+A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone.
 
-Its position stream adds to the file, and the engine keeps a copy of it.
+### Leaf cards
+
+A tree's crown is often a mesh of separate cut-out quads, called leaf cards. A simplifier keeps each card's edges, so such a mesh gets no levels from it. `--lod` finds these meshes and makes them thin their cards with distance instead. The engine draws fewer cards as the plant gets smaller on the screen, and grows the cards that stay, so the crown keeps its look ([Leaf cards](../concepts/lod.md#leaf-cards)).
+
+A mesh counts when one of its triangle lists meets three tests:
+
+- It draws with a cut-out (`MASK`) material.
+- It is mostly separate cards. A card is a quad, a folded quad or a tent of four triangles.
+- Its cards, added up, cover the largest face of their box at least 1.25 times.
+
+A crown's cards overlap. A low clump of broad leaves covers its box about one and a half times, and a dense tree thirty times. A floor, a wall or a fence of separate quads covers its box once at most, so it keeps its cards and simplifies the usual way. Pieces that are not cards, such as a branch in the same list, stay at every distance.
+
+The command ranks the cards so that every leading share of them spreads evenly over the crown. It stores each vertex's card anchor and rank in a vertex attribute, `_CARD`. Each level keeps a leading share of the ranked cards, from 70% down to the mesh's floor. It draws the mesh's own vertices with an index list of its own, so the levels add indices alone.
+
+The node's extras hold the median card size, the floor and each level's share, as `NULL3D_cards`. Each level also stores an error, so a reader that picks levels by error switches near where the engine does.
+
+The report lists the meshes that thin their cards, with their card count, median card size and levels. It also names each mesh of cut-out cards that keeps them, with the reason:
+
+- Its cards cover their box too little.
+- Its cards blend.
+- A skin poses the mesh, or it has morph targets.
+- The file gives it levels of its own.
+- It holds two lists of cards.
+
+`--no-cards` keeps every mesh's cards, so the command simplifies those meshes the usual way.
 
 Each node with levels stores the errors in its extras, as `NULL3D_lod_error`. A level is good enough where its error covers less than one pixel. The engine can then pick the level from the real screen height and the render scale. A file whose levels the command wrote keeps them, with or without `--lod`.
 
@@ -389,7 +412,7 @@ The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/for
 
 The engine downloads the stages in order, from the next coarsest down to the finest, and draws each as it arrives. A copy that a page already made refines in place, with no new object and no flicker. A stage holds indices alone, because every level names the mesh's own vertices.
 
-A mesh whose levels hold positions of their own, such as a level of cards, keeps its levels in the file, as `MSFT_lod` gives them. So does a mesh with one level.
+A mesh of leaf cards keeps its levels in the file, as `MSFT_lod` gives them, since each level draws only a few of its triangles. So does a mesh with one level.
 
 The loader downloads a finer stage only after a view has drawn the level that the mesh has now, so a camera that never comes close downloads no finer stages.
 

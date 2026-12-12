@@ -1,10 +1,12 @@
 // The task that plans a mesh's levels of detail, which a job worker runs beside the frames (see
 // `shared/tasks.ts`). It reads the mesh as the engine core stores it, in the words that the
 // sketch's thread reads from the core part by part (`readPlanningPart`), and runs the level
-// planner that the asset tool runs too (levels/planner.js), with meshoptimizer's own simplifier.
-// The levels name the mesh's own vertices, so the mesh keeps its vertex and triangle order. The
-// mesh and each large level get pieces too (scene/level-pieces.ts).
+// planner that the asset tool runs too (levels/planner.js), with meshoptimizer's own simplifier,
+// or for a mesh of leaf cards the card planner (levels/cards.js). The levels name the mesh's own
+// vertices, so the mesh keeps its vertex and triangle order. The mesh and each large level get
+// pieces too (scene/level-pieces.ts).
 
+import { type CardPlan, planCards } from '../../levels/cards.js';
 import { PIECE_LIST_MIN_TRIANGLES } from '../../levels/pieces.js';
 import {
 	longestSide,
@@ -30,7 +32,10 @@ import {
 export interface LevelsTaskInput {
 	/** The mesh's words: the counts and format, the floats, then the indices. */
 	words: ArrayBuffer;
-	/** Whether a list of separate quads counts as leaf cards, whose levels thin them. */
+	/**
+	 * True to plan the mesh as leaf cards: their record, which the mesh shaders thin the cards by,
+	 * and levels that keep a leading share of the cards' rank order.
+	 */
 	cards: boolean;
 	/** The most lower levels to plan. */
 	maxLevels: number;
@@ -56,18 +61,31 @@ export interface LevelsTaskInput {
 	masks?: ArrayBuffer;
 }
 
-/** One planned level: its triangles, its error, and its own positions where the step moved them. */
+/** One planned level: its triangles and its error, or the share of the leaf cards that it keeps. */
 export interface TaskLevel {
 	indices: Uint32Array;
 	error: number;
-	positions?: Float32Array;
+	/** The share of the mesh's leaf cards that the level keeps, for a level of a mesh of cards. */
+	cards?: number;
 	/** The level's pieces, which its triangles follow, for a large level. */
 	pieces?: PiecesData;
+}
+
+/** A mesh's leaf cards, as the card planner gives them. */
+export interface TaskCards {
+	/** Each vertex's card anchor and rank, four floats a vertex, in the mesh's own numbering. */
+	record: Float32Array;
+	/** The median card's size, in the units of the mesh's positions. */
+	size: number;
+	/** The least share of its card area that the mesh draws. */
+	floor: number;
 }
 
 /** The planned levels, and the time the planner took on the worker, in ms. */
 export interface LevelsTaskOutput {
 	levels: TaskLevel[];
+	/** The mesh's leaf cards, for a plan of cards that found them. */
+	cards?: TaskCards;
 	/** The mesh's own pieces, over a sorted list of its triangles, for a large mesh. */
 	pieces?: ListPieces;
 	/** The mesh's longest side, in the units of its positions and of the errors. */
@@ -114,6 +132,23 @@ function shortestSide(positions: Float32Array): number {
 	return Math.min(...max.map((v, k) => v - (min[k] as number)));
 }
 
+/**
+ * The levels of a mesh of leaf cards: for each share of the plan, the triangles of the cards that
+ * lead the rank order, with the triangles of the mesh's other pieces, in the order of the GPU's
+ * vertex cache. A level keeps a set of cards rather than an order, since the shader thins its
+ * cards by their ranks.
+ */
+function cardLevels(
+	plan: CardPlan,
+	cacheOrder: (indices: Uint32Array) => Uint32Array,
+): { indices: Uint32Array; error: number; cards: number }[] {
+	return plan.levels.map(({ share, indexCount }) => ({
+		indices: cacheOrder(plan.indices.slice(0, indexCount)),
+		error: 0,
+		cards: share,
+	}));
+}
+
 /** Plans the levels of the mesh that the words describe. */
 export async function run(
 	input: unknown,
@@ -141,9 +176,11 @@ export async function run(
 		output: { levels: [], side, ms: performance.now() - began } satisfies LevelsTaskOutput,
 	});
 	if (side === 0 || (skipFlat && shortestSide(positions) <= side * FLAT_SHARE)) return none();
-	// A plan of pieces alone welds and simplifies nothing.
+	const cardPlan = cards ? planCards(positions, indices) : null;
+	if (cards && !cardPlan) return none();
+	// A plan of pieces alone welds and simplifies nothing, and neither does a plan of cards.
 	const list =
-		maxLevels === 0
+		maxLevels === 0 || cardPlan
 			? undefined
 			: weldList(
 					{
@@ -156,16 +193,25 @@ export async function run(
 					},
 					false,
 					side,
-					cards,
 				);
-	const planned = list
-		? planMeshLevels(meshopt, [list], indexCount / 3, side, simplifierFlags(false), maxLevels)
-		: [];
+	const planned: { indices: Uint32Array; error: number; cards?: number }[] = cardPlan
+		? cardLevels(cardPlan, meshopt.cacheOrder)
+		: list
+			? planMeshLevels(
+					meshopt,
+					[list],
+					indexCount / 3,
+					side,
+					simplifierFlags(false),
+					maxLevels,
+				).map((level) => ({ indices: level.indices[0] as Uint32Array, error: level.error }))
+			: [];
 	// The lists of a mesh of several parts keep the order in which the parts draw them, and a mesh
-	// of more parts than a vertex's bits hold gets no pieces.
+	// of more parts than a vertex's bits hold gets no pieces. Neither does a mesh of leaf cards,
+	// whose cards grow past the bounds that pieces hold.
 	const split = parts > 1 ? masks && { masks: new Uint32Array(masks), parts } : undefined;
 	const piecesOf = (list: Uint32Array) =>
-		parts > 1 && !split
+		(parts > 1 && !split) || cardPlan
 			? undefined
 			: planListPieces(
 					positions,
@@ -177,15 +223,10 @@ export async function run(
 					meshopt.clusterOrder,
 				);
 	const levels: TaskLevel[] = planned.map((level) => {
-		const indices = level.indices[0] as Uint32Array;
-		const moved = level.positions[0];
-		// A level of cards moves its vertices into a copy of its own, which draws whole.
-		const pieces = moved ? undefined : piecesOf(indices);
-		if (pieces) {
-			const { indices, ...data } = pieces;
-			return { indices, error: level.error, pieces: data };
-		}
-		return { indices, error: level.error, ...(moved && { positions: moved }) };
+		const pieces = piecesOf(level.indices);
+		if (!pieces) return level;
+		const { indices, ...data } = pieces;
+		return { ...level, indices, pieces: data };
 	});
 	// A list under the pieces' floor gets facing pieces alone, over a copy of its indices that
 	// costs little, so it plans them whatever draws it.
@@ -197,6 +238,9 @@ export async function run(
 		side,
 		ms: performance.now() - began,
 		...(pieces && { pieces }),
+		...(cardPlan && {
+			cards: { record: cardPlan.record, size: cardPlan.size, floor: cardPlan.floor },
+		}),
 	};
 	const transfer: ArrayBufferLike[] = [];
 	const transferPieces = (data: PiecesData) => {
@@ -206,9 +250,9 @@ export async function run(
 	};
 	for (const level of levels) {
 		transfer.push(level.indices.buffer);
-		if (level.positions) transfer.push(level.positions.buffer);
 		if (level.pieces) transferPieces(level.pieces);
 	}
+	if (cardPlan) transfer.push(cardPlan.record.buffer);
 	if (pieces) {
 		transfer.push(pieces.indices.buffer);
 		transferPieces(pieces);

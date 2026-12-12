@@ -320,6 +320,7 @@ describe('SketchQuality.lower', () => {
 			softParticles: low.softParticles,
 			lodThreshold: low.lodThreshold,
 			lodShadowThreshold: low.lodShadowThreshold,
+			cardThinning: low.cardThinning,
 			lodFade: low.lodFade,
 			physicalSky: low.physicalSky,
 			cloudSteps: low.cloudSteps,
@@ -416,6 +417,7 @@ describe('SketchQuality.setPreset', () => {
 			'governor',
 			'governorLevels',
 			'lodShadowThreshold',
+			'cardThinning',
 			'depthPrepass',
 		];
 		expect(changes.at(-1)).toEqual(LIVE_SETTINGS.filter((name) => !same.includes(name)));

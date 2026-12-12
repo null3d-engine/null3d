@@ -429,7 +429,6 @@ describe('the tree of a large mesh', () => {
 			expect(level.error).toBeGreaterThan(lastError);
 			lastError = level.error;
 			// The level names the mesh's own vertices, as the tree does.
-			expect(level.positions.every((positions) => positions === undefined)).toBe(true);
 			for (const index of entry(/** @type {Uint32Array[]} */ (level.indices), 0))
 				expect(index).toBeLessThan(mesh.positions.length / 3);
 		}

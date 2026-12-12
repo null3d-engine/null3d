@@ -9,12 +9,15 @@
 // computes in 32-bit floats, and its built-in functions such as `pow` and `sin` may differ from
 // exact results by a few units, so float results must agree within a tolerance. Hashes are
 // whole numbers and must agree bit for bit.
+
+import { CARD_BAND } from '../../../packages/engine/levels/cards.js';
 import {
 	FOG_CURVE_EXP2,
 	FOG_CURVE_EXPONENTIAL,
 	FOG_CURVE_LINEAR,
 	FOG_CURVE_NONE,
 } from '../../../packages/engine/src/generated/core.ts';
+import { VERTEX_CARD_RANK_SCALE } from '../../../packages/engine/src/generated/gpu.ts';
 import { linearToSrgb, srgbToLinear } from '../../../packages/engine/src/math/color.ts';
 import { inverseLerp, mapLinear, smoothstep } from '../../../packages/engine/src/math/math.ts';
 import { setAxisAngle } from '../../../packages/engine/src/math/namespaces/quat.ts';
@@ -2163,7 +2166,56 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			].map((pixel) => new Inputs().setU(0, pixel)),
 		expected: (i) => whole([pixelHash(i.u(0)[0], i.u(0)[1])]),
 	},
+	// null3d::vertex, the leaf cards: the vertex record as the shader reads it, at its default
+	// scale of 1, and a card's vertex for a keep share. A vertex of no card stays, a card ranked
+	// under the share grows, one in the band past it shrinks, and one past the band shrinks to its
+	// anchor.
+	{
+		name: 'vertex::mesh_record',
+		cases: samples((random) => new Inputs().setF(0, values(random, 4, -100, 100))),
+		expected: (i) => floats(i.f(0)),
+		tolerance: 0,
+	},
+	{
+		name: 'vertex::card_place',
+		cases: (random) => [
+			new Inputs().setF(0, [1, 2, 3]).setF(1, [1, 2, 3, 0]).setF(2, [0.3]),
+			...[0.1, 0.6, 0.9].map((rank) =>
+				new Inputs()
+					.setF(0, [1.5, -0.5, 2])
+					.setF(1, [1, 0, 2, rank * VERTEX_CARD_RANK_SCALE])
+					.setF(2, [0.5]),
+			),
+			new Inputs()
+				.setF(0, [1.5, -0.5, 2])
+				.setF(1, [1, 0, 2, 0.99 * VERTEX_CARD_RANK_SCALE])
+				.setF(2, [1]),
+			...samples((r) =>
+				new Inputs()
+					.setF(0, values(r, 3, -5, 5))
+					.setF(1, [...values(r, 3, -5, 5), Math.floor(between(r, 0, VERTEX_CARD_RANK_SCALE))])
+					.setF(2, [between(r, 0.1, 1)]),
+			)(random),
+		],
+		expected: (i) => floats(cardPlace(xyz(i.f(0)), i.f(1), i.f(2)[0] as number)),
+		tolerance: 1e-3,
+	},
 ];
+
+/**
+ * A leaf card's vertex at `position`, with its card's vertex `record`, for an instance that keeps
+ * the share `keep` of its cards: the card draws whole under the share and shrinks to nothing over
+ * the band past it, and every card grows by the root of the cover that the shrinking cards keep,
+ * the mean of a smoothstep's square over the band times its width, about the record's anchor.
+ */
+function cardPlace(position: V3, record: V4, keep: number): V3 {
+	const rank = record[3] / VERTEX_CARD_RANK_SCALE;
+	const gone = keep / (1 - CARD_BAND);
+	const kept = 1 - smooth(keep, gone, rank);
+	const cover = Math.min(1, keep + (13 / 35) * (Math.min(gone, 1) - keep));
+	const anchor = xyz(record);
+	return add(anchor, scale(sub(position, anchor), kept / Math.sqrt(Math.max(cover, 1e-4))));
+}
 
 /** three.js's sky: its Rayleigh coefficients per metre, and its Mie constant. */
 const SKY_TOTAL_RAYLEIGH: V3 = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];

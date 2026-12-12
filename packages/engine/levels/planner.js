@@ -124,159 +124,9 @@ export function longestSide(positions, indices) {
  * @property {Uint8Array} seams {@link SEAM} for each vertex where texture coordinates or colors
  *   change, else 0.
  * @property {Uint32Array} indices The triangles, each corner at its weld's first vertex.
- * @property {Card[] | null} cards The list's cards, where it holds separate cards alone, in an
- *   order that spreads them over the list; null for a list of any other shape.
  * @property {boolean} posed True for a list that a skin poses, whose positions are in the scene's
  *   units rather than its mesh's.
  */
-
-/**
- * A card: a separate piece of a list, such as a leaf's quad, in one of {@link CARD_CORNERS}'
- * shapes.
- *
- * @typedef {object} Card
- * @property {number[]} vertices The card's welded vertices, by number.
- * @property {number[]} triangles Its triangles, in threes.
- * @property {number[]} centre The middle of its vertices.
- * @property {number} size The longest distance between two of its vertices.
- */
-
-/**
- * The bits that each axis of a card's middle takes in its sorting key: three axes of 16 bits fit
- * a number exactly.
- */
-const CARD_KEY_BITS = 16;
-
-/**
- * The number that orders a card's middle along a space-filling curve, so that every other card in
- * that order spreads over the list.
- *
- * @param {number[]} centre
- * @param {{ min: number[], side: number }} box
- */
-function cardKey(centre, box) {
-	const scale = box.side > 0 ? (2 ** CARD_KEY_BITS - 1) / box.side : 0;
-	const at = centre.map((v, k) =>
-		Math.min(
-			2 ** CARD_KEY_BITS - 1,
-			Math.max(0, Math.round((v - /** @type {number} */ (box.min[k])) * scale)),
-		),
-	);
-	let key = 0;
-	for (let bit = CARD_KEY_BITS - 1; bit >= 0; bit--)
-		for (const axis of at) key = key * 2 + ((axis >> bit) & 1);
-	return key;
-}
-
-/**
- * The triangle lists of a card, by its vertices: a quad of four vertices and two triangles, or a
- * card folded along its middle, of six vertices and four triangles, as Creek makes its leaves.
- */
-const CARD_CORNERS = new Map([
-	[4, 6],
-	[6, 12],
-]);
-
-/**
- * The cards of a triangle list, where every separate piece of the list is one of {@link
- * CARD_CORNERS}' shapes, as a leaf card is; otherwise null. The cards come in an order that
- * spreads them over the list, so that each level keeps an even share of them.
- *
- * @param {Uint32Array} indices
- * @param {Float32Array} positions
- * @returns {Card[] | null}
- */
-function cardsOf(indices, positions) {
-	const count = indices.length / 3;
-	if (count === 0) return null;
-	const parent = new Map();
-	/** @param {number} v */
-	const find = (v) => {
-		let root = v;
-		while (parent.get(root) !== root) root = /** @type {number} */ (parent.get(root));
-		let at = v;
-		while (at !== root) {
-			const next = /** @type {number} */ (parent.get(at));
-			parent.set(at, root);
-			at = next;
-		}
-		return root;
-	};
-	/** @param {number} a @param {number} b */
-	const union = (a, b) => {
-		const [ra, rb] = [find(a), find(b)];
-		if (ra !== rb) parent.set(ra, rb);
-	};
-	for (let i = 0; i < indices.length; i++)
-		parent.set(/** @type {number} */ (indices[i]), indices[i]);
-	for (let t = 0; t < count; t++) {
-		const [a, b, c] = [
-			/** @type {number} */ (indices[t * 3]),
-			/** @type {number} */ (indices[t * 3 + 1]),
-			/** @type {number} */ (indices[t * 3 + 2]),
-		];
-		union(a, b);
-		union(b, c);
-	}
-	/** @type {Map<number, { vertices: Set<number>, triangles: number[] }>} */
-	const groups = new Map();
-	for (let t = 0; t < count; t++) {
-		const corners = [
-			/** @type {number} */ (indices[t * 3]),
-			/** @type {number} */ (indices[t * 3 + 1]),
-			/** @type {number} */ (indices[t * 3 + 2]),
-		];
-		const root = find(/** @type {number} */ (corners[0]));
-		let group = groups.get(root);
-		if (!group) {
-			group = { vertices: new Set(), triangles: [] };
-			groups.set(root, group);
-		}
-		for (const corner of corners) group.vertices.add(corner);
-		group.triangles.push(...corners);
-	}
-	const min = [Infinity, Infinity, Infinity];
-	const max = [-Infinity, -Infinity, -Infinity];
-	/** @type {Card[]} */
-	const cards = [];
-	for (const { vertices, triangles } of groups.values()) {
-		// A piece of any other shape is no card. A flat-shaded surface splits every face into a
-		// piece of three vertices, so it stays out.
-		if (CARD_CORNERS.get(vertices.size) !== triangles.length) return null;
-		const list = [...vertices];
-		let size = 0;
-		for (let a = 0; a < list.length; a++)
-			for (let b = a + 1; b < list.length; b++) {
-				const i = /** @type {number} */ (list[a]);
-				const j = /** @type {number} */ (list[b]);
-				size = Math.max(
-					size,
-					Math.hypot(
-						/** @type {number} */ (positions[i * 3]) - /** @type {number} */ (positions[j * 3]),
-						/** @type {number} */ (positions[i * 3 + 1]) -
-							/** @type {number} */ (positions[j * 3 + 1]),
-						/** @type {number} */ (positions[i * 3 + 2]) -
-							/** @type {number} */ (positions[j * 3 + 2]),
-					),
-				);
-			}
-		const centre = [0, 0, 0];
-		for (const v of list)
-			for (let k = 0; k < 3; k++) {
-				const value = /** @type {number} */ (positions[v * 3 + k]);
-				centre[k] = /** @type {number} */ (centre[k]) + value / list.length;
-				if (value < /** @type {number} */ (min[k])) min[k] = value;
-				if (value > /** @type {number} */ (max[k])) max[k] = value;
-			}
-		cards.push({ vertices: list, triangles, centre, size });
-	}
-	const side = Math.max(0, ...max.map((v, k) => v - /** @type {number} */ (min[k])));
-	const box = { min, side };
-	return cards
-		.map((card) => ({ card, key: cardKey(card.centre, box) }))
-		.sort((a, b) => a.key - b.key)
-		.map(({ card }) => card);
-}
 
 /** The bits of a float, for a hash of the values that welding keeps equal. */
 const HASH_FLOAT = new Float32Array(1);
@@ -354,12 +204,9 @@ function sameValues(streams, sizes, count) {
  * @param {boolean} posed
  * @param {number} [side] The mesh's longest side, which a texture coordinate's unit weighs; 0
  *   leaves the texture coordinates out of the error, for a caller that reads only the triangles.
- * @param {boolean} [cards] Whether a list of separate quads counts as leaf cards, whose levels
- *   thin the cards. A posed list never does. A list that takes no cards simplifies as any other,
- *   so separate quads that build a wall lose only the pieces that pruning drops.
  * @returns {PlanningList}
  */
-export function weldList(streams, posed = false, side = 0, cards = !posed) {
+export function weldList(streams, posed = false, side = 0) {
 	const { positions, normal, color, tangent, texcoords, indices } = streams;
 	const count = positions.length / 3;
 	const surface = [...texcoords, ...(color ? [color] : [])];
@@ -456,7 +303,6 @@ export function weldList(streams, posed = false, side = 0, cards = !posed) {
 		weights: parts.flatMap(({ take, weight }) => Array(take).fill(weight)),
 		seams,
 		indices,
-		cards: posed || !cards ? null : cardsOf(indices, positions),
 		posed,
 	};
 }
@@ -465,46 +311,11 @@ export function weldList(streams, posed = false, side = 0, cards = !posed) {
 const TRIES = /** @type {const} */ ([[], ['Prune'], ['Permissive'], ['Permissive', 'Prune']]);
 
 /**
- * A card list's level: the triangles of every `every`-th card, in the list's order, and the list's
- * positions with each kept card grown about its middle, so that the cards cover the surface that
- * the dropped ones covered. The error is the size of the largest card that the step drops.
- *
- * @param {PlanningList} list
- * @param {number} every
- * @returns {[Uint32Array, number, Float32Array]} The triangles, their error and the positions.
- */
-function thinCards(list, every) {
-	const cards = list.cards ?? [];
-	const grow = Math.sqrt(every);
-	const indices = new Uint32Array(list.indices.length);
-	const positions = new Float32Array(list.positions);
-	let at = 0;
-	let error = 0;
-	for (let k = 0; k < cards.length; k++) {
-		const card = /** @type {Card} */ (cards[k]);
-		if (k % every !== 0) {
-			error = Math.max(error, card.size);
-			continue;
-		}
-		indices.set(card.triangles, at);
-		at += card.triangles.length;
-		for (const v of card.vertices)
-			for (let c = 0; c < 3; c++) {
-				const centre = /** @type {number} */ (card.centre[c]);
-				const value = /** @type {number} */ (list.positions[v * 3 + c]);
-				positions[v * 3 + c] = centre + (value - centre) * grow;
-			}
-	}
-	return [indices.subarray(0, at), error, positions];
-}
-
-/**
  * Simplifies a triangle list toward a share of its triangles, under an error limit in planning
  * units, as {@link simplifyTries} chooses. Pruning lets small separate parts vanish. Permissive
  * simplification lets normal seams move but keeps texture and color seams: in a mesh of flat
  * faces every edge is a normal seam, so little simplifies without it. A list that every way
- * empties keeps its triangles. A list of separate cards thins its cards instead, once `every`
- * names a step.
+ * empties keeps its triangles.
  *
  * @param {Meshopt} meshopt
  * @param {PlanningList} list
@@ -512,14 +323,9 @@ function thinCards(list, every) {
  * @param {number} share
  * @param {number} limit
  * @param {SimplifierFlag[]} flags
- * @param {number} [every] For a level of detail, the base mesh's cards for each card that the
- *   level keeps.
- * @returns {[Uint32Array, number, Float32Array?]} The triangles, their error, and the positions
- *   when the step moved vertices.
+ * @returns {[Uint32Array, number]} The triangles and their error.
  */
-function simplifyList(meshopt, list, indices, share, limit, flags, every) {
-	if (every !== undefined && list.cards)
-		return thinCards(list, Math.min(every, Math.max(1, list.cards.length)));
+function simplifyList(meshopt, list, indices, share, limit, flags) {
 	return simplifyTries(meshopt, list, indices, share, limit, flags) ?? [indices, 0];
 }
 
@@ -606,25 +412,21 @@ export function simplifierFlags(bends) {
  * @param {number} share
  * @param {number} limit
  * @param {SimplifierFlag[]} flags
- * @param {number} [every] For a level of detail, the base mesh's cards for each card that the
- *   level keeps.
  */
-export function simplifyStep(meshopt, lists, from, share, limit, flags, every) {
+export function simplifyStep(meshopt, lists, from, share, limit, flags) {
 	const result = lists.map((list, p) =>
-		simplifyList(meshopt, list, /** @type {Uint32Array} */ (from[p]), share, limit, flags, every),
+		simplifyList(meshopt, list, /** @type {Uint32Array} */ (from[p]), share, limit, flags),
 	);
 	return {
 		indices: result.map(([indices]) => indices),
-		positions: result.map(([, , positions]) => positions),
 		error: Math.max(0, ...result.map(([, error]) => error)),
 		triangles: result.reduce((sum, [indices]) => sum + indices.length / 3, 0),
 	};
 }
 
 /**
- * One lower level of a mesh: its indices for each triangle list, the positions of the lists whose
- * vertices the step moved, its error and its triangles. A list of cards keeps its own positions,
- * with each kept card grown; the other lists share the mesh's. The error estimates the level's
+ * One lower level of a mesh: its indices for each triangle list, which name the mesh's own
+ * vertices, its error and its triangles. The error estimates the level's
  * distance from the full mesh, in the units of the positions that the planner read: each step
  * reports its distance from the level above, and the plan keeps at least half again the value
  * before. It is not measured against the base mesh, so a chain of steps can lie farther from the
@@ -632,7 +434,6 @@ export function simplifyStep(meshopt, lists, from, share, limit, flags, every) {
  *
  * @typedef {object} PlannedLevel
  * @property {Uint32Array[]} indices
- * @property {(Float32Array | undefined)[]} positions
  * @property {number} error
  * @property {number} triangles
  */
@@ -663,15 +464,12 @@ export function planMeshLevels(meshopt, lists, total, side, flags, maxLevels = L
 	let previous = total;
 	let error = 0;
 	while (levels.length < maxLevels && previous >= 2 * LOD_FLOOR_TRIANGLES) {
-		// A list of cards keeps one card of every 2^level, the level counted from the base's 0.
-		const every = 2 ** (levels.length + 1);
-		const step = simplifyStep(meshopt, lists, from, LOD_STEP, side, flags, every);
+		const step = simplifyStep(meshopt, lists, from, LOD_STEP, side, flags);
 		if (step.triangles === 0 || step.triangles > previous * LOD_MAX_KEPT) break;
 		error = Math.max(error * LOD_ERROR_GROWTH, step.error);
 		if (error >= side) break;
 		levels.push({
 			indices: step.indices.map(meshopt.cacheOrder),
-			positions: step.positions,
 			error,
 			triangles: step.triangles,
 		});

@@ -47,6 +47,7 @@ export default defineSketch(async ({ scene, materials, geometry, assets, post })
 			sizeAttenuation: !cloud.pixels,
 			map: cloud.map ? disc : undefined,
 			alphaMode: cloud.alphaMode,
+			alphaToCoverage: 'three',
 			opacity: cloud.opacity,
 		});
 	}

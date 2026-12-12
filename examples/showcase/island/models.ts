@@ -48,6 +48,10 @@ export interface PlantCard {
 	readonly room: number;
 	/** The plant's depth along a view, which places a card's own shadow lookup. */
 	readonly depth: number;
+	/** The middle of the plant's bounds, which its card's picture is centered on. */
+	readonly offset: readonly [number, number, number];
+	/** The roughness that the cards light with: the plant's own, weighted by what the views show. */
+	readonly roughness: number;
 }
 
 /** One plant's parts: its swaying wood and leaves, and its far card. */
@@ -69,13 +73,20 @@ interface CardFigures {
 	readonly atlas: OctahedralAtlas;
 	readonly species: Record<
 		string,
-		{ readonly size: [number, number]; readonly room: number; readonly depth: number }
+		{
+			readonly size: [number, number];
+			readonly room: number;
+			readonly depth: number;
+			readonly offset: [number, number, number];
+			readonly roughness: number;
+		}
 	>;
 }
 
 /**
  * The card figures that the build writes beside each model file, as string literals so that the
- * sample pin check can find every file that a demo names.
+ * sample pin check can find every file that a demo names. The build bakes one card for a plant at
+ * the size where its mesh hands over to it, so one file serves every quality preset and screen.
  */
 const CARD_FIGURES: Record<'trees' | 'shrubs', string> = {
 	trees: sampleUrl('sources/showcase/island/trees-cards.json'),
@@ -110,15 +121,33 @@ const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
 	},
 };
 
-/** A model's card figures, or undefined when the build wrote none. */
+/**
+ * A model's card figures, or undefined when the build wrote none. A figures file that carries no
+ * crown offset for a species is an older bake, whose cards would stand at the old place, so it
+ * stops the load with an error instead.
+ */
 async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | undefined> {
+	let value: unknown;
 	try {
 		const response = await fetch(CARD_FIGURES[model]);
 		if (!response.ok) return undefined;
-		return (await response.json()) as CardFigures;
+		value = await response.json();
 	} catch {
 		return undefined;
 	}
+	const figures = value as CardFigures;
+	for (const [kind, at] of Object.entries(figures?.species ?? {})) {
+		const offset = at?.offset;
+		if (
+			!Array.isArray(offset) ||
+			offset.length !== 3 ||
+			!offset.every((part) => Number.isFinite(part))
+		)
+			throw new Error(
+				`The ${model} card figures for ${kind} carry no crown offset. Rebuild the sample cards.`,
+			);
+	}
+	return figures;
 }
 
 /** Both atlases for one plant and the figures that stand its cards, or undefined when unbaked. */
@@ -150,7 +179,16 @@ async function cardOf(
 			flipY: false,
 		}),
 	]);
-	return { color, surface, atlas: figures.atlas, size: at.size, room: at.room, depth: at.depth };
+	return {
+		color,
+		surface,
+		atlas: figures.atlas,
+		size: at.size,
+		room: at.room,
+		depth: at.depth,
+		offset: at.offset,
+		roughness: at.roughness,
+	};
 }
 
 /** A model's card figures and both atlases for one plant, or undefined when the build wrote none. */
@@ -189,14 +227,16 @@ const TREES_MODEL = sampleUrl('sources/showcase/island/trees.glb');
 const SHRUBS_MODEL = sampleUrl('sources/showcase/island/shrubs.glb');
 
 /**
- * The files that the plants load through the scene's assets: both model files and every card's
+ * The files that the plants load through the scene's assets: both model files and the card
  * atlases. A page that waits for the plants downloads them together ahead of their loads.
  */
-export const PLANT_FILES: readonly string[] = [
-	TREES_MODEL,
-	SHRUBS_MODEL,
-	...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
-];
+export function plantFiles(): readonly string[] {
+	return [
+		TREES_MODEL,
+		SHRUBS_MODEL,
+		...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
+	];
+}
 
 /**
  * Loads both model files and the far cards' atlases at once. `load` names the residency group and

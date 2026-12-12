@@ -10,6 +10,7 @@
 // Entry points:
 //   @null3d/engine
 //   @null3d/engine/cache
+//   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
@@ -1640,7 +1641,7 @@ export type { Material };
 
 export interface MaterialFeatures {
 	alphaMode?: AlphaMode;
-	alphaToCoverage?: boolean;
+	alphaToCoverage?: 'centered' | 'three' | boolean;
 	blending?: Blending;
 	colorWrite?: boolean;
 	depthBias?: DepthBias;
@@ -2388,6 +2389,7 @@ export interface QualitySettings {
 	bloom: boolean;
 	bloomSize: 128 | 256 | 512 | 64;
 	bounceRays: 0 | 16 | 4 | 8;
+	cardThinning: number;
 	castShadows: boolean;
 	cloudSteps: number;
 	contactShadowSteps: 0 | 16 | 4 | 8;
@@ -3540,18 +3542,59 @@ export { DerivedCache } from '@null3d/engine';
 export { IndexedDbCacheOptions } from '@null3d/engine';
 export declare function indexedDbCache(options?: IndexedDbCacheOptions): CacheStore;
 
+// Entry point @null3d/engine/cards-planner
+
+export const CARD_BAND: number;
+export const CARD_FLOOR: number;
+export const CARD_MARGIN: number;
+export const CARD_MIN: number;
+export const CARD_PIXELS: number;
+export const CARD_PULL: number;
+export const CARD_RANK_SCALE: number;
+export const CARD_SHARES: readonly number[];
+export const CARD_TRIANGLE_SHARE: number;
+export const CARD_WIDTH_SHARE: number;
+
+export interface Card {
+	middle: [number, number, number];
+	reach: number;
+	triangles: number[];
+	vertices: number[];
+}
+
+export interface CardLevel {
+	indexCount: number;
+	share: number;
+}
+
+export interface CardPlan {
+	cards: number;
+	floor: number;
+	indices: Uint32Array;
+	levels: CardLevel[];
+	record: Float32Array;
+	size: number;
+}
+
+export function cardFloor(size: number, extent: readonly number[]): number;
+export function cardLevelValue(size: number, share: number): number;
+
+export function findCards(positions: Float32Array, indices: Uint32Array): null | {
+	cards: Card[];
+	fixed: number[];
+};
+
+export function planCards(positions: Float32Array, indices: Uint32Array, options?: {
+	floor?: number;
+}): CardPlan | null;
+
+export function rankPoints(points: Float32Array | Float64Array, count: number): Uint32Array;
+
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
 
 // Entry point @null3d/engine/levels-planner
-
-export interface Card {
-	centre: number[];
-	size: number;
-	triangles: number[];
-	vertices: number[];
-}
 
 export const LOD_FLOOR_TRIANGLES: 32;
 export const LOD_MAX_LEVELS: 15;
@@ -3575,13 +3618,11 @@ export interface Meshopt {
 export interface PlannedLevel {
 	error: number;
 	indices: Uint32Array[];
-	positions: (Float32Array | undefined)[];
 	triangles: number;
 }
 
 export interface PlanningList {
 	attributes: Float32Array;
-	cards: Card[] | null;
 	indices: Uint32Array;
 	posed: boolean;
 	positions: Float32Array;
@@ -3601,15 +3642,14 @@ export function longestSide(positions: Float32Array, indices?: Uint32Array): num
 export function planMeshLevels(meshopt: Meshopt, lists: PlanningList[], total: number, side: number, flags: SimplifierFlag[], maxLevels?: number): PlannedLevel[];
 export function simplifierFlags(bends: boolean): SimplifierFlag[];
 
-export function simplifyStep(meshopt: Meshopt, lists: PlanningList[], from: Uint32Array[], share: number, limit: number, flags: SimplifierFlag[], every?: number): {
+export function simplifyStep(meshopt: Meshopt, lists: PlanningList[], from: Uint32Array[], share: number, limit: number, flags: SimplifierFlag[]): {
 	error: number;
 	indices: Uint32Array[];
-	positions: (Float32Array | undefined)[];
 	triangles: number;
 };
 
 export function simplifyTries(meshopt: Meshopt, list: PlanningList, indices: Uint32Array, share: number, limit: number, flags: SimplifierFlag[], locks?: [Uint8Array | null, Uint8Array | null]): [Uint32Array, number] | undefined;
-export function weldList(streams: ListStreams, posed?: boolean, side?: number, cards?: boolean): PlanningList;
+export function weldList(streams: ListStreams, posed?: boolean, side?: number): PlanningList;
 
 // Entry point @null3d/engine/light-map-placement
 
@@ -4392,6 +4432,7 @@ declare const SHADER_FEATURES: readonly [
 	"background",
 	"bloom",
 	"bump",
+	"cards",
 	"cloud_layers",
 	"clouds",
 	"cluster_levels",

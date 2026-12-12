@@ -48,5 +48,6 @@ await buildScene({
 	// The rock of the cave hides what lies behind it.
 	blockers: ['cave'],
 	swaying: ['trees', 'plants', 'pines', 'garden', 'maples'],
+	leaves: ['trees', 'pines', 'garden', 'maples'],
 	options: trunks.length > 0 && !process.argv.includes('--raw') ? { '--raw': pinnedTrunks() } : {},
 });

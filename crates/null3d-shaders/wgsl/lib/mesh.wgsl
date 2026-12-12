@@ -8,6 +8,9 @@ enable draw_index;
 #import null3d::tonemap
 #import null3d::vertex::{OUTSIDE_CLIP, Transform, to_clip, transform_direction}
 #import null3d::vertex::{transform_normal, transform_point}
+#ifdef CARDS
+#import null3d::vertex::{card_place, mesh_record}
+#endif
 #ifdef LOD_FADE
 #import null3d::noise::{pcg}
 #endif
@@ -204,6 +207,10 @@ struct InstanceBucket {
     /// The level of detail that the bucket draws. The vertex shader reads none of it, but the
     /// record's stride holds it.
     level: u32,
+    /// The size of a median leaf card of the bucket's mesh, 0 for none, and the least share of its
+    /// cards that draws. The vertex shader reads none of them, but the record's stride holds them.
+    card_size: f32,
+    card_floor: f32,
     /// The copies that the bucket's slice holds. The vertex shader reads none of it, but the
     /// record's stride holds it.
     capacity: u32,
@@ -383,7 +390,9 @@ fn material_of(id: u32) -> Material {
     m.maps = textureLoad(materials, vec2u(6u, id), 0);
     m.more_maps = textureLoad(materials, vec2u(7u, id), 0);
     m.specular = textureLoad(materials, vec2u(8u, id), 0);
-    m.least_radiance = textureLoad(materials, vec2u(18u, id), 0).z;
+    let volume = textureLoad(materials, vec2u(18u, id), 0);
+    m.least_radiance = volume.z;
+    m.coverage_shift = volume.w;
     return m;
 #else
     return Material(
@@ -397,6 +406,7 @@ fn material_of(id: u32) -> Material {
         materials[id].more_maps,
         materials[id].specular,
         materials[id].volume.z,
+        materials[id].volume.w,
     );
 #endif
 }
@@ -701,6 +711,9 @@ fn instance_of(record: vec4u, instance: u32) -> Instance {
 #ifdef LOD_FADE
     // A fade bucket's entries come in pairs: the entry, then its fade value.
     let slot = record.x + instance * 2u;
+#else ifdef CARDS
+    // A bucket of leaf cards lists each entry with its card word.
+    let slot = record.x + instance * 2u;
 #else
     let slot = record.x + (instance >> shift);
 #endif
@@ -783,6 +796,47 @@ fn find_instance(i: InstanceIn) -> Instance {
 #endif
 }
 
+#ifdef WEBGL2
+/// The word that follows the instance's entry in a bucket that lists pairs: a fade value's bits, a
+/// level code, or a leaf card's word.
+fn instance_word(i: InstanceIn) -> u32 {
+    let record = draw_record(i);
+    let index_row = (1u << INDEX_ROW_SHIFT) - 1u;
+    let slot = record.x + i.instance * 2u + 1u;
+    return textureLoad(visible, vec2u(slot & index_row, slot >> INDEX_ROW_SHIFT), 0).x;
+}
+#endif
+
+#ifdef CARDS
+/// Steps of a card word's fade value each way from 0, and of its keep share from 0 to 1
+/// (`card_word` in levels.rs).
+const CARD_WORD_FADE: f32 = 32767.0;
+const CARD_WORD_KEEP: f32 = 65535.0;
+
+/// The fade value that a card word holds in its low 16 bits, signed.
+fn card_word_fade(word: u32) -> f32 {
+    let steps = i32(word << 16u) >> 16u;
+    return f32(steps) / CARD_WORD_FADE;
+}
+
+/// The share of its leaf cards that the instance draws. On WebGPU the culling writes it where a
+/// skin's first joint goes, since a mesh of leaf cards never skins; on WebGL2 the high 16 bits of
+/// the card word after the instance's entry hold it.
+fn instance_keep(i: InstanceIn) -> f32 {
+#ifdef WEBGL2
+    return f32(instance_word(i) >> 16u) / CARD_WORD_KEEP;
+#else
+    return bitcast<f32>(i.ids.y);
+#endif
+}
+
+/// A mesh's position as the instance draws it, at `position` with the vertex `record` that the
+/// mesh holds at location 8: its leaf cards thinned to the instance's share of them.
+fn thinned(i: InstanceIn, position: vec3f, record: vec4f) -> vec3f {
+    return card_place(position, mesh_record(record), instance_keep(i));
+}
+#endif
+
 #ifdef LOD_FADE
 /// The phase of the dither of a fading level, from 0 to 15, for the copy whose source is `source`:
 /// a hash of the source, so that neighboring copies dither in different places rather than in one
@@ -798,10 +852,11 @@ fn lod_hash(source: u32) -> u32 {
 /// instance's entry in the index list.
 fn instance_lod(i: InstanceIn, source: u32) -> vec2f {
 #ifdef WEBGL2
-    let record = draw_record(i);
-    let index_row = (1u << INDEX_ROW_SHIFT) - 1u;
-    let slot = record.x + i.instance * 2u + 1u;
-    let fade = bitcast<f32>(textureLoad(visible, vec2u(slot & index_row, slot >> INDEX_ROW_SHIFT), 0).x);
+#ifdef CARDS
+    let fade = card_word_fade(instance_word(i));
+#else
+    let fade = bitcast<f32>(instance_word(i));
+#endif
     return vec2f(fade, f32(lod_hash(source)));
 #else
     return vec2f(bitcast<f32>(i.ids.w), f32(lod_hash(source)));

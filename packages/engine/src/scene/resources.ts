@@ -4,6 +4,7 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
+	LEVEL_SWITCH_CARDS,
 	LEVEL_SWITCH_COVERAGE,
 	LEVEL_SWITCH_DISTANCE,
 	LEVEL_SWITCH_ERROR,
@@ -77,6 +78,7 @@ import {
 	MATERIAL_FLAG_LIGHT_MAP_RGBM,
 	MATERIAL_FLAG_NO_ENVIRONMENT_DIFFUSE,
 	MATERIAL_FLAG_NO_PROBES,
+	MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
 	MATERIAL_PARAM_ANISOTROPY_ROTATION,
@@ -151,6 +153,7 @@ import {
 	PERMUTATION_TRANSLUCENCY,
 	PERMUTATION_TRANSMISSION,
 	SIZE_MAP_ROWS,
+	VERTEX_CARDS,
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
@@ -164,18 +167,17 @@ import type { LevelsTaskOutput, TaskLevel } from './levels-task';
 import type { CoreMemory } from './memory';
 import {
 	arraysProblem,
-	floatPositions,
-	MOVING_VERTEX_BITS,
 	meshFromArrays,
 	meshFromLevel,
-	meshFromLevelCopy,
 	meshFromSplitLevel,
 	morphTargetCount,
+	movingVertices,
 	type PlanningWords,
 	readPlanningPart,
 	replaceMeshIndices,
 	setMeshPieceList,
 	setMeshPieces,
+	unplannedCardRecord,
 	updateVertices,
 	type VertexLayout,
 	valuesOf,
@@ -260,6 +262,12 @@ export interface MeshLevel {
 	 */
 	fade?: boolean;
 	/**
+	 * @internal The share of the base mesh's leaf cards that the level keeps, for a level of a mesh
+	 * of leaf cards: it holds the cards that lead their rank order, and switches in once the vertex
+	 * shader has shrunk away every card past the share.
+	 */
+	cards?: number;
+	/**
 	 * @internal True for a level whose error the asset tool or the planner measured, rather than
 	 * one an author set by hand. Such a level switches at once at a small threshold, and the engine
 	 * fades it once the governed threshold makes its switch show.
@@ -297,12 +305,32 @@ export interface MeshLevelOptions {
 	fov?: number;
 }
 
+/**
+ * Where a centered alpha-to-coverage fade starts below the cutoff, as a share of its width: half
+ * of it, so the fade's middle lies on the cutoff.
+ */
+const CENTERED_SHIFT = 0.5;
+
 /** The screen height in pixels at which the engine orders a mesh's levels when it takes them. */
 const LEVEL_REFERENCE_HEIGHT = 1080;
 /** The field of view in degrees at which the engine orders a mesh's levels when it takes them. */
 const LEVEL_REFERENCE_FOV = 50;
 /** The most lower levels a mesh takes: the core's levels, less the base mesh. */
 const MAX_LOWER_LEVELS = LEVELS_MAX - 1;
+
+/**
+ * @internal The card planner's `CARD_BAND` and `CARD_MARGIN`, which a test keeps equal, here so
+ * the sketch's thread works out a card level's switch without the planner's code.
+ */
+export const LEVEL_CARD_BAND = 0.3;
+export const LEVEL_CARD_MARGIN = 1.03;
+
+/**
+ * The median card size, in mesh units, at which a level that keeps `share` of a mesh's leaf cards
+ * switches in, as the card planner's `cardLevelValue` gives it.
+ */
+const cardLevelValue = (size: number, share: number): number =>
+	(size * LEVEL_CARD_MARGIN) / Math.sqrt((1 - LEVEL_CARD_BAND) * share);
 
 /**
  * A mesh made in code with at least this many triangles plans its levels the first time the scene
@@ -336,11 +364,19 @@ const LEVEL_ERROR_GROWTH = 1.5;
  */
 export interface BuildLevelsOptions {
 	/**
-	 * True to plan a mesh whose every separate piece is a quad, or a quad folded along its middle,
-	 * as leaf cards: each level keeps every second card and grows it about its middle, so a crown
-	 * keeps its cover. The default is false, because separate quads also build walls and floors,
-	 * which would get holes: such a mesh then simplifies as any other, and its levels drop only
-	 * whole small pieces. A mesh whose positions are integers plans no card levels.
+	 * True to thin the mesh's leaf cards with distance: its separate quads, tents of four corners
+	 * and a raised middle, and quads folded along their middle. The cards take a fixed rank, whose
+	 * every leading share spreads evenly over the crown. As the mesh gets smaller on the screen, it
+	 * draws a smaller leading share of them: the cards past the share shrink away to a point, and
+	 * the cards it keeps grow, and move in toward the crown's middle, so the crown keeps its cover
+	 * and its outline. Lower levels hold leading shares of the rank order and switch in once the
+	 * shader has shrunk every card that they drop, so no switch changes the picture. The mesh's
+	 * other pieces, such as a trunk, stay whole in every level. The mesh needs 16 cards or more,
+	 * which hold at least half its triangles. The default is false, because separate quads also
+	 * build walls and floors, which thinning would leave with holes. Only a mesh made with
+	 * `levels: { cards: true }` has the record that its vertex shader thins the cards by, and its
+	 * positions must be floats; `buildLevels({ cards: true })` plans such a mesh again after
+	 * `updateVertices`.
 	 */
 	cards?: boolean;
 }
@@ -457,6 +493,11 @@ export class MeshGeometry {
 	private handPieces = false;
 	/** True for a mesh that a file made, whose levels and pieces come from the file. */
 	private fromFile = false;
+	/**
+	 * The mesh's leaf cards, while its vertex shader thins them: the median card's size in mesh
+	 * units, and the least share of its card area that it draws.
+	 */
+	private leafCards: { size: number; floor: number } | undefined;
 	/** True when the file holds pieces of the mesh's list. */
 	private filePieces = false;
 	/**
@@ -549,8 +590,11 @@ export class MeshGeometry {
 	 * that draws its base mesh's vertices writes them, so the base and every level of it draw the new
 	 * values. The levels that `buildLevels` or the automatic default planned measured the old shape,
 	 * so the first update takes them away, and the mesh plans no automatic levels again;
-	 * `buildLevels` plans them for the new shape. Throws E1206 for values that do not fit the mesh,
-	 * and E1101 for a destroyed mesh. Allocates nothing, so a call in every frame makes no garbage.
+	 * `buildLevels` plans them for the new shape. A mesh of leaf cards draws every card whole from
+	 * the first update of its positions on, until `buildLevels` plans its cards again; its vertex
+	 * record holds the cards, and takes no updates. Throws E1206 for values that do not fit the
+	 * mesh, and E1101 for a destroyed mesh. Allocates nothing, so a call in every frame makes no
+	 * garbage.
 	 */
 	updateVertices(
 		name: UpdatableAttribute,
@@ -560,11 +604,19 @@ export class MeshGeometry {
 	): void {
 		const call = 'mesh.updateVertices';
 		const id = this.id;
+		const layout = this.vertexLayout();
+		if (layout.format & VERTEX_CARDS) {
+			if (name === 'targets')
+				throw new EngineError(
+					'E1206',
+					`${call}() got targets for a mesh of leaf cards, whose vertex record holds its cards. Make the mesh without levels: { cards: true } to write its record.`,
+				);
+			if (name === 'positions') this.setLeafCards(undefined, call);
+		}
 		if (!this.automaticOff || this.built.length > 0 || this.planning) {
 			this.automaticOff = true;
 			this.dropBuilt(call);
 		}
-		const layout = this.vertexLayout();
 		const vertices = count ?? layout.count - start;
 		updateVertices(this.core, id, layout, name, values, start, vertices, call);
 	}
@@ -660,13 +712,34 @@ export class MeshGeometry {
 	 * the same options runs returns that plan's promise. `setLevels` wins over a plan, and
 	 * `updateVertices` takes the planned levels away. The promise resolves with the mesh's levels, which stay as they were when the
 	 * planner finds no level worth making, and when `setLevels`, `updateVertices` or `destroy` ends
-	 * the plan first. It rejects with E1221 for a mesh with joints, morph targets or a vertex
-	 * record, whose shape poses or moves, and with E1406 when the planner does not download. The
-	 * planner downloads with the first mesh that plans: meshoptimizer's simplifier, about 23 KB.
-	 * Throws E1101 for a destroyed mesh.
+	 * the plan first. A mesh made with `levels: { cards: true }` plans its leaf cards whatever the
+	 * options say. It rejects with E1221 for a mesh with joints, morph targets or a vertex record,
+	 * whose shape poses or moves, for `cards: true` on a mesh made without them, and with E1406
+	 * when the planner does not download. The planner downloads with the first mesh that plans:
+	 * meshoptimizer's simplifier, about 23 KB. Throws E1101 for a destroyed mesh.
 	 */
 	buildLevels(options: BuildLevelsOptions = {}): Promise<readonly MeshLevel[]> {
 		return this.plan(options.cards ?? false, false, 'mesh.buildLevels');
+	}
+
+	/** @internal True while the mesh's vertex shader thins its leaf cards with distance. */
+	get thinsCards(): boolean {
+		return this.leafCards !== undefined;
+	}
+
+	/**
+	 * @internal Thins the mesh's leaf cards with distance, from the record that its vertices hold:
+	 * `cards` gives the median card's size in mesh units and the least share of its card area that
+	 * it draws. Undefined draws every card whole. The bounds of every object that draws the mesh
+	 * grow to hold each card wherever thinning puts it.
+	 */
+	setLeafCards(cards: { size: number; floor: number } | undefined, call: string): void {
+		if (cards === this.leafCards) return;
+		const values = this.core.callValues();
+		values[0] = cards?.size ?? 0;
+		values[1] = cards?.floor ?? 1;
+		this.core.check(this.core.glue.setMeshCards(this.id), call, 'a mesh', true);
+		this.leafCards = cards;
 	}
 
 	/**
@@ -680,7 +753,8 @@ export class MeshGeometry {
 		if (option === false || option === 'pieces') this.automaticOff = true;
 		this.piecesOnly = option === 'pieces' && triangles >= PIECES_MIN_TRIANGLES;
 		if (option === undefined || option === false || option === 'pieces') return;
-		this.planQuietly(typeof option === 'object' && option.cards === true, false, call);
+		// A mesh whose positions are integers has no card record, and plans as any other.
+		this.planQuietly((this.vertexFormat & VERTEX_CARDS) !== 0, false, call);
 	}
 
 	/** Starts a plan whose failure keeps the full mesh, with a warning in development. */
@@ -708,13 +782,25 @@ export class MeshGeometry {
 		const id = this.id;
 		const { core } = this;
 		const format = core.glue.meshFormat(id);
-		if (this.morphTargets > 0 || format & MOVING_VERTEX_BITS)
+		if (this.morphTargets > 0 || movingVertices(format))
 			return Promise.reject(
 				new EngineError(
 					'E1221',
 					`${call}() got a mesh with joints, morph targets or a vertex record, whose shape poses or moves. Give such a mesh levels with setLevels.`,
 				),
 			);
+		// A mesh of leaf cards always plans its cards: its vertex record holds them.
+		const leaves = (format & VERTEX_CARDS) !== 0;
+		if (cards && !leaves)
+			return Promise.reject(
+				new EngineError(
+					'E1221',
+					`${call}() got cards: true for a mesh made without leaf cards. Make the mesh with levels: { cards: true }, which gives it the vertex record that its cards thin by.`,
+				),
+			);
+		cards = leaves;
+		// A mesh of leaf cards takes no pieces: its cards grow past the bounds that pieces hold.
+		if (cards && piecesOnly) return Promise.resolve(this.levels);
 		const running = this.planning;
 		if (running && running.cards === cards) return running.promise;
 		const plan = ++this.plans;
@@ -748,7 +834,7 @@ export class MeshGeometry {
 				const output = await planner.planLevels(
 					{
 						words: words.buffer as ArrayBuffer,
-						cards: cards && floatPositions(format),
+						cards,
 						maxLevels: piecesOnly ? 0 : MAX_LOWER_LEVELS,
 						skipFlat: automatic,
 						spacePieces,
@@ -807,6 +893,13 @@ export class MeshGeometry {
 			before = error;
 			return error;
 		});
+		const { cards } = output;
+		if (cards) {
+			// The record goes in before the cards thin, so no frame thins them by the placeholder.
+			const layout = this.vertexLayout();
+			updateVertices(this.core, this.id, layout, 'targets', cards.record, 0, layout.count, call);
+			this.setLeafCards({ size: cards.size, floor: cards.floor }, call);
+		}
 		const old = this.built;
 		const made: MeshGeometry[] = [];
 		try {
@@ -822,12 +915,12 @@ export class MeshGeometry {
 			// level's mesh still arrives in its own frame.
 			if (made.length > 0) {
 				this.applyLevels(
-					made.map((mesh, j) => ({
-						mesh,
-						error: errors[j] as number,
-						fade: false,
-						measured: true,
-					})),
+					made.map((mesh, j) => {
+						const share = planned[j]?.cards;
+						return share === undefined
+							? { mesh, error: errors[j] as number, fade: false, measured: true }
+							: { mesh, cards: share, fade: false };
+					}),
 					{},
 					call,
 				);
@@ -867,34 +960,16 @@ export class MeshGeometry {
 
 	/**
 	 * A planned level's mesh: one that draws this mesh's vertices with the level's triangles, part
-	 * by part where the mesh is split into parts, or a copy of the vertices that it draws where the
-	 * level moved them, as a level of cards does.
+	 * by part where the mesh is split into parts. A large level takes its pieces.
 	 */
 	private levelMesh(level: TaskLevel, call: string): MeshGeometry {
 		const { core } = this;
 		const base = this.id;
-		const { indices, positions, pieces } = level;
-		// A level of cards moves its vertices, so it copies them. Another level shares the mesh's,
-		// part by part where the engine split the mesh, and a large one takes its pieces.
-		let id = positions ? meshFromLevelCopy(core, base, indices, call) : undefined;
-		id ??= meshFromLevel(core, base, indices, call);
+		const { indices, pieces } = level;
+		let id = meshFromLevel(core, base, indices, call);
 		if (id === undefined) id = meshFromSplitLevel(core, base, indices, call, pieces);
 		else if (pieces) setMeshPieces(core, id, pieces, call);
-		const mesh = new MeshGeometry(id, core.glue.meshRadius(id), core, 0, [], this.maker);
-		if (positions) {
-			// The copy holds each vertex once, in the order that the triangles first name it.
-			const placed = new Float32Array(core.glue.meshVertexCount(id) * 3);
-			const seen = new Set<number>();
-			let at = 0;
-			for (const index of indices) {
-				if (seen.has(index)) continue;
-				seen.add(index);
-				placed.set(positions.subarray(index * 3, index * 3 + 3), at);
-				at += 3;
-			}
-			mesh.updateVertices('positions', placed);
-		}
-		return mesh;
+		return new MeshGeometry(id, core.glue.meshRadius(id), core, 0, [], this.maker);
 	}
 
 	/**
@@ -933,7 +1008,7 @@ export class MeshGeometry {
 		if (material.wholeOnly) return;
 		const handSet = this.lowerLevels.length > 0 && this.built.length === 0;
 		if (handSet || this.planning || this.built.length > 0 || !this.automaticWanted()) return;
-		if (this.morphTargets > 0 || this.core.glue.meshFormat(this.id) & MOVING_VERTEX_BITS) {
+		if (this.morphTargets > 0 || this.ownShapeMoves()) {
 			this.automaticOff = true;
 			return;
 		}
@@ -968,7 +1043,7 @@ export class MeshGeometry {
 			this.handPieces ||
 			!facingCopiesPay(this.automaticTriangles, this.copies) ||
 			this.morphTargets > 0 ||
-			this.core.glue.meshFormat(this.id) & MOVING_VERTEX_BITS
+			this.ownShapeMoves()
 		)
 			return;
 		this.handPieces = true;
@@ -1000,6 +1075,15 @@ export class MeshGeometry {
 					`${call}() left a mesh without pieces: they did not plan. ${error instanceof Error ? error.message : String(error)}`,
 				);
 		});
+	}
+
+	/**
+	 * True for a mesh whose vertices pose or move, and for a mesh of leaf cards, whose cards grow
+	 * past the bounds of any pieces: such a mesh plans neither automatic levels nor pieces.
+	 */
+	private ownShapeMoves(): boolean {
+		const format = this.vertexFormat;
+		return movingVertices(format) || (format & VERTEX_CARDS) !== 0;
 	}
 
 	/** True when the mesh's triangles, or those of its copies, ask for automatic levels. */
@@ -1067,18 +1151,38 @@ export class MeshGeometry {
 		let before = 0;
 		const values: number[] = [];
 		const switches: number[] = [];
+		// A set of card levels compares their card sizes, which grow from level to level as the
+		// shares fall, and holds no other level, whose switch measures something else.
+		const cardLevels = levels.filter((level) => level.cards !== undefined).length;
+		if (cardLevels > 0 && (cardLevels < levels.length || !this.leafCards))
+			throw new EngineError(
+				'E1221',
+				`${call}() got levels that keep a share of the mesh's leaf cards, ${this.leafCards ? 'mixed with other levels' : 'for a mesh whose cards do not thin'}.`,
+			);
 		for (const [k, level] of levels.entries()) {
-			const { error, distance, coverage } = level;
+			const { error, distance, coverage, cards } = level;
+			if (level.mesh.core !== this.core || level.mesh === this)
+				throw new EngineError(
+					'E1221',
+					`${call}() got level ${k + 1} with ${level.mesh === this ? 'the base mesh itself' : 'a mesh from another engine'}.`,
+				);
+			if (cards !== undefined) {
+				const value = cardLevelValue((this.leafCards as { size: number }).size, cards);
+				if (!(cards > 0 && cards <= 1) || (k > 0 && value <= before))
+					throw new EngineError(
+						'E1221',
+						`${call}() got level ${k + 1} that keeps ${cards} of the leaf cards, not a share above 0, up to 1, and below the level before's.`,
+					);
+				before = value;
+				values.push(value);
+				switches.push(LEVEL_SWITCH_CARDS);
+				continue;
+			}
 			const given = [error, distance, coverage].filter((value) => value !== undefined);
 			if (given.length !== 1)
 				throw new EngineError(
 					'E1221',
 					`${call}() got level ${k + 1} with ${given.length === 0 ? 'none of an error, a distance and a coverage' : 'more than one of an error, a distance and a coverage'}. Give one of them.`,
-				);
-			if (level.mesh.core !== this.core || level.mesh === this)
-				throw new EngineError(
-					'E1221',
-					`${call}() got level ${k + 1} with ${level.mesh === this ? 'the base mesh itself' : 'a mesh from another engine'}.`,
 				);
 			const value = given[0] as number;
 			if (!(Number.isFinite(value) && value > 0))
@@ -1642,7 +1746,11 @@ export class Geometry {
 	/** The meshes that this geometry made and that a destroy has not freed. */
 	private readonly made = new Set<MeshGeometry>();
 
-	constructor(private readonly core: CoreMemory) {}
+	constructor(
+		private readonly core: CoreMemory,
+		/** Asks the thread that draws for the shader files of features early. */
+		private readonly shaders: ShaderPreloads = new ShaderPreloads(),
+	) {}
 
 	/** @internal Forgets a mesh that `destroy` freed. */
 	forget(mesh: MeshGeometry): void {
@@ -1786,15 +1894,52 @@ export class Geometry {
 	 * gets, each in the type of number it came in, and meshes whose attributes have the same types
 	 * share GPU buffers. A mesh can have any number of vertices. Throws E1206 when an array's length
 	 * does not fit the vertex count, when its attribute does not take its type of number, when an
-	 * index names no vertex, for a value that is not a finite number, and for morph targets whose
-	 * arrays do not fit the vertices or whose lists hold different numbers of targets.
+	 * index names no vertex, for a value that is not a finite number, for morph targets whose
+	 * arrays do not fit the vertices or whose lists hold different numbers of targets, and for
+	 * `levels: { cards: true }` with targets, morph targets or joints.
 	 */
 	fromArrays(arrays: MeshArrays): MeshGeometry {
 		const call = 'geometry.fromArrays';
 		const problem = arraysProblem(arrays);
 		if (problem) throw new EngineError('E1206', `${call}() ${problem}`);
-		const id = meshFromArrays(this.core, arrays, call);
+		const { levels } = arrays;
+		const cards = typeof levels === 'object' && levels.cards === true;
+		if (cards && (arrays.targets || arrays.morphTargets || arrays.joints))
+			throw new EngineError(
+				'E1206',
+				`${call}() got levels: { cards: true } with ${arrays.targets ? 'targets' : arrays.morphTargets ? 'morphTargets' : 'joints'}. A mesh of leaf cards keeps its cards in its vertex record, and poses no vertex.`,
+			);
+		const record = cards ? unplannedCardRecord(arrays) : undefined;
+		// The thread that draws downloads the leaf card builds while the plan runs.
+		if (record) this.shaders.need('cards');
+		const id = this.arraysMesh(record ? { ...arrays, targets: record } : arrays, call, !!record);
+		return this.taken(id, arrays, call);
+	}
+
+	/**
+	 * @internal A mesh of leaf cards from a file's arrays, whose `targets` hold the cards' record as
+	 * the asset tool wrote it: each vertex's card anchor and rank. `cards` gives the median card's
+	 * size in mesh units and the least share of its card area that the mesh draws. The mesh plans
+	 * no levels: the file's come from the file.
+	 */
+	fromCardArrays(arrays: MeshArrays, cards: { size: number; floor: number }): MeshGeometry {
+		const call = 'geometry.fromArrays';
+		const problem = arraysProblem(arrays);
+		if (problem) throw new EngineError('E1206', `${call}() ${problem}`);
+		const mesh = this.taken(this.arraysMesh(arrays, call, true), arrays, call);
+		mesh.setLeafCards(cards, call);
+		return mesh;
+	}
+
+	/** Builds a mesh from checked arrays in the engine core, and returns its id. */
+	private arraysMesh(arrays: MeshArrays, call: string, cards: boolean): number {
+		const id = meshFromArrays(this.core, arrays, call, cards);
 		this.core.checkGrowth(id, call);
+		return id;
+	}
+
+	/** The mesh of the engine core's `id`, made from `arrays`, with the levels that they ask for. */
+	private taken(id: number, arrays: MeshArrays, call: string): MeshGeometry {
 		const { morphTargets } = arrays;
 		const mesh = new MeshGeometry(
 			id,
@@ -2301,12 +2446,16 @@ export interface MaterialFeatures {
 	alphaMode?: AlphaMode;
 	/**
 	 * With the `mask` alpha mode, smooths the cut edges with MSAA: the alpha fades over about one
-	 * pixel above `alphaCutoff`, and covers that share of the pixel. Without MSAA the mask cuts as
-	 * without it. False gives hard cut edges. A custom material takes it where its WGSL sets or
-	 * reads the surface's `alpha`, and a development build throws E1217 otherwise. The default is
-	 * true.
+	 * pixel, and covers that share of the pixel. The default, `'centered'`, centers the fade on the
+	 * cutoff, so each pixel covers what a cut at the cutoff keeps, on average: a far surface whose
+	 * alpha changes within each pixel, such as a far crown's leaves, keeps the cover that it has
+	 * near. `'three'` fades from `alphaCutoff` up instead, as three.js does, which only takes
+	 * coverage away and thins a far surface as it shrinks; use it to match three.js on a scene that
+	 * is compared with it. True centers the fade too. Without MSAA the mask cuts as without it.
+	 * False gives hard cut edges. A custom material takes it where its WGSL sets or reads the
+	 * surface's `alpha`, and a development build throws E1217 otherwise.
 	 */
-	alphaToCoverage?: boolean;
+	alphaToCoverage?: boolean | 'centered' | 'three';
 	/**
 	 * With the `blend` alpha mode and `doubleSided`, draws both faces in one draw, in the mesh's
 	 * order. By default such a surface draws its back faces first and then its front faces, so its
@@ -3971,6 +4120,17 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the alpha mode ${JSON.stringify(alphaMode)}; it takes 'opaque', 'mask', 'hash' or 'blend'.`,
 		);
+	const coverage = options.alphaToCoverage;
+	if (
+		coverage !== undefined &&
+		typeof coverage !== 'boolean' &&
+		coverage !== 'centered' &&
+		coverage !== 'three'
+	)
+		throw new EngineError(
+			'E1217',
+			`${call}() got the alphaToCoverage ${JSON.stringify(coverage)}; it takes true, false, 'centered' or 'three'.`,
+		);
 	if (blending !== undefined && !Object.hasOwn(BLENDINGS, blending))
 		throw new EngineError(
 			'E1217',
@@ -5420,6 +5580,12 @@ export class Materials {
 		};
 		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
 		writeValues(core, id, call, values, scaled, ...colors);
+		// The default fade is centered on the cutoff; a material that asks for three.js's ramp
+		// starts at the cutoff instead.
+		if (features & MATERIAL_FEATURE_ALPHA_TO_COVERAGE && options.alphaToCoverage !== 'three') {
+			core.callValues()[0] = CENTERED_SHIFT;
+			sendValue(core, id, MATERIAL_PARAM_ALPHA_COVERAGE_SHIFT, call);
+		}
 		// A map whose file gives it a transform of its own keeps it over the material's, as three.js
 		// gives each texture its own. Only the map that fills a slot may place it.
 		const owners = slotOwners(options, features, layered);
@@ -5534,7 +5700,14 @@ export class Materials {
 		// alpha: only that WGSL has the builds of alpha to coverage, the alpha hash and the masked
 		// shadow, and the other materials keep their builds as few as before.
 		const alpha = compiled.alpha === true;
-		if (DEV && !alpha && (options.alphaMode === 'hash' || options.alphaToCoverage === true))
+		if (
+			DEV &&
+			!alpha &&
+			(options.alphaMode === 'hash' ||
+				options.alphaToCoverage === true ||
+				options.alphaToCoverage === 'centered' ||
+				options.alphaToCoverage === 'three')
+		)
 			throw new EngineError(
 				'E1217',
 				`${call}() got ${
@@ -5619,7 +5792,7 @@ export class Materials {
 					// A production build draws such a material at its cutoff, as it has no builds of the
 					// hash or of alpha to coverage.
 					alphaMode: !alpha && options.alphaMode === 'hash' ? 'mask' : options.alphaMode,
-					alphaToCoverage: alpha ? options.alphaToCoverage : false,
+					alphaToCoverage: alpha ? (options.alphaToCoverage ?? 'centered') : false,
 					diffuseTransmission,
 					subsurfaceRadius: undefined,
 				},

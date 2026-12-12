@@ -103,4 +103,7 @@ async function lane(): Promise<void> {
 }
 
 await Promise.all(Array.from({ length: LANES }, lane));
+// A group's output is one large write, and an immediate exit can drop its last chunk, which holds
+// the name of the test that failed. Wait for the pipe to take what the lanes wrote.
+await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
 process.exit(failed === 0 ? 0 : 1);

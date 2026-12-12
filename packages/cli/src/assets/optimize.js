@@ -30,6 +30,7 @@ const LIGHT_UV_MODES = ['warn', 'error'];
 
 const OPTIONS = /** @type {const} */ ({
 	lod: { type: 'boolean', default: false },
+	'no-cards': { type: 'boolean', default: false },
 	stages: { type: 'boolean', default: false },
 	clusters: { type: 'boolean', default: false },
 	simplify: { type: 'string', default: String(DEFAULT_OPTIONS.simplify) },
@@ -83,7 +84,11 @@ Options:
                                more, each with about half the triangles of the level above, down
                                to about 32 triangles, and store each level's error for the engine
                                to pick by (MSFT_lod). Sort each level of 32,768 triangles or more
-                               into pieces that each copy culls (NULL3D_pieces)
+                               into pieces that each copy culls (NULL3D_pieces). A crown of
+                               leaves, a cut-out list of separate cards, gets each card's
+                               anchor and rank (_CARD), so the engine thins its cards with
+                               distance, and levels that keep a share of its cards instead
+  --no-cards                   With --lod, simplify crowns of leaf cards as any other mesh
   --stages                     With --lod, write each mesh's levels as separate files beside
                                the model, so the engine draws the coarsest level first and
                                refines it as the others arrive. With --clusters, write each
@@ -200,6 +205,8 @@ export function parseOptimizeArgs(args) {
 		throw new UsageError(
 			'--stages writes the levels that --lod makes and the bands that --clusters makes, so it needs one of them',
 		);
+	if (values['no-cards'] && !values.lod)
+		throw new UsageError('--no-cards turns off a step of --lod, so it needs --lod');
 	if (values.report !== undefined && !/\.json$/i.test(values.report))
 		throw new UsageError(`--report must name a .json file, not "${values.report}"`);
 	return {
@@ -207,6 +214,7 @@ export function parseOptimizeArgs(args) {
 		output: resolve(/** @type {string} */ (positionals[1])),
 		options: {
 			lod: values.lod,
+			cards: !values['no-cards'],
 			stages: values.stages,
 			clusters: values.clusters,
 			simplify,

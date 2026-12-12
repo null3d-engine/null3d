@@ -25,7 +25,7 @@ use null3d_core::culling::{
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
-use null3d_core::levels::LevelRule;
+use null3d_core::levels::{LevelLink, LevelRule, card_word_values};
 use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
@@ -200,7 +200,7 @@ impl Direct {
         // A row reads its own entry when it picks a level or draws in a distance range. A scene
         // with neither takes culling's plain path, which never reads a row.
         let rows_look_up = drawn.codes
-            || drawn.level_links().iter().any(|link| link.has_next())
+            || drawn.level_links().iter().any(LevelLink::picks)
             || scene_has_ranges
             || (0..drawn.batch_count()).any(|index| {
                 batches
@@ -371,7 +371,7 @@ fn write_copies(
 
 /// Writes the copies of the culling entries `words` that `keeps` keeps into `bucket`'s slice, in
 /// one upload, and returns their count. A fade bucket lists each instance as a pair: its entry,
-/// then its fade value's bits.
+/// then its fade value's bits. A bucket of leaf cards lists its entry, then its card word.
 #[allow(clippy::too_many_arguments)]
 fn write_bucket(
     list: &mut DrawList,
@@ -411,9 +411,17 @@ fn write_bucket(
             }
         }
         copies[dst + IDS_MATERIAL] = bucket.material - 1;
-        copies[dst + IDS_JOINT] = first_joint(bucket, source, rows.sources);
         copies[dst + IDS_SOURCE] = source;
-        copies[dst + IDS_FADE] = if pair { words[k * 2 + 1] } else { 0 };
+        if bucket.levels.card.on() {
+            // A bucket of leaf cards never skins: its word after the entry holds the fade value
+            // and the share of the cards, which the copy carries where a skin's first joint goes.
+            let (fade, keep) = card_word_values(words[k * 2 + 1]);
+            copies[dst + IDS_JOINT] = keep.to_bits();
+            copies[dst + IDS_FADE] = fade.to_bits();
+        } else {
+            copies[dst + IDS_JOINT] = first_joint(bucket, source, rows.sources);
+            copies[dst + IDS_FADE] = if pair { words[k * 2 + 1] } else { 0 };
+        }
         count += 1;
     }
     if count == 0 {

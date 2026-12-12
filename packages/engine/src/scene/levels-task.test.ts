@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bumpyGrid, type LevelArrays, planningWords } from '../../../../tests/lib/level-meshes.ts';
+import {
+	bumpyGrid,
+	type LevelArrays,
+	leafCrown,
+	planningWords,
+} from '../../../../tests/lib/level-meshes.ts';
 import { nodeLevels } from '../../../../tests/lib/level-plans.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import {
@@ -9,6 +14,7 @@ import {
 	MESHOPT_MODULES,
 	MESHOPT_VENDOR,
 } from '../../../../tools/lib/meshopt-wasm.ts';
+import { planCards } from '../../levels/cards.js';
 import {
 	GROUP_LIST_MIN_TRIANGLES,
 	GROUP_TRIANGLES,
@@ -94,25 +100,51 @@ describe("meshoptimizer's modules that the level planner runs", () => {
 });
 
 describe('the level planner on a job worker', () => {
-	const meshes: [string, LevelArrays, boolean][] = [
-		['a bumpy grid with texture coordinates', bumpyGrid(48), false],
-		['separate cards', quads(12, 0.1, 0.05), true],
-		['the panels of a wall', quads(24, 0.5, 0), false],
+	const meshes: [string, LevelArrays][] = [
+		['a bumpy grid with texture coordinates', bumpyGrid(48)],
+		['separate cards', quads(12, 0.1, 0.05)],
+		['the panels of a wall', quads(24, 0.5, 0)],
 	];
-	for (const [name, arrays, cards] of meshes)
+	for (const [name, arrays] of meshes)
 		test(`gives the levels that the asset tool's planner gives: ${name}`, async () => {
-			const expected = await nodeLevels(arrays, cards, 7);
-			const { levels } = await taskLevels(arrays, cards, 7);
+			const expected = await nodeLevels(arrays, 7);
+			const { levels, cards } = await taskLevels(arrays, false, 7);
+			expect(cards).toBeUndefined();
 			expect(levels.length).toBe(expected.length);
 			levels.forEach((level, k) => {
 				const want = expected[k];
 				expect(Array.from(level.indices)).toEqual(Array.from(want?.indices[0] ?? []));
 				expect(level.error).toBe(want?.error as number);
-				expect(level.positions ? Array.from(level.positions) : undefined).toEqual(
-					want?.positions[0] ? Array.from(want.positions[0]) : undefined,
-				);
 			});
 		});
+
+	test("gives a crown of cards the card planner's record and its leading shares", async () => {
+		const crown = leafCrown(400, [4, 3, 4], 0.8, 6);
+		const plan = planCards(crown.positions, crown.indices);
+		if (!plan) throw new Error('the crown has no card plan');
+		const { levels, cards } = await taskLevels(crown, true, 7);
+		expect(cards?.size).toBe(plan.size);
+		expect(cards?.floor).toBe(plan.floor);
+		expect(Array.from(cards?.record ?? [])).toEqual(Array.from(plan.record));
+		expect(levels.map((level) => level.cards)).toEqual(plan.levels.map((level) => level.share));
+		// Each level holds the triangles that lead the rank order, in an order of its own.
+		const sorted = (indices: Uint32Array) => {
+			const out: string[] = [];
+			for (let t = 0; t < indices.length; t += 3)
+				out.push(Array.from(indices.subarray(t, t + 3)).join(','));
+			return out.sort();
+		};
+		levels.forEach((level, k) => {
+			const count = plan.levels[k]?.indexCount as number;
+			expect(sorted(level.indices)).toEqual(sorted(plan.indices.subarray(0, count)));
+		});
+	});
+
+	test('plans nothing for cards that a mesh does not hold', async () => {
+		const { levels, cards } = await taskLevels(bumpyGrid(32), true, 7);
+		expect(levels).toEqual([]);
+		expect(cards).toBeUndefined();
+	});
 
 	test('halves a bumpy grid of 4,608 triangles until its locked border holds it', async () => {
 		const { levels } = await taskLevels(bumpyGrid(48), false, 7);
@@ -136,17 +168,6 @@ describe('the level planner on a job worker', () => {
 			for (const index of level.indices) expect(index).toBeLessThan(vertices);
 	});
 
-	test('keeps every panel of a wall of separate quads unless it asks for cards', async () => {
-		const wall = quads(24, 0.5, 0);
-		const { levels } = await taskLevels(wall, false, 7);
-		// No level thins the quads as cards: each level that it makes keeps whole panels' worth of
-		// surface, so a wall gets no holes from the card step.
-		for (const level of levels) expect(level.positions).toBeUndefined();
-		const cards = await taskLevels(wall, true, 7);
-		expect(cards.levels.length).toBeGreaterThan(0);
-		expect(cards.levels[0]?.positions).toBeDefined();
-	});
-
 	test('plans nothing for a flat mesh when the automatic default asks', async () => {
 		const flat = bumpyGrid(48);
 		for (let v = 0; v < flat.positions.length / 3; v++) flat.positions[v * 3 + 1] = 0;
@@ -159,7 +180,7 @@ describe('the level planner on a job worker', () => {
 		async () => {
 			const grid = bumpyGrid(200);
 			const output = await taskLevels(grid, false, 7);
-			const expected = await nodeLevels(grid, false, 7);
+			const expected = await nodeLevels(grid, 7);
 			// Each triangle from its least corner, which keeps the turn of its corners: a group's
 			// own order may start a triangle at another corner.
 			const keys = (indices: Uint32Array) => {
