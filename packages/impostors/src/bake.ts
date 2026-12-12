@@ -94,6 +94,14 @@ export interface ImpostorBakePart {
 	 * shows the crown that the mesh shows at that share. A part without records draws whole.
 	 */
 	readonly records?: ArrayLike<number>;
+	/**
+	 * The smaller texture level that the part's maps are read at, 0 or more; the default is 0.
+	 * The bake filters the color map in linear light and the coverage map in its own values, as
+	 * the mesh's mipmapped maps are filtered. Bake at the level that the mesh's maps reach where
+	 * it hands over to the card, so the card loses the thin leaves and the color detail that the
+	 * small mesh has lost, rather than drawing the full-resolution crown.
+	 */
+	readonly mip?: number;
 }
 
 /**
@@ -570,6 +578,48 @@ interface Cell {
 	span: number;
 }
 
+/**
+ * A map's smaller level, box-filtered as the GPU filters a mipmapped texture: a color map in
+ * linear light, a coverage or other data map in its own values. The level rounds to a whole level,
+ * and a map smaller than the level stays at its smallest level.
+ */
+function mipMap(map: ImpostorBakeMap, level: number, srgb: boolean): ImpostorBakeMap {
+	let current = map;
+	const smallest = Math.floor(Math.log2(Math.max(1, Math.min(map.width, map.height))));
+	const count = Math.min(Math.round(level), smallest);
+	for (let k = 0; k < count; k++) current = halfMap(current, srgb);
+	return current;
+}
+
+/** One level down: each texel is the mean of the 2 by 2 block at it, with the edge held. */
+function halfMap(map: ImpostorBakeMap, srgb: boolean): ImpostorBakeMap {
+	const width = Math.max(1, map.width >> 1);
+	const height = Math.max(1, map.height >> 1);
+	const data = new Uint8Array(width * height * 4);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const sums = [0, 0, 0, 0];
+			for (let dy = 0; dy < 2; dy++)
+				for (let dx = 0; dx < 2; dx++) {
+					const sx = Math.min(map.width - 1, x * 2 + dx);
+					const sy = Math.min(map.height - 1, y * 2 + dy);
+					const at = (sy * map.width + sx) * 4;
+					for (let k = 0; k < 3; k++) {
+						const value = (map.data[at + k] as number) / 255;
+						sums[k] = (sums[k] as number) + (srgb ? srgbToLinear(value) : value);
+					}
+					sums[3] = (sums[3] as number) + (map.data[at + 3] as number) / 255;
+				}
+			const out = (y * width + x) * 4;
+			for (let k = 0; k < 3; k++) {
+				const mean = (sums[k] as number) / 4;
+				data[out + k] = Math.round((srgb ? linearToSrgb(mean) : mean) * 255);
+			}
+			data[out + 3] = Math.round(((sums[3] as number) / 4) * 255);
+		}
+	return { width, height, data };
+}
+
 /** Makes a part's normals and reads its color's stride. */
 function work(part: ImpostorBakePart, keep: number): Work {
 	const vertices = part.positions.length / 3;
@@ -591,6 +641,11 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		throw new RangeError(
 			`bakeImpostorAtlas() got ${part.records.length} card record numbers for ${vertices} vertices. Give four for each, or none.`,
 		);
+	const mip = part.mip ?? 0;
+	if (!(mip >= 0 && Number.isFinite(mip)))
+		throw new RangeError(
+			`bakeImpostorAtlas() got a part with a mip of ${mip}. Give a level from 0 up, or none.`,
+		);
 	const positions =
 		keep < 1 && part.records !== undefined
 			? thinnedPositions(part.positions, part.records, keep)
@@ -604,8 +659,9 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		colors: part.colors,
 		colorStride,
 		indices: part.indices,
-		color: part.color,
-		coverage: part.coverage,
+		color: part.color !== undefined && mip > 0 ? mipMap(part.color, mip, true) : part.color,
+		coverage:
+			part.coverage !== undefined && mip > 0 ? mipMap(part.coverage, mip, false) : part.coverage,
 		tint: part.tint ?? [1, 1, 1],
 		alphaCutoff: part.alphaCutoff ?? 0.5,
 		doubleSided: part.doubleSided ?? false,

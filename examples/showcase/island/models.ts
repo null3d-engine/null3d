@@ -17,7 +17,13 @@
 // vehicle's wheels are parts of their own, each with its origin on its axle, so a scene turns each
 // by the distance travelled over its radius.
 
-import type { LoadGltfOptions, Prefab, SketchContext, Texture } from '@null3d/engine';
+import type {
+	LoadGltfOptions,
+	Prefab,
+	QualityPreset,
+	SketchContext,
+	Texture,
+} from '@null3d/engine';
 import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
@@ -84,39 +90,123 @@ interface CardFigures {
 }
 
 /**
- * The card figures that the build writes beside each model file, as string literals so that the
- * sample pin check can find every file that a demo names.
+ * The card figures that the build writes beside each model file, one file for each quality
+ * preset, as string literals so that the sample pin check can find every file that a demo names.
+ * A preset bakes its cards at the share of the leaf cards and the texture level that the mesh
+ * shows where that preset hands its trees over to the cards.
  */
-const CARD_FIGURES: Record<'trees' | 'shrubs', string> = {
-	trees: sampleUrl('sources/showcase/island/trees-cards.json'),
-	shrubs: sampleUrl('sources/showcase/island/shrubs-cards.json'),
+const CARD_FIGURES: Record<QualityPreset, Record<'trees' | 'shrubs', string>> = {
+	low: {
+		trees: sampleUrl('sources/showcase/island/trees-cards-low.json'),
+		shrubs: sampleUrl('sources/showcase/island/shrubs-cards-low.json'),
+	},
+	medium: {
+		trees: sampleUrl('sources/showcase/island/trees-cards-medium.json'),
+		shrubs: sampleUrl('sources/showcase/island/shrubs-cards-medium.json'),
+	},
+	high: {
+		trees: sampleUrl('sources/showcase/island/trees-cards-high.json'),
+		shrubs: sampleUrl('sources/showcase/island/shrubs-cards-high.json'),
+	},
+	ultra: {
+		trees: sampleUrl('sources/showcase/island/trees-cards-ultra.json'),
+		shrubs: sampleUrl('sources/showcase/island/shrubs-cards-ultra.json'),
+	},
 };
 
 /**
- * Each plant's two card atlases, as string literals for the same reason. A bake that leaves a
- * species out of the figures file leaves that plant without far cards: an optional plant is left
- * out of the scene, and one that the scene requires stops the load with an error.
+ * Each plant's two card atlases for a preset, as string literals for the same reason. A bake
+ * that leaves a species out of the figures file leaves that plant without far cards: an optional
+ * plant is left out of the scene, and one that the scene requires stops the load with an error.
  */
-const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
-	cypress: {
-		color: sampleUrl('sources/showcase/island/cypress-card-color.png'),
-		surface: sampleUrl('sources/showcase/island/cypress-card-surface.png'),
+const CARD_ATLASES: Record<QualityPreset, Record<PlantKind, { color: string; surface: string }>> = {
+	low: {
+		cypress: {
+			color: sampleUrl('sources/showcase/island/cypress-card-color-low.png'),
+			surface: sampleUrl('sources/showcase/island/cypress-card-surface-low.png'),
+		},
+		'holm-oak': {
+			color: sampleUrl('sources/showcase/island/holm-oak-card-color-low.png'),
+			surface: sampleUrl('sources/showcase/island/holm-oak-card-surface-low.png'),
+		},
+		olive: {
+			color: sampleUrl('sources/showcase/island/olive-card-color-low.png'),
+			surface: sampleUrl('sources/showcase/island/olive-card-surface-low.png'),
+		},
+		'stone-pine': {
+			color: sampleUrl('sources/showcase/island/stone-pine-card-color-low.png'),
+			surface: sampleUrl('sources/showcase/island/stone-pine-card-surface-low.png'),
+		},
+		oleander: {
+			color: sampleUrl('sources/showcase/island/oleander-card-color-low.png'),
+			surface: sampleUrl('sources/showcase/island/oleander-card-surface-low.png'),
+		},
 	},
-	'holm-oak': {
-		color: sampleUrl('sources/showcase/island/holm-oak-card-color.png'),
-		surface: sampleUrl('sources/showcase/island/holm-oak-card-surface.png'),
+	medium: {
+		cypress: {
+			color: sampleUrl('sources/showcase/island/cypress-card-color-medium.png'),
+			surface: sampleUrl('sources/showcase/island/cypress-card-surface-medium.png'),
+		},
+		'holm-oak': {
+			color: sampleUrl('sources/showcase/island/holm-oak-card-color-medium.png'),
+			surface: sampleUrl('sources/showcase/island/holm-oak-card-surface-medium.png'),
+		},
+		olive: {
+			color: sampleUrl('sources/showcase/island/olive-card-color-medium.png'),
+			surface: sampleUrl('sources/showcase/island/olive-card-surface-medium.png'),
+		},
+		'stone-pine': {
+			color: sampleUrl('sources/showcase/island/stone-pine-card-color-medium.png'),
+			surface: sampleUrl('sources/showcase/island/stone-pine-card-surface-medium.png'),
+		},
+		oleander: {
+			color: sampleUrl('sources/showcase/island/oleander-card-color-medium.png'),
+			surface: sampleUrl('sources/showcase/island/oleander-card-surface-medium.png'),
+		},
 	},
-	olive: {
-		color: sampleUrl('sources/showcase/island/olive-card-color.png'),
-		surface: sampleUrl('sources/showcase/island/olive-card-surface.png'),
+	high: {
+		cypress: {
+			color: sampleUrl('sources/showcase/island/cypress-card-color-high.png'),
+			surface: sampleUrl('sources/showcase/island/cypress-card-surface-high.png'),
+		},
+		'holm-oak': {
+			color: sampleUrl('sources/showcase/island/holm-oak-card-color-high.png'),
+			surface: sampleUrl('sources/showcase/island/holm-oak-card-surface-high.png'),
+		},
+		olive: {
+			color: sampleUrl('sources/showcase/island/olive-card-color-high.png'),
+			surface: sampleUrl('sources/showcase/island/olive-card-surface-high.png'),
+		},
+		'stone-pine': {
+			color: sampleUrl('sources/showcase/island/stone-pine-card-color-high.png'),
+			surface: sampleUrl('sources/showcase/island/stone-pine-card-surface-high.png'),
+		},
+		oleander: {
+			color: sampleUrl('sources/showcase/island/oleander-card-color-high.png'),
+			surface: sampleUrl('sources/showcase/island/oleander-card-surface-high.png'),
+		},
 	},
-	'stone-pine': {
-		color: sampleUrl('sources/showcase/island/stone-pine-card-color.png'),
-		surface: sampleUrl('sources/showcase/island/stone-pine-card-surface.png'),
-	},
-	oleander: {
-		color: sampleUrl('sources/showcase/island/oleander-card-color.png'),
-		surface: sampleUrl('sources/showcase/island/oleander-card-surface.png'),
+	ultra: {
+		cypress: {
+			color: sampleUrl('sources/showcase/island/cypress-card-color-ultra.png'),
+			surface: sampleUrl('sources/showcase/island/cypress-card-surface-ultra.png'),
+		},
+		'holm-oak': {
+			color: sampleUrl('sources/showcase/island/holm-oak-card-color-ultra.png'),
+			surface: sampleUrl('sources/showcase/island/holm-oak-card-surface-ultra.png'),
+		},
+		olive: {
+			color: sampleUrl('sources/showcase/island/olive-card-color-ultra.png'),
+			surface: sampleUrl('sources/showcase/island/olive-card-surface-ultra.png'),
+		},
+		'stone-pine': {
+			color: sampleUrl('sources/showcase/island/stone-pine-card-color-ultra.png'),
+			surface: sampleUrl('sources/showcase/island/stone-pine-card-surface-ultra.png'),
+		},
+		oleander: {
+			color: sampleUrl('sources/showcase/island/oleander-card-color-ultra.png'),
+			surface: sampleUrl('sources/showcase/island/oleander-card-surface-ultra.png'),
+		},
 	},
 };
 
@@ -125,10 +215,13 @@ const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
  * crown offset for a species is an older bake, whose cards would stand at the old place, so it
  * stops the load with an error instead.
  */
-async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | undefined> {
+async function cardFigures(
+	model: 'trees' | 'shrubs',
+	preset: QualityPreset,
+): Promise<CardFigures | undefined> {
 	let value: unknown;
 	try {
-		const response = await fetch(CARD_FIGURES[model]);
+		const response = await fetch(CARD_FIGURES[preset][model]);
 		if (!response.ok) return undefined;
 		value = await response.json();
 	} catch {
@@ -143,7 +236,7 @@ async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | und
 			!offset.every((part) => Number.isFinite(part))
 		)
 			throw new Error(
-				`The ${model} card figures for ${kind} carry no crown offset. Rebuild the sample cards.`,
+				`The ${model} card figures for ${kind} at ${preset} carry no crown offset. Rebuild the sample cards.`,
 			);
 	}
 	return figures;
@@ -154,10 +247,11 @@ async function cardOf(
 	{ assets }: SketchContext,
 	figures: CardFigures,
 	kind: PlantKind,
+	preset: QualityPreset,
 	load?: LoadGltfOptions,
 ): Promise<PlantCard | undefined> {
 	const at = figures.species[kind];
-	const files = CARD_ATLASES[kind];
+	const files = CARD_ATLASES[preset][kind];
 	if (!at || !files) return undefined;
 	// The atlases hold one level each, so they upload whole; they join the group of the models
 	// beside them and take their order.
@@ -167,14 +261,14 @@ async function cardOf(
 			...order,
 			colorSpace: 'srgb',
 			wrap: 'clamp',
-			mipmaps: false,
+			mipmaps: true,
 			flipY: false,
 		}),
 		assets.loadTexture(files.surface, {
 			...order,
 			colorSpace: 'linear',
 			wrap: 'clamp',
-			mipmaps: false,
+			mipmaps: true,
 			flipY: false,
 		}),
 	]);
@@ -196,8 +290,9 @@ export async function loadPlantCard(
 	model: 'trees' | 'shrubs',
 	kind: PlantKind,
 ): Promise<PlantCard | undefined> {
-	const figures = await cardFigures(model);
-	return figures ? cardOf(ctx, figures, kind) : undefined;
+	const preset = ctx.quality.preset;
+	const figures = await cardFigures(model, preset);
+	return figures ? cardOf(ctx, figures, kind, preset) : undefined;
 }
 
 /** One plant's parts, or undefined when the file or the bake does not carry every one of them. */
@@ -206,6 +301,7 @@ async function optionalPlant(
 	part: (name: string) => Part,
 	name: PlantKind,
 	figures: CardFigures | undefined,
+	preset: QualityPreset,
 	load?: LoadGltfOptions,
 ): Promise<Plant | undefined> {
 	const find = (id: string): Part | undefined => {
@@ -217,7 +313,7 @@ async function optionalPlant(
 	};
 	const wood = find(`${name}-wood`);
 	const leaves = find(`${name}-leaves`);
-	const card = figures ? await cardOf(ctx, figures, name, load) : undefined;
+	const card = figures ? await cardOf(ctx, figures, name, preset, load) : undefined;
 	return wood && leaves && card ? { wood, leaves, card } : undefined;
 }
 
@@ -226,14 +322,16 @@ const TREES_MODEL = sampleUrl('sources/showcase/island/trees.glb');
 const SHRUBS_MODEL = sampleUrl('sources/showcase/island/shrubs.glb');
 
 /**
- * The files that the plants load through the scene's assets: both model files and every card's
- * atlases. A page that waits for the plants downloads them together ahead of their loads.
+ * The files that the plants load through the scene's assets: both model files and the preset's
+ * card atlases. A page that waits for the plants downloads them together ahead of their loads.
  */
-export const PLANT_FILES: readonly string[] = [
-	TREES_MODEL,
-	SHRUBS_MODEL,
-	...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
-];
+export function plantFiles(preset: QualityPreset): readonly string[] {
+	return [
+		TREES_MODEL,
+		SHRUBS_MODEL,
+		...Object.values(CARD_ATLASES[preset]).flatMap(({ color, surface }) => [color, surface]),
+	];
+}
 
 /**
  * Loads both model files and the far cards' atlases at once. `load` names the residency group and
@@ -241,11 +339,12 @@ export const PLANT_FILES: readonly string[] = [
  */
 export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Promise<Plants> {
 	const { assets } = ctx;
+	const preset = ctx.quality.preset;
 	const [trees, shrubs, treeFigures, shrubFigures] = await Promise.all([
 		assets.loadGltf(TREES_MODEL, load),
 		assets.loadGltf(SHRUBS_MODEL, load),
-		cardFigures('trees'),
-		cardFigures('shrubs'),
+		cardFigures('trees', preset),
+		cardFigures('shrubs', preset),
 	]);
 	const tree = partsOf(trees);
 	const shrub = partsOf(shrubs);
@@ -254,7 +353,7 @@ export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Pr
 			SPECIES.map(async (name) => {
 				const part = name === 'oleander' ? shrub : tree;
 				const figures = name === 'oleander' ? shrubFigures : treeFigures;
-				const plant = await optionalPlant(ctx, part, name, figures, load);
+				const plant = await optionalPlant(ctx, part, name, figures, preset, load);
 				if (!plant) throw new Error(`${trees.url} or ${shrubs.url} has no ${name} with its card`);
 				return [name, plant];
 			}),
@@ -262,7 +361,7 @@ export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Pr
 	) as Record<Species, Plant>;
 	return {
 		species,
-		cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures, load),
+		cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures, preset, load),
 	};
 }
 

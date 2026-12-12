@@ -517,4 +517,42 @@ describe('a card must read as its mesh', () => {
 		expect(half.left).toBeGreaterThan(whole.left);
 		expect(half.right).toBe(0);
 	});
+
+	test('reads the maps at the mip level that the part names', () => {
+		// Four primary colors at the map's corners: the full map draws them apart, and its first
+		// smaller level filters them into one grey, in linear light, as a GPU's mip does.
+		const data = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 255]);
+		const map = { width: 2, height: 2, data };
+		const uvs = [0, 0, 1, 0, 1, 1, 0, 1];
+		const greys = (mip: number) => {
+			const bake = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 8,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs,
+						indices: SQUARE.indices,
+						color: map,
+						mip,
+					},
+				],
+				...BOUNDS,
+			});
+			let found = 0;
+			for (let at = 0; at < bake.color.data.length; at += 4) {
+				const [r, g, b, a] = [
+					bake.color.data[at] as number,
+					bake.color.data[at + 1] as number,
+					bake.color.data[at + 2] as number,
+					bake.color.data[at + 3] as number,
+				];
+				if (a !== 0 && Math.max(r, g, b) - Math.min(r, g, b) <= 4 && Math.max(r, g, b) > 0) found++;
+			}
+			return found;
+		};
+		expect(greys(0)).toBe(0);
+		expect(greys(1)).toBeGreaterThan(0);
+	});
 });

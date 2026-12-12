@@ -213,7 +213,9 @@ The bake also gives the empty texels around the object the object's color with n
 
 `keep` thins a part's leaf cards before the bake, from the share of the cards to keep, past 0 and up to 1. A part with `records` draws only the cards that the share keeps: the cards under the share grow about the anchors that the records hold, and the next ones shrink away over the band past it, exactly as the engine thins a leaf-card mesh. Pass the share that the mesh keeps where it hands over to the card, so the picture shows the crown that the hand-over replaces. A part without records draws whole, and the default is 1.
 
-Bake a crown of fine leaves from its full mesh at the hand-over's share and `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
+`mip` reads a part's maps at a smaller texture level, from 0 up, the default. The bake filters the color map in linear light and the coverage map in its own values, as the GPU filters the mesh's mipmapped maps. Bake at the level that the mesh's maps reach where it hands over, so the card loses the thin leaves and the color detail that the small mesh has lost.
+
+Bake a crown of fine leaves from its full mesh at the hand-over's share and texture level, with `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
 A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on the middle of the object's bounds, which the card places by its `offset`. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk or a root below the origin.
 

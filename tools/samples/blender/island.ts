@@ -6,15 +6,12 @@
 import { buildScene } from './build';
 import { bakeCards } from './impostor-cards';
 
-// The share of the leaves' cards that the card shows: the share the mesh keeps where it hands over
-// to the card. The default keeps every card, which suits a hand-over before the thinning starts.
-const at = process.argv.indexOf('--keep');
-const keep = at >= 0 ? Number(process.argv[at + 1]) : 1;
-
+// One card for each quality preset, baked at the share of the leaf cards and the texture level
+// that the mesh shows where that preset hands its trees over to the cards.
 await buildScene({
 	script: 'island.py',
 	models: ['trees', 'shrubs'],
 	swaying: ['trees', 'shrubs'],
 	leaves: ['trees', 'shrubs'],
-	cards: (raw, model, out) => bakeCards(raw, out, model, keep),
+	cards: (raw, model, out) => bakeCards(raw, out, model, ['low', 'medium', 'high', 'ultra']),
 });

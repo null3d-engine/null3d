@@ -469,13 +469,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let dp2 = dpdy(input.relativePosition);
     let duv1 = dpdx(input.uv);
     let duv2 = dpdy(input.uv);
-    // A cut-out's alpha thins in the smaller mip levels, so far leaves would fade away. The alpha
-    // grows with the level the texture reads, which keeps a far crown's cover.
+    // A cut-out's alpha is the map's own filtered alpha: the centered fade keeps the share of each
+    // pixel that the mip's mean covers, and a far card is baked at the same map level, so the
+    // hand-over shows the same crown. No boost is needed.
     if (material.cutout > 0.5) {
-        let texels = vec2f(textureDimensions(colorMap, 0));
-        let stretch = max(dot(duv1 * texels, duv1 * texels), dot(duv2 * texels, duv2 * texels));
-        let mip = max(0.0, 0.5 * log2(max(stretch, 1e-8)));
-        s.alpha = texel.a * (1.0 + 0.25 * mip);
+        s.alpha = texel.a;
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
