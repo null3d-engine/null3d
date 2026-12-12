@@ -291,7 +291,10 @@ function cardCover(positions, plan) {
 		const c = /** @type {number} */ (indices[t + 2]) * 3;
 		const [ux, uy, uz] = [p(b) - p(a), p(b + 1) - p(a + 1), p(b + 2) - p(a + 2)];
 		const [wx, wy, wz] = [p(c) - p(a), p(c + 1) - p(a + 1), p(c + 2) - p(a + 2)];
-		area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+		const [x, y, z] = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+		// The square root rounds exactly as IEEE 754 says, where the hypotenuse may not, so the
+		// cover counts the same on every machine.
+		area += Math.sqrt(x * x + y * y + z * z) / 2;
 		for (const v of [a, b, c])
 			for (let k = 0; k < 3; k++) {
 				const value = p(v + k);

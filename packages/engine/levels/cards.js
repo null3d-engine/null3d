@@ -458,7 +458,8 @@ export function rankPoints(points, count) {
 export function cardFloor(size, extent) {
 	const width = /** @type {number} */ ([...extent].sort((a, b) => a - b)[1]);
 	if (!(width > 0)) return 1;
-	return Math.min(1, Math.max(CARD_FLOOR, (size / (CARD_WIDTH_SHARE * width)) ** 2));
+	const ratio = size / (CARD_WIDTH_SHARE * width);
+	return Math.min(1, Math.max(CARD_FLOOR, ratio * ratio));
 }
 
 /**
@@ -480,7 +481,12 @@ function triangleArea(positions, indices, t) {
 	const vx = at(c, 0) - at(a, 0);
 	const vy = at(c, 1) - at(a, 1);
 	const vz = at(c, 2) - at(a, 2);
-	return 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+	// Multiplication, addition and the square root round exactly as IEEE 754 says, so the areas,
+	// and the shares that the file stores from them, come out the same on every machine.
+	const x = uy * vz - uz * vy;
+	const y = uz * vx - ux * vz;
+	const z = ux * vy - uy * vx;
+	return 0.5 * Math.sqrt(x * x + y * y + z * z);
 }
 
 /**
@@ -586,7 +592,7 @@ export function planCards(positions, indices, options = {}) {
 		// follows: a level draws once the keep share falls to this share's shrink band.
 		const areaShare = kept > 0 ? /** @type {number} */ (areaEnds[kept - 1]) : 0;
 		// A level draws while the keep share stays at or below this, which the floor must reach.
-		if (((1 - CARD_BAND) * areaShare) / CARD_MARGIN ** 2 < floor) break;
+		if (((1 - CARD_BAND) * areaShare) / (CARD_MARGIN * CARD_MARGIN) < floor) break;
 		const indexCount = kept > 0 ? /** @type {number} */ (ends[kept - 1]) : fixedIndices;
 		if (indexCount >= last) continue;
 		levels.push({ share: areaShare, indexCount });
