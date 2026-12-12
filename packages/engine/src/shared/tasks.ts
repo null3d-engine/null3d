@@ -26,8 +26,9 @@
 // tasks alike and take each other's answers, and a task whose answer went to the other copy would
 // never end.
 
+import type { WorkerReply } from '../workers/protocol';
 import type { TaskAnswer, TaskRequest } from '../workers/tasks';
-import { onEngineStop } from './helper-workers';
+import { helpersAreHosted, onEngineStop } from './helper-workers';
 import { TaskFailure } from './task-failure';
 import { type JobTaskHost, jobTasks, taskTakers } from './task-host';
 import { moduleKey, TASK_WAKE } from './task-modules';
@@ -151,7 +152,11 @@ export function keyOf(task: Task, script: string | undefined, name: string): str
 
 /** A worker that runs tasks, as the loader sees it. */
 interface Runner {
-	send(request: TaskRequest, transfer: Transferable[]): void;
+	/**
+	 * Sends a request. Returns true when it left this thread now, or false when it waits for the
+	 * worker's port: the modules that it carries count as delivered only once it goes.
+	 */
+	send(request: TaskRequest, transfer: Transferable[]): boolean;
 	/** The modules this worker already has. */
 	readonly modules: Set<string>;
 	/** Its tasks that have not answered. */
@@ -234,6 +239,31 @@ interface ThreadRunners {
 const shared: ThreadRunners = thread[RUNNERS] ?? { calls: 0 };
 thread[RUNNERS] = shared;
 (globalThis as { __null3dTaskCalls?: () => number }).__null3dTaskCalls = () => shared.calls;
+/** How many requests wait for the page's task worker port, which a test that simulates the page reads. */
+(globalThis as { __null3dTaskPortQueue?: () => number }).__null3dTaskPortQueue = () =>
+	shared.runners?.queuedForPort() ?? 0;
+
+/** The page's task worker, as a thread reaches it when its page hosts helper workers. */
+export interface TaskWorkerHost {
+	/** Delivers the port to the worker that the page started for this thread. */
+	port(port: MessagePort): void;
+	/** Fails every task that waits, because the page's worker did not start or could not answer. */
+	failed(message: string): void;
+}
+
+/** The key under which this thread holds the way to receive the page's port. */
+const HOST = Symbol.for('null3d.taskWorkerHost');
+const threadGlobals = globalThis as { [HOST]?: TaskWorkerHost };
+
+threadGlobals[HOST] = {
+	port(port) {
+		if (shared.runners) shared.runners.adopt(port);
+		else port.close();
+	},
+	failed(message) {
+		shared.runners?.hostFailed(message);
+	},
+};
 
 /** The workers that run this thread's tasks, and the tasks that wait for them. */
 class Runners {
@@ -260,6 +290,12 @@ class Runners {
 	private readonly jobs: Runner[] = [];
 	/** The task worker, once a task has started it on a thread without job workers. */
 	private worker: Worker | undefined;
+	/** The port to the page's task worker, where the thread's page starts it. */
+	private port: MessagePort | undefined;
+	/** The requests sent before the port arrived, which go to it when it does. */
+	private readonly unsent: { request: TaskRequest; transfer: Transferable[] }[] = [];
+	/** The error maker of the start that made the task worker, for a failure that the page reports. */
+	private error: WasmError | undefined;
 	/** True once the engine on this thread has stopped. */
 	private ended = false;
 	/**
@@ -411,14 +447,17 @@ class Runners {
 		waiting.long = average === undefined || average >= SHORT_TASK_MS;
 		runner.running++;
 		if (waiting.long) runner.long++;
+		let sent: boolean;
 		try {
-			runner.send(request, transfer);
+			sent = runner.send(request, transfer);
 		} catch (thrown) {
 			// The request never left, so no answer comes.
 			this.refuse(waiting, thrown);
 			return;
 		}
-		if (newModules) for (const [each] of newModules) runner.modules.add(each);
+		// A request that waits for the worker's port carries its modules to the worker when it goes,
+		// which `adopt` records. Until then the next task of its kind carries them too.
+		if (sent && newModules) for (const [each] of newModules) runner.modules.add(each);
 	}
 
 	/** Fails the task of `waiting`, which never reached a worker, with `thrown`. */
@@ -564,6 +603,7 @@ class Runners {
 							port.postMessage(TASK_WAKE);
 							throw thrown;
 						}
+						return true;
 					},
 				};
 				this.jobs[index] = runner;
@@ -587,6 +627,13 @@ class Runners {
 			// instead, as on a thread without job workers. The frames keep the workers they have.
 			if (runners.length > 0) return runners;
 		}
+		if (helpersAreHosted()) {
+			// The page starts and ends the task worker, so it is no child of this thread. Ask for the
+			// port to it, and send this thread's tasks through that.
+			this.error = error;
+			self.postMessage({ type: 'task-worker' } satisfies WorkerReply);
+			return [this.taskWorkerRunner()];
+		}
 		const worker = spawnWorker(
 			() =>
 				new Worker(new URL('../workers/task-worker.ts', import.meta.url), {
@@ -595,22 +642,74 @@ class Runners {
 				}),
 			error,
 		);
+		this.error = error;
 		this.worker = worker;
 		worker.onmessage = this.answers;
 		watchWorkerError(worker, (message) => {
 			worker.terminate();
 			this.fail(message || 'its script did not load', error);
 		});
-		return [
-			{
-				modules: new Set(),
-				running: 0,
-				long: 0,
-				// The task worker is the only runner, so its tasks have nowhere else to wait for room.
-				most: Number.POSITIVE_INFINITY,
-				send: (request, transfer) => worker.postMessage(request, transfer),
+		return [this.taskWorkerRunner()];
+	}
+
+	/** The runner of the task worker, which sends through the page's port where the page hosts it. */
+	private taskWorkerRunner(): Runner {
+		return {
+			modules: new Set(),
+			running: 0,
+			long: 0,
+			// The task worker is the only runner, so its tasks have nowhere else to wait for room.
+			most: Number.POSITIVE_INFINITY,
+			send: (request, transfer) => {
+				if (this.port) {
+					this.port.postMessage(request, transfer);
+					return true;
+				}
+				if (this.worker) {
+					this.worker.postMessage(request, transfer);
+					return true;
+				}
+				// The loader refills one request array for each task, so a task that waits for the
+				// port keeps its own copy of the request, and of the objects that move with it.
+				this.unsent.push({ request: [...request] as TaskRequest, transfer: transfer.slice() });
+				return false;
 			},
-		];
+		};
+	}
+
+	/** The requests that wait for the page's task worker port. */
+	queuedForPort(): number {
+		return this.unsent.length;
+	}
+
+	/** Sends the queued tasks through `port`, and their answers to the tasks that wait. */
+	adopt(port: MessagePort): void {
+		this.port = port;
+		port.onmessage = this.answers;
+		port.onmessageerror = () => this.hostFailed('a task answer could not be read');
+		for (const { request, transfer } of this.unsent.splice(0)) {
+			try {
+				port.postMessage(request, transfer);
+				// The worker holds the modules now, so the next task of their kinds leaves them out.
+				const waiting = this.waiting.get(request[0]);
+				for (const [key] of request[4] ?? []) waiting?.runner?.modules.add(key);
+			} catch (thrown) {
+				// A request that cannot be copied, such as an input of a kind that no worker takes,
+				// never reaches the worker, so its task fails alone. Its modules were not marked, so
+				// the next task of its kind carries them.
+				const waiting = this.waiting.get(request[0]);
+				if (waiting) this.refuse(waiting, thrown);
+			}
+		}
+	}
+
+	/** Fails every waiting task after the page's task worker did not start, or could not answer. */
+	hostFailed(message: string): void {
+		this.port?.close();
+		this.port = undefined;
+		const error = this.error;
+		if (error) this.fail(message, error);
+		else this.end(new TaskFailure('load', `the engine's task worker did not start: ${message}`));
 	}
 
 	/** Settles the task that a worker's message answers. */
@@ -654,6 +753,12 @@ class Runners {
 	stop(): void {
 		this.ended = true;
 		this.worker?.terminate();
+		if (this.port) {
+			this.port.onmessage = null;
+			this.port.close();
+			this.port = undefined;
+		}
+		this.unsent.length = 0;
 		// A port that still has a handler can keep these runners, and through them the core's call
 		// and its memory, in a browser that is slow to see that the job worker has gone.
 		for (const port of this.host?.ports ?? []) {
@@ -678,6 +783,7 @@ class Runners {
 		}
 		this.waiting.clear();
 		this.queued.length = 0;
+		this.unsent.length = 0;
 	}
 }
 

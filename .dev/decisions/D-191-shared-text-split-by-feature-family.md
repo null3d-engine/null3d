@@ -86,7 +86,7 @@ that family's table only. A preload loads the tables of the keys that it expects
   split the small families beside them into tables of a few keys each. Each table's loader line
   sits in the main module, which every page downloads at its start. One depth gives 254 WebGL2
   tables, and the split by size gives 53. With the card builds of
-  [D-466](D-466-look-alike-leaf-card-levels.md), the pipelined WebGL2 start measures 468,058 bytes
+  [D-470](D-470-look-alike-leaf-card-levels.md), the pipelined WebGL2 start measures 468,058 bytes
   after gzip with one depth and 463,432 with the split by size.
 - **A table for each key.** It gives every key a file of its own, which is hundreds of small
   requests, and it gives up the sharing that the family keeps.

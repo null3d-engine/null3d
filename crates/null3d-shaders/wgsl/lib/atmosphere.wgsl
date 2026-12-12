@@ -130,22 +130,112 @@ fn cloud_noise(p: vec2f) -> f32 {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 1.6;
 }
 
-/// Four octaves of the noise, each drifting on its own, so clouds billow as they move.
-fn cloud_fbm(start: vec2f, drift: f32) -> f32 {
+/// The share of a noise octave that a pixel resolves, from the pixel's `width` in the octave's
+/// cells: all of it while a cell spans several pixels, and none once the pixel reaches half a cell,
+/// where the octave would alias into grain.
+fn cloud_octave_share(width: f32) -> f32 {
+    return 1.0 - smoothstep(0.25, 0.5, width);
+}
+
+/// The variance of [`cloud_noise`] over the plane. The renderer's sky light test measures it with
+/// its copy of the noise.
+const CLOUD_NOISE_VARIANCE: f32 = 0.0799;
+
+/// Four octaves of the noise, each drifting on its own, so clouds billow as they move. `width` is
+/// a pixel's width in the units of `start`. An octave finer than the pixel fades to its mean of 0,
+/// so the clouds far toward the horizon smooth out rather than break into grain. The sum is `x`,
+/// and the variance that the faded octaves leave out is `y`.
+fn cloud_fbm(start: vec2f, drift: f32, width: f32) -> vec2f {
     var p = start;
     var result = 0.0;
+    var lost = 0.0;
     var amplitude = 1.0;
+    var cells = width;
     for (var i = 0u; i < 4u; i++) {
-        result += amplitude * cloud_noise(p);
+        let share = cloud_octave_share(cells);
+        if share > 0.0 {
+            result += amplitude * share * cloud_noise(p);
+        }
+        lost += amplitude * amplitude * (1.0 - share * share);
         amplitude *= 0.5;
+        cells *= 2.0;
         p = p * 2.0 + drift;
     }
-    return result;
+    return vec2f(result, lost * CLOUD_NOISE_VARIANCE);
+}
+
+/// Half the width of a cloud's soft edge, in the noise's units above the coverage's threshold.
+const CLOUD_EDGE_HALF: f32 = 0.15;
+
+/// The squared half-width of an edge per unit of variance. A smoothstep of half-width `h` climbs at
+/// its middle as a normal curve of spread `h / (0.75 * sqrt(2 * pi))` does, and spreads add as
+/// variances, so a lost variance `v` widens the half-width to `sqrt(h * h + v * 2 * pi * 0.5625)`.
+const EDGE_PER_VARIANCE: f32 = 3.5343;
+
+/// The share of a cloud's body where a value `excess` above the coverage's threshold stands, with
+/// the noise's `lost` variance below the pixel's footprint. The body grows from the threshold over
+/// a soft edge. Noise that a pixel averages loses its peaks, so fewer values pass the threshold,
+/// and distant clouds would thin out. The edge therefore widens by the lost spread, about its
+/// middle, so the body keeps the share of the sky that the noise's full detail gives it.
+fn cloud_body(excess: f32, lost: f32) -> f32 {
+    let half = sqrt(CLOUD_EDGE_HALF * CLOUD_EDGE_HALF + EDGE_PER_VARIANCE * lost);
+    return smoothstep(CLOUD_EDGE_HALF - half, CLOUD_EDGE_HALF + half, excess);
+}
+
+/// The flat cloud layer in a unit direction above the horizon.
+struct CloudCover {
+    /// The cloud field's density, from 0 to 1.
+    density: f32,
+    /// The density above which a cloud stands, from the coverage.
+    threshold: f32,
+    /// The fade of the layer toward the horizon, from 0 to 1.
+    horizon_fade: f32,
+    /// The share of the sky that the cloud hides, with its soft edge and the horizon's fade.
+    mask: f32,
+}
+
+/// The flat cloud layer in the unit direction `d` above the horizon, from the sky's cloud values
+/// `clouds` (scale, speed, coverage, density) and `place` (elevation, time). `pixel` is the width
+/// of a pixel in radians, which sets how much of the noise the pixel resolves.
+fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover {
+    let cloud_scale = clouds.x;
+    let cloud_speed = clouds.y;
+    let cloud_elevation = place.x;
+    let time = place.y;
+    // The cloud plane: a higher elevation brings the clouds lower and closer.
+    let elevation = mix(1.0, 0.1, cloud_elevation);
+    let cloud_uv = d.xz / (d.y * elevation) * cloud_scale + time * cloud_speed;
+    // A pixel's width on the plane grows as the square of the view's slope toward the horizon.
+    let width = pixel * cloud_scale / (elevation * max(d.y * d.y, 1e-6));
+
+    // The density field, with large gaps beside dense banks.
+    let evolve = time * cloud_speed * 300.0;
+    let fbm = cloud_fbm(cloud_uv * 1000.0, evolve, width * 1000.0);
+    let density = clamp(fbm.x * 0.7 + 0.5, 0.0, 1.0);
+    let region_share = cloud_octave_share(width * 300.0);
+    let region = cloud_noise(cloud_uv * 300.0) * region_share * 0.37 + 0.5;
+    let coverage = clamp(clouds.z + (region - 0.5) * 0.6, 0.0, 1.0);
+    // The variance of the density less the threshold that the pixel's fades leave out.
+    let region_weight = 0.37 * 0.6;
+    let lost = fbm.y * 0.49
+        + region_weight * region_weight * (1.0 - region_share * region_share) * CLOUD_NOISE_VARIANCE;
+
+    // Clouds where the density rises above the coverage's threshold, faded at the horizon.
+    let threshold = 1.0 - coverage;
+    let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * cloud_elevation, d.y);
+    let mask = cloud_body(density - threshold, lost) * horizon_fade;
+    return CloudCover(density, threshold, horizon_fade, mask);
 }
 
 /// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
-/// disc where `sun_disc` is 1.
-fn sky_light(direction: vec3f, whole: SkyWhole, settings: SkySettings, sun_disc: f32) -> vec3f {
+/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
+fn sky_light(
+    direction: vec3f,
+    whole: SkyWhole,
+    settings: SkySettings,
+    sun_disc: f32,
+    pixel: f32,
+) -> vec3f {
     let sun_direction = whole.sun_direction;
     let beta_r = whole.beta_r;
     let beta_m = whole.beta_m;
@@ -175,33 +265,15 @@ fn sky_light(direction: vec3f, whole: SkyWhole, settings: SkySettings, sun_disc:
     let sun_disc_color = (760.0 * disc) * min(sun_e * fex, vec3f(80.0));
     var color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
 
-    let cloud_scale = settings.clouds.x;
-    let cloud_speed = settings.clouds.y;
-    let cloud_coverage = settings.clouds.z;
-    let cloud_density = settings.clouds.w;
-    let cloud_elevation = settings.cloud_place.x;
-    let time = settings.cloud_place.y;
-    if direction.y > 0.0 && cloud_coverage > 0.0 {
-        // The cloud plane: a higher elevation brings the clouds lower and closer.
-        let elevation = mix(1.0, 0.1, cloud_elevation);
-        let cloud_uv = direction.xz / (direction.y * elevation) * cloud_scale + time * cloud_speed;
-
-        // The density field, with large gaps beside dense banks.
-        let evolve = time * cloud_speed * 300.0;
-        let density = clamp(cloud_fbm(cloud_uv * 1000.0, evolve) * 0.7 + 0.5, 0.0, 1.0);
-        let region = cloud_noise(cloud_uv * 300.0) * 0.37 + 0.5;
-        let coverage = clamp(cloud_coverage + (region - 0.5) * 0.6, 0.0, 1.0);
-
-        // Clouds where the density rises above the coverage's threshold, faded at the horizon.
-        let threshold = 1.0 - coverage;
-        let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * cloud_elevation, direction.y);
-        let mask = smoothstep(threshold, threshold + 0.3, density) * horizon_fade;
+    if direction.y > 0.0 && settings.clouds.z > 0.0 {
+        let cover = cloud_cover(direction, settings.clouds, settings.cloud_place, pixel);
+        let mask = cover.mask;
 
         // Light from the sky itself, a self shadow, and a silver lining toward the sun.
         let day = whole.sun.z;
         let sun_color = sun_e * fex * 0.22 * 0.04;
         let sky_ambient = lin * 0.04 + vec3f(0.0, 0.0003, 0.00075);
-        let depth = max(0.0, density - threshold);
+        let depth = max(0.0, cover.density - cover.threshold);
         let beer = exp(depth * -4.0);
         let powder = 1.0 - beer * beer;
         let shade = mix(0.45, 1.0, clamp(beer * powder * 2.6, 0.0, 1.0));
@@ -213,7 +285,7 @@ fn sky_light(direction: vec3f, whole: SkyWhole, settings: SkySettings, sun_disc:
         cloud_color *= max(day, 0.03);
 
         // The clouds' opacity, which hides the sun behind them, seen through the air.
-        let alpha = (1.0 - exp(depth * cloud_density * -12.0)) * horizon_fade;
+        let alpha = (1.0 - exp(depth * settings.clouds.w * -12.0)) * cover.horizon_fade;
         color -= night * 0.04 * alpha;
         let aerial = mix(color, cloud_color, fex);
         color = mix(color, aerial, alpha);

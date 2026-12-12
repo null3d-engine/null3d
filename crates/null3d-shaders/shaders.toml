@@ -768,7 +768,7 @@ file = "taa.wgsl"
 by_device = true
 pipelines.resolve = { vertex = "vs", fragment = "resolve" }
 variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 
 # The resolve from a multisampled depth target, whose samples it reads. Only WebGPU reads
 # multisampled textures.
@@ -966,7 +966,7 @@ bits = ["TRANSLUCENCY"]
 file = "debug_lines.wgsl"
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # The debug views, which development builds of the engine draw in place of every material: the
 # normals, the depth, the overdraw or the wireframe, by the two debug view bits, the shadows, by
@@ -1178,7 +1178,7 @@ file = "background.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # An environment or a cube map behind every object, drawn in the camera's opaque pass as a box
 # around the camera at the far plane. Its TONE_MAP builds tone map and encode their color
@@ -1188,7 +1188,7 @@ file = "background_cube.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # A page downloads the texture, environment and cube map backgrounds with its first background
 # of one of them. The background appears once its pipeline is built, as it appears once its
@@ -1214,7 +1214,7 @@ file = "sky.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # A page downloads the sky with its first sky background. The view shows the background color
 # until the sky's pipeline is built.
@@ -1229,8 +1229,10 @@ shaders = ["sky"]
 file = "sky_volume.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # The physical sky's volumetric clouds, drawn as the analytic sky's are, from the physical sky's
 # own values and tables.
@@ -1238,8 +1240,22 @@ variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
 file = "sky_volume_physical.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
+
+# The physical sky's layered clouds: drawn as its volumetric clouds are, with the same groups, from
+# layers at real heights that the physical sky's values hold. A page that keeps the clouds of the
+# five flat keys downloads none of it.
+[shaders.sky_volume_layers]
+file = "sky_volume_layers.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
+pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.
@@ -1264,6 +1280,10 @@ variants.webgl2 = { targets = ["glsl"] }
 [first_use.clouds]
 shaders = ["sky_volume", "sky_volume_physical"]
 
+# A page downloads the layered clouds with the first frame that draws them.
+[first_use.cloud_layers]
+shaders = ["sky_volume_layers"]
+
 # The physical sky's lookup tables and its panorama for the sky's environment (see
 # sky_tables.wgsl): one shader, whose draw's first vertex names the table it draws.
 [shaders.sky_tables]
@@ -1279,7 +1299,7 @@ file = "sky_physical.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
-variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
 # A page downloads the physical sky with its first physical sky background. The view shows the
 # background color until the tables are drawn.
@@ -1321,7 +1341,10 @@ variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl", "glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl", "glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl", "glsl"] }
 variants.fog = { defs = ["FOG"], targets = ["wgsl", "glsl"] }
-variants.lighting = { defs = ["LIGHTING"], targets = ["wgsl", "glsl"] }
+# The lighting's split-sum table sits in the material table on WebGL2 and in the texture of a
+# material's custom values on WebGPU, so its GLSL build has the def of the engine's WebGL2 builds.
+variants.lighting = { defs = ["LIGHTING"], targets = ["wgsl"] }
+variants.lighting_glsl = { defs = ["LIGHTING", "WEBGL2"], targets = ["glsl"] }
 variants.math = { defs = ["MATH"], targets = ["wgsl", "glsl"] }
 variants.motion_math = { defs = ["MOTION_MATH"], targets = ["wgsl", "glsl"] }
 variants.noise = { defs = ["NOISE"], targets = ["wgsl", "glsl"] }

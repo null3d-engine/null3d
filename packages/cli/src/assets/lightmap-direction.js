@@ -34,6 +34,7 @@ const OPTIONS = /** @type {const} */ ({
 	uv: { type: 'string', default: '1' },
 	size: { type: 'string', default: String(DEFAULT_DIRECTION_SIZE) },
 	lights: { type: 'string' },
+	'lights-axis': { type: 'string' },
 	'no-range-cut': { type: 'boolean', default: false },
 	help: { type: 'boolean', short: 'h', default: false },
 });
@@ -46,7 +47,9 @@ reach it, through the renderer's own tree. The result feeds assets lightmap enco
 With no --lights, the command reads the model's KHR_lights_punctual lights, placed by the nodes that
 name them; a light's direction is its node's forward, which glTF defines as the node's -Z axis. With
 --lights, it reads a small JSON file: { "lights": [...] }, with each light's place and direction in
-the scene's frame. A light list may name an area light, which glTF's extension has no type for.
+the scene's frame, which is glTF's y-up frame unless --lights-axis names another. A light list may
+name an area light, which glTF's extension has no type for. A z-up list is turned into the scene's
+frame, as a direction EXR is with --direction-axis z-up.
 
 The tool traces the model's bind pose. A light's range cuts its effect off, as the engine's live
 lights do. A texel outside every chart, or with no light that reaches it, is zero.
@@ -58,6 +61,7 @@ Options:
   --uv <0|1>       The set of coordinates that the bake placed the map on (1)
   --size <texels>  The direction map's width and height, from 1 to 4096 (${DEFAULT_DIRECTION_SIZE})
   --lights <file>  A light-list JSON file, in place of the model's KHR_lights_punctual lights
+  --lights-axis <frame>  y-up or z-up: the frame that a --lights file's axes use (y-up)
   --no-range-cut   Ignores each light's range, so every light reaches as far as its falloff allows`;
 
 /**
@@ -75,6 +79,7 @@ export function parseDirectionArgs(args) {
 			uv: /** @type {0 | 1} */ (0),
 			size: DEFAULT_DIRECTION_SIZE,
 			lights: undefined,
+			lightsAxis: /** @type {'y-up' | 'z-up'} */ ('y-up'),
 			rangeCut: true,
 		};
 	if (positionals.length !== 2)
@@ -90,14 +95,36 @@ export function parseDirectionArgs(args) {
 	const size = numberOption(values.size, '--size', 1, 4096);
 	if (!Number.isInteger(size))
 		throw new UsageError(`--size takes a whole number, not "${values.size}"`);
+	const lights = values.lights ? resolve(/** @type {string} */ (values.lights)) : undefined;
+	const axis = values['lights-axis'];
+	if (axis !== undefined && axis !== 'y-up' && axis !== 'z-up')
+		throw new UsageError(`--lights-axis takes y-up or z-up, not "${axis}"`);
+	if (axis !== undefined && lights === undefined)
+		throw new UsageError('--lights-axis takes --lights, which its frame describes');
 	return {
 		help: false,
 		model,
 		output,
 		uv: uvSet(/** @type {string} */ (values.uv)),
 		size: numberOption(/** @type {string} */ (values.size), '--size', 1, 4096),
-		lights: values.lights ? resolve(/** @type {string} */ (values.lights)) : undefined,
+		lights,
+		lightsAxis: /** @type {'y-up' | 'z-up'} */ (axis ?? 'y-up'),
 		rangeCut: !values['no-range-cut'],
+	};
+}
+
+/**
+ * A light of a z-up list turned into the scene's y-up frame: each place and direction takes the
+ * axes [x, z, -y], as a direction EXR's z-up frame turns.
+ *
+ * @param {import('./formats.js').LightMapLight} light
+ * @returns {import('./formats.js').LightMapLight}
+ */
+function zUpToScene(light) {
+	return {
+		...light,
+		position: [light.position[0], light.position[2], -light.position[1]],
+		direction: [light.direction[0], light.direction[2], -light.direction[1]],
 	};
 }
 
@@ -113,12 +140,13 @@ export async function run(args) {
 		console.log(HELP);
 		return 0;
 	}
-	const { model, output, uv, size, lights: lightsFile, rangeCut } = parsed;
+	const { model, output, uv, size, lights: lightsFile, lightsAxis, rangeCut } = parsed;
 	const start = performance.now();
 	const io = await glTFIO();
 	const doc = await readModelToInspect(io, model);
 	const mesh = modelMesh(doc, uv);
-	const lights = lightsFile ? lightList(lightsFile) : modelLights(doc, modelJson(model));
+	const listed = lightsFile ? lightList(lightsFile) : modelLights(doc, modelJson(model));
+	const lights = lightsAxis === 'z-up' ? listed.map(zUpToScene) : listed;
 	if (lights.length === 0)
 		throw new UsageError(
 			lightsFile
@@ -151,7 +179,7 @@ export async function run(args) {
 		axis: 'y-up',
 		file: payloadName,
 		generator: `${GENERATOR} lightmap direction`,
-		extras: { sources: records, rangeCut, lights: lights.length },
+		extras: { sources: records, rangeCut, lights: lights.length, lightsAxis },
 	};
 	mkdirSync(dirname(output), { recursive: true });
 	writeFileSync(resolve(dirname(output), payloadName), bytes);

@@ -10,6 +10,7 @@ import {
 	allCases,
 	drawnRows,
 	FUNCTIONS,
+	pixelHash,
 	probeFault,
 	recordFailure,
 	TARGET_PROBE,
@@ -67,11 +68,13 @@ describe('the shader library test', () => {
 			name,
 			...(defs ?? '').split(',').map((def) => def.trim().replaceAll('"', '')),
 		]);
-		// The reflection's GLSL build carries the def that says its rows start at the bottom, so it
-		// is a variant of its own beside the module's WebGPU build.
-		const expected = [...new Set([...modules, 'reflection_glsl'])].sort().map((module) => {
+		// A module whose WebGL2 build differs carries the engine's WebGL2 def in a GLSL variant of its
+		// own beside the module's WebGPU build: the reflection's rows start at the bottom, and the
+		// lighting's split-sum table sits in the material table.
+		const split = ['lighting_glsl', 'reflection_glsl'];
+		const expected = [...new Set([...modules, ...split])].sort().map((module) => {
 			const base = module.replace(/_glsl$/, '').toUpperCase();
-			return module === 'reflection_glsl' ? [module, base, 'WEBGL2'] : [module, base];
+			return split.includes(module) ? [module, base, 'WEBGL2'] : [module, base];
 		});
 		expect(variants).toEqual(expected);
 	});
@@ -181,5 +184,20 @@ describe("the WebGL2 page's probe of its 32-bit target", () => {
 		expect(notes).toEqual([
 			`driver fault: ${structFault}. WebGL2 shaders here keep the values of a struct at half precision, so the engine keeps such values within half precision's range`,
 		]);
+	});
+});
+
+describe('the per-pixel hash', () => {
+	it('gives every pixel of a 2048-pixel square target a value of its own', () => {
+		// The library case checks that the GPU gives the reference's bits; here the reference covers
+		// every pixel, sorted so that a shared value would sit beside its twin.
+		const side = 2048;
+		const values = new Uint32Array(side * side);
+		for (let y = 0; y < side; y++)
+			for (let x = 0; x < side; x++) values[y * side + x] = pixelHash(x, y);
+		values.sort();
+		let shared = 0;
+		for (let i = 1; i < values.length; i++) if (values[i] === values[i - 1]) shared++;
+		expect(shared).toBe(0);
 	});
 });

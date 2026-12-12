@@ -351,6 +351,12 @@ export interface Switches {
 	 * does, to hold an animation still.
 	 */
 	still: boolean;
+	/**
+	 * True with ?cloud-reference in a development build: the sky's volumetric clouds draw with the
+	 * reference march, far more steps averaged over far more frames than any preset spends, to
+	 * measure the tier's own clouds against. A release build reads it as false.
+	 */
+	cloudReference: boolean;
 	/** True when ?bench asks the engine to publish itself on the page for a benchmark tool. */
 	bench: boolean;
 	/**
@@ -406,8 +412,9 @@ export interface Switches {
 	gpuSamples: 'every' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
-	 * pipelines ask for and publishes them on `window.__null3dPermutations`, so a tool can write the
-	 * list that a narrowed shader build builds.
+	 * pipelines ask for and publishes them on `window.__null3dPermutations` once the drawing thread
+	 * answers. The words found so far grow on `window.__null3dPermutationsHeard`, so a tool can wait
+	 * for the set to stop growing without taking a partial set for the answer.
 	 */
 	permutations: 'record' | undefined;
 	/**
@@ -659,6 +666,7 @@ function readSwitches(params: SwitchValues): Switches {
 		replay: params.get('replay') ?? undefined,
 		record: params.has('record'),
 		still: params.get('still-camera') !== 'off',
+		cloudReference: DEV && params.has('cloud-reference'),
 		bench: params.has('bench'),
 		shaderTools: params.has('shader-tools'),
 		inspect: params.has('inspect'),

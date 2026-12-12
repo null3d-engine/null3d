@@ -262,6 +262,20 @@ const CASES: Record<string, Case> = {
 	clouds: ({ scene }) => {
 		scene.setBackground({ sky: { cloudCoverage: 0.5, cloudDensity: 0.5, time: 4 } });
 	},
+	// The physical sky's layered clouds load their shader on first use when the sky sets `clouds`
+	// and the preset marches them, which the page's switch keeps above Medium on every path.
+	cloud_layers: ({ scene }) => {
+		scene.setBackground({
+			atmosphere: {
+				clouds: {
+					layers: [
+						{ kind: 'cumulus', coverage: 0.5 },
+						{ kind: 'cirrus', coverage: 0.4 },
+					],
+				},
+			},
+		});
+	},
 	// The page's ?occlusion=on switch runs GPU occlusion culling, which a marked occluder starts.
 	occlusion: ({ scene, geometry, materials }) => {
 		scene.createMesh({

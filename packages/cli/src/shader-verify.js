@@ -80,7 +80,7 @@ Options:
   --scroll-dwell <ms>       Rest after each scroll step, so a state that arrives with time reaches
                             its word (0)
   --gpu <paths>             Check some of webgpu, compat and webgl2, joined by commas
-                            (webgpu,webgl2)
+                            (webgpu,compat,webgl2)
   --settle-ms <ms>          Wait after the states are driven until every named residency group
                             is resident and no pipeline has built for this time (5000)
   --max-ms <ms>             The longest a page may draw before the check reads its words (60000)
@@ -218,14 +218,16 @@ function firstFrameOf(name) {
 /**
  * Runs in the page: whether the browser offers the GPU path that `tier` names: a WebGPU adapter,
  * or a WebGL2 context, which it then gives up. A page can catch the engine's failed start and show
- * it, so the check tests the path itself rather than wait for the engine's error.
+ * it, so the check tests the path itself rather than wait for the engine's error. A compatibility
+ * adapter answers only a request that names its level, so the compatibility path asks for that
+ * level.
  *
  * @param {string} tier
  * @returns {Promise<boolean>}
  */
 async function offersPath(tier) {
 	const page = /** @type {{
-	 *   navigator: { gpu?: { requestAdapter(): Promise<unknown> } },
+	 *   navigator: { gpu?: { requestAdapter(options?: { featureLevel?: string }): Promise<unknown> } },
 	 *   document: { createElement(tag: string): { getContext(kind: string): {
 	 *     getExtension(name: string): { loseContext(): void } | null,
 	 *   } | null } },
@@ -236,7 +238,11 @@ async function offersPath(tier) {
 		return context !== null;
 	}
 	const gpu = page.navigator.gpu;
-	return gpu !== undefined && (await gpu.requestAdapter()) !== null;
+	if (gpu === undefined) return false;
+	const adapter = await gpu.requestAdapter(
+		tier === 'compat' ? { featureLevel: 'compatibility' } : undefined,
+	);
+	return adapter !== null;
 }
 
 /**

@@ -198,6 +198,11 @@ export interface CoreGlue extends CoreErrors {
 	 * turn the accumulation off, so a captured frame is the frame the sketch drew once.
 	 */
 	setStillEnabled(enabled: boolean): void;
+	/**
+	 * Draws the sky's volumetric clouds with the reference march while `on`, which a development
+	 * build's page switch asks for to measure the clouds against.
+	 */
+	setCloudReference(on: boolean): void;
 	resetGpu(): number;
 	drawListAddress(parity: number): number;
 	drawListWords(frame: number): number;

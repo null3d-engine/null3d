@@ -207,6 +207,11 @@ function pcg(v: number): number {
 	return ((word >>> 22) ^ word) >>> 0;
 }
 
+/** The reference of `noise::pixel_hash`: the PCG hash of the column and the row in one word. */
+export function pixelHash(x: number, y: number): number {
+	return pcg(((x & 0xffff) | (y << 16)) >>> 0);
+}
+
 function pcg3d(v: readonly number[]): V3 {
 	let x = (Math.imul(v[0]!, 1664525) + 1013904223) >>> 0;
 	let y = (Math.imul(v[1]!, 1664525) + 1013904223) >>> 0;
@@ -2141,6 +2146,25 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			)(random),
 		],
 		expected: (i) => floats(wrapAround(xyz(i.f(0)), xyz(i.f(1)), xyz(i.f(2)))),
+	},
+	{
+		name: 'noise::pixel_hash',
+		// The corners of a 2048-pixel target and of the largest one, a column past the 16 bits that
+		// the hash keeps, and pixels anywhere.
+		cases: (random) =>
+			[
+				[0, 0],
+				[1, 0],
+				[0, 1],
+				[2047, 2047],
+				[65535, 65535],
+				[65536 + 3, 7],
+				...Array.from({ length: SAMPLES }, () => [
+					Math.floor(random() * 65536),
+					Math.floor(random() * 65536),
+				]),
+			].map((pixel) => new Inputs().setU(0, pixel)),
+		expected: (i) => whole([pixelHash(i.u(0)[0], i.u(0)[1])]),
 	},
 	// null3d::vertex, the leaf cards: the vertex record as the shader reads it, at its default
 	// scale of 1, and a card's vertex for a keep share. A vertex of no card stays, a card ranked

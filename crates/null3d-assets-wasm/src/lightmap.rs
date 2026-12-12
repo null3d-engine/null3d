@@ -315,7 +315,7 @@ fn percentile(values: &mut [f32], percentile: f32) -> Option<f32> {
 /// When the request breaks its layout, the EXR is not one the reader takes, the mesh does not cover
 /// a texel, a radiance value is negative or not finite, or an option is out of range.
 pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
-    let header = request.get(..44).ok_or("the request has no header")?;
+    let header = request.get(..48).ok_or("the request has no header")?;
     let radiance_len = word_at(header, 0)? as usize;
     let direction_len = word_at(header, 4)? as usize;
     let vertices = word_at(header, 8)? as usize;
@@ -327,6 +327,8 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
     let target_percentile = f32::from_bits(word_at(header, 32)?);
     let target = f32::from_bits(word_at(header, 36)?);
     let min_radiance = f32::from_bits(word_at(header, 40)?);
+    let explicit = flags & 8 != 0;
+    let explicit_scale = f32::from_bits(word_at(header, 44)?);
     if encoding > 1 {
         return Err(format!(
             "the request names the unknown encoding {encoding}; it takes 0 for rgb8 or 1 for rgba16float"
@@ -345,11 +347,16 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
             "the minimum radiance {min_radiance} is not a number of 0 or more"
         ));
     }
+    if explicit && (!explicit_scale.is_finite() || explicit_scale <= 0.0) {
+        return Err(format!(
+            "the scale {explicit_scale} is not a finite number above 0"
+        ));
+    }
     let mesh_bytes = vertices
         .checked_mul(32)
         .and_then(|v| triangles.checked_mul(12).and_then(|i| v.checked_add(i)))
         .ok_or("the request's counts are too large")?;
-    let expected = 44usize
+    let expected = 48usize
         .checked_add(radiance_len)
         .and_then(|v| v.checked_add(direction_len))
         .and_then(|v| v.checked_add(mesh_bytes))
@@ -360,7 +367,7 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
             request.len()
         ));
     }
-    let at = 44;
+    let at = 48;
     let radiance_exr = &request[at..at + radiance_len];
     let direction_bytes = &request[at + radiance_len..at + radiance_len + direction_len];
     let mesh = read_mesh(
@@ -427,9 +434,14 @@ pub fn encode_bytes(request: &[u8]) -> Result<Vec<u8>, String> {
     // greater one wins. The scale keeps the atlas's peak inside the normalised range, so the peak,
     // not the floor, is the usual lower bound. The floor still bounds it, so an atlas with no lit
     // texel decodes to the floor rather than to 1. A floor below the peak then maps below 1 and
-    // the bake keeps its variation.
+    // the bake keeps its variation. An explicit scale takes the bake's own physical units instead,
+    // so its typical light is neither moved by a bright tail nor normalised.
     let floor_decoded = floor_linear().max(min_radiance);
-    let scale = (brightest / target).max(peak).max(floor_decoded);
+    let scale = if explicit {
+        explicit_scale
+    } else {
+        (brightest / target).max(peak).max(floor_decoded)
+    };
     // The floor is in the file's decoded units, so the normalised value needs it divided by the
     // scale that the engine multiplies back.
     let floor = (floor_decoded / scale).min(1.0);
@@ -968,6 +980,7 @@ mod tests {
             percentile.to_bits(),
             0.9f32.to_bits(),
             min_radiance.to_bits(),
+            0u32,
         ] {
             request.extend(word.to_le_bytes());
         }
@@ -1196,6 +1209,161 @@ mod tests {
         );
     }
 
+    /// A request for the encoder over a full-atlas plane of `width` x `height` texels, with the
+    /// given percentile, target and optional explicit scale.
+    fn atlas_request(
+        width: usize,
+        height: usize,
+        radiance: &[[f32; 3]],
+        percentile: f32,
+        target: f32,
+        scale: Option<f32>,
+    ) -> Vec<u8> {
+        assert_eq!(radiance.len(), width * height);
+        let channels = ::exr::prelude::SpecificChannels::rgb(|at: ::exr::prelude::Vec2<usize>| {
+            let value = radiance[at.y() * width + at.x()];
+            (value[0], value[1], value[2])
+        });
+        let image = ::exr::prelude::Image::from_encoded_channels(
+            (width, height),
+            ::exr::prelude::Encoding::SMALL_LOSSLESS,
+            channels,
+        );
+        let mut file = std::io::Cursor::new(Vec::new());
+        image
+            .write()
+            .non_parallel()
+            .to_buffered(&mut file)
+            .expect("a file");
+        let radiance = file.into_inner();
+        let vertices: Vec<f32> = vec![
+            -1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, //
+            1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, //
+            1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, //
+            -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, //
+        ];
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+        let flags = if scale.is_some() { 8 } else { 0 };
+        let mut request = Vec::new();
+        for word in [
+            radiance.len() as u32,
+            0,
+            4,
+            2,
+            0,
+            flags,
+            0,
+            0,
+            percentile.to_bits(),
+            target.to_bits(),
+            0u32,
+            scale.unwrap_or(0.0).to_bits(),
+        ] {
+            request.extend(word.to_le_bytes());
+        }
+        request.extend(radiance);
+        for value in vertices {
+            request.extend(value.to_le_bytes());
+        }
+        for index in indices {
+            request.extend(index.to_le_bytes());
+        }
+        request
+    }
+
+    /// A 64 x 64 physical map: a linear background of dim light, and a caustic tail of the last
+    /// eight texels, which is 0.2% of the atlas.
+    fn caustic_atlas() -> (usize, usize, Vec<[f32; 3]>) {
+        let (width, height) = (64usize, 64usize);
+        let texels = width * height;
+        let last = (texels - 8) as f32;
+        let mut radiance = vec![[0.0f32; 3]; texels];
+        for (at, value) in radiance.iter_mut().enumerate() {
+            let light = if at >= texels - 8 {
+                100.0
+            } else {
+                0.004 + 0.020 * at as f32 / last
+            };
+            *value = [light; 3];
+        }
+        (width, height, radiance)
+    }
+
+    /// The decoded value and byte of one texel of an encoded map, for its file's scale.
+    fn decoded(response: &[u8], texel: usize) -> (f32, u8) {
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let byte = response[32 + texel * 3];
+        (srgb_table()[byte as usize] * scale, byte)
+    }
+
+    /// The step of the sRGB curve at `byte`, after an encoded map's scale.
+    fn step_at(response: &[u8], byte: u8) -> f32 {
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        let table = srgb_table();
+        let above = table[(byte as usize + 1).min(255)];
+        (above - table[byte as usize]) * scale
+    }
+
+    #[test]
+    fn a_caustic_tail_takes_an_explicit_scale() {
+        let (width, height, radiance) = caustic_atlas();
+        let median = (width * height) / 2;
+        let raw = radiance[median][0];
+        // With no explicit scale, the atlas's peak bounds the scale, so neither the default nor
+        // the robust percentile can keep the median's light: its byte falls below the floor and
+        // the lift raises it far above the EXR's value.
+        for percentile in [99.9, 99.5] {
+            let response = encode_bytes(&atlas_request(
+                width, height, &radiance, percentile, 0.9, None,
+            ))
+            .expect("a map");
+            let (lifted, byte) = decoded(&response, median);
+            assert!(
+                byte < 8,
+                "the {percentile} percentile's median byte is {byte}"
+            );
+            assert!(
+                lifted > raw * 1.5,
+                "the {percentile} percentile lifts from {raw} to {lifted}"
+            );
+        }
+        // The explicit scale keeps the body of the map, so the median restores within one step.
+        // The caustic lies above the scale and clips in an 8-bit map.
+        let response = encode_bytes(&atlas_request(
+            width,
+            height,
+            &radiance,
+            99.9,
+            0.9,
+            Some(0.05),
+        ))
+        .expect("a map");
+        let scale = f32::from_bits(u32::from_le_bytes(response[16..20].try_into().unwrap()));
+        assert_eq!(scale, 0.05);
+        let (restored, byte) = decoded(&response, median);
+        let step = step_at(&response, byte);
+        assert!(byte >= 8, "the median's byte is {byte}");
+        assert!(
+            (restored - raw).abs() <= step * 0.51 + 1e-6,
+            "the median restores from {raw} to {restored}, a step of {step}"
+        );
+    }
+
+    #[test]
+    fn the_encoder_refuses_an_explicit_scale_of_zero() {
+        let (width, height, caustic) = caustic_atlas();
+        let message = encode_bytes(&atlas_request(
+            width,
+            height,
+            &caustic,
+            99.9,
+            0.9,
+            Some(0.0),
+        ))
+        .expect_err("a refusal");
+        assert!(message.contains("scale"), "{message}");
+    }
+
     #[test]
     fn the_encoder_refuses_a_floor_at_or_above_the_peak() {
         let radiance = [[1.0, 1.0, 1.0]; 4];
@@ -1352,6 +1520,101 @@ mod tests {
         for (texel, axes) in axes(&response).into_iter().enumerate() {
             assert_eq!(axes, [0, 127, 0], "texel {texel}");
         }
+    }
+
+    /// A direction request for one point light over a full-atlas plane of `width` x `height`
+    /// texels.
+    fn point_direction_request(
+        width: usize,
+        height: usize,
+        position: [f32; 3],
+        intensity: f32,
+    ) -> Vec<u8> {
+        let vertices: Vec<f32> = vec![
+            -1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, //
+            1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, //
+            1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, //
+            -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, //
+        ];
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+        let mut request = Vec::new();
+        for word in [4u32, 2, 1, width as u32, height as u32, 0] {
+            request.extend(word.to_le_bytes());
+        }
+        for value in vertices {
+            request.extend(value.to_le_bytes());
+        }
+        for index in indices {
+            request.extend(index.to_le_bytes());
+        }
+        // One point light, with its place, a direction it ignores, white light and no range.
+        request.extend(1u32.to_le_bytes());
+        for value in [
+            position[0],
+            position[1],
+            position[2],
+            0.0,
+            -1.0,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            intensity,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ] {
+            request.extend(value.to_le_bytes());
+        }
+        request.extend(0u32.to_le_bytes());
+        for _ in 0..3 {
+            request.extend(0u32.to_le_bytes());
+        }
+        request
+    }
+
+    #[test]
+    fn the_tracer_stays_within_a_degree_of_a_baker_direction() {
+        let (width, height) = (64usize, 64usize);
+        let light = [0.0f32, 2.5, 0.0];
+        let request = point_direction_request(width, height, light, 10.0);
+        let response = direction_bytes(&request).expect("a direction");
+        let mut angles = Vec::with_capacity(width * height);
+        for y in 0..height {
+            for x in 0..width {
+                let u = (x as f32 + 0.5) / width as f32;
+                let v = (y as f32 + 0.5) / height as f32;
+                let place = [2.0 * u - 1.0, 0.0, 2.0 * v - 1.0];
+                let to_light = [
+                    light[0] - place[0],
+                    light[1] - place[1],
+                    light[2] - place[2],
+                ];
+                let length = (to_light[0] * to_light[0]
+                    + to_light[1] * to_light[1]
+                    + to_light[2] * to_light[2])
+                    .sqrt();
+                let at = (y * width + x) * 3;
+                let stored = [
+                    f32::from(response[at] as i8),
+                    f32::from(response[at + 1] as i8),
+                    f32::from(response[at + 2] as i8),
+                ];
+                let stored_length =
+                    (stored[0] * stored[0] + stored[1] * stored[1] + stored[2] * stored[2]).sqrt();
+                let cosine =
+                    (stored[0] * to_light[0] + stored[1] * to_light[1] + stored[2] * to_light[2])
+                        / (stored_length * length);
+                angles.push(cosine.clamp(-1.0, 1.0).acos().to_degrees());
+            }
+        }
+        angles.sort_by(|a, b| a.total_cmp(b));
+        let median = angles[angles.len() / 2];
+        let p99 = angles[(angles.len() as f32 * 0.99) as usize - 1];
+        assert!(median <= 1.0, "the median turn is {median} degrees");
+        assert!(p99 <= 5.0, "the 99th percentile turn is {p99} degrees");
     }
 
     #[test]

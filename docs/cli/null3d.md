@@ -484,7 +484,7 @@ The phone is 412 by 915 CSS pixels, at a pixel ratio of 2.625, with touch for it
 A profile changes what the page sees and how fast it downloads. Your computer's CPU and GPU still do the work:
 
 - Chrome slows the page's own thread alone. It refuses the slowdown in a worker, so the engine's setup, texture decodes and draws run at your computer's full speed. In a probe in Chrome for Testing, a fixed loop took 4.1 times as long on the page's thread under the 4x slowdown, and the same time in a worker. Each run's JSON gives the workers that refused it.
-- The page and the workers that it starts share one link at the profile's rate, as on a phone. Chrome does not apply a page's limits to its workers by itself, so each worker waits at its start until `bench start` has set the limits in it. A worker that a worker starts is limited too, but on a second link of its own at the same rate. In a probe that downloaded 10 MiB on the page, its worker and a worker's worker at once under `phone-20`, the page and its worker took 9.86 Mbit/s each and the worker's worker 19.45 Mbit/s: 29.6 Mbit/s in all. The engine's own workers of workers download only their scripts: in the engine's demos, the glTF worker's is 18.4 KB after Brotli, the task worker's 0.6 KB and the panorama worker's 6.0 KB. If your app's workers start workers that download files, those downloads come faster than on the phone.
+- The page and the workers that it starts share one link at the profile's rate, as on a phone. Chrome does not apply a page's limits to its workers by itself, so each worker waits at its start until `bench start` has set the limits in it. A worker that a worker starts is limited too, but on a second link of its own at the same rate. In a probe that downloaded 10 MiB on the page, its worker and a worker's worker at once under `phone-20`, the page and its worker took 9.86 Mbit/s each and the worker's worker 19.45 Mbit/s: 29.6 Mbit/s in all. The engine starts its helper workers from the page, so they download their scripts on the page's own link: the glTF worker's script is 18.4 KB after Brotli, the task worker's 0.6 KB and the panorama worker's 6.0 KB. If your app's workers start workers that download files, those downloads come faster than on the phone.
 - The GPU is your computer's. A phone's driver can take far longer to build the first frame's pipelines. The engine picks each texture's format from the compressed families that the GPU offers, and each run records them in `device.textureCompression`. A Mac with Apple silicon offers ASTC, BC and ETC2, so the engine picks the formats that it picks on a phone with ASTC, apart from HDR textures. An HDR texture becomes BC6H on a GPU with BC formats, and on a phone without them a shared-exponent float format with four times the bytes on the GPU. A PC's GPU offers BC alone, so the engine picks BC7 there, with other bytes on the GPU. Either way, the upload times are your computer's.
 
 So time the setup's work and the pipeline builds on a real phone as well ([Time a start on an Android phone](../guides/start-time.md#time-a-start-on-an-android-phone)).
@@ -1256,6 +1256,8 @@ bunx @null3d/cli assets lightmap encode bake/hall.exr public/light/hall.json --g
 The `encode` command reads a 32-bit EXR whose values are scene-linear radiance. It takes those values as linear light directly, so a display-encoded file, such as an sRGB save, encodes every texel too dark.
 
 The command normalises the atlas once: it maps the chosen percentile of each texel's brightest channel to the target. The file's `scale` gives the EXR's value back. Every covered texel keeps at least the light of sRGB byte 8, above the engine's near-black line. The `--min-radiance` floor raises that least light when the floor is higher.
+The scale is bounded by the atlas's peak, so a caustic tail sets it. A physical map with a caustic tail gives an explicit `--scale` from the body of the map, so the typical light keeps the byte range and the caustic clips.
+The mask takes every visible primitive that carries the chosen set. `--include <node>` restricts it to the named scene nodes, and a name that matches no drawn node is refused. It takes `--gltf`, not `--page-mask`.
 
 The scale is bounded by the atlas's peak, not by the floor. A floor below the peak therefore keeps the page's variation.
 
@@ -1267,6 +1269,7 @@ An atlas with no lit texel takes the floor as its scale, so its file decodes to 
 | --- | --- | --- |
 | `--gltf <model>` | The model whose light map coordinates mask the atlas | Required, unless a `--page-mask` names the charts |
 | `--page-mask <model>` | A model whose charts mask a shared page. Give it once for each model. It replaces `--gltf` as the mask, and `--gltf` may be left out | `--gltf` gives the mask |
+| `--include <node>` | Only the named scene nodes contribute to the chart mask. Give it once for each node. It takes `--gltf`, not `--page-mask` | Every visible primitive with the set |
 | `--min-radiance <linear>` | The least light that a covered texel decodes to, in linear light after the file's `scale`, above 0. A floor at or above the atlas's brightest covered value fails the command | 0, which leaves the near-black floor |
 | `--require-unique-uvs` | Refuses a page whose charts overlap or have no area, before quantization, and lists the overlapping pairs | No check |
 | `--direction <file>` | A direction EXR, or the metadata file that `assets lightmap direction` wrote | No direction |
@@ -1274,6 +1277,7 @@ An atlas with no lit texel takes the floor as its scale, so its file decodes to 
 | `--uv <0\|1>` | The set of coordinates that the bake placed the map on | 1 |
 | `--encoding <rgb8\|rgba16float>` | The radiance payload's format | `rgb8` |
 | `--percentile <0-100>` and `--target <0-1>` | The atlas normalisation | 99.9 and 0.9 |
+| `--scale <value>` | The factor that a decoded value multiplies by to give the EXR's value, in place of the percentile normalisation | The percentile sets the scale |
 | `--radiance-file <name>` and `--direction-file <name>` | The payload names that the metadata records | Names from the output file |
 
 The metadata records the file's effective floor as `minRadiance`, in linear light after the file's `scale`, which is the unit that `lightMapMinRadiance` takes. The light-map report prints it as the recorded floor.
@@ -1285,6 +1289,7 @@ A page mask includes hidden faces. A hidden face still holds its chart's texels,
 The `--require-unique-uvs` check judges chart owners. A primitive with the set counts once, however many GPU instances draw it. A mesh that no node draws, a point or line primitive, and a stitched join whose triangle names one vertex twice are left out. A primitive without the set is an occluder, and the check leaves it out.
 
 `assets lightmap direction` reads the model's `KHR_lights_punctual` lights, or a light list with `--lights`, and writes a metadata file and a direction payload. It reads no EXR. The direction payload holds three signed bytes for each texel.
+A light list is in the model's glTF y-up frame unless `--lights-axis z-up` names another, and `--no-range-cut` treats each light as unbounded, matching a bake that ignored ranges. The engine accepts a median turn of at most 1 degree and a 99th percentile of at most 5 degrees between a bake's direction and the tool's.
 
 The direction tracer casts a shadow with every drawn triangle. It leaves out a hidden face, so a hidden wall does not block the light. The encoder's mask keeps that face, because its chart holds texels that a bake wrote.
 
@@ -1655,7 +1660,7 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | `--out <file>` | The list to write | `shader-permutations.txt` |
 | `--replace` | Writes the run's words alone | The words join those that the list holds |
 | `--manual` | Opens the `--live` page, or `/`, in a browser window for you to play through. Enter saves its words, and Ctrl-C asks before it discards them | The pages load headless and the recorder drives them |
-| `--gpu <path>` | With `--manual`: `webgpu` or `webgl2` | The engine picks the GPU path |
+| `--gpu <path>` | With `--manual`: `webgpu`, `compat` or `webgl2` | The engine picks the GPU path |
 | `--preset <name>` | With `--manual`: `low`, `medium`, `high` or `ultra` | The engine picks the preset |
 
 The command loads up to four pages at once in a headless browser, each with the engine's recording switch, `?permutations=record`. A held page publishes its words once its held frame has drawn. The recorder stops a live page once it has driven it through its states, and then the page publishes its words.
@@ -1701,7 +1706,7 @@ export default async function steps({ page }) {
 ```mermaid
 flowchart LR
     verify["bunx @null3d/cli<br/>shaders verify"] --> build["A production build<br/>with the shader list"]
-    build --> pages["Each page on both<br/>GPU paths, driven<br/>through its states"]
+    build --> pages["Each page on every<br/>GPU path: WebGPU,<br/>its compatibility mode<br/>and WebGL2"]
     pages --> word["A missing word fails<br/>the check, with its page<br/>and path"]
 ```
 
@@ -1723,7 +1728,7 @@ bunx @null3d/cli shaders verify --base https://preview.example.com --live /
 | `--steps <file>` | A module whose default export, or `steps` export, is a function of `{ page, log, path }` that drives the page through its states | The recorder presses the controls HUD and scrolls, if `--scroll` |
 | `--scroll` | Scrolls each live page down to its end | The live pages stay at their top |
 | `--scroll-dwell <ms>` | Rests after each scroll step, for a state that arrives with time | 0 |
-| `--gpu <path>` | Checks `webgpu` or `webgl2` alone, or both joined by a comma | `webgpu,webgl2` |
+| `--gpu <path>` | Checks one of `webgpu`, `compat` and `webgl2`, or several joined by commas | `webgpu,compat,webgl2` |
 | `--settle-ms <ms>` | Waits after the states are driven until every named residency group is resident and no pipeline has built for this time, so a late pipeline reports its word | 5000 |
 | `--max-ms <ms>` | The longest a page may draw before the check reads its words | 60000 |
 | `--timeout-ms <ms>` | The longest a page may take to load, start the engine and draw its first frame | 120000 |

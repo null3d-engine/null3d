@@ -84,10 +84,10 @@ const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
  * How far the Linux device's held frame may stray from its own reference. Firefox on CI's Linux
  * machines draws with llvmpipe under a virtual display, and llvmpipe chooses its texture filtering
  * path from the CPU's SIMD features. GitHub's hosted machines differ in those features, so the
- * facades' anisotropic textures filter a little differently on each one. Two runs of commit
- * 25bba4905 drew frames whose scene state and camera were identical, differing in 0.641% of the
- * pixels, with red moving 0.92 levels on average; the default 0.100% share failed the second. A
- * change of the picture moves far more: the cloud fix moved blue by 5.33 levels on average.
+ * facades' anisotropic textures filter a little differently on each one. Run 48605780539 drew a
+ * frame 0.641% of pixels apart from run 48559854661's, with red moving 0.92 levels on average;
+ * the default 0.100% share failed against the accepted drawing. A change of the picture moves
+ * far more: the older dark Linux picture differs by 0.650% and blue 5.33 levels.
  */
 const LLVMPIPE_DEVICE_REFERENCE_TOLERANCE = { maxDiffRatio: 0.01, maxMeanDifference: 2 };
 
@@ -1524,6 +1524,48 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		switches: ['cloudSteps=32'],
 		timeoutSeconds: 180,
+	},
+	// The physical sky's layered clouds, from the ground, with towers, a storm tower's layer and a
+	// cirrus sheet, and from 3 km up, over a deck. The march draws them where the page marches
+	// clouds, and each layer draws as a plane at its height where it does not, as on Medium.
+	{
+		name: 'clouds-layers',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=layers',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'clouds-layers-sea',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'clouds-layers-planes',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sea',
+		hold: 0,
+		switches: ['cloudSteps=0'],
+		timeoutSeconds: 120,
+	},
+	{
+		name: 'clouds-layers-planes-ground',
+		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=layers',
+		hold: 0,
+		switches: ['cloudSteps=0'],
+		timeoutSeconds: 120,
+	},
+	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
+	// the horizon, in a live engine whose cloud history settles before the capture
+	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.
+	{
+		name: 'cloud-grain',
+		page: 'tests/pages/cloud-grain.html',
+		size: [320, 180],
+		switches: ['target-fps=1'],
+		expect: { settled: true },
+		timeoutSeconds: 240,
 	},
 	// The cube map through an orthographic camera, whose parallel rays all look toward one point
 	// of the cube: the view shows that point's color.

@@ -77,6 +77,8 @@ A game that loads its levels on demand can add a switch of its own that loads ev
 ```sh
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset low
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset high
+bunx @null3d/cli shaders record --manual --gpu compat --preset low
+bunx @null3d/cli shaders record --manual --gpu compat --preset high
 bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 bunx @null3d/cli shaders record --manual --gpu webgl2 --preset high
 ```

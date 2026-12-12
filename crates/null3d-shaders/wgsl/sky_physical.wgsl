@@ -11,6 +11,7 @@
 #import null3d::atmosphere::{cloud_noise}
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, sun_disc, PI}
 #import null3d::sky_clouds::{clouds}
+#import null3d::sky_cloud_planes::{cloud_planes}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -156,8 +157,44 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
             let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
             let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
-            color = clouds(d, color, zenith, sun_light, moon_light, through, values);
+            color = clouds(
+                d,
+                color,
+                zenith,
+                sun_light,
+                moon_light,
+                through,
+                values.clouds,
+                values.cloud_place,
+                values.sun.xyz,
+                values.moon.xyz,
+                pixel,
+            );
         }
+    }
+    // Layered clouds that no march draws stand as planes at their heights, above the camera or
+    // below it.
+    if values.layered.x > 0.0 && values.view.w == 0.0 {
+        let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
+        let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
+        let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
+        color = cloud_planes(
+            d,
+            color,
+            zenith,
+            sun_light,
+            moon_light,
+            values.sun.xyz,
+            values.moon.xyz,
+            values.air,
+            values.layered,
+            values.layered_motion,
+            values.cloud_layers[0],
+            values.cloud_layers[1],
+            values.cloud_layers[2],
+            values.cloud_layers[3],
+            pixel,
+        );
     }
     let scale = values.view.z * frame.output.exposure;
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land

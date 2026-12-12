@@ -50,6 +50,7 @@ use null3d_render::arrays::{ArrayName, ArraysError, Data, MeshArrays, Values, fr
 use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
+use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
 use null3d_render::debug_view::{DebugView, RowSwitches};
@@ -1464,6 +1465,16 @@ pub fn draw_tables_rebuilt() -> bool {
 pub fn set_still_enabled(enabled: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_still_enabled(enabled);
+        0
+    });
+}
+
+/// Draws the sky's volumetric clouds with the reference march while `on`, which a development
+/// build's page switch asks for to measure the clouds against.
+#[wasm_bindgen(js_name = setCloudReference)]
+pub fn set_cloud_reference(on: bool) {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_cloud_reference(on);
         0
     });
 }
@@ -5967,11 +5978,13 @@ fn sky_of(values: &[f32]) -> Sky {
     }
 }
 
-/// The physical sky's settings in the background's values.
+/// The physical sky's settings in the background's values. Layered clouds draw in place of the
+/// flat keys' clouds, so the sky then has no flat cover.
 fn atmosphere_of(values: &[f32]) -> Atmosphere {
     use constants::background_value as at;
     let value = |place: u32| values[place as usize];
     let three = |place: u32| std::array::from_fn(|k| value(place + k as u32));
+    let clouds = cloud_layers_of(values);
     Atmosphere {
         sun_position: three(at::SUN_POSITION),
         sun_intensity: value(at::SUN_INTENSITY),
@@ -5986,13 +5999,53 @@ fn atmosphere_of(values: &[f32]) -> Atmosphere {
         aerial_perspective: value(at::AERIAL_PERSPECTIVE),
         cloud_scale: value(at::CLOUD_SCALE),
         cloud_speed: value(at::CLOUD_SPEED),
-        cloud_coverage: value(at::CLOUD_COVERAGE),
+        cloud_coverage: if clouds.on {
+            0.0
+        } else {
+            value(at::CLOUD_COVERAGE)
+        },
         cloud_density: value(at::CLOUD_DENSITY),
         cloud_elevation: value(at::CLOUD_ELEVATION),
         time: value(at::TIME),
         moon_position: three(at::MOON_POSITION),
         moon_intensity: value(at::MOON_INTENSITY),
         stars: value(at::STARS),
+        clouds,
+    }
+}
+
+/// The physical sky's layered clouds in the background's values. TypeScript writes every layer's
+/// values, the defaults of its kind included, and checks their ranges.
+fn cloud_layers_of(values: &[f32]) -> CloudLayers {
+    use constants::background_value as at;
+    use constants::cloud_layer_value as layer;
+    let value = |place: u32| values[place as usize];
+    let mut layers = [CloudLayer::default(); MOST_LAYERS];
+    for (k, out) in layers.iter_mut().enumerate() {
+        let first = at::CLOUD_LAYERS + k as u32 * layer::COUNT;
+        let of = |place: u32| value(first + place);
+        *out = CloudLayer {
+            kind: CloudKind::of(of(layer::KIND) as u32),
+            base: of(layer::BASE),
+            thickness: of(layer::THICKNESS),
+            coverage: of(layer::COVERAGE),
+            density: of(layer::DENSITY),
+            size: of(layer::SIZE),
+            towers: of(layer::TOWERS),
+            top: of(layer::TOP),
+            lifetime: of(layer::LIFETIME),
+            opacity: of(layer::OPACITY),
+        };
+    }
+    CloudLayers {
+        on: value(at::CLOUD_LAYERED) > 0.0,
+        count: (value(at::CLOUD_LAYER_COUNT) as u32).min(MOST_LAYERS as u32),
+        wind: value(at::CLOUD_WIND),
+        wind_direction: value(at::CLOUD_WIND_DIRECTION),
+        boil: value(at::CLOUD_BOIL),
+        growth: value(at::CLOUD_GROWTH),
+        seed: value(at::CLOUD_SEED) as u32,
+        layers,
     }
 }
 

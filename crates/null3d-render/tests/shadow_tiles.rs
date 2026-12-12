@@ -1251,3 +1251,59 @@ fn marking_the_tiles_leaves_an_area_lights_image_alone() {
         "the rectangle light keeps its image's layer and takes no tile"
     );
 }
+
+/// Reproduces the 0.2.8 fault: once every fresh slot of the scene has been handed out, the
+/// highest slot is the scene's capacity and the slot allocator's high-water mark is one past it,
+/// equal to the world arrays' row count. A frame with a structure change then lists every caster
+/// again, and must not read a row past the world arrays. Most of the objects are destroyed again
+/// before the frame, so the scene holds fewer objects than its capacity, as after churn.
+fn a_full_relist_after_every_fresh_slot_was_used_stays_in_the_world<B: Tiles>(renderer: B) {
+    let mut world = world(renderer, TWO_TILES);
+    world.add_spot([-3.0, 4.0, 0.0], 6.0);
+    let mut mock = MockBackend::default();
+    world.frame = 0;
+    step(&mut world, &mut mock, true);
+
+    let capacity = world.scene.capacity();
+    let mut made = Vec::new();
+    while world.scene.slots().high_water() <= capacity {
+        let object = world.scene.reserve().unwrap();
+        world.scene.set_local_radius(object, 0.5).unwrap();
+        made.push(object);
+    }
+    let mut commands: Vec<Command> = made
+        .iter()
+        .map(|&object| Command::create(object, Handle::NONE, NO_MESH, flags::VISIBLE))
+        .collect();
+    commands.extend(
+        made.iter()
+            .take(made.len() / 2)
+            .map(|&o| Command::destroy(o)),
+    );
+    world
+        .scene
+        .apply_commands(&commands, world.frame + 1)
+        .unwrap();
+    assert_eq!(world.scene.slots().high_water(), capacity + 1);
+    assert_eq!(
+        world.scene.world(0).rows() as u32,
+        capacity + 1,
+        "the world arrays have one row per slot, slot 0 included"
+    );
+    assert!(world.scene.slots().live_count() < capacity);
+    step(&mut world, &mut mock, true);
+}
+
+#[test]
+fn a_full_relist_after_every_fresh_slot_was_used_stays_in_the_world_on_webgpu() {
+    a_full_relist_after_every_fresh_slot_was_used_stays_in_the_world(GpuDrivenRenderer::new(
+        RendererConfig::default(),
+    ));
+}
+
+#[test]
+fn a_full_relist_after_every_fresh_slot_was_used_stays_in_the_world_on_webgl2() {
+    a_full_relist_after_every_fresh_slot_was_used_stays_in_the_world(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    ));
+}

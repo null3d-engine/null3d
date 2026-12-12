@@ -56,6 +56,7 @@ describe('parseSwitches', () => {
 			replay: undefined,
 			record: false,
 			still: true,
+			cloudReference: false,
 			bench: false,
 			shaderTools: false,
 			inspect: false,

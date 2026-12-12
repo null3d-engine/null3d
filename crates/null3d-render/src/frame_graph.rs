@@ -173,6 +173,7 @@ use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
 use crate::bounce::{self, BounceFrame, BounceIds, BouncePass};
 use crate::camera::Mat4;
+use crate::cloud_history::{self, CloudFrame, CloudSteps};
 use crate::compute::{ComputePassIds, ComputePasses};
 use crate::dof::{self, DofFrame, DofIds, DofPass, DofSources};
 use crate::effects::{
@@ -418,6 +419,10 @@ const TAA_COPY_PASSES: [&str; 2] = ["TaaCopy0", "TaaCopy1"];
 const TAA_COLOR: &str = "taaColor";
 /// The kept targets that hold the resolved color of the last frame of each parity.
 const TAA_HISTORIES: [&str; 2] = ["taaHistory0", "taaHistory1"];
+/// The camera's cloud step into each of its two histories, and the kept targets that hold the
+/// clouds averaged up to the last frame that wrote each.
+const CLOUD_PASSES: [&str; 2] = ["Clouds0", "Clouds1"];
+const CLOUD_HISTORIES: [&str; 2] = ["cloudHistory0", "cloudHistory1"];
 /// An effect slot that holds no effect.
 const NO_EFFECT: Effect = Effect {
     template: 0,
@@ -712,6 +717,9 @@ pub(crate) enum Role {
     FogApply,
     /// A step of temporal anti-aliasing, by its place. The graph records it itself.
     Taa(u8),
+    /// The camera's cloud step into one of its two histories, by the history, which the builder
+    /// records. A frame draws the step of one history and leaves out the other.
+    Clouds(u8),
     /// Copies a view's image into its target with its rows turned around, on WebGPU. The graph
     /// records it itself.
     ViewCopy(ViewId),
@@ -1162,6 +1170,15 @@ pub(crate) struct FrameGraph {
     taa_declared: bool,
     /// The textures that its steps read, found once for each compile of the graph.
     taa_textures: CompileCache<TaaSources>,
+    /// The camera's cloud step in the frame, while the sky marches its clouds on the HDR path.
+    clouds: Option<CloudFrame>,
+    /// True when the declared passes hold the cloud step.
+    clouds_declared: bool,
+    /// True when the frame made the cloud histories' textures again, so its step marched with no
+    /// history.
+    clouds_restarted: bool,
+    /// The cloud histories' textures, found once for each compile of the graph.
+    cloud_textures: CompileCache<[u32; 2]>,
     /// Ambient occlusion's steps and their GPU objects, once ambient occlusion first draws.
     ao_pass: Option<AoPass>,
     /// The GPU objects that ambient occlusion's steps take.
@@ -1525,6 +1542,10 @@ impl FrameGraph {
             taa_opaque_declared: false,
             taa_declared: false,
             taa_textures: CompileCache::default(),
+            clouds: None,
+            clouds_declared: false,
+            clouds_restarted: false,
+            cloud_textures: CompileCache::default(),
             ao_pass: None,
             ao_ids: ids.ao,
             ao: None,
@@ -2537,6 +2558,52 @@ impl FrameGraph {
         self.taa = taa.filter(|_| self.scene_color.is_hdr());
         if self.taa_draws() != was {
             self.declared = false;
+        }
+    }
+
+    /// Gives the frame the camera's cloud step, or none with `None`. The 8-bit path keeps no
+    /// history. The passes are declared again only when the step starts or stops.
+    pub(crate) fn set_clouds(&mut self, clouds: Option<CloudFrame>) {
+        let was = self.clouds.is_some();
+        self.clouds = clouds.filter(|_| self.scene_color.is_hdr());
+        self.clouds_restarted = false;
+        if self.clouds.is_some() != was {
+            self.declared = false;
+        }
+    }
+
+    /// True while the frame keeps the camera's cloud histories.
+    pub(crate) fn clouds_on(&self) -> bool {
+        self.clouds.is_some()
+    }
+
+    /// True when this frame made the cloud histories' textures again, so the step marched with no
+    /// history and the history starts again from it.
+    pub(crate) fn clouds_restarted(&self) -> bool {
+        self.clouds_restarted
+    }
+
+    /// What the camera's cloud step draws with in this frame, once the frame's textures are made:
+    /// the step, its histories' texture ids while the passes hold it, and the canvas.
+    pub(crate) fn cloud_steps(&mut self) -> CloudSteps {
+        let histories = if self.clouds_declared {
+            let mut found = self.cloud_textures;
+            let ids = found.get_or(self.plan_stamp(), || {
+                CLOUD_HISTORIES.map(|name| {
+                    self.sampled_id(name)
+                        .expect("the cloud step reads both of its histories")
+                })
+            });
+            self.cloud_textures = found;
+            Some(ids)
+        } else {
+            None
+        };
+        CloudSteps {
+            frame: self.clouds.filter(|_| self.clouds_declared),
+            histories,
+            canvas: self.canvas,
+            textures_made: self.textures_made,
         }
     }
 
@@ -3571,6 +3638,10 @@ impl FrameGraph {
         if let Some(tiles) = self.tiles {
             self.declare_tiles(tiles);
         }
+        self.clouds_declared = self.clouds.is_some() && !views.is_empty();
+        if self.clouds_declared {
+            self.declare_clouds();
+        }
         // The opaque passes of views that draw into rectangles of the canvas, added after the
         // camera's passes so that each image lies over the camera's.
         let mut canvas_views = Vec::new();
@@ -3692,6 +3763,10 @@ impl FrameGraph {
             }
             if self.shadow_map {
                 pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
+            }
+            if camera && self.clouds_declared {
+                // The camera draws its clouds from the history that the cloud step left.
+                pass = pass.reads(CLOUD_HISTORIES[0]).reads(CLOUD_HISTORIES[1]);
             }
             pass = reads_targets(pass, views, &named, index);
             if canvas {
@@ -4363,6 +4438,25 @@ impl FrameGraph {
         self.add(apply, Role::FogApply);
     }
 
+    /// Declares the camera's cloud step: a pass into each of its two kept histories, which reads
+    /// the other as the last frame left it. Each frame records at most the pass of its parity
+    /// (see [`FrameGraph::draws`]), and the camera's opaque pass reads both.
+    fn declare_clouds(&mut self) {
+        let target = Target::color(cloud_history::FORMAT);
+        for name in CLOUD_HISTORIES {
+            self.graph.keep(name, target, Size::Full);
+        }
+        for (parity, name) in CLOUD_PASSES.into_iter().enumerate() {
+            let pass = Pass::new(name, PassKind::Fullscreen).writes(CLOUD_HISTORIES[parity]);
+            let pass = if parity == 0 {
+                pass.reads_so_far(CLOUD_HISTORIES[1])
+            } else {
+                pass.reads(CLOUD_HISTORIES[0])
+            };
+            self.add(pass, Role::Clouds(parity as u8));
+        }
+    }
+
     /// The pass, reading the target of each view in the mask `views` that the graph declares.
     fn reads_views(&self, mut pass: Pass, views: u32) -> Pass {
         for (index, target) in self.view_colors.iter().enumerate() {
@@ -4925,6 +5019,14 @@ impl FrameGraph {
         }
         self.refill &= !std::mem::take(&mut self.refill_served);
         self.textures_made = (compiled || resized || rescaled) && self.make_textures(list)?;
+        // New textures hold no clouds, so the step marches with no history, into the history that
+        // the frame draws.
+        if self.textures_made
+            && let Some(clouds) = self.clouds.as_mut()
+        {
+            clouds.restart();
+            self.clouds_restarted = true;
+        }
         self.refill_served = if self.frame_draws {
             self.refill & !(self.fullscreen_views & !self.fullscreen_built)
         } else {
@@ -7029,6 +7131,10 @@ impl FrameGraph {
                 .is_some_and(|fog| fog.parity() == usize::from(parity)),
             // A frame draws only the copy into the history of its own parity.
             (Role::Taa(step @ 2..), _) => self.taa.is_some_and(|f| f.parity + 2 == step),
+            // A frame marches into the history that its draw reads, and a settled one marches none.
+            (Role::Clouds(parity), _) => self
+                .clouds
+                .is_some_and(|clouds| clouds.marches && clouds.parity == parity),
             _ => true,
         }
     }
@@ -7081,6 +7187,7 @@ impl FrameGraph {
             Role::FogSum => (P::FogSum, 0),
             Role::FogApply => (P::FogApply, 0),
             Role::Taa(step) => (P::Taa, u32::from(step)),
+            Role::Clouds(parity) => (P::Clouds, u32::from(parity)),
             Role::ViewCopy(view_id) => (P::ViewCopy, view(view_id)),
             Role::Fullscreen(view_id) => (P::Fullscreen, view(view_id)),
             Role::Compute(view_id) => (P::Compute, view(view_id)),
@@ -7579,6 +7686,7 @@ fn role_scope(role: Role) -> u32 {
         Role::FogSum => scope::FOG_SUM,
         Role::FogApply => scope::FOG_APPLY,
         Role::Taa(step) => scope::of(scope::TAA, u32::from(step)),
+        Role::Clouds(parity) => scope::of(scope::CLOUDS, u32::from(parity)),
         Role::ViewCopy(view) => scope::of(scope::VIEW_COPY, view.index() as u32),
         Role::Fullscreen(view) => scope::of(scope::FULLSCREEN, view.index() as u32),
         Role::Compute(view) => scope::of(scope::COMPUTE, view.index() as u32),
@@ -10765,6 +10873,64 @@ mod tests {
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.request_pipelines(&mut pipelines, 6);
         assert!(frames.bloom_draws(), "built pipelines draw at once");
+    }
+
+    #[test]
+    fn the_cloud_step_marches_into_one_history_before_the_camera_draws_until_it_settles() {
+        let mut list = DrawList::with_capacity(8192);
+        for gpu_culling in [true, false] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            let without = pass_names(&mut frames, &mut list);
+            let textures = frames.graph().plan().unwrap().textures().len();
+
+            frames.set_clouds(Some(CloudFrame::still(1, true)));
+            let names = pass_names(&mut frames, &mut list);
+            let place = |name: &str| {
+                names
+                    .iter()
+                    .position(|n| n == name)
+                    .unwrap_or_else(|| panic!("{name} in {names:?}"))
+            };
+            for pass in CLOUD_PASSES {
+                assert!(place(pass) < place("Opaque"), "{names:?}");
+            }
+            // Both histories stay from frame to frame, and only the frame's own step draws.
+            let plan = frames.graph().plan().unwrap();
+            assert_eq!(plan.textures().len(), textures + 2);
+            assert!(frames.draws(Role::Clouds(1)) && !frames.draws(Role::Clouds(0)));
+            let steps = frames.cloud_steps();
+            let histories = steps.histories.expect("the step names both histories");
+            assert_ne!(histories[0], histories[1]);
+            // New histories hold nothing, so the frame that makes them starts the average.
+            let mut first = CloudFrame::still(1, true);
+            first.restart();
+            assert!(frames.clouds_restarted() && steps.textures_made);
+            assert_eq!(steps.frame, Some(first));
+            frames.set_clouds(Some(CloudFrame::still(1, true)));
+            assert_eq!(pass_names(&mut frames, &mut list), names);
+            assert!(!frames.clouds_restarted());
+            assert_eq!(frames.cloud_steps().frame, Some(CloudFrame::still(1, true)));
+
+            // A settled history keeps both textures and draws from the last one, with no step.
+            frames.set_clouds(Some(CloudFrame::still(1, false)));
+            assert_eq!(pass_names(&mut frames, &mut list), names);
+            assert!(!frames.draws(Role::Clouds(0)) && !frames.draws(Role::Clouds(1)));
+
+            frames.set_clouds(None);
+            assert_eq!(pass_names(&mut frames, &mut list), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+            assert_eq!(frames.cloud_steps().histories, None);
+        }
+    }
+
+    #[test]
+    fn a_frame_without_a_high_range_scene_draws_the_clouds_with_no_history() {
+        let mut list = DrawList::with_capacity(8192);
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        let without = pass_names(&mut frames, &mut list);
+        frames.set_clouds(Some(CloudFrame::still(0, true)));
+        assert!(!frames.clouds_on());
+        assert_eq!(pass_names(&mut frames, &mut list), without);
     }
 
     /// The names of the graph's passes for one camera view, in the order of its steps, as the

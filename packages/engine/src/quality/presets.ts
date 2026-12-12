@@ -292,7 +292,7 @@ export const QUALITY_SETTINGS = {
 	// nearer, in the same ratio, and the governor's raise of the threshold leaves them alone. The
 	// sun's shadow cascades thin a plant's cards as the camera sees them, and a spot or point
 	// light's shadow, which keeps its depth while the camera moves, draws every card. 0 draws every
-	// card. D-466 gives the figures.
+	// card. D-470 gives the figures.
 	cardThinning: {
 		presets: [12, 12, 12, 12],
 		changes: 'live',

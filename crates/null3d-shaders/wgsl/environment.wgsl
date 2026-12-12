@@ -462,9 +462,9 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
         for (var i = 0u; i < count; i++) {
             let sc = (texel.x * f32(count) + f32(i) + 0.5) * spacing - 1.0;
             let d = normalize(face_direction(at.face, sc, tc));
-            var light = sky_light(d, whole, sky_settings, 0.0);
+            var light = sky_light(d, whole, sky_settings, 0.0, spacing);
             if second_sky_weight > 0.0 {
-                light += second_sky_weight * sky_light(d, second, sky_settings, 0.0);
+                light += second_sky_weight * sky_light(d, second, sky_settings, 0.0, spacing);
             }
 #ifdef SKY_LAYER
             light = sky_layer_over(light, d);

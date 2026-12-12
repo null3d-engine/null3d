@@ -29,6 +29,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
+use crate::cloud_layers::{CloudLayers, LayersUniform};
 use crate::frame::{
     FrameInput, LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler,
 };
@@ -50,6 +51,12 @@ pub const MIE_HEIGHT: f32 = 1.2;
 /// Ozone's absorption per kilometre at its densest.
 pub const OZONE_ABSORPTION: [f32; 3] = [0.650e-3, 1.881e-3, 0.085e-3];
 /// The cosines of the sun's and the moon's angular radii: 0.2678 and 0.2588 degrees.
+/// How far, in kilometres, the camera may move up or down from the tables' height at `height` before
+/// the tables take its new height: the sky changes little with height near the ground.
+pub(crate) fn table_hold(height: f32) -> f32 {
+    (0.02 * height).max(0.01)
+}
+
 const SUN_COS_RADIUS: f32 = 0.999_989_1;
 const MOON_COS_RADIUS: f32 = 0.999_989_8;
 /// The lowest camera height above the ground that the tables take, in kilometres, so a camera at
@@ -91,6 +98,8 @@ pub struct Atmosphere {
     pub moon_intensity: f32,
     /// The stars' brightness: 0 for none.
     pub stars: f32,
+    /// The layered clouds, which draw in place of the clouds of the five flat keys while on.
+    pub clouds: CloudLayers,
 }
 
 impl Default for Atmosphere {
@@ -116,6 +125,7 @@ impl Default for Atmosphere {
             moon_position: [0.0, 1.0, 0.0],
             moon_intensity: 0.0,
             stars: 0.0,
+            clouds: CloudLayers::default(),
         }
     }
 }
@@ -164,6 +174,17 @@ impl Atmosphere {
         ((self.altitude + y * self.meters_per_unit) * 1e-3)
             .clamp(LOWEST_HEIGHT, TOP_RADIUS - BOTTOM_RADIUS - 1.0)
     }
+
+    /// The place of a camera at `camera` in the scene, in kilometres: across the ground from the
+    /// scene's origin, and its height above the ground.
+    pub fn place_of(&self, camera: [f32; 3]) -> [f64; 3] {
+        let km = f64::from(self.meters_per_unit) * 1e-3;
+        [
+            f64::from(camera[0]) * km,
+            f64::from(self.height_of(camera[1])),
+            f64::from(camera[2]) * km,
+        ]
+    }
 }
 
 /// The air's coefficients in kilometres, laid out as the shaders' `Air`.
@@ -194,13 +215,23 @@ struct SkyUniform {
     discs: [f32; 4],
     clouds: [f32; 4],
     cloud_place: [f32; 4],
+    /// The layered clouds' values, all 0 while the five flat keys' clouds draw.
+    layers: LayersUniform,
 }
 
 const UNIFORM_BYTES: u32 = std::mem::size_of::<SkyUniform>() as u32;
-const _: () = assert!(UNIFORM_BYTES == 160);
+const _: () = assert!(UNIFORM_BYTES == 160 + std::mem::size_of::<LayersUniform>() as u32);
 
 impl SkyUniform {
-    fn of(atmosphere: &Atmosphere, radius: f32, intensity: f32, cloud_steps: u32) -> Self {
+    /// The block of `atmosphere`, its tables seen from `radius` kilometres from the planet's
+    /// center, for a camera at `camera` in the scene.
+    fn of(
+        atmosphere: &Atmosphere,
+        radius: f32,
+        intensity: f32,
+        cloud_steps: u32,
+        camera: [f32; 3],
+    ) -> Self {
         let a = atmosphere;
         let [sx, sy, sz] = a.sun();
         let [mx, my, mz] = a.moon();
@@ -225,6 +256,7 @@ impl SkyUniform {
                 a.cloud_density,
             ],
             cloud_place: [a.cloud_elevation, a.time, 0.0, 0.0],
+            layers: LayersUniform::of(&a.clouds, a.time, a.aerial_perspective, a.place_of(camera)),
         }
     }
 }
@@ -293,7 +325,7 @@ impl AerialUniform {
 }
 
 /// Records a frame's physical sky tables for a frame builder: the tables of `settings`' physical
-/// sky, seen from the camera at height `y` in the world, with the pipelines of `pipelines` that the
+/// sky, seen from the camera at `camera` in the world, with the pipelines of `pipelines` that the
 /// thread that draws built by the frame that `input` names. A frame that does not draw leaves the
 /// tables to the next frame that does, as the thread that draws would drop their draws. The
 /// frame's texture work draws the panorama later, once it knows which sky maps are ready
@@ -302,7 +334,7 @@ pub(crate) fn record_frame(
     pass: &mut PhysicalSkyPass,
     settings: &mut SceneSettings,
     (pipelines, input): (&PipelineCache, &FrameInput<'_>),
-    y: f32,
+    camera: [f32; 3],
     list: &mut DrawList,
     arena: &mut UploadArena,
 ) -> Result<(), RecordError> {
@@ -314,7 +346,7 @@ pub(crate) fn record_frame(
         list,
         arena,
         sky.as_ref().map(|(atmosphere, _)| atmosphere),
-        y,
+        camera,
         sky.map_or(1.0, |(_, intensity)| intensity),
         cloud_steps,
         |id| input.draws && pipelines.built(id, input.pipelines_built),
@@ -468,7 +500,7 @@ impl PhysicalSkyPass {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Records the frame's tables for `atmosphere` seen from a camera at height `y` in the scene,
+    /// Records the frame's tables for `atmosphere` seen from a camera at `camera` in the scene,
     /// with the background's `intensity`, or nothing without a physical sky. `built` says whether
     /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
     /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
@@ -477,7 +509,7 @@ impl PhysicalSkyPass {
         list: &mut DrawList,
         arena: &mut UploadArena,
         atmosphere: Option<&Atmosphere>,
-        y: f32,
+        camera: [f32; 3],
         intensity: f32,
         cloud_steps: u32,
         built: impl Fn(u32) -> bool,
@@ -492,15 +524,19 @@ impl PhysicalSkyPass {
         if cloud_steps > 0 && !self.cloud_group_made {
             self.create_cloud_group(list)?;
         }
-        let height = atmosphere.height_of(y);
+        let height = atmosphere.height_of(camera[1]);
         let shown = self.view.map(|v| v.height);
-        // The sky changes little with height near the ground: the table keeps its height while
-        // the camera moves less than 10 metres, or 2% of its height.
         let height = match shown {
-            Some(shown) if (height - shown).abs() <= (0.02 * height).max(0.01) => shown,
+            Some(shown) if (height - shown).abs() <= table_hold(height) => shown,
             _ => height,
         };
-        let uniform = SkyUniform::of(atmosphere, BOTTOM_RADIUS + height, intensity, cloud_steps);
+        let uniform = SkyUniform::of(
+            atmosphere,
+            BOTTOM_RADIUS + height,
+            intensity,
+            cloud_steps,
+            camera,
+        );
         if self.written != Some(uniform) {
             let (at, bytes) = arena.push(bytes_of(&uniform))?;
             list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;

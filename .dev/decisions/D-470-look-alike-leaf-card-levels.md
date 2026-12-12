@@ -1,4 +1,4 @@
-# D-466: Leaf-card levels that look like their plant
+# D-470: Leaf-card levels that look like their plant
 
 Status: accepted. Built: the rank, the record, the keep share in the Rust core and the culling shader, the card switch, the thinning in every mesh template and in custom materials, the loader's card data, the asset tool's card step, the card plan of meshes made in code, and the Island's and Creek's builds of their full leaves, the docs pages, and the measurements against the prototype's. Card builds come only beside the mask builds, lamp tiles thin by their own texels, a custom material asks only for the mesh attributes that its WGSL reads, and the ranks follow each card's share of the crown's area, which holds every crown's cover without a per-plant value. Pending: the measured cover check against ±5%, the final models with Blender 5.3.1 and their pin, the cost runs on the Island and Creek, and the redrawn pictures. The prototype on branch `hiddentao/island-leaf-thinning-prototype` (`3522c2e3d`) did the thinning in the Island's wind material alone.
 

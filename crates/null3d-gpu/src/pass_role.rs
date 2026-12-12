@@ -141,6 +141,8 @@ pub enum PassRole {
     Single = 61,
     /// The blend of the one-sample layer over the scene color.
     SingleComposite = 62,
+    /// The camera's cloud step into one of its two histories.
+    Clouds = 63,
 }
 
 impl PassRole {
@@ -215,6 +217,7 @@ impl PassRole {
             Self::Bounce => "screen bounce",
             Self::Single => "one-sample layer",
             Self::SingleComposite => "one-sample composite",
+            Self::Clouds => "clouds",
         }
     }
 
@@ -243,7 +246,8 @@ impl PassRole {
             | Self::FogLight
             | Self::Taa
             | Self::Sky
-            | Self::Bounce => Place::Always,
+            | Self::Bounce
+            | Self::Clouds => Place::Always,
             _ => Place::Never,
         }
     }
@@ -313,6 +317,7 @@ impl PassRole {
         Self::Bounce,
         Self::Single,
         Self::SingleComposite,
+        Self::Clouds,
     ];
 }
 

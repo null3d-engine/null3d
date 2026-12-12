@@ -16,6 +16,7 @@ import {
 	LAYOUT_BACKGROUND_LAYER,
 	LAYOUT_BLOOM,
 	LAYOUT_BOUNCE,
+	LAYOUT_CLOUD_HISTORY,
 	LAYOUT_CLOUDS,
 	LAYOUT_CLOUDS_ATMOSPHERE,
 	LAYOUT_CLUSTER_CULL,
@@ -115,13 +116,20 @@ import {
 	TEMPLATE_AO_DEPTH_MS,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
+	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
 	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+	TEMPLATE_BACKGROUND_CLOUDS_HISTORY,
 	TEMPLATE_BACKGROUND_CUBE,
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
 	TEMPLATE_BOUNCE_TRACE,
+	TEMPLATE_CLOUD_MARCH,
+	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
+	TEMPLATE_CLOUD_MARCH_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
 	TEMPLATE_DEBUG_LINES,
@@ -1281,6 +1289,13 @@ export class Pipelines {
 			{ binding: 6, visibility: fragment, texture: { viewDimension: '3d' } },
 			{ binding: 7, visibility: fragment, sampler: {} },
 		]);
+		// The camera's cloud step's group: its block, a cloud history, which the step samples with
+		// the linear sampler and the camera's draw reads with textureLoad, and the sampler.
+		this.defineLayout(LAYOUT_CLOUD_HISTORY, 'cloud history', [
+			{ binding: 0, visibility: fragment, buffer: { type: 'uniform' } },
+			{ binding: 1, visibility: fragment, texture: {} },
+			{ binding: 2, visibility: fragment, sampler: {} },
+		]);
 		// The physical sky's group: its values, its three tables, which it reads with a linear
 		// filter, a sampler that clamps and one that repeats across the width.
 		this.defineLayout(LAYOUT_ATMOSPHERE, 'atmosphere', [
@@ -1849,6 +1864,63 @@ export class Pipelines {
 			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
 			vertexBuffers: [],
 		});
+		// The physical sky's layered clouds: the same groups, from a shader of their own.
+		this.defineTemplate(TEMPLATE_BACKGROUND_CLOUD_LAYERS, {
+			label: 'background cloud layers',
+			shader: shaders.sky_volume_layers,
+			pipeline: 'main',
+			layouts: [LAYOUT_FRAME, LAYOUT_CLOUDS_ATMOSPHERE],
+			vertexBuffers: [],
+		});
+		// The camera's cloud step marches each pixel over the history target and blends the march
+		// into its history; the camera's draw over the sky then reads the history in place of a
+		// march. Both bind the cloud draw's groups and the step's own.
+		for (const [id, label, shader, pipeline, clouds] of [
+			[TEMPLATE_CLOUD_MARCH, 'cloud march', shaders.sky_volume, 'accumulate', LAYOUT_CLOUDS],
+			[
+				TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
+				'cloud march atmosphere',
+				shaders.sky_volume_physical,
+				'accumulate',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_BACKGROUND_CLOUDS_HISTORY,
+				'background clouds history',
+				shaders.sky_volume,
+				'composite',
+				LAYOUT_CLOUDS,
+			],
+			[
+				TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
+				'background clouds atmosphere history',
+				shaders.sky_volume_physical,
+				'composite',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_CLOUD_MARCH_LAYERS,
+				'cloud march layers',
+				shaders.sky_volume_layers,
+				'accumulate',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+			[
+				TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
+				'background cloud layers history',
+				shaders.sky_volume_layers,
+				'composite',
+				LAYOUT_CLOUDS_ATMOSPHERE,
+			],
+		] as const) {
+			this.defineTemplate(id, {
+				label,
+				shader,
+				pipeline,
+				layouts: [LAYOUT_FRAME, clouds, LAYOUT_CLOUD_HISTORY],
+				vertexBuffers: [],
+			});
+		}
 		if (DEV) {
 			this.defineTemplate(TEMPLATE_MOTION_VIEW, {
 				label: 'motion view',

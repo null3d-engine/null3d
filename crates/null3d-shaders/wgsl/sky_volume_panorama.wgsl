@@ -10,6 +10,7 @@
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings}
 #import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march}
+#import null3d::cloud_volume::{cloud_start}
 
 struct Step {
     size: u32,
@@ -82,7 +83,12 @@ fn fs_panorama(@builtin(position) position: vec4f) -> @location(0) vec4f {
             base * reflectance,
         );
     let field = CloudField(sky_settings.clouds, sky_settings.cloud_place.xy);
-    let seed = bitcast<u32>(position.x) ^ (bitcast<u32>(position.y) << 16u);
-    let clouds = cloud_march(direction, light, field, min(u32(params.cloud_steps), 16u), seed);
+    // The march starts at the texel's own share of a step, which holds still from one fill of the
+    // map to the next. It reads the field's full detail: the map lights the scene, and the average
+    // of the field's own texels across the map keeps the clouds' gaps, where a coarse level's even
+    // haze would let less light through.
+    let start = cloud_start(vec2u(position.xy), 0u);
+    let steps = min(u32(params.cloud_steps), 16u);
+    let clouds = cloud_march(direction, light, field, steps, start, 0.0);
     return pack((base * (1.0 - clouds.w) + clouds.rgb) * params.gain);
 }

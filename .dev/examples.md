@@ -119,9 +119,11 @@ A recording shows the words that it has found so far on `__null3dPermutationsHea
 
 Each held demo page then recorded one word, and the list kept only what the live pages reached. The island's far tree cards cast their shadow with the word `0x03000010`, which its held frames ask for at every preset. The list lacked it, so the website's island drew those cards without their shadow, and warned about the missing word.
 
-Each demo's image test now records the words that its held frame asks for, and fails on a word that the examples' list lacks. So a demo that gains a word fails its test until the list is recorded again.
+Each demo's image test now records the words that its held frame asks for. It fails on a word that the examples' list lacks, and on a page that recorded no words at all. So a demo that gains a word fails its test until the list is recorded again.
 
 The recorder also runs WebGPU's compatibility mode, which a device without full WebGPU draws with. That mode lacks some of WebGPU's features, so its builds ask for words of their own. The impostors demo at High, held and live, asks for `0x01080010` there and on neither other path. A recording of 210 compatibility pages on an M5 Max found that word alone. The demo tests found it first, on CI's software GPU.
+
+`shaders verify` tests the path that it is about to check. A compatibility adapter answers only a request that names its level, so the check asks for one at that level. A device whose only adapter is a compatibility one therefore checks its compatibility words instead of skipping the path.
 
 The shader build of a checkout takes a list too, and then compiles only those words:
 
@@ -390,9 +392,13 @@ A live three.js run starts at its first frame that draws, as a null3D run starts
 
 The driver builds each GPU program on the GPU at its first use. With the browser's shader cache cold, that held three.js's first frames for 5 to 11 s in Brave and Chrome on a Mac. The guided ramp then measured no frame at its first two counts and ended at once.
 
-So a live three.js run draws two warm-up frames and waits for the GPU to finish them before it posts `started`. WebGPU waits on its queue and WebGL 2 on a fence, for at most 60 s.
+So a live three.js run draws two warm-up frames and waits for the GPU to finish them before it posts `started`. WebGPU waits on its queue and WebGL 2 on a fence, for at most 60 s. The fence's poll stops at the same limit, so a fence that never signals leaves no timer.
 
-`rampComparison` also waits for frames to flow before its first step, measuring a second at a time for at most 30 s (`waitForFrames` in `examples/lib/ramp.ts`). The first of those seconds is the last second of its 2 s warm-up, so a run whose frames flow starts no later. Both engines go through it, so a ramp never measures a GPU build as a count that drew nothing.
+`rampComparison` also waits for frames to flow before its first step (`waitForFrames` in `examples/lib/ramp.ts`). It measures a second at a time, and its limit of 30 s counts elapsed time. A measurement can take twice its length, so the wait ends within about 32 s.
+
+The first of those seconds is the last second of its 2 s warm-up, so a run whose frames flow starts no later. The wait guards only the start, and only within that limit. When it gives up, the ramp measures its first step as usual. A count that still draws nothing then stops the ramp by its usual rule.
+
+null3D never reports a no-frame measurement, so the wait costs it one second. Both engines go through it, so a ramp never measures a GPU build as a count that drew nothing.
 
 Time comparisons in the pinned Chrome for Testing, the Chrome version that people run. Playwright's Chromium 153 fails to build one of three.js's render-to-texture pipelines for Night town on WebGPU. Its shader compiler gives: "renderPipeline_RTT_57: An error occurred while generating Tint IR. error: swizzle view instruction still has usages after lowering". three.js then draws the town without that pass. The installed Chrome 155 builds the same pipeline with no error. Chromium 153 also takes about 90 s to the first frame of null3D's WebGL2 Night town at 300 lights or more. At 120 lights it takes 1 s. Chrome 155 takes 1 to 2 s at every count, with each effect alone and with all of them. So the timing scripts open the pinned Chrome for Testing (`chromeForTesting()` from `tests/lib/chrome-for-testing.ts`), and each record names the browser's version. Check a record's errors before using its figure.
 
@@ -613,6 +619,22 @@ scene hands it.
 - The eye adapts to the dark at 0.8 stops a second and to the light at 2.5, so the hall brightens slowly and the courtyard settles fast, as eyes do.
 - The held frame, 6 seconds in, stands inside the hall. Hold mode meters its one frame and takes the result at once, so the image test shows the adapted hall.
 - The walk stops at each end and turns there, with each leg eased, so the eye's change shows while the view holds still.
+
+## The sea-of-cloud demo
+
+`sea-of-cloud: Sunset timelapse` shows the physical sky's layered clouds through an evening ([D-468](decisions/D-468-layered-clouds.md)). A timelapse clock runs from late afternoon to the end of the blue hour at 120 times real speed, and loops. The camera stands 3 km above the ground over a sea of stratocumulus and looks toward the sunset, a little below the horizon. A drag turns the view in place.
+
+- The scene is the sky's opt-in `clouds` option, with four layers at their real heights: a sea of stratocumulus at 1.5 km, cumulus towers from 1.2 km that reach 4.8 km, storm towers that reach 10.5 km and spread anvils, and cirrus at 9 km. Without the option, the sky draws the clouds of the five flat keys.
+- Without a request, Low and Medium draw each layer as a plane, and so do WebGL2 and compatibility mode, which stop at Medium. So the sketch asks for the cloud march on every preset.
+- The sky is the whole scene, so the sketch asks for more steps than the engine gives. Each preset takes the next preset's: 32 on Medium and 48 on High, from the engine's 32 and 48, and 64 on Ultra, above the engine's highest. Low, which phones run, takes 16.
+- The frame-budget governor does not lower `cloudSteps`, so the sketch registers a budget for the clouds. As the budget's scale falls, the sketch sets fewer steps, down to half of the preset's. Hold mode keeps the budget whole. A change of preset sets the preset's steps again.
+- The request also overrides the image tests' `cloudSteps=0` switch, so the software set marches this demo's clouds, as it does for the tier's own tests.
+- `timeOfDay` gives the sun, the moon, the stars and the exposure. The sky past sunset darkens faster than the hour's exposure rises. So the sketch opens the exposure by up to 3.5 stops from just before sunset to the blue hour's end, as a timelapse camera does.
+- The sky's `time` is a clock of the sketch's own, which the cloud speed slider and the timelapse advance, and the clouds' `wind` stays fixed. A change of speed therefore never makes the field jump. The drift, the boil and the towers' growth all read that clock, so the towers grow as fast as the clouds move.
+- The panel sets each volumetric layer's depth, the sea's cover and the clouds' size. The depth sliders set the three bodies' `thickness`; the cirrus is a sheet, so it takes no depth and no slider. The cover sets the sea's and the towers' `coverage`, and the size slider scales the sea's and the towers' `size`, so a larger value makes larger clouds. The growth slider sets `growth` and `boil`, and it thins the sea, the towers and the storms after sunset. The altitude slider sets the sky's `altitude`, and the haze slider sets its `haze`.
+- A turn of the hour dial holds. A clock set past the loop's end runs on through the night and the next day, and loops once it reaches the evening again.
+- The clock follows the sketch's time from 0, so the held frame shows the hour of its own moment.
+- On a Mac with an Apple M5 Max in Chrome, at 1280 by 720, the demo holds 110 to 118 fps on WebGPU at High. Its clouds' pass takes 7.4 to 8.0 ms of the frame. On WebGL2 at Medium it holds 120 fps. Its whole-frame GPU figure reads 8.8 to 10.1 ms, more than one frame at 120 Hz; the WebGL2 timer can count work from beside the page, as the note on the post-effects demos says, while the overlay still counts the frames. The display runs at 120 Hz, and the figures are the stats overlay's readings 15 seconds after the start.
 
 ## The bounce-light demo's room
 
@@ -1166,7 +1188,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |

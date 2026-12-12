@@ -358,13 +358,18 @@ function swiftShaderSwitchesOf(test: ImageTest): readonly string[] {
 
 /**
  * The problems of a run whose page asked for permutation words that its shader list lacks: one for
- * each such word, which names the list and the command that records it again.
+ * each such word, which names the list and the command that records it again. A page that recorded
+ * no word fails, because a recording that collected nothing judged nothing.
  */
 export function unlistedWordProblems(
 	wordList: string,
 	asked: readonly number[],
 	listed: readonly number[],
 ): string[] {
+	if (asked.length === 0)
+		return [
+			`the page recorded no permutation words, so the check against ${wordList} judged nothing. A held page records once its held frame has drawn.`,
+		];
 	const held = new Set(listed.map((word) => word >>> 0));
 	return asked
 		.filter((word) => !held.has(word >>> 0))

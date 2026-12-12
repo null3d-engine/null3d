@@ -144,9 +144,9 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts of the scene that the address leaves out, any of `plants`, `water` and `fog`, for a
- * bisect or a measure by difference. Without fog, the mist over the water goes too, as the HUD's fog
- * switch takes it.
+ * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog` and
+ * `clouds`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
+ * as the HUD's fog switch takes it. Without clouds, their dome stays.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -199,6 +199,17 @@ const AIR_GUST = 8;
  * route still runs under it.
  */
 const VIEW = fixedView(params.get('view'));
+/**
+ * How the clouds draw for a measurement of their grain: `cloud-clock` holds them at a sketch time,
+ * `cloud-reference` marches the reference that a page averages over frames, and `without=clouds`
+ * leaves them out and keeps their dome.
+ */
+const CLOUD_OPTIONS = {
+	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
+	reference: params.has('cloud-reference'),
+	hidden: WITHOUT.has('clouds'),
+	probe: Number(params.get('cloud-probe') ?? 0),
+};
 
 /** The six numbers of a `view` address, or undefined, with a warning, when it is not six numbers. */
 function fixedView(text: string | null): readonly number[] | undefined {
@@ -420,7 +431,7 @@ export default defineSketch(async (ctx) => {
 	const land = createLand(ctx, detail.land, detail.texture);
 	createCliff(ctx, land.rim, detail.texture);
 	page.post('loading', 'Gathering the cloud');
-	const clouds = await createClouds(ctx, quality.preset);
+	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
 		'loading',
 		grownFirst ? 'Setting the statue, the gate and the stones' : 'Setting the stones',

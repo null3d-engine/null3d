@@ -1,8 +1,9 @@
 // The physical sky's volumetric clouds, the High tier and above: a second draw over the physical
-// sky, in the same pass, place and depth state, which marches null3d::cloud_volume's field and
-// blends its light over the sky. It reads the physical sky's own values and tables, so the clouds
-// catch the sunset's red light and the night's moon as the flat layer does, and the renderer draws
-// it in place of the flat layer, from the same cloud settings.
+// sky, in the same pass, place and depth state, which blends the clouds' light over the sky. It
+// reads the physical sky's own values and tables, so the clouds catch the sunset's red light and
+// the night's moon as the flat layer does, and the renderer draws it in place of the flat layer,
+// from the same cloud settings. Its entry points are the analytic sky's (see sky_volume.wgsl): the
+// camera's cloud step, the camera's draw of the step's history, and the march of every other view.
 //
 // The noise field and the shader load on the tier's first use. The physical sky's uniform block
 // carries the march's step count in the fourth value of its view.
@@ -11,7 +12,10 @@
 #import null3d::tonemap
 #import null3d::backdrop::box_corner
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, PI}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march, CLOUD_REFLECTANCE}
+#import null3d::fullscreen::{triangle}
+#import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march, cloud_start}
+#import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
+#import null3d::cloud_volume::{cloud_ray, cloud_stored}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -55,9 +59,9 @@ fn light_at_camera(toward: vec3f, light: f32) -> vec3f {
     return through_air(toward.y) * (light * smoothstep(-0.01, 0.01, toward.y));
 }
 
-@fragment
-fn fs(in: CloudOut) -> @location(0) vec4f {
-    let direction = normalize(in.direction);
+/// The clouds toward the unit `direction`, as `cloud_march` gives them, for a march of `steps`
+/// that starts at `start` of a step, at a pixel of footprint `footprint`.
+fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> vec4f {
     // The march reflects CLOUD_REFLECTANCE of the light that reaches an opaque cloud. The analytic
     // sky's own light is large enough to stay bright at that reflectance. The physical sky's light
     // is its own radiance, so it takes the reciprocal to keep a cloud as bright as the flat layer.
@@ -74,8 +78,12 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
             vec4f(values.clouds.x, values.clouds.y, values.clouds.z, values.clouds.w),
             values.cloud_place.xy,
         );
-    let seed = bitcast<u32>(in.clip.x) ^ (bitcast<u32>(in.clip.y) << 16u);
-    let clouds = cloud_march(direction, light, field, in.steps, seed);
+    return cloud_march(direction, light, field, steps, start, footprint);
+}
+
+/// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
+/// `cloud_march` gives them, toward the unit `direction`.
+fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
     let scale = values.view.z * frame.output.exposure;
     // The clouds sit in the fog that the sky behind them takes, so their light dims by the share
     // of the background's own light that the fog leaves.
@@ -83,11 +91,46 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let color =
         null3d::tonemap::finish(
             clouds.rgb * (scale * left),
-            in.clip.xy,
+            position,
             frame.occlusion.y,
             frame.output,
             frame.target_size.xy,
             frame.vignette,
         );
     return vec4f(color.rgb * clouds.w, clouds.w);
+}
+
+/// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held
+/// still, so the steps show no moving pattern.
+@fragment
+fn fs(in: CloudOut) -> @location(0) vec4f {
+    let direction = normalize(in.direction);
+    let footprint = cloud_footprint(direction);
+    let start = cloud_start(vec2u(in.clip.xy), 0u);
+    let clouds = clouds_toward(direction, in.steps, start, footprint);
+    return blended(clouds, direction, in.clip.xy);
+}
+
+@vertex
+fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
+    return triangle(vertex);
+}
+
+/// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into
+/// the history, or the history alone at a pixel that the frame does not march.
+@fragment
+fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let ray = cloud_ray(position.xy, frame.camera_position);
+    if !cloud_marches(vec2u(position.xy)) {
+        return cloud_kept(ray.center, position.xy);
+    }
+    let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);
+    let clouds = clouds_toward(ray.direction, u32(values.view.w), start, ray.footprint);
+    return cloud_accumulate(clouds, ray.center, position.xy);
+}
+
+/// The camera's draw over the sky: the clouds that the cloud step left at the pixel.
+@fragment
+fn fs_composite(in: CloudOut) -> @location(0) vec4f {
+    return blended(cloud_stored(in.clip.xy), normalize(in.direction), in.clip.xy);
 }

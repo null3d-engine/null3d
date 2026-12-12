@@ -3,11 +3,15 @@
 // the rest draws dark. The place is `input.fragCoord.xy / frame.resolution`, so the two changes sit
 // at the middle of the image only while the size the shader reads is the size the scene drew at.
 // With ?vignette the plane draws one bright color instead, and the vignette darkens it, so the
-// page can read where the vignette's center lies. The page fixes a render scale in each frame, one
-// at a time, and posts back the scale that the engine drew it at.
+// page can read where the vignette's center lies. With ?background as well, a bright background
+// color fills the view in place of the plane: on the 8-bit path the background's own draw applies
+// the vignette. The page fixes a render scale in each frame, one at a time, and posts back the
+// scale that the engine drew it at.
 import { defineSketch } from '@null3d/engine';
 
-const VIGNETTE = new URL(import.meta.url).searchParams.has('vignette');
+const params = new URL(import.meta.url).searchParams;
+const VIGNETTE = params.has('vignette');
+const BACKGROUND = params.has('background');
 
 const halves = /* wgsl */ `
 fn surface(input: SurfaceInput) -> Surface {
@@ -32,7 +36,7 @@ fn surface(input: SurfaceInput) -> Surface {
 export default defineSketch(({ scene, materials, geometry, quality, post, page }) => {
 	// The vignette darkens the plain plane toward the edges of its center, which the page measures.
 	if (VIGNETTE) post.set({ vignette: { intensity: 1, size: 1 } });
-	scene.setBackground('#000000');
+	scene.setBackground(BACKGROUND ? '#ffffff' : '#000000');
 	scene.setActiveCamera(
 		scene.createOrthographicCamera({
 			height: 2,
@@ -42,8 +46,10 @@ export default defineSketch(({ scene, materials, geometry, quality, post, page }
 			target: [0, 0, 0],
 		}),
 	);
-	const material = materials.shader({ wgsl: VIGNETTE ? plain : halves });
-	scene.createMesh({ mesh: geometry.plane({ width: 4, height: 4 }), material });
+	if (!BACKGROUND) {
+		const material = materials.shader({ wgsl: VIGNETTE ? plain : halves });
+		scene.createMesh({ mesh: geometry.plane({ width: 4, height: 4 }), material });
+	}
 
 	let next: number | undefined;
 	page.onMessage((name, data) => {

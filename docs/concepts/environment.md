@@ -110,7 +110,7 @@ A material's `envIntensity` scales the environment's light on that material alon
   Each stage takes about 1 ms of GPU time on a MacBook Pro, and each blend step about 0.05 ms. No frame waits for a whole map. A sun that turns in every frame pays a stage and a blend step a frame only while it crosses those steps.
 
   The blend keeps the new levels beside the map, in 2.1 MB of GPU memory. WebGL2 keeps one more buffer of 2.1 MB for each step on its way into the map.
-- The sky's environment keeps about 11 MB in all for its map and its steps, 13 MB on WebGL2. A file's map uploads in the frames after the load, within the frame's upload budget.
+- The sky's environment keeps about 11 MB more for its steps, 13 MB on WebGL2. A file's map uploads in the frames after the load, within the frame's upload budget.
 - With an environment, each pixel of a standard material reads the cube map once and adds up the nine coefficients.
 - On WebGL2 the standard material uses at most 13 of the texture units that the device reports. The cube map, the area lights' tables and the reflection probes' maps share one array, and the copy of the opaque colors that screen-space reflections read is included, so three stay free on a device with 16.
 
