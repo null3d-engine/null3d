@@ -3992,6 +3992,10 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: CREEK_SCALE_SIZE,
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
+		// Linux Firefox's software renderer rounds the rebuilt garden's leaves and the softened
+		// mirror on other pixels than a Mac's GPU does: 0.979 per cent of them, past the device
+		// tolerance. It keeps its own reference, as the two Creek views beside it do.
+		devices: ['linux'],
 		timeoutSeconds: 600,
 	},
 	{
