@@ -316,8 +316,12 @@ fn layer_density(
         let rise = values.cloud_layers[i].weather.z;
         let qd = vec3f(q.x * DETAIL_SCALE, q.y * DETAIL_SCALE + rise, q.z * DETAIL_SCALE);
         let e = cloud_noise_at(qd, detail_level);
+        // A second read at half the detail's frequency carves medium heaps out of the surface, the
+        // size of the reference's cauliflower lobes, without moving the light march's shadow.
+        let heap = cloud_noise_at(qd * 0.5, detail_level - 1.0);
         let erosion = profile.z * mix(0.6, 1.0, up);
         excess -= (e.g * 0.7 + (1.0 - e.b) * 0.3 - 0.35) * erosion;
+        excess -= (heap.b - 0.5) * 0.6 * erosion;
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
     let body = smoothstep(0.08, 0.42, cloud_body(excess, lost));
