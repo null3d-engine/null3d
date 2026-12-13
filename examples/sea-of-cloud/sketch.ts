@@ -57,17 +57,23 @@ export default defineSketch(async (ctx) => {
 	// The first frame needs the settings at once: an `onChange` comes only from a later change of
 	// preset, and a page at Low would draw its planes until then.
 	fitClouds();
-	post.set({
-		bloom: false,
-		vignette: false,
-		grading: {
-			lift: [0.2, 0.2, 0.23],
-			gamma: [1.22, 1.22, 1.2],
-			gain: [1, 1, 1],
-			saturation: 0.7,
-			splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.4 },
-		},
-	});
+	const dayGrade = {
+		lift: [0.2, 0.2, 0.23] as const,
+		gamma: [1.22, 1.22, 1.2] as const,
+		gain: [1, 1, 1] as const,
+		saturation: 0.7,
+		splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.4 },
+	};
+	// Night keeps the sky dark and the moonlight cool: a lower lift, a cooler split tone, and no
+	// warm sun on the cloud tops.
+	const nightGrade = {
+		lift: [0.04, 0.04, 0.06] as const,
+		gamma: [1.06, 1.06, 1.06] as const,
+		gain: [0.96, 0.96, 0.99] as const,
+		saturation: 0.6,
+		splitToning: { shadows: '#6a7488', highlights: '#c8d8ff', balance: 0.1, strength: 0.3 },
+	};
+	post.set({ bloom: false, vignette: false, grading: dayGrade });
 	const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
@@ -111,6 +117,7 @@ export default defineSketch(async (ctx) => {
 
 	let state: CloudControls = START;
 	const clock: CloudClock = { hour: START.hour, cloud: 0 };
+	let nightGraded = false;
 	let posted = Number.NEGATIVE_INFINITY;
 	const postPanel = (now: number) => {
 		posted = now;
@@ -142,6 +149,11 @@ export default defineSketch(async (ctx) => {
 			const below = -math.radToDeg(Math.asin(day.atmosphere.sunPosition[1]));
 			const dusk = math.smoothstep(below, -3, 6) * (1 - math.smoothstep(below, 9, 14));
 			const night = math.smoothstep(below, 9, 16);
+			const wantNightGrade = night > 0.5;
+			if (wantNightGrade !== nightGraded) {
+				nightGraded = wantNightGrade;
+				post.set({ grading: nightGraded ? nightGrade : dayGrade });
+			}
 			// As night falls the view turns toward the moon, so the clouds show the face that the
 			// moon lights. A held or recorded frame follows the same path.
 			const moon = day.atmosphere.moonPosition;
