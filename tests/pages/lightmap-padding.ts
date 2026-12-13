@@ -24,14 +24,14 @@ function middle({ width, height, pixels }: Frame): number {
 run('lightmap-padding', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	let ready: { refused?: string } | undefined;
+	let ready = false;
 	let settled = 0;
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/lightmap-padding-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
-		onSketchMessage(name, data) {
-			if (name === 'ready') ready = data as { refused?: string };
+		onSketchMessage(name) {
+			if (name === 'ready') ready = true;
 			if (name === 'settled') settled++;
 		},
 	});
@@ -47,7 +47,7 @@ run('lightmap-padding', async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 	};
-	await waitFor(() => ready !== undefined, 60_000, 'the sketch’s ready message');
+	await waitFor(() => ready, 60_000, 'the sketch’s ready message');
 	// A still scene settles once its light map is on the GPU: wait until a frame differs from the
 	// one before only by the pixels that rounding moves, and take it.
 	const steady = async (): Promise<Frame> => {
@@ -72,7 +72,6 @@ run('lightmap-padding', async () => {
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
-		refused: ready?.refused,
 		paddedMean: middle(padded),
 		plainMean: middle(plain),
 		failures,
