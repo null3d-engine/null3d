@@ -6,6 +6,27 @@ Engine docs: `guides/testing`, `guides/debugging`, `errors/index`, `cli/null3d`.
 
 Before you call a scene done, check frame rate, memory and looks on `?gpu=webgpu&direct=off`, `?gpu=webgpu&direct=on`, `?gpu=compat` and `?gpu=webgl2`, at each `?preset=`. Measure the whole camera path, never a part. Repeat each run, since one run misleads. Record a live camera and look at the frames, since a held frame shows no popping, flicker or lag. Ask the user to test on real phones and tablets of different form factors, and on large and small screens. Read the average and the slowest second, and check the overlay's render scale, since the governor lowers it to keep the time. `docs/guides/testing.md` gives the detail.
 
+## Check the console and the network
+
+Open every page or demo you add or change and read its console and its network log. Treat each warning and each error as a defect: find its cause and fix it before you call the work done. The page is clean when the console holds no warning and no error, and the network log shows no failed request.
+
+Examples of what to look for:
+
+- The dev server warns when a page draws a shader permutation word that the project's list lacks. Record the list again, add the word, or fix the material (`guides/shader-builds`).
+- A browser warns that audio needs a user gesture. Call the sound add-on's `start()` in a click, tap or key handler, not in the setup (`api/sound`).
+- W1443 warns that a mesh's light map reads texture coordinates that the mesh lacks. Give the mesh the set, or, when the bake used the first set, load the map with `uvSet: 0` (`api/assets`).
+- A GPU validation message that names a rejected command, buffer, texture or shader is E1305, or E1304 when memory ran out. The engine reports it once per device and keeps drawing without the failed objects. Correct the call it names, or report an engine bug with the message. A descriptor that the browser's validation refuses, a refused pass of the frame's own, or an engine thread trap ends the frames with E1404. Report the bug and restart the run (`errors/E1304`, `errors/E1305`, `errors/E1404`, `guides/debugging`).
+
+The only exception is a notice that the browser or driver raises and the page cannot avoid, such as a browser-policy or device-loss notice. Record why it stays beside the code, and list it as allowed in the browser suite's console check.
+
+Check every page the change touches, and the demos that share its code. A warning in another page can come from the same engine path, so one clean page proves nothing.
+
+Read the console and the network in one of these ways:
+
+- In Orca's embedded browser, create a blank headless tab with `orca tab create --headless`, and start capture with `orca capture start`. Open the page with `orca goto --url <url>`; capture is not retroactive. Read the logs with `orca console --page <id>` and `orca network --page <id>`; a failed request shows its status or error. The console names the cause, such as CORS, a 404, or a missing worker or shader file; fix the host, the address or the plugin (`getting-started/hosting`).
+- In a Playwright suite, collect console errors and warnings, page errors and failed requests. Fail each test that holds one unless the message is on the test's list of allowed notices (`references/e2e-testing.md` section 8).
+- On the command line, `bunx @null3d/cli shot` writes the page's console `errors` and `warnings` to `shot.json`, and `bunx @null3d/cli lighting-report` fails on W1443, W1446 and W1447 from the scene's own report (`cli/null3d`). Neither reads the network; use Orca or the Playwright handler for a failed request.
+
 ## Contents
 
 1. Commands
@@ -298,7 +319,7 @@ Work through this list before a release, on the production build (`bunx vite bui
 
 Rendering:
 
-- The page renders with `?gpu=webgpu` and with `?gpu=webgl2`, and the console shows no errors and no warnings.
+- The page renders with `?gpu=webgpu` and with `?gpu=webgl2`, and the console and network are clean ([Check the console and the network](#check-the-console-and-the-network)).
 - The image stays right after a window resize, at phone width, and at a pixel ratio of 3. Where the scene follows the page's color theme, it stays right after a change of theme too.
 - On a real phone, a ten-minute run holds its frame rate as the phone warms up (`guides/phones`).
 - Run the scene where it misses its frame rate, such as at a heavier `?preset=` than the device starts at. Then `quality.renderScale` and `quality.governor.steps` fall to their lowest and climb back. No frame stays black or stuck, and your `quality.onChange` handlers run both ways.

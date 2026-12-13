@@ -84,7 +84,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - Set `reuseExistingServer: false`. A server that answers on the port can belong to another checkout.
 - Do not edit the project's files during a run. The dev server reloads the page under test, and restarts when its config changes.
 - Serve every file that the build wrote. `vite preview` serves the whole output folder. A server that copies only some files breaks the engine's workers and shader files.
-- Fail a test on any console error or page error (section 8).
+- Fail a test on any console error or warning, page error or failed request, apart from the browser notices on its allowed list (section 8).
 - Retry once in CI, and record a trace on the first retry with `trace: 'on-first-retry'`. Never retry until a test passes.
 - Start with one worker. A software GPU uses the machine's cores, and parallel pages slow each other.
 
@@ -135,7 +135,7 @@ Object.defineProperty(window, '__app', {
 
 The suite uses the two config files of `references/scene-testing.md` section 8. Its Vite config turns on the plugin's `urlSwitches` for the suite's build alone, so that build reads `?hold=` and the recorder's switch of section 10. Its Playwright config starts the app on its own port, with the production build in CI and the dev server elsewhere. It also gives Chromium the software GPU's flags.
 
-The spec loads the page, waits for the hook, sends input, and checks the state. It fails on any console error or page error.
+The spec loads the page, waits for the hook, sends input, and checks the state. It fails on any console error or warning, page error or failed request, apart from the notices on its allowed list.
 
 ```ts
 // e2e/game.spec.ts
@@ -157,11 +157,25 @@ declare global {
 }
 
 const problems: string[] = [];
+/** Browser notices that the page cannot avoid. Keep each pattern narrow and say why beside it. */
+const allowed = [/AudioContext was not allowed to start/];
+
+function record(message: string): void {
+  if (!allowed.some((pattern) => pattern.test(message))) problems.push(message);
+}
+
 test.beforeEach(({ page }) => {
   problems.length = 0;
-  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('pageerror', (error) => record(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text());
+    const type = message.type();
+    if (type === 'error' || type === 'warning') record(`${type}: ${message.text()}`);
+  });
+  page.on('requestfailed', (request) => {
+    record(`request failed: ${request.url()} ${request.failure()?.errorText ?? ''}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) record(`HTTP ${response.status()}: ${response.url()}`);
   });
 });
 test.afterEach(() => expect(problems).toEqual([]));
