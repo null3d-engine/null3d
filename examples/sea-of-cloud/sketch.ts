@@ -1,13 +1,12 @@
-// Sea of cloud: a sunset timelapse over the physical sky's layered clouds. The camera stands 3 km
-// above the ground, over a sea of stratocumulus, and looks toward the setting sun a little below
-// the horizon. Cumulus towers rise from the sea, storm towers climb to anvils, and a thin sheet of
-// cirrus crosses the high sky. The physical sky gives the sun's path and the air's reddening, and
-// timeOfDay gives the sun's light and the exposure for each hour. The clock runs the afternoon,
-// sunset, the blue hour and the night at a timelapse's speed: the wind carries the clouds from the
-// view's right to its left while the towers grow, boil, stand and fade. The panel sets the hour,
-// its Auto or Manual flow, the timelapse's play state and speed, the camera's height, the clouds'
-// speed, the depth of the sea, the towers and the storms, cover, growth, size and the haze
-// (./panel.ts). The scene's layers, sun path and march settings are in ./layers.ts.
+// Sea of cloud: a sunset timelapse over the physical sky's layered clouds. The camera stands above
+// a sea of stratocumulus and looks a little above the horizon, so a large cumulus fills the view
+// while the sun sets behind it. Cumulus towers rise from the sea. The physical sky gives the sun's
+// path and the air's reddening, and timeOfDay gives the sun's light and the exposure for each hour.
+// The clock runs the afternoon, sunset, the blue hour and the night at a timelapse's speed: the
+// wind carries the clouds from the view's right to its left while the towers grow, stand and fade.
+// The panel sets the hour, its Auto or Manual flow, the timelapse's play state and speed, the
+// camera's height, the clouds' speed, cover, growth, size and the haze (./panel.ts). The scene's
+// layers, sun path and march settings are in ./layers.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {
@@ -58,8 +57,18 @@ export default defineSketch(async (ctx) => {
 	// The first frame needs the settings at once: an `onChange` comes only from a later change of
 	// preset, and a page at Low would draw its planes until then.
 	fitClouds();
-	post.set({ bloom: { intensity: 0.3, threshold: 1 }, vignette: {} });
-	const camera = scene.createPerspectiveCamera({ fov: 35, near: 0.1, far: 100, position: EYE });
+	post.set({
+		bloom: false,
+		vignette: false,
+		grading: {
+			lift: [0.08, 0.08, 0.1],
+			gamma: [1.12, 1.12, 1.1],
+			gain: [0.92, 0.92, 0.96],
+			saturation: 0.6,
+			splitToning: { shadows: '#8a8fa8', highlights: '#f0d8c0', balance: 0.1, strength: 0.35 },
+		},
+	});
+	const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
 	const view = interact(ctx, camera, {
@@ -76,7 +85,7 @@ export default defineSketch(async (ctx) => {
 	// stars, the haze, the clouds' values and the exposure, so a frame makes no garbage.
 	const clouds = {
 		layers: LAYERS,
-		wind: 1,
+		wind: 0.2,
 		windDirection: 180,
 		boil: START.growth * 2,
 		growth: START.growth * 2,

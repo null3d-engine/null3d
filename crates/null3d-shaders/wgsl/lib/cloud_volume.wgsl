@@ -529,7 +529,11 @@ fn cloud_accumulate(current: vec4f, d: vec3f, position: vec2f) -> vec4f {
     if share < 1.0 {
         let place = cloud_history_place(d, position, frame);
         if place.seen {
-            blended = mix(cloud_history_read(place, frame), current, share);
+            let prior = cloud_history_read(place, frame);
+            // A lobe that was born or died changes the opacity too far for the history to follow, so
+            // its old value gives way to this frame's instead of trailing as a ghost.
+            let keep = 1.0 - smoothstep(0.25, 0.55, abs(prior.a - current.a));
+            blended = mix(current, mix(prior, current, share), keep);
         }
     }
     return cloud_rounded(blended, position, frame);

@@ -2,9 +2,9 @@
 //! each of a kind, which a page chooses in place of the clouds of the sky's five flat keys.
 //!
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
-//! layer, inside it or over it. The layers drift with the wind, and their shapes boil apart from
-//! the drift. Towers rise from the layers that hold them: each cell of a grid over the ground may
-//! hold one, which grows, stands and decays in a cycle of its own.
+//! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
+//! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
+//! may hold one, a cluster of thermals that grow, stand, fray and are replaced on their own clocks.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera
@@ -50,8 +50,10 @@ const SEEDS: u32 = 4096;
 /// cumulus updraft's speed.
 const UPDRAFT: f64 = 0.003;
 
-/// How much faster the detail rises than the shape.
-const DETAIL_RISE: f64 = 2.5;
+/// How much faster the detail rises than the shape. The shape itself does not rise: the towers'
+/// thermals give it its life, while the detail churns through the cloud at this multiple of the
+/// updraft, so fine texture turns over in about a second without the whole body climbing.
+const DETAIL_RISE: f64 = 1.0;
 
 /// The kinds of layer, in the order of the page's names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -162,14 +164,15 @@ impl CloudLayers {
 
     /// True when `other` draws the same layers, with each value within `drift` of ours relative
     /// to the larger, and its pattern within `cells` features of ours over the `seconds` of
-    /// `time` between the two: the wind carries it, and the towers change over a tenth of their
-    /// life about as much as a drift of a feature.
+    /// `time` between the two: the wind carries it and the boil raises it, and the towers change
+    /// over a tenth of their life about as much as a drift of a feature.
     pub(crate) fn near(&self, other: &Self, drift: f32, seconds: f32, cells: f32) -> bool {
         let within = |a: f32, b: f32| (a - b).abs() <= drift * a.abs().max(b.abs());
         let (ours, theirs) = (self.drawn(), other.drawn());
         let moved = |layer: &CloudLayer| {
             seconds.abs()
                 * (self.wind * 2.0 / layer.size.max(1.0)
+                    + self.boil * UPDRAFT as f32 * 1e3 / layer.size.max(1.0)
                     + self.growth * 10.0 / layer.lifetime.max(1.0))
         };
         self.seed == other.seed
@@ -335,6 +338,7 @@ impl LayerUniform {
         let at = [camera[0] - drift[0], camera[2] - drift[1]];
         let texels = TEXELS_PER_SIZE / size;
         let weather = texels * WEATHER_SCALE;
+        // The boil raises the detail through the cloud; the shape itself holds still.
         let rise = f64::from(layers.boil) * UPDRAFT * time;
         let cell = f64::from(CELL_SIZES) * size;
         let cells = [at[0] / cell + seed * 17.0, at[1] / cell + seed * 29.0];
@@ -349,7 +353,7 @@ impl LayerUniform {
             place: [
                 wrap(at[0] * texels + seed * 13.0),
                 wrap(at[1] * texels + seed * 7.0),
-                wrap(-rise * texels),
+                0.0,
                 layer.opacity,
             ],
             cells: [
@@ -454,9 +458,26 @@ mod tests {
         // A 10 m/s wind carries a 2.5 km feature a tenth of its width in a few seconds.
         assert!(!ours.near(&ours, 0.02, 60.0, 0.1));
         assert!(ours.near(&ours, 0.0, 60.0, f32::INFINITY));
+        // A sky whose winds and towers hold still still boils, so its map must redraw.
+        let mut boiling = ours;
+        boiling.wind = 0.0;
+        boiling.growth = 0.0;
+        assert!(boiling.near(&boiling, 0.0, 1.0, 0.1));
+        assert!(!boiling.near(&boiling, 0.0, 300.0, 0.1));
         let mut off = ours;
         off.on = false;
         assert!(!ours.near(&off, 0.02, 0.0, 0.1));
+    }
+
+    #[test]
+    fn a_sky_with_every_clock_stopped_draws_the_same_with_time() {
+        let mut still = layers();
+        still.wind = 0.0;
+        still.boil = 0.0;
+        still.growth = 0.0;
+        let a = LayersUniform::of(&still, 0.0, 1.0, [1.0, 2.0, 3.0]);
+        let b = LayersUniform::of(&still, 1000.0, 1.0, [1.0, 2.0, 3.0]);
+        assert_eq!(a, b);
     }
 
     #[test]

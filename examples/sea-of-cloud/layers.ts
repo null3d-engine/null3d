@@ -1,18 +1,17 @@
-// The sea-of-cloud demo's scene: four cloud layers at their real heights above the ground, the sun's
+// The sea-of-cloud demo's scene: two cloud layers at their real heights above the ground, the sun's
 // path, the camera's place and look, and the steps and budget that each preset takes. The sketch
 // builds the sky and runs the clock on them (./sketch.ts).
 import type { CloudLayer, TimeOfDayOptions } from '@null3d/engine';
-import { START } from './panel';
 
 /** The sun's path turned about +Y, so that it sets a little right of the view's middle. */
 export const DAY: TimeOfDayOptions = { heading: -0.25, model: 'physical' };
 /** Where the camera stands, in the scene's units. The sky's altitude lifts it over the sea. */
 export const EYE = [0, 0, 0] as const;
 /**
- * A point a metre ahead and a little below the horizon, so a drag turns the view in place and the
- * sea fills the lower part of the view.
+ * A point a metre ahead and a little above the horizon, so a drag turns the view in place, the
+ * cumulus fills the frame and the sea sits along its base.
  */
-export const TARGET = [-0.997, -0.08, 0] as const;
+export const TARGET = [-0.985, 0.17, 0] as const;
 /**
  * The clouds' march steps on each preset. The sky is the whole scene, so each preset takes the next
  * preset's steps: 32 on Medium and 48 on High, and 64 on Ultra, above the engine's highest.
@@ -33,58 +32,42 @@ export const CLOUD_FLOOR = 0.5;
  */
 export const DUSK_STOPS = 3.5;
 /**
- * The stops that the exposure opens by once night has fallen, so the moonlit sea reads as the eye
- * would see it. The physical sky's night exposure keeps the stars and the moon's sky honest, and a
- * timelapse camera holds its shutter open longer under the moon.
+ * The stops that the exposure opens by once night has fallen. The physical sky's own night exposure
+ * already opens for the moon and keeps the sky dark, so more stops wash the night out; the moon's
+ * light alone shows the cloud tops. A brighter night stays one number away.
  */
-export const NIGHT_STOPS = 4.5;
+export const NIGHT_STOPS = 1;
 /** Seconds between two posts of the panel while its hour moves by itself. */
 export const PANEL_EVERY = 0.5;
 
-/** A layer whose depth, cover and size the panel sets. */
+/** The sea's depth above its base, in meters: the camera stands at its top. */
+const SEA_DEPTH = 500;
+/** The cumulus body's depth above its base, in meters. */
+const TOWER_DEPTH = 1400;
+
+/** A layer with the depth, cover and size that the scene sets. */
 export type SizedLayer = CloudLayer & { thickness: number; coverage: number; size: number };
 
 /**
- * The scene's four layers: a sea of stratocumulus, cumulus towers that rise from it, storm towers
- * whose old tops spread into anvils, and a thin sheet of cirrus. The panel sets the depths, the
- * cover and the sizes of the three bodies; the rest stay as here. Cirrus is a sheet, so it takes no
- * depth.
+ * The scene's two layers: a sea of stratocumulus and the cumulus towers that rise from it. The panel
+ * sets the cover and the sizes of both.
  */
 export const sea = {
 	kind: 'stratocumulus',
 	base: 1500,
-	thickness: START.seaDepth,
-	coverage: START.cover,
+	thickness: SEA_DEPTH,
+	coverage: 0.2,
 	size: 1800,
 } satisfies CloudLayer as SizedLayer;
 export const towers = {
 	kind: 'cumulus',
-	base: 1200,
-	thickness: START.towerDepth,
-	coverage: 0.5,
-	towers: 0.4,
-	top: 4800,
-	lifetime: 1200,
-	size: 2600,
+	base: 2500,
+	thickness: TOWER_DEPTH,
+	coverage: 0.6,
+	towers: 0.6,
+	top: 7500,
+	lifetime: 1800,
+	size: 2400,
 } satisfies CloudLayer as SizedLayer;
-export const storms = {
-	kind: 'cumulonimbus',
-	base: 1200,
-	thickness: START.stormDepth,
-	coverage: 0.18,
-	towers: 1,
-	top: 10500,
-	lifetime: 2400,
-	size: 12000,
-} satisfies CloudLayer as SizedLayer;
-export const high = {
-	kind: 'cirrus',
-	base: 9000,
-	thickness: 0,
-	coverage: 0.4,
-	size: 3000,
-	opacity: 0.5,
-} satisfies CloudLayer as SizedLayer;
-
-/** The four layers in the engine's order: the sea, its towers, the storms and the high sheet. */
-export const LAYERS = [sea, towers, storms, high];
+/** The two layers in the engine's order: the sea and its towers. */
+export const LAYERS = [sea, towers];

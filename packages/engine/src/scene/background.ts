@@ -214,7 +214,8 @@ export interface CloudLayer {
 	 */
 	size?: number;
 	/**
-	 * The share of the places for towers that hold one, from 0 to 1. The defaults: cumulus 0.3,
+	 * The share of the places for towers that hold one, from 0 to 1. A tower is a cluster of
+	 * thermals, each a lobe that grows and fades on its own clock. The defaults: cumulus 0.3,
 	 * cumulonimbus 1, the other kinds 0.
 	 */
 	towers?: number;
@@ -224,8 +225,8 @@ export interface CloudLayer {
 	 */
 	top?: number;
 	/**
-	 * A tower's average life, from 60 to 14,400 seconds of `time`: it grows, stands, decays and
-	 * rises again elsewhere. The defaults: cumulonimbus 5,400, the other kinds 1,500.
+	 * A thermal's average life, from 60 to 14,400 seconds of `time`: it grows, stands, frays and
+	 * is replaced by another. The defaults: cumulonimbus 5,400, the other kinds 1,500.
 	 */
 	lifetime?: number;
 	/** The opacity of a cirrus sheet, from 0 to 1. The defaults: cirrus 0.5, the other kinds 1. */
@@ -249,9 +250,9 @@ export interface CloudLayers {
 	wind?: number;
 	/** The direction that the wind blows toward, from 0 to 360 degrees: 0 toward -Z, 90 toward +X. The default is 90. */
 	windDirection?: number;
-	/** How fast the clouds' shapes change apart from the drift, from 0 to 4. The default is 1. */
+	/** How fast the clouds' fine detail churns, apart from the drift, from 0 to 4. The default is 1. */
 	boil?: number;
-	/** The factor on the towers' life cycle, from 0 to 4: 0 holds each tower still. The default is 1. */
+	/** The factor on the thermals' clock, from 0 to 4: 0 holds each thermal still. The default is 1. */
 	growth?: number;
 	/** A whole number from 0 to 4,095 that places the pattern and the towers. The default is 0. */
 	seed?: number;

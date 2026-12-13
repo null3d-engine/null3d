@@ -182,6 +182,17 @@ impl CloudSource {
         matches!(self.background.source, BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on)
     }
 
+    /// True while the clouds' shapes change apart from their drift, which the history cannot
+    /// reproject: the boil raises the field and the tower clock grows the towers.
+    fn evolves(&self) -> bool {
+        match self.background.source {
+            BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on => {
+                atmosphere.clouds.boil > 0.0 || atmosphere.clouds.growth > 0.0
+            }
+            _ => false,
+        }
+    }
+
     /// True when `next` differs from these clouds only by a short step of the physical sky's
     /// tables, as a camera that climbs or descends makes, or of the camera's place: their light
     /// changes as little as a turn changes the clouds that a pixel sees.
@@ -405,6 +416,7 @@ impl CloudHistoryState {
         let in_turns = !view.orthographic
             && last.is_some_and(|last| last.view == view)
             && drift.is_some_and(|(_, pixels)| pixels <= DRIFT_PIXELS);
+        let evolving = source.evolves();
         if !in_turns {
             self.turn = 0;
         }
@@ -414,9 +426,15 @@ impl CloudHistoryState {
             self.frames = 1;
             true
         } else if in_turns {
-            // Each round of turns adds one march to every pixel's history.
+            // Each round of turns adds one march to every pixel's history. Clouds that also evolve
+            // keep fewer frames, since the history cannot reproject their shape change.
             if self.turn == 0 {
-                self.frames = (self.frames + 1).min(DRIFTING_FRAMES);
+                let most = if evolving {
+                    MOVING_FRAMES
+                } else {
+                    DRIFTING_FRAMES
+                };
+                self.frames = (self.frames + 1).min(most);
             }
             true
         } else if changed {

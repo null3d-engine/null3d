@@ -199,16 +199,21 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
         return vec2f(0.0);
     }
     let more = pcg3d(hash);
-    let center = vec2f(0.5) + (vec2f(to_unit(hash.y), to_unit(hash.z)) - 0.5) * 0.3;
     let anvil = values.cloud_layers[i].profile.w;
-    // A storm tower's column is narrower, so its anvil stays inside its cell.
-    let radius = (0.18 + 0.1 * to_unit(more.x)) / (1.0 + anvil);
-    // Each tower lives on its own clock: it grows over 45% of its life, stands, then decays over
-    // the last 30% to nothing before it rises again.
+    // Each tower lives on its own clock: it grows over 45% of its life, stands, then thins and
+    // decays over the last 20%.
     let rate = 0.75 + 0.5 * to_unit(more.y);
-    let life = fract(values.cloud_layers[i].weather.w * rate + to_unit(more.z));
-    let grown = smoothstep(0.0, 0.45, life) * (1.0 - smoothstep(0.7, 1.0, life));
-    let tall = (heights.z - heights.y) * grown * (0.55 + 0.45 * to_unit(hash.x ^ more.x));
+    let turns = values.cloud_layers[i].weather.w * rate + to_unit(more.z);
+    let life = fract(turns);
+    let cycle = u32(floor(turns));
+    // Each life brings a different tower to the cell: its place, width and height come from the
+    // cycle, so a dead tower is replaced instead of regrowing in place.
+    let birth = pcg3d(vec3u(cell, seed ^ (cycle * 0x9e3779b9u)));
+    let center = vec2f(0.5) + (vec2f(to_unit(birth.x), to_unit(birth.y)) - 0.5) * 0.6;
+    // A storm tower's column is narrower, so its anvil stays inside its cell.
+    let radius = (0.18 + 0.1 * to_unit(birth.z)) / (1.0 + anvil);
+    let grown = smoothstep(0.0, 0.45, life) * (1.0 - smoothstep(0.8, 1.0, life));
+    let tall = (heights.z - heights.y) * grown * (0.55 + 0.45 * to_unit(birth.x ^ birth.y));
     if tall <= 0.0 {
         return vec2f(0.0);
     }
@@ -219,7 +224,10 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
     let off = length(inside - center) / (radius * spread);
     let dome = sqrt(max(1.0 - off * off, 0.0));
     let top = select(dome, 1.0, spread > 1.01 && off < 1.0);
-    return vec2f(tall * top, 1.0 - smoothstep(0.3, 1.0, off));
+    // The footprint fades in at birth and out as the life ends, so a new tower swells from nothing
+    // and an old one frays instead of popping.
+    let born = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life));
+    return vec2f(tall * top, (1.0 - smoothstep(0.3, 1.0, off)) * born);
 }
 
 /// The coverage field of layer `i` at `across`, from 0 to 1, read where its texels match
