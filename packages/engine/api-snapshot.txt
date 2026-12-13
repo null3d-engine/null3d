@@ -320,6 +320,7 @@ export interface CloudLayers {
 	growth?: number;
 	layers?: readonly CloudLayer[];
 	seed?: number;
+	variety?: number;
 	wind?: number;
 	windDirection?: number;
 }
