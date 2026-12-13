@@ -58,6 +58,8 @@ The website's repository holds this repository as a git submodule, pinned to the
 4. Sets the environment variable `VITE_NULL3D_SAMPLES_BASE` to the folder of the sample files, such as `./samples/`, and copies them there with `copyNamedSamples` from `tools/lib/samples.ts`, which copies every file that the demos name.
 5. Sends the isolation headers, for example with a Cloudflare Pages `_headers` file, as [hosting](../docs/getting-started/hosting.md) says.
 
+The website's gallery plays a four-second clip of each demo on its card, which that repository's `clips` script records. A demo that this repository adds or changes records its clip again in the same change. The website's `bun run check` fails while a listed demo has no clip, and CI cannot record one because it has no GPU, so the recording is a manual local step.
+
 A live comparison (`runComparison` in `examples/compare-page.ts`) moves between its own addresses, for an engine switch or a walkthrough step, with `location.replace`. So one run is one history entry, and the browser's Back leaves the run in one step. The website's close button depends on it. It returns to the comparison's page with one Back, and the next Back reaches the gallery. `examples/compare/history.test.ts` fails when the page adds a history entry.
 
 Until the first npm release, the website builds the engine from the submodule instead: `bun install` and `bun run build` in the submodule, then the same config with the repository's `sourceResolve`.
@@ -1156,6 +1158,7 @@ The choices, and why:
 - **The route keeps clear of the models.** The planting leaves out each plant whose room a pose of the route passes through (`valley.ts`), so no pass crosses a crown.
 - **The look follows the light.** The caustics, the fireflies, the air and the moods' sky lights blend between the moods on either side of the hour. Dusk and night have no caustics.
 - **The reflection leaves out what lies on or under the water.** The pebbles, the floating leaves and the falls sit on a layer that the reflection pass leaves out. The water's plane would cut them away in the reflection, so drawing them there would only cost triangles.
+- **The ground cover's tufts blend.** The garden's small shrubs stand where their cut-out leaf cards cover a few pixels, and a masked edge flickers as the auto camera crosses it. Their tufts draw blended, which fades each pixel by the alpha that its map's mip level filters there, so the tufts change no more between frames than the shrubs' opaque bodies do. They cast no shadows of their own, since a blended caster would draw each card's whole quad; the bodies cast theirs. The bodies stay opaque, and the trees keep their masked cards and their card levels. The blend costs about 6 per cent of the frame rate at the opening view on High, and nothing measurable at the low pass.
 - **Low and Medium draw the reflection every other frame.** That is the water add-on's default cadence. High and Ultra draw it in every frame.
 - **The DSLR switch sets a 50 mm lens.** The lens focuses on the point that the camera orbits, so the focus follows the user's camera.
 

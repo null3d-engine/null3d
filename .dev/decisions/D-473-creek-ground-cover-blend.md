@@ -6,7 +6,7 @@ Summary: The garden's small shrubs stand where their cut-out leaf cards cover a 
 
 ## Question
 
-The Creek's auto camera passes the garden's ground cover at 10 to 40 metres. Its tuft meshes are cut-out leaf cards, drawn with an alpha mask. As the camera moves, their cut-out edges cover different pixels each frame, and the small shrubs shimmer. How should the ground cover's tufts draw so that they hold still, without a cost that High and Ultra cannot carry?
+The Creek's auto camera passes the garden's ground cover at 10 to 40 meters. Its tuft meshes are cut-out leaf cards, drawn with an alpha mask. As the camera moves, their cut-out edges cover different pixels each frame, and the small shrubs shimmer. How should the ground cover's tufts draw so that they hold still, without a cost that High and Ultra cannot carry?
 
 ## Rule
 
@@ -18,7 +18,7 @@ The Creek's auto camera passes the garden's ground cover at 10 to 40 metres. Its
 
 The Creek showcase at `http://localhost:6183/examples/?demo=creek&bench`, on a MacBook Pro M5 Max with 32 GB of memory and a metal-3 GPU on WebGPU, in Orca's embedded Chromium, at High with the frame-budget governor off and a render scale of 1, at 954 x 800 pixels. Each run held the camera through the auto route's seek to the pass, switched it to Manual, and stepped it 0.05 m five times. Every frame was read with the inspector's `capture`, with the engine paused and unpaused for one frame a step so that the wind advanced a frame, not a capture's wait. The runs shared the machine with other work at a one-minute load average of 3 to 8.
 
-Per-frame PSNR of the 10 to 15 metre pass, in decibels. The sprig crop is 110 x 80 pixels of the back shrub's cut-out leaves; the body crop is 90 x 70 pixels of an opaque shrub's body.
+Per-frame PSNR of the 10 to 15 meter pass, in decibels. The sprig crop is 110 x 80 pixels of the back shrub's cut-out leaves; the body crop is 90 x 70 pixels of an opaque shrub's body.
 
 | Measure | Masked cutoff | Blended | Device and browser |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ Other options, measured the same way at the pass. The thinning, coverage, hash a
 
 ## Look
 
-The blended tufts keep the shrubs' density and colour, and soften a leaf's edge rather than cutting it whole. The mask's edges read harder, which is why the blend was not taken for the trees: their cards cover many pixels, where the mask holds well and a blended crown would cost order-independent transparency over every leaf. The blended tufts cast no shadow of their own: a blended caster would draw each card's whole quad, and its square shadow reads worse than none. The bodies keep their shadows.
+The blended tufts keep the shrubs' density and color, and soften a leaf's edge rather than cutting it whole. The mask's edges read harder, which is why the blend was not taken for the trees: their cards cover many pixels, where the mask holds well and a blended crown would cost order-independent transparency over every leaf. The blended tufts cast no shadow of their own: a blended caster would draw each card's whole quad, and its square shadow reads worse than none. The bodies keep their shadows.
 
 ## Decision
 
