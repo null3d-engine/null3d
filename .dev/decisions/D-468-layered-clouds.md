@@ -87,6 +87,10 @@ costs nothing, because the history settles. Drifting layered clouds cost 4.34 ms
 3.99 ms behind a wall and 4.66 ms for the sea, close to the turning figures: the flat clouds'
 quarter-pixel saving does not reach the layered march.
 
+The tower model has since gained a per-cycle identity, a birth and death footprint, the pulsed lobe
+carve and a still shape with a separately rising detail. The figures above predate those changes.
+Re-measure them with `cloud-cost.spec.ts` before a release quotes them again.
+
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
@@ -96,15 +100,17 @@ settled view by 0.401 levels on WebGPU and 0.369 on WebGL2.
 ## Look
 
 The layered clouds give the sky real height. The camera can stand under, inside or over a layer, and
-a deck can lie below it. Towers rise, stand and decay on their own clocks, and an old storm tower
-spreads an anvil. The earth's shadow climbs the towers after sunset, and the air hazes each cloud
-toward the sky's own color.
+a deck can lie below it. Towers rise, stand and fray on their own clocks: each life replaces the
+last with a new tower, the tower's surface breaks into lobes that pulse over a few seconds, and an
+old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
+and the air hazes each cloud toward the sky's own color.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
 
 The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` and
-`clouds-layers-planes-ground` keep the new clouds' pictures.
+`clouds-layers-planes-ground` keep the new clouds' pictures. The `demo-sea-of-cloud` picture changes
+with the demo's camera, grade, layers and tower model, so its reference is redrawn with theirs.
 
 ## Decision
 
@@ -124,15 +130,23 @@ The picture tests `clouds-layers`, `clouds-layers-sea`, `clouds-layers-planes` a
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
 - **The towers.** A grid of cells over the ground holds the towers. Each cell holds one by the
-  layer's `towers` share, on a clock of its own. It grows over 45% of its life, stands, and decays
-  over the last 30%. The noise erodes each tower's column, so its sides and top billow. An old storm
-  tower's top spreads into an anvil.
+  layer's `towers` share, on a clock of its own. A tower grows over 45% of its life, stands, and
+  frays over the last 20%. Each life brings a new tower to the cell, with its own place, width and
+  height, so a dead tower is replaced instead of regrowing in place, and its footprint fades in at
+  birth and out at death. Its surface breaks into lobes from the field's billow channel, and the
+  life pulses that carve three times, so the lobes swell and fray over a few seconds. The noise
+  erodes the column, so its sides and top billow. An old storm tower's top spreads into an anvil
+  whose spread stays inside its cell.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
   quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
   history along the place's x and z by the wind at the dominant layer's height, measured from the
-  camera, so the old frames line up with the clouds. The march runs in every frame while the
-  clouds move, at about the turning figure.
+  camera, so the old frames line up with the clouds. A still view keeps four frames while the boil
+  or the towers move, because the history cannot reproject their shape change. Where this frame's
+  opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
+  is born or dies does not trail. The boil counts toward a sky map's redraw, so a map does not
+  freeze while only the detail moves. The march runs in every frame while the clouds move, at about
+  the turning figure.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
