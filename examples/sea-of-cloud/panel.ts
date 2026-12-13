@@ -237,7 +237,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 3000, label: 'sea' },
 				{ at: 6000, label: 'high' },
 			],
-			tip: 'The height of the camera above the ground. Higher sees more of the sea below.',
+			tip: 'The height of the camera above the ground. Higher sees more of the sea below; at night the view rises on its own, to look down on the tops that the moon lights.',
 		}),
 		sliderGroup('wind', 'Cloud speed', {
 			min: 0,
