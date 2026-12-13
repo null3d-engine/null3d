@@ -3,8 +3,11 @@
 // builds the sky and runs the clock on them (./sketch.ts).
 import type { CloudLayer, TimeOfDayOptions } from '@null3d/engine';
 
-/** The sun's path turned about +Y, so that it sets a little right of the view's middle. */
-export const DAY: TimeOfDayOptions = { heading: -0.25, model: 'physical' };
+/**
+ * The sun's path turned about +Y, so that it sets about thirty degrees right of the view's middle
+ * and stays out of the frame, as the reference's sun does.
+ */
+export const DAY: TimeOfDayOptions = { heading: -0.55, model: 'physical' };
 /** Where the camera stands, in the scene's units. The sky's altitude lifts it over the sea. */
 export const EYE = [0, 0, 0] as const;
 /**
@@ -39,6 +42,18 @@ export const DUSK_STOPS = 3.5;
 export const NIGHT_STOPS = 1;
 /** Seconds between two posts of the panel while its hour moves by itself. */
 export const PANEL_EVERY = 0.5;
+/**
+ * How much higher the view stands at night, in meters. The day looks up at the cloud's dark
+ * underside from below its base; the moonlit tops are only in view from above them, so the view
+ * rises as night falls.
+ */
+export const NIGHT_LIFT = 4000;
+/**
+ * What the demo multiplies the physical moon's light by. The model's moon leaves the tops too dark
+ * to read at the exposure that keeps the sky dark; this lifts the tops into view while the sky
+ * stays near black.
+ */
+export const NIGHT_MOON = 2;
 
 /** The sea's depth above its base, in meters: the camera stands at its top. */
 const SEA_DEPTH = 500;
