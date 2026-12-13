@@ -4,7 +4,8 @@
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
 //! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
 //! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
-//! may hold one, a cluster of thermals that grow, stand, fray and are replaced on their own clocks.
+//! may hold one, a tower whose surface breaks into lobes as it grows, stands, frays and is
+//! replaced on its own clock.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera

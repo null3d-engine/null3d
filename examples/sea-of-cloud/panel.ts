@@ -115,7 +115,7 @@ export function cloudSettings(clock: CloudClock, state: CloudControls, out: Clou
 	out.clouds.growth = state.growth * 2;
 	sea.coverage = math.clamp(state.cover * 0.06 * thin, 0.02, 1);
 	sea.size = SEA_SIZE * state.size;
-	towers.coverage = math.clamp((0.05 + state.cover * 0.4) * thin, 0, 1);
+	towers.coverage = math.clamp((0.15 + state.cover * 0.5) * thin, 0, 1);
 	towers.size = TOWER_SIZE * state.size;
 }
 

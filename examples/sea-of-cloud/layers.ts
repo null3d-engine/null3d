@@ -43,7 +43,7 @@ export const PANEL_EVERY = 0.5;
 /** The sea's depth above its base, in meters: the camera stands at its top. */
 const SEA_DEPTH = 500;
 /** The cumulus body's depth above its base, in meters. */
-const TOWER_DEPTH = 1400;
+const TOWER_DEPTH = 400;
 
 /** A layer with the depth, cover and size that the scene sets. */
 export type SizedLayer = CloudLayer & { thickness: number; coverage: number; size: number };
@@ -63,8 +63,8 @@ export const towers = {
 	kind: 'cumulus',
 	base: 2500,
 	thickness: TOWER_DEPTH,
-	coverage: 0.35,
-	towers: 0.4,
+	coverage: 0.45,
+	towers: 0.7,
 	top: 7500,
 	lifetime: 1800,
 	size: 2400,

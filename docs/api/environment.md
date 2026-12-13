@@ -240,9 +240,9 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer |
 | `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
-| `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, which is a cluster of thermals |
+| `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
 | `top` | 0 to 15,000 m | Cumulus 4,500, cumulonimbus 11,000, the others the body's top | The height of the tallest towers. A storm tower's top spreads into an anvil |
-| `lifetime` | 60 to 14,400 s | Cumulonimbus 5,400, the others 1,500 | A thermal's mean life in seconds of `time`: it grows, stands, frays and is replaced |
+| `lifetime` | 60 to 14,400 s | Cumulonimbus 5,400, the others 1,500 | A tower's mean life in seconds of `time`: it grows, stands, frays and is replaced |
 | `opacity` | 0 to 1 | Cirrus 0.5, the others 1 | A sheet's opacity |
 
 These settings apply to every layer:
@@ -252,7 +252,7 @@ These settings apply to every layer:
 | `wind` | 0 to 100 m/s | 5 | The wind's speed at the ground. Higher layers drift faster, up to twice as fast at 10 km |
 | `windDirection` | 0 to 360 degrees | 90 | The direction that the wind blows toward: 0 toward -Z, 90 toward +X |
 | `boil` | 0 to 4 | 1 | How fast the fine detail churns, apart from the drift |
-| `growth` | 0 to 4 | 1 | The factor of the thermals' clock. 0 holds every thermal as it is |
+| `growth` | 0 to 4 | 1 | The factor of the towers' clock. 0 holds every tower as it is |
 | `seed` | 0 to 4,095, a whole number | 0 | Places the pattern and the towers. Another seed gives another sky |
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.

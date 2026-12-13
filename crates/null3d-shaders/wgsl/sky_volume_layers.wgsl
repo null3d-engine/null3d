@@ -179,12 +179,12 @@ fn sphere_hits(origin: vec3f, d: vec3f, radius: f32) -> vec2f {
 
 /// How far the tower of layer `i` raises its top above the body at `across`, a place across the
 /// ground relative to the camera in kilometres, at height `h`: in `x` the tower's height there in
-/// kilometres, 0 outside it, and in `y` how far inside its footprint the place stands, from 0 at
-/// its edge to 1 at its middle.
-fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
+/// kilometres, 0 outside it, in `y` how far inside its footprint the place stands, from 0 at its
+/// edge to 1 at its middle, and in `z` the life's phase, which the lobes pulse on.
+fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     let towers = values.cloud_layers[i].shape.w;
     if towers <= 0.0 {
-        return vec2f(0.0);
+        return vec3f(0.0);
     }
     let heights = values.cloud_layers[i].heights;
     let cells = values.cloud_layers[i].cells;
@@ -196,7 +196,7 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
     let seed = u32(values.layered.w) * 4u + i;
     let hash = pcg3d(vec3u(cell, seed));
     if to_unit(hash.x) >= towers {
-        return vec2f(0.0);
+        return vec3f(0.0);
     }
     let more = pcg3d(hash);
     let anvil = values.cloud_layers[i].profile.w;
@@ -210,12 +210,13 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
     // cycle, so a dead tower is replaced instead of regrowing in place.
     let birth = pcg3d(vec3u(cell, seed ^ (cycle * 0x9e3779b9u)));
     let center = vec2f(0.5) + (vec2f(to_unit(birth.x), to_unit(birth.y)) - 0.5) * 0.6;
-    // A storm tower's column is narrower, so its anvil stays inside its cell.
-    let radius = (0.18 + 0.1 * to_unit(birth.z)) / (1.0 + anvil);
+    let edge = min(min(center.x, 1.0 - center.x), min(center.y, 1.0 - center.y));
+    // The tower fills its cell, and a storm tower's column is narrower so its anvil stays inside.
+    let radius = min((0.3 + 0.12 * to_unit(birth.z)) / (1.0 + anvil), edge * 0.95);
     let grown = smoothstep(0.0, 0.45, life) * (1.0 - smoothstep(0.8, 1.0, life));
     let tall = (heights.z - heights.y) * grown * (0.55 + 0.45 * to_unit(birth.x ^ birth.y));
     if tall <= 0.0 {
-        return vec2f(0.0);
+        return vec3f(0.0);
     }
     // An old storm tower's top spreads into an anvil with a flat top.
     let up = clamp((h - heights.y) / tall, 0.0, 1.0);
@@ -225,9 +226,10 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec2f {
     let dome = sqrt(max(1.0 - off * off, 0.0));
     let top = select(dome, 1.0, spread > 1.01 && off < 1.0);
     // The footprint fades in at birth and out as the life ends, so a new tower swells from nothing
-    // and an old one frays instead of popping.
+    // and an old one frays instead of popping. The phase carries the cell's own beat for the lobes,
+    // and it stays continuous through the life's wrap.
     let born = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life));
-    return vec2f(tall * top, (1.0 - smoothstep(0.3, 1.0, off)) * born);
+    return vec3f(tall * top, (1.0 - smoothstep(0.3, 1.0, off)) * born, life + to_unit(hash.z));
 }
 
 /// The coverage field of layer `i` at `across`, from 0 to 1, read where its texels match
@@ -277,9 +279,11 @@ fn layer_density(
     // another's cloud, so the deck's share of the view rises with the distance.
     let weather = weather_at(i, across, footprint);
     let graze = smoothstep(GRAZE_NEAR, GRAZE_FAR, distance);
-    // The billow channel carves a tower's surface into rounded medium lobes, so its top and sides
-    // break into cauliflower heads rather than one smooth dome.
-    let lobes = 0.5 + 0.5 * smoothstep(0.35, 0.65, n.b * 0.7 + n.g * 0.3);
+    // The billow channel carves a tower's surface into rounded medium lobes, and the tower's life
+    // pulses that carving three times, so each lobe swells and frays over a few seconds rather
+    // than only drifting with the wind.
+    let pulse = 0.5 + 0.5 * sin(6.283185 * 3.0 * tower.z);
+    let lobes = 0.5 + 0.5 * smoothstep(0.3, 0.7, n.b * 0.7 + n.g * 0.3 + 0.18 * (pulse - 0.5));
     let cover = max(
         max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER * lobes),
         min(heights.w * (1.0 + GRAZE_COVER * graze), 1.0),
