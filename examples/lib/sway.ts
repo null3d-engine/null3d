@@ -525,6 +525,15 @@ export interface SwayMaterialOptions {
 	/** True cuts the surface, and its shadow, where the map's alpha is under one half. */
 	readonly cutout?: boolean;
 	/**
+	 * True draws a cut-out part blended, with no depth write, instead of testing its alpha at the
+	 * cutoff. A small plant's cards cover few pixels, where a mask's cut edge flickers as the
+	 * camera moves across it; the blend fades each pixel by the alpha that its map's mip level
+	 * filters there, so the crown holds steady. A blended part draws every card at every distance,
+	 * and none of its cards thins. Its cards cast a solid card where its batch casts shadows, since
+	 * a shadow map holds one depth for each pixel; give a blended part's batch no shadows.
+	 */
+	readonly blended?: boolean;
+	/**
 	 * Where each vertex's weight comes from: its height over `height` in the mesh's own units, or
 	 * the second texture coordinates, whose u is the weight from 0 at the root to 1 at the tips and
 	 * whose v is the branch's phase as a share of a turn.
@@ -599,7 +608,10 @@ export function createSway(
 			roughness: settings.roughness ?? 0.85,
 			vertexColors: settings.vertexColors ?? true,
 			doubleSided: true,
-			...(settings.cutout && { alphaMode: 'mask' as const, alphaCutoff: 0.5 }),
+			...(settings.cutout &&
+				(settings.blended
+					? { alphaMode: 'blend' as const, depthWrite: false, forceSinglePass: true }
+					: { alphaMode: 'mask' as const, alphaCutoff: 0.5 })),
 			swayDistance,
 			textures: {
 				colorMap: settings.map ?? white,

@@ -123,10 +123,11 @@ export function standPart(
 	part: Part,
 	stands: readonly Stand[],
 	material: Material,
+	shadows = true,
 ): InstanceBatch {
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material,
-		castShadows: true,
+		castShadows: shadows,
 		receiveShadows: true,
 	});
 	stands.forEach((stand, row) => {
@@ -161,15 +162,23 @@ export interface SwayLook {
 
 /**
  * The wind material of a part, which draws the part's own textures and bends it by the weight in its
- * second texture coordinates. A cutout part draws its texture's alpha as a masked, two-sided card.
+ * second texture coordinates. A cutout part draws its texture's alpha as a two-sided card, masked at
+ * the cutoff or, where `blended`, blended by the alpha that its map's mip level filters.
  */
-export function swayingPart(sway: Sway, part: Part, look: SwayLook, cutout: boolean): Material {
+export function swayingPart(
+	sway: Sway,
+	part: Part,
+	look: SwayLook,
+	cutout: boolean,
+	blended = false,
+): Material {
 	return sway.material({
 		...(part.maps.map && { map: part.maps.map }),
 		...(part.maps.normalMap && { normalMap: part.maps.normalMap }),
 		// The scripts pack the occlusion with the metalness and roughness, in one texture.
 		...(part.maps.metalnessRoughnessMap && { ormMap: part.maps.metalnessRoughnessMap }),
 		...(cutout && { cutout: true }),
+		...(cutout && blended && { blended: true }),
 		weight: 'uv1',
 		...look,
 		// The file's own node scale is part of each copy's scale, so perSize divides it out and

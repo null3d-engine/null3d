@@ -173,9 +173,9 @@ export function createPlants(
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/** One batch of a part over the spots that stand it. */
-	const stand = (part: Part, spots: readonly Spot[], material: Material) => {
+	const stand = (part: Part, spots: readonly Spot[], material: Material, shadows = true) => {
 		if (spots.length === 0) return;
-		const batch = standPart(ctx, part, spots, material);
+		const batch = standPart(ctx, part, spots, material, shadows);
 		batch.markDirty();
 	};
 	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
@@ -184,11 +184,12 @@ export function createPlants(
 		spots: readonly Spot[],
 		material: Material,
 		colorOf: (spot: Spot) => readonly number[],
+		shadows = true,
 	) => {
 		if (spots.length === 0) return;
 		const batch = ctx.scene.createInstances(part.mesh, spots.length, {
 			material,
-			castShadows: true,
+			castShadows: shadows,
 			receiveShadows: true,
 			colors: true,
 		});
@@ -242,24 +243,34 @@ export function createPlants(
 		}
 		if (kind === 'clipped-shrub') {
 			// The clipped shrubs take a cool grey tint over their own dark map: darker than the
-			// model draws and a little toward green, as the concept's clipped shrubs read.
+			// model draws and a little toward green, as the concept's clipped shrubs read. Their
+			// tufts blend, as the garden's ground cover does: the shrubs stand far from the camera
+			// and their cut-out leaves cover few pixels, where a masked edge flickers as the camera
+			// moves. A blended tuft draws every card, so it keeps no card levels of its own, and it
+			// casts no shadow of its own, since a blended caster would draw each card's whole quad.
 			parts.forEach((part, k) => {
 				tinted(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
 					() => [0.7, 0.69, 0.74],
+					k === 0,
 				);
 			});
 			continue;
 		}
 		if (GARDEN_PLANTS.includes(kind)) {
-			// The garden's plants carry their own colors: a body, and tufts cut from their cards.
+			// The garden's plants carry their own colors: an opaque body, and tufts cut from their
+			// cards. The tufts blend rather than test a cutoff: the shrubs' cut-out leaves cover a
+			// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
+			// They draw every card, so the ground cover keeps no card levels; the trees keep theirs.
+			// They cast no shadow of their own, where a blended caster would draw each whole card.
 			parts.forEach((part, k) => {
 				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
+					k === 0,
 				);
 			});
 			continue;
