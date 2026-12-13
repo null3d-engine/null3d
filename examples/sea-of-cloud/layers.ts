@@ -89,8 +89,8 @@ export const LAYERS = [sea, towers];
 
 /** The day's grade: the reference's soft, low-saturation pastels, with a warm high side. */
 export const DAY_GRADE: GradingSettings = {
-	lift: [0.28, 0.28, 0.31],
-	gamma: [1.26, 1.26, 1.24],
+	lift: [0.33, 0.33, 0.36],
+	gamma: [1.24, 1.24, 1.23],
 	gain: [1, 1, 1],
 	saturation: 0.62,
 	splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.35 },
