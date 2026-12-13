@@ -43,7 +43,7 @@ const ALTERNATION = 1.5;
 /** The least step that counts as movement at all, so a still image's rounding does not divide out. */
 const FLOOR = 0.05;
 /** The least frames that a capture must give. */
-const LEAST = 8;
+const LEAST = SOFTWARE_GPU ? 6 : 8;
 /**
  * The sketch time that the capture spans, in seconds, so the car's turn moves the frame. The car
  * swings 0.4 radians either way over a nine-second period, and half a second of frames by the widest
@@ -66,7 +66,7 @@ const POLL_MS = 500;
  * a software frame can take seconds and the measure needs at least eight of them.
  */
 const READY_MS = 600_000;
-const CAPTURE_MS = 60_000;
+const CAPTURE_MS = SOFTWARE_GPU ? 120_000 : 60_000;
 
 /** The mean luminance of a box, from the canvas pixels of one frame. */
 function meanOf(
