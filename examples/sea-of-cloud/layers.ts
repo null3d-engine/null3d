@@ -1,7 +1,7 @@
 // The sea-of-cloud demo's scene: two cloud layers at their real heights above the ground, the sun's
 // path, the camera's place and look, and the steps and budget that each preset takes. The sketch
 // builds the sky and runs the clock on them (./sketch.ts).
-import type { CloudLayer, TimeOfDayOptions } from '@null3d/engine';
+import type { CloudLayer, GradingSettings, Quality, TimeOfDayOptions } from '@null3d/engine';
 
 /**
  * The sun's path turned about +Y, so that it sets about thirty degrees right of the view's middle
@@ -86,3 +86,52 @@ export const towers = {
 } satisfies CloudLayer as SizedLayer;
 /** The two layers in the engine's order: the sea and its towers. */
 export const LAYERS = [sea, towers];
+
+/** The day's grade: the reference's soft, low-saturation pastels, with a warm high side. */
+export const DAY_GRADE: GradingSettings = {
+	lift: [0.28, 0.28, 0.31],
+	gamma: [1.26, 1.26, 1.24],
+	gain: [1, 1, 1],
+	saturation: 0.62,
+	splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.35 },
+};
+/**
+ * The night's grade: a low floor and a cooler split tone keep the sky dark and the moonlight cool,
+ * and the gain lifts the moonlit tops clear of it.
+ */
+export const NIGHT_GRADE: GradingSettings = {
+	lift: [0.02, 0.02, 0.035],
+	gamma: [1.06, 1.06, 1.06],
+	gain: [1.1, 1.1, 1.14],
+	saturation: 0.6,
+	splitToning: { shadows: '#6a7488', highlights: '#c8d8ff', balance: 0.1, strength: 0.3 },
+};
+
+/**
+ * Sets the cloud steps that each preset draws and the clouds' frame budget, and keeps them in step
+ * with the governor's scale. Low and Medium draw the flat layers, and WebGL2 stops at Medium, so the
+ * demo asks for the physical sky's march on every preset: a phone at Low would otherwise draw the
+ * analytic sky's smooth slab instead of a sea of cloud. The budget lets the governor cut the steps
+ * before it lowers the render scale.
+ */
+export function applyCloudBudget(quality: Quality): void {
+	let share = 1;
+	const fit = () => {
+		const cloudSteps = Math.round(CLOUD_STEPS[quality.preset] * share);
+		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
+			quality.set({ cloudSteps, physicalSky: true });
+	};
+	quality.setBudget({
+		name: 'clouds',
+		ms: CLOUD_MS,
+		min: CLOUD_FLOOR,
+		onScale: (scale) => {
+			share = scale;
+			fit();
+		},
+	});
+	quality.onChange(fit);
+	// The first frame needs the settings at once: an `onChange` comes only from a later change of
+	// preset, and a page at Low would draw its planes until then.
+	fit();
+}

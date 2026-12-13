@@ -10,13 +10,13 @@
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {
-	CLOUD_FLOOR,
-	CLOUD_MS,
-	CLOUD_STEPS,
+	applyCloudBudget,
 	DAY,
+	DAY_GRADE,
 	DUSK_STOPS,
 	EYE,
 	LAYERS,
+	NIGHT_GRADE,
 	NIGHT_LIFT,
 	NIGHT_MOON,
 	NIGHT_STOPS,
@@ -44,47 +44,8 @@ const START_STATE: CloudControls =
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
-	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the physical
-	// sky's march, so it asks for both on every preset, with the steps of the preset that runs: a
-	// phone at Low would otherwise draw the analytic sky's smooth slab instead of a sea of cloud.
-	// The clouds' budget lets the frame-budget governor cut the steps before it lowers the render
-	// scale, and hold mode keeps them whole.
-	let share = 1;
-	const fitClouds = () => {
-		const cloudSteps = Math.round(CLOUD_STEPS[quality.preset] * share);
-		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
-			quality.set({ cloudSteps, physicalSky: true });
-	};
-	quality.setBudget({
-		name: 'clouds',
-		ms: CLOUD_MS,
-		min: CLOUD_FLOOR,
-		onScale: (scale) => {
-			share = scale;
-			fitClouds();
-		},
-	});
-	quality.onChange(fitClouds);
-	// The first frame needs the settings at once: an `onChange` comes only from a later change of
-	// preset, and a page at Low would draw its planes until then.
-	fitClouds();
-	const dayGrade = {
-		lift: [0.28, 0.28, 0.31] as const,
-		gamma: [1.26, 1.26, 1.24] as const,
-		gain: [1, 1, 1] as const,
-		saturation: 0.62,
-		splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.35 },
-	};
-	// Night keeps the sky dark and the moonlight cool: a low floor, a cooler split tone, and no
-	// warm sun on the cloud tops. The gain is what lifts the moonlit tops clear of the sky.
-	const nightGrade = {
-		lift: [0.02, 0.02, 0.035] as const,
-		gamma: [1.06, 1.06, 1.06] as const,
-		gain: [1.1, 1.1, 1.14] as const,
-		saturation: 0.6,
-		splitToning: { shadows: '#6a7488', highlights: '#c8d8ff', balance: 0.1, strength: 0.3 },
-	};
-	post.set({ bloom: false, vignette: false, grading: dayGrade });
+	applyCloudBudget(quality);
+	post.set({ bloom: false, vignette: false, grading: DAY_GRADE });
 	const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
@@ -166,7 +127,7 @@ export default defineSketch(async (ctx) => {
 			const wantNightGrade = night > 0.5;
 			if (wantNightGrade !== nightGraded) {
 				nightGraded = wantNightGrade;
-				post.set({ grading: nightGraded ? nightGrade : dayGrade });
+				post.set({ grading: nightGraded ? NIGHT_GRADE : DAY_GRADE });
 			}
 			// As night falls the view rises above the tops and looks down on them, so the moon's
 			// light shows on the faces that the camera sees.
