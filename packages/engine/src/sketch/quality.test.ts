@@ -282,6 +282,20 @@ describe('SketchQuality.lower', () => {
 		expect(quality.takeRestart()).toBe(true);
 	});
 
+	it('treats a restoration as a preset switch without a choice, so a trial can go back', async () => {
+		const { quality, applied, settled } = medium({
+			preset: 'high',
+			settings: presetSettings('high'),
+		});
+		await quality.lower(undefined, 'medium');
+		expect(quality.preset).toBe('medium');
+		await quality.restore(undefined, 'high');
+		expect(quality.preset).toBe('high');
+		expect(quality.settings).toEqual(presetSettings('high'));
+		expect(applied.at(-1)?.choice).toBeUndefined();
+		expect(settled.count).toBe(2);
+	});
+
 	it('keeps the settings that the sketch chose itself and those of the page', async () => {
 		const { quality, changes } = medium({
 			options: { maxPixelRatio: 1 },
@@ -396,7 +410,7 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.preset).toBe('low');
 		expect(quality.settings).toEqual(fromMedium('low'));
 		expect(Object.keys(quality.settings)).toEqual([...SKETCH_SETTINGS]);
-		expect(applied.at(-1)).toEqual({ preset: 'low', settings: fromMedium('low') });
+		expect(applied.at(-1)).toEqual({ preset: 'low', settings: fromMedium('low'), choice: 'low' });
 		// Low and Medium share the highest render scale, following of moving casters, the far
 		// characters' update interval, cascade blend, software occlusion culling, governor and the
 		// shadow maps' level threshold, and on WebGPU the ambient occlusion scale, contact shadow
@@ -445,10 +459,11 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.preset).toBe('low');
 	});
 
-	it('resolves at once and notes no change when the preset and its settings stay the same', async () => {
+	it('keeps a pick of the preset that already runs as the visitor choice, without a new frame', async () => {
 		const { quality, applied, settled } = medium({ highest: 'medium' });
 		await quality.setPreset('high');
-		expect(applied).toEqual([]);
+		// High caps to Medium, which already runs: no setting changes, but the pick is kept.
+		expect(applied).toEqual([{ preset: 'medium', settings: MEDIUM, choice: 'medium' }]);
 		expect(settled.count).toBe(0);
 		expect(quality.takeRestart()).toBe(false);
 		expect(quality.takeChange()).toBe(NO_CHANGE);

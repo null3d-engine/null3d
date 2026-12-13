@@ -108,10 +108,12 @@ Device hints only suggest a preset. A laptop with a weak GPU and a desktop with 
 
 1. The sketch's setup runs at the chosen preset and builds its scene. `createEngine` resolves.
 2. The engine draws the first frame, with every pipeline built, and play starts: the sketch's `onUpdate`, its input and its animations run as usual.
-3. The engine waits until the GPU has finished the first frame and draws at play's rate, for up to 4 seconds. Then, for a moment, it measures two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
-4. When that rate misses the target, the engine lowers the preset by one, waits for the new preset's first frame, and measures again. It stops at a preset that holds the target, or at Low. A rate under a quarter of the target is far below it: the engine then lowers the preset straight to Low, and measures Low.
+3. The engine waits for the scene to settle: nothing loads, uploads or builds for a short quiet time. It then warms the settled scene up for about 3 seconds, so the setup's own slow frames and the first frames after it never fall inside a measurement. Then it measures a sustained window of two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
+4. When that rate misses the target, the engine lowers the preset by one step, waits for the new preset's first frame, and measures the same sustained window again. A check lowers at most one step from the preset that it started with, so one check never falls from High to Low. When the lighter preset does not gain at least 10% more frames per second, the step cost picture quality for no gain: the engine takes it back, and stops lowering for this start. A step that gains that much is kept.
 
    The sketch's `quality.onChange` handlers hear of each lighter preset in the next frame. A setting that the sketch changed with `quality.set` keeps its value on the lighter preset. The lighter preset also gives the anti-aliasing mode, which the device moves its canvas to before it draws that preset's first frame. Every other setting that a device fixes at start keeps the value it started with.
+
+   On a desktop with core WebGPU, a High that holds the target comfortably (within 2% of it) trials Ultra. Ultra is kept, and stored, only when it holds the target through the same window. Otherwise the engine takes High back and stops. The trial never goes above a preset that the visitor picked, and phones and tablets never trial a heavier preset.
 5. The check ends, and `engine.presetChecked` resolves. The [frame-budget governor](#the-frame-budget-governor) waits until then, so the check measures each preset at the full render scale.
 
 The viewer sees the scene from its first frame, so a lighter preset applies in front of the viewer. A sketch that asks for a preset itself with `quality.setPreset` while the check runs ends the check. The sketch's choice then stands, and `engine.mode.presetCheck` stays null.
@@ -147,7 +149,7 @@ Until the engine has measured the display's rate, the target is 60, or the optio
 
 The preset check starts its target at the display's rate that the engine measured before the check's first frame. It never lowers its target during the check. A GPU that falls behind slows the frame callbacks, so the rate measured under the check's own load can read as a slower display. On a Galaxy Tab A9 Plus with a 90 Hz display, that rate read 30 to 45 while the [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) drew.
 
-The engine checks only a preset that it chose itself, when a lighter preset exists. A preset that the page names, the `?preset=` switch, and hold mode skip the check. So does Low, as on phones. The check takes at least three quarters of a second for each preset that it measures.
+The engine checks only a preset that it chose itself, when a lighter preset exists. A preset that the page names, the `?preset=` switch, hold mode, and a preset that the visitor picked in the sketch's controls skip the check. So does Low, as on phones. The check measures the scene's steady frames, not its setup: it waits for the scene to settle, warms it up for about 3 seconds, and measures a sustained window of about 1.5 seconds at each preset.
 
 During play, neither `createEngine` nor the first frame waits for it. Before play, `createEngine` waits for it, so keep the loading screen until `createEngine` has resolved and `engine.firstFrame` has too.
 
@@ -155,10 +157,12 @@ During play, neither `createEngine` nor the first frame waits for it. Before pla
 
 The engine stores the check's result in the page's `localStorage`, one for each sketch module ([check-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/check-store.ts)). A later start of the sketch in the same browser on the same device takes that result and skips the check. [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. Its setup already runs at the preset that the check chose, so it plays at that preset from its first frame, and `engine.presetChecked` resolves with `createEngine`.
 
+A result that held the preset that the engine chose applies at once. A result that lowered the preset applies only after a second start measured the same lowering. The first lowering starts a new check on the next start, so one slow or loaded start, such as another tab that draws or a shader build, cannot hold the device at a lower preset for a week.
+
 <details>
 <summary>Technical details: first and repeat visit times</summary>
 
-In the engine's warm-up time test on an 11-inch iPad Pro, the check took about a second for each preset that it measured. With the check before play, the benchmark scenes and demos there showed their first frame after 1 to 2.4 seconds on a first visit. A repeat visit took 0.25 to 0.52 seconds.
+The check waits for the scene to settle, then warms up for 3 seconds and measures a 1.5 second window for each preset. A first visit therefore spends several seconds in the check before play, and a repeat visit with a stored result starts at once.
 
 </details>
 
@@ -175,7 +179,9 @@ Otherwise the engine measures again and stores the new result. It stores no resu
 
 When the browser refuses the storage, each start measures. The `?check=fresh` switch makes the engine measure again too.
 
-The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. The next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
+A preset that the visitor picks in the sketch's controls, through `quality.setPreset`, is kept as that visitor's choice for the sketch, in the same storage, and capped by the GPU path's highest preset. The next start runs that preset from its setup, and the check never measures it: the visitor's choice stands. A crashed start can still lower it, as it lowers any named preset. Picking another preset replaces the choice, and the choice has no expiry. The page's `preset` option and the `?preset=` switch win over it, and `?check=fresh` measures the engine's own choice again.
+
+The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. A first such lowering is not reused: the next start checks the preset again. A second start that measures the same lowering confirms it. From then on the next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
 
 The check measures the scene from its first frame. So build the first view in the setup, and load its textures there: the check waits while textures upload. A scene that the setup leaves empty passes the check on any GPU.
 
@@ -466,11 +472,11 @@ Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
-The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns the sun's shadows and bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier.
+The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 
-The engine applies the shadow and bloom cuts to its own drawing. While the tier applies, every directional light draws no shadow. Bloom stays off even when `post.set` turns it on.
+The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
 <details>
 <summary>Technical details: the measurements behind the tier</summary>
@@ -479,7 +485,7 @@ On a Galaxy Tab S8, the four cuts took a scene from 4.5 to 5.3 frames a second t
 
 </details>
 
-The tier changes live settings that a sketch can read. These are `minRenderScale`, `castShadows`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
+The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
 
 A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 

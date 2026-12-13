@@ -15,6 +15,7 @@ import {
 	presetCapped,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
+	visitorPreset,
 	withinTier,
 } from './chooser';
 import type { QualityPreset } from './presets';
@@ -164,6 +165,20 @@ describe('choosePreset', () => {
 		];
 		for (const [name, device, tier, preset] of cases)
 			expect([name, choosePreset(request({ hints: device }), tier)]).toEqual([name, preset]);
+	});
+});
+
+describe('visitorPreset', () => {
+	it('leaves the engine choice alone when the visitor picked nothing', () => {
+		expect(visitorPreset(undefined, 'webgpu', 0)).toBeUndefined();
+	});
+
+	it('caps the visitor pick by the GPU path, and lowers it after crashed starts', () => {
+		expect(visitorPreset('ultra', 'webgpu', 0)).toBe('ultra');
+		expect(visitorPreset('ultra', 'webgl2', 0)).toBe('medium');
+		expect(visitorPreset('high', 'webgpu', 1)).toBe('medium');
+		expect(visitorPreset('high', 'webgpu', 2)).toBe('low');
+		expect(visitorPreset('low', 'webgpu', 0)).toBe('low');
 	});
 });
 

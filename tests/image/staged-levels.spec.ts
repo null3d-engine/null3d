@@ -83,7 +83,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 			await gate;
 			await route.continue();
 		});
-		await page.goto(`staged-levels.html?gpu=${gpu}`);
+		await page.goto(`staged-levels.html?gpu=${gpu}&preset=high`);
 		await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 		expect(held).toBeGreaterThan(0);
 		release?.();
@@ -108,7 +108,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await gate;
 			await route.continue();
 		});
-		await page.goto(`staged-levels.html?gpu=${gpu}&far`);
+		await page.goto(`staged-levels.html?gpu=${gpu}&preset=high&far`);
 		await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 		release?.();
 		const far = await pageResult<StagedResult>(page, 180_000);
@@ -143,7 +143,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await gate;
 			await route.continue();
 		});
-		await page.goto(`staged-levels.html?gpu=${gpu}&near`);
+		await page.goto(`staged-levels.html?gpu=${gpu}&preset=high&near`);
 		await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 		release?.();
 		const result = await pageResult<StagedResult>(page, 180_000);
@@ -196,7 +196,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 			await gate;
 			await route.continue();
 		});
-		await page.goto(`staged-levels.html?gpu=${gpu}&clusters&direct=off`);
+		await page.goto(`staged-levels.html?gpu=${gpu}&preset=high&clusters&direct=off`);
 		await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 		release?.();
 		const result = await pageResult<StagedResult>(page, 180_000);
@@ -220,7 +220,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await gate;
 			await route.continue();
 		});
-		await page.goto(`staged-levels.html?gpu=${gpu}&clusters&far&direct=off`);
+		await page.goto(`staged-levels.html?gpu=${gpu}&preset=high&clusters&far&direct=off`);
 		await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 		release?.();
 		const far = await pageResult<StagedResult>(page, 180_000);
@@ -242,7 +242,7 @@ test("staged-bands draw the file's band first, and a band limit downloads none",
 	page.on('request', (request) => {
 		if (BAND_FILE.test(request.url())) asked.add(request.url());
 	});
-	await page.goto('staged-levels.html?gpu=webgpu&clusters&max=1&direct=off');
+	await page.goto('staged-levels.html?gpu=webgpu&preset=high&clusters&max=1&direct=off');
 	await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 	const limited = await pageResult<StagedResult>(page, 120_000);
 	expect(limited.failures).toEqual([]);
@@ -266,7 +266,7 @@ test("staged-levels draws the file's own level first, and a level limit download
 		await gate;
 		await route.continue();
 	});
-	await page.goto('staged-levels.html?gpu=webgpu');
+	await page.goto('staged-levels.html?gpu=webgpu&preset=high');
 	await page.waitForFunction(() => (globalThis as { __stagedCoarse?: boolean }).__stagedCoarse);
 	release?.();
 	const staged = await pageResult<StagedResult>(page, 120_000);
@@ -277,7 +277,7 @@ test("staged-levels draws the file's own level first, and a level limit download
 	page.on('request', (request) => {
 		if (/\.m\d+\.lod\d+\.bin$/.test(request.url())) stages.push(request.url());
 	});
-	await page.goto('staged-levels.html?gpu=webgpu&max=1');
+	await page.goto('staged-levels.html?gpu=webgpu&preset=high&max=1');
 	const limited = await pageResult<StagedResult>(page, 120_000);
 	expect(limited.failures).toEqual([]);
 	expect(limited.loaded).toEqual({ levels: 0, staged: false });

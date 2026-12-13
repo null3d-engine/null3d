@@ -1467,6 +1467,15 @@ describe('the lowest quality tier', () => {
 		expect(controller.tierChanges).toBe(1);
 	});
 
+	it('does not enter where the render scale floor is the whole canvas', () => {
+		// As at Ultra: the tier's drop to a third would be a cliff that a transient miss can trigger.
+		const { controller, judge } = controlled(FULL_SCALE, FULL_SCALE, FULL_SCALE);
+		controller.setLowestTier(true);
+		for (let window = 0; window < 2 * SUSTAINED; window++) judge(SLOW);
+		expect(controller.lowest).toBe(false);
+		expect(controller.low).toBe(FULL_SCALE);
+	});
+
 	it('does not enter without a frame loop that applies its settings', () => {
 		const { controller, judge } = controlled(500, FULL_SCALE, 500);
 		for (let window = 0; window < 2 * SUSTAINED; window++) judge(SLOW);

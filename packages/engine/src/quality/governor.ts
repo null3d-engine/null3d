@@ -779,12 +779,16 @@ export class Governor {
 	/**
 	 * True when the lowest quality tier can enter: the scale has held at its floor through the
 	 * sustained window that a step up waits, the frames still miss, no exit's cooldown is running,
-	 * and no failed entry has closed the tier for a wait.
+	 * and no failed entry has closed the tier for a wait. The floor must be below the whole render
+	 * size: where the preset already draws the whole canvas, the tier's drop to a third is a cliff
+	 * that a transient miss can trigger, and the picture changes while the preset name stays the
+	 * same (D-472).
 	 */
 	private lowestReady(now: number): boolean {
 		return (
 			this.tiered &&
 			!this.lowest &&
+			this.low < FULL_SCALE &&
 			this.scale <= this.low &&
 			this.floorWindows * WINDOW_MS >= RAISE_AFTER_MS &&
 			now >= this.lowestWait &&

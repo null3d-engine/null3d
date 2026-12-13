@@ -29,7 +29,7 @@ flowchart LR
 
 </details>
 
-A reflection pass mirrors the banks and the sky, and redraws as often as the quality preset affords. The mirror softens where the waves lie finer than a pixel covers, since their tilt still scatters the light. A bank seen through ripples meets the surface on a soft edge, while water close to the camera stays glassy. The same surface draws from below, and `createUnderwater` gives the view from under the water its color, its bend and its caustics.
+A reflection pass mirrors the banks and the sky, and redraws as often as the quality preset affords. The mirror softens where the waves lie finer than a pixel covers, since their tilt still scatters the light. A bank seen through ripples meets the surface on a soft edge, while water close to the camera stays glassy. A compact bright source, such as the sun in a clear sky, draws once rather than at each sample of the widened mirror. The same surface draws from below, and `createUnderwater` gives the view from under the water its color, its bend and its caustics.
 
 Rivers, lakes and waterfalls draw on WebGPU and WebGL2.
 

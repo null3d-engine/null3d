@@ -2286,6 +2286,7 @@ export interface PrefabUnlitMaterialValues extends PrefabFileMaterial {
 }
 
 export interface PresetCheck {
+	endedAt?: QualityPreset;
 	from: QualityPreset;
 	reused: boolean;
 	rounds: PresetCheckRound[];

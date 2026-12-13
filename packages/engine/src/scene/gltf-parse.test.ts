@@ -2369,10 +2369,51 @@ describe('the light map coordinates', () => {
 	const checked = (b: GltfBuilder) =>
 		parseGltf(readContainer(b.glb(), URL_OF), new Map(), URL_OF, {}, [], undefined, true);
 
-	test('counts the triangles whose second coordinates have no area', () => {
-		const data = checked(collapsedModel());
+	/** The extension that makes a node draw the file's light map at index 0. */
+	const LIGHT_MAP = {
+		NEEDLE_components: {
+			builtin_components: [
+				{
+					name: 'MeshRenderer',
+					lightmapIndex: 0,
+					lightmapScaleOffset: { x: 1, y: 1, z: 0, w: 0 },
+				},
+			],
+		},
+	};
+
+	/** Registers one light map in the file and gives the node at `k` the renderer that names it. */
+	function withLightMap(b: GltfBuilder, k = 0): GltfBuilder {
+		b.json.images = [
+			{
+				uri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+			},
+		];
+		b.json.textures = [{ source: 0 }];
+		b.json.extensions = {
+			NEEDLE_lightmaps: { textures: [{ type: 0, index: 0, pointer: 'textures/0' }] },
+		};
+		b.uses('NEEDLE_lightmaps').uses('NEEDLE_components');
+		(b.json.nodes[k] as GltfJson).extensions = LIGHT_MAP;
+		return b;
+	}
+
+	test('counts the triangles whose second coordinates have no area for a node with a light map', () => {
+		const data = checked(withLightMap(collapsedModel()));
 		expect(data.meshes[0]?.primitives[0]?.collapsedUv1).toBe(1);
 		expect(data.lightMapUv).toEqual({ nodes: [{ name: 'Floor', triangles: 1 }], total: 1 });
+	});
+
+	test('counts nothing when the second coordinates serve another use, such as a sway weight', () => {
+		const data = checked(collapsedModel());
+		expect(data.meshes[0]?.primitives[0]?.collapsedUv1).toBe(1);
+		expect(data.lightMapUv).toBeUndefined();
+	});
+
+	test('counts nothing for a node whose light map the file does not register', () => {
+		const b = collapsedModel();
+		(b.json.nodes[0] as GltfJson).extensions = LIGHT_MAP;
+		expect(checked(b).lightMapUv).toBeUndefined();
 	});
 
 	test('keeps the counts out of a parse that does not ask for them', () => {
@@ -2381,14 +2422,14 @@ describe('the light map coordinates', () => {
 		expect(data.lightMapUv).toBeUndefined();
 	});
 
-	test('a model whose coordinates have area reports nothing', () => {
-		expect(checked(wholeModel()).lightMapUv).toBeUndefined();
+	test('a model with a light map whose coordinates have area reports nothing', () => {
+		expect(checked(withLightMap(wholeModel())).lightMapUv).toBeUndefined();
 	});
 
 	test('two nodes that share a mesh report its triangles once', () => {
-		const b = collapsedModel();
+		const b = withLightMap(collapsedModel());
 		const mesh = (b.json.nodes[0] as { mesh: number }).mesh;
-		b.node({ name: 'Floor copy', mesh });
+		b.node({ name: 'Floor copy', mesh, extensions: LIGHT_MAP });
 		expect(checked(b).lightMapUv).toEqual({
 			nodes: [{ name: 'Floor', triangles: 1 }],
 			total: 1,
@@ -2406,7 +2447,7 @@ describe('the light map coordinates', () => {
 		const indices = b.accessor(new Uint16Array([0, 1, 2, 3, 4, 5, 5, 5, 5]), 1);
 		const mesh = b.mesh([{ attributes: { POSITION: positions, TEXCOORD_1: uvs1 }, indices }]);
 		b.node({ name: 'Roof', mesh });
-		const data = checked(b);
+		const data = checked(withLightMap(b));
 		expect(data.lightMapUv).toEqual({ nodes: [{ name: 'Roof', triangles: 1 }], total: 1 });
 	});
 });

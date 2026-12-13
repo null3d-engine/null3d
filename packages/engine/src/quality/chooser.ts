@@ -153,6 +153,19 @@ export function choosePreset(request: PresetRequest, tier: Tier): QualityPreset 
 }
 
 /**
+ * The preset that a visitor picked in the sketch's controls, within the GPU path's ceiling and
+ * lowered after crashed starts, or undefined when the visitor made no pick. A pick replaces the
+ * engine's own choice and is never measured by the check (D-472).
+ */
+export function visitorPreset(
+	pick: QualityPreset | undefined,
+	tier: Tier,
+	crashedStarts: number,
+): QualityPreset | undefined {
+	return pick === undefined ? undefined : afterCrashes(withinTier(pick, tier), crashedStarts);
+}
+
+/**
  * True when a start has crashed the tab twice, so it begins in the lowest quality tier: Low's half
  * of the render scale still missed on that device. A page that names a preset starts outside the
  * tier, as it starts outside the preset choice.

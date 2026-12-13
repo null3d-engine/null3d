@@ -6,6 +6,7 @@
 // back past that window's edge. Where two bodies' meshes overlap, the junction map names the one
 // that draws each point, and both meshes mix the river's waves into still water's alike. Rain, when
 // a page turns it on, rings the surface where its drops land.
+#import null3d::color::{luminance}
 #import null3d::noise::{lattice, to_unit, value2, value3}
 #import null3d::reflection::{reflection_uv}
 
@@ -658,18 +659,52 @@ const MIRROR_SLOPE: f32 = 0.08;
 /// reflected branch into ghosts.
 const MIRROR_CONE: f32 = 1.2;
 
+/// How far above the gather's local level a diagonal tap may rise before it rolls back. A compact
+/// source, such as the sun in a clear sky, stands orders of magnitude above the level; the bright side
+/// of a reflected edge stays close to it, so the cone keeps most of its soft edge.
+const MIRROR_TAP_REACH: f32 = 4.0;
+
+/// One diagonal tap of the mirror's gather, rolled back toward `level` when it is a compact source
+/// far brighter than the taps around it. A tap within the reach passes unchanged, so a reflected edge
+/// keeps the cone's softness; a brighter one falls back to the level and cannot paint its own copy at
+/// the tap's offset. The tap keeps its own hue at the level's brightness.
+fn mirror_tap(color: vec3f, brightness: f32, level: f32) -> vec3f {
+    let above = max(brightness - level, 0.0);
+    let reach = max(level * MIRROR_TAP_REACH, 1e-4);
+    let over = above / reach;
+    let capped = level + above / (1.0 + over * over * over);
+    let share = select(1.0, capped / brightness, brightness > 1e-6);
+    return color * share;
+}
+
 /// The color of the mirror at `uv`, gathered over a cone of `radius` in texture coordinates. The five
 /// taps sit on the center and two diagonals, and the center weighs twice, so the gather keeps a flat
 /// image flat. At a radius of nothing every tap reads the center, so water that resolves every wave
-/// keeps a glassy, sharp mirror.
+/// keeps a glassy, sharp mirror. The four diagonal taps are held to a level that their own middle
+/// sets, raised to the center: a compact bright source then draws at the pixel whose center tap holds
+/// it, rather than once at each tap. Without the hold, a wide cone repeats the sun in five spots.
 fn mirror_at(uv: vec2f, radius: f32) -> vec3f {
     let a = vec2f(0.70710678, 0.70710678) * radius;
     let b = vec2f(0.70710678, -0.70710678) * radius;
-    var sum = textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb * 2.0;
-    sum += textureSampleLevel(mirror, mirrorSampler, uv + a, 0.0).rgb;
-    sum += textureSampleLevel(mirror, mirrorSampler, uv - a, 0.0).rgb;
-    sum += textureSampleLevel(mirror, mirrorSampler, uv + b, 0.0).rgb;
-    sum += textureSampleLevel(mirror, mirrorSampler, uv - b, 0.0).rgb;
+    let center = textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb;
+    let p = textureSampleLevel(mirror, mirrorSampler, uv + a, 0.0).rgb;
+    let n = textureSampleLevel(mirror, mirrorSampler, uv - a, 0.0).rgb;
+    let q = textureSampleLevel(mirror, mirrorSampler, uv + b, 0.0).rgb;
+    let r = textureSampleLevel(mirror, mirrorSampler, uv - b, 0.0).rgb;
+    let lp = luminance(p);
+    let ln = luminance(n);
+    let lq = luminance(q);
+    let lr = luminance(r);
+    // The middle of the four diagonals, as the mean of the two middle values of their sort, and
+    // never below the center: the center is the pixel's own reflection and is kept whole.
+    let lower = max(min(lp, ln), min(lq, lr));
+    let upper = min(max(lp, ln), max(lq, lr));
+    let level = max(0.5 * (lower + upper), luminance(center));
+    var sum = center * 2.0;
+    sum += mirror_tap(p, lp, level);
+    sum += mirror_tap(n, ln, level);
+    sum += mirror_tap(q, lq, level);
+    sum += mirror_tap(r, lr, level);
     return sum / 6.0;
 }
 

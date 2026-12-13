@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	CHECK_COMFORT_SHARE,
+	CHECK_GAIN_SHARE,
 	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
 	checkTargetFps,
 	frameRate,
+	holdsComfortably,
 	holdsTarget,
+	improved,
 	maxTargetFps,
 	raiseTarget,
+	roundRate,
 } from './check';
 
 describe('the preset check', () => {
@@ -77,5 +82,31 @@ describe('the preset check', () => {
 		expect(holdsTarget(round(60, 30), 60)).toBe(false);
 		expect(holdsTarget(round(30, 60), 60)).toBe(false);
 		expect(holdsTarget(round(29, 29), 30)).toBe(true);
+		expect(roundRate(round(60, 30))).toBe(30);
+	});
+
+	it('holds a target comfortably only within the upward trial’s share of it', () => {
+		const round = (presentedFps: number, completedFps: number) => ({
+			preset: 'high' as const,
+			presentedFps,
+			completedFps,
+		});
+		const edge = 60 * CHECK_COMFORT_SHARE;
+		expect(holdsComfortably(round(60, 60), 60)).toBe(true);
+		expect(holdsComfortably(round(60, edge), 60)).toBe(true);
+		expect(holdsComfortably(round(60, edge - 0.1), 60)).toBe(false);
+		expect(holdsComfortably(round(57, 57), 60)).toBe(false);
+	});
+
+	it('calls a lowering meaningful only when it gains the share more than before', () => {
+		const round = (fps: number) => ({
+			preset: 'high' as const,
+			presentedFps: fps,
+			completedFps: fps,
+		});
+		const before = round(25);
+		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE)))).toBe(true);
+		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE) - 0.1))).toBe(false);
+		expect(improved(before, round(24))).toBe(false);
 	});
 });

@@ -2617,7 +2617,7 @@ export class Light extends Object3D {
  * @category api/lights
  */
 export class DirectionalLight extends Light {
-	/** The light's own choice of cast shadows, before the lowest quality tier's cut. */
+	/** The light's own choice of cast shadows, which the quality setting may hold off. */
 	private cast = false;
 
 	/** @internal */
@@ -2633,8 +2633,8 @@ export class DirectionalLight extends Light {
 	/**
 	 * Makes the light cast shadows, or stop. The default is false. The first directional light you
 	 * created among those that are visible and share a layer with the camera casts them. The light
-	 * draws none while the quality setting `castShadows` is false. The lowest quality tier sets it
-	 * false. The light draws them again when the setting returns.
+	 * draws none while the quality setting `castShadows` is false. The light draws them again when
+	 * the setting returns.
 	 */
 	setCastShadows(cast: boolean): void {
 		this.cast = cast;
@@ -2643,18 +2643,18 @@ export class DirectionalLight extends Light {
 
 	/**
 	 * @internal Records the light's own choice, for creating a light whose flag already follows the
-	 * tier's cut.
+	 * quality setting's hold.
 	 */
 	rememberCastShadows(cast: boolean): void {
 		this.cast = cast;
 	}
 
-	/** @internal Sets the core's flag from the light's own choice and the tier's cut. */
+	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
 	applyQualityShadows(): void {
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, this.cast && this.scene.qualityShadows);
 	}
 
-	/** @internal The light's own cast-shadows choice, before the tier's cut. */
+	/** @internal The light's own cast-shadows choice, before the quality setting's hold. */
 	get castShadowsWanted(): boolean {
 		return this.cast;
 	}
@@ -4064,7 +4064,7 @@ export class Scene implements ViewHolder {
 	private readonly names = new Map<string, Object3D | Set<Object3D>>();
 	/** The object that each slot holds, or last held, which queries name by slot. */
 	private readonly objectSlots: (Object3D | undefined)[] = [];
-	/** False while the lowest quality tier cuts the sun's shadows, whatever the sketch asks for. */
+	/** False while the quality setting holds the sun's shadows off, whatever the sketch asks for. */
 	private shadowsAllowed = true;
 	/** The batch that each batch slot holds, or last held, which queries name by id. */
 	private readonly batchSlots: (InstanceBatch | undefined)[] = [];
@@ -4750,8 +4750,9 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal Applies the lowest quality tier's cut to the sun's shadows, or gives each light's
-	 * own choice back. The tier holds the cut through every direction light's own `castShadows`.
+	 * @internal Applies the quality setting `castShadows` to the sun's shadows, or gives each
+	 * light's own choice back. The setting holds through every directional light's own
+	 * `castShadows`.
 	 */
 	setQualityShadows(allowed: boolean): void {
 		if (allowed === this.shadowsAllowed) return;
@@ -5064,7 +5065,8 @@ export class Scene implements ViewHolder {
 		const copies = new Map(
 			nodes.map((node, k) => [node.source as Object3D, objects[k] as Object3D]),
 		);
-		// A light's flag follows the tier's cut, which the copy takes from the light it copies.
+		// A light's flag follows the quality setting's hold, which the copy takes from the light it
+		// copies.
 		for (const [source, made] of copies)
 			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
 				made.rememberCastShadows(source.castShadowsWanted);

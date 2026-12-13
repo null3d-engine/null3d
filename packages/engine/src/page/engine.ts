@@ -36,6 +36,7 @@ import {
 	type PresetRequest,
 	presetCapped,
 	textureMemoryCap,
+	visitorPreset,
 	withinTier,
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
@@ -124,7 +125,14 @@ import {
 	probeCapabilities,
 	type WorkerProbeFailure,
 } from './capabilities';
-import { CheckStore, checkConditions, checkEnded, checkedPreset } from './check-store';
+import {
+	CheckStore,
+	checkConditions,
+	checkEnded,
+	checkedPreset,
+	readPresetChoice,
+	savePresetChoice,
+} from './check-store';
 import { watchDisplay } from './display';
 import { FirstFrame, ResidentGroups, SceneSettled, TexturesResident } from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
@@ -2983,6 +2991,9 @@ async function startEngine(
 		quality: (update) => {
 			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
 			mode.preset = update.preset;
+			// A preset that the sketch asked for is the visitor's own choice, which its next start
+			// runs without the engine measuring again.
+			if (update.choice !== undefined) savePresetChoice(sketchUrl, update.choice);
 			if (update.check) {
 				if (update.checked) mode.presetCheck = update.check;
 				checkStore?.save(update.check, maxTarget);
@@ -3519,25 +3530,31 @@ async function startEngine(
 		const labels = new PageLabels(views, renderThread === 'main');
 		pageLabels = labels;
 		const chosen = choosePreset(presetRequest, tier);
+		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
+		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
+		// crashed start, and the check never measures it: the visitor's choice stands.
+		const choiceAllowed =
+			optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
+		const visitorChoice =
+			choiceAllowed && !switches.freshCheck ? readPresetChoice(sketchUrl) : undefined;
+		const chosenByVisitor = visitorPreset(visitorChoice, tier, history.crashed);
 		// The engine checks a preset that it chose itself, when a lighter one exists. A preset that the
-		// page, a switch or hold mode fixes stays as it is. A start after a crash measures again, and
-		// so does one that ?check=fresh asks to. Otherwise the result of an earlier check of the sketch
-		// on this device and browser gives the preset at once, while it applies. The rounds of an
-		// earlier check that never ended give the preset that they lowered to, and this start's check
-		// goes on from them.
-		const checks =
-			optionPreset === 'auto' &&
-			switches.preset === undefined &&
-			hold === undefined &&
-			chosen !== 'low';
+		// page, a switch, the visitor or hold mode fixes stays as it is. A start after a crash measures
+		// again, and so does one that ?check=fresh asks to. Otherwise the result of an earlier check of
+		// the sketch on this device and browser gives the preset at once, while it applies. The rounds
+		// of an earlier check that never ended give the preset that they lowered to, and this start's
+		// check goes on from them.
+		const checks = choiceAllowed && chosenByVisitor === undefined && chosen !== 'low';
 		if (checks && history.crashed === 0) {
 			const { width, height } = options.canvas.getBoundingClientRect();
 			const conditions = checkConditions(report, tier, chosen, switches.fps, maxTarget);
 			checkStore = new CheckStore(sketchUrl, conditions, width * height);
 		}
-		const stored = switches.freshCheck ? undefined : checkStore?.read();
+		const stored =
+			chosenByVisitor === undefined && !switches.freshCheck ? checkStore?.read() : undefined;
 		const storedCheck = stored && checkEnded(stored) ? stored : undefined;
-		const preset = stored ? checkedPreset(stored) : chosen;
+		const preset = chosenByVisitor ?? (stored ? checkedPreset(stored) : chosen);
+		const chosenForSettings = chosenByVisitor ?? chosen;
 		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
 		// the browser reports WebGPU but offers no adapter, the browser's start switch is the cause.
 		if (
@@ -3576,7 +3593,7 @@ async function startEngine(
 		const quality: QualityStart = {
 			preset,
 			settings: capTextureMemory(
-				checkedSettings(chosen, preset, tierSettings, tier),
+				checkedSettings(chosenForSettings, preset, tierSettings, tier),
 				tierSettings,
 				textureCapMiB,
 			),
@@ -3584,6 +3601,8 @@ async function startEngine(
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
+			desktop: deviceKind(presetRequest.hints) === 'desktop',
+			userChosen: chosenByVisitor !== undefined,
 			// A replay steps through its recording, which leaves no frames of play to measure.
 			check: checks && !storedCheck && replay === undefined ? checkTiming : undefined,
 			resume: storedCheck ? undefined : stored,

@@ -1664,7 +1664,11 @@ jobs:
     name: browser (the production build, ${{ matrix.part }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The preset check waits for the scene to settle, warms up for 3 seconds and measures a
+    # 1.5 second window before a page plays, so every page of these parts starts several seconds
+    # later than it did. The engine part passed 20 minutes on a loaded runner, so the limit keeps
+    # room above the added time.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

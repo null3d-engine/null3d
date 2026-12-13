@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { parseShaderList } from '../../vite-plugin/src/shader-list.ts';
 import {
 	LIVE_MS,
+	LIVE_PRESETS,
 	RECORD_GPUS,
 	RECORD_PRESETS,
 	readExtraWords,
@@ -26,13 +27,13 @@ describe('recordTargets', () => {
 		expect(first?.path).toBe('/game.html?level=2&hold=3&gpu=webgpu&preset=low');
 	});
 
-	it('records each live page on each GPU path, scrolled when asked', () => {
+	it('records each live page at each preset on each GPU path, scrolled when asked', () => {
 		const targets = recordTargets({ live: ['/'], scroll: true });
-		expect(targets).toEqual([
-			{ path: '/?gpu=webgpu', live: true, scroll: true },
-			{ path: '/?gpu=compat', live: true, scroll: true },
-			{ path: '/?gpu=webgl2', live: true, scroll: true },
-		]);
+		expect(targets.length).toBe(RECORD_GPUS.length * LIVE_PRESETS.length);
+		expect(targets.every((target) => target.live && target.scroll)).toBe(true);
+		for (const gpu of RECORD_GPUS)
+			for (const preset of LIVE_PRESETS)
+				expect(targets.map((target) => target.path)).toContain(`/?gpu=${gpu}&preset=${preset}`);
 	});
 });
 

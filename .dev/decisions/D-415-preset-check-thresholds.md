@@ -1,8 +1,8 @@
 # D-415: The preset check's thresholds
 
-Status: proposed by M1-G3, and built; the grace and the window wait for the owner's answer. Built: the check, with the thresholds in `quality/check.ts`, which `concepts/quality-presets` prints. When the engine chooses the preset itself, it checks the choice after the sketch's setup. It draws the scene that the setup built, and measures the lower of the presented and completed rates. It lowers the preset by one until a preset holds the target. Task: M1-G3.
+Status: proposed by M1-G3, and built. Built: the check, with the thresholds in `quality/check.ts`, which `concepts/quality-presets` prints. When the engine chooses the preset itself, it checks the choice after the sketch's setup. It draws the scene that the setup built, and measures the lower of the presented and completed rates. It lowers the preset by one until a preset holds the target. [D-472](D-472-preset-check-trials-and-shadows.md) replaces the 250 ms grace and the 500 ms window with a settle wait, a 3 s warm-up and a 1.5 s sustained window. Task: M1-G3.
 
-Summary: The preset check holds a preset at 90% of a target of at most 60 frames per second. It measures each preset for 500 ms after a 250 ms grace, and checks only a preset that the engine chose, never Low. The grace and the window wait for the owner's answer.
+Summary: The preset check holds a preset at 90% of a target of at most 60 frames per second. It waits for the scene to settle, warms up for 3 seconds and measures a 1.5 second window, and it checks only a preset that the engine chose, never Low. [D-472](D-472-preset-check-trials-and-shadows.md) replaced the first grace and window.
 
 ## Question
 
@@ -10,7 +10,7 @@ How does the engine check the preset that it chose, and when does a preset hold?
 
 ## Rule
 
-The check measures after the setup, and a preset holds at 90% of a target of at most 60 frames per second. It needs a grace for uploads and a 500 ms window.
+The check measures after the scene settles and a 3 second warm-up, and a preset holds at 90% of a target of at most 60 frames per second. A change of preset gets a 500 ms grace, and each preset gets a 1.5 second window.
 
 ## Proposed values
 
@@ -18,9 +18,13 @@ The check measures after the setup, and a preset holds at 90% of a target of at 
 | --- | --- | --- |
 | Target | The measured refresh rate, at most 60 frames per second, and at most the `?fps=` rate | A 120 Hz iPad or Mac plays smoothly at 60. A higher target would push those devices to lighter presets |
 | A preset holds at | 90% of the target | At 60 Hz, a 500 ms window with two dropped frames still holds; three do not |
-| Grace before each measurement | 250 ms, plus up to 2 s while textures wait to upload | The first frames after a warm-up, and the frames that carry uploads, can run slower than play. A new pixel ratio reaches the canvas a frame or two after a change |
-| Measurement | 500 ms per preset | About 30 frames at 60 Hz |
-| Presets checked | Only a preset that the engine chose, and never Low | A preset that the page, `?preset=` or hold mode fixes stays. Low has no lighter preset |
+| Settle before the first measurement | 300 ms with nothing loading, uploading or building, and a 30 s limit | The setup seconds can run far slower than play, so the check does not measure them |
+| Warm-up before the first measurement | 3 s | Shaders compile and models upload during the setup, and the frames after it can still run slower than play |
+| Grace after a preset change | 500 ms, plus up to 2 s while textures wait to upload | The first frames after a change carry a rebuilt shadow map, and a new pixel ratio reaches the canvas a frame or two later |
+| Measurement | 1.5 s per preset | About 90 frames at 60 Hz |
+| Lowering | One step at most, taken back when the lighter preset gains under 10% | A step that gains little costs picture quality for no frames |
+| Upward trial | From High at 98% of the target, on core WebGPU | A desktop that holds High comfortably may hold Ultra |
+| Presets checked | Only a preset that the engine chose, never Low, and never above a visitor's pick | A preset that the page, `?preset=` or hold mode fixes stays. Low has no lighter preset |
 
 [D-124](D-124-target-frame-rate.md) settles the target on 120 Hz displays: the default stays at 60, and a page can defend the display's full rate with the `targetFps` option.
 

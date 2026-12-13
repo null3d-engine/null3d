@@ -327,9 +327,9 @@ export interface Switches {
 	preset: QualityPreset | undefined;
 	/**
 	 * `'lowest'` when ?tier=lowest starts the page in the lowest quality tier: the render scale at
-	 * a third, the sun's shadows and bloom off, and WebGL2's depth prepass off. The tier exists for
-	 * tests, devices and a known weak class, while the governor is the default path to it. Undefined
-	 * for any other name, or without the switch.
+	 * a third, bloom off, and WebGL2's depth prepass off. The tier exists for tests, devices and a
+	 * known weak class, while the governor is the default path to it. Undefined for any other name,
+	 * or without the switch.
 	 */
 	lowestTier: LowestTier | undefined;
 	/**

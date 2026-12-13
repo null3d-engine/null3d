@@ -1,8 +1,8 @@
 # D-392: The preset check's fast exit on very slow devices, and the governor's target under the engine's own load
 
-Status: decided by the owner, and built. The preset check waits for the first frame's pipelines and its long finish before it measures. A preset far below its target goes straight to Low, and the check measures Low. The lowest quality tier stays the governor's step during play ([D-382](D-382-lowest-quality-tier.md)). A tier step at the check's end was built, and taken out (see The tier step). The frame-budget governor's target starts at the display's rate measured before the engine's load, and the engine's own load cannot lower it. Measured on the Galaxy Tab A9 Plus; see Data.
+Status: decided by the owner, and built. The preset check waits for the first frame's pipelines and its long finish before it measures. The lowest quality tier stays the governor's step during play ([D-382](D-382-lowest-quality-tier.md)). A tier step at the check's end was built, and taken out (see The tier step). The frame-budget governor's target starts at the display's rate measured before the engine's load, and the engine's own load cannot lower it. [D-472](D-472-preset-check-trials-and-shadows.md) replaces the jump straight to Low: a check now lowers one step at most and takes a step back when it gains too little. Measured on the Galaxy Tab A9 Plus; see Data.
 
-Summary: A tablet draws Skyway at one or two frames a second. There the check now measures Medium at its true rate, and steps to Low. The governor's target holds while the GPU's load slows the frame callbacks, and still follows a display that saves power.
+Summary: A tablet draws Skyway at one or two frames a second. There the check measures Medium at its true rate, lowers one step, and takes the step back when the lighter preset gains too little. It no longer jumps straight to Low. The governor's target holds while the GPU's load slows the frame callbacks, and still follows a display that saves power.
 
 ## Question
 
@@ -18,15 +18,15 @@ How should the check end sooner on such a device, and the governor keep its targ
 
 The owner's ruling:
 
-- A preset far below its target goes straight to Low. The owner first ruled that a Low that far below goes on into the lowest tier. The lead took that step out after CI's runs (see The tier step).
-- D-17's rule holds: the engine runs only a preset that the check measured. A jump to Low is followed by a round at Low.
+- A check lowers at most one step from the preset it started with, and takes the step back when the lighter preset gains too little ([D-472](D-472-preset-check-trials-and-shadows.md)). The owner first ruled that a preset far below its target goes straight to Low; D-472 replaced that rule. The owner also first ruled that a Low that far below goes on into the lowest tier, and the lead took that step out after CI's runs (see The tier step).
+- D-17's rule holds: the engine runs only a preset that the check measured. A lowered preset is measured before the check keeps it.
 - The first round ignores the first frame's long finish and its pipeline builds.
 - The governor's target starts at the refresh rate measured before the load, and never falls under the engine's own load. A display that saves power still lowers it.
 - Nothing changes on a device that holds its preset: the Galaxy S25, which starts at Low and runs no check, and a MacBook Pro.
 
 ## Data
 
-How the data was produced: the examples page's production build (`bun run examples:build`) of this change, and of the change before it. The change before it is the stored check of D-17, at cbdd718e4 with D-386. Vite's preview served each build over BrowserStack Local to BrowserStack Automate's real devices. Each session opened a fresh browser: a first visit of the demo, then a repeat visit of the same address after `about:blank` and 3 s. The page recorded each quality update that the engine sent, with its time from navigation. It also recorded when the GPU finished the first frame. The tunnel's speed varies from session to session, so the times count from the first frame on.
+The figures below were measured with the jump to Low that this record first built; D-472 replaced that rule, so they describe that change and not the current check. How the data was produced: the examples page's production build (`bun run examples:build`) of this change, and of the change before it. The change before it is the stored check of D-17, at cbdd718e4 with D-386. Vite's preview served each build over BrowserStack Local to BrowserStack Automate's real devices. Each session opened a fresh browser: a first visit of the demo, then a repeat visit of the same address after `about:blank` and 3 s. The page recorded each quality update that the engine sent, with its time from navigation. It also recorded when the GPU finished the first frame. The tunnel's speed varies from session to session, so the times count from the first frame on.
 
 Galaxy Tab A9 Plus, Chrome, WebGPU, Skyway, first visits. The check starts at Medium.
 
@@ -55,18 +55,18 @@ The governor's walk test (`governor.spec.ts`) takes every live step down and bac
 
 ## Look
 
-On a device that the check lowers, the look is the same until the check ends. A preset far below its target already plays at one to three frames a second. The step to Low comes in one change instead of one for each preset between. On a device that holds its preset, the look does not change.
+On a device that the check lowers, the look is the same until the check ends. A preset far below its target already plays at one to three frames a second. The check lowers one step at most, and a step that gains too little returns to the preset it started with. On a device that holds its preset, the look does not change.
 
 ## Decision
 
 ### The fast exit
 
-- A round is far below its target when the lower of its two rates is under a quarter of the target (`CHECK_FAR_SHARE`). At a target of 60, that is under 15 frames a second. A preset that misses by less still steps down by one, so a device near the target keeps the preset between.
-- After a round far below its target, the check lowers the preset straight to Low. It waits for Low's first frame and its settle, and measures Low. So the engine runs only a preset that the check measured.
-- After a round at Low, the check ends, whatever its rate. The lowest tier stays the governor's step during play, as on main.
-- The rounds of a check that never ended give the next preset by the same rule. That is Low after a round far below its target, or else the next lighter preset.
-- Rejected: a jump without a round at the preset it jumps to. It breaks D-17's rule, and a jump to Low from High would leave Low unmeasured.
-- Rejected: a rule from the count of frames that the window presented. At a quarter of the target, a 500 ms window holds about 7 frames. So the share of the target already covers a window with too few frames.
+- A round that misses the target lowers the preset by one step. The check waits for the new preset's first frame and its settle, and measures it, so the engine runs only a preset that the check measured.
+- A lowered preset that does not reach a tenth more than the round before it is taken back, and the check stops lowering for that start (`CHECK_GAIN_SHARE`). A device that cannot gain from a lighter preset keeps its picture.
+- After a round at Low, the check ends, whatever its rate. The lowest tier stays the governor's step during play.
+- The rounds of a check that never ended give the next preset by the same rule: the next lighter preset, or the preset that a step took back.
+- Rejected: a jump straight to Low after a round far below the target. [D-472](D-472-preset-check-trials-and-shadows.md) replaced it, because a step that gains little must not cost picture quality. The measurements above were made with that jump.
+- Rejected: a rule from the count of frames that the window presented. The share of the target already covers a window with too few frames.
 
 ### The tier step
 
@@ -89,10 +89,10 @@ The first build of this record took the lowest tier at the check's end when Low 
 
 ## Consequences
 
-- `quality/check.ts`: `CHECK_FAR_SHARE` and `farBelowTarget`. `quality/presets.ts`: `presetAfterMiss`.
-- `sketch/preset-check.ts`: the first round's settle and the jump to Low. `checkPreset` takes no grace start.
-- `sketch/runner.ts`: the setup's refresh rate for the check and the governor, and the warm-up before the check. `sketch/quality.ts`: `lower` takes the preset to lower to.
+- `quality/check.ts`: the settle, warm-up and sustained-window constants, `CHECK_GAIN_SHARE` and `CHECK_COMFORT_SHARE`. `CHECK_FAR_SHARE` and `farBelowTarget` are removed by [D-472](D-472-preset-check-trials-and-shadows.md).
+- `sketch/preset-check.ts`: the settle wait, the warm-up, the sustained window, the one-step lowering, the take-back and the upward trial.
+- `sketch/runner.ts`: the setup's refresh rate for the check and the governor, and the settled state before the check. `sketch/quality.ts`: the lowering and the trial.
 - `quality/governor.ts`: `GovernorLoop.startTarget` and the held target.
-- `page/check-store.ts`: `checkedPreset` takes `presetAfterMiss`.
+- `page/check-store.ts`: `checkedPreset` reads `endedAt`, so a step that the check took back is stored.
 - Tests: unit tests of the check, the runner, the store and the governor. The quality test page's heavy scene plans no levels of detail (`?levels=off` of its sketch).
 - The docs generator's table of the check's rules, the quality presets page and the develop skill's performance reference.

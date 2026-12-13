@@ -8,14 +8,18 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { ERRORS, type ErrorEntry } from '../../packages/engine/src/errors/codes.ts';
 import {
-	CHECK_FAR_SHARE,
+	CHECK_COMFORT_SHARE,
+	CHECK_GAIN_SHARE,
 	CHECK_GRACE_MS,
 	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
 	CHECK_SETTLE_FRAMES,
 	CHECK_SETTLE_INTERVAL_MS,
+	CHECK_SETTLE_LIMIT_MS,
+	CHECK_SETTLE_QUIET_MS,
 	CHECK_SETTLE_WAIT_MS,
 	CHECK_UPLOAD_WAIT_MS,
+	CHECK_WARM_UP_MS,
 	CHECK_WINDOW_MS,
 } from '../../packages/engine/src/quality/check.ts';
 import {
@@ -328,16 +332,25 @@ export function presetCheckTable(): string {
 		],
 		['A preset holds its target', `At ${CHECK_HOLD_SHARE * 100}% of the target or more`],
 		[
-			'A preset is far below its target',
-			`Under ${CHECK_FAR_SHARE * 100}% of the target: the check lowers it straight to Low`,
+			'A lowering is kept',
+			`When it gains ${CHECK_GAIN_SHARE * 100}% more frames per second; a step that gains less is taken back`,
 		],
 		[
-			'Wait before the first measurement and after each lowering',
-			`Until the pipelines are built, then until the GPU has finished ${CHECK_SETTLE_FRAMES} frames within ${CHECK_SETTLE_INTERVAL_MS} ms each, for ${CHECK_SETTLE_WAIT_MS} ms at most`,
+			'A preset holds comfortably, for an upward trial',
+			`At ${CHECK_COMFORT_SHARE * 100}% of the target or more`,
 		],
 		[
-			'Frames drawn before each measurement',
-			`${CHECK_GRACE_MS} ms, and up to ${CHECK_UPLOAD_WAIT_MS} ms more while textures upload`,
+			'Wait for the scene to settle',
+			`Until nothing loads, uploads or builds for ${CHECK_SETTLE_QUIET_MS} ms, for ${CHECK_SETTLE_LIMIT_MS} ms at most`,
+		],
+		['Warm-up before the first measurement', `${CHECK_WARM_UP_MS} ms`],
+		[
+			'Wait after each preset switch',
+			`Until the GPU has finished ${CHECK_SETTLE_FRAMES} frames within ${CHECK_SETTLE_INTERVAL_MS} ms each, for ${CHECK_SETTLE_WAIT_MS} ms at most, then ${CHECK_GRACE_MS} ms`,
+		],
+		[
+			'Frames drawn before each measurement while textures upload',
+			`Up to ${CHECK_UPLOAD_WAIT_MS} ms more`,
 		],
 		['Measurement of each preset', `${CHECK_WINDOW_MS} ms`],
 	];

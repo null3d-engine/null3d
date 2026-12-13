@@ -27,13 +27,15 @@ const TOOLTIP = `${OVERLAY} #mode-tip`;
 const TARGET_BUTTON = `${OVERLAY} button[aria-describedby=target-tip]`;
 const TARGET_TIP = `${OVERLAY} #target-tip`;
 
+// The preset is fixed, so the overlay and the sketch's figures show one preset while the test
+// reads them: an automatic start may trial a heavier preset during play.
 const MODES = [
-	...ENGINE_MODES.map((mode) => ({ ...mode, query: `gpu=webgpu&${mode.query}` })),
-	{ ...ENGINE_MODES[0], name: 'pipelined, WebGL2', query: 'gpu=webgl2' },
+	...ENGINE_MODES.map((mode) => ({ ...mode, query: `gpu=webgpu&preset=high&${mode.query}` })),
+	{ ...ENGINE_MODES[0], name: 'pipelined, WebGL2', query: 'gpu=webgl2&preset=high' },
 	{
 		...ENGINE_MODES[0],
 		name: 'pipelined, WebGL2, from the ?stats switch',
-		query: 'gpu=webgl2&stats',
+		query: 'gpu=webgl2&preset=high&stats',
 	},
 ];
 
