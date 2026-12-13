@@ -637,7 +637,7 @@ A black patch that survives a change of scene light, probe grid and direction co
 
 To run the scene's lighting check on the project's page, with no test code, run `bunx @null3d/cli lighting-report`. It opens the page headless, waits for the scene to settle, and fails the run for W1446, W1443 or W1447 ([lighting-report](../cli/null3d.md#lighting-report)).
 
-The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
+The most common fault is a triangle whose `TEXCOORD_1` corners have no area, so it samples one texel. `assets.loadGltf` counts those triangles for the nodes that draw a light map, on the glTF worker in a development build, and logs one warning for the load with the node names and counts. Pass `lightMapUvCheck: 'error'` in an asset test to refuse such a file with [E1416](../errors/E1416.md), or `'off'` to skip the check. The check does not find overlapping charts, which need a map of every triangle's place in the atlas.
 
 Padding keeps a near miss around an island's edge from drawing black. It cannot repair a chart that a bake placed wrongly. Re-bake or re-pack the model's light map coordinates.
 

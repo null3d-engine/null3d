@@ -877,7 +877,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 
 `--check-light-uvs` measures one set of each base mesh, before the steps and after them. It measures `TEXCOORD_1`, or `TEXCOORD_0` with `--light-uv-set 0`. A light map reads its coordinates as the file stores them, so the check applies no texture transform. For each mesh it gives these figures:
 
-- The triangles whose coordinates have no area, in the input and in the output. The test is the engine's light map check, which the [`lightMapUvCheck`](../api/assets.md) option of a load runs. A triangle has no area when the cross product of two edges is at most 1e-5 of its longest edge, squared.
+- The triangles whose coordinates have no area, in the input and in the output. The area test is the one that the [`lightMapUvCheck`](../api/assets.md) option of a load applies, to every mesh here. A triangle has no area when the cross product of two edges is at most 1e-5 of its longest edge, squared.
 - The corners that moved more than one 16-bit step, 1/65,535, and the largest move.
 - Whether the set is bit-identical to the input, within one step of it, or moved past it, and how the output stores it.
 

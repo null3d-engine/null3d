@@ -173,9 +173,10 @@ export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	 */
 	decodedMemoryMiB?: number;
 	/**
-	 * What the load does when a mesh's second texture coordinates, which a light map reads, have
-	 * triangles with no area: `'warn'` logs one warning for the load with the node names and
-	 * counts, `'error'` refuses the file with E1416, and `'off'` skips the check. The default is
+	 * What the load does when the second texture coordinates of a node that draws a light map the
+	 * file registers have triangles with no area: `'warn'` logs one warning for the load with the
+	 * node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check.
+	 * Another use of the set, such as a sway weight, is not checked. The default is
 	 * `'warn'`, which checks in a development build alone. A release build checks nothing for
 	 * `'warn'` or `'off'`, and an asset test can ask for `'error'` in either build. The check reads
 	 * the file's own coordinates, never a light map's contents, and it runs on the glTF worker.
