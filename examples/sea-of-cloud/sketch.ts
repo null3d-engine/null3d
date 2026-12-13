@@ -31,6 +31,15 @@ import {
 	tick,
 } from './panel';
 
+// The address may start the demo at an hour and hold it, for a fixed-light recording:
+// ?hour=21.5&auto=off. Without it the clock runs from the afternoon as before.
+const params = new URL(import.meta.url).searchParams;
+const askedHour = Number(params.get('hour'));
+const START_STATE: CloudControls =
+	params.has('hour') && Number.isFinite(askedHour)
+		? { ...START, hour: askedHour, auto: params.get('auto') !== 'off' }
+		: START;
+
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
 	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the physical
@@ -58,11 +67,11 @@ export default defineSketch(async (ctx) => {
 	// preset, and a page at Low would draw its planes until then.
 	fitClouds();
 	const dayGrade = {
-		lift: [0.2, 0.2, 0.23] as const,
-		gamma: [1.22, 1.22, 1.2] as const,
+		lift: [0.28, 0.28, 0.31] as const,
+		gamma: [1.26, 1.26, 1.24] as const,
 		gain: [1, 1, 1] as const,
-		saturation: 0.7,
-		splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.4 },
+		saturation: 0.62,
+		splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.35 },
 	};
 	// Night keeps the sky dark and the moonlight cool: a lower lift, a cooler split tone, and no
 	// warm sun on the cloud tops.
@@ -96,14 +105,14 @@ export default defineSketch(async (ctx) => {
 		layers: LAYERS,
 		wind: 0.2,
 		windDirection: 180,
-		boil: START.growth * 2,
-		growth: START.growth * 2,
+		boil: START_STATE.growth * 2,
+		growth: START_STATE.growth * 2,
 		seed: 5,
 	};
 	const day = emptyTimeOfDay();
 	const sky = {
-		haze: START.haze,
-		altitude: START.altitude,
+		haze: START_STATE.haze,
+		altitude: START_STATE.altitude,
 		clouds,
 		time: 0,
 		sunPosition: day.atmosphere.sunPosition,
@@ -115,8 +124,8 @@ export default defineSketch(async (ctx) => {
 	const background = { atmosphere: sky };
 	const exposure = { exposure: 1 };
 
-	let state: CloudControls = START;
-	const clock: CloudClock = { hour: START.hour, cloud: 0 };
+	let state: CloudControls = START_STATE;
+	const clock: CloudClock = { hour: START_STATE.hour, cloud: 0 };
 	let nightGraded = false;
 	let posted = Number.NEGATIVE_INFINITY;
 	const postPanel = (now: number) => {
