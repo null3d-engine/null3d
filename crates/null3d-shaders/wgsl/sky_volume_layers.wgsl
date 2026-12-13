@@ -32,6 +32,7 @@
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
 #import null3d::cloud_volume::{cloud_kept, cloud_marches}
 #import null3d::sky_cloud_planes::{cloud_plane, WEATHER_SCALE}
+#import null3d::sky_cloud_planes::{GRAZE_NEAR, GRAZE_FAR, GRAZE_COVER}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -115,6 +116,35 @@ fn through_air(r: f32, mu: f32) -> vec3f {
 fn sky_view(d: vec3f) -> vec3f {
     let uv = sky_view_uv(values.air.ground.w, values.view.x, d);
     return textureSampleLevel(sky_view_table, wrapped, uv, 0.0).rgb;
+}
+
+/// The heights, as sines, of the sky reads that light a cloud after sunset: just above the
+/// horizon on the sun's side, and higher on the moon's, whose glow is broader.
+const SUN_GLOW_HEIGHT: f32 = 0.04;
+const MOON_GLOW_HEIGHT: f32 = 0.12;
+
+/// The sun's heights, as sines, over which the horizon's glow takes over the sky's upward light.
+const DUSK_GLOW_FROM: f32 = -0.12;
+const DUSK_GLOW_TO: f32 = -0.03;
+
+/// The shares of the upward light and the horizon's glow in a cloud's sky light after sunset.
+const GLOW_UP: f32 = 0.35;
+const GLOW_ACROSS: f32 = 0.5;
+
+/// The sky's light on a cloud's upper side, from the light straight up `zenith`.
+///
+/// While the sun stands high, the sky above the clouds is the light that reaches them. As the sun
+/// sinks to the horizon and beyond, the glow that remains lies along the horizon, on the side of
+/// the sun and, once the moon's sky has risen, on the side of the moon. The clouds there then take
+/// that glow, so the sea keeps its color after sunset and stands in the moon's light at night,
+/// where a single upward read would leave it black. The two horizon reads cost little beside the
+/// march.
+fn cloud_sky_light(zenith: vec3f) -> vec3f {
+    let sun_across = normalize(vec3f(values.sun.x, SUN_GLOW_HEIGHT, values.sun.z));
+    let moon_across = normalize(vec3f(values.moon.x, MOON_GLOW_HEIGHT, values.moon.z));
+    let horizon = max(sky_view(sun_across), sky_view(moon_across));
+    let low = 1.0 - smoothstep(DUSK_GLOW_FROM, DUSK_GLOW_TO, values.sun.y);
+    return mix(zenith, zenith * GLOW_UP + horizon * GLOW_ACROSS, low);
 }
 
 /// The light of a light of `light` above the air, toward the unit direction `toward`, at a point
@@ -203,10 +233,18 @@ fn weather_at(i: u32, across: vec2f, footprint: f32) -> f32 {
 
 /// The density of layer `i`, its extinction per kilometre, at `across` relative to the camera and
 /// height `h` above the ground, where half a pixel spans `footprint` kilometres: the field reads
-/// the level whose texels match it. `detailed` adds the detail that erodes the edge, which the
-/// light march leaves out. In `y`, the place's height in its body, from 0 at its base to 1 at its
-/// local top, which the light of the sky reads.
-fn layer_density(i: u32, across: vec2f, h: f32, footprint: f32, detailed: bool) -> vec2f {
+/// the level whose texels match it. `distance` is how far along the view the point stands, which
+/// widens the coverage of a deck seen at a grazing angle. `detailed` adds the detail that erodes
+/// the edge, which the light march leaves out. In `y`, the place's height in its body, from 0 at
+/// its base to 1 at its local top, which the light of the sky reads.
+fn layer_density(
+    i: u32,
+    across: vec2f,
+    h: f32,
+    footprint: f32,
+    distance: f32,
+    detailed: bool,
+) -> vec2f {
     let heights = values.cloud_layers[i].heights;
     if h < heights.x || h > heights.z || heights.y <= heights.x || heights.w <= 0.0 {
         return vec2f(0.0);
@@ -226,9 +264,15 @@ fn layer_density(i: u32, across: vec2f, h: f32, footprint: f32, detailed: bool) 
     let level = max(footprint_level, 0.0);
     let q = vec3f(across.x * texels + place.x, h * texels + place.z, across.y * texels + place.y);
     let n = cloud_noise_at(q, level);
-    // A tower fills most of its column, whatever the coverage around it.
+    // A tower fills most of its column, whatever the coverage around it. A deck seen far along a
+    // grazing view passes many cells, and the heaps that stand in the gaps of one cell lie behind
+    // another's cloud, so the deck's share of the view rises with the distance.
     let weather = weather_at(i, across, footprint);
-    let cover = max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER);
+    let graze = smoothstep(GRAZE_NEAR, GRAZE_FAR, distance);
+    let cover = max(
+        max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER),
+        min(heights.w * (1.0 + GRAZE_COVER * graze), 1.0),
+    );
     var excess = n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - cover) - (1.0 - fill) * 0.6;
     var lost = cloud_lost_variance(level);
     if detailed && excess > -0.35 {
@@ -246,11 +290,11 @@ fn layer_density(i: u32, across: vec2f, h: f32, footprint: f32, detailed: bool) 
 
 /// The density of every volumetric layer at a point, and its height in its body, as
 /// [`layer_density`] gives them.
-fn density_at(across: vec2f, h: f32, footprint: f32, detailed: bool) -> vec2f {
+fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detailed: bool) -> vec2f {
     var sum = vec2f(0.0);
     let count = u32(values.layered.y);
     for (var i = 0u; i < count; i++) {
-        let one = layer_density(i, across, h, footprint, detailed);
+        let one = layer_density(i, across, h, footprint, distance, detailed);
         sum = vec2f(sum.x + one.x, select(sum.y, one.y, one.x > 0.0));
     }
     return sum;
@@ -268,7 +312,7 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
     for (var k = 0u; k < steps; k++) {
         let at = p + toward * (travelled + stride * 0.5);
         let h = length(at) - bottom;
-        depth += density_at((at - camera).xz, h, max(footprint, stride * 0.25), false).x * stride;
+        depth += density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, false).x * stride;
         travelled += stride;
         stride *= 2.0;
     }
@@ -284,7 +328,11 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
     let medium = medium_at(values.air, max((camera_height + cloud_height) * 0.5, 0.0));
     let through = exp(-medium.extinction * (t * strength));
     let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
-    return vec4f(sky_view(d) * (1.0 - seen), seen);
+    // The air between the camera and a cloud scatters the sky's light down onto it. Its color is
+    // therefore the sky just above the horizon, not the sky in the view's own direction, which
+    // looks at the dark ground when the view is turned down onto a sea of cloud.
+    let above = normalize(vec3f(d.x, 0.12, d.z));
+    return vec4f(sky_view(above) * (1.0 - seen), seen);
 }
 
 /// The clouds of every volumetric layer along the unit ray `d`, as light premultiplied by their
@@ -342,7 +390,7 @@ fn march_layers(d: vec3f, steps: u32, start: f32, pixel: f32, distance: ptr<func
     let moon = values.moon.xyz;
     let sun_phase = cloud_phase(dot(d, sun));
     let moon_phase = cloud_phase(dot(d, moon)) + MANY_SCATTERING / (4.0 * PI);
-    let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
+    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let under = sky_view(vec3f(0.0, -1.0, 0.0));
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
@@ -356,7 +404,7 @@ fn march_layers(d: vec3f, steps: u32, start: f32, pixel: f32, distance: ptr<func
         let h = r - bottom;
         // Half the pixel's footprint here: the frames' places in the pixel blend the rest.
         let footprint = pixel * t * 0.5;
-        let here = density_at((d * t).xz, h, footprint, true);
+        let here = density_at((d * t).xz, h, footprint, t, true);
         let extinction = here.x * (1.0 - handover_at(t));
         if extinction > 1e-3 {
             let up = p / r;
@@ -408,7 +456,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
     let seed = u32(values.layered.w) * 4u;
     let sun_phase = cloud_phase(dot(d, values.sun.xyz));
     let moon_phase = cloud_phase(dot(d, values.moon.xyz));
-    let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
+    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let many = MANY_SCATTERING / (4.0 * PI);
     var front = vec4f(0.0);
     var back = vec4f(0.0);

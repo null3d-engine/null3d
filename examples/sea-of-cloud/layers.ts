@@ -32,6 +32,12 @@ export const CLOUD_FLOOR = 0.5;
  * hour's own exposure makes up for.
  */
 export const DUSK_STOPS = 3.5;
+/**
+ * The stops that the exposure opens by once night has fallen, so the moonlit sea reads as the eye
+ * would see it. The physical sky's night exposure keeps the stars and the moon's sky honest, and a
+ * timelapse camera holds its shutter open longer under the moon.
+ */
+export const NIGHT_STOPS = 4.5;
 /** Seconds between two posts of the panel while its hour moves by itself. */
 export const PANEL_EVERY = 0.5;
 

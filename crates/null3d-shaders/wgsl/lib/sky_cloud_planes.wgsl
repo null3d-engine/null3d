@@ -26,6 +26,13 @@ const WEATHER_CELL: f32 = 16.0;
 /// scales its places. The march reads it too.
 const WEATHER_SCALE: f32 = 0.157;
 
+/// The distances, in kilometres, over which a deck seen at a grazing angle takes its solid cover:
+/// from [`GRAZE_NEAR`] to [`GRAZE_FAR`], and the share of the extra cover that it takes there.
+/// The march reads them too.
+const GRAZE_NEAR: f32 = 15.0;
+const GRAZE_FAR: f32 = 55.0;
+const GRAZE_COVER: f32 = 0.55;
+
 /// The farthest that the layered clouds draw along a ray, in kilometres, the march and the planes
 /// alike, as the renderer's `cloud_layers` module holds it, and the share of that reach over which
 /// a plane fades out.
@@ -113,7 +120,14 @@ fn cloud_plane(layer: CloudLayerValues, height: f32, bottom: f32, d: vec3f, pixe
     let weather_at = across * (texels * WEATHER_SCALE) + layer.weather.xy;
     let weather = plane_noise(weather_at, WEATHER_CELL, seed + 7u) * weather_share;
     let density = clamp(shape.x * 0.7 + 0.5, 0.0, 1.0);
-    let cover = clamp(heights.w + weather * 0.35, 0.0, 1.0);
+    // A deck seen far along a grazing view passes many cells, and the heaps in one cell's gaps
+    // lie behind another's cloud, so its share of the view rises with the distance.
+    let graze = smoothstep(GRAZE_NEAR, GRAZE_FAR, t);
+    let cover = clamp(
+        max(heights.w + weather * 0.35, min(heights.w * (1.0 + GRAZE_COVER * graze), 1.0)),
+        0.0,
+        1.0,
+    );
     let excess = density - (1.0 - cover);
     let lost = shape.y * 0.49 + 0.1225 * (1.0 - weather_share * weather_share) * CLOUD_NOISE_VARIANCE;
     let body = cloud_body(excess, lost);
@@ -121,8 +135,10 @@ fn cloud_plane(layer: CloudLayerValues, height: f32, bottom: f32, d: vec3f, pixe
         return vec4f(0.0);
     }
     let thickness = clamp(excess / 0.4, 0.0, 1.0);
-    // A body's opacity follows its depth through the cloud. A sheet keeps the layer's opacity.
-    let depth = layer.shape.x * (heights.y - heights.x) * mix(0.2, 1.0, thickness);
+    // A body's opacity follows the depth that the ray crosses, which grows as the view grazes the
+    // layer: a deck seen across the horizon stands solid, where its vertical depth alone would
+    // leave gaps and show the sky through it. A sheet keeps the layer's opacity.
+    let depth = layer.shape.x * (heights.y - heights.x) * mix(0.2, 1.0, thickness) / slant;
     let solid = select(1.0 - exp(-depth), layer.place.w, heights.y <= heights.x);
     let fade = 1.0 - smoothstep(CLOUDS_FARTHEST * (1.0 - PLANE_FADE), CLOUDS_FARTHEST, t);
     return vec4f(t, body * solid * fade, thickness, 0.0);

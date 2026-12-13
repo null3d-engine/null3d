@@ -1,14 +1,17 @@
-// The sea of cloud demo's control panel and the timelapse clock it drives: the hour on a dial with
-// a play button, the timelapse's speed, the camera's height, the clouds' speed, the depth of the
-// sea, the towers and the storms, cover, growth, size, and the haze in the air. The panel's state
-// turns into the physical sky's layered-cloud settings each frame.
+// The sea of cloud demo's control panel and the timelapse clock it drives: the hour on a dial that
+// flows in Auto or holds in Manual, the timelapse's play button and speed, the camera's height, the
+// clouds' speed, the depth of the sea, the towers and the storms, cover, growth, size, and the haze
+// in the air. The panel's state turns into the physical sky's layered-cloud settings each frame.
 import { math } from '@null3d/engine';
 import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from '../lib/controls';
 
 /** The demo's adjustable state, as the panel shows it. */
 export interface CloudControls {
-	/** The hour now, which the clock moves while it plays. */
+	/** The hour now, which the clock moves while it is in Auto. */
 	hour: number;
+	/** True while the hour flows by itself; false holds the hour that the dial set. */
+	auto: boolean;
+	/** True while the clouds drift and boil; false holds their shapes. */
 	playing: boolean;
 	/** Simulated seconds per real second. */
 	timelapse: number;
@@ -32,9 +35,10 @@ export interface CloudControls {
 	haze: number;
 }
 
-/** The demo's opening state: late afternoon, playing at 120 times real speed. */
+/** The demo's opening state: late afternoon, flowing at 120 times real speed. */
 export const START: CloudControls = {
 	hour: 17.82,
+	auto: true,
 	playing: true,
 	timelapse: 120,
 	altitude: 3000,
@@ -49,10 +53,11 @@ export const START: CloudControls = {
 };
 
 /**
- * The hours that a playing clock loops over: late afternoon to the end of the blue hour. A clock set
- * to another hour runs on from it, through the night if need be, and loops once it reaches them.
+ * The hours that an Auto clock loops over: late afternoon through sunset and the blue hour into
+ * the night, while the moon stands high. The moon's light and the open night show the clouds as a
+ * moonlit sea before the loop returns to the afternoon.
  */
-export const LOOP = [16.5, 19.5] as const;
+export const LOOP = [16.5, 21.5] as const;
 
 /** The sea's pattern width at size 1, in meters: a few lumps to the view's width. */
 const SEA_SIZE = 1800;
@@ -69,17 +74,22 @@ export interface CloudClock {
 	cloud: number;
 }
 
-/** Moves the clock on by `dt` real seconds while the state plays. */
+/**
+ * Moves the clock on by `dt` real seconds. In Auto the hour runs through its loop; in Manual it
+ * holds. The cloud clock runs while the timelapse plays, whatever the hour does, so a held sky
+ * can keep a flowing sea.
+ */
 export function tick(clock: CloudClock, state: CloudControls, dt: number): void {
-	if (!state.playing) return;
 	const seconds = dt * state.timelapse;
-	const [from, to] = LOOP;
-	const hour = clock.hour + seconds / 3600;
-	clock.hour =
-		clock.hour < to && hour >= to
-			? from + ((hour - from) % (to - from))
-			: math.euclideanModulo(hour, 24);
-	clock.cloud += seconds * state.wind;
+	if (state.auto) {
+		const [from, to] = LOOP;
+		const hour = clock.hour + seconds / 3600;
+		clock.hour =
+			clock.hour < to && hour >= to
+				? from + ((hour - from) % (to - from))
+				: math.euclideanModulo(hour, 24);
+	}
+	if (state.playing) clock.cloud += seconds * state.wind;
 }
 
 /** The layer values that the controls set, in layer order: the sea, the towers and the storms. */
@@ -133,6 +143,11 @@ export function applyCloudControl(
 	value: unknown,
 ): CloudControls {
 	if (name === 'play') return { ...state, playing: !state.playing };
+	if (name === 'hour') {
+		const mode = String(value).toLowerCase();
+		if (mode === 'auto') return { ...state, auto: true };
+		if (mode === 'manual') return { ...state, auto: false };
+	}
 	const number = Number(value);
 	if (!Number.isFinite(number)) return state;
 	switch (name) {
@@ -178,14 +193,19 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 		{
 			name: 'hour',
 			title: 'Time of day',
-			radio: false,
+			radio: true,
 			buttons: [
 				{
-					id: 'toggle',
-					name: 'play',
-					label: state.playing ? 'Pause' : 'Play',
-					tip: 'Stop the timelapse, or let the sun and the clouds move again.',
-					active: state.playing,
+					id: 'Auto',
+					label: 'Auto',
+					tip: 'Let the hour run from the afternoon through sunset into the night, and repeat.',
+					active: state.auto,
+				},
+				{
+					id: 'Manual',
+					label: 'Manual',
+					tip: 'Hold the hour where the dial sets it, while the clouds keep moving.',
+					active: !state.auto,
 				},
 			],
 			slider: {
@@ -193,25 +213,40 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				max: 24,
 				step: 0.05,
 				value: state.hour,
-				live: state.playing,
+				live: state.auto,
 				marks: TIME_MARKS,
-				tip: 'Turn the dial to any hour, and the timelapse runs on from it. Once it reaches the evening, it repeats it from late afternoon to the blue hour.',
+				tip: 'Turn the dial to any hour. Auto runs on from it and repeats the evening and the night; Manual holds the hour that the dial sets.',
 				dial: { colors: TIME_SKY, names: TIME_NAMES },
 			},
 		},
-		sliderGroup('timelapse', 'Timelapse', {
-			min: 10,
-			max: 600,
-			step: 10,
-			value: state.timelapse,
-			marks: [
-				{ at: 10, label: 'x10' },
-				{ at: 120, label: 'x120' },
-				{ at: 300, label: 'x300' },
-				{ at: 600, label: 'x600' },
+		{
+			name: 'timelapse',
+			title: 'Timelapse',
+			radio: false,
+			buttons: [
+				{
+					id: 'toggle',
+					name: 'play',
+					label: state.playing ? 'Pause' : 'Play',
+					tip: 'Hold the clouds still, or let them drift, boil and grow again.',
+					active: state.playing,
+				},
 			],
-			tip: 'How many times faster than real time the sun and the clouds move.',
-		}),
+			slider: {
+				min: 10,
+				max: 600,
+				step: 10,
+				value: state.timelapse,
+				live: false,
+				marks: [
+					{ at: 10, label: 'x10' },
+					{ at: 120, label: 'x120' },
+					{ at: 300, label: 'x300' },
+					{ at: 600, label: 'x600' },
+				],
+				tip: 'How many times faster than real time the hour and the clouds move.',
+			},
+		},
 		sliderGroup('altitude', 'Altitude', {
 			min: 1500,
 			max: 6000,
