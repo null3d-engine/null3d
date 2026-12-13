@@ -61,10 +61,10 @@ export default defineSketch(async (ctx) => {
 		bloom: false,
 		vignette: false,
 		grading: {
-			lift: [0.08, 0.08, 0.1],
-			gamma: [1.12, 1.12, 1.1],
-			gain: [0.92, 0.92, 0.96],
-			saturation: 0.6,
+			lift: [0.2, 0.2, 0.23],
+			gamma: [1.22, 1.22, 1.2],
+			gain: [1, 1, 1],
+			saturation: 0.55,
 			splitToning: { shadows: '#8a8fa8', highlights: '#f0d8c0', balance: 0.1, strength: 0.35 },
 		},
 	});

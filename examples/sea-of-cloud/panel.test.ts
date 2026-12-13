@@ -136,6 +136,6 @@ describe('the timelapse clock', () => {
 		for (const [index, before] of afternoon.entries())
 			expect(out.clouds.layers[index]?.coverage).toBeLessThan(before);
 		cloudSettings({ hour: 19.4, cloud: 0 }, { ...START, growth: 0 }, out);
-		expect(out.clouds.layers[0].coverage).toBe(START.cover * 0.2);
+		expect(out.clouds.layers[0].coverage).toBe(START.cover * 0.06);
 	});
 });

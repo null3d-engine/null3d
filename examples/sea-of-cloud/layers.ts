@@ -11,7 +11,7 @@ export const EYE = [0, 0, 0] as const;
  * A point a metre ahead and a little above the horizon, so a drag turns the view in place, the
  * cumulus fills the frame and the sea sits along its base.
  */
-export const TARGET = [-0.985, 0.17, 0] as const;
+export const TARGET = [-0.98, 0.22, 0] as const;
 /**
  * The clouds' march steps on each preset. The sky is the whole scene, so each preset takes the next
  * preset's steps: 32 on Medium and 48 on High, and 64 on Ultra, above the engine's highest.
@@ -63,8 +63,8 @@ export const towers = {
 	kind: 'cumulus',
 	base: 2500,
 	thickness: TOWER_DEPTH,
-	coverage: 0.6,
-	towers: 0.6,
+	coverage: 0.35,
+	towers: 0.4,
 	top: 7500,
 	lifetime: 1800,
 	size: 2400,
