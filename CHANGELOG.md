@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.13 - 2026-12-13
+
+### Features
+
+#### Examples
+
+- Flow the sea of cloud into the moonlit night ([#840](https://github.com/null3d-engine/null3d/pull/840), [766db6366](https://github.com/null3d-engine/null3d/commit/766db636616ad220dc486a45512997fea446548f))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.12...0.2.13
+
 ## 0.2.12 - 2026-12-12
 
 ### Features
