@@ -64,15 +64,18 @@ export default defineSketch(async (ctx) => {
 			lift: [0.2, 0.2, 0.23],
 			gamma: [1.22, 1.22, 1.2],
 			gain: [1, 1, 1],
-			saturation: 0.55,
-			splitToning: { shadows: '#8a8fa8', highlights: '#f0d8c0', balance: 0.1, strength: 0.35 },
+			saturation: 0.7,
+			splitToning: { shadows: '#8a90b0', highlights: '#ffd8a8', balance: 0.1, strength: 0.4 },
 		},
 	});
 	const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
+	// The look moves from the sunset to the moon as night falls, and the user's own drag takes the
+	// camera over at the first gesture. The controls' target follows this point until then.
+	const look = [...TARGET] as [number, number, number];
 	const view = interact(ctx, camera, {
-		target: TARGET,
+		target: look,
 		minDistance: 1,
 		maxDistance: 1,
 		enablePan: false,
@@ -126,7 +129,6 @@ export default defineSketch(async (ctx) => {
 	let last = 0;
 	return {
 		onUpdate(dt) {
-			view.update(dt);
 			tick(clock, state, ctx.time.now - last);
 			last = ctx.time.now;
 			timeOfDay(clock.hour, DAY, day);
@@ -140,6 +142,15 @@ export default defineSketch(async (ctx) => {
 			const below = -math.radToDeg(Math.asin(day.atmosphere.sunPosition[1]));
 			const dusk = math.smoothstep(below, -3, 6) * (1 - math.smoothstep(below, 9, 14));
 			const night = math.smoothstep(below, 9, 16);
+			// As night falls the view turns toward the moon, so the clouds show the face that the
+			// moon lights. A held or recorded frame follows the same path.
+			const moon = day.atmosphere.moonPosition;
+			const moonLook = [moon[0], Math.max(moon[1], 0.35), moon[2]] as const;
+			const moonLength = Math.hypot(...moonLook) || 1;
+			for (let k = 0; k < 3; k++)
+				look[k] = TARGET[k] + (moonLook[k] / moonLength - TARGET[k]) * night;
+			if (!view.userCamera) camera.lookAt(look[0], look[1], look[2]);
+			view.update(dt);
 			exposure.exposure = day.exposure * 2 ** (DUSK_STOPS * dusk + NIGHT_STOPS * night);
 			post.set(exposure);
 			if (ctx.time.now - posted >= (state.auto ? PANEL_EVERY : Number.POSITIVE_INFINITY))
