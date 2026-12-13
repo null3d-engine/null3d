@@ -102,6 +102,11 @@ fade is tighter and the density's ramp firmer, so the crowns and their shadowed 
 reference's scale. One extra hash per density sample carries the cluster, and the demo shows the
 value as a Variety control.
 
+The density's edge reads the field once more, at half the detail's frequency, and subtracts that
+from the density. The detailed march only takes this read, so the surface breaks into rounded heaps
+about the reference's lobe size while the light march keeps its smooth edge and soft shadows. The
+read costs about half a millisecond over open sky.
+
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
