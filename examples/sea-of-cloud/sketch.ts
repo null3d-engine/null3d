@@ -2,11 +2,12 @@
 // above the ground, over a sea of stratocumulus, and looks toward the setting sun a little below
 // the horizon. Cumulus towers rise from the sea, storm towers climb to anvils, and a thin sheet of
 // cirrus crosses the high sky. The physical sky gives the sun's path and the air's reddening, and
-// timeOfDay gives the sun's light and the exposure for each hour. The clock runs the evening at a
-// timelapse's speed: the wind carries the clouds and the towers grow, boil, stand and fade. The
-// panel sets the hour, the timelapse, the camera's height, the clouds' speed, the depth of the sea,
-// the towers and the storms, cover, growth, size and the haze (./panel.ts). The scene's layers, sun
-// path and march settings are in ./layers.ts.
+// timeOfDay gives the sun's light and the exposure for each hour. The clock runs the afternoon,
+// sunset, the blue hour and the night at a timelapse's speed: the wind carries the clouds from the
+// view's right to its left while the towers grow, boil, stand and fade. The panel sets the hour,
+// its Auto or Manual flow, the timelapse's play state and speed, the camera's height, the clouds'
+// speed, the depth of the sea, the towers and the storms, cover, growth, size and the haze
+// (./panel.ts). The scene's layers, sun path and march settings are in ./layers.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {
@@ -17,6 +18,7 @@ import {
 	DUSK_STOPS,
 	EYE,
 	LAYERS,
+	NIGHT_STOPS,
 	PANEL_EVERY,
 	TARGET,
 } from './layers';
@@ -32,14 +34,16 @@ import {
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
-	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the march,
-	// so it asks for it on every preset, with the steps of the preset that runs. The clouds' budget
-	// lets the frame-budget governor cut the steps before it lowers the render scale, and hold mode
-	// keeps them whole.
+	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the physical
+	// sky's march, so it asks for both on every preset, with the steps of the preset that runs: a
+	// phone at Low would otherwise draw the analytic sky's smooth slab instead of a sea of cloud.
+	// The clouds' budget lets the frame-budget governor cut the steps before it lowers the render
+	// scale, and hold mode keeps them whole.
 	let share = 1;
 	const fitClouds = () => {
 		const cloudSteps = Math.round(CLOUD_STEPS[quality.preset] * share);
-		if (quality.settings.cloudSteps !== cloudSteps) quality.set({ cloudSteps });
+		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
+			quality.set({ cloudSteps, physicalSky: true });
 	};
 	quality.setBudget({
 		name: 'clouds',
@@ -51,6 +55,9 @@ export default defineSketch(async (ctx) => {
 		},
 	});
 	quality.onChange(fitClouds);
+	// The first frame needs the settings at once: an `onChange` comes only from a later change of
+	// preset, and a page at Low would draw its planes until then.
+	fitClouds();
 	post.set({ bloom: { intensity: 0.3, threshold: 1 }, vignette: {} });
 	const camera = scene.createPerspectiveCamera({ fov: 35, near: 0.1, far: 100, position: EYE });
 	camera.lookAt(...TARGET);
@@ -63,13 +70,14 @@ export default defineSketch(async (ctx) => {
 		enableZoom: false,
 	});
 
-	// The layered clouds, at their real heights above the ground, with a light wind that the clock
-	// carries. Each frame fills in the sun, the moon, the stars, the haze, the clouds' values and
-	// the exposure, so a frame makes no garbage.
+	// The layered clouds, at their real heights above the ground, with a wind that carries them
+	// across the view. The camera looks toward -X, and its right hand is -Z, so a wind toward +Z
+	// moves the sea from the view's right to its left. Each frame fills in the sun, the moon, the
+	// stars, the haze, the clouds' values and the exposure, so a frame makes no garbage.
 	const clouds = {
 		layers: LAYERS,
-		wind: 0.5,
-		windDirection: 90,
+		wind: 1,
+		windDirection: 180,
 		boil: START.growth * 2,
 		growth: START.growth * 2,
 		seed: 5,
@@ -118,12 +126,14 @@ export default defineSketch(async (ctx) => {
 			sky.stars = day.atmosphere.stars;
 			cloudSettings(clock, state, sky);
 			scene.setBackground(background);
-			// The extra stops grow from just before sunset to the blue hour's end, then fade into night.
+			// The extra stops grow from just before sunset through the blue hour, and the night
+			// stops join once the sun is deep below the horizon, so the moonlit sea stays visible.
 			const below = -math.radToDeg(Math.asin(day.atmosphere.sunPosition[1]));
 			const dusk = math.smoothstep(below, -3, 6) * (1 - math.smoothstep(below, 9, 14));
-			exposure.exposure = day.exposure * 2 ** (DUSK_STOPS * dusk);
+			const night = math.smoothstep(below, 9, 16);
+			exposure.exposure = day.exposure * 2 ** (DUSK_STOPS * dusk + NIGHT_STOPS * night);
 			post.set(exposure);
-			if (ctx.time.now - posted >= (state.playing ? PANEL_EVERY : Number.POSITIVE_INFINITY))
+			if (ctx.time.now - posted >= (state.auto ? PANEL_EVERY : Number.POSITIVE_INFINITY))
 				postPanel(ctx.time.now);
 		},
 	};

@@ -261,7 +261,9 @@ Where the preset's `cloudSteps` is above 0, the layers are ray marched. The marc
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
-Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`.
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. After sunset a cloud also takes the sky's glow along the horizon, on the side of the sun and then of the moon, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
+
+A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
 The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure.
 
