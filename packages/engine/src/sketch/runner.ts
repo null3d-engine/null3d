@@ -1640,6 +1640,9 @@ export class SketchRunner {
 		this.swapPrefabs.clear();
 		this.context.geometry.destroyAll('geometry.destroy');
 		this.context.materials.destroyAllForSwap();
+		// The post chain's table textures go with the scene, so the core stops naming them before
+		// the store frees them, and the next setup sets its own.
+		this.post.resetSceneResources();
 		this.textures.destroyAll();
 		this.context.scene.stopPicks();
 		this.render.stopReads();
