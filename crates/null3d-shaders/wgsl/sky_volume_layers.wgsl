@@ -84,6 +84,13 @@ const SKY_BELOW: f32 = 0.3;
 /// its sides and top billow.
 const TOWER_COVER: f32 = 0.6;
 
+/// How far the coverage field slides along its vertical axis in one tower lifetime.
+const WEATHER_AGE: f32 = 20.0;
+
+/// How far the detail's texture drifts apart from the mass in one tower lifetime, in texels.
+const DETAIL_DRIFT: f32 = 3.0;
+
+
 /// The two lobes of scattering, toward the light and away from it, and the forward lobe's weight.
 const FORWARD_G: f32 = 0.8;
 const BACKWARD_G: f32 = -0.2;
@@ -245,12 +252,45 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     let spread = 1.0 + 1.5 * anvil * old * smoothstep(0.6, 0.9, up);
     let off = length(inside - center) / (radius * spread);
     let dome = sqrt(max(1.0 - off * off, 0.0));
-    let top = select(dome, 1.0, spread > 1.01 && off < 1.0);
+    // The trunk carries the mass, and three thermals swell its surface into crowns above it, so
+    // the crowns grow out of one body instead of floating beside it.
+    let trunk = 1.0 - smoothstep(0.62, 1.0, off);
+    var bumps = 0.0;
+    var crown = dome;
+    for (var k = 0u; k < 3u; k++) {
+        var shift = vec2f(0.0);
+        var base = 0.0;
+        var phase = 0.0;
+        if (k == 0u) {
+            shift = vec2f(to_unit(birth.x), to_unit(birth.y)) - vec2f(0.5);
+            base = 0.12;
+            phase = to_unit(more.z);
+        } else if (k == 1u) {
+            shift = vec2f(to_unit(more.x), to_unit(more.y)) - vec2f(0.5);
+            base = 0.42;
+            phase = to_unit(birth.z);
+        } else {
+            base = 0.68;
+            phase = to_unit(hash.y);
+        }
+        let place = center + shift * radius * 0.5;
+        let turn = fract(life + phase);
+        let swell = 0.5 + 0.5 * sin(3.14159265 * turn);
+        let lift = 0.1 * sin(6.283185 * turn);
+        let centre_h = heights.y + (base + lift) * tall;
+        let across_off = length(inside - place) / (radius * (0.5 + 0.2 * swell) * spread);
+        let up_off = abs(h - centre_h) / (tall * 0.45);
+        let blob = 1.0 - sqrt(across_off * across_off + up_off * up_off);
+        bumps += smoothstep(0.0, 0.5, blob) * 0.35 * swell;
+        crown = max(crown, (base + lift + 0.35 * max(blob, 0.0)) * smoothstep(1.0, 0.7, across_off));
+    }
+    let strength = clamp(trunk + bumps, 0.0, 1.0);
+    let top = select(clamp(crown, 0.0, 1.0), 1.0, spread > 1.01 && off < 1.0);
     // The footprint fades in at birth and out as the life ends, so a new tower swells from nothing
     // and an old one frays instead of popping. The phase carries the cell's own beat for the lobes,
     // and it stays continuous through the life's wrap.
     let born = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life));
-    return vec3f(tall * top, (1.0 - smoothstep(0.62, 1.0, off)) * born, life + to_unit(hash.z));
+    return vec3f(tall * top, strength * born, life + to_unit(hash.z));
 }
 
 /// The coverage field of layer `i` at `across`, from 0 to 1, read where its texels match
@@ -258,7 +298,10 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
 fn weather_at(i: u32, across: vec2f, footprint: f32) -> f32 {
     let texels = values.cloud_layers[i].shape.y * WEATHER_SCALE;
     let weather = values.cloud_layers[i].weather;
-    let q = vec3f(across.x * texels + weather.x, 32.0, across.y * texels + weather.y);
+    // The coverage field slides along its own vertical axis as the towers' clock runs, so banks
+    // are born, merge and thin over time instead of only drifting.
+    let age = weather.w * WEATHER_AGE;
+    let q = vec3f(across.x * texels + weather.x, 32.0 + age, across.y * texels + weather.y);
     return cloud_noise_at(q, max(log2(max(footprint * texels, 1e-6)), 0.0)).a;
 }
 
@@ -270,7 +313,7 @@ fn weather_at(i: u32, across: vec2f, footprint: f32) -> f32 {
 /// its base to 1 at its local top, which the light of the sky reads.
 fn layer_density(
     i: u32,
-    across: vec2f,
+    ground: vec2f,
     h: f32,
     footprint: f32,
     distance: f32,
@@ -280,6 +323,7 @@ fn layer_density(
     if h < heights.x || h > heights.z || heights.y <= heights.x || heights.w <= 0.0 {
         return vec2f(0.0);
     }
+    let across = ground;
     let tower = tower_at(i, across, h);
     let top = heights.y + tower.x;
     if h > top {
@@ -293,12 +337,12 @@ fn layer_density(
     let texels = shape.y;
     let footprint_level = log2(max(footprint * texels, 1e-6));
     let level = max(footprint_level, 0.0);
-    let q = vec3f(across.x * texels + place.x, h * texels + place.z, across.y * texels + place.y);
+    let q = vec3f(ground.x * texels + place.x, h * texels + place.z, ground.y * texels + place.y);
     let n = cloud_noise_at(q, level);
     // A tower fills most of its column, whatever the coverage around it. A deck seen far along a
     // grazing view passes many cells, and the heaps that stand in the gaps of one cell lie behind
     // another's cloud, so the deck's share of the view rises with the distance.
-    let weather = weather_at(i, across, footprint);
+    let weather = weather_at(i, ground, footprint);
     let graze = smoothstep(GRAZE_NEAR, GRAZE_FAR, distance);
     // The billow channel carves a tower's surface into rounded medium lobes, and the tower's life
     // pulses that carving three times, so each lobe swells and frays over a few seconds rather
@@ -314,7 +358,14 @@ fn layer_density(
     if detailed && excess > -0.35 {
         let detail_level = max(footprint_level + DETAIL_LEVELS, 0.0);
         let rise = values.cloud_layers[i].weather.z;
-        let qd = vec3f(q.x * DETAIL_SCALE, q.y * DETAIL_SCALE + rise, q.z * DETAIL_SCALE);
+        // The detail drifts at its own speed apart from the mass, so the surface churns while the
+        // mass holds its course.
+        let drift = values.cloud_layers[i].weather.w * DETAIL_DRIFT;
+        let qd = vec3f(
+            q.x * DETAIL_SCALE + drift * values.layered_motion.x,
+            q.y * DETAIL_SCALE + rise,
+            q.z * DETAIL_SCALE + drift * values.layered_motion.y,
+        );
         let e = cloud_noise_at(qd, detail_level);
         // A second read at half the detail's frequency carves medium heaps out of the surface, the
         // size of the reference's cauliflower lobes, without moving the light march's shadow.
@@ -322,6 +373,8 @@ fn layer_density(
         let erosion = profile.z * mix(0.6, 1.0, up);
         excess -= (e.g * 0.7 + (1.0 - e.b) * 0.3 - 0.35) * erosion;
         excess -= (heap.b - 0.5) * 0.6 * erosion;
+        // The base frays where the deck meets the dry air beneath it.
+        excess -= profile.z * 0.25 * smoothstep(0.3, 0.0, up);
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
     let body = smoothstep(0.08, 0.42, cloud_body(excess, lost));

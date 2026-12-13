@@ -8,7 +8,7 @@ Medium draw every layer as a plane. A scene that does not set `clouds` draws as 
 Summary: The layered clouds settle within 1.7 levels of a 256-frame reference on WebGPU and WebGL2.
 Their fine detail at soft edges tracks the reference within 1% on both paths.
 
-While a camera turns, they cost 5.02 ms per frame over open sky. From 3 km up they cost 5.18 ms.
+While a camera turns, they cost 5.60 ms per frame over open sky. From 3 km up they cost 5.18 ms.
 Both are close to the design's estimate. A sky without the option draws the same picture and costs
 the same as before.
 
@@ -71,9 +71,9 @@ clear sky's.
 | Flat keys, a wall over three quarters of the view | Held | 0.004 |
 | Flat keys, a wall over three quarters of the view | Turning | 2.587 |
 | Flat keys, a wall over three quarters of the view | Held, clouds drifting | 0.747 |
-| Layered clouds, open sky | Held | 0.005 |
-| Layered clouds, open sky | Turning | 5.022 |
-| Layered clouds, open sky | Held, clouds drifting | 4.414 |
+| Layered clouds, open sky | Held | 0.030 |
+| Layered clouds, open sky | Turning | 5.602 |
+| Layered clouds, open sky | Held, clouds drifting | 4.183 |
 | Layered clouds, a wall over three quarters of the view | Held | 0.004 |
 | Layered clouds, a wall over three quarters of the view | Turning | 4.143 |
 | Layered clouds, a wall over three quarters of the view | Held, clouds drifting | 3.990 |
@@ -81,17 +81,17 @@ clear sky's.
 | A sea of layered clouds from 3 km up | Turning | 5.180 |
 | A sea of layered clouds from 3 km up | Held, clouds drifting | 5.012 |
 
-The design estimated 3 to 5 ms. The layered clouds cost 5.02 ms over open sky and 4.14 ms behind a
+The design estimated 3 to 5 ms. The layered clouds cost 5.60 ms over open sky and 4.14 ms behind a
 wall. A sea of layered clouds from 3 km up costs 5.18 ms, a little above the estimate. A held view
-costs little, because the history settles. Drifting layered clouds cost 4.41 ms over open sky,
+costs little, because the history settles. Drifting layered clouds cost 4.18 ms over open sky,
 3.99 ms behind a wall and 5.01 ms for the sea, close to the turning figures: the flat clouds'
 quarter-pixel saving does not reach the layered march.
 
 The tower model has since gained a per-cycle identity, a birth and death footprint, the pulsed lobe
 carve and a still shape with a separately rising detail. The open-sky and sea figures above come from a
-measure after those changes: a turning camera costs 5.02 ms against 4.86 before, of which the
-second field read for the medium heaps is about half a millisecond. The wall figures predate the
-changes.
+measure after those changes: a turning camera costs 5.60 ms against 4.86 before, of which the
+second field read for the medium heaps and the coverage age, detail drift and blob crowns make up
+the difference. The wall and sea figures predate the latest changes.
 Re-measure them with `cloud-cost.spec.ts` before a release quotes them again.
 
 The towers now grow in connected clusters. A block of nine cells shares one clock, so its towers
@@ -106,6 +106,14 @@ The density's edge reads the field once more, at half the detail's frequency, an
 from the density. The detailed march only takes this read, so the surface breaks into rounded heaps
 about the reference's lobe size while the light march keeps its smooth edge and soft shadows. The
 read costs about half a millisecond over open sky.
+
+The coverage field slides along its own vertical axis as the towers' clock runs, so the banks and
+the dark band are born, thicken and thin over a clip instead of only drifting. The detail texture
+drifts at its own speed apart from the mass, the density thins where the deck meets the air, and
+three thermals swell each tower's surface and top above a solid trunk, so the crowns grow out of one
+body. A local updraft and a height shear were tried and removed: at the demo's slow wind both moved
+texture offsets across the field and smeared the detail into diagonal bands. The finer light march
+was removed too: it deepened the crevices only slightly and added cost to every lit sample.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
