@@ -922,7 +922,7 @@ describe('the checks plan', () => {
 		const lowered = result('medium', [round('medium', 20), round('low', 25)]);
 		expect(judge(heavy.check, lowered, NONE_MISSING, context)).toEqual([]);
 		expect(judge(heavy.check, result('medium'), NONE_MISSING, context)).toEqual([
-			'the check kept medium for a scene too heavy for the GPU',
+			'the check kept medium without trying a lighter preset',
 		]);
 		// A phone starts at Low, which the engine does not check.
 		const phone = {

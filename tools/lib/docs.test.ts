@@ -340,7 +340,11 @@ describe('the quality preset tables', () => {
 		expect(page).toContain(
 			"| Target frame rate | The display's refresh rate, at most 60 frames per second unless `targetFps` asks for more |",
 		);
-		expect(page).toContain('| Measurement of each preset | 500 ms |');
+		expect(page).toContain('| Measurement of each preset | 1500 ms |');
+		expect(page).toContain('| Warm-up before the first measurement | 3000 ms |');
+		expect(page).toContain(
+			'| A lowering is kept | When it gains 10% more frames per second; a step that gains less is taken back |',
+		);
 	});
 });
 
