@@ -277,8 +277,11 @@ fn layer_density(
     // another's cloud, so the deck's share of the view rises with the distance.
     let weather = weather_at(i, across, footprint);
     let graze = smoothstep(GRAZE_NEAR, GRAZE_FAR, distance);
+    // The billow channel carves a tower's surface into rounded medium lobes, so its top and sides
+    // break into cauliflower heads rather than one smooth dome.
+    let lobes = 0.5 + 0.5 * smoothstep(0.35, 0.65, n.b * 0.7 + n.g * 0.3);
     let cover = max(
-        max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER),
+        max(clamp(heights.w + (weather - 0.5) * 0.7, 0.0, 1.0), tower.y * TOWER_COVER * lobes),
         min(heights.w * (1.0 + GRAZE_COVER * graze), 1.0),
     );
     var excess = n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - cover) - (1.0 - fill) * 0.6;
