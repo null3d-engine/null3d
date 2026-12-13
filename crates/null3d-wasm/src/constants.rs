@@ -388,8 +388,10 @@ pub mod background_value {
     pub const CLOUD_BOIL: u32 = 39;
     pub const CLOUD_GROWTH: u32 = 40;
     pub const CLOUD_SEED: u32 = 41;
+    /// How far the towers differ from each other and how often neighbours grow together, from 0 to 1.
+    pub const CLOUD_VARIETY: u32 = 42;
     /// The layers, [`cloud_layer_value::COUNT`] values each, in order.
-    pub const CLOUD_LAYERS: u32 = 42;
+    pub const CLOUD_LAYERS: u32 = 43;
     /// The values in the block.
     pub const COUNT: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
@@ -1588,6 +1590,7 @@ pub fn typescript() -> String {
                 ("CLOUD_BOIL", background_value::CLOUD_BOIL),
                 ("CLOUD_GROWTH", background_value::CLOUD_GROWTH),
                 ("CLOUD_SEED", background_value::CLOUD_SEED),
+                ("CLOUD_VARIETY", background_value::CLOUD_VARIETY),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
                 ("COUNT", background_value::COUNT),
             ],

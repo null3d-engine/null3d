@@ -253,6 +253,7 @@ These settings apply to every layer:
 | `windDirection` | 0 to 360 degrees | 90 | The direction that the wind blows toward: 0 toward -Z, 90 toward +X |
 | `boil` | 0 to 4 | 1 | How fast the fine detail churns, apart from the drift |
 | `growth` | 0 to 4 | 1 | The factor of the towers' clock. 0 holds every tower as it is |
+| `variety` | 0 to 1 | 0.6 | How far the towers differ, and how often neighbours grow together into one mass. 0 makes every tower alike, and none joins |
 | `seed` | 0 to 4,095, a whole number | 0 | Places the pattern and the towers. Another seed gives another sky |
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.

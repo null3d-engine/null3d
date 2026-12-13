@@ -93,6 +93,14 @@ measure after those changes, where a turning camera costs 4.51 ms against 4.86 b
 work costs no measurable time. The wall and sea figures predate the changes.
 Re-measure them with `cloud-cost.spec.ts` before a release quotes them again.
 
+The towers now grow in connected clusters. A block of nine cells shares one clock, so its towers
+rise and stand as one mass: the middle tower leads and its neighbours climb to a share of its
+height. A cell joins its block at a chance that the `variety` value sets, and the value also spreads
+the towers' widths and heights, so some masses rise together and others stand alone. The footprint's
+fade is tighter and the density's ramp firmer, so the crowns and their shadowed crevices read at the
+reference's scale. One extra hash per density sample carries the cluster, and the demo shows the
+value as a Variety control.
+
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no

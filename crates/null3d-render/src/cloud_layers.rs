@@ -151,6 +151,9 @@ pub struct CloudLayers {
     /// How fast the shapes change apart from the drift, and the factor on the towers' clock.
     pub boil: f32,
     pub growth: f32,
+    /// How far the grid's towers differ from each other, from 0 for alike to 1 for the widest
+    /// spread, and how often neighbouring towers grow together into one mass.
+    pub variety: f32,
     /// Places the pattern and the towers.
     pub seed: u32,
     pub layers: [CloudLayer; MOST_LAYERS],
@@ -182,6 +185,7 @@ impl CloudLayers {
             && within(self.wind_direction, other.wind_direction)
             && within(self.boil, other.boil)
             && within(self.growth, other.growth)
+            && within(self.variety, other.variety)
             && ours.iter().zip(theirs).all(|(a, b)| {
                 a.kind == b.kind
                     && a.numbers()
@@ -279,7 +283,7 @@ pub(crate) struct LayersUniform {
     /// kilometres, and the seed's pattern, a whole number.
     layered: [f32; 4],
     /// The wind's unit direction across the ground, on x and z, the factor of the air between the
-    /// camera and the clouds, and a spare.
+    /// camera and the clouds, and the towers' variety.
     motion: [f32; 4],
     layers: [LayerUniform; MOST_LAYERS],
 }
@@ -307,7 +311,7 @@ impl LayersUniform {
                 camera[1] as f32,
                 (layers.seed % SEEDS) as f32,
             ],
-            motion: [wind[0] as f32, wind[1] as f32, haze, 0.0],
+            motion: [wind[0] as f32, wind[1] as f32, haze, layers.variety],
             layers: [LayerUniform::default(); MOST_LAYERS],
         };
         for (layer, values) in drawn.iter().zip(out.layers.iter_mut()) {
@@ -386,6 +390,7 @@ mod tests {
             wind_direction: 90.0,
             boil: 1.0,
             growth: 1.0,
+            variety: 0.6,
             seed: 0,
             layers: [CloudLayer::default(); MOST_LAYERS],
         }

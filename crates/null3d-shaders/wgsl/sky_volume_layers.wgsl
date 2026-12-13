@@ -200,10 +200,24 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     }
     let more = pcg3d(hash);
     let anvil = values.cloud_layers[i].profile.w;
+    // Neighbouring cells grow together into one heaped mass: a cluster of cells shares a clock,
+    // and its middle tower stands tallest while the towers around it rise to a share of its
+    // height. The variety sets how far towers differ and how often a cell joins its cluster, so
+    // some masses rise as one and others stand alone.
+    let variety = clamp(values.layered_motion.w, 0.0, 1.0);
+    let cluster = pcg3d(vec3u(cell / 3u, seed ^ 0x7f4a7c15u));
+    let join = to_unit(hash.y) < variety * 0.75;
+    let block = length(vec2f(cell % 3u) - vec2f(1.0));
+    let pull = select(1.0, 1.0 - 0.3 * block, join);
     // Each tower lives on its own clock: it grows over 45% of its life, stands, then thins and
-    // decays over the last 20%.
-    let rate = 0.75 + 0.5 * to_unit(more.y);
-    let turns = values.cloud_layers[i].weather.w * rate + to_unit(more.z);
+    // decays over the last 20%. A joined tower keeps its cluster's beat.
+    let rate = select(
+        0.75 + 0.5 * to_unit(more.y),
+        0.75 + 0.5 * to_unit(cluster.z),
+        join,
+    );
+    let turns =
+        values.cloud_layers[i].weather.w * rate + select(to_unit(more.z), to_unit(cluster.y), join);
     let life = fract(turns);
     let cycle = u32(floor(turns));
     // Each life brings a different tower to the cell: its place, width and height come from the
@@ -212,9 +226,16 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     let center = vec2f(0.5) + (vec2f(to_unit(birth.x), to_unit(birth.y)) - 0.5) * 0.6;
     let edge = min(min(center.x, 1.0 - center.x), min(center.y, 1.0 - center.y));
     // The tower fills its cell, and a storm tower's column is narrower so its anvil stays inside.
-    let radius = min((0.3 + 0.12 * to_unit(birth.z)) / (1.0 + anvil), edge * 0.95);
+    let radius = min(
+        (0.3 + 0.12 * mix(0.5, to_unit(birth.z), variety)) / (1.0 + anvil),
+        edge * 0.95,
+    );
     let grown = smoothstep(0.0, 0.45, life) * (1.0 - smoothstep(0.8, 1.0, life));
-    let tall = (heights.z - heights.y) * grown * (0.55 + 0.45 * to_unit(birth.x ^ birth.y));
+    let tall =
+        (heights.z - heights.y) *
+        grown *
+        pull *
+        (0.55 + 0.45 * mix(0.5, to_unit(birth.x ^ birth.y), variety));
     if tall <= 0.0 {
         return vec3f(0.0);
     }
@@ -229,7 +250,7 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     // and an old one frays instead of popping. The phase carries the cell's own beat for the lobes,
     // and it stays continuous through the life's wrap.
     let born = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life));
-    return vec3f(tall * top, (1.0 - smoothstep(0.3, 1.0, off)) * born, life + to_unit(hash.z));
+    return vec3f(tall * top, (1.0 - smoothstep(0.62, 1.0, off)) * born, life + to_unit(hash.z));
 }
 
 /// The coverage field of layer `i` at `across`, from 0 to 1, read where its texels match
@@ -299,7 +320,7 @@ fn layer_density(
         excess -= (e.g * 0.7 + (1.0 - e.b) * 0.3 - 0.35) * erosion;
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
-    let body = cloud_body(excess, lost);
+    let body = smoothstep(0.08, 0.42, cloud_body(excess, lost));
     return vec2f(body * shape.x * mix(0.5, 1.0, smoothstep(0.0, 0.3, excess)), up);
 }
 

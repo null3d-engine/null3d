@@ -26,6 +26,7 @@ import {
 	BACKGROUND_VALUE_CLOUD_SCALE,
 	BACKGROUND_VALUE_CLOUD_SEED,
 	BACKGROUND_VALUE_CLOUD_SPEED,
+	BACKGROUND_VALUE_CLOUD_VARIETY,
 	BACKGROUND_VALUE_CLOUD_WIND,
 	BACKGROUND_VALUE_CLOUD_WIND_DIRECTION,
 	BACKGROUND_VALUE_COUNT,
@@ -253,6 +254,12 @@ export interface CloudLayers {
 	boil?: number;
 	/** The factor on the towers' clock, from 0 to 4: 0 holds each tower still. The default is 1. */
 	growth?: number;
+	/**
+	 * How far the towers differ from each other, and how often neighbouring towers grow together
+	 * into one heaped mass, from 0 to 1. At 0 every tower is alike and none joins; at 1 the widest
+	 * spread, with three quarters of the cells joining their cluster. The default is 0.6.
+	 */
+	variety?: number;
 	/** A whole number from 0 to 4,095 that places the pattern and the towers. The default is 0. */
 	seed?: number;
 }
@@ -443,7 +450,14 @@ const CLOUD_KIND_DEFAULTS: readonly (readonly number[])[] = [
 ];
 
 /** The layered clouds' defaults. */
-const CLOUD_DEFAULTS = { wind: 5, windDirection: 90, boil: 1, growth: 1, seed: 0 } as const;
+const CLOUD_DEFAULTS = {
+	wind: 5,
+	windDirection: 90,
+	boil: 1,
+	growth: 1,
+	variety: 0.6,
+	seed: 0,
+} as const;
 
 /** The one cumulus layer that layered clouds without a list of layers draw. */
 const DEFAULT_LAYERS: readonly CloudLayer[] = [{}];
@@ -471,6 +485,7 @@ const CLOUD_RANGES: Readonly<
 	windDirection: [0, 360],
 	boil: [0, 4],
 	growth: [0, 4],
+	variety: [0, 1],
 	seed: [0, 4095],
 };
 
@@ -908,6 +923,7 @@ function writeCloudLayers(values: Float32Array, clouds: CloudLayers | undefined)
 	values[BACKGROUND_VALUE_CLOUD_WIND_DIRECTION] = clouds.windDirection ?? c.windDirection;
 	values[BACKGROUND_VALUE_CLOUD_BOIL] = clouds.boil ?? c.boil;
 	values[BACKGROUND_VALUE_CLOUD_GROWTH] = clouds.growth ?? c.growth;
+	values[BACKGROUND_VALUE_CLOUD_VARIETY] = clouds.variety ?? c.variety;
 	values[BACKGROUND_VALUE_CLOUD_SEED] = clouds.seed ?? c.seed;
 	const layers = clouds.layers ?? DEFAULT_LAYERS;
 	const count = Math.min(layers.length, CLOUD_LAYER_VALUE_MOST);

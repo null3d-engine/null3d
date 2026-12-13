@@ -70,6 +70,7 @@ export default defineSketch(async (ctx) => {
 		windDirection: 180,
 		boil: START_STATE.growth * 2,
 		growth: START_STATE.growth * 2,
+		variety: START_STATE.variety,
 		seed: 5,
 	};
 	const day = emptyTimeOfDay();

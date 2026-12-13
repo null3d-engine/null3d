@@ -34,6 +34,7 @@ describe('the sea of cloud panel', () => {
 		expect(applyCloudControl(START, 'cover', '0').cover).toBe(0.05);
 		expect(applyCloudControl(START, 'hour', '25').hour).toBe(1);
 		expect(applyCloudControl(START, 'size', '0').size).toBe(0.4);
+		expect(applyCloudControl(START, 'variety', '2').variety).toBe(1);
 		expect(applyCloudControl(START, 'haze', '2.5').haze).toBe(2.5);
 	});
 
@@ -56,6 +57,7 @@ describe('the sea of cloud panel', () => {
 		expect(out.time).toBe(900);
 		expect(out.clouds.growth).toBe(1);
 		expect(out.clouds.boil).toBe(1);
+		expect(out.clouds.variety).toBe(START.variety);
 	});
 
 	it('toggles play, switches the hour between Auto and Manual, and ignores other messages', () => {

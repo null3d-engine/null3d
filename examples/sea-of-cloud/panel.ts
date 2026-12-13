@@ -23,6 +23,11 @@ export interface CloudControls {
 	cover: number;
 	/** How fast the towers grow and the fine detail reshapes, from 0 to 1. */
 	growth: number;
+	/**
+	 * How far the towers differ from each other, from 0 for alike to 1 for the widest spread, and
+	 * how often neighbouring towers grow together into one mass.
+	 */
+	variety: number;
 	/** The size of the clouds, as a factor of large, low heaps. */
 	size: number;
 	/** The haze in the air, which reddens the low sun and glows around it. */
@@ -39,6 +44,7 @@ export const START: CloudControls = {
 	wind: 1,
 	cover: 0.8,
 	growth: 0.6,
+	variety: 0.6,
 	size: 1,
 	haze: 1,
 };
@@ -97,6 +103,7 @@ export interface CloudSkyOut {
 	clouds: {
 		boil?: number;
 		growth?: number;
+		variety?: number;
 		layers: readonly CloudLayerOut[];
 	};
 }
@@ -113,6 +120,7 @@ export function cloudSettings(clock: CloudClock, state: CloudControls, out: Clou
 	out.time = clock.cloud;
 	out.clouds.boil = state.growth * 2;
 	out.clouds.growth = state.growth * 2;
+	out.clouds.variety = state.variety;
 	sea.coverage = math.clamp(state.cover * 0.06 * thin, 0.02, 1);
 	sea.size = SEA_SIZE * state.size;
 	towers.coverage = math.clamp((0.15 + state.cover * 0.5) * thin, 0, 1);
@@ -149,6 +157,8 @@ export function applyCloudControl(
 			return { ...state, cover: math.clamp(number, 0.05, 0.95) };
 		case 'growth':
 			return { ...state, growth: math.clamp(number, 0, 1) };
+		case 'variety':
+			return { ...state, variety: math.clamp(number, 0, 1) };
 		case 'size':
 			return { ...state, size: math.clamp(number, 0.4, 2.5) };
 		case 'haze':
@@ -272,6 +282,17 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 1, label: 'strong' },
 			],
 			tip: 'How fast the towers and the large lobes grow and fade, how fast the fine detail reshapes, and how much the clouds thin after sunset.',
+		}),
+		sliderGroup('variety', 'Variety', {
+			min: 0,
+			max: 1,
+			step: 0.05,
+			value: state.variety,
+			marks: [
+				{ at: 0, label: 'alike' },
+				{ at: 1, label: 'wild' },
+			],
+			tip: 'How far the towers differ in size, height and timing, and how often neighbours grow together into one heaped mass. At lower values the towers stand alone and alike; higher values bring clusters that rise and merge.',
 		}),
 		sliderGroup('size', 'Cloud size', {
 			min: 0.4,
