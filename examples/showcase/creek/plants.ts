@@ -23,16 +23,39 @@ import {
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
  * near its root, how far its leaves flutter, and how fast it swings back after a long gust, in
- * hertz. A tree bends as a stiff cantilever, and its wood and its leaf or needle cards share the
- * bend and the swing so the cards stay on their twigs through a gust; the cards flutter on top,
- * a maple's leaves more than a pine's needles. The ground cover bends from its foot and springs
- * back fast.
+ * hertz. The bend grows with each copy's size, so a wide maple leans farther than a narrow one. A
+ * tree bends as a cantilever, and its wood and its leaf or needle cards share the bend and the
+ * swing so the cards stay on their twigs through a gust. The stiffness is the cantilever's own
+ * curve, which keeps the trunk firm and lets the crown ride the wind. The cards only ripple about
+ * that lean, a maple's leaves more than a pine's needles, so a gust reads as a lean rather than a
+ * shake. The ground cover bends from its foot and springs back fast.
  */
 const SWAY = {
-	wood: { sway: 0.024, stiffness: 2.2, rustle: 0, roughness: 1, spring: 0.4 },
-	needles: { sway: 0.024, stiffness: 2.2, rustle: 0.012, roughness: 0.7, spring: 0.4 },
-	leaves: { sway: 0.024, stiffness: 2.2, rustle: 0.02, roughness: 0.7, spring: 0.4 },
-	plant: { sway: 0.018, stiffness: 1.4, rustle: 0.01, roughness: 0.7, spring: 1.1 },
+	wood: { sway: 0.05, stiffness: 1.7, rustle: 0, roughness: 1, spring: 0.4, perSize: true },
+	needles: {
+		sway: 0.05,
+		stiffness: 1.7,
+		rustle: 0.0025,
+		roughness: 0.7,
+		spring: 0.4,
+		perSize: true,
+	},
+	leaves: {
+		sway: 0.05,
+		stiffness: 1.7,
+		rustle: 0.004,
+		roughness: 0.7,
+		spring: 0.4,
+		perSize: true,
+	},
+	plant: {
+		sway: 0.018,
+		stiffness: 1.4,
+		rustle: 0.0015,
+		roughness: 0.7,
+		spring: 1.1,
+		perSize: true,
+	},
 } as const;
 
 /**

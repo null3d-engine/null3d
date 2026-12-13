@@ -155,6 +155,8 @@ export interface SwayLook {
 	readonly rustle: number;
 	readonly roughness?: number;
 	readonly spring?: number;
+	/** True scales the bend by each copy's own size, so a large tree bends farther than a small one. */
+	readonly perSize?: boolean;
 }
 
 /**
@@ -170,5 +172,8 @@ export function swayingPart(sway: Sway, part: Part, look: SwayLook, cutout: bool
 		...(cutout && { cutout: true }),
 		weight: 'uv1',
 		...look,
+		// The file's own node scale is part of each copy's scale, so perSize divides it out and
+		// scales the bend by the size that the scene stands the model at.
+		...(look.perSize && { sizeBase: part.scale[1] }),
 	});
 }

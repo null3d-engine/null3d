@@ -38,7 +38,7 @@ bunx @null3d/cli shaders record --page / --live /
 
 A held page (`--page`) loads in hold mode at the low and high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A preset turns on a few bits, and each GPU path lists bits of its own. WebGL2 has the morph targets, and WebGPU has the instance index. A device without full WebGPU draws in compatibility mode, which lacks some of WebGPU's features, so its builds ask for words of their own.
 
-A live page (`--live`) loads on each GPU path and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
+A live page (`--live`) loads at every quality preset on each GPU path, because a page can switch between the presets while it runs, and draws until its word set stops growing. It draws at least fifteen seconds, then until five seconds pass with no new word, and at most sixty seconds. `--live-ms`, `--settle-ms` and `--max-ms` set those times. The recorder presses every button of the page's controls HUD, when it has one, so the words of those states reach the list.
 
 Without either option, the command records `/` both ways. It writes `shader-permutations.txt`, or the file that `--out` names. [The `null3d` command](../cli/null3d.md#shaders-record) lists every option.
 
@@ -76,14 +76,13 @@ A game that loads its levels on demand can add a switch of its own that loads ev
 
 ```sh
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset low
+bunx @null3d/cli shaders record --manual --gpu webgpu --preset medium
 bunx @null3d/cli shaders record --manual --gpu webgpu --preset high
-bunx @null3d/cli shaders record --manual --gpu compat --preset low
-bunx @null3d/cli shaders record --manual --gpu compat --preset high
-bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
-bunx @null3d/cli shaders record --manual --gpu webgl2 --preset high
+bunx @null3d/cli shaders record --manual --gpu webgpu --preset ultra
+# Then the same on --gpu compat and --gpu webgl2, which cap at medium.
 ```
 
-Run it on each GPU path at the low and high presets, as the automatic run records them. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
+Run it on each GPU path at every preset, as the automatic run records a live page. A path and a preset each turn on words of their own. The `--live <path>` option names another page than `/`. A recording covers one load of the page.
 
 A reload or a link to another page starts a new recording, and the command says so. Record each page in a run of its own: each run adds to the list.
 
@@ -105,7 +104,7 @@ test('plays the first level', async ({ page }) => {
 
 The `saveRecordedWords` call ends the page's recording, waits until the engine publishes its words, and adds them to the list. With `{ replace: true }` it writes them alone. The page must run a development build, such as the dev server. A production build ignores the recording switch, unless the plugin's `urlSwitches` option is on.
 
-Run the tests on each GPU path at the low and high presets, as the switches in the address above do for one of them.
+Run the tests on each GPU path at every preset, as the switches in the address above do for one of them.
 
 The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) gives the setup.
 

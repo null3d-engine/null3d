@@ -3,14 +3,16 @@
 // the checked preset without measuring again. On a tablet the check takes about a second for each
 // preset that it measures. A stored result applies only to a start that would check the same
 // preset with the same rules, on a GPU and display that report the same facts, at a canvas size
-// close to the measured one, within a week of the measurement. The store also keeps the rounds of
-// a check that has not ended yet, each time the check lowers the preset, so a page that closes
-// during the check loses no round: the next start begins at the lighter preset, and its own check
-// goes on from there. A result measured against a target below the one that the engine starts
-// from, as on a display in a power-saving mode, is not stored. The highest target that the page
-// allows is one of the facts, so a result never applies to a start that defends another rate.
-// Storage that cannot be read or written counts as empty. The GPU's names only tell one GPU from
-// another here; the engine never decides anything from what they say.
+// close to the measured one, within a week of the measurement. A result that lowered a preset is
+// reused only after a second start measured the same lowering, so one slow or loaded start cannot
+// hold the device lower for a week. The store also keeps the rounds of a check that has not ended
+// yet, each time the check lowers the preset, so a page that closes during the check loses no
+// round: once a second start confirms the lowering, the next start begins at the lighter preset,
+// and its own check goes on from there. A result measured against a target below the one that the
+// engine starts from, as on a display in a power-saving mode, is not stored. The highest target
+// that the page allows is one of the facts, so a result never applies to a start that defends
+// another rate. Storage that cannot be read or written counts as empty. The GPU's names only tell
+// one GPU from another here; the engine never decides anything from what they say.
 
 import {
 	CHECK_GRACE_MS,
@@ -38,6 +40,17 @@ export const STORED_CHECK_AREA_RATIO = 1.25;
 
 const KEY_PREFIX = 'null3d.check:';
 
+/**
+ * A token that tells one start from another. A start's own saves carry its token, so the store
+ * never takes a lowering that the same start wrote as the second measurement that confirms it.
+ */
+function newRunId(): string {
+	return (
+		globalThis.crypto?.randomUUID?.() ??
+		`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+	);
+}
+
 /** What the store keeps for a sketch. */
 interface StoredCheck {
 	/** The facts that the start depended on, as `checkConditions` gives them. */
@@ -46,6 +59,13 @@ interface StoredCheck {
 	area: number;
 	/** When the check measured its last round, in ms since 1970. */
 	savedAt: number;
+	/** The start that wrote the record. */
+	runId: string;
+	/**
+	 * True when the result held the start preset, or when a later start measured the same lowering.
+	 * A start takes only a confirmed result, so one slow or loaded check does not hold a week.
+	 */
+	confirmed: boolean;
 	/** The check's rounds so far, which end the check when `checkEnded` says so. */
 	check: PresetCheck;
 }
@@ -90,6 +110,8 @@ function parseStored(text: string | null): StoredCheck | undefined {
 			typeof stored.conditions === 'string' &&
 			typeof stored.area === 'number' &&
 			typeof stored.savedAt === 'number' &&
+			typeof stored.runId === 'string' &&
+			typeof stored.confirmed === 'boolean' &&
 			check &&
 			isPreset(check.from) &&
 			typeof check.targetFps === 'number' &&
@@ -143,9 +165,30 @@ export function checkConditions(
 }
 
 /**
+ * The stored check in `text` that applies to a start under `conditions` with a canvas of `area`
+ * CSS pixels at `now`, whether or not a later start confirmed its lowering, or undefined when none
+ * does.
+ */
+function matchingStored(
+	text: string | null,
+	conditions: string,
+	area: number,
+	now: number,
+): StoredCheck | undefined {
+	const stored = parseStored(text);
+	if (!stored || stored.conditions !== conditions) return undefined;
+	const age = now - stored.savedAt;
+	if (!(age >= 0 && age < STORED_CHECK_MS)) return undefined;
+	if (!(Math.max(area, stored.area) <= Math.min(area, stored.area) * STORED_CHECK_AREA_RATIO))
+		return undefined;
+	return stored;
+}
+
+/**
  * The stored result that applies to a start under `conditions` with a canvas of `area` CSS
- * pixels at `now`, as a reused check, or undefined when none does. A check that has not ended
- * gives its rounds so far, which the start's own check goes on from (`checkEnded`).
+ * pixels at `now`, as a reused check, or undefined when none does. Only a confirmed result
+ * applies: one that held its preset, or one whose lowering a second start measured. A check that
+ * has not ended gives its rounds so far, which the start's own check goes on from (`checkEnded`).
  */
 export function reusableCheck(
 	text: string | null,
@@ -153,12 +196,12 @@ export function reusableCheck(
 	area: number,
 	now: number,
 ): PresetCheck | undefined {
-	const stored = parseStored(text);
-	if (!stored || stored.conditions !== conditions) return undefined;
-	const age = now - stored.savedAt;
-	if (!(age >= 0 && age < STORED_CHECK_MS)) return undefined;
-	if (!(Math.max(area, stored.area) <= Math.min(area, stored.area) * STORED_CHECK_AREA_RATIO))
-		return undefined;
+	return reusedCheck(matchingStored(text, conditions, area, now));
+}
+
+/** The result that a stored check gives a start, or undefined when it is unconfirmed. */
+function reusedCheck(stored: StoredCheck | undefined): PresetCheck | undefined {
+	if (!stored?.confirmed) return undefined;
 	const { from, targetFps, rounds } = stored.check;
 	return { from, targetFps, rounds, reused: true };
 }
@@ -166,25 +209,34 @@ export function reusableCheck(
 /** The stored preset check of one sketch, for one start of it. */
 export class CheckStore {
 	private readonly key: string;
+	/**
+	 * The record that this start found when it began, or undefined. A lowering is confirmed against
+	 * this record only: this start's own saves replace the storage's copy, so a check that lowers
+	 * the preset more than once would otherwise compare against its own earlier round.
+	 */
+	private readonly prior: StoredCheck | undefined;
 
 	/**
 	 * `conditions` are the start's, as `checkConditions` gives them, and `area` the canvas's area in
-	 * CSS pixels. `storage` stands in for the page's localStorage in tests.
+	 * CSS pixels. `storage` stands in for the page's localStorage in tests. `runId` and `startedAt`
+	 * name this start, so it never takes its own lowering for a confirmation.
 	 */
 	constructor(
 		sketchUrl: string,
 		private readonly conditions: string,
 		private readonly area: number,
 		private readonly storage: Storage | undefined = pageStorage(),
+		private readonly runId: string = newRunId(),
+		private readonly startedAt: number = Date.now(),
 	) {
 		this.key = KEY_PREFIX + sketchUrl;
+		this.prior = this.match(this.startedAt);
 	}
 
-	/** The stored result that applies to this start, or undefined. */
-	read(now = Date.now()): PresetCheck | undefined {
-		if (!(this.area > 0)) return undefined;
+	/** The stored check that applies to this start, whether or not it is confirmed. */
+	private match(now: number): StoredCheck | undefined {
 		try {
-			return reusableCheck(
+			return matchingStored(
 				this.storage?.getItem(this.key) ?? null,
 				this.conditions,
 				this.area,
@@ -195,19 +247,37 @@ export class CheckStore {
 		}
 	}
 
+	/** The confirmed stored result that applies to this start, or undefined. */
+	read(now = Date.now()): PresetCheck | undefined {
+		return this.area > 0 ? reusedCheck(this.match(now)) : undefined;
+	}
+
 	/**
 	 * Stores what a check of this start measured: its result once it ended, and its rounds so far
 	 * each time it lowers the preset. It stores them when they were measured against at least the
-	 * target that the check starts from under the highest target `maxTargetFps`.
+	 * target that the check starts from under the highest target `maxTargetFps`. A result that
+	 * holds the start preset is confirmed at once. A result that lowered it is confirmed only when
+	 * an earlier start measured the same lowering, so one slow or loaded start is measured again.
 	 */
 	save(check: PresetCheck, maxTargetFps: number, now = Date.now()): void {
 		if (check.reused || !(this.area > 0) || check.targetFps < checkTargetFps(0, maxTargetFps))
 			return;
 		const { from, targetFps, rounds } = check;
+		const preset = checkedPreset(check);
+		const prior = this.prior;
+		const earlierRun =
+			prior !== undefined && prior.runId !== this.runId && prior.savedAt < this.startedAt;
+		const confirmed =
+			preset === from ||
+			(prior !== undefined &&
+				checkedPreset(prior.check) === preset &&
+				(prior.confirmed || earlierRun));
 		const stored: StoredCheck = {
 			conditions: this.conditions,
 			area: this.area,
 			savedAt: now,
+			runId: this.runId,
+			confirmed,
 			check: { from, targetFps, rounds, reused: false },
 		};
 		try {

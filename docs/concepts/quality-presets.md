@@ -155,6 +155,8 @@ During play, neither `createEngine` nor the first frame waits for it. Before pla
 
 The engine stores the check's result in the page's `localStorage`, one for each sketch module ([check-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/check-store.ts)). A later start of the sketch in the same browser on the same device takes that result and skips the check. [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. Its setup already runs at the preset that the check chose, so it plays at that preset from its first frame, and `engine.presetChecked` resolves with `createEngine`.
 
+A result that held the preset that the engine chose applies at once. A result that lowered the preset applies only after a second start measured the same lowering. The first lowering starts a new check on the next start, so one slow or loaded start, such as another tab that draws or a shader build, cannot hold the device at a lower preset for a week.
+
 <details>
 <summary>Technical details: first and repeat visit times</summary>
 
@@ -175,7 +177,7 @@ Otherwise the engine measures again and stores the new result. It stores no resu
 
 When the browser refuses the storage, each start measures. The `?check=fresh` switch makes the engine measure again too.
 
-The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. The next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
+The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. A first such lowering is not reused: the next start checks the preset again. A second start that measures the same lowering confirms it. From then on the next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
 
 The check measures the scene from its first frame. So build the first view in the setup, and load its textures there: the check waits while textures upload. A scene that the setup leaves empty passes the check on any GPU.
 

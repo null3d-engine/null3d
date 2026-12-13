@@ -26,6 +26,14 @@ const CHECK: PresetCheck = {
 	reused: false,
 };
 
+/** A check that held High against the highest target. */
+const HELD: PresetCheck = {
+	from: 'high',
+	targetFps: 60,
+	rounds: [{ preset: 'high', presentedFps: 60, completedFps: 60 }],
+	reused: false,
+};
+
 /** A localStorage stand-in that keeps its items in a map, or refuses every call when `blocked`. */
 function memoryStorage(blocked = false) {
 	const items = new Map<string, string>();
@@ -68,30 +76,82 @@ function report(change: Partial<CapabilityReport> = {}): CapabilityReport {
 const CONDITIONS = checkConditions(report(), 'webgpu', 'high', undefined, 60);
 
 /** A store for a start under `conditions`, with a canvas of `area`, in `storage`. */
-const store = (storage: Storage, conditions = CONDITIONS, area = AREA) =>
-	new CheckStore(SKETCH, conditions, area, storage);
+const store = (
+	storage: Storage,
+	conditions = CONDITIONS,
+	area = AREA,
+	runId = 'run-a',
+	startedAt = NOW,
+) => new CheckStore(SKETCH, conditions, area, storage, runId, startedAt);
 
 describe('CheckStore', () => {
-	it('gives a later start the result that a start measured, marked as reused', () => {
+	it('gives a later start a result that held its preset, marked as reused', () => {
 		const { storage } = memoryStorage();
 		expect(store(storage).read(NOW)).toBeUndefined();
+		store(storage).save(HELD, 60, NOW);
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toEqual({
+			...HELD,
+			reused: true,
+		});
+	});
+
+	it('measures a lowered preset again before it stores it for a week', () => {
+		const { storage } = memoryStorage();
 		store(storage).save(CHECK, 60, NOW);
-		expect(store(storage).read(NOW + 1000)).toEqual({ ...CHECK, reused: true });
+		// The first lowering is a hint; a start measures the preset itself.
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toBeUndefined();
+		// A second start that measures the same lowering confirms it.
+		store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).save(CHECK, 60, NOW + 2000);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).read(NOW + 3000)).toEqual({
+			...CHECK,
+			reused: true,
+		});
+	});
+
+	it('does not confirm a lowering that the same start wrote', () => {
+		const { storage } = memoryStorage();
+		store(storage).save(CHECK, 60, NOW);
+		store(storage).save(CHECK, 60, NOW + 500);
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toBeUndefined();
+	});
+
+	it('takes a held result over an unconfirmed lowering', () => {
+		const { storage } = memoryStorage();
+		store(storage).save(CHECK, 60, NOW);
+		store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).save(HELD, 60, NOW + 2000);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).read(NOW + 3000)).toEqual({
+			...HELD,
+			reused: true,
+		});
+	});
+
+	it('measures again after a lowering that a second start did not repeat', () => {
+		const { storage } = memoryStorage();
+		const low: PresetCheck = {
+			...CHECK,
+			rounds: [
+				{ preset: 'high', presentedFps: 12, completedFps: 12 },
+				{ preset: 'low', presentedFps: 45, completedFps: 45 },
+			],
+		};
+		store(storage).save(CHECK, 60, NOW);
+		store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).save(low, 60, NOW + 2000);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).read(NOW + 3000)).toBeUndefined();
 	});
 
 	it('keeps one result for each sketch', () => {
 		const { storage } = memoryStorage();
-		store(storage).save(CHECK, 60, NOW);
+		store(storage).save(HELD, 60, NOW);
 		expect(new CheckStore(`${SKETCH}?n=2`, CONDITIONS, AREA, storage).read(NOW)).toBeUndefined();
 	});
 
 	it('stores no result that a start reused, and none against a lowered target', () => {
 		const { items, storage } = memoryStorage();
-		store(storage).save({ ...CHECK, reused: true }, 60, NOW);
-		store(storage).save({ ...CHECK, targetFps: 30 }, 60, NOW);
+		store(storage).save({ ...HELD, reused: true }, 60, NOW);
+		store(storage).save({ ...HELD, targetFps: 30 }, 60, NOW);
 		expect(items.size).toBe(0);
 		// A frame rate cap lowers the highest target with it.
-		store(storage).save({ ...CHECK, targetFps: 30 }, 30, NOW);
+		store(storage).save({ ...HELD, targetFps: 30 }, 30, NOW);
 		expect(items.size).toBe(1);
 	});
 
@@ -99,9 +159,14 @@ describe('CheckStore', () => {
 		const { items, storage } = memoryStorage();
 		const display = Number.POSITIVE_INFINITY;
 		const conditions = checkConditions(report(), 'webgpu', 'high', undefined, display);
-		store(storage, conditions).save({ ...CHECK, targetFps: 30 }, display, NOW);
+		store(storage, conditions).save({ ...HELD, targetFps: 30 }, display, NOW);
 		expect(items.size).toBe(0);
-		store(storage, conditions).save({ ...CHECK, targetFps: 120 }, display, NOW);
+		const at120: PresetCheck = {
+			...HELD,
+			targetFps: 120,
+			rounds: [{ preset: 'high', presentedFps: 120, completedFps: 120 }],
+		};
+		store(storage, conditions).save(at120, display, NOW);
 		expect(store(storage, conditions).read(NOW)?.targetFps).toBe(120);
 		// A start that defends another rate measures again.
 		expect(store(storage).read(NOW)).toBeUndefined();
@@ -109,17 +174,70 @@ describe('CheckStore', () => {
 
 	it('stores and reads nothing for a canvas without an area', () => {
 		const { items, storage } = memoryStorage();
-		store(storage, CONDITIONS, 0).save(CHECK, 60, NOW);
+		store(storage, CONDITIONS, 0).save(HELD, 60, NOW);
 		expect(items.size).toBe(0);
-		store(storage).save(CHECK, 60, NOW);
+		store(storage).save(HELD, 60, NOW);
 		expect(store(storage, CONDITIONS, 0).read(NOW)).toBeUndefined();
 	});
 
 	it('counts storage that the browser refuses as empty', () => {
 		const { storage } = memoryStorage(true);
-		expect(() => store(storage).save(CHECK, 60, NOW)).not.toThrow();
+		expect(() => store(storage).save(HELD, 60, NOW)).not.toThrow();
 		expect(store(storage).read(NOW)).toBeUndefined();
 		expect(new CheckStore(SKETCH, CONDITIONS, AREA, undefined).read(NOW)).toBeUndefined();
+	});
+});
+
+describe('a lowering that takes more than one step', () => {
+	/** The rounds that a start reports at each lowering, and once Low holds. */
+	const FIRST: PresetCheck = {
+		from: 'high',
+		targetFps: 60,
+		rounds: [{ preset: 'high', presentedFps: 41.5, completedFps: 40.2 }],
+		reused: false,
+	};
+	const SECOND: PresetCheck = {
+		...FIRST,
+		rounds: [...FIRST.rounds, { preset: 'medium', presentedFps: 34.1, completedFps: 34.5 }],
+	};
+	const ENDED: PresetCheck = {
+		...SECOND,
+		rounds: [...SECOND.rounds, { preset: 'low', presentedFps: 49.9, completedFps: 49.8 }],
+	};
+
+	/** Runs one start that lowers High to Medium to Low, saving at each lowering and once Low holds. */
+	const descend = (storage: Storage, runId: string, startedAt: number) => {
+		const start = store(storage, CONDITIONS, AREA, runId, startedAt);
+		for (const [step, check] of [FIRST, SECOND, ENDED].entries())
+			start.save(check, 60, startedAt + (step + 1) * 1000);
+	};
+
+	it('confirms the final preset when a second start descends the same way', () => {
+		const { storage } = memoryStorage();
+		descend(storage, 'run-a', NOW);
+		// The first descent is a hint, so the next start checks from the preset the device hints.
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 4000).read(NOW + 4000)).toBeUndefined();
+		descend(storage, 'run-b', NOW + 4000);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 8000).read(NOW + 8000)).toEqual({
+			...ENDED,
+			reused: true,
+		});
+	});
+
+	it('does not confirm the final preset when a second start ends elsewhere', () => {
+		const { storage } = memoryStorage();
+		descend(storage, 'run-a', NOW);
+		const start = store(storage, CONDITIONS, AREA, 'run-b', NOW + 4000);
+		start.save(FIRST, 60, NOW + 5000);
+		start.save(
+			{
+				...FIRST,
+				rounds: [...FIRST.rounds, { preset: 'medium', presentedFps: 60, completedFps: 60 }],
+			},
+			60,
+			NOW + 6000,
+		);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 8000).read(NOW + 8000)).toBeUndefined();
 	});
 });
 
@@ -143,12 +261,20 @@ describe('a check that has not ended', () => {
 		expect(checkedPreset({ ...SO_FAR, rounds: [] })).toBe('high');
 	});
 
-	it('keeps its rounds for a later start, until the result replaces them', () => {
+	it('keeps its rounds for a later start, once a second start confirms the lowering', () => {
 		const { storage } = memoryStorage();
 		store(storage).save(SO_FAR, 60, NOW);
-		expect(store(storage).read(NOW + 1000)).toEqual({ ...SO_FAR, reused: true });
-		store(storage).save(CHECK, 60, NOW + 2000);
-		expect(store(storage).read(NOW + 3000)).toEqual({ ...CHECK, reused: true });
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toBeUndefined();
+		store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).save(SO_FAR, 60, NOW + 2000);
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).read(NOW + 3000)).toEqual({
+			...SO_FAR,
+			reused: true,
+		});
+		store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).save(CHECK, 60, NOW + 4000);
+		expect(store(storage, CONDITIONS, AREA, 'run-d', NOW + 5000).read(NOW + 5000)).toEqual({
+			...CHECK,
+			reused: true,
+		});
 	});
 
 	it('gives a stored check without a tier, whatever the stored text holds', () => {
@@ -163,13 +289,17 @@ describe('a check that has not ended', () => {
 			reused: false,
 		};
 		store(storage).save(atLow, 60, NOW);
+		store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).save(atLow, 60, NOW + 2000);
 		expect(checkEnded(atLow)).toBe(true);
-		// A result that an earlier build stored with the tier starts at Low alone.
+		// A field that an earlier build stored changes no other part of the check.
 		const [key, text] = [...items][0] as [string, string];
 		const stored = JSON.parse(text);
 		stored.check.lowest = true;
 		items.set(key, JSON.stringify(stored));
-		expect(store(storage).read(NOW)).toEqual({ ...atLow, reused: true });
+		expect(store(storage, CONDITIONS, AREA, 'run-c', NOW + 3000).read(NOW + 3000)).toEqual({
+			...atLow,
+			reused: true,
+		});
 	});
 
 	it('leaves the engine at Low after a round far below the target', () => {
@@ -189,7 +319,21 @@ describe('a check that has not ended', () => {
 
 describe('reusableCheck', () => {
 	const stored = (change: object = {}) =>
-		JSON.stringify({ conditions: CONDITIONS, area: AREA, savedAt: NOW, check: CHECK, ...change });
+		JSON.stringify({
+			conditions: CONDITIONS,
+			area: AREA,
+			savedAt: NOW,
+			runId: 'run-a',
+			confirmed: true,
+			check: CHECK,
+			...change,
+		});
+
+	it('applies only when a second start confirmed the lowering', () => {
+		expect(reusableCheck(stored(), CONDITIONS, AREA, NOW)).toBeDefined();
+		expect(reusableCheck(stored({ confirmed: false }), CONDITIONS, AREA, NOW)).toBeUndefined();
+		expect(reusableCheck(stored({ runId: undefined }), CONDITIONS, AREA, NOW)).toBeUndefined();
+	});
 
 	it('applies for a week after the check', () => {
 		expect(reusableCheck(stored(), CONDITIONS, AREA, NOW + STORED_CHECK_MS - 1)).toBeDefined();
@@ -220,6 +364,8 @@ describe('reusableCheck', () => {
 			'null',
 			'[]',
 			stored({ area: '1' }),
+			stored({ confirmed: undefined }),
+			stored({ runId: undefined }),
 			stored({ check: { ...CHECK, rounds: [] } }),
 			stored({ check: { ...CHECK, from: 'epic' } }),
 			stored({ check: { ...CHECK, rounds: [{ preset: 'low', presentedFps: '60' }] } }),

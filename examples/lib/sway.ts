@@ -43,8 +43,12 @@ struct Uniforms {
     // 0 reads the weight from the vertex's height, 1 from the second texture coordinates, which
     // also carry each branch's phase.
     weightFromUv1: f32,
-    // 1 scales the sway and the rustle by the copy's own height scale, for a mesh 1 unit high.
+    // 1 scales the sway and the rustle by the copy's own height as a share of the reference height.
     perSize: f32,
+    // The world height that one unit of the mesh spans at its reference size, which perSize divides
+    // the copy's height scale by, so a model stored with a small node scale still sways by the size
+    // the scene stands it at.
+    sizeBase: f32,
     // 1 cuts the surface where the color map's alpha is under the cutoff.
     cutout: f32,
     // 1 bends the normal by the normal map, in a frame from the screen's derivatives.
@@ -434,8 +438,10 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     let ax = m[0].xyz;
     let ay = m[1].xyz;
     let az = m[2].xyz;
-    let size = mix(1.0, length(ay), material.perSize);
-    // The weight grows from the root to the tips, and its power sets where the plant bends.
+    let size = mix(1.0, length(ay) / max(abs(material.sizeBase), 1e-8), material.perSize);
+    // The weight grows from the root to the tips, and its power sets where the plant bends. The
+    // power also sets how far a leaf flutters, so the crown moves as one piece and its heart stays
+    // almost still.
     let byHeight = input.position.y / max(material.height, 0.001);
     let weight = clamp(mix(byHeight, input.uv1.x, material.weightFromUv1), 0.0, 1.0);
     let phase = input.uv1.y * 6.2831853 * material.weightFromUv1;
@@ -444,12 +450,20 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     let flutter = 0.8 + 0.2 * sin(frame.time * 1.7 + dot(root.xz, vec2f(0.37, 0.11)) + phase);
     let push = min(speed, SWAY_TOP_SPEED) * size * fade;
     var world = vec3f(dir.x, 0.0, dir.y) * (bend * material.sway * flutter * push);
-    // The leaves rustle quickly, each vertex out of step with its neighbors.
+    // The leaves ripple about that lean by a small share of it: the branch travels downwind with
+    // the tree, and its leaves flutter along the branch rather than shaking across the wind. A
+    // card's phase comes from its texture cell and its branch's phase, so the crown shimmers
+    // without breaking the lean; the mesh's own positions may be quantized, so they cannot set
+    // the phase.
     if (material.rustle > 0.0) {
-        let own = dot(input.position, vec3f(37.0, 23.0, 29.0)) + phase * 3.0;
-        let t = frame.time * 6.0 + own;
-        let shake = vec3f(sin(t), 0.5 * sin(t * 1.3 + 1.1), cos(t * 0.9 + 2.3));
-        world += shake * (weight * material.rustle * push);
+        let along = vec3f(dir.x, 0.0, dir.y);
+        let crosswise = vec3f(dir.y, 0.0, -dir.x);
+        let t = frame.time * 8.0 + phase * 2.0 + dot(input.uv, vec2f(13.0, 7.0))
+            + dot(root.xz, vec2f(0.9, 0.5));
+        let ripple = along * sin(t)
+            + crosswise * (0.22 * sin(t * 0.7 + 1.9))
+            + vec3f(0.0, 0.18 * sin(t * 1.3 + 0.6), 0.0);
+        world += ripple * (bend * material.rustle * push);
     }
     // The world offset in the mesh's own space: each axis over its squared length undoes the
     // copy's turn and scale.
@@ -524,8 +538,18 @@ export interface SwayMaterialOptions {
 	readonly stiffness?: number;
 	/** How far a vertex of full weight flutters for each meter a second of wind, in meters. */
 	readonly rustle?: number;
-	/** True scales the sway and the rustle by each copy's height scale, for a mesh 1 unit high. */
+	/**
+	 * True scales the sway and the rustle by each copy's own size, so a large tree bends farther
+	 * than a small one of the same kind. Name `sizeBase` for a mesh whose one unit is not a meter at
+	 * its reference size, such as a model whose stored positions are quantized.
+	 */
 	readonly perSize?: boolean;
+	/**
+	 * The world height that one unit of the mesh spans at its reference size, which `perSize`
+	 * divides each copy's height scale by. The default is 1, for a mesh one unit high that copies
+	 * scale directly.
+	 */
+	readonly sizeBase?: number;
 	/**
 	 * The plant's own swing after a long gust, in hertz: about 0.4 for a tall tree, 1 for a shrub
 	 * and 1.5 for a fern. 0 follows the air with no swing. The default is 0.45.
@@ -595,6 +619,7 @@ export function createSway(
 				rustle: settings.rustle ?? 0,
 				weightFromUv1: settings.weight === 'uv1' ? 1 : 0,
 				perSize: settings.perSize ? 1 : 0,
+				sizeBase: settings.sizeBase ?? 1,
 				cutout: settings.cutout ? 1 : 0,
 				normalMapOn: settings.normalMap ? 1 : 0,
 				ormMapOn: settings.ormMap ? 1 : 0,

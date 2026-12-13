@@ -13,11 +13,21 @@ import { recordedWords } from './shader-words.js';
 /** @import { Browser, Page } from 'playwright-core' */
 
 /**
- * The quality presets to record, so a device that picks one for its own class finds every word it
+ * The quality presets to hold, so a device that picks one for its own class finds every word it
  * draws. Low draws with FXAA and no fading bands, and the other presets draw with MSAA and the
- * fading bands, so these two cover the shader bits that a preset sets.
+ * fading bands, so these two cover the shader bits that a preset sets. A live page records at every
+ * preset of [`LIVE_PRESETS`] instead, because a page can switch between them while it runs.
  */
 export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
+
+/**
+ * The quality presets to record live, which are every preset that a page can switch to. A held
+ * frame draws one state, so the two bit classes that [`RECORD_PRESETS`] names cover its words. A
+ * live page may switch to any preset, and a preset changes the bits that a material asks for.
+ * Recording each one keeps a page that switches to Medium or Ultra covered, whatever bits those
+ * presets set now or later.
+ */
+export const LIVE_PRESETS = /** @type {const} */ (['low', 'medium', 'high', 'ultra']);
 
 /**
  * The GPU paths to record. Each path's builds list bits that the others' do not, such as the morph
@@ -74,7 +84,7 @@ const SCROLL_STEPS = 200;
 
 /**
  * The pages to record: each held page in hold mode at each preset on each GPU path, and each live
- * page on each GPU path. A held page whose path names its own hold time keeps it.
+ * page at each preset on each GPU path. A held page whose path names its own hold time keeps it.
  *
  * @param {{ held?: readonly string[], live?: readonly string[], scroll?: boolean }} pages
  * @returns {RecordTarget[]}
@@ -90,7 +100,8 @@ export function recordTargets({ held = [], live = [], scroll = false }) {
 	}
 	for (const path of live)
 		for (const gpu of RECORD_GPUS)
-			targets.push({ path: switchedPath(path, { gpu }), live: true, scroll });
+			for (const preset of LIVE_PRESETS)
+				targets.push({ path: switchedPath(path, { gpu, preset }), live: true, scroll });
 	return targets;
 }
 
