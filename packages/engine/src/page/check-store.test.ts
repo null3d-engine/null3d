@@ -6,9 +6,11 @@ import {
 	checkConditions,
 	checkEnded,
 	checkedPreset,
+	readPresetChoice,
 	reusableCheck,
 	STORED_CHECK_AREA_RATIO,
 	STORED_CHECK_MS,
+	savePresetChoice,
 } from './check-store';
 
 const SKETCH = 'https://example.com/sketch.js';
@@ -302,17 +304,87 @@ describe('a check that has not ended', () => {
 		});
 	});
 
-	it('leaves the engine at Low after a round far below the target', () => {
+	it('leaves the engine one step lower after a round that missed, however far below', () => {
 		const far: PresetCheck = {
 			...SO_FAR,
 			rounds: [{ preset: 'high', presentedFps: 9, completedFps: 9 }],
 		};
-		expect(checkedPreset(far)).toBe('low');
+		expect(checkedPreset(far)).toBe('medium');
 	});
 
 	it('keeps no rounds measured against a lowered target', () => {
 		const { items, storage } = memoryStorage();
 		store(storage).save({ ...SO_FAR, targetFps: 30 }, 60, NOW);
+		expect(items.size).toBe(0);
+	});
+});
+
+describe('a trial that the check took back', () => {
+	/** High lowered to Medium, whose rate gained too little, so the check took High back. */
+	const REVERTED: PresetCheck = {
+		from: 'high',
+		targetFps: 60,
+		rounds: [
+			{ preset: 'high', presentedFps: 40, completedFps: 40 },
+			{ preset: 'medium', presentedFps: 41, completedFps: 41 },
+		],
+		reused: false,
+		endedAt: 'high',
+	};
+
+	it('ends at the preset that the check recorded, though its last round missed', () => {
+		expect(checkEnded(REVERTED)).toBe(true);
+		expect(checkedPreset(REVERTED)).toBe('high');
+	});
+
+	it('stores the held start preset at once, so the next start runs it', () => {
+		const { storage } = memoryStorage();
+		store(storage).save(REVERTED, 60, NOW);
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toEqual({
+			...REVERTED,
+			reused: true,
+		});
+	});
+
+	it('stores a heavier preset that an upward trial kept at once', () => {
+		const raised: PresetCheck = {
+			from: 'high',
+			targetFps: 60,
+			rounds: [
+				{ preset: 'high', presentedFps: 60, completedFps: 60 },
+				{ preset: 'ultra', presentedFps: 60, completedFps: 60 },
+			],
+			reused: false,
+			endedAt: 'ultra',
+		};
+		const { storage } = memoryStorage();
+		store(storage).save(raised, 60, NOW);
+		expect(checkedPreset(raised)).toBe('ultra');
+		expect(store(storage, CONDITIONS, AREA, 'run-b', NOW + 1000).read(NOW + 1000)).toEqual({
+			...raised,
+			reused: true,
+		});
+	});
+});
+
+describe('the preset that a visitor picked', () => {
+	it('keeps one choice for each sketch, and reads it back', () => {
+		const { storage } = memoryStorage();
+		expect(readPresetChoice(SKETCH, storage)).toBeUndefined();
+		savePresetChoice(SKETCH, 'high', storage);
+		expect(readPresetChoice(SKETCH, storage)).toBe('high');
+		expect(readPresetChoice(`${SKETCH}?n=2`, storage)).toBeUndefined();
+		savePresetChoice(SKETCH, 'low', storage);
+		expect(readPresetChoice(SKETCH, storage)).toBe('low');
+	});
+
+	it('counts storage that the browser refuses, or text that is no preset, as no choice', () => {
+		const { items, storage } = memoryStorage(true);
+		expect(() => savePresetChoice(SKETCH, 'high', storage)).not.toThrow();
+		expect(readPresetChoice(SKETCH, storage)).toBeUndefined();
+		const open = memoryStorage();
+		open.storage.setItem(`null3d.preset:${SKETCH}`, 'epic');
+		expect(readPresetChoice(SKETCH, open.storage)).toBeUndefined();
 		expect(items.size).toBe(0);
 	});
 });

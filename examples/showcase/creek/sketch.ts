@@ -384,8 +384,8 @@ export default defineSketch(async (ctx) => {
 			maxRenderScale: 1,
 		});
 	const detail = DETAIL[quality.preset];
-	// The lowest quality tier turns the sun's shadows and bloom off through the settings, so the
-	// scene starts them as the settings say.
+	// The lowest quality tier's bloom cut and the quality settings' shadow choice reach the scene
+	// through the settings while the page plays, so the scene starts them as the settings say.
 	const tierCastShadows = quality.settings.castShadows;
 	const tierBloom = quality.settings.bloom;
 	// On a live page the sky's light map builds on the GPU beside the scene's own build, and the stage

@@ -256,26 +256,27 @@ test('the preset check measures during play by default, and before play with ?pr
 	expect(stored.presetCheckAtStart?.reused).toBe(true);
 });
 
-test('a start goes on from the rounds of a check that never ended, at the preset they lowered to', async ({
+test('a confirmed check that never ended runs the preset it lowered to, and this start goes on from its rounds', async ({
 	page,
 }) => {
 	const measured = await openQuality(page, 'gpu=webgpu');
 	const from = measured.mode.presetCheck?.from;
 	if (!from) throw new Error('the engine did not check the preset');
 	// The page closed after the check's first round missed the target and lowered the preset by
-	// one: the store holds that round alone. The round is written here, so the test does not depend
-	// on the speed of the GPU. Its rate misses the target, but not by the share that goes straight
-	// to Low.
+	// one, and a second start measured the same lowering, so the store holds that round alone and
+	// marks it confirmed. The round is written here, so the test does not depend on the GPU's speed.
 	const missed = { preset: from, presentedFps: 40, completedFps: 40 };
 	await page.evaluate((round) => {
 		const key = Object.keys(localStorage).find((name) => name.startsWith('null3d.check:'));
 		if (!key) throw new Error('the page stored no check');
 		const stored = JSON.parse(localStorage.getItem(key) as string);
 		stored.check.rounds = [round];
+		delete stored.check.endedAt;
+		stored.confirmed = true;
 		localStorage.setItem(key, JSON.stringify(stored));
 	}, missed);
 	const resumed = await openQuality(page, 'gpu=webgpu');
-	// The start runs the lower preset from its setup on, and its own check goes on from there.
+	// The start runs the lower preset from its setup on, and its own check goes on from the round.
 	expect(resumed.presetCheckAtStart).toBeNull();
 	expect(resumed.sketch.preset).toBe(lowered(from, 1));
 	const merged = resumed.mode.presetCheck;
@@ -283,10 +284,10 @@ test('a start goes on from the rounds of a check that never ended, at the preset
 	expect(merged?.reused).toBe(false);
 	expect(merged?.rounds[0]).toEqual(missed);
 	expect(merged?.rounds[1]?.preset).toBe(lowered(from, 1));
-	expect(resumed.mode.preset).toBe(merged?.rounds.at(-1)?.preset);
+	expect(resumed.mode.preset).toBe(merged?.endedAt ?? merged?.rounds.at(-1)?.preset);
 	// The check that went on stores its result for the next start.
 	const later = await openQuality(page, 'gpu=webgpu');
-	expect(later.mode.presetCheck).toEqual({ ...merged, reused: true } as PresetCheck);
+	expect(later.mode.presetCheck).toEqual({ ...merged, reused: true });
 });
 
 // The sketch's thread hands the change to the page, which sizes the canvas: through a message

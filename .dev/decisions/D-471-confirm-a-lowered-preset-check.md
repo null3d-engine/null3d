@@ -1,6 +1,6 @@
 # D-471: A lowered preset check is confirmed before it is reused
 
-Status: decided, and built. [D-17](D-17-stored-preset-check.md) stores each sketch's preset check result for a week. A result that held its preset applies at once. A result that lowered the preset applies only after a second start measures the same lowering; until then, the next start checks the preset again. A stored record without that confirmation is ignored, so a browser measures once more after the update. Task: the Creek preset report.
+Status: decided, and built. [D-17](D-17-stored-preset-check.md) stores each sketch's preset check result for a week. A result that held its preset applies at once. A result that lowered the preset applies only after a second start measures the same lowering; until then, the next start checks the preset again. A stored record without that confirmation is ignored, so a browser measures once more after the update. [D-472](D-472-preset-check-trials-and-shadows.md) keeps the second-start confirmation, and reverses this record's rejection of a persisted HUD choice: the visitor's pick is now stamped per sketch, and a start runs it without a check. Task: the Creek preset report.
 
 Summary: A single slow or loaded preset check can lower a capable desktop and keep it lower for a week. On a MacBook Pro M5 Max, Creek's check read High at 45.6 frames per second while a second Creek tab drew, then Medium at 25.3, and stored Low. A lowering now needs a second start to measure the same result before any start reuses it.
 
@@ -41,7 +41,7 @@ Confirm a lowering with a second start, as the rule says.
 - A stored record now has `runId` and `confirmed`. A record from an earlier build has neither, so it is ignored and the browser measures once more. That clears a result that a single transient measurement stored.
 - Rejected: store only checks that held their preset. A slow tablet would measure every preset again on every visit, the cost that [D-17](D-17-stored-preset-check.md) and [D-392](D-392-check-fast-exit-and-governor-target.md) removed.
 - Rejected: re-check a heavier preset after the scene settles. It raises the preset in front of the viewer, adds GPU work on devices that genuinely hold a lower preset, and needs a new schedule in the check. The next start's check gives the same recovery without a new path through the engine.
-- Rejected: store an explicit HUD choice as the way to return to High. It needs the viewer to act, while the fault is in the automatic choice. A persisted choice is a separate feature, not a cure for a transient measurement.
+- Rejected then, and approved by [D-472](D-472-preset-check-trials-and-shadows.md) now: store an explicit HUD choice as the way to return to High. It still needs the viewer to act, and it is not a cure for a transient measurement; the earlier rejection was right about that. The visitor's choice is now part of the preset policy in its own right, because a deliberate pick must survive the next start, and the check must not override it.
 - Rejected: keep the week-long lowering. The data above shows that one loaded start can miss by a fraction of a frame and then read a quarter of the target, so the stored value is not a measurement of the device alone.
 
 ## Consequences

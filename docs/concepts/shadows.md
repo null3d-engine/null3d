@@ -474,7 +474,7 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 
 - Only one directional light casts shadows: the first one you created among those that are visible and share a layer with the camera. It casts them when it has `castShadows`. Up to three more directional lights light surfaces as fill and rim lights, and cast none. A fifth directional light lights nothing.
 - Rectangle and tube lights cast no shadows. Put a shadowed spot light beside one.
-- The lowest quality tier turns the sun's cast shadows off. The engine clears every directional light's flag while the tier applies, and gives each light's own choice back when it leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
+- The lowest quality tier keeps the sun's cast shadows on, and takes its savings from the render scale, bloom and reflections. A sketch or page that sets the quality setting `castShadows` to false still draws none ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
 - Each spot light with `castShadows` casts shadows while it holds a tile of the atlas. Each point light with `castShadows` casts them while it holds six, where the preset's `pointLightShadows` is on.
 - A caster draws into every cascade whose box it reaches, however far toward the light it stands.
 - The light's layers choose the casters: an object casts only when its layer mask shares a bit with the light's. The light still lights every object in a view that it shares a layer with. So an object with `castShadows` on a layer that the light lacks casts nothing, with no warning, and the light shines through it. Give the light that layer too ([Layers and shadows](render-layers.md#layers-and-shadows)).
