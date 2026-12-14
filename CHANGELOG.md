@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.14 - 2026-12-14
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Keep a swapped scene from drawing with the textures its setup freed ([#843](https://github.com/null3d-engine/null3d/pull/843), [e79965c1e](https://github.com/null3d-engine/null3d/commit/e79965c1ec6bddca84f52535d3090f963748a114))
+
+#### Other parts
+
+- **creek:** Bend the plants in gusts and restore the scene's plants and shadows ([#841](https://github.com/null3d-engine/null3d/pull/841), [4e7b6333b](https://github.com/null3d-engine/null3d/commit/4e7b6333b14092c6b1cad6299c5fcba3b644d41a))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.13...0.2.14
+
 ## 0.2.13 - 2026-12-13
 
 ### Features
