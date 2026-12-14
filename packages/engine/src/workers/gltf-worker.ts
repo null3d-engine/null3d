@@ -50,7 +50,7 @@ export type GltfRequest =
 	| {
 			id: number;
 			buffers: [number, ArrayBuffer][];
-			decoders?: [GltfDecoder, WebAssembly.Module][];
+			decoders?: [GltfDecoder, WebAssembly.Module | ArrayBuffer][];
 	  };
 
 /** A request that starts a file, which the cache and the parse read. */
@@ -92,7 +92,7 @@ function startMeshopt(compiled: WebAssembly.Module): void {
  * The Draco decoder's compiled module, once a file has needed it, and its instance. A spent
  * instance gives way to a fresh one from the module, so the memory of a file that grew it goes.
  */
-let dracoModule: WebAssembly.Module | undefined;
+let dracoModule: WebAssembly.Module | ArrayBuffer | undefined;
 let draco: Promise<DracoDecoder> | undefined;
 
 /** The Draco decoder, started from its compiled module when it has no instance that can decode. */
@@ -150,7 +150,7 @@ const handle = (event: MessageEvent<GltfRequest>) => {
 		}
 		for (const [name, compiled] of request.decoders ?? [])
 			if (name === 'draco') dracoModule = compiled;
-			else startMeshopt(compiled);
+			else startMeshopt(compiled as WebAssembly.Module);
 		const file = waiting.get(id);
 		waiting.delete(id);
 		if (!file) return;

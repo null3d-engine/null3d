@@ -417,6 +417,34 @@ describe('native page bootstrap', () => {
 		}
 	});
 
+	it('turns worker WebAssembly.instantiate bytes into an instance as decoder code expects', async () => {
+		const calls: unknown[][] = [];
+		const instance = { exports: { ok: true } };
+		const moduleObject = { module: true };
+		const target: Record<string, unknown> = {
+			WebAssembly: {
+				compile: async () => moduleObject,
+				instantiate: async (...args: unknown[]) => {
+					calls.push(args);
+					return { module: moduleObject, instance };
+				},
+			},
+		};
+		install({}, target, true);
+		const instantiate = (
+			target.WebAssembly as {
+				instantiate(first: unknown, second?: unknown): Promise<unknown>;
+			}
+		).instantiate;
+		const bytes = new Uint8Array([0, 97, 115, 109]);
+		expect(await instantiate(bytes, { a: 1 })).toBe(instance);
+		expect(calls[0]?.[0]).toBe(bytes);
+		expect(calls[0]?.[1]).toEqual({ a: 1 });
+		const input = { module: 'compiled' };
+		expect(await instantiate(input, { b: 2 })).toEqual({ module: moduleObject, instance });
+		expect(calls[1]?.[0]).toBe(input);
+	});
+
 	it('omits page-only globals in a worker context and keeps the common ones', () => {
 		const { target, hooks } = install({}, {}, true);
 		expect(target.performance).toBeDefined();

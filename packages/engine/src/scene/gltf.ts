@@ -34,6 +34,7 @@ import {
 	MAP_SLOT_BASE_COLOR,
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
+import { moduleForWorker } from '../host/services/worker-wasm';
 import { DEV } from '../shared/dev';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { importOnce } from '../shared/import-once';
@@ -405,9 +406,9 @@ function parse(
 						Promise.all(
 							answer.decoders.map(
 								async (name) =>
-									[name, await compileOnce(DECODERS[name], context.error)] as [
+									[name, moduleForWorker(await compileOnce(DECODERS[name], context.error))] as [
 										GltfDecoder,
-										WebAssembly.Module,
+										WebAssembly.Module | ArrayBuffer,
 									],
 							),
 						),

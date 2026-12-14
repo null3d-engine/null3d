@@ -435,6 +435,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	interface WebAssemblyStreaming {
 		compile(bytes: BufferSource): Promise<unknown>;
 		compileStreaming?: (source: unknown) => Promise<unknown>;
+		instantiate?: (first: unknown, second?: unknown, ...rest: unknown[]) => Promise<unknown>;
 	}
 	const moduleSources = new WeakMap<object, ArrayBuffer>();
 	try {
@@ -489,6 +490,35 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			});
 		} catch {
 			// A runtime that locks its WebAssembly object keeps its own compileStreaming.
+		}
+		if (workerContext && typeof webAssembly.instantiate === 'function') {
+			const originalInstantiate = webAssembly.instantiate.bind(webAssembly);
+			const instantiate = async (first: unknown, second?: unknown, ...rest: unknown[]) => {
+				if (first instanceof ArrayBuffer || ArrayBuffer.isView(first)) {
+					const copy = wasmSourceBytes(first);
+					const result = (await originalInstantiate(first, second, ...rest)) as {
+						readonly module?: unknown;
+						readonly instance?: unknown;
+					};
+					if (result !== null && typeof result === 'object' && 'instance' in result) {
+						if (copy !== undefined && typeof result.module === 'object' && result.module !== null)
+							moduleSources.set(result.module, copy);
+						return result.instance;
+					}
+					return result;
+				}
+				return originalInstantiate(first, second, ...rest);
+			};
+			try {
+				Object.defineProperty(webAssembly, 'instantiate', {
+					configurable: true,
+					writable: true,
+					enumerable: true,
+					value: instantiate,
+				});
+			} catch {
+				// A runtime that locks its WebAssembly object keeps its own instantiate.
+			}
 		}
 	}
 
