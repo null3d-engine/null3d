@@ -34,6 +34,13 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Layered clouds: no light shafts through their gaps, no shadow on the ground or on objects, and no shade that a tower casts on a layer beside it. The history finds each pixel's last value by direction alone, so a camera that flies through a layer smears it for a few frames. The march runs at the full render size, and the sky's environment map draws each layer as a plane. A still camera whose clouds drift costs about the turning figure, because the kept pixels pay the layered shader's cost. docs/api/environment.md. No workaround.
 - glTF points and lines: the loader leaves them out, and development builds warn. docs/guides/assets-pipeline.md. Read a PLY point cloud's positions and colors in code and pass them to `scene.createPoints`.
 
+## Gaps on native hosts
+
+- In-game text has no native Android or iOS equivalent of the web's HTML labels (`ui.trackLabel`),
+  and an MSDF text add-on is out of scope. Native apps show text in native UI components; native
+  label binding is part of the host UI boundary in [the native port plan](native-port.md).
+  docs/api/ui.md.
+
 ## Gaps in the skills
 
 - No CLI command shows or searches the docs; null3d-develop/SKILL.md, references/testing-and-debugging.md, null3d-port-threejs/SKILL.md; read `node_modules/@null3d/engine/docs/<id>.md`

@@ -2,18 +2,22 @@
 
 Status: Android is the first platform. A trial that replays one recorded Creek frame comes before the
 production code. Two records settle the main choices. [D-429](decisions/D-429-h2-native-port.md)
-sets the route: the Rust core and the WebGPU calls are native, and the TypeScript scene API and
-draw-list replay stay. [D-475](decisions/D-475-android-first-shared-host.md) sets the order, Android
-first, and puts the native code in a host that later platforms share. This plan covers the build,
-the platform integration and the work items. It does not re-open those choices.
+sets the route: the Rust core and the WebGPU calls are native, and the TypeScript scene API stays.
+The web build keeps its TypeScript draw-list replay; native hosts replay draw lists in Rust, as
+[D-02](decisions/D-02-replay-language.md) now records.
+[D-475](decisions/D-475-android-first-shared-host.md) sets the order, Android first, and puts the
+native code in a host that later platforms share. This plan covers the build, the platform
+integration and the work items. It does not re-open those choices.
 
 ## 1. What the port is
 
 A developer writes one null3D project. It runs in a browser as it does now, and the same scene code
 builds into an Android app. iOS and desktop hosts can follow on the same base.
 
-The engine keeps its TypeScript scene API, sketch layer and draw-list replay. The Rust core and
-every WebGPU call become native. Native services replace those of the browser:
+The engine keeps its TypeScript scene API and sketch layer. The web build keeps its TypeScript
+draw-list replay. On native hosts, the per-frame WebGPU draw-list replay runs in Rust over the
+shared Dawn bridge ([D-02](decisions/D-02-replay-language.md)). The Rust core and every WebGPU call
+become native. Native services replace those of the browser:
 
 | Service | Web | Android | iOS, later |
 | --- | --- | --- | --- |
@@ -90,12 +94,17 @@ The Vite plugin stays the one build for scene code, and it gains a native target
   A3 tries it first. The tool must also find WebAssembly that a package keeps inside its
   JavaScript, as Rapier's `-compat` package does. The app must answer the package's calls to the
   `WebAssembly` API.
-- **HTML UI.** An Android app has no page. Messages between the page and the sketch keep their names
-  and shapes, so native UI can answer them. The game template needs this, because it shows its score
-  from `src/page.ts`.
+- **HTML UI and native UI.** An Android app has no page. Native Android and iOS components sit over
+  a plain scene view, connected by a typed message channel. Messages between the page and the sketch
+  keep their names and shapes, so native UI can answer them. Native labels bind each frame to the UI
+  layer, and the UI layer owns touches inside its bounds when it covers the scene. In-game UI stays
+  supported. React Native is deferred: no wrapper is designed or built now, and the host boundary
+  stays open to one. In-game text has no native Android or iOS equivalent of HTML labels, and an
+  MSDF text add-on is out of scope ([gaps](gaps.md)). The game template needs native UI for its
+  score from `src/page.ts`.
 
   A clear WebView over the scene could also run the project's own HTML UI. A2 measures what the
-  WebView costs per frame, and a decision record picks the default.
+  WebView costs per frame, and a decision record picks the HTML UI path.
 - **Browser calls.** JavaScriptCore runs the language alone. It has no `fetch`, no timers and no
   `URL`. The table below lists every browser call in the source, and says who supplies it.
 
@@ -735,6 +744,31 @@ readback without a surface present, and a canvas frame after pause, resume and s
 replacement. Running the host tests needs a Mac with a Metal adapter;
 the Android smoke test needs a Vulkan device or emulator.
 
+### Draw-list replay
+
+The draw-list format does not change. The web build keeps its TypeScript WebGPU and WebGL2 replay,
+as [D-02](decisions/D-02-replay-language.md) records. Native hosts move the per-frame WebGPU replay
+and resource ownership into Rust:
+
+- `crates/null3d-replay` is a native-only crate with the op decoder and operand validator, pass
+  state machine, bundle slices, skip flags, counters, bind-group texture epochs and engine-memory
+  checks. It holds no Dawn or JavaScriptCore calls and calls a `ReplayBridge` trait for each GPU
+  operation.
+- A C++ `ReplaySession` beside the Dawn bridge implements that trait through a thin C ABI. It keeps
+  the draw-list id tables of WebGPU objects and the open encoder or pass, and shares objects with the
+  existing JavaScript wrappers through their C++ owners.
+- Pipeline construction, custom and joined shaders, and the environment, probe and texture
+  generator bodies stay in TypeScript behind synchronous callbacks. Measurements decide whether
+  they move into Rust later. The TypeScript adapter loads only when the native host advertises the
+  replay hook, and a switch keeps the TypeScript backend for parity runs and rollback.
+- Web replay code, browser workarounds and the web start and glTF-worker size budgets stay
+  unchanged.
+
+The first work item covers the Rust crate and its tests against recorded draw lists. Later items
+add the C++ session and C ABI, the host hook and lazy TypeScript adapter, then timers, readbacks,
+capture and counters. A measurement of replay CPU and frame time on a phone decides whether
+pipeline and generator bodies need to move as well.
+
 
 ## 8. Tests and devices
 
@@ -952,7 +986,7 @@ A desktop host adds a window, a mouse and a keyboard.
 | Which JavaScriptCore build the app ships | A1, before any other step |
 | How the ABI's declarative source looks, and what generates from it | A1 |
 | A helper thread or inline work for the web build's workers | A1 |
-| Native UI, a WebView over the scene, or both | A2 |
+| Native UI components and the HTML UI path: messages, label binding and touch ownership | A2 |
 | How a developer's WebAssembly packages run | A3 |
 | `OffscreenCanvas` drawing in a sketch | A3 |
 | The final names of the commands, and who owns which file in `android/` | A4 |

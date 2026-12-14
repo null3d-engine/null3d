@@ -1,13 +1,14 @@
 # D-429: Choose the H2 native port for the native build
 
 Status: decided by the owner. The native host, the binding and the core memory bridge are built as
-spikes; the production host is pending.
+spikes; the production host is pending. The native WebGPU draw-list replay loop now runs in Rust,
+as [D-02](D-02-replay-language.md) amends; the TypeScript scene API and sketch stay in JavaScriptCore.
 
 Summary: The native build takes the H2 route: the Rust core and the WebGPU calls are native, and
-the TypeScript scene API and draw-list replay stay in JavaScriptCore. Every web measurement that
-survives validation is limited by the GPU or by the frame time, and the CPU is never the limit. So
-the route should hold the web frame rate, and no native frame has tested that. An all-Rust route
-waits until CPU work becomes the limit.
+the TypeScript scene API and sketch stay in JavaScriptCore. Every web measurement that survives
+validation is limited by the GPU or by the frame time, and the CPU is never the limit. So the route
+should hold the web frame rate, and no native frame has tested that. An all-Rust route waits until
+CPU work becomes the limit.
 
 ## Question
 
@@ -97,3 +98,6 @@ H2 is chosen.
   an S24+ with native Metal and Vulkan, then cut resolution, passes and triangles.
 - The all-Rust route stays in reserve. Its CPU model and the native core benchmark remain as the
   evidence for when CPU becomes the limit.
+- Native WebGPU draw-list replay and resource ownership run in Rust over the shared Dawn bridge
+  ([D-02](D-02-replay-language.md)). The TypeScript scene API, sketch and pipeline construction stay
+  in JavaScriptCore.
