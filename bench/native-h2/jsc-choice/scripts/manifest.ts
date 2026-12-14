@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { JSC_BUILD_FILES } from '../../../../tools/lib/jsc-build.ts';
 
 function sha256(path: string): string {
 	return createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -100,6 +101,9 @@ const manifest = {
 			file: 'scripts/icu-data-filter.json',
 			sha256: sha256(join(root, 'scripts/icu-data-filter.json')),
 		},
+		scripts: Object.fromEntries(
+			JSC_BUILD_FILES.map((file) => [file, { file, sha256: sha256(join(root, file)) }]),
+		),
 		marker: required('marker'),
 	},
 	build: {

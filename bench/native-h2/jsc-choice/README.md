@@ -81,7 +81,9 @@ A second build in another directory with the same pinned tools gave the same byt
 libraries. The measured build's manifest is in this folder as `build-manifest.json`. The Gradle
 modules take either ABI with `null3dAbi`; CI builds x86_64 and draws the small sketch on an
 emulator, while no phone has run the x86_64 library. `tools/lib/jsc-build.ts` verifies a library
-against its manifest, alignment, exports and the pinned hash for its builder operating system.
+against its manifest, scripts, marker, alignment, exports and the pinned hash for its real builder
+operating system. A new builder operating system uses the non-caching `native-jsc-bootstrap`
+workflow and commits its reviewed hash.
 
 | Processor | SHA-256 |
 | --- | --- |

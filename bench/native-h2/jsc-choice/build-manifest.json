@@ -24,6 +24,44 @@
 			"file": "scripts/icu-data-filter.json",
 			"sha256": "45254670a1e5e4b7f7bbf7944323efdcb216bd579a2c5cb7f1c2ee8a1f9510d7"
 		},
+		"scripts": {
+			"scripts/build-webkit.sh": {
+				"file": "scripts/build-webkit.sh",
+				"sha256": "c1dc4296574030bca8cc81b2efc7daa5d31c1996f864493f3879db167faf3bf5"
+			},
+			"scripts/common.sh": {
+				"file": "scripts/common.sh",
+				"sha256": "e1ec3879913e0e99e6351129d2774ec062cbc12646fb42f235f36cfd08426caa"
+			},
+			"scripts/manifest.ts": {
+				"file": "scripts/manifest.ts",
+				"sha256": "2f243148ec8675f47a375cd0f38ce0152d2c68ad086adab9a623ec375a503981"
+			},
+			"scripts/notices.ts": {
+				"file": "scripts/notices.ts",
+				"sha256": "6fd061467de156e5caed8531cf4ca27b4d68911dd8d9f2a8b6c85e1cc573832d"
+			},
+			"scripts/check-alignment.ts": {
+				"file": "scripts/check-alignment.ts",
+				"sha256": "b75aef2e1013e9dd2d69d395efbffc95bcf6119134703fd5373b61e59e8a3335"
+			},
+			"scripts/check-exports.ts": {
+				"file": "scripts/check-exports.ts",
+				"sha256": "7b531f2e5222e756696e31a8d331752d4c8c8e52b8b0dfeb7fbf505785343195"
+			},
+			"scripts/webkit-android.patch": {
+				"file": "scripts/webkit-android.patch",
+				"sha256": "58f2f150690ab0eeb49a71386e70158613f174d96316fd241cca9445ab14589d"
+			},
+			"scripts/jsc-api.map": {
+				"file": "scripts/jsc-api.map",
+				"sha256": "148c6a72acba98d525cd79cf400c4b3d2e42f61815b7ba45ae97def8e0fa2bb3"
+			},
+			"scripts/icu-data-filter.json": {
+				"file": "scripts/icu-data-filter.json",
+				"sha256": "45254670a1e5e4b7f7bbf7944323efdcb216bd579a2c5cb7f1c2ee8a1f9510d7"
+			}
+		},
 		"marker": "db5b8e79d504dda3ebb3b37a4076cb25ff774045e265bbc3b6f362675e5a06a3"
 	},
 	"build": {

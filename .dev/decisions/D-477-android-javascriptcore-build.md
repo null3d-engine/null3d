@@ -260,10 +260,13 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   publishes the artifact and its SHA-256, and records the tool versions in the manifest.
 - **Each builder OS has its own pinned hashes.** The hashes above come from a macOS builder. A
   Linux builder with the same pinned Android tools can make different bytes because host tools take
-  part in the build. `tools/lib/jsc-build.ts` checks a built library against its manifest, pinned
-  inputs, build flags, NDK and tool versions, output hash, 16 KB alignment and exported API symbols.
-  A pinned hash exists per builder OS and ABI; a new builder OS, such as the first Linux CI build,
-  is accepted after those checks pass, and its hash is then recorded in that table.
+  part in the build. `tools/lib/jsc-build.ts` reads the real builder OS from `uname`, checks the
+  manifest's pinned inputs, script and patch hashes, input marker, build flags, NDK and tool
+  versions, output hash, ELF class and machine, 16 KB alignment and exported API symbols. Normal CI
+  requires a committed hash for its builder OS and ABI. A new builder OS starts through the
+  non-caching `native-jsc-bootstrap` workflow, which builds the library, checks it and uploads it
+  with its reported SHA-256 for review. After review, the hash is committed to
+  `JSC_PINNED_SHA256`; normal CI then caches and verifies that library.
 
 ## Consequences
 

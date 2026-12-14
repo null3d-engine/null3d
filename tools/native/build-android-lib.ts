@@ -74,11 +74,6 @@ const jsc = verifyJscBuild({
 	manifestPath: join(JSC_DIR, 'build-manifest.json'),
 });
 console.log(`libjsc.so: ${jsc.sha256} (${jsc.builderOs})`);
-if (!jsc.pinned) {
-	console.warn(
-		`libjsc.so has no pinned hash for ${jsc.builderOs}; after review add ${jsc.sha256} to JSC_PINNED_SHA256 in tools/lib/jsc-build.ts`,
-	);
-}
 checkJscExports(JSC_LIB, ROOT, ndkTools());
 
 function reusedFile(path: string, message: string): string {

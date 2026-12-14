@@ -3,6 +3,7 @@
 // build script writes the manifest beside the libraries; this module reads it, so CI verifies the
 // same artifact that the Android app packs.
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +17,19 @@ export type JscAbi = 'arm64-v8a' | 'x86_64';
 export type JscBuilderOs = 'darwin' | 'linux';
 
 const JSC_DIR = 'bench/native-h2/jsc-choice';
+
+/** Every script, patch and control file whose bytes can change a libjsc build. */
+export const JSC_BUILD_FILES = [
+	'scripts/build-webkit.sh',
+	'scripts/common.sh',
+	'scripts/manifest.ts',
+	'scripts/notices.ts',
+	'scripts/check-alignment.ts',
+	'scripts/check-exports.ts',
+	'scripts/webkit-android.patch',
+	'scripts/jsc-api.map',
+	'scripts/icu-data-filter.json',
+] as const;
 
 const PINNED_INPUTS = {
 	webkit: {
@@ -51,9 +65,9 @@ const PINNED_BUILD = {
 } as const;
 
 /**
- * The verified libjsc SHA-256 values for each builder OS and ABI. A hash comes here after a build
- * on that builder OS passes the manifest, alignment and export checks; a new builder OS has no
- * entry until its first verified build.
+ * The verified libjsc SHA-256 values for each builder OS and ABI. A hash comes here after a
+ * bootstrap build on that builder OS passes the manifest, alignment and export checks and a
+ * reviewer accepts its reported hash. CI requires a committed hash for its builder OS.
  */
 export const JSC_PINNED_SHA256: Readonly<Record<JscBuilderOs, Partial<Record<JscAbi, string>>>> = {
 	darwin: {
@@ -64,12 +78,14 @@ export const JSC_PINNED_SHA256: Readonly<Record<JscBuilderOs, Partial<Record<Jsc
 };
 
 interface JscManifest {
+	engine: string;
 	inputs: {
 		webkit: { version: string; url: string; sha256: string };
 		icu: { version: string; url: string; sourceSha256: string; dataSha256: string };
 		patch: { file: string; sha256: string };
 		apiMap: { file: string; sha256: string };
 		icuDataFilter: { file: string; sha256: string };
+		scripts: Record<string, { file: string; sha256: string }>;
 		marker: string;
 	};
 	build: {
@@ -100,15 +116,12 @@ function sha256(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
-function fail(message: string): never {
-	throw new Error(`libjsc verification failed: ${message}`);
+function fileSha256(path: string): string {
+	return sha256(readFileSync(path));
 }
 
-function builderOsOf(host: unknown): JscBuilderOs {
-	if (typeof host !== 'string') fail('the build manifest names no host');
-	if (host.startsWith('macOS ')) return 'darwin';
-	if (host.startsWith('Linux ')) return 'linux';
-	fail(`the build manifest names an unsupported host: ${host}`);
+function fail(message: string): never {
+	throw new Error(`libjsc verification failed: ${message}`);
 }
 
 function canonical(value: unknown): string {
@@ -128,9 +141,19 @@ function checkEqual(label: string, actual: unknown, expected: unknown): void {
 	}
 }
 
+function currentBuilderOs(): JscBuilderOs {
+	let system: string;
+	try {
+		system = execFileSync('uname', ['-s'], { encoding: 'utf8' }).trim();
+	} catch {
+		fail('could not read the builder operating system from uname');
+	}
+	if (system === 'Darwin') return 'darwin';
+	if (system === 'Linux') return 'linux';
+	fail(`unsupported builder operating system: ${system}`);
+}
+
 function checkTools(tools: Record<string, unknown>): void {
-	const host = tools.host;
-	if (typeof host !== 'string') fail('the build manifest names no host');
 	for (const name of [
 		'host',
 		'ndk',
@@ -153,11 +176,59 @@ function checkTools(tools: Record<string, unknown>): void {
 		fail(`the build manifest names an unexpected Clang: ${String(tools.clang)}`);
 	if (!(tools.cmake as string).startsWith('cmake version 3.22.1'))
 		fail(`the build manifest names an unexpected CMake: ${String(tools.cmake)}`);
+	if (!(tools.ninja as string).startsWith('1.10'))
+		fail(`the build manifest names an unexpected Ninja: ${String(tools.ninja)}`);
+}
+
+function checkElfLibrary(library: string, bytes: Buffer, abi: JscAbi): void {
+	if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46) {
+		fail(`${library} is not an ELF file`);
+	}
+	if (bytes[4] !== 2) fail(`${library} is not a 64-bit ELF file`);
+	if (bytes[5] !== 1) fail(`${library} is not a little-endian ELF file`);
+	if (bytes.readUInt16LE(16) !== 3) fail(`${library} is not a shared library`);
+	const machine = bytes.readUInt16LE(18);
+	const expected = abi === 'x86_64' ? 62 : 183;
+	if (machine !== expected) {
+		fail(`${library} has ELF machine ${machine}, expected ${expected} for ${abi}`);
+	}
+}
+
+/** Checks a SHA-256 against the committed pin for one builder OS and ABI. */
+export function verifyJscPin({
+	builderOs,
+	abi,
+	sha256: actual,
+	allowUnpinned = false,
+	pins = JSC_PINNED_SHA256,
+}: {
+	builderOs: JscBuilderOs;
+	abi: JscAbi;
+	sha256: string;
+	allowUnpinned?: boolean;
+	pins?: Readonly<Record<JscBuilderOs, Partial<Record<JscAbi, string>>>>;
+}): boolean {
+	const pinnedHash = pins[builderOs][abi];
+	if (pinnedHash === undefined) {
+		if (!allowUnpinned) {
+			fail(
+				`the ${builderOs} ${abi} libjsc SHA-256 ${actual} has no committed pinned hash; run the native-jsc bootstrap workflow, review its artifact, then add the hash to JSC_PINNED_SHA256`,
+			);
+		}
+		return false;
+	}
+	if (actual !== pinnedHash) {
+		fail(
+			`the ${builderOs} ${abi} libjsc SHA-256 ${actual}, expected the pinned build ${pinnedHash}`,
+		);
+	}
+	return true;
 }
 
 /**
- * Checks a built library against its build manifest, the pinned inputs and build flags, its page
- * alignment and the pinned hash for its builder OS. Returns the verified output identity.
+ * Checks a built library against its build manifest, the pinned inputs, scripts and build flags,
+ * its ELF identity and page alignment, and the pinned hash for the real builder OS. Returns the
+ * verified output identity.
  */
 export function verifyJscBuild({
 	root,
@@ -165,15 +236,18 @@ export function verifyJscBuild({
 	library,
 	manifestPath,
 	checkAlignment = true,
+	allowUnpinned = false,
 }: {
 	root: string;
 	abi: JscAbi;
 	library: string;
 	manifestPath: string;
 	checkAlignment?: boolean;
+	allowUnpinned?: boolean;
 }): VerifiedJsc {
 	if (!existsSync(manifestPath)) fail(`missing build manifest ${manifestPath}`);
 	const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as JscManifest;
+	checkEqual('engine', manifest.engine, 'webkit2545');
 	checkEqual('webkit inputs', manifest.inputs?.webkit, PINNED_INPUTS.webkit);
 	checkEqual('ICU inputs', manifest.inputs?.icu, PINNED_INPUTS.icu);
 	for (const [field, file] of Object.entries(PINNED_FILES)) {
@@ -181,10 +255,28 @@ export function verifyJscBuild({
 		checkEqual(`${field} file`, entry?.file, file);
 		const path = join(root, JSC_DIR, file);
 		if (!existsSync(path)) fail(`missing pinned input ${path}`);
-		checkEqual(`${field} SHA-256`, entry?.sha256, sha256(readFileSync(path)));
+		checkEqual(`${field} SHA-256`, entry?.sha256, fileSha256(path));
 	}
-	if (typeof manifest.inputs?.marker !== 'string' || manifest.inputs.marker === '')
-		fail('the build manifest lacks the input marker');
+	const expectedScripts = Object.fromEntries(
+		JSC_BUILD_FILES.map((file) => {
+			const path = join(root, JSC_DIR, file);
+			if (!existsSync(path)) fail(`missing build file ${path}`);
+			return [file, { file, sha256: fileSha256(path) }];
+		}),
+	);
+	checkEqual('build scripts', manifest.inputs?.scripts, expectedScripts);
+	const markerText = [
+		PINNED_INPUTS.webkit.url,
+		PINNED_INPUTS.webkit.sha256,
+		PINNED_INPUTS.icu.url,
+		PINNED_INPUTS.icu.version,
+		PINNED_INPUTS.icu.sourceSha256,
+		PINNED_INPUTS.icu.dataSha256,
+		fileSha256(join(root, JSC_DIR, 'scripts/webkit-android.patch')),
+		fileSha256(join(root, JSC_DIR, 'scripts/icu-data-filter.json')),
+		fileSha256(join(root, JSC_DIR, 'scripts/jsc-api.map')),
+	].join('\n');
+	checkEqual('input marker', manifest.inputs?.marker, sha256(Buffer.from(`${markerText}\n`)));
 	checkEqual('API level', manifest.build?.apiLevel, PINNED_BUILD.apiLevel);
 	checkEqual('build configuration', manifest.build?.configuration, PINNED_BUILD.configuration);
 	checkEqual('C flags', manifest.build?.cFlags, PINNED_BUILD.cFlags);
@@ -198,27 +290,30 @@ export function verifyJscBuild({
 		fail(`the build manifest does not name ABI ${abi}`);
 	const tools = manifest.tools as unknown as Record<string, unknown>;
 	checkTools(tools);
-	const builderOs = builderOsOf(tools.host);
+	const builderOs = currentBuilderOs();
+	const host = tools.host as string;
+	if (builderOs === 'darwin' && !host.startsWith('macOS ')) {
+		fail(`the build manifest host ${host} does not match the Darwin builder`);
+	}
+	if (builderOs === 'linux' && !host.startsWith('Linux ')) {
+		fail(`the build manifest host ${host} does not match the Linux builder`);
+	}
 	const output = manifest.outputs?.[abi];
 	checkEqual(`${abi} output file`, output?.file, `${abi}/libjsc.so`);
 	if (!existsSync(library)) fail(`missing library ${library}`);
 	const bytes = readFileSync(library);
+	checkElfLibrary(library, bytes, abi);
 	const actual = sha256(bytes);
 	checkEqual(`${abi} output size`, output?.bytes, statSync(library).size);
 	checkEqual(`${abi} output SHA-256`, output?.sha256, actual);
 	if (checkAlignment) checkLibraryPageSize(library, bytes);
-	const pinnedHash = JSC_PINNED_SHA256[builderOs][abi];
-	if (pinnedHash !== undefined && actual !== pinnedHash) {
-		fail(
-			`${library}: SHA-256 ${actual}, expected the pinned ${builderOs} ${abi} build ${pinnedHash}`,
-		);
-	}
+	const pinned = verifyJscPin({ builderOs, abi, sha256: actual, allowUnpinned });
 	return {
 		abi,
 		sha256: actual,
 		bytes: bytes.length,
 		builderOs,
-		pinned: pinnedHash !== undefined,
+		pinned,
 	};
 }
 

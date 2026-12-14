@@ -1,6 +1,6 @@
 // Verifies one built libjsc.so against its build manifest, pinned inputs, 16 KB page alignment and
 // builder hash, and optionally checks its exported C API symbols. Run from the repository root:
-//   bun tools/native/verify-jsc.ts --abi x86_64 [--symbols]
+//   bun tools/native/verify-jsc.ts --abi x86_64 [--symbols] [--allow-unpinned]
 
 import { join } from 'node:path';
 import { ndkTools } from '../build-native.ts';
@@ -20,13 +20,21 @@ if (abi !== 'arm64-v8a' && abi !== 'x86_64') throw new Error(`unknown Android AB
 const engineDir = join(ROOT, 'bench/native-h2/jsc-choice/engines/webkit2545');
 const library = option('--library') ?? join(engineDir, 'jniLibs', abi, 'libjsc.so');
 const manifestPath = option('--manifest') ?? join(engineDir, 'build-manifest.json');
-const verified = verifyJscBuild({ root: ROOT, abi, library, manifestPath });
-if (args.includes('--symbols')) checkJscExports(library, ROOT, ndkTools());
+const verifySymbols = args.includes('--symbols');
+const allowUnpinned = args.includes('--allow-unpinned');
+const verified = verifyJscBuild({
+	root: ROOT,
+	abi,
+	library,
+	manifestPath,
+	allowUnpinned,
+});
+if (verifySymbols) checkJscExports(library, ROOT, ndkTools());
 console.log(
-	`libjsc ${abi}: ${verified.bytes} bytes, SHA-256 ${verified.sha256} from ${verified.builderOs}`,
+	`libjsc ${abi}: ${verified.bytes} bytes, SHA-256 ${verified.sha256} from ${verified.builderOs}${verified.pinned ? '' : ' (unpinned bootstrap)'}`,
 );
 if (!verified.pinned) {
 	console.warn(
-		`libjsc ${abi} has no pinned hash for ${verified.builderOs}; after review add ${verified.sha256} to JSC_PINNED_SHA256 in tools/lib/jsc-build.ts`,
+		`libjsc ${abi} has no pinned hash for ${verified.builderOs}; review this bootstrap build, then add ${verified.sha256} to JSC_PINNED_SHA256 in tools/lib/jsc-build.ts`,
 	);
 }
