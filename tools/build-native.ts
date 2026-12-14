@@ -6,6 +6,7 @@
 // The Android build needs the Rust target and the NDK that this file names. ANDROID_NDK_HOME gives
 // the NDK's folder where it lies outside the Android SDK.
 
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +29,16 @@ export interface NativeLibrary {
 	path: string;
 	/** The C++ compiler that makes programs for the same system. */
 	cxx: string;
+	/** The Rust target that the library was built for. */
+	target: string;
+}
+
+/** The host's Rust target, as `rustc` names it. */
+function hostTarget(): string {
+	const printed = execFileSync('rustc', ['-vV'], { encoding: 'utf8' });
+	const host = /^host: (.+)$/m.exec(printed)?.[1]?.trim();
+	if (!host) throw new Error('rustc -vV printed no host target');
+	return host;
 }
 
 /** Runs a command, shows its output, and throws where it fails. */
@@ -100,7 +111,7 @@ export async function buildNative({
 		const name = mac ? 'libnull3d_native.dylib' : 'libnull3d_native.so';
 		const path = join(ROOT, folder, 'release', name);
 		await checkExports(mac ? ['nm', '-gU'] : ['nm', '-D', '--defined-only'], path);
-		return { path, cxx: 'clang++' };
+		return { path, cxx: 'clang++', target: hostTarget() };
 	}
 	const tools = ndkTools();
 	const linker = join(tools, `${ANDROID_TARGET}${ANDROID_API}-clang`);
@@ -110,7 +121,7 @@ export async function buildNative({
 	const path = join(ROOT, folder, ANDROID_TARGET, 'release/libnull3d_native.so');
 	await checkAlignment(tools, path);
 	await checkExports([join(tools, 'llvm-nm'), '-D', '--defined-only'], path);
-	return { path, cxx: `${linker}++` };
+	return { path, cxx: `${linker}++`, target: ANDROID_TARGET };
 }
 
 if (import.meta.main) {

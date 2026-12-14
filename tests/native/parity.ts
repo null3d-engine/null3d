@@ -11,7 +11,7 @@
 // result, error and byte must be equal. The test fails too when no recording had a function work.
 
 import { mkdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { buildNative, type NativeLibrary, run } from '../../tools/build-native';
 import { webCore } from './core';
 import { Recorder } from './recorder';
@@ -75,6 +75,10 @@ async function record(): Promise<string[]> {
 /** Compiles the player for the system of `library`, from the published header alone. */
 async function buildPlayer(library: NativeLibrary, name: string, flags: string[]): Promise<string> {
 	const player = join(FOLDER, name);
+	// The host library's soname is its file name, so a Linux program finds it beside it only through
+	// the path that links it here.
+	const local = process.platform === 'linux' && !library.target.endsWith('-android');
+	const search = local ? [`-Wl,-rpath,${dirname(library.path)}`] : [];
 	await run([
 		library.cxx,
 		...['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror'],
@@ -82,6 +86,7 @@ async function buildPlayer(library: NativeLibrary, name: string, flags: string[]
 		'tests/native/play.cpp',
 		library.path,
 		...flags,
+		...search,
 		...['-o', player],
 	]);
 	return player;
@@ -117,7 +122,9 @@ if (at >= 0 && !android) throw new Error('--android needs a device serial, or th
 const files = await record();
 const library = await buildNative({ webMath: true });
 const player = await buildPlayer(library, 'play', ['-pthread']);
-await each((workers, file) => run([player, `${workers}`, file]), files);
+const localEnv: { [name: string]: string } | undefined =
+	process.platform === 'linux' ? { LD_LIBRARY_PATH: dirname(library.path) } : undefined;
+await each((workers, file) => run([player, `${workers}`, file], localEnv), files);
 if (android) {
 	const other = await buildNative({ webMath: true, android: true });
 	const name = await buildPlayer(other, 'play-android', ['-static-libstdc++']);
