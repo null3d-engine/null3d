@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { countCalls } from './counts.mjs';
+import { needsOf } from './needs.mjs';
 import { adapterProfile, launch, option, readBytes, repo, savePng } from './page.mjs';
 
 const base = process.env.NULL3D_BASE_URL ?? 'http://localhost:5193';
@@ -87,6 +88,7 @@ try {
 			blobs: sha256(packed.bytes),
 			picture: sha256(rgba),
 		},
+		needs: needsOf(packed.ops),
 		engine,
 	};
 	writeFileSync(resolve(out, 'meta.json'), JSON.stringify(meta));

@@ -1,7 +1,9 @@
 // Replays a record in Chrome and compares its picture with the recorded one.
 //
-//   node bench/native-h2/creek-frame/web/replay.mjs [--record <folder>] [--passes]
+//   node bench/native-h2/creek-frame/web/replay.mjs [--record <folder>] [--passes] [--software]
 //
+// The picture goes to web-replay.png beside the record. With --software Chrome draws on
+// SwiftShader, and the picture goes to web-replay-software.png.
 // With --passes it writes what each render pass stored, as passes-web.bin and passes-web.json
 // beside the record.
 
@@ -26,9 +28,12 @@ console.log(`validation errors: ${result.errors.length}`);
 for (const error of result.errors.slice(0, 5)) console.log(error);
 const hash = sha256(bytes);
 console.log(`picture ${hash}${hash === meta.sha256.picture ? ', the recorded bytes' : ''}`);
-savePng(resolve(record, 'web-replay.png'), width, height, bytes);
-const reference = loadPng(resolve(record, 'web.png')).rgb;
-console.log(describe(compare(reference, loadPng(resolve(record, 'web-replay.png')).rgb)));
+const drawn = resolve(
+	record,
+	process.argv.includes('--software') ? 'web-replay-software.png' : 'web-replay.png',
+);
+savePng(drawn, width, height, bytes);
+console.log(describe(compare(loadPng(resolve(record, 'web.png')), loadPng(drawn))));
 if (passes) {
 	const list = result.written.map(({ bytes: _, ...target }) => target);
 	writeFileSync(

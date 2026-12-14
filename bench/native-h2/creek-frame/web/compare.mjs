@@ -4,14 +4,17 @@
 //
 // The picture is a PNG, or the raw RGBA bytes (.rgba) that the native replay writes. Raw bytes are
 // also saved as a PNG beside them. The figures cover the red, green and blue channels, from 0 to
-// 255. A pixel differs when any of its channels does. --diff writes the differences as a picture,
+// 255. A pixel differs when any of its channels does. The verdict uses the limits of the
+// repository's image tests for the whole picture and a limit for each tile, and refuses a blank picture. The exit code is 1 when it refuses.
+// --diff writes the differences as a picture,
 // brightened so that they show.
 
 import { readFileSync } from 'node:fs';
+import { compareImages, excesses, TOLERANCE } from '../../../../packages/cli/src/compare.js';
 import { loadPng, option, savePng } from './page.mjs';
 
-/** The differences between two lists of RGB pixels. */
-export function compare(a, b) {
+/** The differences between two pictures that `loadPng` read. */
+export function compare({ rgb: a }, { rgb: b }) {
 	const worst = new Uint8Array(a.length / 3);
 	let total = 0;
 	for (let i = 0; i < a.length; i++) {
@@ -39,6 +42,82 @@ export function describe(result) {
 	return `mean ${result.mean.toFixed(4)} of 255, max ${result.max}, pixels that differ ${percent(result.differ)}, by more than 1: ${percent(result.over1)}, 4: ${percent(result.over4)}, 16: ${percent(result.over16)}`;
 }
 
+const withAlpha = ({ width, height, rgb }) => {
+	const data = new Uint8Array(width * height * 4).fill(255);
+	for (let from = 0, to = 0; from < rgb.length; from += 3, to += 4)
+		data.set(rgb.subarray(from, from + 3), to);
+	return { width, height, data };
+};
+
+/** Whether every pixel of a picture has nearly the same color. */
+function isBlank({ rgb }) {
+	const SPREAD = 8;
+	return [0, 1, 2].every((channel) => {
+		let low = 255;
+		let high = 0;
+		for (let i = channel; i < rgb.length; i += 3) {
+			low = Math.min(low, rgb[i]);
+			high = Math.max(high, rgb[i]);
+		}
+		return high - low < SPREAD;
+	});
+}
+
+const TILE = 32;
+/** A tile's limits: the share of its pixels past the threshold, and its mean in levels. */
+const TILE_LIMITS = { share: 0.01, mean: 1 };
+
+function cut({ width, data }, left, top, across, down) {
+	const tile = new Uint8Array(across * down * 4);
+	for (let y = 0; y < down; y++) {
+		const from = ((top + y) * width + left) * 4;
+		tile.set(data.subarray(from, from + across * 4), y * across * 4);
+	}
+	return { width: across, height: down, data: tile };
+}
+
+/** The tiles whose figures pass a tile's limits, worst first. */
+function badTiles(reference, picture) {
+	const { width, height } = reference;
+	const bad = [];
+	for (let top = 0; top < height; top += TILE)
+		for (let left = 0; left < width; left += TILE) {
+			const at = [left, top, Math.min(TILE, width - left), Math.min(TILE, height - top)];
+			const tile = compareImages(cut(reference, ...at), cut(picture, ...at), TOLERANCE.threshold);
+			if (tile.share > TILE_LIMITS.share || tile.mean.levels > TILE_LIMITS.mean)
+				bad.push({ left, top, share: tile.share, mean: tile.mean.levels });
+		}
+	return bad.sort((a, b) => b.share - a.share || b.mean - a.mean);
+}
+
+/**
+ * Whether a picture matches its reference. The whole picture has the limits of the repository's
+ * image tests. Each tile has limits of its own, because a small part that is wrong moves the
+ * whole picture's figures by little.
+ */
+export function judge(reference, picture) {
+	if (reference.width !== picture.width || reference.height !== picture.height)
+		return { passed: false, text: 'refused: the pictures have different sizes' };
+	if (isBlank(reference) || isBlank(picture))
+		return { passed: false, text: 'refused: a picture is blank' };
+	const [a, b] = [withAlpha(reference), withAlpha(picture)];
+	const result = compareImages(a, b, TOLERANCE.threshold);
+	const tiles = badTiles(a, b);
+	const figures = `${(result.share * 100).toFixed(3)}% of pixels past the threshold, mean ${result.mean.levels.toFixed(3)}`;
+	const reasons = excesses(result, TOLERANCE, 'from the reference');
+	if (tiles.length) {
+		const [{ left, top, share, mean }] = tiles;
+		reasons.push(
+			`${tiles.length} tiles past their limits, the worst at ${left},${top} with ${(share * 100).toFixed(1)}% of pixels and mean ${mean.toFixed(2)}`,
+		);
+	}
+	const passed = reasons.length === 0;
+	return {
+		passed,
+		text: passed ? `passed: ${figures}, no tile past its limits` : `refused: ${reasons.join('; ')}`,
+	};
+}
+
 function loadPicture(path, { width, height }) {
 	if (!path.endsWith('.rgba')) return loadPng(path);
 	const rgba = readFileSync(path);
@@ -52,8 +131,11 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
 	const second = loadPicture(process.argv[3], first);
 	if (first.width !== second.width || first.height !== second.height)
 		throw new Error('the pictures have different sizes');
-	const result = compare(first.rgb, second.rgb);
+	const result = compare(first, second);
 	console.log(describe(result));
+	const verdict = judge(first, second);
+	console.log(verdict.text);
+	if (!verdict.passed) process.exitCode = 1;
 	const diff = option('--diff');
 	if (diff) {
 		const pixels = new Uint8Array(result.worst.length * 4);

@@ -30,7 +30,10 @@ export const adapterProfile = {
 	canvasFormat: 'rgba8unorm',
 };
 
-/** Opens a page in headless Chrome with WebGPU on the computer's own GPU. */
+/**
+ * Opens a page in headless Chrome with WebGPU on the computer's own GPU, or on SwiftShader, the
+ * software GPU, when the command has --software.
+ */
 export async function launch(width, height) {
 	const require = createRequire(resolve(repo, 'tests/package.json'));
 	const { chromium } = await import(pathToFileURL(require.resolve('@playwright/test')).href).then(
@@ -40,7 +43,13 @@ export async function launch(width, height) {
 	const browser = await chromium.launch({
 		executablePath: process.env.CHROME_PATH ?? (existsSync(system) ? system : undefined),
 		headless: true,
-		args: ['--enable-unsafe-webgpu', '--disable-background-timer-throttling'],
+		args: [
+			'--enable-unsafe-webgpu',
+			'--disable-background-timer-throttling',
+			...(process.argv.includes('--software')
+				? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader']
+				: []),
+		],
 	});
 	const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
 	const logs = [];

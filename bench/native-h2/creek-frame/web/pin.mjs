@@ -8,11 +8,15 @@
 // little. The copy, in <folder>-pinned, writes one Chrome run's lists over the shader's lists. Two
 // correct replays of it draw the same picture, so what is left is the work of the driver.
 //
-// The copy makes a few calls more than the record, so it is for comparing pictures only.
+// The copy makes a few calls more than the record: a buffer and an upload for each list before the
+// culling pass, and a copy for each list after it. It tells the GPU's choice of order from a fault.
+// It is not the record that a run is accepted by.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadRecord, replayInChrome, sha256 } from './chrome-replay.mjs';
+import { countCalls } from './counts.mjs';
+import { needsOf } from './needs.mjs';
 import { option, repo, savePng } from './page.mjs';
 
 const VERTEX_AND_STORAGE = 0x20 | 0x80;
@@ -85,7 +89,8 @@ writeFileSync(
 	JSON.stringify({
 		...meta,
 		blobs: places,
-		counts: undefined,
+		counts: { all: countCalls(pinned), frame: countCalls(pinned) },
+		needs: needsOf(pinned),
 		sha256: {
 			trace: sha256(pinnedTrace),
 			blobs: sha256(pinnedBlobs),
