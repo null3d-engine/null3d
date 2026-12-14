@@ -7,9 +7,9 @@ import { defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const hour = Number(params.get('hour') ?? '17.2');
-const altitude = Number(params.get('altitude') ?? '2600');
-const look = Number(params.get('look') ?? '0.18');
-const cover = Number(params.get('cover') ?? '0.6');
+const altitude = Number(params.get('altitude') ?? '3600');
+const look = Number(params.get('look') ?? '0.02');
+const cover = Number(params.get('cover') ?? '0.7');
 const variety = Number(params.get('variety') ?? '0.6');
 const definition = Number(params.get('definition') ?? '0.5');
 const day = timeOfDay(hour, { heading: -0.55, model: 'physical' });
