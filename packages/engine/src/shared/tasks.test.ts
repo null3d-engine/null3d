@@ -5,6 +5,7 @@
 // first job workers. The public task hook shares a buffer with its worker rather than copying it,
 // and two tasks that name a WebAssembly file alike each keep their own module.
 import { afterEach, describe, expect, test } from 'bun:test';
+import { moduleForWorker, resolveWorkerModule } from '../host/services/worker-wasm.native';
 import {
 	serveTasks,
 	type TaskAnswer,
@@ -782,6 +783,29 @@ describe('the public task hook', () => {
 			EMPTY_MODULE,
 			moduleOfFirst,
 		]);
+	});
+
+	test('sends module bytes where the native page records them and compiles them in the worker', async () => {
+		const sourceKey = Symbol.for('null3d.wasmModuleSource');
+		const globals = globalThis as Record<PropertyKey, unknown>;
+		const previous = globals[sourceKey];
+		globals[sourceKey] = (module: object) =>
+			module === EMPTY_MODULE ? Uint8Array.from(EMPTY_BYTES).buffer : undefined;
+		try {
+			const sent = moduleForWorker(EMPTY_MODULE);
+			expect(sent).toBeInstanceOf(ArrayBuffer);
+			expect([...new Uint8Array(sent as ArrayBuffer)]).toEqual([...EMPTY_BYTES]);
+			const compiled = resolveWorkerModule(sent);
+			expect(compiled).toBeInstanceOf(WebAssembly.Module);
+			expect(compiled).not.toBe(EMPTY_MODULE);
+			const placeholder = new ArrayBuffer(0);
+			expect(moduleForWorker(placeholder as unknown as WebAssembly.Module)).toBe(placeholder);
+			expect(resolveWorkerModule(placeholder)).toBe(placeholder);
+			expect(resolveWorkerModule(EMPTY_MODULE)).toBe(EMPTY_MODULE);
+		} finally {
+			if (previous === undefined) delete globals[sourceKey];
+			else globals[sourceKey] = previous;
+		}
 	});
 });
 

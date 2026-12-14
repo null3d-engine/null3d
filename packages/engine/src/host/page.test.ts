@@ -356,9 +356,18 @@ describe('native page bootstrap', () => {
 		const compileStreaming = (
 			target.WebAssembly as { compileStreaming(source: unknown): Promise<unknown> }
 		).compileStreaming.bind(target.WebAssembly);
-		expect(await compileStreaming(response)).toEqual({ compiled: true });
+		const lookup = (target as Record<PropertyKey, unknown>)[
+			Symbol.for('null3d.wasmModuleSource')
+		] as (module: unknown) => ArrayBuffer | undefined;
+		const responseModule = await compileStreaming(response);
+		expect(responseModule).toEqual({ compiled: true });
 		expect(compiled).toHaveLength(1);
 		expect([...new Uint8Array(compiled[0] as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
+		expect([...new Uint8Array(lookup(responseModule) as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
+		const direct = await (
+			target.WebAssembly as { compile(bytes: BufferSource): Promise<unknown> }
+		).compile(new Uint8Array([0, 97, 115, 109, 1]));
+		expect([...new Uint8Array(lookup(direct) as ArrayBuffer)]).toEqual([0, 97, 115, 109, 1]);
 		expect(await compileStreaming(new Uint8Array([0, 97, 115, 109, 1]))).toEqual({
 			compiled: true,
 		});

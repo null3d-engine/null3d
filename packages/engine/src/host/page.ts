@@ -212,6 +212,14 @@ function normalSize(value: unknown): number | undefined {
 	return Math.trunc(value);
 }
 
+/** A copy of compiled WebAssembly bytes for a worker that cannot receive the module itself. */
+function wasmSourceBytes(source: unknown): ArrayBuffer | undefined {
+	if (source instanceof ArrayBuffer) return source.slice(0);
+	if (ArrayBuffer.isView(source))
+		return new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice().buffer;
+	return undefined;
+}
+
 function createPageCanvas(
 	host: Host,
 	options: { readonly width?: number; readonly height?: number },
@@ -389,11 +397,39 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	define('TextDecoder', NativeTextDecoder);
 
 	interface WebAssemblyStreaming {
-		compile(bytes: ArrayBuffer): Promise<unknown>;
+		compile(bytes: BufferSource): Promise<unknown>;
 		compileStreaming?: (source: unknown) => Promise<unknown>;
+	}
+	const moduleSources = new WeakMap<object, ArrayBuffer>();
+	try {
+		Object.defineProperty(target, Symbol.for('null3d.wasmModuleSource'), {
+			configurable: true,
+			value: (module: unknown) =>
+				typeof module === 'object' && module !== null ? moduleSources.get(module) : undefined,
+		});
+	} catch {
+		// A locked global keeps the bootstrap from recording compiled module bytes.
 	}
 	const webAssembly = target.WebAssembly as WebAssemblyStreaming | undefined;
 	if (webAssembly !== undefined && typeof webAssembly.compile === 'function') {
+		const originalCompile = webAssembly.compile.bind(webAssembly);
+		const compile = async (bytes: unknown) => {
+			const copy = wasmSourceBytes(bytes);
+			const module = await originalCompile(bytes as BufferSource);
+			if (copy !== undefined && typeof module === 'object' && module !== null)
+				moduleSources.set(module as object, copy);
+			return module;
+		};
+		try {
+			Object.defineProperty(webAssembly, 'compile', {
+				configurable: true,
+				writable: true,
+				enumerable: true,
+				value: compile,
+			});
+		} catch {
+			// A runtime that locks its WebAssembly object keeps its own compile.
+		}
 		const original = webAssembly.compileStreaming;
 		const compileStreaming = async (source: unknown) => {
 			if (source instanceof HostResponse || source instanceof HostBlob)
