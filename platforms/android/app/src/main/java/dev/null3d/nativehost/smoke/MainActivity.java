@@ -73,6 +73,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
             String error = host.runAssetScript(startScript);
             check(error == null, "the start script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokeMicrotask === true && globalThis.__smokeTimer === true && "
+                            + "globalThis.__smokeFrame === true && globalThis.__smokeWorkerReady === true && "
+                            + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4'",
+                    3000);
 
             host.sendInput(2, 12.5f, 34.5f, 1, 1, 1, 0, 0);
             error = host.runPlatformSelfCheck();
@@ -97,6 +103,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         } finally {
             if (host != null) host.close();
         }
+    }
+
+    private static void waitFor(NativeHost host, String condition, long timeoutMs)
+            throws InterruptedException {
+        final long deadline = System.currentTimeMillis() + timeoutMs;
+        String error = "pending";
+        final String script =
+                "if (globalThis.__smokeWorkerError) throw new Error(globalThis.__smokeWorkerError);\n"
+                        + "if (!(" + condition + ")) throw new Error('pending');";
+        while (System.currentTimeMillis() < deadline) {
+            error = host.runScript(script, "smoke-wait.js");
+            if (error == null) return;
+            Thread.sleep(10);
+        }
+        throw new IllegalStateException("the JS smoke checks timed out: " + error);
     }
 
     private static void expectIoFailure(NativeHost host, String path, long offset, long length) {

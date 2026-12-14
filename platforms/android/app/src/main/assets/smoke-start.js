@@ -15,9 +15,93 @@ for (const name of [
 	'setJobWorkersYielded',
 	'stopJobWorkersThroughControlBlock',
 	'wakeJobWorkers',
+	'now',
+	'requestFrame',
+	'cancelFrame',
+	'setTimeout',
+	'clearTimeout',
+	'setInterval',
+	'clearInterval',
+	'queueMicrotask',
+	'log',
+	'readAsset',
+	'readAssetRange',
+	'utf8Encode',
+	'utf8Decode',
+	'deviceFacts',
+	'decodeImage',
+	'startWorker',
+	'postToWorker',
+	'terminateWorker',
 ]) {
 	check(typeof hooks[name] === 'function', `__null3dHost.${name} is not a function`);
 }
+check(Number.isFinite(hooks.now()), 'now() is not a finite number');
+const facts = hooks.deviceFacts();
+check(
+	typeof facts.userAgent === 'string' && facts.userAgent.includes('Android'),
+	'user agent differs',
+);
+check(facts.hardwareConcurrency > 0, 'hardwareConcurrency is not positive');
+check(facts.devicePixelRatio > 0, 'devicePixelRatio is not positive');
+check(facts.screenWidth > 0 && facts.screenHeight > 0, 'screen size is not positive');
+check(facts.locationHref === 'https://appassets.androidplatform.net/', 'locationHref differs');
+check(facts.crossOriginIsolated === true, 'crossOriginIsolated is not true');
+const scriptBytes = new Uint8Array(hooks.readAsset('smoke-start.js'));
+check(scriptBytes.length > 0, 'the JS asset reader returned no bytes');
+const head = new Uint8Array(hooks.readAssetRange('smoke-start.js', 0, 8));
+check(
+	head.join(',') === Array.from(scriptBytes.slice(0, 8)).join(','),
+	'the JS asset range differs',
+);
+check(hooks.utf8Decode(hooks.utf8Encode('Android ✓')) === 'Android ✓', 'the UTF-8 hooks differ');
+let fatal = false;
+try {
+	hooks.utf8Decode(new Uint8Array([0xff]).buffer, true);
+} catch (error) {
+	fatal = error instanceof TypeError;
+}
+check(fatal, 'fatal UTF-8 decode did not throw TypeError');
+hooks.log('info', 'Android smoke hooks ok');
+
+globalThis.__smokeMicrotask = false;
+hooks.queueMicrotask(() => {
+	globalThis.__smokeMicrotask = true;
+});
+globalThis.__smokeTimer = false;
+hooks.setTimeout(() => {
+	globalThis.__smokeTimer = true;
+}, 0);
+globalThis.__smokeFrame = false;
+hooks.requestFrame((time) => {
+	globalThis.__smokeFrame = typeof time === 'number';
+});
+
+globalThis.__null3dStartOptions = '?smoke=android';
+globalThis.__smokeWorkerReady = false;
+globalThis.__smokeWorkerEcho = false;
+globalThis.__smokeWorkerBuffer = '';
+globalThis.__smokeWorkerError = '';
+globalThis.__smokeWorkerId = hooks.startWorker(
+	'smoke',
+	(data) => {
+		if (!data || typeof data !== 'object') return;
+		if (data.kind === 'ready') globalThis.__smokeWorkerReady = true;
+		if (data.kind === 'echo' && data.value === 42) globalThis.__smokeWorkerEcho = true;
+		if (data.kind === 'echo-buffer' && data.value instanceof ArrayBuffer) {
+			globalThis.__smokeWorkerBuffer = Array.from(new Uint8Array(data.value)).join(',');
+		}
+	},
+	(message) => {
+		globalThis.__smokeWorkerError = String(message);
+	},
+);
+hooks.postToWorker(globalThis.__smokeWorkerId, { kind: 'echo', value: 42 });
+const transferBuffer = new Uint8Array([1, 2, 3, 4]).buffer;
+hooks.postToWorker(globalThis.__smokeWorkerId, { kind: 'echo-buffer', value: transferBuffer }, [
+	transferBuffer,
+]);
+check(transferBuffer.byteLength === 0, 'postToWorker did not detach the transferred buffer');
 
 const version = glue.engineVersion();
 check(typeof version === 'string' && version.length > 0, `engineVersion returned ${version}`);

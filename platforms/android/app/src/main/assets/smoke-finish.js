@@ -30,3 +30,7 @@ check(
 );
 
 check(glue.destroyEngine() === undefined, 'destroyEngine did not return undefined');
+check(globalThis.__smokeWorkerReady === true, 'the worker never reported ready');
+check(globalThis.__smokeWorkerEcho === true, 'the worker echo message did not arrive');
+check(globalThis.__smokeWorkerBuffer === '1,2,3,4', 'the worker buffer message differs');
+globalThis.__null3dHost.terminateWorker(globalThis.__smokeWorkerId);
