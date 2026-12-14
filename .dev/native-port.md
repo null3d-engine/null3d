@@ -205,14 +205,16 @@ hand:
   the JavaScriptCore binding makes its table from the header and the C++ compiler.
 - The clock, the request for job workers and the messages come from the program that runs the core.
   The header has one structure of callbacks for them.
-- A build stops at a call that a binding cannot carry. A Rust test fails when the header is old.
+- A build stops at a call that a binding cannot carry, and at a public call outside the engine's
+  source file or through a re-export. A Rust test fails when the header is old.
 - `bun run test:native` records what the WebAssembly core does, and repeats it on the native one. It
   compares results, errors, draw lists and memory. With `--android <serial>` it also runs on a device
   or an emulator.
 - `bun run build:native --android` builds the library for `arm64-v8a`, and checks its functions and
   its 16 KB page alignment.
 
-The WebAssembly path stays as it is. The TypeScript layer needs to choose where `glue` comes from.
+The WebAssembly path keeps its speed and its size. The TypeScript layer chooses where `glue` comes
+from, and stops the job workers through the host (section 5).
 
 ## 5. Memory bridge and threads
 
@@ -255,12 +257,14 @@ the iOS simulator and macOS. The build checks the SHA-256 of every archive, and 
 in a shared cache.
 
 ```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
-  -o platforms/android/lib/src/main/jniLibs build --release -p null3d-native
+rustup target add aarch64-linux-android x86_64-linux-android
+bun run build:native --android
 ```
 
-- The Android library holds `libnull3d_core.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
+- The core builds for 64-bit targets only (section 5). The `build:native` command builds
+  `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
+  16 KB page alignment.
+- The Android library holds `libnull3d_native.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
   shared host with its JNI layer.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
   [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
