@@ -114,8 +114,8 @@ public final class NativeHost implements AutoCloseable {
 
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
-     * input queue, Choreographer frame clock, helper thread, asset path checks, and the image and
-     * audio stubs. Returns null on success, or the first failure.
+     * input queue, Choreographer frame clock, helper thread, asset path checks, the image
+     * decoder and the audio stub. Returns null on success, or the first failure.
      */
     public synchronized String runPlatformSelfCheck() {
         requireOpen();

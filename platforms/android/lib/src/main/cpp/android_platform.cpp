@@ -1,5 +1,7 @@
 #include "android_platform.h"
 
+#include "image_decode.h"
+
 #include <android/api-level.h>
 #include <android/asset_manager.h>
 #include <android/choreographer.h>
@@ -54,8 +56,8 @@ bool ReadBytes(AAsset* asset, uint8_t* out, size_t length, const std::string& pa
 
 } // namespace
 
-AndroidPlatform::AndroidPlatform(AAssetManager* assets)
-	: assets_(assets), start_(std::chrono::steady_clock::now()) {
+AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm)
+	: assets_(assets), vm_(vm), start_(std::chrono::steady_clock::now()) {
 	device_info_.user_agent = "null3D Android API " + std::to_string(android_get_device_api_level());
 	const unsigned cores = std::thread::hardware_concurrency();
 	device_info_.hardware_concurrency = cores > 0 ? cores : 1;
@@ -466,13 +468,246 @@ bool AndroidPlatform::ReadAssetRange(
 	return ReadBytes(asset.get(), bytes->data(), bytes->size(), path, error);
 }
 
+namespace {
+
+template <typename T>
+struct LocalRef {
+	JNIEnv* env;
+	T value;
+	LocalRef(JNIEnv* environment, T reference) : env(environment), value(reference) {}
+	~LocalRef() {
+		if (value != nullptr) env->DeleteLocalRef(value);
+	}
+	LocalRef(const LocalRef&) = delete;
+	LocalRef& operator=(const LocalRef&) = delete;
+};
+
+bool ClearException(JNIEnv* env) {
+	if (!env->ExceptionCheck()) return false;
+	env->ExceptionClear();
+	return true;
+}
+
+bool DecodeWithAndroid(
+	JNIEnv* env, const std::vector<uint8_t>& bytes, ImageDecodeOptions options,
+	DecodedImage* out, std::string* error) {
+	if (bytes.empty()) {
+		*error = "the image data is empty";
+		return false;
+	}
+	if (bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		*error = "the image data is too large";
+		return false;
+	}
+	LocalRef<jbyteArray> byte_array(env, env->NewByteArray(static_cast<jsize>(bytes.size())));
+	if (byte_array.value == nullptr) {
+		ClearException(env);
+		*error = "cannot copy the image data";
+		return false;
+	}
+	env->SetByteArrayRegion(
+		byte_array.value, 0, static_cast<jsize>(bytes.size()),
+		reinterpret_cast<const jbyte*>(bytes.data()));
+	if (ClearException(env)) {
+		*error = "cannot copy the image data";
+		return false;
+	}
+	LocalRef<jclass> options_class(env, env->FindClass("android/graphics/BitmapFactory$Options"));
+	if (options_class.value == nullptr) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	jmethodID options_ctor = env->GetMethodID(options_class.value, "<init>", "()V");
+	if (options_ctor == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot create image decoder options";
+		return false;
+	}
+	LocalRef<jobject> bitmap_options(
+		env, env->NewObject(options_class.value, options_ctor));
+	if (bitmap_options.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot create image decoder options";
+		return false;
+	}
+	jfieldID premultiplied_field =
+		env->GetFieldID(options_class.value, "inPremultiplied", "Z");
+	LocalRef<jclass> config_class(env, env->FindClass("android/graphics/Bitmap$Config"));
+	if (premultiplied_field == nullptr || config_class.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	jfieldID config_field = env->GetFieldID(
+		options_class.value, "inPreferredConfig", "Landroid/graphics/Bitmap$Config;");
+	jfieldID argb_field = env->GetStaticFieldID(
+		config_class.value, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
+	if (config_field == nullptr || argb_field == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	LocalRef<jobject> argb_config(env, env->GetStaticObjectField(config_class.value, argb_field));
+	if (argb_config.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	env->SetBooleanField(bitmap_options.value, premultiplied_field, JNI_FALSE);
+	env->SetObjectField(bitmap_options.value, config_field, argb_config.value);
+	if (ClearException(env)) {
+		*error = "cannot configure the image decoder";
+		return false;
+	}
+	LocalRef<jclass> factory_class(env, env->FindClass("android/graphics/BitmapFactory"));
+	if (factory_class.value == nullptr) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	jmethodID decode_method = env->GetStaticMethodID(
+		factory_class.value, "decodeByteArray",
+		"([BIILandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;");
+	if (decode_method == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	LocalRef<jobject> bitmap(env, env->CallStaticObjectMethod(
+		factory_class.value, decode_method, byte_array.value, 0,
+		static_cast<jint>(bytes.size()), bitmap_options.value));
+	if (ClearException(env) || bitmap.value == nullptr) {
+		ClearException(env);
+		*error = "the image could not be decoded";
+		return false;
+	}
+	jclass bitmap_class = env->GetObjectClass(bitmap.value);
+	LocalRef<jclass> bitmap_type(env, bitmap_class);
+	if (bitmap_class == nullptr) {
+		ClearException(env);
+		*error = "the image could not be decoded";
+		return false;
+	}
+	jmethodID width_method = env->GetMethodID(bitmap_class, "getWidth", "()I");
+	jmethodID height_method = env->GetMethodID(bitmap_class, "getHeight", "()I");
+	jmethodID pixels_method = env->GetMethodID(bitmap_class, "getPixels", "([IIIIIII)V");
+	if (width_method == nullptr || height_method == nullptr || pixels_method == nullptr ||
+		ClearException(env)) {
+		ClearException(env);
+		*error = "the image could not be decoded";
+		return false;
+	}
+	const jint width = env->CallIntMethod(bitmap.value, width_method);
+	const jint height = env->CallIntMethod(bitmap.value, height_method);
+	if (ClearException(env) || width <= 0 || height <= 0 || width > 65535 || height > 65535 ||
+		static_cast<uint64_t>(width) * static_cast<uint64_t>(height) > 64ull * 1024 * 1024) {
+		ClearException(env);
+		*error = width <= 0 || height <= 0 ? "the image has no pixels"
+			: "the image is too large to decode";
+		return false;
+	}
+	const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+	LocalRef<jintArray> argb(env, env->NewIntArray(static_cast<jsize>(count)));
+	if (argb.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot allocate the image pixels";
+		return false;
+	}
+	env->CallVoidMethod(
+		bitmap.value, pixels_method, argb.value, 0, width, 0, 0, width, height);
+	if (ClearException(env)) {
+		*error = "the image could not be decoded";
+		return false;
+	}
+	std::vector<jint> packed(count);
+	env->GetIntArrayRegion(argb.value, 0, static_cast<jsize>(count), packed.data());
+	if (ClearException(env)) {
+		*error = "the image could not be decoded";
+		return false;
+	}
+	std::vector<uint8_t> rgba(count * 4);
+	for (size_t i = 0; i < count; i++) {
+		const uint32_t color = static_cast<uint32_t>(packed[i]);
+		rgba[i * 4] = static_cast<uint8_t>((color >> 16) & 0xff);
+		rgba[i * 4 + 1] = static_cast<uint8_t>((color >> 8) & 0xff);
+		rgba[i * 4 + 2] = static_cast<uint8_t>(color & 0xff);
+		rgba[i * 4 + 3] = static_cast<uint8_t>((color >> 24) & 0xff);
+	}
+	uint32_t orientation = 1;
+	if (options.image_orientation == ImageOrientation::FromImage) {
+		LocalRef<jclass> stream_class(env, env->FindClass("java/io/ByteArrayInputStream"));
+		LocalRef<jclass> exif_class(env, env->FindClass("android/media/ExifInterface"));
+		if (stream_class.value != nullptr && exif_class.value != nullptr && !ClearException(env)) {
+			jmethodID stream_ctor = env->GetMethodID(stream_class.value, "<init>", "([B)V");
+			jmethodID exif_ctor =
+				env->GetMethodID(exif_class.value, "<init>", "(Ljava/io/InputStream;)V");
+			if (stream_ctor != nullptr && exif_ctor != nullptr && !ClearException(env)) {
+				LocalRef<jobject> stream(
+					env, env->NewObject(stream_class.value, stream_ctor, byte_array.value));
+				if (stream.value != nullptr && !ClearException(env)) {
+					LocalRef<jobject> exif(
+						env, env->NewObject(exif_class.value, exif_ctor, stream.value));
+					if (exif.value != nullptr && !ClearException(env)) {
+						jmethodID attribute_method = env->GetMethodID(
+							exif_class.value, "getAttributeInt", "(Ljava/lang/String;I)I");
+						jfieldID tag_field = env->GetStaticFieldID(
+							exif_class.value, "TAG_ORIENTATION", "Ljava/lang/String;");
+						if (attribute_method != nullptr && tag_field != nullptr &&
+							!ClearException(env)) {
+							LocalRef<jstring> tag(env, static_cast<jstring>(
+								env->GetStaticObjectField(exif_class.value, tag_field)));
+							if (tag.value != nullptr && !ClearException(env)) {
+								const jint tag_value =
+									env->CallIntMethod(exif.value, attribute_method, tag.value, 1);
+								if (!ClearException(env) && tag_value >= 1 && tag_value <= 8) {
+									orientation = static_cast<uint32_t>(tag_value);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		ClearException(env);
+	}
+	return ApplyImageDecodeOptions(
+		static_cast<uint32_t>(width), static_cast<uint32_t>(height), std::move(rgba),
+		orientation, options, out, error);
+}
+
+} // namespace
+
 void AndroidPlatform::DecodeImage(
 	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
-	(void)bytes;
-	(void)options;
-	if (done) {
-		done(false, DecodedImage{}, "image decoding is not implemented on Android yet");
-	}
+	if (!done) return;
+	JavaVM* vm = vm_;
+	std::thread([vm, bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+		DecodedImage image;
+		std::string error;
+		bool ok = false;
+		JNIEnv* env = nullptr;
+		bool attached = false;
+		if (vm == nullptr) {
+			error = "the Android JVM is not available";
+		} else if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+			if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
+			else error = "cannot attach to the Android JVM";
+		}
+		if (env != nullptr) {
+			try {
+				ok = DecodeWithAndroid(env, bytes, options, &image, &error);
+			} catch (const std::exception& failure) {
+				ok = false;
+				error = std::string("image decoding failed: ") + failure.what();
+			} catch (...) {
+				ok = false;
+				error = "image decoding failed";
+			}
+		}
+		if (attached) vm->DetachCurrentThread();
+		done(ok, std::move(image), std::move(error));
+	}).detach();
 }
 
 std::thread AndroidPlatform::StartHelperThread(std::function<void()> entry, std::string* error) {

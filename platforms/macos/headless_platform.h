@@ -51,6 +51,10 @@ struct HeadlessPlatformOptions {
 		decode_image;
 };
 
+// Decodes image bytes with ImageIO and CoreGraphics on a new thread, then calls done.
+void DecodeImageWithImageIO(
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done);
+
 // A windowless platform for CI and headless tests: no native window, surface, or audio output.
 class HeadlessPlatform final : public Platform {
 public:

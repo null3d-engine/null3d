@@ -1,5 +1,11 @@
 #include "headless_platform.h"
 
+#include "image_decode.h"
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -297,17 +303,248 @@ bool HeadlessPlatform::ReadAssetRange(
 	return true;
 }
 
+
+namespace {
+
+void Unpremultiply(uint8_t* r, uint8_t* g, uint8_t* b, uint8_t a) {
+	if (a == 0) {
+		*r = *g = *b = 0;
+		return;
+	}
+	if (a == 255) return;
+	*r = static_cast<uint8_t>(std::min(255u, (static_cast<unsigned>(*r) * 255u + a / 2u) / a));
+	*g = static_cast<uint8_t>(std::min(255u, (static_cast<unsigned>(*g) * 255u + a / 2u) / a));
+	*b = static_cast<uint8_t>(std::min(255u, (static_cast<unsigned>(*b) * 255u + a / 2u) / a));
+}
+
+bool ExtractRawPixels(
+	CGImageRef image, uint32_t width, uint32_t height, std::vector<uint8_t>* pixels) {
+	if (CGImageGetBitsPerComponent(image) != 8) return false;
+	const size_t bpp = CGImageGetBitsPerPixel(image);
+	if (bpp != 24 && bpp != 32) return false;
+	const size_t bytes_per_pixel = bpp / 8;
+	const size_t row_bytes = CGImageGetBytesPerRow(image);
+	if (row_bytes < static_cast<size_t>(width) * bytes_per_pixel) return false;
+	if ((CGImageGetBitmapInfo(image) & kCGBitmapByteOrderMask) != kCGBitmapByteOrderDefault) {
+		return false;
+	}
+	const CGImageAlphaInfo alpha = CGImageGetAlphaInfo(image);
+	if (bpp == 24) {
+		if (alpha != kCGImageAlphaNone && alpha != kCGImageAlphaNoneSkipLast &&
+			alpha != kCGImageAlphaNoneSkipFirst) {
+			return false;
+		}
+	} else {
+		switch (alpha) {
+			case kCGImageAlphaLast:
+			case kCGImageAlphaPremultipliedLast:
+			case kCGImageAlphaNoneSkipLast:
+			case kCGImageAlphaFirst:
+			case kCGImageAlphaPremultipliedFirst:
+			case kCGImageAlphaNoneSkipFirst:
+				break;
+			default:
+				return false;
+		}
+	}
+	CGDataProviderRef provider = CGImageGetDataProvider(image);
+	if (provider == nullptr) return false;
+	CFDataRef raw = CGDataProviderCopyData(provider);
+	if (raw == nullptr) return false;
+	const uint8_t* base = CFDataGetBytePtr(raw);
+	const CFIndex length = CFDataGetLength(raw);
+	const int64_t needed = static_cast<int64_t>(height - 1) * static_cast<int64_t>(row_bytes) +
+		static_cast<int64_t>(width) * static_cast<int64_t>(bytes_per_pixel);
+	if (base == nullptr || needed < 0 || length < needed) {
+		CFRelease(raw);
+		return false;
+	}
+	pixels->resize(static_cast<size_t>(width) * height * 4);
+	for (uint32_t y = 0; y < height; y++) {
+		const uint8_t* row = base + static_cast<size_t>(y) * row_bytes;
+		uint8_t* out = pixels->data() + static_cast<size_t>(y) * width * 4;
+		for (uint32_t x = 0; x < width; x++) {
+			const uint8_t* source = row + static_cast<size_t>(x) * bytes_per_pixel;
+			uint8_t r = 0;
+			uint8_t g = 0;
+			uint8_t b = 0;
+			uint8_t a = 255;
+			if (bpp == 24) {
+				r = source[0];
+				g = source[1];
+				b = source[2];
+			} else {
+				switch (alpha) {
+					case kCGImageAlphaLast:
+						r = source[0]; g = source[1]; b = source[2]; a = source[3];
+						break;
+					case kCGImageAlphaPremultipliedLast:
+						r = source[0]; g = source[1]; b = source[2]; a = source[3];
+						Unpremultiply(&r, &g, &b, a);
+						break;
+					case kCGImageAlphaNoneSkipLast:
+						r = source[0]; g = source[1]; b = source[2];
+						break;
+					case kCGImageAlphaFirst:
+						a = source[0]; r = source[1]; g = source[2]; b = source[3];
+						break;
+					case kCGImageAlphaPremultipliedFirst:
+						a = source[0]; r = source[1]; g = source[2]; b = source[3];
+						Unpremultiply(&r, &g, &b, a);
+						break;
+					case kCGImageAlphaNoneSkipFirst:
+						r = source[1]; g = source[2]; b = source[3];
+						break;
+					default:
+						break;
+				}
+			}
+			out[x * 4] = r;
+			out[x * 4 + 1] = g;
+			out[x * 4 + 2] = b;
+			out[x * 4 + 3] = a;
+		}
+	}
+	CFRelease(raw);
+	return true;
+}
+
+bool DrawImage(
+	CGImageRef image, uint32_t width, uint32_t height, CGColorSpaceRef space,
+	std::vector<uint8_t>* pixels, std::string* error) {
+	if (space == nullptr) {
+		if (error != nullptr) *error = "the image has no color space";
+		return false;
+	}
+	pixels->assign(static_cast<size_t>(width) * height * 4, 0);
+	CGContextRef context = CGBitmapContextCreate(
+		pixels->data(), width, height, 8, static_cast<size_t>(width) * 4, space,
+		static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast) | kCGBitmapByteOrder32Big);
+	if (context == nullptr) {
+		if (error != nullptr) *error = "cannot make a bitmap context for the image";
+		return false;
+	}
+	CGContextClearRect(context, CGRectMake(0, 0, width, height));
+	CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+	CGContextRelease(context);
+	for (size_t i = 0; i < pixels->size(); i += 4) {
+		Unpremultiply(&(*pixels)[i], &(*pixels)[i + 1], &(*pixels)[i + 2], (*pixels)[i + 3]);
+	}
+	return true;
+}
+
+bool DecodeWithImageIO(
+	const std::vector<uint8_t>& bytes, ImageDecodeOptions options, DecodedImage* image,
+	std::string* error) {
+	if (bytes.empty()) {
+		if (error != nullptr) *error = "the image data is empty";
+		return false;
+	}
+	if (bytes.size() > static_cast<size_t>(std::numeric_limits<CFIndex>::max())) {
+		if (error != nullptr) *error = "the image data is too large";
+		return false;
+	}
+	CFDataRef data = CFDataCreate(
+		kCFAllocatorDefault, bytes.data(), static_cast<CFIndex>(bytes.size()));
+	if (data == nullptr) {
+		if (error != nullptr) *error = "cannot copy the image data";
+		return false;
+	}
+	CGImageSourceRef source = CGImageSourceCreateWithData(data, nullptr);
+	CFRelease(data);
+	if (source == nullptr) {
+		if (error != nullptr) *error = "the image could not be decoded";
+		return false;
+	}
+	uint32_t orientation = 1;
+	CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
+	if (properties != nullptr) {
+		CFNumberRef value = static_cast<CFNumberRef>(
+			CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
+		int tag = 1;
+		if (value != nullptr && CFGetTypeID(value) == CFNumberGetTypeID() &&
+			CFNumberGetValue(value, kCFNumberIntType, &tag) && tag >= 1 && tag <= 8) {
+			orientation = static_cast<uint32_t>(tag);
+		}
+		CFRelease(properties);
+	}
+	CGImageRef decoded = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
+	CFRelease(source);
+	if (decoded == nullptr) {
+		if (error != nullptr) *error = "the image could not be decoded";
+		return false;
+	}
+	const size_t width = CGImageGetWidth(decoded);
+	const size_t height = CGImageGetHeight(decoded);
+	if (width == 0 || height == 0 || width > 65535 || height > 65535 ||
+		static_cast<uint64_t>(width) * height > 64ull * 1024 * 1024) {
+		CGImageRelease(decoded);
+		if (error != nullptr) *error = "the image is too large to decode";
+		return false;
+	}
+	CGColorSpaceRef source_space = CGImageGetColorSpace(decoded);
+	bool convert = false;
+	if (options.color_space_conversion == ColorSpaceConversion::Default &&
+		source_space != nullptr) {
+		CFStringRef name = CGColorSpaceCopyName(source_space);
+		convert = name == nullptr || CFStringCompare(name, kCGColorSpaceSRGB, 0) != kCFCompareEqualTo;
+		if (name != nullptr) CFRelease(name);
+	}
+	std::vector<uint8_t> pixels;
+	bool extracted = false;
+	if (!convert) extracted = ExtractRawPixels(decoded, static_cast<uint32_t>(width),
+		static_cast<uint32_t>(height), &pixels);
+	if (!extracted) {
+		CGColorSpaceRef target = nullptr;
+		bool release_target = false;
+		if (convert || source_space == nullptr ||
+			CGColorSpaceGetModel(source_space) != kCGColorSpaceModelRGB) {
+			target = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+			release_target = true;
+		} else {
+			target = source_space;
+		}
+		extracted = DrawImage(decoded, static_cast<uint32_t>(width),
+			static_cast<uint32_t>(height), target, &pixels, error);
+		if (release_target && target != nullptr) CFRelease(target);
+	}
+	CGImageRelease(decoded);
+	if (!extracted) {
+		if (error != nullptr && error->empty()) *error = "the image could not be decoded";
+		return false;
+	}
+	return ApplyImageDecodeOptions(
+		static_cast<uint32_t>(width), static_cast<uint32_t>(height), std::move(pixels),
+		orientation, options, image, error);
+}
+
+} // namespace
+
+void DecodeImageWithImageIO(
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
+	if (!done) return;
+	std::thread([bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+		DecodedImage image;
+		std::string error;
+		bool ok = false;
+		try {
+			ok = DecodeWithImageIO(bytes, options, &image, &error);
+		} catch (const std::exception& failure) {
+			error = std::string("image decoding failed: ") + failure.what();
+		} catch (...) {
+			error = "image decoding failed";
+		}
+		done(ok, std::move(image), std::move(error));
+	}).detach();
+}
+
 void HeadlessPlatform::DecodeImage(
 	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
 	if (options_.decode_image) {
 		options_.decode_image(std::move(bytes), options, std::move(done));
 		return;
 	}
-	(void)bytes;
-	(void)options;
-	if (done) {
-		done(false, DecodedImage{}, "image decoding is not available on the headless host");
-	}
+	DecodeImageWithImageIO(std::move(bytes), options, std::move(done));
 }
 
 std::thread HeadlessPlatform::StartHelperThread(std::function<void()> entry, std::string* error) {

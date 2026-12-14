@@ -112,6 +112,11 @@ int main(int argc, char** argv) {
 	options.decode_image = [&](std::vector<uint8_t> bytes,
 							   null3d::host::ImageDecodeOptions decode_options,
 							   null3d::host::ImageDecodeCallback done) {
+		if (bytes.size() > 4) {
+			null3d::host::DecodeImageWithImageIO(
+				std::move(bytes), decode_options, std::move(done));
+			return;
+		}
 		{
 			std::lock_guard<std::mutex> lock(decode_capture.mutex);
 			if (!decode_capture.seen) {
@@ -323,18 +328,31 @@ int main(int argc, char** argv) {
 	}
 
 	{
+		std::mutex decode_mutex;
+		std::condition_variable decode_done;
 		bool decoded_called = false;
+		bool decoded_ok = true;
 		std::string decoded_error;
-		null3d::host::HeadlessPlatform stub_platform;
-		stub_platform.DecodeImage(
+		null3d::host::HeadlessPlatform real_platform;
+		real_platform.DecodeImage(
 			std::vector<uint8_t>{1, 2, 3}, null3d::host::ImageDecodeOptions{},
 			[&](bool ok, null3d::host::DecodedImage, std::string message) {
+				std::lock_guard<std::mutex> lock(decode_mutex);
 				decoded_called = true;
-				if (ok) decoded_error = "reported success";
-				else decoded_error = std::move(message);
+				decoded_ok = ok;
+				decoded_error = std::move(message);
+				decode_done.notify_all();
 			});
-		if (!decoded_called || decoded_error.empty()) {
-			std::fprintf(stderr, "headless image decode stub did not report its limit\n");
+		{
+			std::unique_lock<std::mutex> lock(decode_mutex);
+			if (!decode_done.wait_for(
+					lock, std::chrono::milliseconds(2000), [&] { return decoded_called; })) {
+				std::fprintf(stderr, "headless image decoder did not call back\n");
+				return 1;
+			}
+		}
+		if (decoded_ok || decoded_error.empty()) {
+			std::fprintf(stderr, "headless image decoder accepted malformed bytes\n");
 			return 1;
 		}
 	}

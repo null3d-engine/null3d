@@ -25,7 +25,7 @@ struct AndroidHost {
 	null3d::host::AndroidPlatform platform;
 	null3d::host::Host host;
 
-	explicit AndroidHost(AAssetManager* assets) : platform(assets), host(platform) {}
+	AndroidHost(AAssetManager* assets, JavaVM* vm) : platform(assets, vm), host(platform) {}
 };
 
 AndroidHost* FromHandle(jlong handle) {
@@ -215,10 +215,10 @@ std::string SelfCheck(
 		std::unique_lock<std::mutex> lock(decode_state->mutex);
 		if (!decode_state->condition.wait_for(
 				lock, std::chrono::milliseconds(2000), [&] { return decode_state->seen; })) {
-			return "the image decode stub did not call back";
+			return "the image decoder did not call back";
 		}
 		if (decode_state->ok || decode_state->error.empty()) {
-			return "the image decode stub did not report its error";
+			return "the image decoder did not report an error";
 		}
 	}
 
@@ -295,9 +295,14 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	facts.prefers_reduced_motion = prefers_reduced_motion == JNI_TRUE;
 	facts.color_scheme = FromJava(env, color_scheme_text);
 	if (facts.color_scheme != "dark") facts.color_scheme = "light";
+	JavaVM* vm = nullptr;
+	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) {
+		ThrowIllegalState(env, "cannot get the Java VM");
+		return 0;
+	}
 	AndroidHost* host = nullptr;
 	try {
-		host = new AndroidHost(assets);
+		host = new AndroidHost(assets, vm);
 		host->platform.SetDeviceInfo(facts);
 	} catch (const std::exception& failure) {
 		delete host;

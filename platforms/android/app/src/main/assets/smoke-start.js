@@ -67,6 +67,66 @@ try {
 check(fatal, 'fatal UTF-8 decode did not throw TypeError');
 hooks.log('info', 'Android smoke hooks ok');
 
+globalThis.__smokeImageReady = false;
+globalThis.__smokeImageError = '';
+(async () => {
+	try {
+		const png = await hooks.decodeImage(hooks.readAsset('images/pattern.png'), {});
+		if (png.width !== 4 || png.height !== 4 || png.format !== 'rgba8-srgb') {
+			throw new Error(`the Android PNG decoded as ${png.width}x${png.height} ${png.format}`);
+		}
+		const pngBytes = new Uint8Array(png.pixels);
+		if (
+			pngBytes.join(',') !==
+			'255,0,0,255,0,255,0,128,0,0,255,64,255,255,0,0,10,20,30,255,40,50,60,128,70,80,90,200,100,110,120,1,200,100,50,255,25,75,125,128,0,0,0,0,255,255,255,255,1,2,3,4,5,6,7,8,9,10,11,255,12,13,14,15'
+		) {
+			throw new Error('the Android PNG pixels differ');
+		}
+		const webp = await hooks.decodeImage(hooks.readAsset('images/pattern.webp'), {
+			colorSpaceConversion: 'none',
+		});
+		if (webp.format !== 'rgba8' || new Uint8Array(webp.pixels).join(',') !== pngBytes.join(',')) {
+			throw new Error('the Android WebP pixels differ');
+		}
+		const flipped = await hooks.decodeImage(hooks.readAsset('images/pattern.png'), {
+			imageOrientation: 'flipY',
+		});
+		const flippedBytes = new Uint8Array(flipped.pixels);
+		if (Array.from(flippedBytes.slice(0, 4)).join(',') !== '1,2,3,4') {
+			throw new Error('the Android flipped image pixels differ');
+		}
+		const premultiplied = await hooks.decodeImage(hooks.readAsset('images/pattern.png'), {
+			premultiplyAlpha: 'premultiply',
+		});
+		const premultipliedBytes = new Uint8Array(premultiplied.pixels);
+		if (Array.from(premultipliedBytes.slice(4, 8)).join(',') !== '0,128,0,128') {
+			throw new Error('the Android premultiplied image pixels differ');
+		}
+		const resized = await hooks.decodeImage(hooks.readAsset('images/pattern.png'), {
+			resizeWidth: 2,
+			resizeHeight: 2,
+			resizeQuality: 'low',
+		});
+		if (resized.width !== 2 || resized.height !== 2) {
+			throw new Error('the Android resized image size differs');
+		}
+		const jpeg = await hooks.decodeImage(hooks.readAsset('images/gradient8x4-rot6.jpg'), {});
+		if (jpeg.width !== 4 || jpeg.height !== 8) {
+			throw new Error(`the Android rotated JPEG decoded as ${jpeg.width}x${jpeg.height}`);
+		}
+		let rejected = false;
+		try {
+			await hooks.decodeImage(new Uint8Array([1, 2, 3, 4, 5, 6]).buffer, {});
+		} catch {
+			rejected = true;
+		}
+		if (!rejected) throw new Error('the Android image decoder accepted malformed bytes');
+		globalThis.__smokeImageReady = true;
+	} catch (error) {
+		globalThis.__smokeImageError = String(error);
+	}
+})();
+
 globalThis.__smokeMicrotask = false;
 hooks.queueMicrotask(() => {
 	globalThis.__smokeMicrotask = true;

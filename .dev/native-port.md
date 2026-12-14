@@ -369,8 +369,7 @@ The Android platform provides:
 
 These parts are stubs or open in this slice:
 
-- image decode calls its callback with an error, and audio start returns an error; stop audio does
-  nothing.
+- audio start returns an error; stop audio does nothing.
 - the TypeScript host layer does not use the host's frame clock or input queue yet.
 - the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
   WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
@@ -419,7 +418,11 @@ Each service is one part of the host interface:
 - **Frame clock.** Draw at the display's rate, and let the governor read the thermal state.
 - **Input.** Touch, pointer, keyboard and gamepad events fill the existing input state.
 - **Assets.** Read the paths that the web build uses, with range reads for streamed content.
-- **Image decode.** The platform's decoder, away from the JavaScript thread.
+- **Image decode.** The platform's decoder, away from the JavaScript thread. Android uses
+  `BitmapFactory` and `ExifInterface` through JNI; the headless macOS host uses ImageIO and
+  CoreGraphics. Both pass straight RGBA8 pixels and the EXIF orientation to the shared options code,
+  which applies orientation, vertical flip, premultiplied alpha and resampling. It returns
+  `rgba8-srgb` for color space conversion Default and `rgba8` for None.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
   and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
@@ -429,9 +432,8 @@ Each service is one part of the host interface:
 - **Lifecycle.** A pause stops the clock and releases the surface. The core keeps its memory.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
-queue, assets, helper thread, device facts and lifecycle services. Its image decode and audio
-services return clear errors until their decoders and mixer land. Section 6 gives its build and
-smoke test.
+queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
+returns a clear error until the mixer lands. Section 6 gives its build and smoke test.
 
 ### The native host API
 
@@ -457,7 +459,12 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   configure those values; Android reads its touch-screen and night-mode configuration.
 - Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
   options to the platform decoder, then resolves a Promise with the width, height, format and
-  pixel `ArrayBuffer`.
+  pixel `ArrayBuffer`. The platform decoder runs on its own thread. It returns straight RGBA8
+  pixels and the image's EXIF orientation; the shared code applies orientation for `from-image`
+  or a vertical flip for `flipY`, premultiplies alpha when asked, and resamples with nearest
+  sampling for `low` and bilinear for `medium` and `high`. Tests decode PNG, WebP and JPEG
+  fixtures, including an EXIF-rotated JPEG, through the hook; the Android smoke app decodes the
+  same kinds on an emulator.
 - Workers: `startWorker`, `postToWorker` and `terminateWorker` in the main context, and
   `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
   JavaScriptCore group of its own with its worker name and start options. The worker hooks take a
@@ -494,8 +501,8 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   type; numeric arguments must be JavaScript numbers. The hooks run on the calling context's
   thread and are installed in the main and worker contexts.
 
-The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
-error. Section 6 lists the Android stubs. The host calls every `Platform` method from its own
+The headless host uses ImageIO and CoreGraphics by default, and a test may install its own decoder
+through the headless options. Section 6 lists the Android services. The host calls every `Platform` method from its own
 threads, so platform implementations must make them safe for concurrent calls; `platform.h` gives
 the contract.
 

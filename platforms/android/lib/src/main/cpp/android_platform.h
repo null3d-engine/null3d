@@ -2,6 +2,8 @@
 
 #include "platform.h"
 
+#include <jni.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -19,7 +21,7 @@ namespace null3d::host {
 // Choreographer and thermal APIs, and keeps all Android calls out of native/host.
 class AndroidPlatform final : public Platform {
 public:
-	explicit AndroidPlatform(AAssetManager* assets);
+	explicit AndroidPlatform(AAssetManager* assets, JavaVM* vm = nullptr);
 	~AndroidPlatform() override;
 
 	AndroidPlatform(const AndroidPlatform&) = delete;
@@ -81,6 +83,7 @@ private:
 		const std::string& path, std::string* resolved, std::string* error) const;
 
 	AAssetManager* assets_ = nullptr;
+	JavaVM* vm_ = nullptr;
 	const std::chrono::steady_clock::time_point start_;
 
 	mutable std::mutex surface_mutex_;
