@@ -15,10 +15,8 @@
 		"document": 12
 	},
 	"packages/engine/src/debug/page-meters.ts": {
-		"clearTimeout": 2,
-		"performance": 5,
-		"PerformanceObserver": 3,
-		"setTimeout": 2
+		"performance": 3,
+		"PerformanceObserver": 3
 	},
 	"packages/engine/src/debug/sketch-debug.ts": {
 		"console": 1
