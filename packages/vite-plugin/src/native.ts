@@ -837,6 +837,52 @@ function apiUsesIn(ast: AstNode): ApiUse[] {
 		}
 		return names;
 	};
+	/** The root identifier and property names of a static member chain. */
+	const memberPath = (
+		node: AstNode | undefined,
+	): { root: AstNode; names: string[] } | undefined => {
+		if (node?.type === 'Identifier') return { root: node, names: [] };
+		if (node?.type !== 'MemberExpression') return undefined;
+		const name = memberPropertyName(node);
+		if (name === undefined) return undefined;
+		const base = memberPath(node.object as AstNode);
+		return base === undefined ? undefined : { root: base.root, names: [...base.names, name] };
+	};
+	const globalObject = (node: AstNode | undefined): boolean =>
+		node?.type === 'Identifier' && (node.name === 'globalThis' || node.name === 'self');
+	/** The members of a navigator or crypto container, direct or through a global object. */
+	const memberContainer = (
+		expr: AstNode | undefined,
+	): Readonly<Record<string, string>> | undefined => {
+		if (expr?.type === 'Identifier') return MEMBER_APIS[expr.name as string];
+		if (expr?.type !== 'MemberExpression') return undefined;
+		const path = memberPath(expr);
+		if (path === undefined || !globalObject(path.root) || path.names.length !== 1) return undefined;
+		return MEMBER_APIS[path.names[0] as string];
+	};
+	/** The member APIs named by destructuring from a container or the global object. */
+	const destructuredApis = (pattern: AstNode, source: AstNode | undefined): string[] => {
+		const keys = patternKeys(pattern);
+		const members = memberContainer(source);
+		if (members !== undefined)
+			return keys.flatMap((key) => {
+				const api = members[key];
+				return api === undefined ? [] : [api];
+			});
+		if (source?.type === 'Identifier' && globalObject(source))
+			return keys.flatMap((key) => {
+				const api = GLOBAL_APIS[key];
+				return api === undefined ? [] : [api];
+			});
+		if (source?.type === 'MemberExpression') {
+			const path = memberPath(source);
+			if (path !== undefined && globalObject(path.root) && path.names.length === 1) {
+				const api = GLOBAL_APIS[path.names[0] as string];
+				if (api !== undefined) return [api];
+			}
+		}
+		return [];
+	};
 	walkAst(ast, (node, ancestors) => {
 		if (node.type === 'Identifier') {
 			const name = node.name as string;
@@ -849,46 +895,48 @@ function apiUsesIn(ast: AstNode): ApiUse[] {
 			return;
 		}
 		if (node.type === 'MemberExpression') {
-			const object = node.object as AstNode | undefined;
-			if (object?.type !== 'Identifier') return;
-			const container = object.name as string;
-			const members = MEMBER_APIS[container];
-			if (members === undefined) return;
-			const property = memberPropertyName(node);
-			if (property === undefined) return;
-			const api = members[property];
+			const path = memberPath(node);
+			if (path === undefined) return;
+			const rootName = path.root.type === 'Identifier' ? (path.root.name as string) : undefined;
+			if (globalObject(path.root)) {
+				if (path.names.length === 1) {
+					const api = GLOBAL_APIS[path.names[0] as string];
+					if (api !== undefined) add(api, node.start, node.end);
+					return;
+				}
+				if (path.names.length === 2) {
+					const members = MEMBER_APIS[path.names[0] as string];
+					const api = members?.[path.names[1] as string];
+					const object = node.object as AstNode | undefined;
+					if (api !== undefined && object !== undefined) add(api, object.start, object.end);
+				}
+				return;
+			}
+			if (path.names.length !== 1 || rootName === undefined) return;
+			const members = MEMBER_APIS[rootName];
+			const api = members?.[path.names[0] as string];
 			if (api === undefined) return;
+			const object = node.object as AstNode;
 			add(api, object.start, object.end);
 			return;
 		}
 		if (
 			node.type === 'VariableDeclarator' &&
-			(node.id as AstNode | undefined)?.type === 'ObjectPattern' &&
-			(node.init as AstNode | undefined)?.type === 'Identifier'
+			(node.id as AstNode | undefined)?.type === 'ObjectPattern'
 		) {
-			const init = node.init as AstNode;
-			const container = init.name as string;
-			const members = MEMBER_APIS[container];
-			if (members === undefined) return;
-			for (const key of patternKeys(node.id as AstNode)) {
-				const api = members[key];
-				if (api !== undefined) add(api, init.start, init.end);
-			}
+			const init = node.init as AstNode | undefined;
+			if (init === undefined) return;
+			for (const api of destructuredApis(node.id as AstNode, init)) add(api, init.start, init.end);
 			return;
 		}
 		if (
 			node.type === 'AssignmentExpression' &&
-			(node.left as AstNode | undefined)?.type === 'ObjectPattern' &&
-			(node.right as AstNode | undefined)?.type === 'Identifier'
+			(node.left as AstNode | undefined)?.type === 'ObjectPattern'
 		) {
-			const right = node.right as AstNode;
-			const container = right.name as string;
-			const members = MEMBER_APIS[container];
-			if (members === undefined) return;
-			for (const key of patternKeys(node.left as AstNode)) {
-				const api = members[key];
-				if (api !== undefined) add(api, right.start, right.end);
-			}
+			const right = node.right as AstNode | undefined;
+			if (right === undefined) return;
+			for (const api of destructuredApis(node.left as AstNode, right))
+				add(api, right.start, right.end);
 		}
 	});
 	return uses.sort((a, b) => a.rangeStart - b.rangeStart);

@@ -547,6 +547,18 @@ export default data;
 		expect(unsupportedApi('const { createElement } = document;')).toBe('document');
 		expect(unsupportedApi("window['innerWidth']")).toBe('window');
 		expect(unsupportedApi('navigator?.storage')).toBe('navigator.storage');
+		expect(unsupportedApi('globalThis.document.createElement("div")')).toBe('document');
+		expect(unsupportedApi('self.localStorage')).toBe('localStorage');
+		expect(unsupportedApi("globalThis['localStorage']")).toBe('localStorage');
+		expect(unsupportedApi('globalThis.navigator.storage')).toBe('navigator.storage');
+		expect(unsupportedApi("self['navigator']['getGamepads']()")).toBe('navigator.getGamepads');
+		expect(unsupportedApi('globalThis.crypto.subtle')).toBe('crypto.subtle');
+		expect(unsupportedApi('globalThis.caches.open("x")')).toBe('caches');
+		expect(unsupportedApi('const { storage } = globalThis.navigator;')).toBe('navigator.storage');
+		expect(unsupportedApi('const { subtle } = self.crypto;')).toBe('crypto.subtle');
+		expect(unsupportedApi('const { document } = globalThis;')).toBe('document');
+		expect(unsupportedApi('globalThis.console.log("document")')).toBeUndefined();
+		expect(unsupportedApi('self.postMessage(1)')).toBeUndefined();
 	});
 
 	it('accepts project strings that name unsupported APIs and stops on real uses', async () => {
@@ -567,5 +579,19 @@ export default data;
 			'src/sketch.ts': 'export const use = () => { const { subtle } = crypto; return subtle; };\n',
 		});
 		await expect(buildNative(destructured)).rejects.toThrow(/src\/sketch\.ts uses crypto\.subtle/);
+
+		const throughGlobal = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': "export const use = () => self['document'].createElement('div');\n",
+		});
+		await expect(buildNative(throughGlobal)).rejects.toThrow(/src\/sketch\.ts uses document/);
+
+		const throughGlobalMember = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': 'export const use = () => globalThis.navigator.storage;\n',
+		});
+		await expect(buildNative(throughGlobalMember)).rejects.toThrow(
+			/src\/sketch\.ts uses navigator\.storage/,
+		);
 	});
 });
