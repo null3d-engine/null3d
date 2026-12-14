@@ -10,6 +10,10 @@ import { bottomFirst, roseWindow, windowFrame } from './pictures';
 
 /** Where the camera looks. */
 const TARGET = [0, 3.2, -6] as const;
+/** The nearest and farthest that the camera comes to its target, and the lowest over the floor. */
+const [NEAREST, FARTHEST, LOWEST] = [2, 14, 0.3];
+/** How far the side wall stands to the target's left, less a gap that keeps the camera off it. */
+const LEFT = 9.5;
 
 export default defineSketch((ctx) => {
 	const { scene, materials, geometry, post, textures } = ctx;
@@ -23,24 +27,39 @@ export default defineSketch((ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 45, position: [0, 2.4, 6], near: 0.1 });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: TARGET, groundY: 0 });
+	// The camera stays in the hall. At its farthest, the limits of its turn and tilt still clear the
+	// side wall and the floor, and it stops short of the back wall's plane, which holds the target.
+	const view = interact(ctx, camera, {
+		target: TARGET,
+		enablePan: false,
+		minDistance: NEAREST,
+		maxDistance: FARTHEST,
+		minAzimuthAngle: -Math.asin(LEFT / FARTHEST),
+		maxAzimuthAngle: Math.PI * 0.44,
+		maxPolarAngle: Math.acos((LOWEST - TARGET[1]) / FARTHEST),
+	});
 
-	// The hall: a polished stone floor, a tall back wall and a side wall, in warm greys.
+	// The hall: a polished stone floor, a tall back wall and a side wall, in warm greys. The walls
+	// are thin sheets, so their plaster draws both faces: they then stop the lamps' light.
 	const floorStone = materials.standard({ color: '#6a655f', roughness: 0.15, metalness: 0.15 });
-	const plaster = materials.standard({ color: '#9a948a', roughness: 0.95 });
+	const plaster = materials.standard({ color: '#9a948a', roughness: 0.95, doubleSided: true });
+	const shadows = { castShadows: true, receiveShadows: true };
 	const floor = scene.createMesh({
 		mesh: geometry.plane({ width: 44, height: 44 }),
 		material: floorStone,
+		receiveShadows: true,
 	});
 	floor.setRotationEuler(-Math.PI / 2, 0, 0);
 	scene.createMesh({
 		mesh: geometry.plane({ width: 24, height: 14 }),
 		material: plaster,
+		...shadows,
 		position: [0, 7, -6],
 	});
 	const side = scene.createMesh({
 		mesh: geometry.plane({ width: 28, height: 16 }),
 		material: plaster,
+		...shadows,
 		position: [-10, 8, 4],
 	});
 	side.setRotationEuler(0, Math.PI / 2, 0);
@@ -56,11 +75,13 @@ export default defineSketch((ctx) => {
 		scene.createMesh({
 			mesh: geometry.box({ width: 1.3, height, depth: 1.3 }),
 			material: pedestal,
+			...shadows,
 			position: [x, height / 2, -2],
 		});
 		scene.createMesh({
 			mesh: geometry.sphere({ radius, widthSegments: 48, heightSegments: 32 }),
 			material: bust,
+			...shadows,
 			position: [x, height + radius * 0.8, -2],
 		});
 	}
@@ -90,6 +111,7 @@ export default defineSketch((ctx) => {
 		range: 24,
 		angle: 0.36,
 		penumbra: 0.3,
+		castShadows: true,
 		map: frame,
 	});
 	scene.createAmbientLight({ intensity: 0.02, color: '#7d8ba8' });

@@ -647,7 +647,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 - [Volumetric clouds](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud): a sunset timelapse under the sky's volumetric clouds, with a panel for the hour, the wind, the clouds and the haze.
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
-- [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays and lantern cones in a pine wood at dusk.
+- [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays in a pine wood at golden hour.
 - [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file and the built-in room.
 
 ## API reference
