@@ -189,7 +189,7 @@ memory bridge runs get no stand-ins.
   `es2017` bundles. It did not run the probe, the bridge or the canonical bundles on 4 KB pages.
 - **The engine's WebAssembly modules and threads.** Only a small add module, memory growth and a
   shared memory object have run on the WebKitGTK build.
-- **Anything that only a phone shows.** An emulator on a Mac runs arm64 code on the Mac's own cores.
+- **Anything that only a phone shows.** An emulator on macOS runs arm64 code on this computer's own cores.
   It shows that code loads, runs and gives the right answers. It cannot show a phone's speed, heat,
   memory limits, or whether a phone's kernel lets the JIT write machine code.
 - **The x86_64 library.** It builds and its alignment passes. `engines.gradle` builds the test apps
