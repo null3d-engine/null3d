@@ -21,6 +21,7 @@ inside the benchmark apps, not a page in a browser, and they keep their own evid
 | `dawn-spike/` | Dawn on Metal for iOS: a triangle from a JavaScriptCore callback, then the steady frame recorded and submitted from a packed trace, with GPU timestamp queries |
 | `dawn-android-spike/` | The same on Vulkan for Android, on the emulator and on a BrowserStack phone |
 | `zero-copy-spike/` | The core memory bridge: native memory wrapped as an ArrayBuffer with no copy, with host, simulator and device evidence |
+| `jsc-choice/` | The same benchmark and memory bridge on four builds of JavaScriptCore for Android, on an emulator with 16 KB pages, and a check for Google Play's page size rule ([D-477](decisions/D-477-android-javascriptcore-build.md)) |
 | `integrated-frame/` | One loop of scene update, replay, pack, bridge, native decode, record and submit, on the iOS simulator and an iPad |
 | `creek-capture/` | A recorder for one real Creek frame in a browser, and the captured command lists |
 | `creek-frame/` | A recorder for one whole Creek frame with its shaders and uploads, and a Dawn app that replays it on a Mac and on Android and compares the pictures |

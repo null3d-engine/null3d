@@ -1,0 +1,20 @@
+WebKit's build files pick the Linux sources by the system name "Linux", and an Android build is named
+"Android". The thread code is compiled for both, so the file that it calls has to be there for both.
+
+--- a/Source/WTF/wtf/PlatformJSCOnly.cmake
++++ b/Source/WTF/wtf/PlatformJSCOnly.cmake
+@@ -118,6 +118,14 @@
+         unix/MemoryPressureHandlerUnix.cpp
+     )
+ else ()
++    if (ANDROID)
++        list(APPEND WTF_PUBLIC_HEADERS
++            linux/HighPriorityThreads.h
++        )
++        list(APPEND WTF_SOURCES
++            linux/HighPriorityThreads.cpp
++        )
++    endif ()
+     list(APPEND WTF_SOURCES
+         generic/MemoryFootprintGeneric.cpp
+         generic/MemoryPressureHandlerGeneric.cpp

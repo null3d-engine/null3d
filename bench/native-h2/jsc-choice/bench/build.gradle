@@ -1,0 +1,41 @@
+// Builds the replay and scene benchmark app of bench/native-h2/android from its own sources, once
+// per engine and once per JavaScript syntax level.
+plugins {
+    id 'com.android.application'
+}
+
+def spike = "${rootDir}/../android/app/src/main"
+
+android {
+    namespace 'dev.null3d.h2bench'
+
+    defaultConfig {
+        applicationId 'dev.null3d.h2bench'
+    }
+
+    flavorDimensions += 'syntax'
+    productFlavors {
+        // The bundle as the repository's build writes it.
+        canonical {
+            dimension 'syntax'
+            applicationIdSuffix '.canonical'
+        }
+        // The same bundle with newer syntax rewritten for an engine that cannot parse it.
+        es2017 {
+            dimension 'syntax'
+            applicationIdSuffix '.es2017'
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile "${spike}/AndroidManifest.xml"
+            java.srcDirs = ["${spike}/java"]
+            assets.srcDirs = ["${spike}/assets"]
+        }
+        canonical.assets.srcDirs = ["${rootDir}/bundles/canonical"]
+        es2017.assets.srcDirs = ["${rootDir}/bundles/es2017"]
+    }
+}
+
+apply from: "${rootDir}/engines.gradle"
