@@ -14,10 +14,6 @@
 		"CSSStyleSheet": 1,
 		"document": 12
 	},
-	"packages/engine/src/debug/overlay.ts": {
-		"clearInterval": 1,
-		"setInterval": 1
-	},
 	"packages/engine/src/debug/page-meters.ts": {
 		"clearTimeout": 2,
 		"performance": 5,
