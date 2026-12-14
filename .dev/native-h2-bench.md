@@ -23,6 +23,7 @@ inside the benchmark apps, not a page in a browser, and they keep their own evid
 | `zero-copy-spike/` | The core memory bridge: native memory wrapped as an ArrayBuffer with no copy, with host, simulator and device evidence |
 | `integrated-frame/` | One loop of scene update, replay, pack, bridge, native decode, record and submit, on the iOS simulator and an iPad |
 | `creek-capture/` | A recorder for one real Creek frame in a browser, and the captured command lists |
+| `creek-frame/` | A recorder for one whole Creek frame with its shaders and uploads, and a Dawn app that replays it on a Mac and on Android and compares the pictures |
 | `fps/gpu/` | The real Creek page timed on phones and an iPad, with the raw runs sorted into passed, partial, suspect and excluded folders |
 | `notes/` | The interface, evidence and review notes; `h2-fps-answer.md` is the frame-rate answer |
 
