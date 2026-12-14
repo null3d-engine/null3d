@@ -148,6 +148,30 @@ export interface NativeDecodedImage {
 	readonly pixels: ArrayBuffer;
 }
 
+/** Bytes accepted by the native decoder hooks: a buffer or any view over one. */
+export type NativeBytes = ArrayBuffer | ArrayBufferView;
+
+/** The result of meshoptimizer's simplifier hook. */
+export interface NativeMeshoptSimplifyResult {
+	readonly indices: ArrayBuffer;
+	readonly error: number;
+}
+
+/** The result of meshoptimizer's meshlet builder hook. */
+export interface NativeMeshoptMeshletsResult {
+	readonly meshlets: ArrayBuffer;
+	readonly vertices: ArrayBuffer;
+	readonly triangles: ArrayBuffer;
+}
+
+/** The options of the native KTX2 transcoder hook. */
+export interface NativeKtx2TranscodeOptions {
+	readonly format: string;
+	readonly levels?: number;
+	readonly layers?: number;
+	readonly maxSize?: number;
+}
+
 /**
  * The hooks that the native host installs on `globalThis.__null3dHost`. The worker-only hooks are
  * present in the worker context, and the job and worker lifecycle hooks on the main context.
@@ -177,6 +201,37 @@ export interface NativeHostHooks {
 	terminateWorker?(id: number): void;
 	postToMain?(data: unknown, transfer?: HostTransferable[]): void;
 	setWorkerMessageHandler?(handler: (data: unknown) => void): void;
+	meshoptDecode?(
+		source: NativeBytes,
+		count: number,
+		stride: number,
+		mode: string,
+		filter?: string,
+	): ArrayBuffer;
+	meshoptSimplify?(
+		indices: NativeBytes,
+		positions: NativeBytes,
+		positionsStride: number,
+		attributes: NativeBytes,
+		attributesStride: number,
+		weights: NativeBytes,
+		lock: NativeBytes | null | undefined,
+		targetIndexCount: number,
+		targetError: number,
+		options: number,
+	): NativeMeshoptSimplifyResult;
+	meshoptCacheOrder?(indices: NativeBytes): ArrayBuffer;
+	meshoptBuildMeshlets?(
+		indices: NativeBytes,
+		positions: NativeBytes,
+		positionsStride: number,
+		maxVertices: number,
+		minTriangles: number,
+		maxTriangles: number,
+		coneWeight: number,
+		splitFactor: number,
+	): NativeMeshoptMeshletsResult;
+	ktx2Transcode?(file: NativeBytes, options: NativeKtx2TranscodeOptions): ArrayBuffer;
 	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
 	broadcastPost?(id: number, data: unknown): void;
 	broadcastClose?(id: number): void;

@@ -152,10 +152,14 @@ const SCRIPT_FILE = /\.[cm]?[jt]sx?(?:[?#].*)?$/;
 /** The engine's workers that the native helper thread runs. */
 const HELPER_WORKER = /\/workers\/(?:gltf|panorama|task)-worker\.[cm]?[jt]sx?$/;
 
-/** A host service module whose native file replaces it in a native build. */
-export const HOST_SERVICE_IMPORT = /(?:^|\/)host\/services\/[a-z][a-z0-9-]*(?:\.[cm]?[jt]s)?$/;
+/**
+ * A module whose native sibling replaces it in a native build: a host service or a decoder
+ * wrapper, which calls the native decoder hooks instead of its WebAssembly module.
+ */
+export const HOST_SERVICE_IMPORT =
+	/(?:^|\/)(?:host\/services\/[a-z][a-z0-9-]*|gltf-meshopt|ktx2-transcode|level-meshopt)(?:\.[cm]?[jt]s)?$/;
 
-/** Resolves a host service import to its native file, when a native build imports one. */
+/** Resolves a native-substituted module import to its native file. */
 export async function resolveNativeHostService(
 	this: Rollup.PluginContext,
 	state: NativeState | undefined,
@@ -166,7 +170,7 @@ export async function resolveNativeHostService(
 	const resolved = await this.resolve(source, importer, { skipSelf: true });
 	if (!resolved || resolved.external) return undefined;
 	const clean = resolved.id.split('?')[0] ?? resolved.id;
-	const match = /^(.*\/host\/services\/)([a-z][a-z0-9-]*)\.(ts|js)$/.exec(clean);
+	const match = /^(.*\/)([a-z][a-z0-9-]*)\.(ts|js)$/.exec(clean);
 	if (!match) return undefined;
 	const native = `${match[1]}${match[2]}.native.${match[3]}`;
 	return existsSync(native) ? native : undefined;
@@ -312,6 +316,23 @@ function nativeModuleFor(
 		return { key, source, wasm: rel, package: owner?.name };
 	}
 	return undefined;
+}
+
+/** The engine's decoder WebAssembly files, replaced by the native decoder hooks. */
+const NATIVE_DECODERS: Readonly<Record<string, string>> = {
+	'vendor/meshopt/meshopt_decoder.wasm': 'meshopt_decoder',
+	'vendor/basis/basis_transcoder.wasm': 'basis_transcoder',
+	'vendor/meshopt/meshopt_simplifier.wasm': 'meshopt_simplifier',
+	'vendor/meshopt/meshopt_encoder.wasm': 'meshopt_encoder',
+	'vendor/meshopt/meshopt_clusterizer.wasm': 'meshopt_clusterizer',
+};
+
+/** The native decoder URL name that replaces a decoder WebAssembly file, if any. */
+function nativeDecoderFor(state: NativeState, file: string): string | undefined {
+	const owner = state.owner(file);
+	if (owner?.name !== '@null3d/engine') return undefined;
+	const rel = relative(owner.root, file).split(sep).join('/');
+	return NATIVE_DECODERS[rel];
 }
 
 /** The output path of an app asset, from its name and content. */
@@ -1123,6 +1144,12 @@ async function transformNativeCode(
 			continue;
 		}
 		if (/\.wasm$/.test(target)) {
+			const decoder = nativeDecoderFor(state, target);
+			if (decoder !== undefined) {
+				const url = withSuffix(`native/decoders/${decoder}`, suffix);
+				edits.add(node.start, node.end, `new URL(${JSON.stringify(url)}, ${NATIVE_BASE_VAR})`);
+				continue;
+			}
 			const choice = nativeModuleFor(state, target, state.options.modules ?? {});
 			const asset = choice
 				? pendingNativeModule(state, choice, suffix)

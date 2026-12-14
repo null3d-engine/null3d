@@ -26,6 +26,7 @@
 // tasks alike and take each other's answers, and a task whose answer went to the other copy would
 // never end.
 
+import { nativeDecoderModule } from '../host/services/decoders';
 import type { WorkerReply } from '../workers/protocol';
 import type { TaskAnswer, TaskRequest } from '../workers/tasks';
 import { helpersAreHosted, onEngineStop } from './helper-workers';
@@ -117,6 +118,13 @@ export function compileOnce(file: WasmFile, error: WasmError): Promise<WebAssemb
 	const key = hrefOf(file.url);
 	let module = compiled.get(key);
 	if (!module) {
+		const native = nativeDecoderModule?.(file.url);
+		if (native !== undefined) {
+			RESOLVED.set(file.url, native);
+			const ready = Promise.resolve(native);
+			compiled.set(key, ready);
+			return ready;
+		}
 		module = compileWasm(file.url, file.what, error).then((result) => {
 			RESOLVED.set(file.url, result.module);
 			return result.module;

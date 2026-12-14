@@ -349,6 +349,70 @@ export const enqueue = queueMicrotask;
 		expect(webText).not.toContain('queueMicrotask expects a function');
 	});
 
+	it('substitutes native decoder wrappers and routes decoder wasm addresses to hooks', async () => {
+		const exportsMap = {
+			'./scene/gltf-meshopt': {
+				'null3d-source': './src/scene/gltf-meshopt.ts',
+				default: './scene/gltf-meshopt.js',
+			},
+			'./scene/ktx2-transcode': {
+				'null3d-source': './src/scene/ktx2-transcode.ts',
+				default: './scene/ktx2-transcode.js',
+			},
+			'./scene/level-meshopt': {
+				'null3d-source': './src/scene/level-meshopt.ts',
+				default: './scene/level-meshopt.js',
+			},
+		};
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'node_modules/@null3d/engine/package.json': JSON.stringify({
+				name: '@null3d/engine',
+				type: 'module',
+				exports: exportsMap,
+			}),
+			'node_modules/@null3d/engine/src/scene/gltf-meshopt.ts': `export const decoderUrl = new URL('../../vendor/meshopt/meshopt_decoder.wasm', import.meta.url);
+export function meshoptDecoder() { return 'web-gltf-meshopt'; }
+`,
+			'node_modules/@null3d/engine/src/scene/gltf-meshopt.native.ts': `export const decoderUrl = new URL('../../vendor/meshopt/meshopt_decoder.wasm', import.meta.url);
+export function meshoptDecoder() { return 'native-gltf-meshopt'; }
+`,
+			'node_modules/@null3d/engine/src/scene/ktx2-transcode.ts': `export const decoderUrl = new URL('../../vendor/basis/basis_transcoder.wasm', import.meta.url);
+export function run() { return 'web-ktx2'; }
+`,
+			'node_modules/@null3d/engine/src/scene/ktx2-transcode.native.ts': `export const decoderUrl = new URL('../../vendor/basis/basis_transcoder.wasm', import.meta.url);
+export function run() { return 'native-ktx2'; }
+`,
+			'node_modules/@null3d/engine/src/scene/level-meshopt.ts': `export const decoderUrl = new URL('../../vendor/meshopt/meshopt_simplifier.wasm', import.meta.url);
+export function levelMeshopt() { return 'web-level-meshopt'; }
+`,
+			'node_modules/@null3d/engine/src/scene/level-meshopt.native.ts': `export const decoderUrl = new URL('../../vendor/meshopt/meshopt_simplifier.wasm', import.meta.url);
+export function levelMeshopt() { return 'native-level-meshopt'; }
+`,
+			'node_modules/@null3d/engine/vendor/meshopt/meshopt_decoder.wasm': 'wasm-decoder',
+			'node_modules/@null3d/engine/vendor/meshopt/meshopt_simplifier.wasm': 'wasm-simplifier',
+			'node_modules/@null3d/engine/vendor/basis/basis_transcoder.wasm': 'wasm-basis',
+			'src/sketch.ts': `import { decoderUrl as meshoptUrl, meshoptDecoder } from '@null3d/engine/scene/gltf-meshopt';
+import { decoderUrl as ktx2Url, run } from '@null3d/engine/scene/ktx2-transcode';
+import { decoderUrl as levelUrl, levelMeshopt } from '@null3d/engine/scene/level-meshopt';
+export default { meshoptUrl, meshoptDecoder, ktx2Url, run, levelUrl, levelMeshopt };
+`,
+		});
+		const { out, sketch, manifest } = await buildNative(root);
+		expect(sketch).toContain('native-gltf-meshopt');
+		expect(sketch).toContain('native-ktx2');
+		expect(sketch).toContain('native-level-meshopt');
+		expect(sketch).not.toContain('web-gltf-meshopt');
+		expect(sketch).not.toContain('web-ktx2');
+		expect(sketch).not.toContain('web-level-meshopt');
+		expect(sketch).toContain('native/decoders/meshopt_decoder');
+		expect(sketch).toContain('native/decoders/basis_transcoder');
+		expect(sketch).toContain('native/decoders/meshopt_simplifier');
+		expect(sketch).not.toContain('.wasm');
+		expect(filesIn(out).some((name) => name.endsWith('.wasm'))).toBe(false);
+		expect(manifest.assets.some((name) => name.endsWith('.wasm'))).toBe(false);
+	});
+
 	it('bundles the engine runtime with live worker and core glue references', async () => {
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',
