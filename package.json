@@ -28,6 +28,7 @@
 		"build:check-size": "bun tools/build-wasm.ts --check-size",
 		"build:cdn": "bun tools/build-cdn.ts",
 		"build:native": "bun tools/build-native.ts",
+		"build:native-sketch": "bun tools/native/build-sketch.ts",
 		"shaders": "bun tools/shaders.ts",
 		"check": "biome check . && bun tests/check-references.ts && bun tools/check-memory-views.ts && bun tools/check-address-reads.ts && bun tools/check-addon-imports.ts && bun tools/check-addon-layout.ts && bun tools/browser-calls.ts --check",
 		"limits": "bun tools/limits.ts",
