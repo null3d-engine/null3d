@@ -14,6 +14,8 @@ const TARGET = [0, 3.2, -6] as const;
 const [NEAREST, FARTHEST, LOWEST] = [2, 14, 0.3];
 /** How far the side wall stands to the target's left, less a gap that keeps the camera off it. */
 const LEFT = 9.5;
+/** The highest that the camera goes: under the tops of the walls. */
+const HIGHEST = 12;
 
 export default defineSketch((ctx) => {
 	const { scene, materials, geometry, post, textures } = ctx;
@@ -28,7 +30,8 @@ export default defineSketch((ctx) => {
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
 	// The camera stays in the hall. At its farthest, the limits of its turn and tilt still clear the
-	// side wall and the floor, and it stops short of the back wall's plane, which holds the target.
+	// side wall, the floor and the tops of the walls. They also stop it short of the back wall's
+	// plane, which holds the target.
 	const view = interact(ctx, camera, {
 		target: TARGET,
 		enablePan: false,
@@ -36,13 +39,14 @@ export default defineSketch((ctx) => {
 		maxDistance: FARTHEST,
 		minAzimuthAngle: -Math.asin(LEFT / FARTHEST),
 		maxAzimuthAngle: Math.PI * 0.44,
+		minPolarAngle: Math.acos((HIGHEST - TARGET[1]) / FARTHEST),
 		maxPolarAngle: Math.acos((LOWEST - TARGET[1]) / FARTHEST),
 	});
 
 	// The hall: a polished stone floor, a tall back wall and a side wall, in warm greys. The walls
-	// are thin sheets, so their plaster draws both faces: they then stop the lamps' light.
+	// are thin boxes, not planes, so they stop the lamps' light and cast no shadow on themselves.
 	const floorStone = materials.standard({ color: '#6a655f', roughness: 0.15, metalness: 0.15 });
-	const plaster = materials.standard({ color: '#9a948a', roughness: 0.95, doubleSided: true });
+	const plaster = materials.standard({ color: '#9a948a', roughness: 0.95 });
 	const shadows = { castShadows: true, receiveShadows: true };
 	const floor = scene.createMesh({
 		mesh: geometry.plane({ width: 44, height: 44 }),
@@ -51,18 +55,17 @@ export default defineSketch((ctx) => {
 	});
 	floor.setRotationEuler(-Math.PI / 2, 0, 0);
 	scene.createMesh({
-		mesh: geometry.plane({ width: 24, height: 14 }),
+		mesh: geometry.box({ width: 24, height: 14, depth: 0.2 }),
 		material: plaster,
 		...shadows,
-		position: [0, 7, -6],
+		position: [0, 7, -6.1],
 	});
-	const side = scene.createMesh({
-		mesh: geometry.plane({ width: 28, height: 16 }),
+	scene.createMesh({
+		mesh: geometry.box({ width: 0.2, height: 16, depth: 28 }),
 		material: plaster,
 		...shadows,
-		position: [-10, 8, 4],
+		position: [-10.1, 8, 4],
 	});
-	side.setRotationEuler(0, Math.PI / 2, 0);
 
 	// Three plinths with pale busts stand in the beam, so the picture climbs over them.
 	const bust = materials.standard({ color: '#d6cfc2', roughness: 0.35, metalness: 0.1 });
