@@ -133,3 +133,84 @@ describe('settleWithin', () => {
 		expect(await settleWithin(Promise.reject(new Error('the worker failed')), 1_000)).toBe(true);
 	});
 });
+
+describe('native job hooks', () => {
+	it('yields through the host and ends the yield once', () => {
+		const yielded: boolean[] = [];
+		(globalThis as Record<string, unknown>).__null3dHost = {
+			setJobWorkersYielded(value: boolean) {
+				yielded.push(value);
+				return true;
+			},
+		};
+		try {
+			const { memory, slots, wake, yielding } = engine(true);
+			const end = yieldJobWorkers(memory, slots);
+			expect(yielded).toEqual([true]);
+			expect(yielding()).toBe(0);
+			expect(wake()).toBe(0);
+			end();
+			end();
+			expect(yielded).toEqual([true, false]);
+		} finally {
+			Reflect.deleteProperty(globalThis, '__null3dHost');
+		}
+	});
+
+	it('stops through the control block without writing the shared words', () => {
+		let stops = 0;
+		(globalThis as Record<string, unknown>).__null3dHost = {
+			stopJobWorkersThroughControlBlock() {
+				stops += 1;
+				return true;
+			},
+		};
+		try {
+			const { memory, slots, wake, stopped } = engine(true);
+			stopJobWorkers(memory, slots);
+			expect(stops).toBe(1);
+			expect(stopped()).toBe(0);
+			expect(wake()).toBe(0);
+		} finally {
+			Reflect.deleteProperty(globalThis, '__null3dHost');
+		}
+	});
+
+	it('waits for no native job-workers because native threads keep no serving count', () => {
+		(globalThis as Record<string, unknown>).__null3dHost = { now: () => 0 };
+		try {
+			const { slots } = engine(true);
+			Atomics.store(slots, Slot.JobsServing, 1);
+			expect(waitForJobWorkersToLeave(slots, 1)).toBe(true);
+		} finally {
+			Reflect.deleteProperty(globalThis, '__null3dHost');
+		}
+	});
+});
+
+describe('native settleWithin', () => {
+	it('uses the host timer and clears it when the work settles', async () => {
+		const timers = new Map<number, () => void>();
+		const cleared: number[] = [];
+		(globalThis as Record<string, unknown>).__null3dHost = {
+			setTimeout(callback: () => void, delay: number) {
+				expect(delay).toBe(25);
+				timers.set(5, callback);
+				return 5;
+			},
+			clearTimeout(id: number) {
+				cleared.push(id);
+				timers.delete(id);
+			},
+		};
+		try {
+			expect(await settleWithin(Promise.resolve(), 25)).toBe(true);
+			expect(cleared).toEqual([5]);
+			const pending = settleWithin(new Promise(() => {}), 25);
+			timers.get(5)?.();
+			expect(await pending).toBe(false);
+		} finally {
+			Reflect.deleteProperty(globalThis, '__null3dHost');
+		}
+	});
+});

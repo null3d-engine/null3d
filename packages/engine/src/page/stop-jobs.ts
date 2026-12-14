@@ -12,6 +12,7 @@
 // writes the job system's yield word, and idle job workers let their threads run tasks between
 // frame jobs instead of blocking.
 
+import { nativeHostHooks } from '../host/native-hooks.ts';
 import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 
@@ -33,6 +34,21 @@ export const DRAWING_STOP_LIMIT_MS = 30_000;
 
 /** Resolves once `work` settles, or after `ms`, whichever comes first: true when `work` settled. */
 export async function settleWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+	const hooks = nativeHostHooks();
+	if (hooks !== undefined && typeof hooks.setTimeout === 'function') {
+		let timer: number | undefined;
+		const settled = await Promise.race([
+			work.then(
+				() => true,
+				() => true,
+			),
+			new Promise<boolean>((resolve) => {
+				timer = hooks.setTimeout(() => resolve(false), ms);
+			}),
+		]);
+		if (timer !== undefined) hooks.clearTimeout(timer);
+		return settled;
+	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const settled = await Promise.race([
 		work.then(
@@ -54,6 +70,12 @@ export async function settleWithin(work: Promise<unknown>, ms: number): Promise<
  * job system, and nothing after the first call.
  */
 export function stopJobWorkers(memory: WebAssembly.Memory, slots: Int32Array): void {
+	const hooks = nativeHostHooks();
+	if (hooks?.stopJobWorkersThroughControlBlock) {
+		// The native job workers run on native threads, so the host stops them through the core.
+		hooks.stopJobWorkersThroughControlBlock();
+		return;
+	}
 	// The addresses sit in the shared Int32 slots, so above 2 GiB each reads signed (hard rule 31).
 	stopJobWorkersAt(
 		memory,
@@ -88,6 +110,9 @@ export const LEAVE_WAIT_MS = 100;
  * passed. A page that leaves has no later task in which to wait. Returns true when none is.
  */
 export function waitForJobWorkersToLeave(slots: Int32Array, ms = LEAVE_WAIT_MS): boolean {
+	// Native job workers run on native threads and do not update JobsServing. The host stops them
+	// through the core, so there is no loop of theirs for this function to wait out.
+	if (nativeHostHooks() !== undefined) return true;
 	const deadline = performance.now() + ms;
 	while (Atomics.load(slots, Slot.JobsServing) > 0) if (performance.now() > deadline) return false;
 	return true;
@@ -102,6 +127,16 @@ export function waitForJobWorkersToLeave(slots: Int32Array, ms = LEAVE_WAIT_MS):
  * it asks nothing, and the returned call does nothing.
  */
 export function yieldJobWorkers(memory: WebAssembly.Memory, slots: Int32Array): () => void {
+	const hooks = nativeHostHooks();
+	if (hooks?.setJobWorkersYielded) {
+		hooks.setJobWorkersYielded(true);
+		let ended = false;
+		return () => {
+			if (ended) return;
+			ended = true;
+			hooks.setJobWorkersYielded?.(false);
+		};
+	}
 	// The addresses sit in the shared Int32 slots, so above 2 GiB each reads signed (hard rule 31).
 	const wake = Atomics.load(slots, Slot.JobsWakeAddress) >>> 0;
 	const word = Atomics.load(slots, Slot.JobsYieldAddress) >>> 0;
