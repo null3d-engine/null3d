@@ -144,6 +144,21 @@
 			if (!held || held.ok !== true) {
 				throw new Error('hold mode published no held frame: ' + formatValue(held));
 			}
+			if (held.time !== hold) {
+				throw new Error(
+					'the held frame time differs from the requested hold: ' +
+						JSON.stringify({ requested: hold, held: held.time }),
+				);
+			}
+			if (held.tier !== 'webgpu') {
+				throw new Error('the held frame did not draw on the WebGPU tier: ' + held.tier);
+			}
+			if (held.directDraws !== false) {
+				throw new Error(
+					'the held frame did not use the indirect draw path: directDraws=' +
+						String(held.directDraws),
+				);
+			}
 			const width = capture.width;
 			const height = capture.height;
 			const ratio = Number(globalThis.devicePixelRatio) || 1;
@@ -166,17 +181,41 @@
 						}),
 				);
 			}
-			let present =
-				hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
-			for (let attempt = 0; attempt < 100 && (!present || present.frames < 1); attempt++) {
-				await new Promise((resolve) => hooks.setTimeout(resolve, 50));
-				present =
-					hooks.gpu && typeof hooks.gpu.presentStats === 'function'
-						? hooks.gpu.presentStats()
-						: null;
+			if (!hooks.gpu || typeof hooks.gpu.presentStats !== 'function') {
+				throw new Error('the present statistics hook is missing');
 			}
-			if (!present || present.frames < 1 || present.surfacePresentFailures > 0) {
-				throw new Error('the held frame did not present: ' + JSON.stringify(present));
+			const beforePresent = before || {
+				frames: 0,
+				surfacePresents: 0,
+				surfacePresentFailures: 0,
+			};
+			const delta = (stats) => ({
+				frames: stats.frames - beforePresent.frames,
+				surfacePresents: stats.surfacePresents - beforePresent.surfacePresents,
+				surfacePresentFailures: stats.surfacePresentFailures - beforePresent.surfacePresentFailures,
+			});
+			let present = hooks.gpu.presentStats();
+			let presentDelta = delta(present);
+			for (
+				let attempt = 0;
+				attempt < 100 &&
+				presentDelta.surfacePresentFailures === 0 &&
+				(presentDelta.frames < 1 || presentDelta.surfacePresents < 1);
+				attempt++
+			) {
+				await new Promise((resolve) => hooks.setTimeout(resolve, 50));
+				present = hooks.gpu.presentStats();
+				presentDelta = delta(present);
+			}
+			if (
+				presentDelta.frames < 1 ||
+				presentDelta.surfacePresents < 1 ||
+				presentDelta.surfacePresentFailures !== 0
+			) {
+				throw new Error(
+					'the held frame did not present: ' +
+						JSON.stringify({ before: beforePresent, present, delta: presentDelta }),
+				);
 			}
 			log(
 				'info',
@@ -197,7 +236,9 @@
 							cssHeight: canvas.clientHeight,
 							ratio,
 						},
+						presentBefore: beforePresent,
 						present,
+						presentDelta,
 						mode: engine.mode,
 						capabilities: engine.capabilities,
 					}),

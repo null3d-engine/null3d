@@ -21,9 +21,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.BitSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -379,19 +376,17 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             if (result[0] != PixelCopy.SUCCESS) {
                 throw new IllegalStateException("PixelCopy failed with code " + result[0]);
             }
-            bitmap.setHasAlpha(false);
             byte[] rgba = new byte[CAPTURE_WIDTH * CAPTURE_HEIGHT * 4];
             bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba));
-            for (int i = 3; i < rgba.length; i += 4) rgba[i] = (byte) 255;
+            CapturePicture.forceOpaque(rgba);
+            byte[] png = CapturePicture.encodePng(rgba, CAPTURE_WIDTH, CAPTURE_HEIGHT);
             File externalDir = getExternalFilesDir(null);
             if (externalDir == null) throw new IOException("no external files folder for capture");
             File external = new File(externalDir, CAPTURE_FILE);
             File internal = new File(getFilesDir(), CAPTURE_FILE);
             for (File file : new File[] {external, internal}) {
                 try (OutputStream out = new FileOutputStream(file)) {
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                        throw new IOException("cannot encode the captured picture to " + file);
-                    }
+                    out.write(png);
                 }
             }
             Log.i(
@@ -404,9 +399,11 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             + ",\"path\":\""
                             + external
                             + "\",\"method\":\"PixelCopy SurfaceView\",\"sha256\":\""
-                            + sha256(rgba)
+                            + CapturePicture.sha256(rgba)
+                            + "\",\"pngSha256\":\""
+                            + CapturePicture.sha256(png)
                             + "\",\"colors\":"
-                            + colors(rgba)
+                            + CapturePicture.colors(rgba)
                             + "}");
         } finally {
             bitmap.recycle();
@@ -419,26 +416,6 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             File file = new File(folder, CAPTURE_FILE);
             if (file.exists() && !file.delete()) Log.w(TAG, "cannot delete " + file);
         }
-    }
-
-    /** The hash of the RGBA bytes, which tells whether a copy of the saved file is whole. */
-    private static String sha256(byte[] bytes) {
-        try {
-            StringBuilder text = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes))
-                text.append(String.format("%02x", b));
-            return text.toString();
-        } catch (NoSuchAlgorithmException error) {
-            throw new IllegalStateException(error);
-        }
-    }
-
-    /** How many colors the picture has. A blank one has few. */
-    private static int colors(byte[] rgba) {
-        BitSet seen = new BitSet(1 << 24);
-        for (int i = 0; i < rgba.length; i += 4)
-            seen.set((rgba[i] & 255) << 16 | (rgba[i + 1] & 255) << 8 | rgba[i + 2] & 255);
-        return seen.cardinality();
     }
 
     private void waitForFlag(
