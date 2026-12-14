@@ -95,6 +95,7 @@ unsafe extern "C" {
         base: *const u8,
         size: u64,
         slots: *mut i32,
+        slot_count: u32,
     ) -> i32;
     fn n3d_replay_create_buffer(
         session: *mut N3dReplaySession,
@@ -675,8 +676,9 @@ pub unsafe extern "C" fn null3d_replay_state_stats(
 /// # Safety
 ///
 /// `state` and `session` must point to a live state and session. `words` must point to
-/// `words_len` readable words. `memory_base` and `slots` must remain valid for the replay and
-/// any asynchronous read it starts, and `stats` must be null or writable.
+/// `words_len` readable words. `memory_base` must point to `memory_len` readable bytes, `slots`
+/// must point to `slot_count` control slots, both must remain valid for the replay and any
+/// asynchronous read it starts, and `stats` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn null3d_replay_execute(
     state: *mut N3dReplayState,
@@ -688,6 +690,7 @@ pub unsafe extern "C" fn null3d_replay_execute(
     memory_base: *const u8,
     memory_len: u64,
     slots: *mut i32,
+    slot_count: u32,
     draws: u8,
     capture: u8,
     stats: *mut N3dReplayStats,
@@ -703,7 +706,8 @@ pub unsafe extern "C" fn null3d_replay_execute(
             slice::from_raw_parts(words, words_len as usize)
         }
     };
-    let memory_status = unsafe { n3d_replay_set_memory(session, memory_base, memory_len, slots) };
+    let memory_status =
+        unsafe { n3d_replay_set_memory(session, memory_base, memory_len, slots, slot_count) };
     let state_ref = unsafe { &mut *state };
     if memory_status < 0 {
         state_ref.set_error("the session could not take the engine memory", 0, None);
