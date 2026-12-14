@@ -38,14 +38,6 @@ trap 'echo "error: the build stopped. Its logs are in ${WORK}" >&2' ERR
 ICU_BASE_FLAGS="-O2 -fPIC -ffunction-sections -fdata-sections"
 WEBKIT_BASE_FLAGS="-g0"
 WEBKIT_CXX_BASE_FLAGS="-g0 -DU_STATIC_IMPLEMENTATION=1"
-PREFIX_MAP_FLAGS=(
-	"-ffile-prefix-map=${WORK}=/webkit"
-	"-fmacro-prefix-map=${WORK}=/webkit"
-	"-ffile-prefix-map=${NDK}=/ndk"
-	"-fmacro-prefix-map=${NDK}=/ndk"
-	"-ffile-prefix-map=${ROOT}=/jsc-choice"
-	"-fmacro-prefix-map=${ROOT}=/jsc-choice"
-)
 PREFIX_MAP_LIST="-ffile-prefix-map=${WORK}=/webkit -fmacro-prefix-map=${WORK}=/webkit -ffile-prefix-map=${NDK}=/ndk -fmacro-prefix-map=${NDK}=/ndk -ffile-prefix-map=${ROOT}=/jsc-choice -fmacro-prefix-map=${ROOT}=/jsc-choice"
 LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=${API_MAP}"
 LINKER_FLAGS_DESC="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=<root>/scripts/jsc-api.map"
@@ -54,7 +46,9 @@ inputs_hash() {
 	{
 		printf '%s\n' "${WEBKIT_URL}" "${WEBKIT_SHA256}" "${ICU_URL}" "${ICU_VERSION}" \
 			"${ICU_SOURCE_SHA256}" "${ICU_DATA_SHA256}"
-		shasum -a 256 "${WEBKIT_PATCH}" "${ICU_DATA_FILTER}" "${API_MAP}"
+		for file in "${WEBKIT_PATCH}" "${ICU_DATA_FILTER}" "${API_MAP}"; do
+			shasum -a 256 "${file}" | awk '{print $1}'
+		done
 	} | shasum -a 256 | awk '{print $1}'
 }
 
