@@ -10,7 +10,7 @@ export function setTimeout(
 }
 
 export function clearTimeout(id?: number): void {
-	if (id !== undefined) globalThis.clearTimeout(id);
+	globalThis.clearTimeout(id);
 }
 
 export function setInterval(
@@ -22,7 +22,7 @@ export function setInterval(
 }
 
 export function clearInterval(id?: number): void {
-	if (id !== undefined) globalThis.clearInterval(id);
+	globalThis.clearInterval(id);
 }
 
 export function queueMicrotask(callback: () => void): void {
