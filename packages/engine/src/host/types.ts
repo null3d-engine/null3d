@@ -232,6 +232,7 @@ export interface NativeHostHooks {
 		splitFactor: number,
 	): NativeMeshoptMeshletsResult;
 	ktx2Transcode?(file: NativeBytes, options: NativeKtx2TranscodeOptions): ArrayBuffer;
+	heapBytes?(): number;
 	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
 	broadcastPost?(id: number, data: unknown): void;
 	broadcastClose?(id: number): void;

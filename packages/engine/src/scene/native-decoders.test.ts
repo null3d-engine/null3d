@@ -154,6 +154,7 @@ describe('native decoder wrappers', () => {
 				meshoptSimplify: simplifyHook,
 				meshoptCacheOrder: cacheHook,
 				meshoptBuildMeshlets: meshletHook,
+				heapBytes: () => 0,
 			},
 			() => levelMeshopt(),
 		);

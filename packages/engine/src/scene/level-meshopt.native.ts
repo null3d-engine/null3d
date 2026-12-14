@@ -38,8 +38,9 @@ export async function levelMeshopt(
 	const simplify = requireDecoderHook('meshoptSimplify');
 	const cacheOrder = requireDecoderHook('meshoptCacheOrder');
 	const buildMeshlets = requireDecoderHook('meshoptBuildMeshlets');
+	const heapBytes = requireDecoderHook('heapBytes');
 	return {
-		heapBytes: () => 0,
+		heapBytes: () => heapBytes(),
 		simplifyWithAttributes(
 			indices,
 			positions,
