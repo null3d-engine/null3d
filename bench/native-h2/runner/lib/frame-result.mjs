@@ -54,7 +54,11 @@ function pictureResult(frame, logged, file, reference) {
 	if (createHash('sha256').update(rgba).digest('hex') !== logged.sha256)
 		return { passed: false, text: 'the file is not the picture that the app logged' };
 	if (!reference) return { passed: false, text: 'not judged, because no reference was given' };
-	sameBuild(reference.build, frame.engine);
+	try {
+		sameBuild(reference.build, frame.engine);
+	} catch (error) {
+		return { passed: false, text: `not judged: ${error.message}` };
+	}
 	return judge(reference.picture, picture, reference.limits);
 }
 
