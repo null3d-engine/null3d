@@ -221,11 +221,14 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     std::string repairs;
     for (const std::string& shader : result.repairs)
       repairs += (repairs.empty() ? "\"" : ",\"") + Escape(shader) + "\"";
-    const char* replay = result.errors > 0 || !same ? "failed"
-                         : repairs.empty()          ? "clean"
-                                                    : "repaired";
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"replay\":\"" + replay +
-        "\",\"repairedShaders\":[" + repairs +
+    const Json root = Json::Parse(meta);
+    const Json& engine = *root.Find("engine");
+    const char* diagnostic = root.Find("diagnostic") ? "true" : "false";
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"engine\":{\"commit\":\"" + engine.Find("commit")->Text() +
+        "\",\"coreSha256\":\"" + engine.Find("coreSha256")->Text() + "\"},\"diagnostic\":" +
+        diagnostic +
+        ",\"shaderChanges\":" + std::to_string(result.repairs.size()) +
+        ",\"changedShaders\":[" + repairs +
         "],\"validationErrors\":" + std::to_string(result.errors) + ",\"firstError\":\"" +
         Escape(result.firstError) + "\",\"counts\":\"" +
         (passes ? "not compared" : same ? "equal" : "different") + "\",\"ms\":" + times + "}");
@@ -235,7 +238,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(picture.bytes.data()));
     return bytes;
   } catch (const std::exception& error) {
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"replay\":\"failed\",\"firstError\":\"" +
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"firstError\":\"" +
         Escape(error.what()) + "\"}");
     return nullptr;
   }

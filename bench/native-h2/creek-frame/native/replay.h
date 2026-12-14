@@ -37,7 +37,7 @@ struct ReplayOptions {
   /**
    * Gives the shader text to use in place of the recorded one, for an adapter whose driver cannot
    * take it. Without it, every shader goes to Dawn as recorded. The result lists each shader that
-   * it changed, and a run with such a shader is a repaired one.
+   * it changed. A run on a phone must change none.
    */
   std::function<std::string(const wgpu::Adapter&, const std::string& code)> rewriteShader;
   /**

@@ -75,6 +75,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void run(Surface surface, int width, int height) {
         String output = getExternalFilesDir(null).getPath();
         clear(new File(output));
+        clear(getFilesDir());
         String only = getIntent().getStringExtra("record");
         boolean passes = getIntent().getBooleanExtra("passes", false);
         try {
@@ -100,8 +101,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(picture));
         String name = new File(folder).getName();
         File file = new File(output, name + ".png");
-        try (OutputStream out = new FileOutputStream(file)) {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        // Some phones let no tool read the shared folder, so a copy stays in the app's own one.
+        File copy = new File(getFilesDir(), name + ".png");
+        for (File each : new File[] {file, copy}) {
+            try (OutputStream out = new FileOutputStream(each)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
         }
         Log.i(TAG, "CREEK_PICTURE: {\"record\":\"" + name + "\",\"path\":\"" + file
                 + "\",\"sha256\":\"" + sha256(picture) + "\",\"colors\":" + colors(picture) + "}");

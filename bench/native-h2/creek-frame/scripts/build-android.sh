@@ -5,7 +5,7 @@
 #
 # The app holds no reference picture: compare.mjs judges the picture that the app saves.
 #
-# Without arguments it packs the record "low" and its copy with a fixed order.
+# Without arguments it packs the record "low". A pinned copy is a diagnostic: name it to pack it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,7 +21,7 @@ cp "$LIBRARY/arm64-v8a/libwebgpu_dawn.so" "$MAIN/jniLibs/arm64-v8a/"
 cp -R "$HEADERS/dawn" "$HEADERS/webgpu" "$MAIN/cpp/include/"
 
 rm -rf "$MAIN/assets"
-[[ $# -gt 0 ]] || set -- "$RECORDS/low" "$RECORDS/low-pinned"
+[[ $# -gt 0 ]] || set -- "$RECORDS/low"
 for record in "$@"; do
   to="$MAIN/assets/records/$(basename "$record")"
   mkdir -p "$to"
