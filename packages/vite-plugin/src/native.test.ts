@@ -502,6 +502,7 @@ export async function loadPanorama() {
 				"export const worker = 'gltf-worker-code';\n",
 			'node_modules/@null3d/engine/host/worker.ts':
 				'export function installNativeWorkerScope() { globalThis.__hostInstalled = true; }\n',
+			'node_modules/@null3d/engine/host/page.ts': 'globalThis.__pageBootstrap = true;\n',
 			'node_modules/@null3d/engine/workers/panorama-worker.ts':
 				"export const worker = 'panorama-worker-code';\n",
 			'node_modules/@null3d/engine/workers/sketch-worker.ts':
@@ -509,6 +510,7 @@ export async function loadPanorama() {
 			'node_modules/@null3d/engine/workers/render-worker.ts':
 				"export const worker = 'render-worker-code';\n",
 			'src/sketch.ts': `import { defineSketch } from '@null3d/engine';
+globalThis.__sketchLoaded = globalThis.__pageBootstrap;
 export default defineSketch(() => ({}));
 `,
 		});
@@ -525,6 +527,11 @@ export default defineSketch(() => ({}));
 		expect(sketch).toContain('createEngine');
 		expect(sketch).toContain('loadGlue');
 		expect(sketch).toContain('loadModel');
+		expect(sketch).toContain('__pageBootstrap = true');
+		expect(sketch).toContain('__sketchLoaded = globalThis.__pageBootstrap');
+		expect(sketch.indexOf('__pageBootstrap = true')).toBeLessThan(
+			sketch.indexOf('__sketchLoaded = globalThis.__pageBootstrap'),
+		);
 		const workerKeys = Object.keys(manifest.workers);
 		expect(workerKeys.some((key) => key.startsWith('gltf-worker-'))).toBe(true);
 		expect(workerKeys.some((key) => key.startsWith('panorama-worker-'))).toBe(true);

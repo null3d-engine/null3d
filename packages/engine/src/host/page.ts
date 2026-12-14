@@ -1,0 +1,467 @@
+// The native page bootstrap: installs the browser-shaped globals that the engine and sketches read
+// on the native page thread, over the native host hooks. The native sketch build imports this
+// module first, so these globals exist before any sketch module runs. The host canvas and worker
+// wrappers live here too, so native apps need no hand-written page prelude.
+
+import {
+	HostAbortController,
+	HostAbortSignal,
+	HostBlob,
+	HostHeaders,
+	HostImageData,
+	HostResponse,
+} from './helpers.ts';
+import { createNativeHost } from './native.ts';
+import { nativeHostHooks } from './native-hooks.ts';
+import type { Host, HostCanvasLike, HostImageSource } from './types.ts';
+import { HostURL, HostURLSearchParams } from './url.ts';
+
+type PageGlobals = Record<string, unknown>;
+
+/** The options of installNativePageScope. */
+export interface NativePageScopeOptions {
+	/** The global object to install onto. The default is the current global object. */
+	readonly target?: PageGlobals;
+	/** The initial width of canvases that document.createElement makes. */
+	readonly width?: number;
+	/** The initial height of canvases that document.createElement makes. */
+	readonly height?: number;
+}
+
+interface EventLike {
+	readonly type?: string;
+}
+
+interface NativePageEventTarget {
+	addEventListener(type: string, listener: (event: unknown) => void, options?: unknown): void;
+	removeEventListener(type: string, listener: (event: unknown) => void): void;
+	dispatchEvent(event: EventLike): boolean;
+}
+
+function eventTarget(): NativePageEventTarget & {
+	readonly listeners: Map<string, Set<(event: unknown) => void>>;
+} {
+	const listeners = new Map<string, Set<(event: unknown) => void>>();
+	return {
+		listeners,
+		addEventListener(type, listener, options) {
+			if (typeof listener !== 'function')
+				throw new TypeError('An event listener must be a function.');
+			const signal = (
+				options as
+					| {
+							readonly signal?: { readonly aborted?: boolean; addEventListener?(): void };
+					  }
+					| undefined
+			)?.signal;
+			if (signal?.aborted === true) return;
+			let set = listeners.get(String(type));
+			if (set === undefined) {
+				set = new Set();
+				listeners.set(String(type), set);
+			}
+			set.add(listener);
+		},
+		removeEventListener(type, listener) {
+			const set = listeners.get(String(type));
+			if (set === undefined) return;
+			set.delete(listener);
+			if (set.size === 0) listeners.delete(String(type));
+		},
+		dispatchEvent(event) {
+			const type = typeof event?.type === 'string' ? event.type : '';
+			if (type !== '')
+				for (const listener of [...(listeners.get(type) ?? [])]) {
+					try {
+						listener(event);
+					} catch {
+						// A listener that throws does not stop the others, as with a browser event.
+					}
+				}
+			return true;
+		},
+	};
+}
+
+class NativePageEvent {
+	readonly type: string;
+	readonly bubbles: boolean;
+	readonly cancelable: boolean;
+	readonly target: unknown = null;
+	defaultPrevented = false;
+
+	constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean }) {
+		this.type = String(type);
+		this.bubbles = init?.bubbles === true;
+		this.cancelable = init?.cancelable === true;
+	}
+
+	preventDefault(): void {
+		this.defaultPrevented = true;
+	}
+
+	stopImmediatePropagation(): void {}
+
+	stopPropagation(): void {}
+}
+
+class NativePageCustomEvent extends NativePageEvent {
+	readonly detail: unknown;
+
+	constructor(type: string, init?: { detail?: unknown; bubbles?: boolean; cancelable?: boolean }) {
+		super(type, init);
+		this.detail = init?.detail;
+	}
+}
+
+class NativePageErrorEvent extends NativePageEvent {
+	readonly message: string;
+	readonly error: unknown;
+
+	constructor(
+		type: string,
+		init?: { message?: unknown; error?: unknown; bubbles?: boolean; cancelable?: boolean },
+	) {
+		super(type, init);
+		this.message = init?.message === undefined ? '' : String(init.message);
+		this.error = init?.error;
+	}
+}
+
+class NativePageMessageEvent extends NativePageEvent {
+	readonly data: unknown;
+	readonly ports: readonly unknown[];
+
+	constructor(
+		type: string,
+		init?: { data?: unknown; ports?: readonly unknown[]; bubbles?: boolean; cancelable?: boolean },
+	) {
+		super(type, init);
+		this.data = init?.data;
+		this.ports = init?.ports ?? [];
+	}
+}
+
+function makeElement(tag: string): Record<string, unknown> {
+	const target = eventTarget();
+	const style: Record<string, unknown> = {
+		setProperty(name: string, value: string) {
+			style[name] = value;
+		},
+		removeProperty(name: string) {
+			const previous = style[name];
+			delete style[name];
+			return previous;
+		},
+	};
+	const attributes = new Map<string, string>();
+	return {
+		tagName: String(tag).toUpperCase(),
+		style,
+		dataset: {},
+		className: '',
+		hidden: false,
+		textContent: '',
+		children: [] as unknown[],
+		append(...children: unknown[]) {
+			for (const child of children) (this.children as unknown[]).push(child);
+		},
+		appendChild(child: unknown) {
+			(this.children as unknown[]).push(child);
+			return child;
+		},
+		setAttribute(name: string, value: string) {
+			attributes.set(String(name), String(value));
+		},
+		getAttribute(name: string) {
+			return attributes.get(String(name)) ?? null;
+		},
+		removeAttribute(name: string) {
+			attributes.delete(String(name));
+		},
+		toggleAttribute(name: string, force?: boolean) {
+			const present = attributes.has(String(name));
+			const next = force ?? !present;
+			if (next) attributes.set(String(name), '');
+			else attributes.delete(String(name));
+			return next;
+		},
+		addEventListener: target.addEventListener,
+		removeEventListener: target.removeEventListener,
+		dispatchEvent: target.dispatchEvent,
+		remove() {},
+		blur() {},
+		attachShadow() {
+			const shadow = { children: [] as unknown[] };
+			return {
+				...shadow,
+				append(...children: unknown[]) {
+					shadow.children.push(...children);
+				},
+				appendChild(child: unknown) {
+					shadow.children.push(child);
+					return child;
+				},
+			};
+		},
+	};
+}
+
+function normalSize(value: unknown): number | undefined {
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) return undefined;
+	return Math.trunc(value);
+}
+
+function createPageCanvas(
+	host: Host,
+	options: { readonly width?: number; readonly height?: number },
+): HostCanvasLike {
+	const canvas = host.createCanvas(options);
+	const getContext = canvas.getContext.bind(canvas);
+	canvas.getContext = (contextId: string, contextOptions?: unknown) => {
+		const kind = String(contextId).toLowerCase();
+		if (kind === 'webgpu') return getContext(contextId, contextOptions);
+		if (kind === 'webgl2' || kind === 'webgl' || kind === '2d') return null;
+		throw new Error(
+			`null3D: the native canvas supports only the WebGPU context, not '${String(contextId)}'.`,
+		);
+	};
+	return canvas;
+}
+
+/**
+ * Installs the native page globals over the native host hooks on `target`, or on the current global
+ * object. Returns the host whose methods the globals call.
+ */
+export function installNativePageScope(options: NativePageScopeOptions = {}): Host {
+	const target = options.target ?? (globalThis as unknown as PageGlobals);
+	const host = createNativeHost();
+	const facts = host.deviceFacts();
+	const events = eventTarget();
+	const define = (name: string, value: unknown): void => {
+		try {
+			Object.defineProperty(target, name, {
+				value,
+				writable: true,
+				configurable: true,
+				enumerable: true,
+			});
+		} catch {
+			target[name] = value;
+		}
+	};
+	const surfaceSize = (): { width?: number; height?: number } => {
+		const surface = target.__null3dSurface as
+			| { readonly width?: unknown; readonly height?: unknown }
+			| undefined;
+		return {
+			width: normalSize(options.width) ?? normalSize(surface?.width),
+			height: normalSize(options.height) ?? normalSize(surface?.height),
+		};
+	};
+
+	define('self', target);
+	define('window', target);
+	define('addEventListener', events.addEventListener);
+	define('removeEventListener', events.removeEventListener);
+	define('dispatchEvent', events.dispatchEvent);
+	define('Event', NativePageEvent);
+	define('CustomEvent', NativePageCustomEvent);
+	define('ErrorEvent', NativePageErrorEvent);
+	define('MessageEvent', NativePageMessageEvent);
+
+	const consoleMethods: Record<string, (...args: unknown[]) => void> = {};
+	for (const [name, level] of [
+		['log', 'info'],
+		['info', 'info'],
+		['debug', 'debug'],
+		['warn', 'warn'],
+		['error', 'error'],
+		['trace', 'debug'],
+	] as const)
+		consoleMethods[name] = (...args: unknown[]) => host.log(level, ...args);
+	define('console', consoleMethods);
+
+	define(
+		'setTimeout',
+		(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]) =>
+			host.setTimeout(callback, timeout, ...args),
+	);
+	define('clearTimeout', (id?: number) => host.clearTimeout(id));
+	define(
+		'setInterval',
+		(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]) =>
+			host.setInterval(callback, timeout, ...args),
+	);
+	define('clearInterval', (id?: number) => host.clearInterval(id));
+	define('queueMicrotask', (callback: () => void) => host.queueMicrotask(callback));
+	define('requestAnimationFrame', (callback: (time: number) => void) =>
+		host.requestAnimationFrame(callback),
+	);
+	define('cancelAnimationFrame', (id: number) => host.cancelAnimationFrame(id));
+
+	const timeOrigin = Date.now();
+	define('performance', {
+		now: () => host.now(),
+		timeOrigin,
+		mark() {},
+		measure() {},
+		clearMarks() {},
+		clearMeasures() {},
+		getEntriesByType: () => [],
+		getEntries: () => [],
+	});
+
+	define('URL', HostURL);
+	define('URLSearchParams', HostURLSearchParams);
+	const location = host.location();
+	define('location', location);
+	define('origin', location.origin);
+
+	define('navigator', host.navigator());
+	define('screen', host.screen());
+	define('devicePixelRatio', facts.devicePixelRatio);
+	define('crossOriginIsolated', host.crossOriginIsolated());
+	define('matchMedia', (query: string) => host.matchMedia(String(query)));
+
+	define('fetch', (input: string | URL, init?: unknown) =>
+		host.fetch(input, init as Parameters<Host['fetch']>[1]),
+	);
+	define('Response', HostResponse);
+	define('Headers', HostHeaders);
+	define('Blob', HostBlob);
+	define('AbortController', HostAbortController);
+	define('AbortSignal', HostAbortSignal);
+	define('ImageData', HostImageData);
+	define('createImageBitmap', (source: unknown, bitmapOptions?: unknown) =>
+		host.createImageBitmap(
+			source as HostImageSource,
+			bitmapOptions as Parameters<Host['createImageBitmap']>[1],
+		),
+	);
+	define('atob', (text: string) => host.decodeBase64(String(text)));
+	define('btoa', (text: string) => host.encodeBase64(String(text)));
+	define('structuredClone', (value: unknown, cloneOptions?: { transfer?: ArrayBuffer[] }) =>
+		host.clone(value, cloneOptions === undefined ? undefined : { transfer: cloneOptions.transfer }),
+	);
+
+	class NativeTextEncoder {
+		readonly encoding = 'utf-8';
+
+		encode(text = ''): Uint8Array {
+			return host.utf8Encode(String(text));
+		}
+	}
+
+	class NativeTextDecoder {
+		readonly encoding = 'utf-8';
+		readonly fatal: boolean;
+		readonly ignoreBOM: boolean;
+
+		constructor(label = 'utf-8', decoderOptions?: { fatal?: boolean; ignoreBOM?: boolean }) {
+			const name = String(label).trim().toLowerCase();
+			if (name !== 'utf-8' && name !== 'utf8')
+				throw new RangeError(`Encoding not supported: ${label}`);
+			this.fatal = decoderOptions?.fatal === true;
+			this.ignoreBOM = decoderOptions?.ignoreBOM === true;
+		}
+
+		decode(input?: ArrayBuffer | ArrayBufferView): string {
+			if (input === undefined) return '';
+			return host.utf8Decode(input, this.fatal);
+		}
+	}
+
+	define('TextEncoder', NativeTextEncoder);
+	define('TextDecoder', NativeTextDecoder);
+
+	class NativeMessageChannel {
+		readonly port1: unknown;
+		readonly port2: unknown;
+
+		constructor() {
+			const channel = host.createMessageChannel();
+			this.port1 = channel.port1;
+			this.port2 = channel.port2;
+		}
+	}
+
+	define('MessageChannel', NativeMessageChannel);
+
+	function NativeBroadcastChannel(this: unknown, name: string): unknown {
+		return host.createBroadcastChannel(String(name));
+	}
+
+	define('BroadcastChannel', NativeBroadcastChannel);
+
+	function NativePageWorker(
+		this: unknown,
+		script: string | URL,
+		workerOptions?: { type?: string; name?: string },
+	): unknown {
+		return host.createWorker(script, workerOptions);
+	}
+
+	define('Worker', NativePageWorker);
+
+	class NativeResizeObserver {
+		observe(): void {}
+		unobserve(): void {}
+		disconnect(): void {}
+	}
+
+	define('ResizeObserver', NativeResizeObserver);
+	define('getComputedStyle', (element: unknown) => {
+		const node = element as
+			| {
+					readonly style?: Record<string, unknown>;
+					readonly width?: unknown;
+					readonly height?: unknown;
+			  }
+			| undefined;
+		const style = node?.style ?? {};
+		const width = style.width !== undefined ? style.width : `${String(node?.width ?? 0)}px`;
+		const height = style.height !== undefined ? style.height : `${String(node?.height ?? 0)}px`;
+		return {
+			width,
+			height,
+			getPropertyValue(name: string) {
+				return style[name] !== undefined ? String(style[name]) : '';
+			},
+		};
+	});
+
+	const documentEvents = eventTarget();
+	const document = {
+		hidden: false,
+		visibilityState: 'visible',
+		pointerLockElement: null as unknown,
+		body: makeElement('body'),
+		documentElement: {
+			clientWidth: Number(facts.screenWidth) || 0,
+			clientHeight: Number(facts.screenHeight) || 0,
+		},
+		createElement: (tag: string) => {
+			const name = String(tag).toLowerCase();
+			return name === 'canvas' ? createPageCanvas(host, surfaceSize()) : makeElement(name);
+		},
+		createElementNS: (_namespace: string, tag: string) => makeElement(tag),
+		createTextNode: (value: unknown) => ({
+			nodeValue: String(value),
+			textContent: String(value),
+			append() {},
+			remove() {},
+		}),
+		addEventListener: documentEvents.addEventListener,
+		removeEventListener: documentEvents.removeEventListener,
+		dispatchEvent: documentEvents.dispatchEvent,
+		exitPointerLock() {},
+	};
+	define('document', document);
+
+	return host;
+}
+
+// The native sketch entry imports this module first, so the bootstrap runs before any sketch
+// module evaluates. A web context or a test without native hooks installs nothing.
+if (nativeHostHooks() !== undefined) installNativePageScope();

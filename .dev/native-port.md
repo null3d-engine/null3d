@@ -355,14 +355,16 @@ buffer and reads it back, clears a canvas frame and presents it, and reads back 
 target. It checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
 
 `platforms/android/live/` builds a second app that runs the live engine's sketch on the window
-surface. It loads `prelude.js` to supply the page globals over the host hooks, `sketch.js` to
-register the built sketch, and `boot.js` to start `createEngine` and log the first frame. The
-generated sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
-`target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
+surface. The native sketch entry imports the shared TypeScript native page bootstrap
+(`packages/engine/src/host/page.ts`) first, which installs the page globals, host canvas and host
+worker over the host hooks before the sketch runs. The app still loads its temporary `prelude.js`,
+`sketch.js` to register the built sketch, and `boot.js` to start `createEngine` and log the first
+frame. The generated sketch files in `platforms/android/live/src/main/assets/` are ignored by git:
+copy `target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
 `:live:assembleDebug` Gradle task with the library properties above. It logs
 `NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, or `NULL3D_CREEK_FAIL` with
-the error. The app is the A1 integration harness until the TypeScript host supplies the native page
-bootstrap.
+the error. The app is the A1 integration harness until it drops the temporary prelude and runs on
+the shared bootstrap alone.
 
 The Android platform provides:
 

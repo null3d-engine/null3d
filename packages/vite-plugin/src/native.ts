@@ -1381,16 +1381,20 @@ export async function nativeSketchEntrySource(
 ): Promise<string> {
 	const sketch = normalizePath(state.sketchPath);
 	const sketchAddress = `${state.assetBase}${state.sketchScript}`;
-	const lines: string[] = [];
-	lines.push(`import * as __null3dSketchModule from ${JSON.stringify(sketch)};`);
 	const engineSpecifier = '@null3d/engine';
 	let hasEngine = false;
+	let engineId: string | undefined;
 	try {
 		const engine = await this.resolve(engineSpecifier, state.sketchPath, { skipSelf: true });
 		hasEngine = engine != null && !engine.external;
+		engineId = engine?.id;
 	} catch {
 		hasEngine = false;
 	}
+	const bootstrap = hasEngine ? nativeHostPageBootstrap(engineId) : undefined;
+	const lines: string[] = [];
+	if (bootstrap !== undefined) lines.push(`import ${JSON.stringify(normalizePath(bootstrap))};`);
+	lines.push(`import * as __null3dSketchModule from ${JSON.stringify(sketch)};`);
 	if (hasEngine) {
 		lines.push(
 			`import { createEngine as __null3dCreateEngine } from ${JSON.stringify(engineSpecifier)};`,
@@ -1405,6 +1409,17 @@ export async function nativeSketchEntrySource(
 	);
 	if (hasEngine) lines.push('export { __null3dCreateEngine as createEngine };');
 	return lines.join('\n');
+}
+
+/** The engine host page bootstrap, when the engine package in this build ships one. */
+function nativeHostPageBootstrap(engineId: string | undefined): string | undefined {
+	if (engineId === undefined) return undefined;
+	const clean = engineId.split('?')[0] ?? engineId;
+	for (const relativePath of ['host/page.ts', 'host/page.js']) {
+		const candidate = join(dirname(clean), relativePath);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
 }
 
 /** The engine host worker bootstrap, when the engine package in this build ships one. */
