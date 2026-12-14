@@ -7,7 +7,9 @@
 
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { checkDecoderParity } from '../../tests/native/decoders.ts';
 import { buildNative, run } from '../build-native';
+import { buildNativeDecoders } from '../lib/native-decoders.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-host');
@@ -39,6 +41,7 @@ async function coreCallCount(): Promise<number> {
 
 const expectedCalls = await coreCallCount();
 const native = await buildNative();
+const decoders = await buildNativeDecoders();
 mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'null3d-host');
 
@@ -62,6 +65,7 @@ const command = [
 	join(ROOT, 'native/host/platform.cpp'),
 	join(ROOT, 'native/host/host.cpp'),
 	join(ROOT, 'native/host/jsc_glue.cpp'),
+	...decoders.objects,
 	join(ROOT, 'platforms/macos/headless_platform.cpp'),
 	join(ROOT, 'tests/native/host.cpp'),
 	native.path,
@@ -74,3 +78,6 @@ const command = [
 
 await run(command);
 await run([binary, join(ROOT, 'tests/native/host.js')]);
+if (decoders.cli === undefined) throw new Error('the host decoder build wrote no test driver');
+const checks = await checkDecoderParity(decoders.cli);
+console.log(`native decoders: ${checks} checks match WebAssembly`);

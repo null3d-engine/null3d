@@ -66,6 +66,28 @@ export function ndkTools(): string {
 	return tools;
 }
 
+/** The NDK compilers and archiver that build a shared native C++ extension for Android. */
+export interface AndroidToolchain {
+	readonly tools: string;
+	readonly cxx: string;
+	readonly cc: string;
+	readonly ar: string;
+	readonly target: string;
+}
+
+/** The NDK toolchain for 64-bit Arm Android. */
+export function androidToolchain(): AndroidToolchain {
+	const tools = ndkTools();
+	const prefix = join(tools, `${ANDROID_TARGET}${ANDROID_API}-`);
+	return {
+		tools,
+		cxx: `${prefix}clang++`,
+		cc: `${prefix}clang`,
+		ar: join(tools, 'llvm-ar'),
+		target: ANDROID_TARGET,
+	};
+}
+
 /** Throws unless every segment of an Android library starts at a multiple of a 16 KB page. */
 export async function checkAlignment(tools: string, library: string): Promise<void> {
 	const headers = await Bun.$`${join(tools, 'llvm-readelf')} -lW ${library}`.text();
