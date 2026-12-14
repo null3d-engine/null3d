@@ -14,6 +14,7 @@ import null3d, {
 } from '../../packages/vite-plugin/src/index.ts';
 import { acquirePageBuildLock } from '../lib/build-cache.ts';
 import { refuseStaleCore } from '../lib/core-sources.ts';
+import { checkNativeOutDir } from '../lib/native-out.ts';
 import { refuseInQuietWindow } from '../lib/quiet-window.ts';
 import { copyNamedSamples } from '../lib/samples.ts';
 import { ensureShaderModules } from '../lib/shader-modules.ts';
@@ -51,6 +52,7 @@ const sketch = one('--sketch', DEFAULT_SKETCH);
 const sketchFile = resolve(EXAMPLES, sketch);
 if (!existsSync(sketchFile)) throw new Error(`no sketch at ${relative(ROOT, sketchFile)}`);
 const out = resolve(ROOT, one('--out', relative(ROOT, DEFAULT_OUT)));
+checkNativeOutDir(ROOT, out);
 const assetBase = one('--asset-base', DEFAULT_NATIVE_ASSET_BASE);
 const library = resolve(ROOT, one('--library', relative(ROOT, DEFAULT_LIBRARY)));
 if (!existsSync(library))
@@ -91,6 +93,7 @@ try {
 		root: EXAMPLES,
 		configFile: false,
 		logLevel: 'warn',
+		publicDir: false,
 		resolve: sourceResolve,
 		plugins: [
 			null3d({
