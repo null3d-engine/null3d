@@ -16,7 +16,7 @@ import {
 	readZipEntries,
 	readZipEntryBytes,
 } from '../lib/native-16kb';
-import { androidCxxShared, prepareDawn } from '../lib/native-dawn';
+import { androidCxxShared, prepareDawn, writeDawnNotices } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
@@ -63,6 +63,8 @@ const decoders = await buildNativeDecoders({ target: 'android' });
 console.log(`decoder library: ${decoders.library}`);
 const dawn = await prepareDawn('android');
 console.log(`dawn library: ${dawn.library}`);
+const dawnNoticesDir = join(ROOT, 'target/native-dawn/android/notices');
+const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir);
 const cxxShared = androidCxxShared();
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 	throw new Error(
@@ -80,6 +82,7 @@ await run([
 	`-Pnull3dDecodersLib=${decoders.library}`,
 	`-Pnull3dDawnLib=${dawn.library}`,
 	`-Pnull3dDawnInclude=${dawn.include_dir}`,
+	`-Pnull3dDawnNoticesDir=${dawnNoticesDir}`,
 	`-Pnull3dCxxSharedLib=${cxxShared.path}`,
 	':lib:assembleDebug',
 	':app:assembleDebug',
@@ -90,8 +93,9 @@ requireFile(APK, 'the Gradle build wrote no smoke APK');
 
 const remap = rustMachine(ROOT);
 const aarBytes = readFileSync(AAR);
+const aarEntries = readZipEntries(aarBytes);
 const aarLibraries = new Map<string, string>();
-for (const entry of readZipEntries(aarBytes)) {
+for (const entry of aarEntries) {
 	if (!/^jni\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
 	const bytes = readZipEntryBytes(aarBytes, entry);
 	const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
@@ -147,9 +151,36 @@ for (const name of aarLibraries.keys()) {
 	if (!apkLibraries.has(name)) throw new Error(`the APK lacks ${name}`);
 }
 
+const noticeChecks: [string, string][] = [
+	['assets/DAWN-NOTICES.txt', dawnNotices.notice],
+	['assets/dawn-build-manifest.json', dawnNotices.manifest],
+];
+function checkZipEntry(
+	label: string,
+	entries: ReturnType<typeof readZipEntries>,
+	bytes: Buffer,
+	name: string,
+	expectedPath: string,
+): void {
+	const entry = entries.find((item) => item.name === name);
+	if (entry === undefined) throw new Error(`${label} lacks ${name}`);
+	const actual = readZipEntryBytes(bytes, entry);
+	const expected = readFileSync(expectedPath);
+	if (!actual.equals(expected)) {
+		throw new Error(`${label} ${name} differs from ${expectedPath}`);
+	}
+}
+for (const [name, path] of noticeChecks) {
+	checkZipEntry('the APK', apkEntries, apkBytes, name, path);
+}
 const assetNames = new Set(apkEntries.map((entry) => entry.name));
 for (const asset of ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']) {
 	if (!assetNames.has(asset)) throw new Error(`the APK lacks ${asset}`);
+}
+for (const [name] of noticeChecks) {
+	if (!aarEntries.some((entry) => entry.name === name)) {
+		throw new Error(`the AAR lacks ${name}`);
+	}
 }
 
 const zipalign = findZipalign();
