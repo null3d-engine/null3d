@@ -194,7 +194,6 @@ export interface HostHeadersLike {
 
 /** Things that a header list or Blob can be made from. */
 export type HostHeadersInit =
-	| string
 	| HostHeadersLike
 	| ReadonlyArray<readonly [string, string]>
 	| Readonly<Record<string, string>>;

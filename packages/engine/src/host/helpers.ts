@@ -52,48 +52,74 @@ function encodeUtf8(text: string): Uint8Array {
 
 function decodeUtf8(bytes: Uint8Array, fatal = false): string {
 	const chunks: string[] = [];
-	const invalid = (): number => {
+	const invalid = (): void => {
 		if (fatal) throw new TypeError('The encoded data is not valid UTF-8.');
-		return 0xfffd;
+		chunks.push('\ufffd');
 	};
 	let i = 0;
 	while (i < bytes.length) {
-		const first = bytes[i++] as number;
+		const first = bytes[i] as number;
 		if (first < 0x80) {
 			chunks.push(String.fromCharCode(first));
+			i += 1;
 			continue;
 		}
 		let needed = 0;
 		let code = 0;
-		let minimum = 0;
+		let lower = 0x80;
+		let upper = 0xbf;
 		if (first >= 0xc2 && first <= 0xdf) {
 			needed = 1;
 			code = first & 0x1f;
-			minimum = 0x80;
-		} else if (first >= 0xe0 && first <= 0xef) {
+		} else if (first === 0xe0) {
 			needed = 2;
 			code = first & 0x0f;
-			minimum = 0x800;
-		} else if (first >= 0xf0 && first <= 0xf4) {
+			lower = 0xa0;
+		} else if (first >= 0xe1 && first <= 0xec) {
+			needed = 2;
+			code = first & 0x0f;
+		} else if (first === 0xed) {
+			needed = 2;
+			code = first & 0x0f;
+			upper = 0x9f;
+		} else if (first >= 0xee && first <= 0xef) {
+			needed = 2;
+			code = first & 0x0f;
+		} else if (first === 0xf0) {
 			needed = 3;
 			code = first & 0x07;
-			minimum = 0x10000;
+			lower = 0x90;
+		} else if (first >= 0xf1 && first <= 0xf3) {
+			needed = 3;
+			code = first & 0x07;
+		} else if (first === 0xf4) {
+			needed = 3;
+			code = first & 0x07;
+			upper = 0x8f;
 		} else {
-			chunks.push(String.fromCharCode(invalid()));
+			invalid();
+			i += 1;
 			continue;
 		}
+		i += 1;
 		let valid = true;
 		for (let j = 0; j < needed; j++) {
 			const byte = bytes[i];
-			if (byte === undefined || (byte & 0xc0) !== 0x80) {
+			if (byte === undefined) {
+				valid = false;
+				break;
+			}
+			const minimum = j === 0 ? lower : 0x80;
+			const maximum = j === 0 ? upper : 0xbf;
+			if (byte < minimum || byte > maximum) {
 				valid = false;
 				break;
 			}
 			code = (code << 6) | (byte & 0x3f);
-			i++;
+			i += 1;
 		}
-		if (!valid || code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-			chunks.push(String.fromCharCode(invalid()));
+		if (!valid) {
+			invalid();
 			continue;
 		}
 		if (code <= 0xffff) chunks.push(String.fromCharCode(code));
@@ -114,15 +140,8 @@ export class HostHeaders implements HostHeadersLike {
 
 	constructor(init?: HostHeadersInit) {
 		if (init === undefined) return;
-		if (typeof init === 'string') {
-			for (const line of init.split(/\r?\n|\r/)) {
-				if (line === '') continue;
-				const colon = line.indexOf(':');
-				if (colon <= 0) throw new TypeError(`Invalid header line: ${line}`);
-				this.append(line.slice(0, colon), line.slice(colon + 1));
-			}
-			return;
-		}
+		if (typeof init === 'string')
+			throw new TypeError("Failed to construct 'Headers': the initializer must not be a string.");
 		if (Array.isArray(init)) {
 			for (const pair of init) this.append(String(pair[0]), String(pair[1]));
 			return;
@@ -377,8 +396,9 @@ export class HostResponse implements HostResponseLike {
 		this.statusText = init.statusText ?? '';
 		this.url = url;
 		this.ok = this.status >= 200 && this.status < 300;
+		const type = this.headers.get('content-type') ?? (body instanceof HostBlob ? body.type : '');
 		this.blobBody =
-			body === undefined || body === null ? undefined : new HostBlob([body], {}, codec);
+			body === undefined || body === null ? undefined : new HostBlob([body], { type }, codec);
 	}
 
 	async arrayBuffer(): Promise<ArrayBuffer> {
@@ -658,65 +678,98 @@ export function encodeBase64(text: string): string {
 
 /** The atob operation, in TypeScript for the native host. */
 export function decodeBase64(text: string): string {
-	const clean = text.replace(/[\t\n\f\r ]+/g, '');
-	if (clean.length % 4 === 1)
-		throw new Error("Failed to execute 'atob': the string is not correctly encoded.");
-	let padded = clean;
-	if (clean.length % 4 !== 0) padded += '='.repeat(4 - (clean.length % 4));
+	const data = String(text).replace(/[\t\n\f\r ]+/g, '');
+	let clean = data;
+	if (clean.length % 4 === 0) {
+		if (clean.endsWith('==')) clean = clean.slice(0, -2);
+		else if (clean.endsWith('=')) clean = clean.slice(0, -1);
+	}
+	const fail = (): never => {
+		const error = new Error("Failed to execute 'atob': the string is not correctly encoded.");
+		error.name = 'InvalidCharacterError';
+		throw error;
+	};
+	if (clean.length % 4 === 1) fail();
+	const valueAt = (index: number): number => {
+		const char = clean[index];
+		if (char === undefined || char === '=') fail();
+		const code = (char as string).charCodeAt(0);
+		const value = code < 128 ? (BASE64_LOOKUP[code] as number) : -1;
+		if (value < 0) fail();
+		return value;
+	};
 	let out = '';
-	for (let i = 0; i < padded.length; i += 4) {
-		const code = (char: string, at: number): number => {
-			if (char === '=') {
-				if (at !== padded.length - 1 && at !== padded.length - 2)
-					throw new Error("Failed to execute 'atob': the string is not correctly encoded.");
-				return 0;
-			}
-			const value =
-				padded.charCodeAt(at) < 128 ? (BASE64_LOOKUP[padded.charCodeAt(at)] as number) : -1;
-			if (value < 0)
-				throw new Error("Failed to execute 'atob': the string is not correctly encoded.");
-			return value;
-		};
-		const a = code(padded.charAt(i), i);
-		const b = code(padded.charAt(i + 1), i + 1);
-		const c = code(padded.charAt(i + 2), i + 2);
-		const d = code(padded.charAt(i + 3), i + 3);
-		const finalA = padded.charAt(i + 2) === '=';
-		const finalB = padded.charAt(i + 3) === '=';
+	for (let i = 0; i < clean.length; i += 4) {
+		const a = valueAt(i);
+		const b = valueAt(i + 1);
+		const c = i + 2 < clean.length ? valueAt(i + 2) : undefined;
+		const d = i + 3 < clean.length ? valueAt(i + 3) : undefined;
 		out += String.fromCharCode((a << 2) | (b >> 4));
-		if (!finalA) out += String.fromCharCode(((b & 15) << 4) | (c >> 2));
-		if (!finalB) out += String.fromCharCode(((c & 3) << 6) | d);
+		if (c !== undefined) out += String.fromCharCode(((b & 15) << 4) | (c >> 2));
+		if (c !== undefined && d !== undefined) out += String.fromCharCode(((c & 3) << 6) | d);
 	}
 	return out;
 }
 
-function cloneError(value: Error): Error {
-	const Constructor = value.constructor as new (message?: string) => Error;
-	const out = new Constructor(value.message);
+function cloneError(
+	value: Error,
+	seen: Map<object, unknown>,
+	transfer: Set<ArrayBuffer> | undefined,
+): Error {
+	let out: Error;
+	try {
+		const Constructor = value.constructor as new (message?: string) => Error;
+		const made = new Constructor(value.message);
+		if (!(made instanceof Error)) throw new TypeError('not an error');
+		out = made;
+	} catch {
+		out = new Error(value.message);
+	}
 	if (out.name !== value.name) out.name = value.name;
-	if ('cause' in value) out.cause = cloneGeneric((value as Error & { cause?: unknown }).cause);
+	if (typeof value.stack === 'string') {
+		try {
+			out.stack = value.stack;
+		} catch {
+			// A frozen error keeps its own stack.
+		}
+	}
+	seen.set(value, out);
+	if ('cause' in value)
+		(out as Error & { cause?: unknown }).cause = cloneGeneric(
+			(value as Error & { cause?: unknown }).cause,
+			seen,
+			transfer,
+		);
 	return out;
 }
 
+function isSharedArrayBuffer(value: object): value is SharedArrayBuffer {
+	return typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer;
+}
+
 function cloneBuffer(
-	value: ArrayBufferLike,
+	value: ArrayBuffer | SharedArrayBuffer,
 	transfer: Set<ArrayBuffer> | undefined,
-): ArrayBufferLike {
+): ArrayBuffer | SharedArrayBuffer {
 	if (value instanceof ArrayBuffer) {
 		if (transfer?.has(value)) {
 			transfer.delete(value);
-			const movable = value as ArrayBuffer & { transfer?: () => ArrayBuffer };
+			const movable = value as ArrayBuffer & {
+				transfer?: () => ArrayBuffer;
+				transferToFixedLength?: () => ArrayBuffer;
+			};
 			if (typeof movable.transfer === 'function') return movable.transfer();
+			if (typeof movable.transferToFixedLength === 'function')
+				return movable.transferToFixedLength();
 			return value;
 		}
 		return value.slice(0);
 	}
 	const SharedConstructor = (
-		globalThis as { SharedArrayBuffer?: new (length: number) => ArrayBufferLike }
+		globalThis as { SharedArrayBuffer?: new (length: number) => SharedArrayBuffer }
 	).SharedArrayBuffer;
 	if (SharedConstructor !== undefined) {
-		const length = value.byteLength;
-		const out = new SharedConstructor(length);
+		const out = new SharedConstructor(value.byteLength);
 		new Uint8Array(out).set(new Uint8Array(value));
 		return out;
 	}
@@ -728,9 +781,9 @@ function cloneView(
 	seen: Map<object, unknown>,
 	transfer: Set<ArrayBuffer> | undefined,
 ): ArrayBufferView {
-	let buffer = seen.get(value.buffer) as ArrayBufferLike | undefined;
+	let buffer = seen.get(value.buffer) as ArrayBuffer | SharedArrayBuffer | undefined;
 	if (buffer === undefined) {
-		buffer = cloneBuffer(value.buffer as ArrayBufferLike, transfer);
+		buffer = cloneBuffer(value.buffer as ArrayBuffer | SharedArrayBuffer, transfer);
 		seen.set(value.buffer, buffer);
 	}
 	if (value instanceof DataView) return new DataView(buffer, value.byteOffset, value.byteLength);
@@ -762,14 +815,28 @@ function cloneGeneric(
 		seen.set(value, copy);
 		return copy;
 	}
+	if (isSharedArrayBuffer(value)) {
+		const copy = cloneBuffer(value, transfer);
+		seen.set(value, copy);
+		return copy;
+	}
 	if (ArrayBuffer.isView(value)) {
 		const copy = cloneView(value, seen, transfer);
 		seen.set(value, copy);
 		return copy;
 	}
-	if (value instanceof Date) return new Date(value.getTime());
-	if (value instanceof RegExp) return new RegExp(value.source, value.flags);
-	if (value instanceof Error) return cloneError(value);
+	if (value instanceof Date) {
+		const out = new Date(value.getTime());
+		seen.set(value, out);
+		return out;
+	}
+	if (value instanceof RegExp) {
+		const out = new RegExp(value.source, value.flags);
+		out.lastIndex = value.lastIndex;
+		seen.set(value, out);
+		return out;
+	}
+	if (value instanceof Error) return cloneError(value, seen, transfer);
 	if (value instanceof Map) {
 		const out = new Map();
 		seen.set(value, out);
@@ -812,6 +879,15 @@ function cloneGeneric(
 	return out;
 }
 
+function detachBuffer(buffer: ArrayBuffer): void {
+	const movable = buffer as ArrayBuffer & {
+		transfer?: () => ArrayBuffer;
+		transferToFixedLength?: () => ArrayBuffer;
+	};
+	if (typeof movable.transfer === 'function') movable.transfer();
+	else if (typeof movable.transferToFixedLength === 'function') movable.transferToFixedLength();
+}
+
 /** The structuredClone operation, in TypeScript for the native host. */
 export function cloneValue<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T {
 	const transfer = options?.transfer;
@@ -824,5 +900,10 @@ export function cloneValue<T>(value: T, options?: { transfer?: ArrayBuffer[] }):
 			set.add(buffer);
 		}
 	}
-	return cloneGeneric(value, new Map(), set) as T;
+	const cloned = cloneGeneric(value, new Map(), set) as T;
+	if (set !== undefined) {
+		for (const buffer of set) detachBuffer(buffer);
+		set.clear();
+	}
+	return cloned;
 }

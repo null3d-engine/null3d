@@ -2,6 +2,8 @@
 // URL classes. The web side uses the browser's own classes, so this file is only loaded for the
 // native path and its tests.
 
+import { utf8Codec } from './helpers.ts';
+
 const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 	http: '80',
 	https: '443',
@@ -10,20 +12,210 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 };
 const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'file']);
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const HEX = '0123456789ABCDEF';
 
-function decodeComponent(text: string): string {
-	const spaced = text.replace(/\+/g, ' ');
-	try {
-		return decodeURIComponent(spaced);
-	} catch {
-		return spaced;
-	}
+function hexByte(byte: number): string {
+	return `%${HEX[(byte >> 4) & 15]}${HEX[byte & 15]}`;
 }
 
-function encodeComponent(text: string): string {
-	return encodeURIComponent(text)
-		.replace(/%20/g, '+')
-		.replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+function isAsciiAlphaNumeric(code: number): boolean {
+	return (
+		(code >= 0x30 && code <= 0x39) ||
+		(code >= 0x41 && code <= 0x5a) ||
+		(code >= 0x61 && code <= 0x7a)
+	);
+}
+
+function utf8Bytes(code: number): number[] {
+	if (code < 0x80) return [code];
+	if (code < 0x800) return [0xc0 | (code >> 6), 0x80 | (code & 0x3f)];
+	if (code < 0x10000)
+		return [0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f)];
+	return [
+		0xf0 | (code >> 18),
+		0x80 | ((code >> 12) & 0x3f),
+		0x80 | ((code >> 6) & 0x3f),
+		0x80 | (code & 0x3f),
+	];
+}
+
+function percentEncodeCodePoint(
+	rawCode: number,
+	allowed: (code: number) => boolean,
+	out: string[],
+): void {
+	const code = rawCode >= 0xd800 && rawCode <= 0xdfff ? 0xfffd : rawCode;
+	if (allowed(code)) {
+		out.push(String.fromCodePoint(code));
+		return;
+	}
+	for (const byte of utf8Bytes(code)) out.push(hexByte(byte));
+}
+
+/** The application/x-www-form-urlencoded serializer's percent-encode set. */
+function encodeFormComponent(text: string): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		if (code === 0x20) {
+			out.push('+');
+			continue;
+		}
+		percentEncodeCodePoint(
+			code,
+			(value) =>
+				isAsciiAlphaNumeric(value) ||
+				value === 0x2a ||
+				value === 0x2d ||
+				value === 0x2e ||
+				value === 0x5f,
+			out,
+		);
+	}
+	return out.join('');
+}
+
+function decodeFormComponent(text: string): string {
+	let out = '';
+	let bytes: number[] = [];
+	const flush = () => {
+		if (bytes.length === 0) return;
+		out += utf8Codec.decode(Uint8Array.from(bytes), false);
+		bytes = [];
+	};
+	for (let i = 0; i < text.length; i++) {
+		const char = text.charCodeAt(i);
+		if (char === 0x2b) {
+			flush();
+			out += ' ';
+			continue;
+		}
+		if (
+			char === 0x25 &&
+			i + 2 < text.length &&
+			/[0-9A-Fa-f]/.test(text.charAt(i + 1)) &&
+			/[0-9A-Fa-f]/.test(text.charAt(i + 2))
+		) {
+			bytes.push(Number.parseInt(text.slice(i + 1, i + 3), 16));
+			i += 2;
+			continue;
+		}
+		flush();
+		out += text.charAt(i);
+	}
+	flush();
+	return out;
+}
+
+function isPathAllowed(code: number): boolean {
+	return !(
+		code <= 0x1f ||
+		code > 0x7e ||
+		code === 0x20 ||
+		code === 0x22 ||
+		code === 0x23 ||
+		code === 0x3c ||
+		code === 0x3e ||
+		code === 0x3f ||
+		code === 0x60 ||
+		code === 0x7b ||
+		code === 0x7d
+	);
+}
+
+function encodePath(text: string): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		percentEncodeCodePoint(code, isPathAllowed, out);
+	}
+	return out.join('');
+}
+
+function encodeQuery(text: string, special: boolean): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		percentEncodeCodePoint(
+			code,
+			(value) =>
+				!(
+					value <= 0x1f ||
+					value > 0x7e ||
+					value === 0x20 ||
+					value === 0x22 ||
+					value === 0x23 ||
+					value === 0x3c ||
+					value === 0x3e ||
+					(special && value === 0x27)
+				),
+			out,
+		);
+	}
+	return out.join('');
+}
+
+function encodeFragment(text: string): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		percentEncodeCodePoint(
+			code,
+			(value) =>
+				!(
+					value <= 0x1f ||
+					value > 0x7e ||
+					value === 0x20 ||
+					value === 0x22 ||
+					value === 0x3c ||
+					value === 0x3e ||
+					value === 0x60
+				),
+			out,
+		);
+	}
+	return out.join('');
+}
+
+function encodeUserInfo(text: string): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		percentEncodeCodePoint(
+			code,
+			(value) =>
+				!(
+					value <= 0x1f ||
+					value > 0x7e ||
+					value === 0x20 ||
+					value === 0x22 ||
+					value === 0x23 ||
+					value === 0x2f ||
+					value === 0x3a ||
+					value === 0x3b ||
+					value === 0x3c ||
+					value === 0x3d ||
+					value === 0x3e ||
+					value === 0x3f ||
+					value === 0x40 ||
+					value === 0x5b ||
+					value === 0x5c ||
+					value === 0x5d ||
+					value === 0x5e ||
+					value === 0x60 ||
+					value === 0x7b ||
+					value === 0x7c ||
+					value === 0x7d
+				),
+			out,
+		);
+	}
+	return out.join('');
 }
 
 /** The form-encoded query parameters of a URL. */
@@ -50,8 +242,8 @@ export class HostURLSearchParams {
 				if (part === '') continue;
 				const at = part.indexOf('=');
 				this.list.push([
-					decodeComponent(at < 0 ? part : part.slice(0, at)),
-					at < 0 ? '' : decodeComponent(part.slice(at + 1)),
+					decodeFormComponent(at < 0 ? part : part.slice(0, at)),
+					at < 0 ? '' : decodeFormComponent(part.slice(at + 1)),
 				]);
 			}
 			return;
@@ -155,7 +347,7 @@ export class HostURLSearchParams {
 
 	toString(): string {
 		return this.list
-			.map(([name, value]) => `${encodeComponent(name)}=${encodeComponent(value)}`)
+			.map(([name, value]) => `${encodeFormComponent(name)}=${encodeFormComponent(value)}`)
 			.join('&');
 	}
 }
@@ -194,10 +386,76 @@ function normalizePath(path: string): string {
 	return result;
 }
 
+function resolvePath(rawPath: string, special: boolean): string {
+	const slashed = special ? rawPath.replace(/\\/g, '/') : rawPath;
+	return encodePath(normalizePath(slashed));
+}
+
+function rawSearch(queryText: string, special: boolean): string {
+	return `?${encodeQuery(queryText, special)}`;
+}
+
+function rawHash(fragmentText: string): string {
+	return `#${encodeFragment(fragmentText)}`;
+}
+
+function parsePort(portText: string, scheme: string, original: string): string {
+	if (portText === '') return '';
+	if (!/^[0-9]+$/.test(portText)) throw new TypeError(`Invalid URL: ${original}`);
+	const value = Number(portText);
+	if (!Number.isFinite(value) || value > 65_535) throw new TypeError(`Invalid URL: ${original}`);
+	const port = String(value);
+	return DEFAULT_PORTS[scheme] === port ? '' : port;
+}
+
+function parseAuthority(authority: string, scheme: string, original: string): ParsedURL {
+	const result: ParsedURL = {
+		scheme,
+		username: '',
+		password: '',
+		host: '',
+		hostname: '',
+		port: '',
+		pathname: '',
+		search: '',
+		hash: '',
+	};
+	let hostPart = authority;
+	const at = authority.lastIndexOf('@');
+	if (at >= 0) {
+		const credentials = authority.slice(0, at);
+		hostPart = authority.slice(at + 1);
+		const colon = credentials.indexOf(':');
+		result.username = encodeUserInfo(colon < 0 ? credentials : credentials.slice(0, colon));
+		result.password = colon < 0 ? '' : encodeUserInfo(credentials.slice(colon + 1));
+	}
+	if (hostPart.startsWith('[')) {
+		const close = hostPart.indexOf(']');
+		if (close < 0) throw new TypeError(`Invalid URL: ${original}`);
+		const address = hostPart.slice(0, close + 1).toLowerCase();
+		const rest = hostPart.slice(close + 1);
+		if (rest !== '' && !rest.startsWith(':')) throw new TypeError(`Invalid URL: ${original}`);
+		result.hostname = address;
+		result.port = rest === '' ? '' : parsePort(rest.slice(1), scheme, original);
+		result.host = result.port === '' ? result.hostname : `${result.hostname}:${result.port}`;
+		return result;
+	}
+	const colon = hostPart.lastIndexOf(':');
+	if (colon >= 0) {
+		result.hostname = hostPart.slice(0, colon).toLowerCase();
+		result.port = parsePort(hostPart.slice(colon + 1), scheme, original);
+	} else {
+		result.hostname = hostPart.toLowerCase();
+	}
+	result.host = result.port === '' ? result.hostname : `${result.hostname}:${result.port}`;
+	return result;
+}
+
 function parseAbsolute(text: string): ParsedURL {
 	const match = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/s.exec(text);
 	if (!match) throw new TypeError(`Invalid URL: ${text}`);
 	const scheme = (match[1] as string).toLowerCase();
+	const special = SPECIAL_SCHEMES.has(scheme);
 	let rest = match[2] as string;
 	const parsed: ParsedURL = {
 		scheme,
@@ -212,52 +470,36 @@ function parseAbsolute(text: string): ParsedURL {
 	};
 	const hashAt = rest.indexOf('#');
 	if (hashAt >= 0) {
-		parsed.hash = rest.slice(hashAt);
+		parsed.hash = rawHash(rest.slice(hashAt + 1));
 		rest = rest.slice(0, hashAt);
 	}
 	const queryAt = rest.indexOf('?');
 	if (queryAt >= 0) {
-		parsed.search = rest.slice(queryAt);
+		parsed.search = rawSearch(rest.slice(queryAt + 1), special);
 		rest = rest.slice(0, queryAt);
 	}
-	if (SPECIAL_SCHEMES.has(scheme) && !rest.startsWith('//')) {
-		rest = `//${rest}`;
-	}
+	if (special && !rest.startsWith('//')) rest = `//${rest}`;
 	if (rest.startsWith('//')) {
 		rest = rest.slice(2);
-		const slash = rest.indexOf('/');
+		const slash = special ? rest.search(/[/\\]/) : rest.indexOf('/');
 		const authority = slash < 0 ? rest : rest.slice(0, slash);
 		const path = slash < 0 ? '/' : rest.slice(slash);
-		parsed.pathname = normalizePath(path);
-		const at = authority.lastIndexOf('@');
-		let hostPart = authority;
-		if (at >= 0) {
-			const credentials = authority.slice(0, at);
-			hostPart = authority.slice(at + 1);
-			const colon = credentials.indexOf(':');
-			parsed.username = colon < 0 ? credentials : credentials.slice(0, colon);
-			parsed.password = colon < 0 ? '' : credentials.slice(colon + 1);
-		}
-		const hostColon = hostPart.lastIndexOf(':');
-		if (hostColon > 0 && !hostPart.startsWith('[')) {
-			parsed.hostname = hostPart.slice(0, hostColon).toLowerCase();
-			parsed.port = hostPart.slice(hostColon + 1);
-		} else {
-			parsed.hostname = hostPart.toLowerCase();
-		}
-		if (parsed.port === DEFAULT_PORTS[scheme]) parsed.port = '';
-		parsed.host = parsed.port === '' ? parsed.hostname : `${parsed.hostname}:${parsed.port}`;
-		return parsed;
+		const base = parseAuthority(authority, scheme, text);
+		base.pathname = resolvePath(path, special);
+		base.search = parsed.search;
+		base.hash = parsed.hash;
+		return base;
 	}
-	parsed.pathname = rest === '' ? '' : rest;
+	parsed.pathname = encodePath(rest);
 	return parsed;
 }
 
 function serialize(parts: ParsedURL): string {
-	const authority =
-		parts.host === ''
+	const credentials =
+		parts.username === '' && parts.password === ''
 			? ''
-			: `${parts.username === '' && parts.password === '' ? '' : `${parts.username}${parts.password === '' ? '' : `:${parts.password}`}@`}${parts.host}`;
+			: `${parts.username}${parts.password === '' ? '' : `:${parts.password}`}@`;
+	const authority = parts.host === '' ? '' : `${credentials}${parts.host}`;
 	const prefix = SPECIAL_SCHEMES.has(parts.scheme) || authority !== '' ? `//${authority}` : '';
 	const pathname =
 		SPECIAL_SCHEMES.has(parts.scheme) && parts.pathname === '' ? '/' : parts.pathname;
@@ -319,16 +561,21 @@ export class HostURL {
 	}
 
 	set pathname(value: string) {
-		this.parts.pathname = normalizePath(String(value));
+		this.parts.pathname = resolvePath(String(value), SPECIAL_SCHEMES.has(this.parts.scheme));
 	}
 
 	get search(): string {
-		return this.parts.search;
+		return this.parts.search === '?' ? '' : this.parts.search;
 	}
 
 	set search(value: string) {
 		const text = String(value);
-		this.parts.search = text === '' || text === '?' ? '' : text.startsWith('?') ? text : `?${text}`;
+		if (text === '') {
+			this.parts.search = '';
+		} else {
+			const query = text.startsWith('?') ? text.slice(1) : text;
+			this.parts.search = rawSearch(query, SPECIAL_SCHEMES.has(this.parts.scheme));
+		}
 		this.params = this.makeParams();
 	}
 
@@ -337,12 +584,16 @@ export class HostURL {
 	}
 
 	get hash(): string {
-		return this.parts.hash;
+		return this.parts.hash === '#' ? '' : this.parts.hash;
 	}
 
 	set hash(value: string) {
 		const text = String(value);
-		this.parts.hash = text === '' || text === '#' ? '' : text.startsWith('#') ? text : `#${text}`;
+		if (text === '') this.parts.hash = '';
+		else {
+			const fragment = text.startsWith('#') ? text.slice(1) : text;
+			this.parts.hash = rawHash(fragment);
+		}
 	}
 
 	get href(): string {
@@ -374,30 +625,39 @@ export class HostURL {
 
 function resolveRelative(input: string, baseText: string): ParsedURL {
 	const base = parseAbsolute(baseText);
+	const special = SPECIAL_SCHEMES.has(base.scheme);
 	let rest = input;
-	const hashAt = rest.indexOf('#');
 	let hash = '';
+	let hashPresent = false;
+	const hashAt = rest.indexOf('#');
 	if (hashAt >= 0) {
-		hash = rest.slice(hashAt);
+		hashPresent = true;
+		hash = rawHash(rest.slice(hashAt + 1));
 		rest = rest.slice(0, hashAt);
 	}
-	const queryAt = rest.indexOf('?');
 	let search = '';
+	let queryPresent = false;
+	const queryAt = rest.indexOf('?');
 	if (queryAt >= 0) {
-		search = rest.slice(queryAt);
+		queryPresent = true;
+		search = rawSearch(rest.slice(queryAt + 1), special);
 		rest = rest.slice(0, queryAt);
 	}
 	const result: ParsedURL = { ...base, search, hash, pathname: base.pathname };
 	if (rest === '') {
-		if (queryAt < 0) result.search = base.search;
+		if (!queryPresent) result.search = base.search;
 		return result;
 	}
 	if (rest.startsWith('//')) return parseAbsolute(`${base.scheme}:${rest}${search}${hash}`);
 	if (rest.startsWith('/')) {
-		result.pathname = normalizePath(rest);
+		result.pathname = resolvePath(rest, special);
+		result.search = search;
+		result.hash = hashPresent ? hash : '';
 		return result;
 	}
 	const directory = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1) || '/';
-	result.pathname = normalizePath(`${directory}${rest}`);
+	result.pathname = resolvePath(`${directory}${rest}`, special);
+	result.search = search;
+	result.hash = hashPresent ? hash : '';
 	return result;
 }

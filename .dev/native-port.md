@@ -189,7 +189,9 @@ Three rules keep the base ready for the next platform, and each has its own chec
    macOS build, so this needs no Mac app.
 2. Engine and add-on code reaches the browser only through `packages/engine/src/host/`. A check in CI
    refuses a new use of a browser global outside it, in the add-ons as well. The sound add-on's page
-   file and its `AudioWorklet` script are its web side, and the check lists them by name.
+   file and its `AudioWorklet` script are its web side, and the check lists them by name. Until the
+   call sites move, `tools/browser-calls-baseline.json` lists the direct uses that remain, and the
+   check fails when a file adds a use beyond its entry.
 3. A platform folder holds only what that platform alone needs. Code that a second platform would
    copy moves to `native/host/`. No tool can judge this, so the reviewer of each change to
    `platforms/` does.

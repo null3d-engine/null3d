@@ -12,7 +12,7 @@
 //
 // It cannot follow a browser object through a variable or a parameter, or see a new method of an
 // object that a group already holds.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { Glob } from 'bun';
 import ts from 'typescript';
@@ -164,8 +164,8 @@ function browserGlobals(program: ts.Program): Set<string> {
 	return names;
 }
 
-/** The files that use each browser global, by the global's name. */
-function browserCalls(files: readonly string[]): Map<string, Set<string>> {
+/** The files that use each browser global, by the global's name, with each file's use count. */
+function browserCalls(files: readonly string[]): Map<string, Map<string, number>> {
 	const program = ts.createProgram([...files, WEBGPU_TYPES], {
 		target: ts.ScriptTarget.ESNext,
 		lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
@@ -178,7 +178,7 @@ function browserCalls(files: readonly string[]): Map<string, Set<string>> {
 	});
 	const checker = program.getTypeChecker();
 	const globals = browserGlobals(program);
-	const calls = new Map<string, Set<string>>();
+	const calls = new Map<string, Map<string, number>>();
 
 	/** True for a name that the browser gives: from its types, or from a file's own `declare`. */
 	const fromBrowser = (name: ts.Identifier) => {
@@ -221,9 +221,14 @@ function browserCalls(files: readonly string[]): Map<string, Set<string>> {
 	for (const file of files) {
 		const source = program.getSourceFile(file);
 		if (!source) throw new Error(`the compiler did not read ${file}`);
+		const path = relative(root, file).split(sep).join('/');
 		const add = (call: string) => {
-			const users = calls.get(call) ?? new Set();
-			calls.set(call, users.add(relative(root, file).split(sep).join('/')));
+			let users = calls.get(call);
+			if (users === undefined) {
+				users = new Map();
+				calls.set(call, users);
+			}
+			users.set(path, (users.get(path) ?? 0) + 1);
 		};
 		const visit = (node: ts.Node) => {
 			// A type names a browser object without using it. A class's base is the exception.
@@ -252,13 +257,94 @@ function area(file: string): string {
 	return top === 'packages' && name ? name : 'examples';
 }
 
+/** The engine host directory, where browser calls belong. */
+const HOST_DIR = 'packages/engine/src/host/';
+/** The named web-side files that may call browser globals directly. */
+const WEB_SIDE_FILES = new Set([
+	'packages/sound/src/page.ts',
+	'packages/sound/src/mixer-worklet.ts',
+]);
+/** The path of the baseline of direct browser calls that the migration has yet to remove. */
+const BASELINE_PATH = join(root, 'tools/browser-calls-baseline.json');
+
+type Baseline = Record<string, Record<string, number>>;
+
+function readBaseline(): Baseline {
+	try {
+		const parsed = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as unknown;
+		return parsed !== null && typeof parsed === 'object' ? (parsed as Baseline) : {};
+	} catch {
+		return {};
+	}
+}
+
+function isDirectOutsideHost(file: string): boolean {
+	return file.startsWith('packages/') && !file.startsWith(HOST_DIR) && !WEB_SIDE_FILES.has(file);
+}
+
+/** The rule-2 problems: new direct browser calls outside the host, or stale baseline entries. */
+function ruleTwoProblems(calls: Map<string, Map<string, number>>, baseline: Baseline): string[] {
+	const problems: string[] = [];
+	for (const [call, files] of calls) {
+		for (const [file, count] of files) {
+			if (!isDirectOutsideHost(file)) continue;
+			const allowed = baseline[file]?.[call] ?? 0;
+			if (count > allowed)
+				problems.push(
+					`${file} calls ${call} directly outside packages/engine/src/host/ (${count}, baseline ${allowed})`,
+				);
+		}
+	}
+	for (const [file, entries] of Object.entries(baseline)) {
+		for (const [call, allowed] of Object.entries(entries)) {
+			const count = calls.get(call)?.get(file) ?? 0;
+			if (count < allowed)
+				problems.push(
+					`the baseline lists ${file}: ${call} ${allowed}, and the file has ${count}; run bun tools/browser-calls.ts --update-baseline`,
+				);
+		}
+	}
+	return problems;
+}
+
+function baselineOf(calls: Map<string, Map<string, number>>): Baseline {
+	const baseline: Baseline = {};
+	for (const [call, files] of calls) {
+		for (const [file, count] of files) {
+			if (!isDirectOutsideHost(file)) continue;
+			let entries = baseline[file];
+			if (entries === undefined) {
+				entries = {};
+				baseline[file] = entries;
+			}
+			entries[call] = count;
+		}
+	}
+	return Object.fromEntries(
+		Object.entries(baseline)
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([file, entries]) => [
+				file,
+				Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a.localeCompare(b))),
+			]),
+	);
+}
+
 const calls = browserCalls(sourceFiles());
 const problems: string[] = [];
+
+if (process.argv.includes('--update-baseline')) {
+	writeFileSync(BASELINE_PATH, `${JSON.stringify(baselineOf(calls), null, '\t')}\n`);
+	console.log(`Wrote ${BASELINE_PATH}.`);
+	process.exit(0);
+}
 
 const grouped = new Set(Object.values(GROUPS).flat());
 for (const [name, users] of calls)
 	if (!grouped.has(name))
-		problems.push(`no group in tools/browser-calls.ts holds ${name}: ${[...users].join(', ')}`);
+		problems.push(
+			`no group in tools/browser-calls.ts holds ${name}: ${[...users.keys()].join(', ')}`,
+		);
 
 const plan = readFileSync(join(root, '.dev/native-port.md'), 'utf8');
 for (const label of Object.keys(GROUPS))
@@ -270,7 +356,7 @@ if (!process.argv.includes('--check')) {
 	console.log('| Group | Calls | Files | Where |\n| --- | --- | ---: | --- |');
 	for (const [label, names] of Object.entries(GROUPS)) {
 		const used = names.filter((name) => calls.has(name));
-		const users = new Set(used.flatMap((name) => [...(calls.get(name) ?? [])]));
+		const users = new Set(used.flatMap((name) => [...(calls.get(name)?.keys() ?? [])]));
 		const areas = new Map<string, number>();
 		for (const file of users) areas.set(area(file), (areas.get(area(file)) ?? 0) + 1);
 		const where = [...areas]
@@ -282,9 +368,11 @@ if (!process.argv.includes('--check')) {
 	}
 }
 
+problems.push(...ruleTwoProblems(calls, readBaseline()));
+
 if (problems.length > 0) {
 	console.error(
-		`A browser call needs a group and a supplier on native platforms (.dev/native-port.md, section 2.3):\n  ${problems.join('\n  ')}`,
+		`A browser call needs a group and a supplier on native platforms (.dev/native-port.md, section 2.3), or a direct use outside the host must be migrated:\n  ${problems.join('\n  ')}`,
 	);
 	process.exit(1);
 }

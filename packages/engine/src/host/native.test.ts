@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { HostBlob, HostHeaders, HostImageBitmap, HostResponse } from './helpers.ts';
+import { HostBlob, HostHeaders, HostImageBitmap, HostResponse, utf8Codec } from './helpers.ts';
 import { createNativeHost, currentHost, host, isNativeHost } from './index.ts';
 import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
@@ -359,7 +359,14 @@ describe('native assets and fetch', () => {
 			expect(await clone.text()).toBe('{"a":1}');
 			const blob = await response.blob();
 			expect(blob.size).toBe(7);
+			expect(blob.type).toBe('application/json');
 			expect(await blob.text()).toBe('{"a":1}');
+			const typed = await api
+				.createResponse('text', {
+					headers: { 'content-type': 'text/plain' },
+				})
+				.blob();
+			expect(typed.type).toBe('text/plain');
 			expect(mock.readPaths).toEqual(['assets/data.json']);
 
 			const head = await api.fetch('assets/data.json', { method: 'HEAD' });
@@ -397,6 +404,20 @@ describe('native text, copies and web-like helpers', () => {
 			expect(() => api.encodeBase64('€')).toThrow(/Latin1/);
 			expect(() => api.decodeBase64('a')).toThrow(/encoded/);
 			expect(() => api.decodeBase64('**')).toThrow(/encoded/);
+			for (const invalid of ['AB=', 'AA=A', 'YQ=', '====', 'A']) {
+				let error: Error | undefined;
+				try {
+					api.decodeBase64(invalid);
+				} catch (failure) {
+					error = failure as Error;
+				}
+				expect(error?.name).toBe('InvalidCharacterError');
+				expect(() => api.decodeBase64(invalid)).toThrow(/encoded/);
+			}
+			const valid = 'hello world!';
+			const encodedValid = api.encodeBase64(valid);
+			expect(api.decodeBase64(encodedValid)).toBe(valid);
+			expect(api.decodeBase64(encodedValid)).toBe(globalThis.atob(encodedValid));
 		});
 	});
 
@@ -437,10 +458,46 @@ describe('native text, copies and web-like helpers', () => {
 			const transfer = new Uint8Array([9, 8, 7]).buffer;
 			const moved = api.clone({ buffer: transfer }, { transfer: [transfer] });
 			expect([...new Uint8Array(moved.buffer)]).toEqual([9, 8, 7]);
+			expect(transfer.byteLength).toBe(0);
 			expect(() => api.clone({ fn: () => 1 })).toThrow(/clon/i);
 			expect(() => api.clone({ buffer: transfer }, { transfer: [transfer, transfer] })).toThrow(
 				/more than once/,
 			);
+
+			const cyclic = new TypeError('bad');
+			cyclic.cause = cyclic;
+			const clonedCyclic = api.clone(cyclic);
+			expect(clonedCyclic).toBeInstanceOf(TypeError);
+			expect(clonedCyclic.cause).toBe(clonedCyclic);
+
+			const repeatedDate = new Date(123);
+			const repeatedRegex = /ab+c/gi;
+			const repeatedError = new RangeError('range');
+			const repeated = api.clone({
+				firstDate: repeatedDate,
+				secondDate: repeatedDate,
+				firstRegex: repeatedRegex,
+				secondRegex: repeatedRegex,
+				firstError: repeatedError,
+				secondError: repeatedError,
+			});
+			expect(repeated.firstDate).not.toBe(repeatedDate);
+			expect(repeated.firstDate).toBe(repeated.secondDate);
+			expect(repeated.firstRegex).not.toBe(repeatedRegex);
+			expect(repeated.firstRegex).toBe(repeated.secondRegex);
+			expect(repeated.firstError).not.toBe(repeatedError);
+			expect(repeated.firstError).toBe(repeated.secondError);
+
+			const sharedBuffer = new SharedArrayBuffer(4);
+			new Uint8Array(sharedBuffer).set([1, 2, 3, 4]);
+			const sharedCopy = api.clone(sharedBuffer);
+			expect(sharedCopy).toBeInstanceOf(SharedArrayBuffer);
+			expect(sharedCopy).not.toBe(sharedBuffer);
+			expect([...new Uint8Array(sharedCopy)]).toEqual([1, 2, 3, 4]);
+
+			const unused = new Uint8Array([5, 6]).buffer;
+			expect(api.clone({ value: 1 }, { transfer: [unused] })).toEqual({ value: 1 });
+			expect(unused.byteLength).toBe(0);
 		});
 	});
 
@@ -459,8 +516,12 @@ describe('native text, copies and web-like helpers', () => {
 			expect(slice.type).toBe('');
 			expect(await api.createBlob([blob.slice(0, 1)]).text()).toBe('h');
 
-			const headers = api.createHeaders('Content-Type: application/json\nX-A: 1');
+			const headers = api.createHeaders([
+				['Content-Type', 'application/json'],
+				['X-A', '1'],
+			]);
 			expect(headers).toBeInstanceOf(HostHeaders);
+			expect(() => api.createHeaders('X-A: 1' as never)).toThrow(TypeError);
 			expect(headers.get('content-type')).toBe('application/json');
 			headers.append('x-a', '2');
 			expect(headers.get('X-A')).toBe('1, 2');
@@ -914,7 +975,7 @@ describe('native helpers exported directly', () => {
 	it('constructs HostURL, HostHeaders, HostBlob, HostResponse and HostImageBitmap', async () => {
 		await withMock(async (_mock, api) => {
 			const url = new HostURL('/a b', 'https://example.com');
-			expect(url.pathname).toBe('/a b');
+			expect(url.pathname).toBe('/a%20b');
 			expect(new HostURLSearchParams({ a: '1' }).get('a')).toBe('1');
 			const headers = new HostHeaders({ A: '1' });
 			headers.set('b', '2');
@@ -1105,5 +1166,126 @@ describe('native canvas', () => {
 			},
 			{ createCanvasContext: () => ({}) as never },
 		);
+	});
+});
+
+describe('native helper fidelity against browser classes', () => {
+	it('decodes UTF-8 replacement sequences like TextDecoder', () => {
+		const cases = [
+			[0xe0, 0x80, 0x80],
+			[0xe2, 0x82],
+			[0xe2, 0x28, 0xa1],
+			[0xed, 0xa0, 0x80],
+			[0xf0, 0x9f, 0x98],
+			[0xf5, 0x80],
+			[0xc2, 0x41],
+		];
+		const decoder = new TextDecoder('utf-8', { fatal: false });
+		for (const bytes of cases) {
+			const input = new Uint8Array(bytes);
+			expect(utf8Codec.decode(input)).toBe(decoder.decode(input));
+		}
+		for (const bytes of cases) {
+			expect(() => utf8Codec.decode(new Uint8Array(bytes), true)).toThrow(TypeError);
+		}
+	});
+
+	it('matches URL and URLSearchParams on encoding, IPv6, ports and empty queries', async () => {
+		await withMock(async (_mock, api) => {
+			const compare = (input: string, base?: string) => {
+				const ours = api.url(input, base) as unknown as HostURL;
+				const browser = base === undefined ? new URL(input) : new URL(input, base);
+				expect(ours.href, input).toBe(browser.href);
+				expect(ours.pathname, input).toBe(browser.pathname);
+				expect(ours.search, input).toBe(browser.search);
+				expect(ours.hash, input).toBe(browser.hash);
+				expect(ours.hostname, input).toBe(browser.hostname);
+				expect(ours.port, input).toBe(browser.port);
+				expect(ours.host, input).toBe(browser.host);
+				expect(ours.origin, input).toBe(browser.origin);
+			};
+			for (const input of [
+				'https://example.com/a b',
+				'https://example.com/é',
+				'https://example.com/?',
+				'https://example.com/#',
+				'https://example.com/a b?x=a b&y=é#h h',
+				'https://example.com/a%20b',
+				'https://example.com/%zz',
+				'https://example.com/a/./b/../c',
+				"https://example.com/é?q=! +~*()'",
+				'https://user name:pa ss@example.com/p',
+				'https://[::1]:8080/p',
+				'https://example.com:443/p',
+				'https://example.com:080/p',
+				'https://example.com:0/p',
+				'https://example.com/a\\b',
+				"https://example.com/a'b*c!d(e)f~g",
+				'https://example.com/?a=1?b',
+				'https://example.com/#a b',
+				'https://example.com/a\uD800',
+			])
+				compare(input);
+			compare('a b/é?x y#z z', 'https://example.com/dir/page');
+			compare('/a b', 'https://example.com');
+			compare('', 'https://x/dir/p?old#old');
+			compare('?q', 'https://x/dir/p?old#old');
+			compare('#f', 'https://x/dir/p?old#old');
+			expect(() => api.url('https://example.com:abc/p')).toThrow(TypeError);
+			expect(() => api.url('https://example.com:65536/p')).toThrow(TypeError);
+			expect(() => api.url('https://[::1/p')).toThrow(TypeError);
+
+			const ours = api.url('https://x/p') as unknown as HostURL;
+			ours.search = 'a b~';
+			expect(ours.href).toBe('https://x/p?a%20b~');
+			ours.hash = 'a b~';
+			expect(ours.href).toBe('https://x/p?a%20b~#a%20b~');
+			ours.pathname = 'a b/é?x';
+			expect(ours.href).toBe('https://x/a%20b/%C3%A9%3Fx?a%20b~#a%20b~');
+
+			const paramStrings = [
+				"! +~*()'=",
+				'?a=1&a=2&b=hi+there',
+				'a=%E0%80%80&b=%ZZ&c=%2B+%20',
+				'x=1&&y=2&',
+				'empty=&noequals',
+			];
+			for (const input of paramStrings) {
+				const oursParams = api.urlSearchParams(input) as unknown as HostURLSearchParams;
+				const browserParams = new URLSearchParams(input);
+				expect(oursParams.toString(), input).toBe(browserParams.toString());
+				for (const key of ['a', 'b', 'c', 'x', 'y', 'empty', 'noequals']) {
+					expect(oursParams.get(key), `${input} ${key}`).toBe(browserParams.get(key));
+				}
+			}
+			const appended = new HostURLSearchParams();
+			const browserAppended = new URLSearchParams();
+			for (const [name, value] of [
+				["! +~*()'", ''],
+				['~*', '! +~*()'],
+				['space', 'a b'],
+			] as const) {
+				appended.append(name, value);
+				browserAppended.append(name, value);
+			}
+			expect(appended.toString()).toBe(browserAppended.toString());
+		});
+	});
+
+	it('rejects a Headers string initializer as the browser does', async () => {
+		await withMock(async (_mock, api) => {
+			expect(() => api.createHeaders('X-A: 1' as never)).toThrow(TypeError);
+			let browserThrew = false;
+			try {
+				new Headers('X-A: 1' as never);
+			} catch {
+				browserThrew = true;
+			}
+			expect(browserThrew).toBe(true);
+			const headers = api.createHeaders({ 'X-A': '1', 'Content-Type': 'text/plain' });
+			const browserHeaders = new Headers({ 'X-A': '1', 'Content-Type': 'text/plain' });
+			expect(headers.get('x-a')).toBe(browserHeaders.get('x-a'));
+			expect(headers.get('content-type')).toBe(browserHeaders.get('content-type'));
+		});
 	});
 });
