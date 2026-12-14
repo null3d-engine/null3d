@@ -68,7 +68,7 @@ compared with the reference, with one change at a time:
 | --- | ---: | --- |
 | The page's screen while it is recorded | 0.230% | Passes |
 | A second load of the page | 0.201% | Passes |
-| The page with the Mac's whole GPU | 0.256% | Passes |
+| The page with the computer's whole GPU | 0.256% | Passes |
 | The page's own read-back of the held frame | 7.415% | Refused, 2 tiles with a mean of 1.09 |
 
 So the recorder and the limited GPU do not cause the last difference. The read-back is another draw,
@@ -90,7 +90,7 @@ error: use of undeclared identifier '_10'
 Dawn then loses the device, so this emulator GPU draws nothing from the unchanged record. The app
 replaces that one `atomicLoad` with an `atomicAdd` of zero, which reads the same value.
 
-- **The picture does not depend on it.** On the Mac, the record with a fixed order gives the same
+- **The picture does not depend on it.** On macOS, the record with a fixed order gives the same
   bytes with the change and without it.
 - **It stays off on phones.** The app makes the change only when the GPU's vendor is `apple`. On
   SwiftShader it made none.
@@ -101,7 +101,7 @@ replaces that one `atomicLoad` with an `atomicAdd` of zero, which reads the same
 
 An earlier form of the app wrote `"ok": true` when there was no validation error and the counts were
 equal. It did not cover the picture. The log showed 0.542% of pixels more than 16 levels away, because
-the app compared SwiftShader's picture with one from the Mac's GPU. Against Chrome on SwiftShader, that
+the app compared SwiftShader's picture with one from the computer's GPU. Against Chrome on SwiftShader, that
 share is 0.002%.
 
 The app no longer judges anything. It writes the number of validation errors, whether the counts are
@@ -126,7 +126,7 @@ and the runner never counts it:
 | Mac program | None, byte for byte |
 | Emulator, the computer's GPU, earlier record | 0.001% of pixels, by 1 level |
 
-So the order explains the whole difference between Chrome and the Mac program.
+So the order explains the whole difference between Chrome and the program on macOS.
 
 ## What the record needs
 
@@ -179,7 +179,7 @@ the record has none.
 | 16 | The limits of the claim are at the top of this note |
 | 17 | The commands are below. A new recording has the same uploads and the same shaders. Their order can differ, so the hash of its calls differs |
 
-`web/prove.mjs` runs the cases of rows 2, 5 to 9 and 12 on the Mac program, and judges errors, counts
+`web/prove.mjs` runs the cases of rows 2, 5 to 9 and 12 on the program on macOS, and judges errors, counts
 and picture apart. All 19 checks give the right answer. `web/broken.mjs` writes the broken records for
 another device. No broken record has run on Android.
 
@@ -214,7 +214,7 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   and engine build. None exists. Without it the runner rejects the picture as not judged.
 - **Galaxy S24 limits.** Chrome has no WebGPU there. `web/limits.mjs` sets each tile's limits from the
   difference between the emulator's and the Pixel 9's pictures, with half as much again. It has only
-  been tried on two pictures from the Mac's GPU. Write the file before the S24 run, and run the
+  been tried on two pictures from this computer's GPU. Write the file before the S24 run, and run the
   controls with it.
 - **The picture file.** The runner asks Appium to copy it out of the phone. Neither a cloud phone nor a
   local Appium server has tried it. The judge of the file works on the emulator's files.

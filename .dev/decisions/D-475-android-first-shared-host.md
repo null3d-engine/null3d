@@ -17,7 +17,7 @@ needs, and one null3D project must build for the web and for each native platfor
 
 ## Data
 
-| Measure | Android | iOS | Mac |
+| Measure | Android | iOS | macOS |
 | --- | --- | --- | --- |
 | Dawn, pinned release | Prebuilt, Vulkan | Prebuilt, Metal | Prebuilt, Metal |
 | JavaScript JIT in an app | Yes | No | Yes, with the `allow-jit` entitlement |
@@ -27,7 +27,7 @@ needs, and one null3D project must build for the web and for each native platfor
 
 How the data was produced: the Android and iOS rows come from the spikes in
 [Native H2 benchmarks](../native-h2-bench.md), and the notes under `bench/native-h2/notes/` name each
-run. The Mac column comes from small test programs on an M5 Max with macOS 26.7. They loaded the
+run. The macOS column comes from small test programs on an M5 Max with macOS 26.7. They loaded the
 system's JavaScriptCore, and compiled the engine's threaded WebAssembly core in it without running
 it. One typed-array loop took about 490 ms without the entitlement and 13 ms with it.
 
