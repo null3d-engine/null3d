@@ -142,8 +142,21 @@ bool ValidateImageDimensions(uint32_t width, uint32_t height, std::string* error
 	return true;
 }
 
-ImageDecodePool::ImageDecodePool(size_t workers, uint64_t max_pending_bytes)
-	: max_pending_bytes_(max_pending_bytes) {
+bool ValidateImagePreflightDimensions(uint32_t width, uint32_t height, std::string* error) {
+	if (width == 0 || height == 0) {
+		SetError(error, "the image has no pixels");
+		return false;
+	}
+	if (width > kMaxImageSide || height > kMaxImageSide ||
+		static_cast<uint64_t>(width) * height > kMaxImagePixels) {
+		SetError(error, "the image header dimensions are too large to decode");
+		return false;
+	}
+	return true;
+}
+
+ImageDecodePool::ImageDecodePool(size_t workers, uint64_t max_bytes)
+	: max_bytes_(max_bytes) {
 	for (size_t i = 0; i < workers; i++) {
 		workers_.emplace_back([this] { Worker(); });
 	}
@@ -157,13 +170,27 @@ bool ImageDecodePool::Submit(uint64_t input_bytes, std::function<void()> task) {
 	if (!task) return false;
 	std::lock_guard<std::mutex> lock(mutex_);
 	if (stopping_) return false;
-	if (input_bytes > max_pending_bytes_ || pending_bytes_ > max_pending_bytes_ - input_bytes) {
+	if (input_bytes > max_bytes_ || used_bytes_ > max_bytes_ - input_bytes) {
 		return false;
 	}
-	pending_bytes_ += input_bytes;
+	used_bytes_ += input_bytes;
 	queue_.push_back({input_bytes, std::move(task)});
 	condition_.notify_one();
 	return true;
+}
+
+bool ImageDecodePool::TryReserve(uint64_t bytes) {
+	if (bytes == 0) return true;
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (bytes > max_bytes_ || used_bytes_ > max_bytes_ - bytes) return false;
+	used_bytes_ += bytes;
+	return true;
+}
+
+void ImageDecodePool::Release(uint64_t bytes) {
+	if (bytes == 0) return;
+	std::lock_guard<std::mutex> lock(mutex_);
+	used_bytes_ = bytes > used_bytes_ ? 0 : used_bytes_ - bytes;
 }
 
 void ImageDecodePool::Shutdown() {
@@ -191,13 +218,38 @@ void ImageDecodePool::Worker() {
 			}
 			work = std::move(queue_.front());
 			queue_.pop_front();
-			pending_bytes_ -= work.input_bytes;
 		}
 		try {
 			work.run();
 		} catch (...) {
 		}
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			used_bytes_ = work.input_bytes > used_bytes_ ? 0 : used_bytes_ - work.input_bytes;
+		}
 	}
+}
+
+ImageDecodeReservation::~ImageDecodeReservation() {
+	Release();
+}
+
+bool ImageDecodeReservation::Reserve(ImageDecodePool* pool, uint64_t pixels) {
+	Release();
+	if (pool == nullptr) return false;
+	constexpr uint64_t kBytesPerPixel = 8;
+	if (pixels > std::numeric_limits<uint64_t>::max() / kBytesPerPixel) return false;
+	const uint64_t bytes = pixels * kBytesPerPixel;
+	if (!pool->TryReserve(bytes)) return false;
+	pool_ = pool;
+	bytes_ = bytes;
+	return true;
+}
+
+void ImageDecodeReservation::Release() {
+	if (pool_ != nullptr && bytes_ != 0) pool_->Release(bytes_);
+	pool_ = nullptr;
+	bytes_ = 0;
 }
 
 bool ApplyImageDecodeOptions(

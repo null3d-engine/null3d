@@ -735,7 +735,8 @@ JSValueRef HostDecodeImage(
 				JSObjectRef promise =
 					JSObjectMakeDeferredPromise(context, &resolve, &reject, exception);
 				if (promise != nullptr && reject != nullptr) {
-					JSValueRef argument = MakeJsError(context, "the image data is too large");
+					JSValueRef argument =
+						MakeJsError(context, "the image input exceeds the host byte limit");
 					JSObjectCallAsFunction(context, reject, nullptr, 1, &argument, nullptr);
 					return promise;
 				}

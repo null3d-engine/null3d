@@ -1725,9 +1725,12 @@ async function runHostHookTests() {
 	);
 	await expectRejects(
 		host.decodeImage(host.readAsset('fixtures/images/bomb.png'), {}),
-		'too large',
+		'header dimensions',
 	);
-	await expectRejects(host.decodeImage(new ArrayBuffer(64 * 1024 * 1024 + 1), {}), 'too large');
+	await expectRejects(
+		host.decodeImage(new ArrayBuffer(64 * 1024 * 1024 + 1), {}),
+		'host byte limit',
+	);
 	const concurrent = await Promise.all(
 		Array.from({ length: 4 }, () => host.decodeImage(patternPng, {})),
 	);

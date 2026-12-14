@@ -493,7 +493,7 @@ bool ClearException(JNIEnv* env) {
 
 bool DecodeWithAndroid(
 	JNIEnv* env, std::vector<uint8_t> bytes, ImageDecodeOptions options,
-	DecodedImage* out, std::string* error) {
+	ImageDecodePool* pool, DecodedImage* out, std::string* error) {
 	if (bytes.empty()) {
 		*error = "the image data is empty";
 		return false;
@@ -620,51 +620,95 @@ bool DecodeWithAndroid(
 		*error = "the image has no pixels";
 		return false;
 	}
-	if (!ValidateImageDimensions(
+	if (!ValidateImagePreflightDimensions(
 			static_cast<uint32_t>(source_width), static_cast<uint32_t>(source_height), error)) {
 		return false;
 	}
-	if (options.color_space_conversion == ColorSpaceConversion::Default) {
+	ImageDecodeReservation reservation;
+	const uint64_t source_pixels =
+		static_cast<uint64_t>(source_width) * static_cast<uint64_t>(source_height);
+	if (!reservation.Reserve(pool, source_pixels)) {
+		*error = kImageDecodeBusyError;
+		return false;
+	}
+	uint32_t orientation = 1;
+	if (options.image_orientation == ImageOrientation::FromImage) {
 		ClearException(env);
-		LocalRef<jclass> color_space_class(env, env->FindClass("android/graphics/ColorSpace"));
-		if (color_space_class.value == nullptr || ClearException(env)) {
+		LocalRef<jclass> stream_class(env, env->FindClass("java/io/ByteArrayInputStream"));
+		if (stream_class.value == nullptr || ClearException(env)) {
 			ClearException(env);
-			color_space_class.Reset();
+			stream_class.Reset();
 		}
-		ClearException(env);
-		LocalRef<jclass> named_class(env, env->FindClass("android/graphics/ColorSpace$Named"));
-		if (named_class.value == nullptr || ClearException(env)) {
+		LocalRef<jclass> exif_class(env, env->FindClass("android/media/ExifInterface"));
+		if (exif_class.value == nullptr || ClearException(env)) {
 			ClearException(env);
-			named_class.Reset();
+			exif_class.Reset();
 		}
-		if (color_space_class.value != nullptr && named_class.value != nullptr) {
-			jfieldID srgb_field = env->GetStaticFieldID(
-				named_class.value, "SRGB", "Landroid/graphics/ColorSpace$Named;");
-			if (srgb_field == nullptr || ClearException(env)) {
+		if (stream_class.value == nullptr || exif_class.value == nullptr) {
+			ClearException(env);
+		} else {
+			jmethodID stream_ctor = env->GetMethodID(stream_class.value, "<init>", "([B)V");
+			jmethodID exif_ctor = env->GetMethodID(
+				exif_class.value, "<init>", "(Ljava/io/InputStream;)V");
+			if (stream_ctor == nullptr || exif_ctor == nullptr || ClearException(env)) {
 				ClearException(env);
 			} else {
-				jmethodID get_method = env->GetStaticMethodID(
-					color_space_class.value, "get",
-					"(Landroid/graphics/ColorSpace$Named;)Landroid/graphics/ColorSpace;");
-				if (get_method == nullptr || ClearException(env)) {
+				LocalRef<jobject> stream(
+					env, env->NewObject(stream_class.value, stream_ctor, byte_array.value));
+				LocalRef<jobject> exif(env, nullptr);
+				if (stream.value != nullptr && !ClearException(env)) {
+					exif.value = env->NewObject(exif_class.value, exif_ctor, stream.value);
 					ClearException(env);
-				} else {
-					LocalRef<jobject> named_srgb(
-						env, env->GetStaticObjectField(named_class.value, srgb_field));
-					if (named_srgb.value != nullptr && !ClearException(env)) {
-						LocalRef<jobject> srgb(
-							env, env->CallStaticObjectMethod(
-									 color_space_class.value, get_method, named_srgb.value));
-						if (srgb.value != nullptr && !ClearException(env)) {
-							env->SetObjectField(bitmap_options.value, color_space_field, srgb.value);
-							ClearException(env);
+				}
+				if (exif.value != nullptr) {
+					jmethodID attribute_method = env->GetMethodID(
+						exif_class.value, "getAttributeInt", "(Ljava/lang/String;I)I");
+					jfieldID tag_field = env->GetStaticFieldID(
+						exif_class.value, "TAG_ORIENTATION", "Ljava/lang/String;");
+					if (attribute_method != nullptr && tag_field != nullptr &&
+						!ClearException(env)) {
+						LocalRef<jstring> tag(env, static_cast<jstring>(
+							env->GetStaticObjectField(exif_class.value, tag_field)));
+						if (tag.value != nullptr && !ClearException(env)) {
+							const jint tag_value =
+								env->CallIntMethod(exif.value, attribute_method, tag.value, 1);
+							if (!ClearException(env) && tag_value >= 1 && tag_value <= 8) {
+								orientation = static_cast<uint32_t>(tag_value);
+							}
 						}
 					}
-					ClearException(env);
 				}
 			}
 		}
 		ClearException(env);
+	}
+	if (options.color_space_conversion == ColorSpaceConversion::Default) {
+		const auto fail_color_space = [&]() {
+			ClearException(env);
+			*error = "the image decoder cannot set the sRGB color space";
+			return false;
+		};
+		ClearException(env);
+		LocalRef<jclass> color_space_class(env, env->FindClass("android/graphics/ColorSpace"));
+		if (color_space_class.value == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jclass> named_class(env, env->FindClass("android/graphics/ColorSpace$Named"));
+		if (named_class.value == nullptr || ClearException(env)) return fail_color_space();
+		jfieldID srgb_field = env->GetStaticFieldID(
+			named_class.value, "SRGB", "Landroid/graphics/ColorSpace$Named;");
+		if (srgb_field == nullptr || ClearException(env)) return fail_color_space();
+		jmethodID get_method = env->GetStaticMethodID(
+			color_space_class.value, "get",
+			"(Landroid/graphics/ColorSpace$Named;)Landroid/graphics/ColorSpace;");
+		if (get_method == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jobject> named_srgb(
+			env, env->GetStaticObjectField(named_class.value, srgb_field));
+		if (named_srgb.value == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jobject> srgb(
+			env, env->CallStaticObjectMethod(
+					 color_space_class.value, get_method, named_srgb.value));
+		if (srgb.value == nullptr || ClearException(env)) return fail_color_space();
+		env->SetObjectField(bitmap_options.value, color_space_field, srgb.value);
+		if (ClearException(env)) return fail_color_space();
 	}
 	env->SetBooleanField(bitmap_options.value, just_bounds_field, JNI_FALSE);
 	LocalRef<jobject> bitmap(env, env->CallStaticObjectMethod(
@@ -675,6 +719,7 @@ bool DecodeWithAndroid(
 		*error = "the image could not be decoded";
 		return false;
 	}
+	byte_array.Reset();
 	options_class.Reset();
 	config_class.Reset();
 	argb_config.Reset();
@@ -709,117 +754,58 @@ bool DecodeWithAndroid(
 		*error = "the image decoder changed the image size";
 		return false;
 	}
-	const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
-	LocalRef<jintArray> argb(env, env->NewIntArray(static_cast<jsize>(count)));
-	if (argb.value == nullptr || ClearException(env)) {
+	const size_t row_count = static_cast<size_t>(height);
+	const size_t row_width = static_cast<size_t>(width);
+	const size_t count = row_count * row_width;
+	std::vector<uint8_t> rgba(count * 4);
+	constexpr size_t kBandPixels = 8192;
+	const size_t rows_per_band = row_width >= kBandPixels ? 1 : kBandPixels / row_width;
+	const size_t band_pixels = rows_per_band * row_width;
+	LocalRef<jintArray> row_argb(env, env->NewIntArray(static_cast<jsize>(band_pixels)));
+	if (row_argb.value == nullptr || ClearException(env)) {
 		ClearException(env);
 		*error = "cannot allocate the image pixels";
 		return false;
 	}
-	env->CallVoidMethod(
-		bitmap.value, pixels_method, argb.value, 0, width, 0, 0, width, height);
-	if (ClearException(env)) {
-		*error = "the image could not be decoded";
-		return false;
-	}
-	env->CallVoidMethod(bitmap.value, recycle_method);
-	ClearException(env);
-	bitmap.Reset();
-	bitmap_class.Reset();
-	std::vector<uint8_t> rgba(count * 4);
 	constexpr size_t kChunk = 8192;
 	jint chunk[kChunk];
-	for (size_t at = 0; at < count; at += kChunk) {
-		const size_t take = std::min(kChunk, count - at);
-		env->GetIntArrayRegion(
-			argb.value, static_cast<jsize>(at), static_cast<jsize>(take), chunk);
+	for (size_t y = 0; y < row_count; y += rows_per_band) {
+		const size_t rows = std::min(rows_per_band, row_count - y);
+		const size_t pixels = rows * row_width;
+		env->CallVoidMethod(
+			bitmap.value, pixels_method, row_argb.value, 0, width, 0,
+			static_cast<jint>(y), width, static_cast<jint>(rows));
 		if (ClearException(env)) {
 			*error = "the image could not be decoded";
 			return false;
 		}
-		for (size_t i = 0; i < take; i++) {
-			const uint32_t color = static_cast<uint32_t>(chunk[i]);
-			const size_t out_at = (at + i) * 4;
-			rgba[out_at] = static_cast<uint8_t>((color >> 16) & 0xff);
-			rgba[out_at + 1] = static_cast<uint8_t>((color >> 8) & 0xff);
-			rgba[out_at + 2] = static_cast<uint8_t>(color & 0xff);
-			rgba[out_at + 3] = static_cast<uint8_t>((color >> 24) & 0xff);
+		for (size_t at = 0; at < pixels; at += kChunk) {
+			const size_t take = std::min(kChunk, pixels - at);
+			env->GetIntArrayRegion(
+				row_argb.value, static_cast<jsize>(at), static_cast<jsize>(take), chunk);
+			if (ClearException(env)) {
+				*error = "the image could not be decoded";
+				return false;
+			}
+			for (size_t i = 0; i < take; i++) {
+				const uint32_t color = static_cast<uint32_t>(chunk[i]);
+				const size_t out_at = (y * row_width + at + i) * 4;
+				rgba[out_at] = static_cast<uint8_t>((color >> 16) & 0xff);
+				rgba[out_at + 1] = static_cast<uint8_t>((color >> 8) & 0xff);
+				rgba[out_at + 2] = static_cast<uint8_t>(color & 0xff);
+				rgba[out_at + 3] = static_cast<uint8_t>((color >> 24) & 0xff);
+			}
 		}
 	}
-	argb.Reset();
-	uint32_t orientation = 1;
-	if (options.image_orientation == ImageOrientation::FromImage) {
-		ClearException(env);
-		LocalRef<jclass> stream_class(env, env->FindClass("java/io/ByteArrayInputStream"));
-		if (stream_class.value == nullptr || ClearException(env)) {
-			ClearException(env);
-			stream_class.Reset();
-		}
-		ClearException(env);
-		LocalRef<jclass> exif_class(env, env->FindClass("android/media/ExifInterface"));
-		if (exif_class.value == nullptr || ClearException(env)) {
-			ClearException(env);
-			exif_class.Reset();
-		}
-		if (stream_class.value != nullptr && exif_class.value != nullptr) {
-			jmethodID stream_ctor = env->GetMethodID(stream_class.value, "<init>", "([B)V");
-			if (stream_ctor == nullptr || ClearException(env)) {
-				ClearException(env);
-				stream_ctor = nullptr;
-			}
-			jmethodID exif_ctor = nullptr;
-			if (stream_ctor != nullptr) {
-				exif_ctor = env->GetMethodID(
-					exif_class.value, "<init>", "(Ljava/io/InputStream;)V");
-				if (exif_ctor == nullptr || ClearException(env)) {
-					ClearException(env);
-					exif_ctor = nullptr;
-				}
-			}
-			if (stream_ctor != nullptr && exif_ctor != nullptr) {
-				LocalRef<jobject> stream(
-					env, env->NewObject(stream_class.value, stream_ctor, byte_array.value));
-				if (stream.value != nullptr && !ClearException(env)) {
-					LocalRef<jobject> exif(
-						env, env->NewObject(exif_class.value, exif_ctor, stream.value));
-					if (exif.value != nullptr && !ClearException(env)) {
-						jmethodID attribute_method = env->GetMethodID(
-							exif_class.value, "getAttributeInt", "(Ljava/lang/String;I)I");
-						if (attribute_method == nullptr || ClearException(env)) {
-							ClearException(env);
-							attribute_method = nullptr;
-						}
-						jfieldID tag_field = nullptr;
-						if (attribute_method != nullptr) {
-							tag_field = env->GetStaticFieldID(
-								exif_class.value, "TAG_ORIENTATION", "Ljava/lang/String;");
-							if (tag_field == nullptr || ClearException(env)) {
-								ClearException(env);
-								tag_field = nullptr;
-							}
-						}
-						if (attribute_method != nullptr && tag_field != nullptr) {
-							LocalRef<jstring> tag(env, static_cast<jstring>(
-								env->GetStaticObjectField(exif_class.value, tag_field)));
-							if (tag.value != nullptr && !ClearException(env)) {
-								const jint tag_value =
-									env->CallIntMethod(exif.value, attribute_method, tag.value, 1);
-								if (!ClearException(env) && tag_value >= 1 && tag_value <= 8) {
-									orientation = static_cast<uint32_t>(tag_value);
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-		ClearException(env);
-	}
+	row_argb.Reset();
+	env->CallVoidMethod(bitmap.value, recycle_method);
+	ClearException(env);
+	bitmap.Reset();
+	bitmap_class.Reset();
 	return ApplyImageDecodeOptions(
 		static_cast<uint32_t>(width), static_cast<uint32_t>(height), std::move(rgba),
 		orientation, options, out, error);
 }
-
 } // namespace
 
 void AndroidPlatform::DecodeImage(
@@ -832,9 +818,10 @@ void AndroidPlatform::DecodeImage(
 	}
 	JavaVM* vm = vm_;
 	const uint64_t input_bytes = bytes.size();
+	ImageDecodeCallback busy_done = done;
 	if (!decode_pool_.Submit(
 			input_bytes,
-			[vm, bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+			[this, vm, bytes = std::move(bytes), options, done = std::move(done)]() mutable {
 				DecodedImage image;
 				std::string error;
 				bool ok = false;
@@ -848,7 +835,8 @@ void AndroidPlatform::DecodeImage(
 				}
 				if (env != nullptr) {
 					try {
-						ok = DecodeWithAndroid(env, std::move(bytes), options, &image, &error);
+						ok = DecodeWithAndroid(
+							env, std::move(bytes), options, &decode_pool_, &image, &error);
 					} catch (const std::exception& failure) {
 						ok = false;
 						error = std::string("image decoding failed: ") + failure.what();
@@ -860,7 +848,7 @@ void AndroidPlatform::DecodeImage(
 				if (attached) vm->DetachCurrentThread();
 				done(ok, std::move(image), std::move(error));
 			})) {
-		done(false, DecodedImage{}, "the image decoder is busy");
+		busy_done(false, DecodedImage{}, kImageDecodeBusyError);
 	}
 }
 std::thread AndroidPlatform::StartHelperThread(std::function<void()> entry, std::string* error) {

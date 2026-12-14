@@ -19,28 +19,43 @@ constexpr uint64_t kMaxImageInputBytes = 64ull * 1024 * 1024;
 constexpr uint64_t kMaxImagePixels = 32ull * 1024 * 1024;
 /** The longest side that one decoded or resized image may have. */
 constexpr uint32_t kMaxImageSide = 65535;
+/**
+ * The total bytes that queued inputs and active decodes may hold together. One maximum image
+ * reserves eight bytes per pixel for its platform bitmap and native RGBA buffers.
+ */
+constexpr uint64_t kMaxImageDecodeBytes = 384ull * 1024 * 1024;
+/** The error that callers receive when the decode pool is full or busy. */
+constexpr const char* kImageDecodeBusyError = "the image decoder is busy";
 
 /** Checks input bytes against the image decode limit. */
 bool ValidateImageInputSize(uint64_t bytes, std::string* error);
 
-/** Checks dimensions against the image pixel and side limits. */
+/** Checks decoded dimensions against the image pixel and side limits. */
 bool ValidateImageDimensions(uint32_t width, uint32_t height, std::string* error);
 
+/** Checks preflight dimensions before decoding pixels, with a distinct error from the post check. */
+bool ValidateImagePreflightDimensions(uint32_t width, uint32_t height, std::string* error);
+
 /**
- * Runs image decodes on a bounded set of worker threads. The queue holds a bounded number of
- * input bytes, so callers reject work when the decoder is busy instead of queuing without limit.
+ * Runs image decodes on a bounded set of worker threads. The pool holds a bounded total of queued
+ * input bytes and active decode buffers. A task may reserve more bytes once it reads the image
+ * dimensions, so callers reject work when the decoder is busy instead of exceeding the budget.
  */
 class ImageDecodePool {
 public:
 	explicit ImageDecodePool(
-		size_t workers = 2, uint64_t max_pending_bytes = kMaxImageInputBytes);
+		size_t workers = 2, uint64_t max_bytes = kMaxImageDecodeBytes);
 	~ImageDecodePool();
 
 	ImageDecodePool(const ImageDecodePool&) = delete;
 	ImageDecodePool& operator=(const ImageDecodePool&) = delete;
 
-	/** Queues a task that owns input_bytes bytes, or returns false when the queue is full. */
+	/** Queues a task that owns input_bytes bytes, or returns false when the pool is full. */
 	bool Submit(uint64_t input_bytes, std::function<void()> task);
+	/** Reserves extra bytes for a running task, or returns false when the budget is full. */
+	bool TryReserve(uint64_t bytes);
+	/** Releases bytes reserved by TryReserve. */
+	void Release(uint64_t bytes);
 	/** Waits for every queued task to finish and stops the workers. */
 	void Shutdown();
 
@@ -51,13 +66,30 @@ private:
 	};
 	void Worker();
 
-	const uint64_t max_pending_bytes_;
+	const uint64_t max_bytes_;
 	std::mutex mutex_;
 	std::condition_variable condition_;
 	std::deque<Work> queue_;
-	uint64_t pending_bytes_ = 0;
+	uint64_t used_bytes_ = 0;
 	bool stopping_ = false;
 	std::vector<std::thread> workers_;
+};
+
+/** Reserves a decode buffer budget for the lifetime of a running task. */
+class ImageDecodeReservation {
+public:
+	ImageDecodeReservation() = default;
+	~ImageDecodeReservation();
+	ImageDecodeReservation(const ImageDecodeReservation&) = delete;
+	ImageDecodeReservation& operator=(const ImageDecodeReservation&) = delete;
+
+	/** Reserves eight bytes per pixel for the platform bitmap and native pixel buffers. */
+	bool Reserve(ImageDecodePool* pool, uint64_t pixels);
+	void Release();
+
+private:
+	ImageDecodePool* pool_ = nullptr;
+	uint64_t bytes_ = 0;
 };
 
 /**

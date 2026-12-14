@@ -47,9 +47,11 @@ struct HeadlessPlatformOptions {
 		"light",
 	};
 	// Image decoder for tests, which receives the bytes and options. Without it, decodeImage
-	// reports that the headless host has no decoder.
+	// uses ImageIO through the decoder pool.
 	std::function<void(std::vector<uint8_t>, ImageDecodeOptions, ImageDecodeCallback)>
 		decode_image;
+	// Total bytes that the image decode pool may hold across queued inputs and active decodes.
+	uint64_t image_decode_bytes = kMaxImageDecodeBytes;
 };
 
 // A windowless platform for CI and headless tests: no native window, surface, or audio output.

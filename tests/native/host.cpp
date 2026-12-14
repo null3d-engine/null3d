@@ -361,6 +361,49 @@ int main(int argc, char** argv) {
 	}
 	{
 		using namespace null3d::host;
+		std::vector<uint8_t> pattern;
+		if (!platform.ReadAsset("fixtures/images/pattern.png", &pattern, &error)) {
+			std::fprintf(stderr, "cannot read the pattern fixture: %s\n", error.c_str());
+			return 1;
+		}
+		null3d::host::HeadlessPlatformOptions pool_options;
+		pool_options.image_decode_bytes = 130;
+		null3d::host::HeadlessPlatform limited(pool_options);
+		auto expect_busy = [&](std::vector<uint8_t> bytes, const char* label) {
+			std::mutex busy_mutex;
+			std::condition_variable busy_done;
+			bool called = false;
+			bool ok = true;
+			std::string message;
+			limited.DecodeImageWithImageIO(
+				std::move(bytes), null3d::host::ImageDecodeOptions{},
+				[&](bool result, null3d::host::DecodedImage, std::string error_text) {
+					std::lock_guard<std::mutex> lock(busy_mutex);
+					called = true;
+					ok = result;
+					message = std::move(error_text);
+					busy_done.notify_all();
+				});
+			std::unique_lock<std::mutex> lock(busy_mutex);
+			if (!busy_done.wait_for(
+					lock, std::chrono::milliseconds(2000), [&] { return called; })) {
+				std::fprintf(stderr, "the limited image pool did not report %s\n", label);
+				return false;
+			}
+			if (ok || message != null3d::host::kImageDecodeBusyError) {
+				std::fprintf(
+					stderr, "the limited image pool reported %s as \"%s\"\n", label,
+					message.c_str());
+				return false;
+			}
+			return true;
+		};
+		if (!expect_busy(pattern, "a full decode reservation")) return 1;
+		std::vector<uint8_t> oversized(131, 1);
+		if (!expect_busy(std::move(oversized), "an oversized input")) return 1;
+	}
+	{
+		using namespace null3d::host;
 		const int expected[8][6] = {
 			{0, 1, 2, 3, 4, 5}, {1, 0, 3, 2, 5, 4}, {5, 4, 3, 2, 1, 0},
 			{4, 5, 2, 3, 0, 1}, {0, 2, 4, 1, 3, 5}, {4, 2, 0, 5, 3, 1},
@@ -424,6 +467,106 @@ int main(int argc, char** argv) {
 			ValidateImageDimensions(100000, 100000, &limit_error) ||
 			ValidateImageDimensions(8192, 4096, &limit_error) == false) {
 			std::fprintf(stderr, "image limit checks differ\n");
+			return 1;
+		}
+		if (ValidateImagePreflightDimensions(20000, 20000, &limit_error) ||
+			limit_error.find("header dimensions") == std::string::npos ||
+			ValidateImagePreflightDimensions(8192, 4096, &limit_error) == false) {
+			std::fprintf(stderr, "image preflight limit checks differ\n");
+			return 1;
+		}
+	}
+	{
+		using namespace null3d::host;
+		ImageDecodePool pool(1, 100);
+		std::mutex gate_mutex;
+		std::condition_variable gate;
+		bool first_started = false;
+		bool first_release = false;
+		std::vector<int> order;
+		auto push_order = [&](int value) {
+			std::lock_guard<std::mutex> lock(gate_mutex);
+			order.push_back(value);
+			gate.notify_all();
+		};
+		if (!pool.Submit(40, [&] {
+				{
+					std::lock_guard<std::mutex> lock(gate_mutex);
+					first_started = true;
+					gate.notify_all();
+				}
+				std::unique_lock<std::mutex> lock(gate_mutex);
+				gate.wait(lock, [&] { return first_release; });
+				order.push_back(1);
+			})) {
+			std::fprintf(stderr, "image pool rejected its first task\n");
+			return 1;
+		}
+		{
+			std::unique_lock<std::mutex> lock(gate_mutex);
+			if (!gate.wait_for(
+					lock, std::chrono::milliseconds(2000),
+					[&] { return first_started; })) {
+				std::fprintf(stderr, "image pool worker did not start\n");
+				return 1;
+			}
+		}
+		if (!pool.Submit(40, [&] { push_order(2); })) {
+			std::fprintf(stderr, "image pool rejected its second task\n");
+			return 1;
+		}
+		if (pool.Submit(30, [] {})) {
+			std::fprintf(stderr, "image pool accepted work past its byte budget\n");
+			return 1;
+		}
+		if (pool.TryReserve(30)) {
+			std::fprintf(stderr, "image pool reserved past its byte budget\n");
+			return 1;
+		}
+		if (!pool.TryReserve(20)) {
+			std::fprintf(stderr, "image pool refused a reservation within its budget\n");
+			return 1;
+		}
+		pool.Release(20);
+		{
+			std::lock_guard<std::mutex> lock(gate_mutex);
+			first_release = true;
+		}
+		gate.notify_all();
+		{
+			std::unique_lock<std::mutex> lock(gate_mutex);
+			if (!gate.wait_for(
+					lock, std::chrono::milliseconds(2000),
+					[&] { return order.size() == 2; })) {
+				std::fprintf(stderr, "image pool queued task did not finish\n");
+				return 1;
+			}
+			if (order[0] != 1 || order[1] != 2) {
+				std::fprintf(stderr, "image pool did not run tasks in FIFO order\n");
+				return 1;
+			}
+		}
+		pool.Shutdown();
+		if (pool.Submit(1, [] {})) {
+			std::fprintf(stderr, "image pool accepted work after shutdown\n");
+			return 1;
+		}
+	}
+	{
+		using namespace null3d::host;
+		ImageDecodePool pool(1, 100);
+		std::atomic<int> ran{0};
+		for (int index = 0; index < 3; index++) {
+			if (!pool.Submit(10, [&] { ran.fetch_add(1, std::memory_order_relaxed); })) {
+				std::fprintf(stderr, "image pool rejected a queued shutdown task\n");
+				return 1;
+			}
+		}
+		pool.Shutdown();
+		if (ran.load(std::memory_order_relaxed) != 3) {
+			std::fprintf(
+				stderr, "image pool shutdown ran %d of 3 queued tasks\n",
+				ran.load(std::memory_order_relaxed));
 			return 1;
 		}
 	}

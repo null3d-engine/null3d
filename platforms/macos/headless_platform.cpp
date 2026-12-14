@@ -61,8 +61,8 @@ bool ResolveAssetPath(
 } // namespace
 
 HeadlessPlatform::HeadlessPlatform(HeadlessPlatformOptions options)
-	: options_(std::move(options)), start_(std::chrono::steady_clock::now()),
-	  next_tick_(start_) {
+	: options_(std::move(options)), decode_pool_(2, options_.image_decode_bytes),
+	  start_(std::chrono::steady_clock::now()), next_tick_(start_) {
 	if (options_.display_interval_ms <= 0) options_.display_interval_ms = 1000.0 / 60.0;
 	if (options_.device_info.hardware_concurrency == 0) {
 		const unsigned count = std::thread::hardware_concurrency();
@@ -435,8 +435,8 @@ bool DrawImage(
 }
 
 bool DecodeWithImageIO(
-	std::vector<uint8_t> bytes, ImageDecodeOptions options, DecodedImage* image,
-	std::string* error) {
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodePool* pool,
+	DecodedImage* image, std::string* error) {
 	if (bytes.empty()) {
 		if (error != nullptr) *error = "the image data is empty";
 		return false;
@@ -488,8 +488,15 @@ bool DecodeWithImageIO(
 		}
 		CFRelease(properties);
 	}
-	if (!ValidateImageDimensions(source_width, source_height, error)) {
+	if (!ValidateImagePreflightDimensions(source_width, source_height, error)) {
 		CFRelease(source);
+		return false;
+	}
+	ImageDecodeReservation reservation;
+	if (!reservation.Reserve(
+			pool, static_cast<uint64_t>(source_width) * static_cast<uint64_t>(source_height))) {
+		CFRelease(source);
+		if (error != nullptr) *error = kImageDecodeBusyError;
 		return false;
 	}
 	CGImageRef decoded = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
@@ -552,14 +559,16 @@ void HeadlessPlatform::DecodeImageWithImageIO(
 		return;
 	}
 	const uint64_t input_bytes = bytes.size();
+	ImageDecodeCallback busy_done = done;
 	if (!decode_pool_.Submit(
 			input_bytes,
-			[bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+			[this, bytes = std::move(bytes), options, done = std::move(done)]() mutable {
 				DecodedImage image;
 				std::string error;
 				bool ok = false;
 				try {
-					ok = DecodeWithImageIO(std::move(bytes), options, &image, &error);
+					ok = DecodeWithImageIO(
+						std::move(bytes), options, &decode_pool_, &image, &error);
 				} catch (const std::exception& failure) {
 					error = std::string("image decoding failed: ") + failure.what();
 				} catch (...) {
@@ -567,7 +576,7 @@ void HeadlessPlatform::DecodeImageWithImageIO(
 				}
 				done(ok, std::move(image), std::move(error));
 			})) {
-		done(false, DecodedImage{}, "the image decoder is busy");
+		busy_done(false, DecodedImage{}, kImageDecodeBusyError);
 	}
 }
 
