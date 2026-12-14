@@ -145,7 +145,10 @@ developer's own JavaScript. JavaScriptCore has no `Worker`, so the host must giv
 
 A1 builds the helper thread, because Creek loads its models through the glTF worker. It measures the
 longest frame while Creek loads, in both ways, and a decision record keeps the result. The native
-decoders run on the core's job threads in either case.
+decoders run on the core's job threads in either case. On the host-GPU emulator, inline Creek
+loading had 102 stalls of at least 50 ms against 40 with the helper thread and took 16.2 s longer
+to settle; the helper thread stays the choice
+([D-479](decisions/D-479-worker-helper-thread.md)). No phone has run this measurement.
 
 ### 2.5 Debug and reload
 
@@ -393,6 +396,15 @@ makes one deliberately invalid WebGPU texture call inside a validation error sco
 `NULL3D_CREEK_CONTROL` with the validation error count and requires a count above zero; the activity
 then logs `NULL3D_CREEK_CONTROL_OK` or fails the run. The control tests the harness error detection
 without changing the passed picture or limits.
+
+With the `load_probe` boolean extra, the app records the interval between animation frame callbacks
+from before `createEngine` until the scene settles and logs `NULL3D_CREEK_LOAD_FRAMES`, with the
+longest interval, percentiles and intervals of at least 50 ms. It also starts a 100 s
+`engine.measure` with `slowMs: 50` and logs `NULL3D_CREEK_LOAD_MEASURE` and
+`NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
+`inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
+workers run on the main event loop's thread. Both extras default off; shipped behavior, the web
+build and its sizes do not change.
 
 The Android platform provides:
 

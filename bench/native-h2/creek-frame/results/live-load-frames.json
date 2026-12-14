@@ -1,0 +1,603 @@
+{
+	"generatedAt": "2026-12-14T22:55:07.910Z",
+	"commit": "4feb3ad8e54684b4e9573c40682467ad2a39ebe0",
+	"apk": {
+		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+		"sha256": "850c318009380255eb90de6ca25a4d880762ed1c90a8737718ac3872e0ee7e26"
+	},
+	"device": {
+		"avd": "h2-jsc-16k",
+		"androidApi": 36,
+		"androidRelease": "16",
+		"pageSize": 16384,
+		"abi": "arm64-v8a",
+		"emulatorArgs": [
+			"-avd",
+			"h2-jsc-16k",
+			"-read-only",
+			"-no-window",
+			"-no-audio",
+			"-no-boot-anim",
+			"-no-snapshot",
+			"-gpu",
+			"host",
+			"-memory",
+			"6144",
+			"-port",
+			"5582"
+		],
+		"serial": "emulator-5582",
+		"wmSize": "960x540",
+		"wmDensity": 160,
+		"nativeHostAbi": "arm64-v8a"
+	},
+	"test": {
+		"preset": "low",
+		"hold": null,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"engineMode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0
+		},
+		"stallMs": 50,
+		"measureSeconds": 100,
+		"measureSlowMs": 50
+	},
+	"commands": {
+		"helper": "adb -s emulator-5582 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez load_probe true",
+		"inline": "adb -s emulator-5582 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez load_probe true --ez inline_workers true"
+	},
+	"modes": {
+		"helperThread": {
+			"probe": {
+				"frames": 145,
+				"durationMs": 44170.478,
+				"sampledMs": 43068.334,
+				"longestMs": 3313.916,
+				"longestAtMs": 12267.009,
+				"meanMs": 297.023,
+				"p50Ms": 16.636,
+				"p95Ms": 1397.928,
+				"p99Ms": 2707.619,
+				"stallMs": 50,
+				"stalls": 40,
+				"over50Ms": 40,
+				"over100Ms": 39,
+				"over250Ms": 35,
+				"firstFrameAtMs": 5726.594,
+				"readyAtMs": 44169.618
+			},
+			"engineMeasure": {
+				"seconds": 100.331,
+				"frames": 96,
+				"slowFrames": 53,
+				"loadSlowFrames": 20,
+				"loadIntervalMaxMs": 4033.525,
+				"loadBusyMaxMs": 2039.108,
+				"loadBusyOver50Frames": 20,
+				"loadBusyOver100Frames": 20,
+				"loadBusyOver250Frames": 20,
+				"cpuMs": {
+					"count": 96,
+					"median": 1057.2000307440758,
+					"p95": 1392.853085204959,
+					"p99": 1859.3052040398115,
+					"max": 2039.1079560518265,
+					"min": 217.79529345035553,
+					"mean": 951.355922791486
+				},
+				"intervalMs": {
+					"count": 95,
+					"median": 599.7324829101562,
+					"p95": 2551.8428466796868,
+					"p99": 3359.7503125000017,
+					"max": 4033.525146484375,
+					"min": 10.807083129882812,
+					"mean": 1010.7141219992386
+				},
+				"gpuMs": {
+					"count": 9,
+					"median": 14.286848068237305,
+					"p95": 17.57675552368164,
+					"p99": 17.61869888305664,
+					"max": 17.62918472290039,
+					"min": 5.767168045043945,
+					"mean": 13.981013298034668
+				},
+				"measureStartedAtMs": 2680.708,
+				"readyAtMs": 44169.618,
+				"loadCutoffMs": 41488.91
+			},
+			"topSlowByInterval": [
+				{
+					"frame": 14,
+					"atMs": 12833.49,
+					"intervalMs": 4033.525,
+					"gpuMs": null,
+					"busyMs": 1272.808,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1272.808,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 1.4
+								},
+								{
+									"name": "replay",
+									"ms": 1270.596
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 12,
+					"atMs": 7416.592,
+					"intervalMs": 3316.743,
+					"gpuMs": 15.073,
+					"busyMs": 1849.842,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1849.842,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1848.056
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 26,
+					"atMs": 27916.674,
+					"intervalMs": 3133.057,
+					"gpuMs": null,
+					"busyMs": 1445.489,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1445.489,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 1.642
+								},
+								{
+									"name": "replay",
+									"ms": 1443.401
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 11,
+					"atMs": 4099.848,
+					"intervalMs": 2965.202,
+					"gpuMs": null,
+					"busyMs": 1154.848,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1154.848,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1153.348
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 28,
+					"atMs": 30684.316,
+					"intervalMs": 2750.319,
+					"gpuMs": null,
+					"busyMs": 1391.231,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1391.231,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 1.031
+								},
+								{
+									"name": "replay",
+									"ms": 1389.698
+								}
+							]
+						}
+					]
+				}
+			],
+			"topSlowByBusy": [
+				{
+					"frame": 13,
+					"atMs": 8799.965,
+					"intervalMs": 1383.374,
+					"gpuMs": null,
+					"busyMs": 2039.108,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 2039.108,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 2038.174
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 12,
+					"atMs": 7416.592,
+					"intervalMs": 3316.743,
+					"gpuMs": 15.073,
+					"busyMs": 1849.842,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1849.842,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1848.056
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 24,
+					"atMs": 24772.81,
+					"intervalMs": 2336.505,
+					"gpuMs": null,
+					"busyMs": 1728.932,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1728.932,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 138.562
+								},
+								{
+									"name": "cull",
+									"ms": 2.757
+								},
+								{
+									"name": "replay",
+									"ms": 1587.126
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 26,
+					"atMs": 27916.674,
+					"intervalMs": 3133.057,
+					"gpuMs": null,
+					"busyMs": 1445.489,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1445.489,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 1.642
+								},
+								{
+									"name": "replay",
+									"ms": 1443.401
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 28,
+					"atMs": 30684.316,
+					"intervalMs": 2750.319,
+					"gpuMs": null,
+					"busyMs": 1391.231,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1391.231,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 1.031
+								},
+								{
+									"name": "replay",
+									"ms": 1389.698
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		"inlineFallback": {
+			"probe": {
+				"frames": 236,
+				"durationMs": 60411.12,
+				"sampledMs": 59389.197,
+				"longestMs": 1788.947,
+				"longestAtMs": 31814.127,
+				"meanMs": 251.649,
+				"p50Ms": 13.051,
+				"p95Ms": 1026.71,
+				"p99Ms": 1415.965,
+				"stallMs": 50,
+				"stalls": 102,
+				"over50Ms": 102,
+				"over100Ms": 100,
+				"over250Ms": 94,
+				"firstFrameAtMs": 5570.513,
+				"readyAtMs": 60410.744
+			},
+			"engineMeasure": {
+				"seconds": 100.288,
+				"frames": 138,
+				"slowFrames": 80,
+				"loadSlowFrames": 55,
+				"loadIntervalMaxMs": 2717.986,
+				"loadBusyMaxMs": 1287.473,
+				"loadBusyOver50Frames": 55,
+				"loadBusyOver100Frames": 55,
+				"loadBusyOver250Frames": 54,
+				"cpuMs": {
+					"count": 138,
+					"median": 545.7133019864559,
+					"p95": 1044.1692082107068,
+					"p99": 1105.6945514303443,
+					"max": 1287.4732792377472,
+					"min": 205.64637857675552,
+					"mean": 649.7370964753023
+				},
+				"intervalMs": {
+					"count": 137,
+					"median": 583.2344360351562,
+					"p95": 2000.294921875,
+					"p99": 2402.1284863281176,
+					"max": 2717.98583984375,
+					"min": 15.180208206176758,
+					"mean": 702.4333744118684
+				},
+				"gpuMs": {
+					"count": 13,
+					"median": 13.500415802001953,
+					"p95": 17.930648803710938,
+					"p99": 18.528337097167967,
+					"max": 18.677759170532227,
+					"min": 5.570559978485107,
+					"mean": 12.814808515401987
+				},
+				"measureStartedAtMs": 1269.407,
+				"readyAtMs": 60410.744,
+				"loadCutoffMs": 59141.337
+			},
+			"topSlowByInterval": [
+				{
+					"frame": 84,
+					"atMs": 48050.87,
+					"intervalMs": 2717.986,
+					"gpuMs": null,
+					"busyMs": 932.189,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 932.189,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 930.513
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 70,
+					"atMs": 36199.662,
+					"intervalMs": 2599.999,
+					"gpuMs": null,
+					"busyMs": 403.406,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 403.406,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 402.097
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 88,
+					"atMs": 52033.526,
+					"intervalMs": 2033.232,
+					"gpuMs": null,
+					"busyMs": 559.374,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 559.374,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 558.52
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 93,
+					"atMs": 56650.015,
+					"intervalMs": 2000.388,
+					"gpuMs": null,
+					"busyMs": 512.429,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 512.429,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 511.764
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 74,
+					"atMs": 39150.22,
+					"intervalMs": 1949.844,
+					"gpuMs": null,
+					"busyMs": 731.609,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 731.609,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 730.626
+								}
+							]
+						}
+					]
+				}
+			],
+			"topSlowByBusy": [
+				{
+					"frame": 82,
+					"atMs": 45316.259,
+					"intervalMs": 766.336,
+					"gpuMs": null,
+					"busyMs": 1287.473,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1287.473,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1286.057
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 86,
+					"atMs": 49983.491,
+					"intervalMs": 1916.64,
+					"gpuMs": null,
+					"busyMs": 1079.214,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1079.214,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1077.705
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 66,
+					"atMs": 31699.698,
+					"intervalMs": 733.372,
+					"gpuMs": null,
+					"busyMs": 1072.848,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1072.848,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1071.994
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 90,
+					"atMs": 53550.373,
+					"intervalMs": 1500.687,
+					"gpuMs": null,
+					"busyMs": 1066.136,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1066.136,
+							"phases": [
+								{
+									"name": "replay",
+									"ms": 1065.212
+								}
+							]
+						}
+					]
+				},
+				{
+					"frame": 72,
+					"atMs": 37185.165,
+					"intervalMs": 968.872,
+					"gpuMs": null,
+					"busyMs": 1053.56,
+					"threads": [
+						{
+							"name": "main",
+							"busyMs": 1053.56,
+							"phases": [
+								{
+									"name": "update",
+									"ms": 53.679
+								},
+								{
+									"name": "replay",
+									"ms": 999.441
+								}
+							]
+						}
+					]
+				}
+			]
+		}
+	},
+	"logs": {
+		"helper": "bench/native-h2/creek-frame/results/live-load-helper-log.txt",
+		"inline": "bench/native-h2/creek-frame/results/live-load-inline-log.txt"
+	}
+}

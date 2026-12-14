@@ -609,6 +609,27 @@ Both modes use the same conditions:
 - Only the live app sets the test flags. Shipped defaults, the web build and its sizes do not
   change.
 
+### A1 Creek load frame result
+
+The helper-thread run and the inline run used the stated commit, APK and conditions, with
+`-read-only` on port 5582. The helper run had 145 frames in 44.170 s: its longest callback interval
+was 3313.916 ms at 12,267 ms, its mean 297.023 ms and its p50/p95/p99 16.636/1397.928/2707.619 ms.
+It had 40 intervals of at least 50 ms (39 at least 100 ms, 35 at least 250 ms); its first frame
+reached at 5726.594 ms. The inline run had 236 frames in 60.411 s: its longest interval was
+1788.947 ms at 31,814 ms, its mean 251.649 ms and its p50/p95/p99 13.051/1026.710/1415.965 ms. It
+had 102 intervals of at least 50 ms (100 at least 100 ms, 94 at least 250 ms); its first frame
+reached at 5570.513 ms.
+
+The concurrent 100 s engine measure with `slowMs: 50` counted 20 load slow frames in helper and 55
+in inline. The longest load presented-frame interval was 4033.525 ms in helper and 2717.986 ms in
+inline; the longest main-thread busy frame was 2039.108 ms in helper and 1287.473 ms in inline.
+Almost all of each slow frame's busy time was the engine's `replay` phase: the top busy frames had
+2038.174 ms of replay in helper and 1286.057 ms in inline. That emulator cost dominated the longest
+callback intervals, so the helper choice rests on the stall count and load time: inline added 62
+stalls of at least 50 ms and 16.2 s to the load. D-479 keeps the helper thread as the default. The
+logs and parsed figures are `results/live-load-helper-log.txt`,
+`results/live-load-inline-log.txt` and `results/live-load-frames.json`.
+
 ## A1 Pixel 9 live engine picture test, stated before the run
 
 This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud
