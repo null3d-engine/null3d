@@ -95,18 +95,22 @@ The new preset can need new pipelines, for objects that the sketch's `quality.on
 
 ## Render scale
 
-`quality.renderScale` is the render scale that the engine draws the scene at: the part of the canvas's width and height, from `minRenderScale` to `maxRenderScale`. The engine lowers it when frames take too long, and raises it again when they have time to spare. Its final pass scales the image up to the canvas. Give both settings one value to fix the scale:
+`quality.renderScale` is the render scale that the engine draws the scene at: the part of the canvas's width and height, from `minRenderScale` to `maxRenderScale`. The [governor](#the-frame-budget-governor) lowers it when frames take too long, and raises it again when they have time to spare. The final pass scales the image up to the canvas. While the governor is off, as on desktops by default, the scale stays at `maxRenderScale`. Give both settings one value to fix the scale:
 
 ```ts
 quality.set({ minRenderScale: 0.75, maxRenderScale: 0.75 });
 console.log(quality.renderScale); // 0.75
 ```
 
+A sketch that first goes below the whole canvas during play still draws the whole canvas for a few frames. The engine builds the shader that scales the picture up meanwhile.
+
 [Quality presets](../concepts/quality-presets.md#dynamic-resolution) says when the engine moves the scale. The budget steps are in [budget.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/budget.ts).
 
 ## The frame-budget governor
 
-When frames take too long, the engine lowers the sketch's budgets and the render scale first, then detail, shadow and effect settings, one step at a time. It raises them again once frames have time to spare. When frames still miss at the lowest render scale, it enters the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier). [Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists every step in order.
+The `governor` setting turns the frame-budget governor on. It is on by default on phones and tablets, and off on desktops, at every preset. So a desktop keeps the picture that the [preset check](../concepts/quality-presets.md#the-preset-check) settled on. To run it on every device, call `quality.set({ governor: true })` in the sketch's setup.
+
+When frames take too long, the governor lowers the sketch's budgets and the render scale first, then detail, shadow and effect settings, one step at a time. It raises them again once frames have time to spare. When frames still miss at the lowest render scale, it enters the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier). [Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists every step in order.
 
 The governor is in [governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts).
 
@@ -119,7 +123,7 @@ After the budgets and the render scale, the governor lowers the levels of detail
 
 </details>
 
-The `quality.onChange` handlers run after each of these steps. So a sketch can lighten its own work with the engine's:
+The `quality.onChange` handlers run after each of these steps. So a sketch can lighten its own work with the engine's, on the devices that run the governor:
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -186,7 +190,7 @@ The governor moves the budgets by these rules:
 - When frames take too long, a step of the budgets comes before each step of the render scale, while both can go lower. So the sketch's systems scale down before the render scale reaches `minRenderScale`.
 - Once the render scale is at `minRenderScale`, the budgets take the steps they have left. Then the governor takes the shadow and effect steps.
 - When frames have time to spare again, the governor raises the settings in the reverse order. The budgets' first step down comes back last.
-- Each step follows the governor's rules for the render scale. A step down needs about a second over budget, and a step up 5 seconds with time to spare. With the governor off, and in hold mode, every budget's scale is 1.
+- Each step follows the governor's rules for the render scale. A step down needs about a second over budget, and a step up 5 seconds with time to spare. With the governor off, and in hold mode, every budget's scale is 1. Desktops leave the governor off by default, so a budget takes a step there only after `quality.set({ governor: true })`.
 
 Each budget step adds a step before a step of the render scale. So with budgets, the render scale reaches `minRenderScale` some seconds later. When a lower budget does not make the frames faster, the governor's next step lowers the render scale. This happens, for example, when the GPU and not the system sets the frame rate.
 

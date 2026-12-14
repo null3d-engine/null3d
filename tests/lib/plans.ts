@@ -1126,7 +1126,7 @@ const SHOWCASE_PAGES: readonly BenchPageKind[] = [
 /**
  * The showcase scenes as the gate measures them on a device. First comes a sustained run of each
  * scene on each of null3D's GPU paths: `seconds` of warm-up and `seconds` measured, with the
- * preset that the engine chooses, dynamic resolution and the governor, as an app runs. Each must
+ * preset and the governor that the engine chooses for the device, as an app runs. Each must
  * hold its target frame rate in 95% of its measured seconds. The device rests before each one after
  * the first. Then `runs` runs of each scene's null3D pages and their three.js twins take turns, for
  * the comparison of CPU time per frame. A device that lacks a GPU path skips its pages.
@@ -1959,10 +1959,11 @@ export function vegetationPlan(): PlanItem<Check>[] {
 						},
 					),
 				);
-	// The same scenes with the display as the governor's target, so the governor's own steps run and
-	// the row says what the device actually holds. The settle gives the steps time to answer, and
-	// three windows say whether the answer held. Only the core WebGPU path takes these: the others
-	// cap the preset at Medium, where the governor's heavy steps have nothing to do.
+	// The same scenes as an app runs them, with the display as the target, so the row says what the
+	// device actually holds. Phones and tablets run the governor, and the settle gives its steps time
+	// to answer. A desktop leaves it off, so its rows show the frames that the whole picture costs.
+	// Three windows say whether the answer held. Only the core WebGPU path takes these: the others cap
+	// the preset at Medium, where the governor's heavy steps have nothing to do.
 	for (const demo of VEGETATION_DEMOS)
 		for (const preset of ['medium', 'high', 'ultra'] as const)
 			items.push(
@@ -2479,7 +2480,7 @@ const SKYWAY_TIMEOUT_SECONDS = 300;
  * every run. High is the preset that a Mac's target names.
  * The render scale is what the governor would otherwise lower under load, and a lowered scale would
  * hide the cost that the task is looking for. A page at each path's chosen preset, with the
- * governor on, says what a visitor's device draws as the demo runs.
+ * engine's choice of the governor, says what a visitor's device draws as the demo runs.
  *
  * The page times the demo live, from its opening shot, and reports the frame rate, the frame
  * intervals, the CPU time, the GPU time per pass, the draw calls and the triangles. Its overlay
@@ -2669,7 +2670,7 @@ export function skywayStallPlan(): PlanItem<Check>[] {
 const MEASURED_DEMOS = ['skyway', 'island', 'showroom'] as const;
 
 /**
- * Showcase demos on each GPU path, with the quality governor on: the frame rate, the display's
+ * Showcase demos on each GPU path, with the engine's choice of the governor: the frame rate, the display's
  * rate, the first-frame time and the bytes that the page downloaded. Each demo runs at the preset
  * that the engine chooses and again at the High preset, since the chosen preset and High answer
  * different questions. The capabilities page comes first, so a device without WebGPU skips that page.
@@ -2737,7 +2738,8 @@ export function showroomShadowPlan(): PlanItem<Check>[] {
 
 /**
  * Where the Showroom's frame time at Low goes, for M3-C2: the same page run several ways in one
- * session. The governor on and off separates its render-scale steps from the scene's work; the whole
+ * session. On a phone, the governor on and off separates its render-scale steps from the scene's work,
+ * and on a desktop, which leaves it off, the pair shows the session's drift; the whole
  * and half render scales separate the scene's own pixels from the frame's fixed cost; a scene with
  * every part left out gives the floor that the engine and the device pay without drawing much; and a
  * light demo on the same path checks that floor independently. The repeated pages show the session's

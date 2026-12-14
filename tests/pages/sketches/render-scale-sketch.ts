@@ -6,6 +6,9 @@ import { defineSketch } from '@null3d/engine';
 const BLOOM = new URL(import.meta.url).searchParams.has('bloom');
 
 export default defineSketch(({ scene, materials, geometry, page, quality, post }) => {
+	// With the governor on, the scale may drop from the start, so the engine makes what a lower scale
+	// draws with before the page counts.
+	quality.set({ governor: true });
 	if (BLOOM) post.set({ bloom: { threshold: 0 } });
 	scene.setBackground('#101418');
 	const camera = scene.createPerspectiveCamera({

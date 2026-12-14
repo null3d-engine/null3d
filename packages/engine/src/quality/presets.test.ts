@@ -312,7 +312,7 @@ describe('presetSettings', () => {
 	it("gives a sketch each preset's values", () => {
 		const full = {
 			maxRenderScale: 1,
-			governor: true,
+			governor: false,
 			governorLevels: true,
 			depthPrepass: false,
 			momentTransparency: false,

@@ -223,7 +223,7 @@ Some parts behave differently:
 
 ## Adaptive quality
 
-drei's `<PerformanceMonitor>`, `<AdaptiveDpr>` and `<AdaptiveEvents>` measure the frame rate on the main thread, and the app lowers the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine on every page, with no component ([Quality presets](../concepts/quality-presets.md)). Remove the drei components, and do not build your own frame timer, because it would fight the governor.
+drei's `<PerformanceMonitor>`, `<AdaptiveDpr>` and `<AdaptiveEvents>` measure the frame rate on the main thread, and the app lowers the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine, with no component. It is on by default on phones and tablets. It is off on desktops, so a desktop keeps the picture that the preset check settled on. To match an app that adapts on every device, call `quality.set({ governor: true })` in the setup ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)). Remove the drei components, and do not build your own frame timer, because it would fight the governor.
 
 | drei | null3D |
 | --- | --- |
@@ -239,7 +239,8 @@ The governor judges each window by the slower of two rates: the frames presented
 ```ts
 // The app used <PerformanceMonitor onChange={({ factor }) => setDpr(0.5 + 1.5 * factor)} />.
 // The cap of 2 moves to createEngine({ maxPixelRatio: 2 }) on the page.
-quality.set({ minRenderScale: 0.5, maxRenderScale: 1 });
+// The app adapted on every device, so the governor runs on desktops too.
+quality.set({ governor: true, minRenderScale: 0.5, maxRenderScale: 1 });
 const SPARKS = { low: 500, medium: 1000, high: 2000, ultra: 4000 };
 let sparkScale = 1;
 const sparkCount = () => Math.round(SPARKS[quality.preset] * sparkScale);
@@ -252,10 +253,10 @@ quality.setBudget({
     sparks.setActiveCount(sparkCount());
   },
 });
-quality.onChange(() => sparks.setActiveCount(sparkCount())); // a new preset
+quality.onChange(() => sparks.setActiveCount(sparkCount())); // a new preset or a governor step
 ```
 
-To measure the scene's own cost while you port it, turn the governor off with `quality.set({ governor: false })`. Turn it on again before you ship.
+To measure the scene's own cost while you port it, turn the governor off with `quality.set({ governor: false })`. Take that line out again before you ship, so phones keep the governor.
 
 ## Step by step
 

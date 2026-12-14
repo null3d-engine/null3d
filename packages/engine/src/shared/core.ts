@@ -199,6 +199,12 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setStillEnabled(enabled: boolean): void;
 	/**
+	 * Says whether the page records its shader list. The frames then also ask for the pipelines that
+	 * measured levels of detail fade with once the governor raises their threshold, and draw nothing
+	 * with them.
+	 */
+	setListsFades(lists: boolean): void;
+	/**
 	 * Draws the sky's volumetric clouds with the reference march while `on`, which a development
 	 * build's page switch asks for to measure the clouds against.
 	 */

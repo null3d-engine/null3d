@@ -42,9 +42,10 @@ export default defineSketch((context) => {
 	// Feature: shadows. The sun, the still objects that stand up and the vehicles cast shadows, and
 	// every object receives them. The quality preset sets their cascades and map size.
 	// S4 measures how a preset holds its frame rate on phones with dynamic resolution, so it keeps
-	// the preset's render scale range, and the quality governor lowers the render scale and then
-	// the shadows when frames take too long. A comparison of two builds turns the governor off, so
-	// that a step in one run cannot change what it draws.
+	// the preset's render scale range and the engine's choice of the quality governor. On phones and
+	// tablets the governor lowers the render scale and then the shadows when frames take too long.
+	// A comparison of two builds turns the governor off, so that a step in one run cannot change
+	// what it draws.
 	// The sun names its shadow distance, so it matches the three.js twin's cascades, which the
 	// benchmark compares this page with, instead of following the automatic distance.
 	const moveCamera = followPath(

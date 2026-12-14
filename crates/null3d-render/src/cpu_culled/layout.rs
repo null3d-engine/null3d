@@ -38,6 +38,7 @@ use crate::frame::{
 };
 use crate::levels::{
     BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
+    measured_fade_pipelines,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -788,6 +789,11 @@ impl Layout {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             _ => pipelines.opaque(key, targets, prepass),
         };
+        if settings.lists_fades() {
+            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
+                pipelines_of(pipelines, pipeline);
+            }
+        }
         self.waiting.clear();
         for slot in 0..self.scene_rows as usize {
             if !skins.hides(slot) {

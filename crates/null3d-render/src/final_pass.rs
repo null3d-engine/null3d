@@ -390,6 +390,11 @@ impl FinalPass {
             .get_or_insert_with(|| pipelines.id(pipeline(false, false, None, true)))
     }
 
+    /// The id of the second step's plain pipeline, once a frame asked for it.
+    pub(crate) fn present_pipeline(&self) -> Option<u32> {
+        self.present.as_ref().and_then(|present| present.pipeline)
+    }
+
     /// Makes the pass's own GPU objects when the GPU lacks them, and binds what `inputs` reads in
     /// the pass's bind group when it is new: the color, bloom's inputs for the bloom build, the
     /// color grading table, the outline mask, the inputs of the effects that fold into the pass and
