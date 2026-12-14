@@ -24,7 +24,7 @@ import {
 import { placeName, profilePlaces, steadyPlaces, totalSize } from './heap-profile.js';
 import { ENGINE_GLOBAL, holdPath, holdResult, switchedPath } from './page.js';
 import { MEASURE_SECONDS, WARMUP_SECONDS } from './protocol.js';
-import { isPublicEntry } from './public-entries.js';
+import { PUBLIC_ENTRIES } from './public-entries.js';
 import { failure, pollPage, startRunner, visitPage } from './runner.js';
 import { BuildNames } from './source-names.js';
 import { outcomeText, summaryLine } from './test.js';
@@ -303,7 +303,7 @@ export function engineVersions(folder) {
  */
 function importProblem(file, specifier, engineRoot) {
 	if (specifier === ENGINE_ENTRY || specifier.startsWith(`${ENGINE_ENTRY}/`))
-		return isPublicEntry(specifier)
+		return PUBLIC_ENTRIES.has(specifier)
 			? undefined
 			: `imports ${specifier}, which is not a public entry point`;
 	if (engineRoot !== undefined && specifier.startsWith('.')) {

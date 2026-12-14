@@ -16,28 +16,6 @@ export const PUBLIC_ENTRIES = new Set([
 	'@null3d/engine/math/quat',
 	'@null3d/engine/math/mat4',
 	'@null3d/engine/math/math',
-	'@null3d/engine/host/services/*',
+	'@null3d/engine/host/services/text',
+	'@null3d/engine/host/services/timers',
 ]);
-
-/**
- * True when `specifier` names a public engine entry point, wildcard entries included.
- *
- * @param {string} specifier
- * @returns {boolean}
- */
-export function isPublicEntry(specifier) {
-	if (PUBLIC_ENTRIES.has(specifier)) return true;
-	for (const entry of PUBLIC_ENTRIES) {
-		const star = entry.indexOf('*');
-		if (star < 0) continue;
-		const before = entry.slice(0, star);
-		const after = entry.slice(star + 1);
-		if (
-			specifier.startsWith(before) &&
-			specifier.endsWith(after) &&
-			specifier.length > before.length + after.length
-		)
-			return true;
-	}
-	return false;
-}
