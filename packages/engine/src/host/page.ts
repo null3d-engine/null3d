@@ -243,6 +243,11 @@ function createPageCanvas(
 export function installNativePageScope(options: NativePageScopeOptions = {}): Host {
 	const target = options.target ?? (globalThis as unknown as PageGlobals);
 	const host = createNativeHost();
+	const hooks = nativeHostHooks();
+	const workerContext =
+		hooks !== undefined &&
+		typeof hooks.startWorker !== 'function' &&
+		(typeof hooks.postToMain === 'function' || typeof hooks.setWorkerMessageHandler === 'function');
 	const facts = host.deviceFacts();
 	const events = eventTarget();
 	const define = (name: string, value: unknown): void => {
@@ -269,7 +274,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	};
 
 	define('self', target);
-	define('window', target);
+	if (!workerContext) define('window', target);
 	define('addEventListener', events.addEventListener);
 	define('removeEventListener', events.removeEventListener);
 	define('dispatchEvent', events.dispatchEvent);
@@ -434,70 +439,72 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 
 	define('BroadcastChannel', NativeBroadcastChannel);
 
-	function NativePageWorker(
-		this: unknown,
-		script: string | URL,
-		workerOptions?: { type?: string; name?: string },
-	): unknown {
-		return host.createWorker(script, workerOptions);
-	}
+	if (!workerContext) {
+		function NativePageWorker(
+			this: unknown,
+			script: string | URL,
+			workerOptions?: { type?: string; name?: string },
+		): unknown {
+			return host.createWorker(script, workerOptions);
+		}
 
-	define('Worker', NativePageWorker);
+		define('Worker', NativePageWorker);
 
-	class NativeResizeObserver {
-		observe(): void {}
-		unobserve(): void {}
-		disconnect(): void {}
-	}
+		class NativeResizeObserver {
+			observe(): void {}
+			unobserve(): void {}
+			disconnect(): void {}
+		}
 
-	define('ResizeObserver', NativeResizeObserver);
-	define('getComputedStyle', (element: unknown) => {
-		const node = element as
-			| {
-					readonly style?: Record<string, unknown>;
-					readonly width?: unknown;
-					readonly height?: unknown;
-			  }
-			| undefined;
-		const style = node?.style ?? {};
-		const width = style.width !== undefined ? style.width : `${String(node?.width ?? 0)}px`;
-		const height = style.height !== undefined ? style.height : `${String(node?.height ?? 0)}px`;
-		return {
-			width,
-			height,
-			getPropertyValue(name: string) {
-				return style[name] !== undefined ? String(style[name]) : '';
+		define('ResizeObserver', NativeResizeObserver);
+		define('getComputedStyle', (element: unknown) => {
+			const node = element as
+				| {
+						readonly style?: Record<string, unknown>;
+						readonly width?: unknown;
+						readonly height?: unknown;
+				  }
+				| undefined;
+			const style = node?.style ?? {};
+			const width = style.width !== undefined ? style.width : `${String(node?.width ?? 0)}px`;
+			const height = style.height !== undefined ? style.height : `${String(node?.height ?? 0)}px`;
+			return {
+				width,
+				height,
+				getPropertyValue(name: string) {
+					return style[name] !== undefined ? String(style[name]) : '';
+				},
+			};
+		});
+
+		const documentEvents = eventTarget();
+		const document = {
+			hidden: false,
+			visibilityState: 'visible',
+			pointerLockElement: null as unknown,
+			body: makeElement('body'),
+			documentElement: {
+				clientWidth: Number(facts.screenWidth) || 0,
+				clientHeight: Number(facts.screenHeight) || 0,
 			},
+			createElement: (tag: string) => {
+				const name = String(tag).toLowerCase();
+				return name === 'canvas' ? createPageCanvas(host, surfaceSize(), ratio) : makeElement(name);
+			},
+			createElementNS: (_namespace: string, tag: string) => makeElement(tag),
+			createTextNode: (value: unknown) => ({
+				nodeValue: String(value),
+				textContent: String(value),
+				append() {},
+				remove() {},
+			}),
+			addEventListener: documentEvents.addEventListener,
+			removeEventListener: documentEvents.removeEventListener,
+			dispatchEvent: documentEvents.dispatchEvent,
+			exitPointerLock() {},
 		};
-	});
-
-	const documentEvents = eventTarget();
-	const document = {
-		hidden: false,
-		visibilityState: 'visible',
-		pointerLockElement: null as unknown,
-		body: makeElement('body'),
-		documentElement: {
-			clientWidth: Number(facts.screenWidth) || 0,
-			clientHeight: Number(facts.screenHeight) || 0,
-		},
-		createElement: (tag: string) => {
-			const name = String(tag).toLowerCase();
-			return name === 'canvas' ? createPageCanvas(host, surfaceSize(), ratio) : makeElement(name);
-		},
-		createElementNS: (_namespace: string, tag: string) => makeElement(tag),
-		createTextNode: (value: unknown) => ({
-			nodeValue: String(value),
-			textContent: String(value),
-			append() {},
-			remove() {},
-		}),
-		addEventListener: documentEvents.addEventListener,
-		removeEventListener: documentEvents.removeEventListener,
-		dispatchEvent: documentEvents.dispatchEvent,
-		exitPointerLock() {},
-	};
-	define('document', document);
+		define('document', document);
+	}
 
 	return host;
 }

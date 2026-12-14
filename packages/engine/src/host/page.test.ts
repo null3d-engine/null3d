@@ -28,6 +28,7 @@ afterEach(() => {
 function install(
 	options: Omit<NativePageScopeOptions, 'target'> = {},
 	target: Record<string, unknown> = {},
+	workerContext = false,
 ) {
 	const calls: string[] = [];
 	const workerPosts: [number, unknown, unknown][] = [];
@@ -107,6 +108,7 @@ function install(
 			};
 		},
 	};
+	if (workerContext) delete hooks.startWorker;
 	GLOBALS.__null3dHost = hooks;
 	const host = installNativePageScope({ target, ...options });
 	return {
@@ -362,6 +364,24 @@ describe('native page bootstrap', () => {
 		});
 		expect(await compileStreaming(new ArrayBuffer(2))).toEqual({ compiled: true });
 		await expect(compileStreaming('nope')).rejects.toThrow(TypeError);
+	});
+
+	it('omits page-only globals in a worker context and keeps the common ones', () => {
+		const { target, hooks } = install({}, {}, true);
+		expect(target.performance).toBeDefined();
+		expect(typeof (target.performance as { now(): number }).now).toBe('function');
+		expect(typeof target.Blob).toBe('function');
+		expect(typeof target.fetch).toBe('function');
+		expect(typeof target.URL).toBe('function');
+		expect(typeof target.TextEncoder).toBe('function');
+		expect(typeof target.createImageBitmap).toBe('function');
+		expect(target.window).toBeUndefined();
+		expect(target.document).toBeUndefined();
+		expect(target.Worker).toBeUndefined();
+		expect(target.ResizeObserver).toBeUndefined();
+		const scope = installWorkerScope(hooks, target);
+		expect(typeof target.postMessage).toBe('function');
+		expect(scope.onmessage).toBeNull();
 	});
 
 	it('keeps page globals and adds the worker message scope in a worker context', () => {
