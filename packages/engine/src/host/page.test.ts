@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
 import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
+import { installWorkerScope } from './worker.ts';
 
 const FACTS: NativeDeviceFacts = {
 	userAgent: 'null3D-test/1',
@@ -31,6 +32,8 @@ function install(options: Omit<NativePageScopeOptions, 'target'> = {}) {
 	const timers: [number, () => void][] = [];
 	const logs: [string, string][] = [];
 	let workerMessage: ((data: unknown) => void) | undefined;
+	let workerHandler: ((data: unknown) => void) | undefined;
+	const workerIncoming: unknown[] = [];
 	const hooks: NativeHostHooks = {
 		now: () => 1234.5,
 		requestFrame: () => 7,
@@ -75,6 +78,12 @@ function install(options: Omit<NativePageScopeOptions, 'target'> = {}) {
 		terminateWorker(id) {
 			calls.push(`terminate:${id}`);
 		},
+		postToMain(data) {
+			workerIncoming.push(data);
+		},
+		setWorkerMessageHandler(handler) {
+			workerHandler = handler;
+		},
 		createCanvasContext() {
 			calls.push('context');
 			return {
@@ -98,7 +107,18 @@ function install(options: Omit<NativePageScopeOptions, 'target'> = {}) {
 	};
 	GLOBALS.__null3dHost = hooks;
 	const host = installNativePageScope({ target, ...options });
-	return { target, host, calls, logs, workerPosts, timers, workerMessage: () => workerMessage };
+	return {
+		target,
+		host,
+		hooks,
+		calls,
+		logs,
+		workerPosts,
+		workerIncoming,
+		timers,
+		workerMessage: () => workerMessage,
+		workerHandler: () => workerHandler,
+	};
 }
 
 describe('native page bootstrap', () => {
@@ -177,6 +197,17 @@ describe('native page bootstrap', () => {
 		expect(calls.some((call) => call.startsWith('decode:'))).toBe(false);
 		expect(image.width).toBe(1);
 		expect([...image.data]).toEqual([10, 20, 30, 255]);
+		const blobImage = await (
+			target.createImageBitmap as (
+				source: unknown,
+				options?: unknown,
+			) => Promise<{ width: number; data: Uint8ClampedArray }>
+		)(new BlobClass([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }), {
+			colorSpaceConversion: 'none',
+		});
+		expect(calls).toContain('decode:4:{"colorSpaceConversion":"none"}');
+		expect(blobImage.width).toBe(1);
+		expect([...blobImage.data]).toEqual([1, 2, 3, 4]);
 
 		const controller = new (
 			target.AbortController as new () => {
@@ -256,5 +287,25 @@ describe('native page bootstrap', () => {
 		channel.port2.postMessage('port-message');
 		await Promise.resolve();
 		expect(messages).toEqual(['port-message']);
+	});
+
+	it('keeps page globals and adds the worker message scope in a worker context', () => {
+		const { target, hooks, workerHandler, workerIncoming } = install();
+		const workerScope = installWorkerScope(hooks, target);
+		const received: unknown[] = [];
+		const onMessage = (event: { data?: unknown }) => {
+			received.push(event.data);
+		};
+		target.onmessage = onMessage;
+		workerHandler()?.({ request: 1 });
+		expect(received).toEqual([{ request: 1 }]);
+		(target.postMessage as (message: unknown) => void)({ answer: 2 });
+		expect(workerIncoming).toEqual([{ answer: 2 }]);
+		expect(workerScope.onmessage).toBe(onMessage);
+		expect((target.performance as { now(): number }).now()).toBe(1234.5);
+		expect(typeof target.Blob).toBe('function');
+		expect(typeof target.createImageBitmap).toBe('function');
+		expect(typeof target.TextEncoder).toBe('function');
+		expect(typeof target.setTimeout).toBe('function');
 	});
 });

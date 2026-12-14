@@ -1422,6 +1422,15 @@ function nativeHostPageBootstrap(engineId: string | undefined): string | undefin
 	return undefined;
 }
 
+/** The host page bootstrap beside a host worker bootstrap, when the package ships one. */
+function nativeHostPageBootstrapBeside(workerBootstrap: string): string | undefined {
+	for (const name of ['page.ts', 'page.js']) {
+		const candidate = join(dirname(workerBootstrap), name);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
 /** The engine host worker bootstrap, when the engine package in this build ships one. */
 function nativeHostWorkerBootstrap(state: NativeState): string | undefined {
 	const ids = [...state.workers.values(), ...state.tasks.values()];
@@ -1455,6 +1464,10 @@ function nativeWorkerPlugin(state: NativeState): Plugin {
 	const taskBase = `${state.assetBase}${state.workerScript}?task=`;
 	const lines: string[] = [];
 	const bootstrap = nativeHostWorkerBootstrap(state);
+	const pageBootstrap =
+		bootstrap === undefined ? undefined : nativeHostPageBootstrapBeside(bootstrap);
+	if (pageBootstrap !== undefined)
+		lines.push(`import ${JSON.stringify(normalizePath(pageBootstrap))};`);
 	if (bootstrap !== undefined)
 		lines.push(
 			`import { installNativeWorkerScope as __null3dInstallNativeWorkerScope } from ${JSON.stringify(normalizePath(bootstrap))};`,

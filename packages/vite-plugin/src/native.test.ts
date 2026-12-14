@@ -545,7 +545,11 @@ export default defineSketch(() => ({}));
 		expect(sketch).toContain('does not start the engine');
 		expect(worker).toContain('gltf-worker-code');
 		expect(worker).toContain('panorama-worker-code');
+		expect(worker).toContain('__pageBootstrap = true');
 		expect(worker).toContain('__hostInstalled');
+		expect(worker.indexOf('__pageBootstrap = true')).toBeLessThan(
+			worker.indexOf('__hostInstalled'),
+		);
 		expect(worker.indexOf('__hostInstalled')).toBeLessThan(
 			worker.indexOf('globalThis.__null3dWorkers'),
 		);
