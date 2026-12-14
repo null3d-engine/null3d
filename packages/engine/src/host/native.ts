@@ -37,6 +37,7 @@ import {
 	setInterval,
 	setTimeout,
 } from './services/timers.native.ts';
+import { url } from './services/url.native.ts';
 import type {
 	Host,
 	HostBlobPart,
@@ -59,7 +60,7 @@ import type {
 	NativeHostHooks,
 	NativeImageDecodeOptions,
 } from './types.ts';
-import { HostURL, HostURLSearchParams } from './url.ts';
+import { HostURLSearchParams } from './url.ts';
 
 const DEFAULT_ASSET_BASE = 'https://appassets.androidplatform.net/';
 
@@ -131,26 +132,26 @@ interface AssetAddress {
 function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): AssetAddress {
 	const facts = deviceFactsFrom(hooks);
 	const baseHref = facts.locationHref || DEFAULT_ASSET_BASE;
-	let url: HostURL;
+	let resolved: URL;
 	try {
-		url = new HostURL(String(address), baseHref);
+		resolved = url(String(address), baseHref);
 	} catch {
 		throw new Error(`null3D: invalid app asset URL: ${String(address)}`);
 	}
-	if (url.protocol !== 'http:' && url.protocol !== 'https:')
-		throw new Error(`null3D: cannot read ${url.href} as a native app asset.`);
-	const base = new HostURL(baseHref);
-	if (url.origin !== base.origin)
+	if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
+		throw new Error(`null3D: cannot read ${resolved.href} as a native app asset.`);
+	const base = url(baseHref);
+	if (resolved.origin !== base.origin)
 		throw new Error(
-			`null3D: readAsset, readAssetRange and fetch cannot load the network URL ${url.href} in the native app yet.`,
+			`null3D: readAsset, readAssetRange and fetch cannot load the network URL ${resolved.href} in the native app yet.`,
 		);
-	let path = url.pathname.replace(/^\/+/, '');
+	let path = resolved.pathname.replace(/^\/+/, '');
 	try {
 		path = decodeURIComponent(path);
 	} catch {
 		// Keep the encoded path when it holds a percent sequence that is not text.
 	}
-	return { href: url.href, path };
+	return { href: resolved.href, path };
 }
 
 function validateRange(offset: number, length: number): void {
@@ -288,40 +289,40 @@ export function createNativeHost(): Host {
 	};
 	const facts = (): HostDeviceFacts => deviceFactsFrom(requireNativeHostHooks());
 	const locationLike = (): HostLocationLike => {
-		const url = new HostURL(facts().locationHref || DEFAULT_ASSET_BASE);
+		const locationUrl = url(facts().locationHref || DEFAULT_ASSET_BASE);
 		return {
 			get href() {
-				return url.href;
+				return locationUrl.href;
 			},
 			get origin() {
-				return url.origin;
+				return locationUrl.origin;
 			},
 			get protocol() {
-				return url.protocol;
+				return locationUrl.protocol;
 			},
 			get host() {
-				return url.host;
+				return locationUrl.host;
 			},
 			get hostname() {
-				return url.hostname;
+				return locationUrl.hostname;
 			},
 			get port() {
-				return url.port;
+				return locationUrl.port;
 			},
 			get pathname() {
-				return url.pathname;
+				return locationUrl.pathname;
 			},
 			get search() {
-				return url.search;
+				return locationUrl.search;
 			},
 			get hash() {
-				return url.hash;
+				return locationUrl.hash;
 			},
 			get searchParams() {
-				return url.searchParams as unknown as URLSearchParams;
+				return locationUrl.searchParams as unknown as URLSearchParams;
 			},
 			toString() {
-				return url.href;
+				return locationUrl.href;
 			},
 		};
 	};
@@ -344,12 +345,7 @@ export function createNativeHost(): Host {
 		clearInterval,
 		queueMicrotask,
 		log,
-		url(input: string | URL, base?: string | URL): URL {
-			return new HostURL(
-				String(input),
-				base === undefined ? undefined : String(base),
-			) as unknown as URL;
-		},
+		url,
 		urlSearchParams(init?): URLSearchParams {
 			return new HostURLSearchParams(
 				init as ConstructorParameters<typeof HostURLSearchParams>[0],
@@ -507,10 +503,12 @@ export function createNativeHost(): Host {
 			)
 				throw new Error('null3D: the native host cannot start workers in this context.');
 			const baseHref = facts().locationHref || DEFAULT_ASSET_BASE;
-			const url = new HostURL(String(script), baseHref);
-			const key = url.searchParams.get('worker');
+			const workerUrl = url(String(script), baseHref);
+			const key = workerUrl.searchParams.get('worker');
 			if (key === null || key === '')
-				throw new Error(`null3D: the native Worker script URL has no worker key: ${url.href}`);
+				throw new Error(
+					`null3D: the native Worker script URL has no worker key: ${workerUrl.href}`,
+				);
 			return new NativeWorker(key, hooks);
 		},
 		createMessageChannel() {

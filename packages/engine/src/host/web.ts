@@ -10,6 +10,7 @@ import {
 	setInterval,
 	setTimeout,
 } from './services/timers.ts';
+import { locationHref, url } from './services/url.ts';
 import type {
 	Host,
 	HostAbortControllerLike,
@@ -60,18 +61,18 @@ export function createWebHost(): Host {
 			devicePixelRatio: (globalThis as { devicePixelRatio?: number }).devicePixelRatio ?? 1,
 			screenWidth: screen?.width ?? 0,
 			screenHeight: screen?.height ?? 0,
-			locationHref: (globalThis as { location?: Location }).location?.href ?? '',
+			locationHref: locationHref(),
 			crossOriginIsolated:
 				(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true,
 		};
 	};
 	const locationLike = (): HostLocationLike => {
 		const loc = (globalThis as { location?: Location }).location;
-		const href = loc?.href ?? '';
-		const url = (): URL => new globalThis.URL(href);
+		const href = locationHref();
+		const parsedUrl = (): URL => url(href);
 		const searchParams = (): URLSearchParams => {
 			try {
-				return url().searchParams;
+				return parsedUrl().searchParams;
 			} catch {
 				return new globalThis.URLSearchParams();
 			}
@@ -148,11 +149,7 @@ export function createWebHost(): Host {
 		clearInterval,
 		queueMicrotask,
 		log,
-		url(input: string | URL, base?: string | URL): URL {
-			return base === undefined
-				? new globalThis.URL(String(input))
-				: new globalThis.URL(String(input), String(base));
-		},
+		url,
 		urlSearchParams(init?): URLSearchParams {
 			return init === undefined
 				? new globalThis.URLSearchParams()
@@ -164,9 +161,9 @@ export function createWebHost(): Host {
 			return import.meta.url;
 		},
 		async readAsset(address: string | URL): Promise<ArrayBuffer> {
-			const url = String(address);
-			const response = await globalThis.fetch(url);
-			if (!response.ok) throw new Error(`null3D: could not read ${url}: HTTP ${response.status}.`);
+			const href = String(address);
+			const response = await globalThis.fetch(href);
+			if (!response.ok) throw new Error(`null3D: could not read ${href}: HTTP ${response.status}.`);
 			return response.arrayBuffer();
 		},
 		async readAssetRange(
@@ -179,13 +176,13 @@ export function createWebHost(): Host {
 			if (!Number.isInteger(length) || length < 0)
 				throw new RangeError('the read length must be a non-negative integer.');
 			if (length === 0) return new ArrayBuffer(0);
-			const url = String(address);
+			const href = String(address);
 			const end = offset + length - 1;
-			const response = await globalThis.fetch(url, {
+			const response = await globalThis.fetch(href, {
 				headers: { Range: `bytes=${offset}-${end}` },
 			});
 			if (!response.ok && response.status !== 206)
-				throw new Error(`null3D: could not read ${url}: HTTP ${response.status}.`);
+				throw new Error(`null3D: could not read ${href}: HTTP ${response.status}.`);
 			const buffer = await response.arrayBuffer();
 			if (response.status === 206) return buffer;
 			const bytes = new Uint8Array(buffer);
