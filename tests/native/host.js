@@ -415,6 +415,9 @@ async function runHostHookTests() {
 		'startWorker',
 		'postToWorker',
 		'terminateWorker',
+		'broadcastOpen',
+		'broadcastPost',
+		'broadcastClose',
 	]) {
 		check(typeof host[name] === 'function', `__null3dHost.${name} is not a function`);
 	}
@@ -471,6 +474,9 @@ async function runHostHookTests() {
 		`locationHref is ${facts.locationHref}`,
 	);
 	check(facts.crossOriginIsolated === true, 'crossOriginIsolated is not true');
+	check(facts.pointerCoarse === true, 'pointerCoarse differs');
+	check(facts.prefersReducedMotion === true, 'prefersReducedMotion differs');
+	check(facts.colorScheme === 'dark', 'colorScheme differs');
 
 	const assetName = globalThis.__testAssetName;
 	const whole = host.readAsset(assetName);
@@ -700,12 +706,91 @@ async function runHostHookTests() {
 		'decodeImage',
 		'postToMain',
 		'setWorkerMessageHandler',
+		'broadcastOpen',
+		'broadcastPost',
+		'broadcastClose',
 	]) {
 		check(ready.api[name] === 'function', `worker hook ${name} is ${ready.api[name]}`);
 	}
 	for (const name of ['startWorker', 'postToWorker', 'terminateWorker']) {
 		check(ready.api[name] === 'undefined', `worker hook ${name} is ${ready.api[name]}`);
 	}
+
+	const broadcastName = 'bc-shared-channel';
+	const mainA = [];
+	const mainB = [];
+	const channelA = host.broadcastOpen(broadcastName, (data) => mainA.push(data));
+	const channelB = host.broadcastOpen(broadcastName, (data) => mainB.push(data));
+	check(
+		Number.isInteger(channelA) && Number.isInteger(channelB) && channelA !== channelB,
+		'broadcastOpen returned bad channel ids',
+	);
+	expectThrow(() => host.broadcastOpen(42, () => {}), TypeError, 'name');
+	expectThrow(() => host.broadcastOpen('bad-handler', 42), TypeError, 'function');
+	host.broadcastPost(channelA, { value: 1, nested: { count: 2 } });
+	await waitFor(() => mainB.length === 1, 'same-context broadcast delivery');
+	check(mainA.length === 0, 'broadcast delivered a message to its sender');
+	check(mainB[0].value === 1 && mainB[0].nested.count === 2, 'broadcast payload differs');
+	const senderSnapshot = { value: 'before' };
+	host.broadcastPost(channelA, senderSnapshot);
+	senderSnapshot.value = 'after';
+	await waitFor(() => mainB.length === 2, 'broadcast snapshot delivery');
+	check(mainB[1].value === 'before', 'broadcast did not snapshot the sender value');
+	expectThrow(() => host.broadcastPost(channelA, { fn: () => 1 }), Error, 'function');
+
+	host.postToWorker(worker.id, { kind: 'broadcast-open', name: broadcastName });
+	const opened = await worker.waitMessage(
+		(data) => data && data.kind === 'broadcast-opened',
+		'worker broadcast open',
+	);
+	check(Number.isInteger(opened.id), 'worker broadcastOpen returned no id');
+	host.broadcastPost(channelA, { from: 'main' });
+	await waitFor(() => mainB.length === 3, 'main broadcast after worker open');
+	const workerMainDelivery = await worker.waitMessage(
+		(data) =>
+			data && data.kind === 'broadcast-delivery' && data.value && data.value.from === 'main',
+		'worker broadcast delivery',
+	);
+	check(workerMainDelivery.value.from === 'main', 'worker broadcast payload differs');
+	check(mainA.length === 0, 'main sender received its own broadcast');
+
+	host.postToWorker(worker.id, { kind: 'broadcast-post', value: { from: 'worker' } });
+	await waitFor(
+		() => mainA.length === 1 && mainB.length === 4,
+		'worker broadcast delivery to main',
+	);
+	check(
+		mainA[0].from === 'worker' && mainB[3].from === 'worker',
+		'worker broadcast payload differs',
+	);
+	check(mainA[0] !== mainB[3], 'broadcast receivers shared the same cloned object');
+	mainA[0].from = 'changed';
+	check(mainB[3].from === 'worker', 'mutating one broadcast copy changed another');
+	await delay(20);
+	const workerSelfDeliveries = worker.messages.filter(
+		(data) =>
+			data && data.kind === 'broadcast-delivery' && data.value && data.value.from === 'worker',
+	);
+	check(workerSelfDeliveries.length === 0, 'worker received its own broadcast');
+
+	host.broadcastClose(channelA);
+	host.broadcastPost(channelB, { from: 'after-close' });
+	await worker.waitMessage(
+		(data) =>
+			data && data.kind === 'broadcast-delivery' && data.value && data.value.from === 'after-close',
+		'worker broadcast after close',
+	);
+	await delay(20);
+	check(mainA.length === 1, 'a closed broadcast channel received a message');
+	check(mainB.length === 4, 'the sender received its own broadcast after close');
+	expectThrow(() => host.broadcastPost(channelA, { value: 1 }), Error, 'not active');
+	host.broadcastClose(channelB);
+	host.broadcastClose(channelB);
+	host.postToWorker(worker.id, { kind: 'broadcast-close' });
+	await worker.waitMessage(
+		(data) => data && data.kind === 'broadcast-closed',
+		'worker broadcast close',
+	);
 
 	const shared = { shared: true };
 	const cycle = { name: 'cycle' };
@@ -1123,7 +1208,10 @@ async function runHostHookTests() {
 			factsReply.facts.screenWidth === facts.screenWidth &&
 			factsReply.facts.screenHeight === facts.screenHeight &&
 			factsReply.facts.locationHref === facts.locationHref &&
-			factsReply.facts.crossOriginIsolated === facts.crossOriginIsolated,
+			factsReply.facts.crossOriginIsolated === facts.crossOriginIsolated &&
+			factsReply.facts.pointerCoarse === facts.pointerCoarse &&
+			factsReply.facts.prefersReducedMotion === facts.prefersReducedMotion &&
+			factsReply.facts.colorScheme === facts.colorScheme,
 		'worker device facts differ',
 	);
 
@@ -1241,11 +1329,24 @@ async function runWebGpuTests() {
 	check(GPUShaderStage.FRAGMENT === 2, 'GPUShaderStage differs');
 	check(GPUMapMode.READ === 1 && GPUMapMode.WRITE === 2, 'GPUMapMode differs');
 
+	let badLevelRejected = false;
 	const badLevel = await gpu.requestAdapter({ featureLevel: 'bogus' }).then(
 		() => null,
-		(error) => error,
+		() => {
+			badLevelRejected = true;
+			return null;
+		},
 	);
-	check(badLevel instanceof TypeError, 'an unknown feature level did not reject with TypeError');
+	check(!badLevelRejected && badLevel === null, 'an unknown feature level did not resolve null');
+
+	const defaultAdapter = await gpu.requestAdapter();
+	check(defaultAdapter !== null && typeof defaultAdapter === 'object', 'no default adapter');
+	const defaultDevice = await defaultAdapter.requestDevice();
+	check(
+		defaultDevice.features.has('core-features-and-limits'),
+		'a default core device lacks core-features-and-limits',
+	);
+	defaultDevice.destroy();
 
 	const adapter = await gpu.requestAdapter({
 		featureLevel: 'compatibility',
@@ -1254,6 +1355,13 @@ async function runWebGpuTests() {
 	check(adapter !== null && typeof adapter === 'object', 'no WebGPU adapter');
 	check(adapter.features instanceof Set, 'adapter.features is not a Set');
 	check([...adapter.features].length > 0, 'the adapter reports no features');
+	check(
+		typeof adapter.limits.maxStorageBuffersInVertexStage === 'number' &&
+			typeof adapter.limits.maxStorageBuffersInFragmentStage === 'number' &&
+			typeof adapter.limits.maxStorageTexturesInVertexStage === 'number' &&
+			typeof adapter.limits.maxStorageTexturesInFragmentStage === 'number',
+		'the adapter lacks the compatibility stage limits',
+	);
 	check(
 		[...adapter.features].every((name) => typeof name === 'string'),
 		'adapter feature names are not strings',
@@ -1276,15 +1384,29 @@ async function runWebGpuTests() {
 	);
 
 	const device = await adapter.requestDevice({
-		requiredLimits: { maxBufferSize: 1024 * 1024, maxStorageBufferBindingSize: 1024 * 1024 },
+		requiredLimits: {
+			maxBufferSize: 1024 * 1024,
+			maxStorageBufferBindingSize: 1024 * 1024,
+			maxStorageBuffersInFragmentStage: adapter.limits.maxStorageBuffersInFragmentStage,
+		},
 	});
 	check(device !== null && typeof device === 'object', 'no WebGPU device');
 	check(
 		device.queue !== null && typeof device.queue.writeBuffer === 'function',
 		'the queue is missing',
 	);
-	check(device.features instanceof Set && device.features.size > 0, 'device.features is empty');
+	check(
+		device.features instanceof Set && device.features.size === 0,
+		'a compatibility device with no requested features has features',
+	);
 	check(device.limits.maxBufferSize >= 1024 * 1024, 'device maxBufferSize is too small');
+	check(
+		typeof device.limits.maxStorageBuffersInVertexStage === 'number' &&
+			typeof device.limits.maxStorageBuffersInFragmentStage === 'number' &&
+			typeof device.limits.maxStorageTexturesInVertexStage === 'number' &&
+			typeof device.limits.maxStorageTexturesInFragmentStage === 'number',
+		'the device lacks the compatibility stage limits',
+	);
 
 	const readBuffer = device.createBuffer({
 		label: 'read buffer',
@@ -1346,6 +1468,166 @@ async function runWebGpuTests() {
 	partial.unmap();
 	partial.destroy();
 
+	const writeBuffer = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC,
+	});
+	await writeBuffer.mapAsync(GPUMapMode.WRITE);
+	const writeRange = writeBuffer.getMappedRange();
+	new Uint8Array(writeRange).set([9, 8, 7, 6, 5, 4, 3, 2]);
+	let overlapError = null;
+	try {
+		writeBuffer.getMappedRange();
+	} catch (error) {
+		overlapError = error;
+	}
+	check(overlapError?.name === 'OperationError', 'an overlapping mapped range was accepted');
+	let alignmentError = null;
+	try {
+		writeBuffer.getMappedRange(4, 4);
+	} catch (error) {
+		alignmentError = error;
+	}
+	check(alignmentError?.name === 'OperationError', 'an unaligned mapped range was accepted');
+	let sizeError = null;
+	try {
+		writeBuffer.getMappedRange(0, 2);
+	} catch (error) {
+		sizeError = error;
+	}
+	check(sizeError?.name === 'OperationError', 'a misaligned mapped range size was accepted');
+	writeBuffer.unmap();
+	check(writeRange.byteLength === 0, 'the write mapped range was not detached on unmap');
+	const writeReadback = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const writeEncoder = device.createCommandEncoder();
+	writeEncoder.copyBufferToBuffer(writeBuffer, 0, writeReadback, 0, 16);
+	device.queue.submit([writeEncoder.finish()]);
+	await writeReadback.mapAsync(GPUMapMode.READ);
+	const writeBytes = new Uint8Array(writeReadback.getMappedRange());
+	check(
+		writeBytes[0] === 9 &&
+			writeBytes[1] === 8 &&
+			writeBytes[2] === 7 &&
+			writeBytes[3] === 6 &&
+			writeBytes[7] === 2,
+		'the write mapping bytes were not stored on unmap',
+	);
+	writeReadback.unmap();
+	writeReadback.destroy();
+
+	const immediateRead = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+	});
+	const immediateMap = immediateRead.mapAsync(GPUMapMode.READ);
+	immediateRead.unmap();
+	const immediateAborted = await immediateMap.then(
+		() => null,
+		(error) => error,
+	);
+	check(
+		immediateAborted?.name === 'AbortError',
+		'unmap right after mapAsync did not reject with AbortError',
+	);
+	immediateRead.destroy();
+
+	const pendingSource = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+	});
+	const pendingRead = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+	});
+	const pendingEncoder = device.createCommandEncoder();
+	pendingEncoder.copyBufferToBuffer(pendingSource, 0, pendingRead, 0, 16);
+	device.queue.submit([pendingEncoder.finish()]);
+	const pendingMap = pendingRead.mapAsync(GPUMapMode.READ);
+	pendingRead.unmap();
+	const abortedByUnmap = await pendingMap.then(
+		() => null,
+		(error) => error,
+	);
+	check(
+		abortedByUnmap?.name === 'AbortError',
+		'unmap while mapping did not reject with AbortError',
+	);
+	pendingSource.destroy();
+
+	const pendingDestroySource = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+	});
+	const pendingDestroy = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+	});
+	const pendingDestroyEncoder = device.createCommandEncoder();
+	pendingDestroyEncoder.copyBufferToBuffer(pendingDestroySource, 0, pendingDestroy, 0, 16);
+	device.queue.submit([pendingDestroyEncoder.finish()]);
+	const pendingDestroyMap = pendingDestroy.mapAsync(GPUMapMode.READ);
+	pendingDestroy.destroy();
+	const abortedByDestroy = await pendingDestroyMap.then(
+		() => null,
+		(error) => error,
+	);
+	check(
+		abortedByDestroy?.name === 'AbortError',
+		'destroy while mapping did not reject with AbortError',
+	);
+	pendingDestroySource.destroy();
+
+	const readMapping = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(readMapping, 0, new Uint32Array([1, 2, 3, 4]));
+	await readMapping.mapAsync(GPUMapMode.READ);
+	const readRange = readMapping.getMappedRange();
+	new Uint8Array(readRange)[0] = 99;
+	readMapping.unmap();
+	check(readRange.byteLength === 0, 'the read mapped range was not detached on unmap');
+	await readMapping.mapAsync(GPUMapMode.READ);
+	const secondReadRange = readMapping.getMappedRange();
+	check(new Uint8Array(secondReadRange)[0] === 1, 'writes to a read mapping changed the buffer');
+	let outsideError = null;
+	try {
+		readMapping.getMappedRange(8, 16);
+	} catch (error) {
+		outsideError = error;
+	}
+	check(outsideError?.name === 'OperationError', 'a mapped range outside the mapping was accepted');
+	readMapping.unmap();
+	readMapping.destroy();
+
+	const destroyMapped = device.createBuffer({
+		size: 8,
+		usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC,
+		mappedAtCreation: true,
+	});
+	const destroyRange = destroyMapped.getMappedRange();
+	destroyMapped.destroy();
+	check(destroyRange.byteLength === 0, 'destroy did not detach the mapped range');
+
+	const invalidMap = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+	});
+	const badOffset = await invalidMap.mapAsync(GPUMapMode.READ, 4, 8).then(
+		() => null,
+		(error) => error,
+	);
+	check(badOffset?.name === 'OperationError', 'an unaligned map offset did not reject');
+	const badUsage = await invalidMap.mapAsync(GPUMapMode.WRITE).then(
+		() => null,
+		(error) => error,
+	);
+	check(badUsage?.name === 'OperationError', 'mapping without MAP_WRITE did not reject');
+	invalidMap.destroy();
+
 	const staging = device.createBuffer({
 		size: 16,
 		usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC,
@@ -1358,6 +1640,7 @@ async function runWebGpuTests() {
 	);
 	new Uint8Array(stagingRange).set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 	staging.unmap();
+	check(stagingRange.byteLength === 0, 'mappedAtCreation range was not detached');
 	staging.destroy();
 
 	const texture = device.createTexture({
@@ -1412,22 +1695,28 @@ async function runWebGpuTests() {
 			(error) => error,
 		);
 	check(badPipeline instanceof Error, 'an invalid pipeline did not reject');
+	check(badPipeline instanceof GPUPipelineError, 'pipeline rejection is not a GPUPipelineError');
 	check(badPipeline.name === 'GPUPipelineError', 'pipeline rejection is not a GPUPipelineError');
 	check(badPipeline.reason === 'validation', 'pipeline rejection reason differs');
 
 	const errorPromise = new Promise((resolve) => {
-		device.onuncapturederror = (event) => resolve(event.error);
+		device.onuncapturederror = (event) => resolve(event);
 	});
 	check(typeof device.onuncapturederror === 'function', 'onuncapturederror getter differs');
 	const invalid = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
 	invalid.destroy();
 	device.queue.writeBuffer(invalid, 0, new Uint8Array(4));
-	const uncaptured = await Promise.race([
+	const errorEvent = await Promise.race([
 		errorPromise,
 		new Promise((resolve) => hooks.setTimeout(resolve, 2000)).then(() => {
 			throw new Error('no uncaptured device error arrived');
 		}),
 	]);
+	check(
+		errorEvent instanceof GPUUncapturedErrorEvent,
+		'the uncaptured error event has the wrong type',
+	);
+	const uncaptured = errorEvent.error;
 	check(uncaptured instanceof Error, 'the uncaptured error event holds no Error');
 	check(
 		typeof uncaptured.message === 'string' && uncaptured.message.length > 0,
@@ -1465,6 +1754,62 @@ async function runWebGpuTests() {
 			canvasTexture.dimension === '2d',
 		'the canvas texture does not match the configuration',
 	);
+	check(
+		canvasContext.getCurrentTexture() === canvasTexture,
+		'getCurrentTexture returned a different object for the same frame',
+	);
+	const canvasConfiguration = canvasContext.getConfiguration();
+	check(
+		canvasConfiguration !== null &&
+			canvasConfiguration.device === device &&
+			canvasConfiguration.format === 'rgba8unorm' &&
+			canvasConfiguration.usage === GPUTextureUsage.RENDER_ATTACHMENT &&
+			canvasConfiguration.alphaMode === 'opaque' &&
+			canvasConfiguration.colorSpace === 'srgb' &&
+			Array.isArray(canvasConfiguration.viewFormats) &&
+			canvasConfiguration.viewFormats.length === 0,
+		'getConfiguration differs from the canvas configuration',
+	);
+	expectThrow(
+		() => canvasContext.configure({ device, format: 'bgra8unorm', alphaMode: 'opaque' }),
+		TypeError,
+		'format',
+	);
+	check(
+		canvasContext.getConfiguration().format === 'rgba8unorm' &&
+			canvasContext.getCurrentTexture() === canvasTexture,
+		'a failed configure changed the canvas state',
+	);
+	expectThrow(() => canvasContext.resize(0, 8), Error, 'positive');
+	check(
+		canvasContext.getCurrentTexture() === canvasTexture,
+		'a failed resize changed the canvas texture',
+	);
+	expectThrow(
+		() => canvasContext.configure({ device, format: 'rgba8unorm', colorSpace: 'display-p3' }),
+		TypeError,
+		'colorSpace',
+	);
+	expectThrow(
+		() => canvasContext.configure({ device, format: 'rgba8unorm', toneMapping: 'standard' }),
+		TypeError,
+		'toneMapping',
+	);
+	expectThrow(
+		() => canvasContext.configure({ device, format: 'rgba8unorm', viewFormats: ['bogus'] }),
+		TypeError,
+		'view format',
+	);
+	expectThrow(
+		() =>
+			canvasContext.configure({
+				device,
+				format: 'rgba8unorm',
+				usage: GPUTextureUsage.COPY_SRC,
+			}),
+		TypeError,
+		'RENDER_ATTACHMENT',
+	);
 	canvasContext.resize(96, 48);
 	const resizedCanvas = canvasContext.getCurrentTexture();
 	check(
@@ -1479,6 +1824,32 @@ async function runWebGpuTests() {
 	check(
 		premultipliedCanvas.width === 32 && premultipliedCanvas.height === 24,
 		'reconfiguring the canvas failed',
+	);
+	const premultipliedConfiguration = canvasContext.getConfiguration();
+	check(
+		premultipliedConfiguration.alphaMode === 'premultiplied' &&
+			premultipliedConfiguration.device === device,
+		'the premultiplied canvas configuration differs',
+	);
+	canvasContext.unconfigure();
+	check(canvasContext.getConfiguration() === null, 'unconfigure did not clear the configuration');
+	canvasContext.resize(16, 16);
+	canvasContext.configure({
+		device,
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT,
+		viewFormats: ['rgba8unorm-srgb'],
+	});
+	const viewFormatConfiguration = canvasContext.getConfiguration();
+	check(
+		viewFormatConfiguration.viewFormats.length === 1 &&
+			viewFormatConfiguration.viewFormats[0] === 'rgba8unorm-srgb',
+		'viewFormats did not reach the canvas configuration',
+	);
+	const viewFormatTexture = canvasContext.getCurrentTexture();
+	check(
+		typeof viewFormatTexture.createView({ format: 'rgba8unorm-srgb' }) === 'object',
+		'the canvas view format was not applied to its texture',
 	);
 	canvasContext.unconfigure();
 	expectThrow(() => canvasContext.resize(0, 10), Error, 'positive');
@@ -1826,6 +2197,11 @@ async function runWebGpuTests() {
 	);
 	canvasReadback.unmap();
 	canvasReadback.destroy();
+	const nextCanvasTexture = canvasContext.getCurrentTexture();
+	check(
+		nextCanvasTexture !== submittedCanvasTexture,
+		'presentation did not expire the canvas texture',
+	);
 	canvasContext.unconfigure();
 
 	// Compute pipelines, bind group layout lookup and dispatches.
@@ -1897,8 +2273,13 @@ async function runWebGpuTests() {
 	device.queue.submit([badEncoder.finish()]);
 	const captured = await device.popErrorScope();
 	check(
-		captured instanceof Error && captured.name === 'GPUValidationError',
-		`an error scope did not capture a validation error: ${captured}`,
+		captured instanceof GPUValidationError,
+		`an error scope did not capture a GPUValidationError: ${captured}`,
+	);
+	check(
+		new GPUOutOfMemoryError('out of memory') instanceof GPUOutOfMemoryError &&
+			new GPUInternalError('internal') instanceof GPUInternalError,
+		'the GPU error constructors are not distinct',
 	);
 	tinySource.destroy();
 	tinyDestination.destroy();
@@ -1907,12 +2288,92 @@ async function runWebGpuTests() {
 	check(noError === null, 'a clean error scope did not resolve with null');
 	expectThrow(() => device.pushErrorScope('bogus'), TypeError, 'filter');
 
+	const featureAdapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+	const featureChoice = [
+		'texture-formats-tier2',
+		'texture-compression-bc-sliced-3d',
+		'subgroup-size-control',
+		'shader-f16',
+	].find((name) => featureAdapter.features.has(name));
+	if (featureChoice) {
+		const featureDevice = await featureAdapter.requestDevice({
+			requiredFeatures: [featureChoice],
+		});
+		check(featureDevice.features.has(featureChoice), 'a device lacks its requested feature');
+		check(
+			!featureDevice.features.has('core-features-and-limits'),
+			'a compatibility device reported core-features-and-limits',
+		);
+		if (featureChoice === 'texture-formats-tier2') {
+			check(
+				featureDevice.features.has('texture-formats-tier1') &&
+					featureDevice.features.has('rg11b10ufloat-renderable'),
+				'a device lacks the dependencies of texture-formats-tier2',
+			);
+		}
+		if (featureChoice === 'texture-compression-bc-sliced-3d') {
+			check(
+				featureDevice.features.has('texture-compression-bc'),
+				'a device lacks the dependency of texture-compression-bc-sliced-3d',
+			);
+		}
+		if (featureChoice === 'subgroup-size-control') {
+			check(
+				featureDevice.features.has('subgroups'),
+				'a device lacks the dependency of subgroup-size-control',
+			);
+		}
+		featureDevice.destroy();
+	}
+	const unsupportedAdapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+	const knownFeatures = [
+		'core-features-and-limits',
+		'depth-clip-control',
+		'depth32float-stencil8',
+		'texture-compression-bc',
+		'texture-compression-bc-sliced-3d',
+		'texture-compression-etc2',
+		'texture-compression-astc',
+		'texture-compression-astc-sliced-3d',
+		'timestamp-query',
+		'indirect-first-instance',
+		'shader-f16',
+		'rg11b10ufloat-renderable',
+		'bgra8unorm-storage',
+		'float32-filterable',
+		'float32-blendable',
+		'clip-distances',
+		'dual-source-blending',
+		'subgroups',
+		'texture-formats-tier1',
+		'texture-formats-tier2',
+		'primitive-index',
+		'texture-component-swizzle',
+		'subgroup-size-control',
+		'texture-compression-unaligned',
+		'atomic-vec2u-min-max',
+	];
+	const missingFeature = knownFeatures.find((name) => !unsupportedAdapter.features.has(name));
+	if (missingFeature) {
+		const unsupportedError = await unsupportedAdapter
+			.requestDevice({ requiredFeatures: [missingFeature] })
+			.then(
+				() => null,
+				(error) => error,
+			);
+		check(
+			unsupportedError instanceof TypeError,
+			'a known feature the adapter lacks did not reject with TypeError',
+		);
+	}
+
 	const adapter2 = await gpu.requestAdapter({ featureLevel: 'compatibility' });
 	const device2 = await adapter2.requestDevice();
 	const lostInfo = device2.lost.then((info) => info);
 	check(device2.lost instanceof Promise, 'device.lost is not a Promise');
 	device2.destroy();
 	const lost = await lostInfo;
+	check(lost instanceof GPUDeviceLostInfo, 'device.lost info has the wrong type');
 	check(lost.reason === 'destroyed', 'device.lost reason differs');
 	check(
 		typeof lost.message === 'string' && lost.message.length > 0,

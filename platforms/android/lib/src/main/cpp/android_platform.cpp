@@ -101,6 +101,7 @@ void AndroidPlatform::AttachSurface(ANativeWindow* window) {
 		previous = surface_window_;
 		surface_window_ = window;
 		surface_configured_ = false;
+		surface_generation_.fetch_add(1, std::memory_order_release);
 	}
 	if (previous != nullptr) ANativeWindow_release(previous);
 }
@@ -188,6 +189,7 @@ void AndroidPlatform::ReleaseSurface() {
 		surface_configured_ = false;
 		released = surface_window_;
 		surface_window_ = nullptr;
+		surface_generation_.fetch_add(1, std::memory_order_release);
 	}
 	if (released != nullptr) ANativeWindow_release(released);
 }
@@ -203,6 +205,10 @@ SurfaceHandle AndroidPlatform::NativeSurfaceHandle() const {
 	std::lock_guard<std::mutex> lock(surface_mutex_);
 	if (surface_window_ == nullptr) return {};
 	return SurfaceHandle{SurfaceHandleKind::NativeWindow, static_cast<void*>(surface_window_)};
+}
+
+uint64_t AndroidPlatform::SurfaceGeneration() const {
+	return surface_generation_.load(std::memory_order_acquire);
 }
 
 WGPUSurface AndroidPlatform::CreateDawnSurface(WGPUInstance instance) {

@@ -26,6 +26,7 @@ class EventLoop;
 class FrameHub;
 struct SerializedMessage;
 struct WorkerHandle;
+struct BroadcastEndpoint;
 
 // The core's MAX_WORKERS. The host starts no more threads than the core can name.
 inline constexpr uint32_t kMaxJobWorkers = 255;
@@ -120,6 +121,18 @@ public:
 	JSValueRef TerminateWorkerHook(
 		JSContextRef context, JSObjectRef controls, size_t argc, const JSValueRef argv[],
 		JSValueRef* exception);
+	// BroadcastChannel hooks, called on the context that owns the channel.
+	JSValueRef BroadcastOpenHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef BroadcastPostHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef BroadcastCloseHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	// Removes the channels of one context. Runs on that context's JavaScript thread.
+	void CloseBroadcastEndpointsForLoop(EventLoop& loop);
 	// Worker runtime entries, called from a worker thread.
 	void PostToMainFromWorker(uint64_t id, std::shared_ptr<SerializedMessage> message);
 	void PostWorkerErrorFromWorker(uint64_t id, std::string message);
@@ -165,6 +178,9 @@ private:
 	std::atomic<bool> engine_active_{false};
 	std::atomic<uint32_t> job_worker_count_{0};
 	mutable std::mutex workers_mutex_;
+	mutable std::mutex broadcast_mutex_;
+	std::map<uint64_t, std::shared_ptr<BroadcastEndpoint>> broadcast_endpoints_;
+	uint64_t next_broadcast_id_ = 1;
 	bool stopping_workers_ = false;
 	std::vector<std::thread> job_workers_;
 	mutable std::mutex call_handler_mutex_;

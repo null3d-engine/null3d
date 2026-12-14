@@ -268,12 +268,15 @@ need one. A separate render thread is a later step, if the measured frame needs 
 ## 6. Build
 
 Every native platform uses a pinned Dawn build: the `binaries-158.1.0` release of
-`react-native-skia` (revision `1716e88c`), which the spikes use. It has builds for Android, iOS,
-the iOS simulator and macOS. `tools/lib/native-dawn.ts` checks the SHA-256 of the headers archive
-and of each platform archive, keeps the archives in the shared cache under
-`~/Library/Caches/h2-dawn/binaries-158.1.0`, and extracts them under `target/native-dawn`. The
-macOS host links the static `libwebgpu_dawn.a` with Metal and its supporting frameworks; the
-Android host links the shared `libwebgpu_dawn.so`.
+`react-native-skia` (revision `1716e88cc9e58398fab5d4473f7f2e858667b677`), which the spikes use. It
+has builds for Android, iOS, the iOS simulator and macOS. `tools/lib/native-dawn.ts` records the
+Dawn source revision, repository and three release patches, checks the SHA-256 of the headers
+archive, each platform archive and the committed BSD-3-Clause licence text in
+`native/third_party/dawn/LICENSE`, keeps the archives in a shared cache, and extracts them under
+`target/native-dawn`. The macOS host links the static `libwebgpu_dawn.a` with Metal and its
+supporting frameworks; the Android host links the shared `libwebgpu_dawn.so`. The Android package
+build writes `DAWN-NOTICES.txt` and `dawn-build-manifest.json` from that provenance and packages
+both as app assets beside the library.
 
 ```sh
 rustup target add aarch64-linux-android
@@ -323,18 +326,21 @@ and its JNI layer. It links `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.
 `libnull3d_decoders.a`, and packages the NDK's `libc++_shared.so`.
 
 `bun tools/native/build-android-lib.ts` builds the core library and the native decoder library,
-and prepares the pinned Dawn library and headers. It checks that `libjsc.so` matches the SHA-256
-of the WebKitGTK 2.54.5 build, that `libwebgpu_dawn.so` matches the pinned Dawn release, and that
-the NDK shared C++ runtime matches its hash before Gradle strips it. It runs Gradle with those
+and prepares the pinned Dawn library, headers and notices. It checks that `libjsc.so` matches the
+SHA-256 of the WebKitGTK 2.54.5 build, that `libwebgpu_dawn.so` matches the pinned Dawn release, and
+that the NDK shared C++ runtime matches its hash before Gradle strips it. It runs Gradle with those
 checked library paths. It checks every native library in both the AAR and the APK: Google Play's
-full 16 KB memory page rule, no build-machine path in the bytes, the packaged `libjsc.so` and
-`libwebgpu_dawn.so` hashes, and that the AAR and APK hold the same libraries. It also checks the
+full 16 KB memory page rule, no local build-machine path in the bytes, the packaged `libjsc.so` and
+`libwebgpu_dawn.so` hashes, that the AAR and APK hold the same libraries, and that both packages
+carry the generated Dawn notice and manifest. Dawn's prebuilt library keeps upstream builder paths
+in its strings; the manifest records that they come from the upstream release. It also checks the
 APK's 16 KB library offsets. The Android core build remaps the Rust toolchain paths out of the
 library and fails when a machine folder remains. It needs the JavaScriptCore library from
 `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib`,
-`null3dJscDir`, `null3dDecodersLib`, `null3dDawnLib`, `null3dDawnInclude` and `null3dCxxSharedLib`
-override the library and include paths. The decoder build uses the shared decoder tool, with its
-Basis definitions and arm64 floating-point contraction setting.
+`null3dJscDir`, `null3dDecodersLib`, `null3dDawnLib`, `null3dDawnInclude`, `null3dDawnNoticesDir`
+and `null3dCxxSharedLib` override the library, notices and include paths. The library module finds
+the NDK host toolchain for the default `libc++_shared.so` path. The decoder build uses the shared
+decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
 
 `bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
 `NULL3D_ANDROID_SMOKE_OK` in logcat. It requires Android 10 or later and, by default, a 16 KB page
@@ -445,21 +451,30 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
   `TypeError`.
 - Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
-  screen size, app base address and cross-origin flag from the platform.
+  screen size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
+  `prefersReducedMotion` and `colorScheme` of `light` or `dark`) from the platform. Headless tests
+  configure those values; Android reads its touch-screen and night-mode configuration.
 - Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
   options to the platform decoder, then resolves a Promise with the width, height, format and
   pixel `ArrayBuffer`.
 - Workers: `startWorker`, `postToWorker` and `terminateWorker` in the main context, and
   `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
-  JavaScriptCore group of its own with its worker name and start options. Messages copy
-  structured-clone values and move transferred `ArrayBuffer`s. The copied values include cycles,
-  arrays and their extra enumerable properties, plain objects, dates, regular expressions, maps,
-  sets, errors with their name, message, stack and cause, boxed Number, String, Boolean and BigInt
-  objects, `ArrayBuffer`s, typed arrays and `DataView`s. Symbol values, boxed Symbols, functions,
-  Promises and weak collections throw an `Error`. As in structured clone, other own properties of
-  an Error are not copied. The host's helpers keep copies of the built-in constructors and methods
-  they use, so a script that replaces a global such as `Object.keys` or `Promise.resolve` does not
-  break them.
+  JavaScriptCore group of its own with its worker name and start options. The worker hooks take a
+  plain value and an optional `ArrayBuffer` transfer list; the TypeScript worker shim maps the
+  browser `postMessage(message, { transfer })` and `postMessage(message, transferArray)` forms
+  onto them. Messages copy structured-clone values and move transferred `ArrayBuffer`s. The copied
+  values include cycles, arrays and their extra enumerable properties, plain objects, dates,
+  regular expressions, maps, sets, errors with their name, message, stack and cause, boxed Number,
+  String, Boolean and BigInt objects, `ArrayBuffer`s, typed arrays and `DataView`s. Symbol values,
+  boxed Symbols, functions, Promises and weak collections throw an `Error`. As in structured
+  clone, other own properties of an Error are not copied. The host's helpers keep copies of the
+  built-in constructors and methods they use, so a script that replaces a global such as
+  `Object.keys` or `Promise.resolve` does not break them.
+- Broadcast channels: `broadcastOpen(name, onMessage)` returns a channel id, `broadcastPost(id,
+  data)` sends a structured clone, and `broadcastClose(id)` closes a channel. The hooks work in
+  the main and worker contexts. The host serializes once, then deserializes a fresh copy on each
+  receiving context's event loop and skips the sending channel. Closing a channel or stopping its
+  context removes the callback.
 
 The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
 error. Section 6 lists the Android stubs. The host calls every `Platform` method from its own
@@ -536,40 +551,60 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   bind groups and record dispatches, including indirect dispatches. Encoders copy buffers and
   textures, clear buffers and finish command buffers for queue submission.
 - Error scopes for validation, out-of-memory and internal errors. `popErrorScope` resolves with
-  null when the scope is clean and with the matching GPU error object otherwise.
+  null when the scope is clean and with the matching GPU error object otherwise. The
+  `GPUValidationError`, `GPUOutOfMemoryError`, `GPUInternalError`, `GPUPipelineError`,
+  `GPUDeviceLostInfo` and `GPUUncapturedErrorEvent` constructors are installed and their objects
+  pass `instanceof`.
+- Device features report the requested features plus the defaults for the adapter's feature level
+  and feature dependencies, not every adapter feature. Requests default to the core feature level;
+  an unknown feature level resolves with no adapter, and a known feature the adapter lacks rejects
+  with a `TypeError`. The adapter and device limits include the four compatibility per-stage
+  storage limits, and `requiredLimits` parses them.
 - Asynchronous adapter, device, mapping, pipeline and error-scope results as promises on the host
   event loop; `device.lost` and `uncaptured error` events.
 - `__null3dHost.createCanvasContext()` returns one canvas context object per platform surface;
   repeated calls return the same object. It exposes `resize(width, height)`, `configure`,
-  `unconfigure` and `getCurrentTexture`. The context starts at 300 x 150; the TypeScript canvas
-  wrapper calls `resize` when its width or height changes, and C++ does not install global canvas
-  classes. On Android it configures the Dawn surface over the native window; on the windowless
-  macOS host it owns an offscreen texture of the configured size and format. Queue submission
-  presents an acquired surface texture through `wgpuSurfacePresent`; the windowless host has no
-  surface to present and leaves the offscreen texture in place.
+  `unconfigure`, `getCurrentTexture` and `getConfiguration`. The context starts at 300 x 150; the
+  TypeScript canvas wrapper calls `resize` when its width or height changes, exposes the `canvas`
+  property itself, and calls `configure` with `format`, `alphaMode`, `usage` and `viewFormats`.
+  C++ does not install global canvas classes. Configure and resize validate before changing state
+  and keep the previous valid configuration on failure; a successful configure installs the
+  supported `viewFormats`, accepts `colorSpace: 'srgb'` and rejects unsupported colour spaces and
+  `toneMapping`. It uses the platform surface's inherited alpha mode when that is the only mode
+  Dawn offers and rejects other alpha mode mismatches. The context returns the same `GPUTexture` object until presentation, configure,
+  resize or unconfigure expires it. On Android it configures the Dawn surface over the native
+  window; on the windowless macOS host it owns an offscreen texture of the configured size and
+  format. Queue submission presents an acquired surface texture through `wgpuSurfacePresent`; the
+  windowless host has no surface to present and expires the offscreen current texture. The platform
+  surface generation changes on pause, release and window replacement; the bridge rebuilds a stale
+  Dawn surface and the canvas revalidates its configuration on the next use.
 
 The rest of the list above is open: there are no WGSL language feature entries, query sets or
 timestamp writes, `queue.copyExternalImageToTexture`, `queue.onSubmittedWorkDone`, render bundles,
 external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
 into the host before writing; it applies the WebGPU element units for typed-array offsets, but later
-work should avoid the copy on the upload path. A mapped write range is an external `ArrayBuffer`
-over Dawn's memory that is not detached on `unmap`. The adapter reports one device only, as Dawn
-consumes an adapter after device creation, so a second `requestDevice` calls `requestAdapter`
-again. The surface is created once for the current native window and is not recreated when Android
-replaces its surface. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
+work should avoid the copy on the upload path. Mapped ranges check alignment, bounds and overlaps;
+`unmap` and `destroy` detach their `ArrayBuffer` views, and a pending map that is unmapped or
+destroyed rejects with an `AbortError`. A mapped write range still points at Dawn's memory while it
+is mapped, so the detached views are the only protection after unmap. The adapter reports one device
+only, as Dawn consumes an adapter after device creation, so a second `requestDevice` calls
+`requestAdapter` again. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
 slice can use Dawn futures to wait instead, and the JavaScript binding installs WebGPU in the main
 context only.
 
-Tests in `tests/native/host.js` cover the adapter, device, buffer readback, typed-array offsets,
-partial mapped ranges, mapped-at-creation staging, texture and view creation, bind group layouts,
-pipeline layouts, samplers, bind groups, render and compute pipelines with constants and full
-pipeline state, pipeline rejection, command encoding for render and compute passes, draws and
-dispatches, texture upload copies, canvas submission and clear readback, error scopes, uncaptured
-errors, device loss and the canvas context on the macOS headless host. The Android smoke test
-covers adapter and device creation over the Vulkan surface, a buffer readback, a configured canvas
-texture presented through queue submission, and an offscreen render pass read back with a texture
-copy. Running the host tests needs a Mac with a Metal adapter; the Android smoke test needs a
-Vulkan device or emulator.
+Tests in `tests/native/host.js` cover the adapter and the default feature level, requested device
+features and feature dependencies, compatibility limits, buffer readback, typed-array offsets,
+partial mapped ranges, mapped write and read ranges with detach and abort checks, mapped-at-creation
+staging, texture and view creation, bind group layouts, pipeline layouts, samplers, bind groups,
+render and compute pipelines with constants and full pipeline state, pipeline rejection, command
+encoding for render and compute passes, draws and dispatches, texture upload copies, canvas
+configuration, transaction and texture identity, canvas submission and clear readback, error scopes
+and constructors, uncaptured errors, device loss, broadcast channels across main and worker
+contexts, and the optional device facts. The Android smoke test covers adapter and device creation
+over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue
+submission, an offscreen render pass read back with a texture copy, and a canvas frame after a
+pause, resume and surface replacement. Running the host tests needs a Mac with a Metal adapter;
+the Android smoke test needs a Vulkan device or emulator.
 
 
 ## 8. Tests and devices

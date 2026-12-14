@@ -6,6 +6,7 @@
 
 const host = globalThis.__null3dHost;
 const workerName = globalThis.__null3dWorkerName;
+let broadcastId = 0;
 const startOptions =
 	typeof globalThis.__null3dStartOptions === 'string' ? globalThis.__null3dStartOptions : null;
 
@@ -130,10 +131,28 @@ function handle(message) {
 					screenHeight: facts.screenHeight,
 					locationHref: facts.locationHref,
 					crossOriginIsolated: facts.crossOriginIsolated,
+					pointerCoarse: facts.pointerCoarse,
+					prefersReducedMotion: facts.prefersReducedMotion,
+					colorScheme: facts.colorScheme,
 				},
 			});
 			break;
 		}
+		case 'broadcast-open': {
+			broadcastId = host.broadcastOpen(message.name, (data) => {
+				host.postToMain({ kind: 'broadcast-delivery', value: data });
+			});
+			host.postToMain({ kind: 'broadcast-opened', id: broadcastId });
+			break;
+		}
+		case 'broadcast-post':
+			host.broadcastPost(broadcastId, message.value);
+			break;
+		case 'broadcast-close':
+			host.broadcastClose(broadcastId);
+			broadcastId = 0;
+			host.postToMain({ kind: 'broadcast-closed' });
+			break;
 		case 'throw':
 			throw new Error('worker handler failed');
 		default:
@@ -165,6 +184,9 @@ function install() {
 			decodeImage: typeof host.decodeImage,
 			postToMain: typeof host.postToMain,
 			setWorkerMessageHandler: typeof host.setWorkerMessageHandler,
+			broadcastOpen: typeof host.broadcastOpen,
+			broadcastPost: typeof host.broadcastPost,
+			broadcastClose: typeof host.broadcastClose,
 			startWorker: typeof host.startWorker,
 			postToWorker: typeof host.postToWorker,
 			terminateWorker: typeof host.terminateWorker,

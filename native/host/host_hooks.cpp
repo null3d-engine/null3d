@@ -76,6 +76,34 @@ constexpr const char* kHelperScript = R"JS((function () {
   var PromiseCtor = Promise;
   var promiseResolve = PromiseCtor.resolve;
   var promiseThen = PromiseCtor.prototype.then;
+  class GPUValidationError extends Error {
+    constructor(message) { super(String(message ?? '')); this.name = 'GPUValidationError'; }
+  }
+  class GPUOutOfMemoryError extends Error {
+    constructor(message) { super(String(message ?? '')); this.name = 'GPUOutOfMemoryError'; }
+  }
+  class GPUInternalError extends Error {
+    constructor(message) { super(String(message ?? '')); this.name = 'GPUInternalError'; }
+  }
+  class GPUPipelineError extends Error {
+    constructor(message, options) {
+      super(String(message ?? ''));
+      this.name = 'GPUPipelineError';
+      this.reason = options && options.reason === 'internal' ? 'internal' : 'validation';
+    }
+  }
+  class GPUDeviceLostInfo {
+    constructor(message, reason) {
+      this.message = String(message ?? '');
+      this.reason = reason || 'unknown';
+    }
+  }
+  class GPUUncapturedErrorEvent {
+    constructor(type, init) {
+      this.type = String(type ?? '');
+      this.error = init && init.error ? init.error : null;
+    }
+  }
   function arrayBufferOf(view) {
     var copy = uint8Slice.call(view);
     return taBufferGet.call(copy);
@@ -193,7 +221,35 @@ constexpr const char* kHelperScript = R"JS((function () {
       }
       return null;
     },
-    detachMove: function (buffer) { return arrayBufferTransfer.call(buffer); }
+    detachMove: function (buffer) { return arrayBufferTransfer.call(buffer); },
+    detachArrayBuffer: function (buffer) {
+      try {
+        if (arrayBufferTransfer) arrayBufferTransfer.call(buffer);
+      } catch (error) {}
+    },
+    installGpuErrorGlobals: function (global) {
+      global.GPUValidationError = GPUValidationError;
+      global.GPUOutOfMemoryError = GPUOutOfMemoryError;
+      global.GPUInternalError = GPUInternalError;
+      global.GPUPipelineError = GPUPipelineError;
+      global.GPUDeviceLostInfo = GPUDeviceLostInfo;
+      global.GPUUncapturedErrorEvent = GPUUncapturedErrorEvent;
+    },
+    makeGpuNamedError: function (name, message) {
+      if (name === 'GPUValidationError') return new GPUValidationError(message);
+      if (name === 'GPUOutOfMemoryError') return new GPUOutOfMemoryError(message);
+      if (name === 'GPUInternalError') return new GPUInternalError(message);
+      return new Error(String(message ?? ''));
+    },
+    makeGpuPipelineError: function (message, reason) {
+      return new GPUPipelineError(message, { reason: reason });
+    },
+    makeGpuDeviceLostInfo: function (message, reason) {
+      return new GPUDeviceLostInfo(message, reason);
+    },
+    makeGpuUncapturedErrorEvent: function (error) {
+      return new GPUUncapturedErrorEvent('uncapturederror', { error: error });
+    }
   };
 })())JS";
 
@@ -531,6 +587,16 @@ JSValueRef HostDeviceFacts(
 		!set("deviceMemory", JSValueMakeNumber(context, facts.device_memory_gb))) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!set("pointerCoarse", JSValueMakeBoolean(context, facts.pointer_coarse)) ||
+		!set("prefersReducedMotion", JSValueMakeBoolean(context, facts.prefers_reduced_motion))) {
+		return JSValueMakeUndefined(context);
+	}
+	const std::string color_scheme = facts.color_scheme == "dark" ? "dark" : "light";
+	if (!set(
+			"colorScheme",
+			MakeJsStringValue(context, color_scheme.data(), color_scheme.size()))) {
+		return JSValueMakeUndefined(context);
+	}
 	return result;
 }
 
@@ -759,6 +825,36 @@ bool InstallRuntimeHelpers(EventLoop& loop, JSValueRef* exception) {
 	return true;
 }
 
+JSValueRef HostBroadcastOpen(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().BroadcastOpenHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostBroadcastPost(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().BroadcastPostHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostBroadcastClose(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().BroadcastCloseHook(*loop, context, argc, argv, exception);
+}
+
 bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception) {
 	JSContextRef context = loop.context();
 	const struct {
@@ -780,6 +876,9 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"utf8Decode", &HostUtf8Decode},
 		{"deviceFacts", &HostDeviceFacts},
 		{"decodeImage", &HostDecodeImage},
+		{"broadcastOpen", &HostBroadcastOpen},
+		{"broadcastPost", &HostBroadcastPost},
+		{"broadcastClose", &HostBroadcastClose},
 	};
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {

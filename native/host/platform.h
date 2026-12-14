@@ -104,6 +104,10 @@ struct DeviceFacts {
 	uint32_t screen_height = 0;
 	std::string location_href = "https://appassets.androidplatform.net/";
 	bool cross_origin_isolated = true;
+	// Optional media query facts. Their defaults make the matching queries false/light.
+	bool pointer_coarse = false;
+	bool prefers_reduced_motion = false;
+	std::string color_scheme = "light";
 };
 
 enum class PremultiplyAlpha : uint8_t {
@@ -182,6 +186,11 @@ public:
 	virtual void ReleaseSurface() = 0;
 	virtual bool CurrentSurface(SurfaceConfiguration* config) const = 0;
 	virtual SurfaceHandle NativeSurfaceHandle() const { return {}; }
+	// True when the platform drives a native window surface instead of an offscreen canvas.
+	virtual bool HasWindowSurface() const { return false; }
+	// Changes when the native surface is replaced or released, so cached graphics surfaces can be
+	// rebuilt. Any thread may call it.
+	virtual uint64_t SurfaceGeneration() const { return 0; }
 	// Graphics: creates the Dawn surface for the platform's current native surface, or null when
 	// the platform has no window (the headless host) or no surface is attached. The caller owns
 	// the returned surface and releases it.

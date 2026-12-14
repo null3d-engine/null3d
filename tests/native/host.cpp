@@ -105,6 +105,9 @@ int main(int argc, char** argv) {
 		600,
 		"https://appassets.androidplatform.net/",
 		true,
+		true,
+		true,
+		"dark",
 	};
 	options.decode_image = [&](std::vector<uint8_t> bytes,
 							   null3d::host::ImageDecodeOptions decode_options,
@@ -271,9 +274,14 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "headless surface did not reconfigure: %s\n", error.c_str());
 		return 1;
 	}
+	const uint64_t generation_before_release = platform.SurfaceGeneration();
 	platform.ReleaseSurface();
 	if (platform.CurrentSurface(&current)) {
 		std::fprintf(stderr, "headless surface stayed configured after release\n");
+		return 1;
+	}
+	if (platform.SurfaceGeneration() <= generation_before_release) {
+		std::fprintf(stderr, "headless surface release did not advance the generation\n");
 		return 1;
 	}
 	if (platform.ConfigureSurface(null3d::host::SurfaceConfiguration{}, &error) ||

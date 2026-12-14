@@ -288,6 +288,7 @@ void Host::RequestPlatformFrame() {
 }
 
 void Host::CleanupMainJs() {
+	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
 	ShutdownWorkersOnMainThread();
 	if (main_loop_) main_loop_->SetPoller(nullptr, std::chrono::milliseconds(0));
 	if (webgpu_) webgpu_->Stop();

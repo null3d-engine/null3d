@@ -272,7 +272,8 @@ std::string PausedCheck(null3d::host::AndroidPlatform& platform) {
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	JNIEnv* env, jclass, jobject assets_object, jstring user_agent_text,
-	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height) {
+	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
+	jboolean pointer_coarse, jboolean prefers_reduced_motion, jstring color_scheme_text) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -290,6 +291,10 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	facts.device_pixel_ratio = device_pixel_ratio > 0 ? device_pixel_ratio : 1.0;
 	facts.screen_width = screen_width > 0 ? static_cast<uint32_t>(screen_width) : 0;
 	facts.screen_height = screen_height > 0 ? static_cast<uint32_t>(screen_height) : 0;
+	facts.pointer_coarse = pointer_coarse == JNI_TRUE;
+	facts.prefers_reduced_motion = prefers_reduced_motion == JNI_TRUE;
+	facts.color_scheme = FromJava(env, color_scheme_text);
+	if (facts.color_scheme != "dark") facts.color_scheme = "light";
 	AndroidHost* host = nullptr;
 	try {
 		host = new AndroidHost(assets);

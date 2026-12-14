@@ -40,6 +40,8 @@ public:
 	void ReleaseSurface() override;
 	bool CurrentSurface(SurfaceConfiguration* config) const override;
 	SurfaceHandle NativeSurfaceHandle() const override;
+	bool HasWindowSurface() const override { return true; }
+	uint64_t SurfaceGeneration() const override;
 	WGPUSurface CreateDawnSurface(WGPUInstance instance) override;
 
 	double DisplayIntervalMs() const override;
@@ -109,6 +111,7 @@ private:
 	ThermalStatusFn thermal_status_ = nullptr;
 	ThermalReleaseFn thermal_release_ = nullptr;
 	DeviceFacts device_info_;
+	std::atomic<uint64_t> surface_generation_{0};
 };
 
 } // namespace null3d::host

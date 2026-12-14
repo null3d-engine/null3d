@@ -34,3 +34,42 @@ check(globalThis.__smokeWorkerReady === true, 'the worker never reported ready')
 check(globalThis.__smokeWorkerEcho === true, 'the worker echo message did not arrive');
 check(globalThis.__smokeWorkerBuffer === '1,2,3,4', 'the worker buffer message differs');
 globalThis.__null3dHost.terminateWorker(globalThis.__smokeWorkerId);
+
+globalThis.__smokeAfterResumeReady = false;
+(async () => {
+	try {
+		const hooks = globalThis.__null3dHost;
+		const adapter = await hooks.gpu.requestAdapter({ featureLevel: 'compatibility' });
+		if (!adapter) throw new Error('no WebGPU adapter after resume');
+		const device = await adapter.requestDevice();
+		const canvas = hooks.createCanvasContext();
+		canvas.resize(16, 16);
+		canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
+		const texture = canvas.getCurrentTexture();
+		const encoder = device.createCommandEncoder();
+		const pass = encoder.beginRenderPass({
+			colorAttachments: [
+				{
+					view: texture.createView(),
+					clearValue: [0, 0, 1, 1],
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+		});
+		pass.end();
+		device.queue.submit([encoder.finish()]);
+		const configuration = canvas.getConfiguration();
+		if (!configuration || configuration.format !== 'rgba8unorm') {
+			throw new Error('the canvas configuration after resume differs');
+		}
+		if (canvas.getCurrentTexture() === texture) {
+			throw new Error('presentation after resume did not expire the canvas texture');
+		}
+		canvas.unconfigure();
+		device.destroy();
+		globalThis.__smokeAfterResumeReady = true;
+	} catch (error) {
+		globalThis.__smokeGpuError = String(error);
+	}
+})();

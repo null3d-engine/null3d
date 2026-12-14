@@ -90,10 +90,17 @@ struct DeviceHolder {
 	~DeviceHolder();
 };
 
+struct PendingJsBufferMap;
+
 struct BufferHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<Buffer> buffer;
+	std::vector<JSObjectRef> mapped_buffers;
+	std::shared_ptr<PendingJsBufferMap> pending_map;
+	~BufferHolder();
 };
+
+void DetachMappedRanges(BufferHolder& holder);
 
 struct TextureHolder {
 	EventLoop* loop = nullptr;
@@ -123,7 +130,24 @@ struct QueueHolder {
 struct CanvasContextHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<CanvasContext> context;
+	JSObjectRef device_object = nullptr;
+	JSObjectRef current_texture = nullptr;
+	uint64_t current_texture_generation = 0;
+	~CanvasContextHolder() {
+		if (loop != nullptr) {
+			if (device_object != nullptr) loop->UnprotectTracked(device_object);
+			if (current_texture != nullptr) loop->UnprotectTracked(current_texture);
+		}
+	}
 };
+
+void ClearCanvasTextureCache(CanvasContextHolder& holder) {
+	if (holder.current_texture != nullptr) {
+		if (holder.loop != nullptr) holder.loop->UnprotectTracked(holder.current_texture);
+		holder.current_texture = nullptr;
+	}
+	holder.current_texture_generation = 0;
+}
 
 struct ComputePipelineHolder {
 	EventLoop* loop = nullptr;
@@ -152,11 +176,32 @@ GpuHolder::~GpuHolder() {
 	}
 }
 
+void DetachMappedRanges(BufferHolder& holder) {
+	if (holder.loop != nullptr) {
+		for (JSObjectRef object : holder.mapped_buffers) {
+			JSValueRef argument = object;
+			JSValueRef ignored = nullptr;
+			holder.loop->CallHelper("detachArrayBuffer", 1, &argument, &ignored);
+			holder.loop->UnprotectTracked(object);
+		}
+	}
+	holder.mapped_buffers.clear();
+}
+
+BufferHolder::~BufferHolder() {
+	DetachMappedRanges(*this);
+}
+
 struct PromiseRefs {
 	EventLoop* loop = nullptr;
 	JSObjectRef promise = nullptr;
 	JSObjectRef resolve = nullptr;
 	JSObjectRef reject = nullptr;
+	bool settled = false;
+};
+
+struct PendingJsBufferMap {
+	std::shared_ptr<PromiseRefs> promise;
 	bool settled = false;
 };
 
@@ -307,6 +352,17 @@ JSObjectRef MakePipelineError(
 	JSContextRef context, WGPUCreatePipelineAsyncStatus status, const std::string& message) {
 	const char* reason =
 		status == WGPUCreatePipelineAsyncStatus_InternalError ? "internal" : "validation";
+	EventLoop* loop = EventLoop::Current();
+	if (loop != nullptr) {
+		JSValueRef args[2] = {
+			MakeJsStringValue(context, message.data(), message.size()),
+			MakeJsStringValue(context, reason, std::strlen(reason))};
+		JSValueRef failure = nullptr;
+		JSValueRef value = loop->CallHelper("makeGpuPipelineError", 2, args, &failure);
+		if (value != nullptr && failure == nullptr && JSValueIsObject(context, value)) {
+			return JSValueToObject(context, value, nullptr);
+		}
+	}
 	JSValueRef failure = nullptr;
 	JSObjectRef error = MakeErrorObject(context, message, "GPUPipelineError", &failure);
 	if (error != nullptr) {
@@ -316,6 +372,15 @@ JSObjectRef MakePipelineError(
 	return error;
 }
 
+void ThrowNamedError(
+	JSContextRef context, JSValueRef* exception, const std::string& name,
+	const std::string& message) {
+	if (exception == nullptr || *exception != nullptr) return;
+	JSValueRef failure = nullptr;
+	JSObjectRef error = MakeErrorObject(context, message, name.c_str(), &failure);
+	if (error != nullptr) *exception = error;
+}
+
 JSObjectRef MakeGpuError(JSContextRef context, WGPUErrorType type, const std::string& message) {
 	const char* name = "GPUValidationError";
 	switch (type) {
@@ -323,6 +388,17 @@ JSObjectRef MakeGpuError(JSContextRef context, WGPUErrorType type, const std::st
 	case WGPUErrorType_Internal: name = "GPUInternalError"; break;
 	case WGPUErrorType_Validation: name = "GPUValidationError"; break;
 	default: name = "GPUError"; break;
+	}
+	EventLoop* loop = EventLoop::Current();
+	if (loop != nullptr && std::strcmp(name, "GPUError") != 0) {
+		JSValueRef args[2] = {
+			MakeJsStringValue(context, name, std::strlen(name)),
+			MakeJsStringValue(context, message.data(), message.size())};
+		JSValueRef failure = nullptr;
+		JSValueRef value = loop->CallHelper("makeGpuNamedError", 2, args, &failure);
+		if (value != nullptr && failure == nullptr && JSValueIsObject(context, value)) {
+			return JSValueToObject(context, value, nullptr);
+		}
 	}
 	JSValueRef failure = nullptr;
 	JSObjectRef error = MakeErrorObject(context, message, name, &failure);
@@ -378,6 +454,17 @@ void RejectPromiseType(
 	if (!refs || refs->settled) return;
 	JSContextRef context = loop.context();
 	JSObjectRef error = MakeTypeErrorObject(context, message);
+	JSValueRef value = error != nullptr ? error : ErrorValue(context, message);
+	SettlePromise(loop, refs, false, value);
+}
+
+void RejectPromiseNamed(
+	EventLoop& loop, const std::shared_ptr<PromiseRefs>& refs, const std::string& message,
+	const char* name) {
+	if (!refs || refs->settled) return;
+	JSContextRef context = loop.context();
+	JSValueRef failure = nullptr;
+	JSObjectRef error = MakeErrorObject(context, message, name, &failure);
 	JSValueRef value = error != nullptr ? error : ErrorValue(context, message);
 	SettlePromise(loop, refs, false, value);
 }
@@ -462,8 +549,23 @@ const std::vector<LimitField>& LimitFields() {
 	return fields;
 }
 
+const std::vector<LimitField>& CompatibilityLimitFields() {
+	static const std::vector<LimitField> fields = {
+		{"maxStorageBuffersInVertexStage",
+		 offsetof(CompatibilityLimits, max_storage_buffers_in_vertex_stage), false},
+		{"maxStorageTexturesInVertexStage",
+		 offsetof(CompatibilityLimits, max_storage_textures_in_vertex_stage), false},
+		{"maxStorageBuffersInFragmentStage",
+		 offsetof(CompatibilityLimits, max_storage_buffers_in_fragment_stage), false},
+		{"maxStorageTexturesInFragmentStage",
+		 offsetof(CompatibilityLimits, max_storage_textures_in_fragment_stage), false},
+	};
+	return fields;
+}
+
 JSObjectRef MakeLimitsObject(
-	JSContextRef context, const WGPULimits& limits, JSValueRef* exception) {
+	JSContextRef context, const WGPULimits& limits,
+	const CompatibilityLimits& compatibility_limits, JSValueRef* exception) {
 	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
 	if (object == nullptr) {
 		ThrowError(context, exception, "cannot create a limits object");
@@ -487,12 +589,23 @@ JSObjectRef MakeLimitsObject(
 			}
 		}
 	}
+	const auto* compat_base = reinterpret_cast<const uint8_t*>(&compatibility_limits);
+	for (const LimitField& field : CompatibilityLimitFields()) {
+		uint32_t value = 0;
+		std::memcpy(&value, compat_base + field.offset, sizeof(value));
+		if (value == WGPU_LIMIT_U32_UNDEFINED) continue;
+		if (!SetNumberProperty(context, object, field.name, static_cast<double>(value), exception)) {
+			return nullptr;
+		}
+	}
 	return object;
 }
 
 bool ParseRequiredLimits(
-	JSContextRef context, JSObjectRef object, WGPULimits* limits, JSValueRef* exception) {
+	JSContextRef context, JSObjectRef object, WGPULimits* limits,
+	CompatibilityLimits* compatibility_limits, JSValueRef* exception) {
 	*limits = WGPU_LIMITS_INIT;
+	*compatibility_limits = CompatibilityLimits{};
 	for (const LimitField& field : LimitFields()) {
 		JSValueRef value = nullptr;
 		if (!GetProperty(context, object, field.name, &value, exception)) return false;
@@ -510,6 +623,20 @@ bool ParseRequiredLimits(
 			const uint32_t narrow = static_cast<uint32_t>(number);
 			std::memcpy(base + field.offset, &narrow, sizeof(narrow));
 		}
+	}
+	uint8_t* compat_base = reinterpret_cast<uint8_t*>(compatibility_limits);
+	for (const LimitField& field : CompatibilityLimitFields()) {
+		JSValueRef value = nullptr;
+		if (!GetProperty(context, object, field.name, &value, exception)) return false;
+		if (IsUndefinedOrNull(context, value)) continue;
+		uint64_t number = 0;
+		if (!ReadUnsigned(context, value, field.name, &number, exception)) return false;
+		if (number > 0xffffffffull) {
+			ThrowTypeError(context, exception, std::string(field.name) + " is too large");
+			return false;
+		}
+		const uint32_t narrow = static_cast<uint32_t>(number);
+		std::memcpy(compat_base + field.offset, &narrow, sizeof(narrow));
 	}
 	return true;
 }
@@ -690,6 +817,8 @@ JSValueRef CanvasGetCurrentTexture(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef CanvasResize(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasGetConfiguration(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
 JSClassRef GpuClass() {
 	static const JSStaticFunction functions[] = {
@@ -849,6 +978,7 @@ JSClassRef CanvasContextClass() {
 		{"unconfigure", &CanvasUnconfigure, kJSPropertyAttributeNone},
 		{"getCurrentTexture", &CanvasGetCurrentTexture, kJSPropertyAttributeNone},
 		{"resize", &CanvasResize, kJSPropertyAttributeNone},
+		{"getConfiguration", &CanvasGetConfiguration, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
 	static JSClassRef cls = [] {
@@ -1448,7 +1578,9 @@ bool ParseDeviceOptions(
 	if (!IsUndefinedOrNull(context, limits)) {
 		JSObjectRef object = ToObject(context, limits, "requiredLimits", exception);
 		if (object == nullptr) return false;
-		if (!ParseRequiredLimits(context, object, &options->required_limits, exception)) {
+		if (!ParseRequiredLimits(
+				context, object, &options->required_limits, &options->compatibility_limits,
+				exception)) {
 			return false;
 		}
 		options->has_required_limits = true;
@@ -2554,7 +2686,7 @@ JSObjectRef MakeAdapterObject(
 	std::vector<std::string> features = FeatureStrings(adapter->features());
 	JSObjectRef feature_set = MakeStringSet(loop, features, exception);
 	if (feature_set == nullptr) return nullptr;
-	JSObjectRef limits = MakeLimitsObject(context, adapter->limits(), exception);
+	JSObjectRef limits = MakeLimitsObject(context, adapter->limits(), adapter->compatibility_limits(), exception);
 	if (limits == nullptr) return nullptr;
 	JSObjectRef info = JSObjectMake(context, nullptr, nullptr);
 	if (info == nullptr) {
@@ -2617,17 +2749,26 @@ void SettleLost(
 	if (!lost || lost->settled) return;
 	lost->settled = true;
 	JSContextRef context = loop.context();
-	JSObjectRef info = JSObjectMake(context, nullptr, nullptr);
-	if (info != nullptr) {
-		JSValueRef ignored = nullptr;
-		SetStringProperty(context, info, "reason", ReasonName(reason), &ignored);
-		SetStringProperty(
-			context, info, "message",
-			message.empty() ? (reason == WGPUDeviceLostReason_Destroyed
-								   ? std::string("Device was destroyed.")
-								   : std::string("Device was lost."))
-							: message,
-			&ignored);
+	const std::string reason_name = ReasonName(reason);
+	const std::string text = message.empty()
+		? (reason == WGPUDeviceLostReason_Destroyed ? std::string("Device was destroyed.")
+													: std::string("Device was lost."))
+		: message;
+	JSObjectRef info = nullptr;
+	JSValueRef args[2] = {
+		MakeJsStringValue(context, text.data(), text.size()),
+		MakeJsStringValue(context, reason_name.data(), reason_name.size())};
+	JSValueRef failure = nullptr;
+	JSValueRef created = loop.CallHelper("makeGpuDeviceLostInfo", 2, args, &failure);
+	if (created != nullptr && failure == nullptr && JSValueIsObject(context, created)) {
+		info = JSValueToObject(context, created, nullptr);
+	} else {
+		info = JSObjectMake(context, nullptr, nullptr);
+		if (info != nullptr) {
+			JSValueRef ignored = nullptr;
+			SetStringProperty(context, info, "reason", reason_name, &ignored);
+			SetStringProperty(context, info, "message", text, &ignored);
+		}
 	}
 	JSValueRef value = info != nullptr ? info : JSValueMakeUndefined(context);
 	JSValueRef exception = nullptr;
@@ -2697,10 +2838,21 @@ JSObjectRef MakeDeviceObject(
 				JSContextRef ctx = alive->loop->context();
 				JSObjectRef error = MakeGpuError(ctx, type, message);
 				if (error == nullptr) return;
-				JSObjectRef event = JSObjectMake(ctx, nullptr, nullptr);
-				if (event == nullptr) return;
-				JSValueRef ignored = nullptr;
-				SetJsProperty(ctx, event, "error", error, &ignored);
+				JSValueRef error_value = error;
+				JSValueRef event_failure = nullptr;
+				JSValueRef created_event = alive->loop->CallHelper(
+					"makeGpuUncapturedErrorEvent", 1, &error_value, &event_failure);
+				JSObjectRef event = nullptr;
+				if (created_event != nullptr && event_failure == nullptr &&
+					JSValueIsObject(ctx, created_event)) {
+					event = JSValueToObject(ctx, created_event, nullptr);
+				}
+				if (event == nullptr) {
+					event = JSObjectMake(ctx, nullptr, nullptr);
+					if (event == nullptr) return;
+					JSValueRef ignored = nullptr;
+					SetJsProperty(ctx, event, "error", error, &ignored);
+				}
 				JSValueRef argument = event;
 				JSValueRef failure = nullptr;
 				JSObjectCallAsFunction(
@@ -2716,7 +2868,7 @@ JSObjectRef MakeDeviceObject(
 	JSObjectRef features =
 		MakeStringSet(loop, FeatureStrings(device->features()), exception);
 	if (features == nullptr) return nullptr;
-	JSObjectRef limits = MakeLimitsObject(context, device->limits(), exception);
+	JSObjectRef limits = MakeLimitsObject(context, device->limits(), device->compatibility_limits(), exception);
 	if (limits == nullptr) return nullptr;
 	if (!SetJsProperty(context, object, "queue", queue, exception) ||
 		!SetJsProperty(context, object, "features", features, exception) ||
@@ -3043,7 +3195,8 @@ JSValueRef GpuRequestAdapter(
 			if (name == "compatibility") options.feature_level = WGPUFeatureLevel_Compatibility;
 			else if (name == "core") options.feature_level = WGPUFeatureLevel_Core;
 			else {
-				return reject_failure(nullptr);
+				SettlePromise(loop, promise, true, JSValueMakeNull(context));
+				return promise->promise;
 			}
 		}
 		JSValueRef power = nullptr;
@@ -3082,8 +3235,6 @@ JSValueRef GpuRequestAdapter(
 						return;
 					}
 					SettlePromise(*target, promise, true, object);
-				} else if (!error.empty()) {
-					RejectPromise(*target, promise, error);
 				} else {
 					SettlePromise(*target, promise, true, JSValueMakeNull(target->context()));
 				}
@@ -3126,6 +3277,16 @@ JSValueRef AdapterRequestDevice(
 			failure != nullptr ? JsExceptionText(context, failure)
 							   : std::string("invalid device descriptor"));
 		return promise->promise;
+	}
+	for (WGPUFeatureName feature : options.required_features) {
+		if (!holder->adapter->HasFeature(feature)) {
+			const char* name = FeatureNameString(feature);
+			RejectPromiseType(
+				loop, promise,
+				std::string("the adapter does not support the feature ") +
+					(name != nullptr ? name : ""));
+			return promise->promise;
+		}
 	}
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
 	holder->adapter->RequestDevice(
@@ -3414,28 +3575,48 @@ JSValueRef BufferMapAsync(
 		RejectPromiseType(loop, promise, JsExceptionText(context, failure));
 		return promise->promise;
 	}
+	if (holder->pending_map && !holder->pending_map->settled) {
+		RejectPromiseNamed(loop, promise, "the buffer is already mapping", "OperationError");
+		return promise->promise;
+	}
+	auto map_state = std::make_shared<PendingJsBufferMap>();
+	map_state->promise = promise;
+	holder->pending_map = map_state;
 	std::string error;
-	auto promise_ref = promise;
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	std::weak_ptr<BufferHolder> weak_holder = holder;
 	holder->buffer->MapAsync(
 		mode, offset, size,
-		[weak_loop, promise_ref](bool ok, std::string message) {
+		[weak_loop, weak_holder, map_state](WGPUMapAsyncStatus status, std::string message) {
 			std::shared_ptr<EventLoop> target = weak_loop.lock();
 			if (!target) return;
-			target->Post([target, promise_ref, ok, message] {
-				if (ok) {
+			target->Post([target, weak_holder, map_state, status, message] {
+				if (map_state->settled) return;
+				map_state->settled = true;
+				std::shared_ptr<BufferHolder> owner = weak_holder.lock();
+				if (owner && owner->pending_map == map_state) owner->pending_map.reset();
+				if (status == WGPUMapAsyncStatus_Success) {
 					SettlePromise(
-						*target, promise_ref, true, JSValueMakeUndefined(target->context()));
-				} else {
-					RejectPromise(
-						*target, promise_ref,
-						message.empty() ? std::string("buffer mapping failed") : message);
+						*target, map_state->promise, true,
+						JSValueMakeUndefined(target->context()));
+					return;
 				}
+				const bool aborted = status == WGPUMapAsyncStatus_Aborted ||
+					status == WGPUMapAsyncStatus_CallbackCancelled;
+				RejectPromiseNamed(
+					*target, map_state->promise,
+					message.empty()
+						? (aborted ? std::string("the buffer mapping was aborted")
+								   : std::string("buffer mapping failed"))
+						: message,
+					aborted ? "AbortError" : "OperationError");
 			});
 		},
 		&error);
 	if (!error.empty()) {
-		RejectPromise(loop, promise, error);
+		map_state->settled = true;
+		if (holder->pending_map == map_state) holder->pending_map.reset();
+		RejectPromiseNamed(loop, promise, error, "OperationError");
 	}
 	return promise->promise;
 }
@@ -3468,27 +3649,37 @@ JSValueRef BufferGetMappedRange(
 		size = offset <= holder->buffer->size() ? holder->buffer->size() - offset : 0;
 	}
 	std::string error;
+	JSObjectRef result = nullptr;
 	if (holder->buffer->mapped_for_write()) {
 		void* pointer = holder->buffer->MappedRange(offset, size, &error);
 		if (pointer == nullptr) {
-			ThrowError(context, exception,
+			ThrowNamedError(
+				context, exception, "OperationError",
 				error.empty() ? std::string("the mapped range is unavailable") : error);
 			return JSValueMakeUndefined(context);
 		}
 		JSValueRef buffer = JSObjectMakeArrayBufferWithBytesNoCopy(
 			context, pointer, static_cast<size_t>(size),
 			[](void*, void*) {}, nullptr, exception);
-		return buffer != nullptr ? buffer : JSValueMakeUndefined(context);
+		if (buffer == nullptr) return JSValueMakeUndefined(context);
+		result = JSValueToObject(context, buffer, exception);
+	} else {
+		const void* pointer = holder->buffer->MappedConstRange(offset, size, &error);
+		if (pointer == nullptr) {
+			ThrowNamedError(
+				context, exception, "OperationError",
+				error.empty() ? std::string("the mapped range is unavailable") : error);
+			return JSValueMakeUndefined(context);
+		}
+		JSValueRef buffer = MakeArrayBufferFromBytes(
+			context, static_cast<const uint8_t*>(pointer), static_cast<size_t>(size), exception);
+		if (buffer == nullptr) return JSValueMakeUndefined(context);
+		result = JSValueToObject(context, buffer, exception);
 	}
-	const void* pointer = holder->buffer->MappedConstRange(offset, size, &error);
-	if (pointer == nullptr) {
-		ThrowError(context, exception,
-			error.empty() ? std::string("the mapped range is unavailable") : error);
-		return JSValueMakeUndefined(context);
-	}
-	JSValueRef buffer = MakeArrayBufferFromBytes(
-		context, static_cast<const uint8_t*>(pointer), static_cast<size_t>(size), exception);
-	return buffer != nullptr ? buffer : JSValueMakeUndefined(context);
+	if (result == nullptr) return JSValueMakeUndefined(context);
+	holder->loop->ProtectTracked(result);
+	holder->mapped_buffers.push_back(result);
+	return result;
 }
 
 JSValueRef BufferUnmap(
@@ -3500,7 +3691,17 @@ JSValueRef BufferUnmap(
 	if (!GetHolder(context, this_object, HolderKind::Buffer, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (holder->pending_map && !holder->pending_map->settled) {
+		holder->pending_map->settled = true;
+		if (holder->loop) {
+			RejectPromiseNamed(
+				*holder->loop, holder->pending_map->promise,
+				"the buffer mapping was aborted", "AbortError");
+		}
+	}
+	holder->pending_map.reset();
 	if (holder->buffer) holder->buffer->Unmap();
+	DetachMappedRanges(*holder);
 	return JSValueMakeUndefined(context);
 }
 
@@ -3513,7 +3714,17 @@ JSValueRef BufferDestroy(
 	if (!GetHolder(context, this_object, HolderKind::Buffer, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (holder->pending_map && !holder->pending_map->settled) {
+		holder->pending_map->settled = true;
+		if (holder->loop) {
+			RejectPromiseNamed(
+				*holder->loop, holder->pending_map->promise,
+				"the buffer was destroyed", "AbortError");
+		}
+	}
+	holder->pending_map.reset();
 	if (holder->buffer) holder->buffer->Destroy();
+	DetachMappedRanges(*holder);
 	return JSValueMakeUndefined(context);
 }
 
@@ -3671,11 +3882,12 @@ JSValueRef CanvasConfigure(
 	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	if (!holder->context) {
+	if (!holder->context || !holder->loop) {
 		ThrowError(context, exception, "the canvas context is not active");
 		return JSValueMakeUndefined(context);
 	}
-	JSObjectRef descriptor = ToObject(context, Arg(context, argc, argv, 0), "canvas configuration", exception);
+	JSObjectRef descriptor =
+		ToObject(context, Arg(context, argc, argv, 0), "canvas configuration", exception);
 	if (descriptor == nullptr) return JSValueMakeUndefined(context);
 	JSValueRef device_value = nullptr;
 	if (!GetProperty(context, descriptor, "device", &device_value, exception)) {
@@ -3741,13 +3953,78 @@ JSValueRef CanvasConfigure(
 		}
 		usage = static_cast<WGPUTextureUsage>(raw_usage);
 	}
+	if ((usage & WGPUTextureUsage_RenderAttachment) == 0) {
+		ThrowTypeError(context, exception, "canvas usage must include RENDER_ATTACHMENT");
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<WGPUTextureFormat> view_formats;
+	JSValueRef view_formats_value = nullptr;
+	if (!GetProperty(context, descriptor, "viewFormats", &view_formats_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, view_formats_value)) {
+		std::vector<JSValueRef> items;
+		if (!ReadArrayItems(context, view_formats_value, "canvas viewFormats", &items, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		for (JSValueRef item : items) {
+			std::string view_name;
+			if (!ReadString(context, item, &view_name, exception)) {
+				ThrowTypeError(context, exception, "canvas viewFormats entries must be strings");
+				return JSValueMakeUndefined(context);
+			}
+			WGPUTextureFormat view_format = WGPUTextureFormat_Undefined;
+			if (!TextureFormatFromString(view_name, &view_format)) {
+				ThrowTypeError(context, exception, "unknown canvas view format " + view_name);
+				return JSValueMakeUndefined(context);
+			}
+			view_formats.push_back(view_format);
+		}
+	}
+	JSValueRef color_space_value = nullptr;
+	if (!GetProperty(context, descriptor, "colorSpace", &color_space_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, color_space_value)) {
+		std::string color_space;
+		if (!ReadString(context, color_space_value, &color_space, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (color_space != "srgb") {
+			ThrowTypeError(
+				context, exception,
+				"canvas colorSpace " + color_space + " is not supported; only srgb is supported");
+			return JSValueMakeUndefined(context);
+		}
+	}
+	JSValueRef tone_mapping_value = nullptr;
+	if (!GetProperty(context, descriptor, "toneMapping", &tone_mapping_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, tone_mapping_value)) {
+		ThrowTypeError(context, exception, "canvas toneMapping is not supported");
+		return JSValueMakeUndefined(context);
+	}
+	CanvasConfiguration configuration;
+	configuration.device = device_holder->device;
+	configuration.width = holder->context->width();
+	configuration.height = holder->context->height();
+	configuration.format = format;
+	configuration.alpha_mode = alpha_mode;
+	configuration.usage = usage;
+	configuration.view_formats = std::move(view_formats);
 	std::string error;
-	if (!holder->context->Configure(
-			device_holder->device, format, alpha_mode, usage, &error)) {
-		ThrowError(context, exception,
+	if (!holder->context->Configure(configuration, &error)) {
+		ThrowTypeError(context, exception,
 			error.empty() ? std::string("cannot configure the canvas") : error);
 		return JSValueMakeUndefined(context);
 	}
+	if (holder->device_object != device_object) {
+		if (holder->device_object != nullptr) holder->loop->UnprotectTracked(holder->device_object);
+		holder->device_object = device_object;
+		holder->loop->ProtectTracked(holder->device_object);
+	}
+	ClearCanvasTextureCache(*holder);
 	return JSValueMakeUndefined(context);
 }
 
@@ -3761,6 +4038,11 @@ JSValueRef CanvasUnconfigure(
 		return JSValueMakeUndefined(context);
 	}
 	if (holder->context) holder->context->Unconfigure();
+	ClearCanvasTextureCache(*holder);
+	if (holder->device_object != nullptr) {
+		if (holder->loop != nullptr) holder->loop->UnprotectTracked(holder->device_object);
+		holder->device_object = nullptr;
+	}
 	return JSValueMakeUndefined(context);
 }
 
@@ -3784,8 +4066,17 @@ JSValueRef CanvasGetCurrentTexture(
 			error.empty() ? std::string("the canvas has no current texture") : error);
 		return JSValueMakeUndefined(context);
 	}
+	const uint64_t generation = holder->context->texture_generation();
+	if (holder->current_texture != nullptr && holder->current_texture_generation == generation) {
+		return holder->current_texture;
+	}
+	ClearCanvasTextureCache(*holder);
 	JSObjectRef object = MakeTextureObject(*holder->loop, texture, exception);
-	return object != nullptr ? object : JSValueMakeUndefined(context);
+	if (object == nullptr) return JSValueMakeUndefined(context);
+	holder->loop->ProtectTracked(object);
+	holder->current_texture = object;
+	holder->current_texture_generation = generation;
+	return object;
 }
 
 JSValueRef CanvasResize(
@@ -3795,7 +4086,7 @@ JSValueRef CanvasResize(
 	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	if (!holder->context) {
+	if (!holder->context || !holder->loop) {
 		ThrowError(context, exception, "the canvas context is not active");
 		return JSValueMakeUndefined(context);
 	}
@@ -3811,7 +4102,65 @@ JSValueRef CanvasResize(
 			error.empty() ? std::string("cannot resize the canvas") : error);
 		return JSValueMakeUndefined(context);
 	}
+	if (holder->current_texture != nullptr &&
+		holder->current_texture_generation != holder->context->texture_generation()) {
+		ClearCanvasTextureCache(*holder);
+	}
 	return JSValueMakeUndefined(context);
+}
+
+JSValueRef CanvasGetConfiguration(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context) {
+		ThrowError(context, exception, "the canvas context is not active");
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context->configured()) return JSValueMakeNull(context);
+	const CanvasConfiguration& configuration = holder->context->configuration();
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the canvas configuration object");
+		return JSValueMakeUndefined(context);
+	}
+	if (!SetJsProperty(
+			context, result, "device",
+			holder->device_object != nullptr ? holder->device_object
+											 : JSValueMakeUndefined(context),
+			exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	const char* format = TextureFormatString(configuration.format);
+	if (!SetStringProperty(context, result, "format", format != nullptr ? format : "", exception) ||
+		!SetNumberProperty(context, result, "usage", static_cast<double>(configuration.usage), exception) ||
+		!SetStringProperty(
+			context, result, "alphaMode",
+			configuration.alpha_mode == AlphaMode::Opaque ? "opaque" : "premultiplied",
+			exception) ||
+		!SetStringProperty(context, result, "colorSpace", "srgb", exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<JSValueRef> view_values;
+	view_values.reserve(configuration.view_formats.size());
+	for (WGPUTextureFormat view_format : configuration.view_formats) {
+		const char* name = TextureFormatString(view_format);
+		const std::string text = name != nullptr ? name : "";
+		view_values.push_back(MakeJsStringValue(context, text.data(), text.size()));
+	}
+	JSObjectRef view_array = JSObjectMakeArray(
+		context, view_values.size(), view_values.empty() ? nullptr : view_values.data(),
+		exception);
+	if (view_array == nullptr) return JSValueMakeUndefined(context);
+	if (!SetJsProperty(context, result, "viewFormats", view_array, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return result;
 }
 
 bool ReadOptionalUint32Arg(
@@ -5214,6 +5563,16 @@ bool InstallWebGpuHooks(
 		return false;
 	}
 	if (!InstallConstants(context, exception)) return false;
+	{
+		JSObjectRef global = JSContextGetGlobalObject(context);
+		JSValueRef argument = global;
+		JSValueRef failure = nullptr;
+		loop.CallHelper("installGpuErrorGlobals", 1, &argument, &failure);
+		if (failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = failure;
+			return false;
+		}
+	}
 	auto holder = std::make_shared<GpuHolder>();
 	holder->bridge = std::move(bridge);
 	holder->loop = &loop;

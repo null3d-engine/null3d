@@ -27,14 +27,22 @@ struct AdapterInfoData {
 };
 
 struct AdapterOptions {
-	WGPUFeatureLevel feature_level = WGPUFeatureLevel_Compatibility;
+	WGPUFeatureLevel feature_level = WGPUFeatureLevel_Core;
 	WGPUPowerPreference power_preference = WGPUPowerPreference_Undefined;
+};
+
+struct CompatibilityLimits {
+	uint32_t max_storage_buffers_in_vertex_stage = WGPU_LIMIT_U32_UNDEFINED;
+	uint32_t max_storage_textures_in_vertex_stage = WGPU_LIMIT_U32_UNDEFINED;
+	uint32_t max_storage_buffers_in_fragment_stage = WGPU_LIMIT_U32_UNDEFINED;
+	uint32_t max_storage_textures_in_fragment_stage = WGPU_LIMIT_U32_UNDEFINED;
 };
 
 struct DeviceRequestOptions {
 	std::vector<WGPUFeatureName> required_features;
 	bool has_required_limits = false;
 	WGPULimits required_limits{};
+	CompatibilityLimits compatibility_limits{};
 };
 
 struct BufferDescriptor {
@@ -54,6 +62,7 @@ struct TextureDescriptor {
 	uint32_t sample_count = 1;
 	uint32_t mip_level_count = 1;
 	WGPUTextureDimension dimension = WGPUTextureDimension_2D;
+	std::vector<WGPUTextureFormat> view_formats;
 };
 
 struct TextureViewDescriptor {
@@ -302,6 +311,7 @@ class Bridge;
 class Adapter;
 class Device;
 class Buffer;
+struct PendingBufferMap;
 class Texture;
 class TextureView;
 class ShaderModule;
@@ -349,6 +359,7 @@ private:
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
 	WGPUSurface surface_ = nullptr;
+	uint64_t surface_generation_ = 0;
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;
 	std::mutex present_mutex_;
@@ -359,7 +370,8 @@ class Adapter : public std::enable_shared_from_this<Adapter> {
 public:
 	Adapter(
 		std::shared_ptr<Bridge> bridge, WGPUAdapter handle, AdapterInfoData info,
-		std::vector<WGPUFeatureName> features, WGPULimits limits);
+		std::vector<WGPUFeatureName> features, WGPULimits limits,
+		CompatibilityLimits compatibility_limits, WGPUFeatureLevel feature_level);
 	~Adapter();
 
 	Adapter(const Adapter&) = delete;
@@ -369,6 +381,8 @@ public:
 	const AdapterInfoData& info() const { return info_; }
 	const std::vector<WGPUFeatureName>& features() const { return features_; }
 	const WGPULimits& limits() const { return limits_; }
+	const CompatibilityLimits& compatibility_limits() const { return compatibility_limits_; }
+	WGPUFeatureLevel feature_level() const { return feature_level_; }
 	bool HasFeature(WGPUFeatureName feature) const;
 
 	void RequestDevice(
@@ -381,6 +395,8 @@ private:
 	AdapterInfoData info_;
 	std::vector<WGPUFeatureName> features_;
 	WGPULimits limits_{};
+	CompatibilityLimits compatibility_limits_{};
+	WGPUFeatureLevel feature_level_ = WGPUFeatureLevel_Core;
 };
 
 class Device : public std::enable_shared_from_this<Device> {
@@ -390,7 +406,8 @@ public:
 
 	Device(
 		std::shared_ptr<Bridge> bridge, std::shared_ptr<Adapter> adapter, WGPUDevice handle,
-		std::vector<WGPUFeatureName> features, WGPULimits limits, std::shared_ptr<void> box);
+		std::vector<WGPUFeatureName> features, WGPULimits limits,
+		CompatibilityLimits compatibility_limits, std::shared_ptr<void> box);
 	~Device();
 
 	Device(const Device&) = delete;
@@ -401,6 +418,7 @@ public:
 	const std::shared_ptr<Adapter>& adapter() const { return adapter_; }
 	const std::vector<WGPUFeatureName>& features() const { return features_; }
 	const WGPULimits& limits() const { return limits_; }
+	const CompatibilityLimits& compatibility_limits() const { return compatibility_limits_; }
 	bool HasFeature(WGPUFeatureName feature) const;
 
 	void SetLostHandler(LostHandler handler);
@@ -455,6 +473,7 @@ private:
 	WGPUQueue queue_ = nullptr;
 	std::vector<WGPUFeatureName> features_;
 	WGPULimits limits_{};
+	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
 	mutable std::mutex handler_mutex_;
 	LostHandler lost_handler_;
@@ -474,34 +493,46 @@ public:
 	WGPUBufferUsage usage() const { return usage_; }
 	const std::string& label() const { return label_; }
 	bool mapped_at_creation() const { return mapped_at_creation_; }
-	bool destroyed() const { return destroyed_; }
-	bool mapped() const { return mapped_; }
-	bool mapped_for_write() const {
-		return mapped_ && map_mode_ == WGPUMapMode_Write;
-	}
+	bool destroyed() const;
+	bool mapped() const;
+	bool mapped_for_write() const;
 
 	void MapAsync(
 		WGPUMapMode mode, uint64_t offset, uint64_t size,
-		std::function<void(bool, std::string)> done, std::string* error);
-	void MapAsyncComplete(bool ok);
+		std::function<void(WGPUMapAsyncStatus, std::string)> done, std::string* error);
+	void MapAsyncComplete(
+		const std::shared_ptr<PendingBufferMap>& pending, WGPUMapAsyncStatus status,
+		std::string message);
 	const void* MappedConstRange(uint64_t offset, uint64_t size, std::string* error);
 	void* MappedRange(uint64_t offset, uint64_t size, std::string* error);
 	void Unmap();
 	void Destroy();
 
 private:
+	struct MappedRangeRecord {
+		uint64_t offset = 0;
+		uint64_t size = 0;
+	};
+
+	bool ValidateMapRequest(
+		WGPUMapMode mode, uint64_t offset, uint64_t size, std::string* error) const;
+	bool CheckMappedRange(uint64_t offset, uint64_t size, std::string* error);
+
 	std::shared_ptr<Device> device_;
 	WGPUBuffer handle_;
 	uint64_t size_ = 0;
 	WGPUBufferUsage usage_ = WGPUBufferUsage_None;
 	std::string label_;
 	bool mapped_at_creation_ = false;
+	mutable std::mutex mapping_mutex_;
 	bool destroyed_ = false;
 	bool mapped_ = false;
 	bool mapping_ = false;
 	WGPUMapMode map_mode_ = WGPUMapMode_None;
 	uint64_t map_offset_ = 0;
 	uint64_t map_size_ = 0;
+	std::vector<MappedRangeRecord> mapped_ranges_;
+	std::shared_ptr<PendingBufferMap> pending_map_;
 };
 
 class Texture : public std::enable_shared_from_this<Texture> {
@@ -549,6 +580,16 @@ private:
 	WGPUTextureView handle_;
 };
 
+struct CanvasConfiguration {
+	std::shared_ptr<Device> device;
+	uint32_t width = 0;
+	uint32_t height = 0;
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	AlphaMode alpha_mode = AlphaMode::Opaque;
+	WGPUTextureUsage usage = WGPUTextureUsage_RenderAttachment;
+	std::vector<WGPUTextureFormat> view_formats;
+};
+
 // One WebGPU canvas context tied to the platform surface. Repeated calls return the same context.
 // On a platform with a native window it configures Dawn's surface; on the windowless host it owns
 // an offscreen texture of the configured size and format.
@@ -563,27 +604,29 @@ public:
 	uint32_t width() const { return width_; }
 	uint32_t height() const { return height_; }
 	bool configured() const { return configured_; }
+	uint64_t texture_generation() const { return texture_generation_; }
+	const CanvasConfiguration& configuration() const { return configuration_; }
 	bool Resize(uint32_t width, uint32_t height, std::string* error);
-	bool Configure(
-		const std::shared_ptr<Device>& device, WGPUTextureFormat format, AlphaMode alpha_mode,
-		WGPUTextureUsage usage, std::string* error);
+	bool Configure(const CanvasConfiguration& configuration, std::string* error);
 	void Unconfigure();
 	std::shared_ptr<Texture> GetCurrentTexture(std::string* error);
 	bool PresentSurface(std::string* error);
 
 private:
-	bool ApplyConfiguration(std::string* error);
+	bool ApplyConfiguration(const CanvasConfiguration& configuration, std::string* error);
+	bool RevalidateSurface(std::string* error);
+	void ExpireTexture();
 
 	std::shared_ptr<Bridge> bridge_;
-	std::shared_ptr<Device> device_;
 	uint32_t width_ = 300;
 	uint32_t height_ = 150;
-	WGPUTextureFormat format_ = WGPUTextureFormat_Undefined;
-	AlphaMode alpha_mode_ = AlphaMode::Opaque;
-	WGPUTextureUsage usage_ = WGPUTextureUsage_RenderAttachment;
+	CanvasConfiguration configuration_{};
 	bool configured_ = false;
 	bool surface_configured_ = false;
+	uint64_t surface_generation_ = 0;
+	uint64_t texture_generation_ = 0;
 	std::shared_ptr<Texture> offscreen_;
+	std::shared_ptr<Texture> current_;
 };
 
 class ShaderModule {

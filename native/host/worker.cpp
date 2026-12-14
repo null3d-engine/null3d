@@ -25,6 +25,27 @@ JSValueRef Arg(JSContextRef context, size_t argc, const JSValueRef argv[], size_
 	return JSValueMakeUndefined(context);
 }
 
+bool ReadBroadcastId(
+	JSContextRef context, JSValueRef value, uint64_t* id, JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsNumber(context, value)) {
+		ThrowTypeError(context, exception, "a broadcast channel id must be a number");
+		return false;
+	}
+	JSValueRef failure = nullptr;
+	const double number = JSValueToNumber(context, value, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
+	if (!std::isfinite(number) || number < 1 || number != std::floor(number) ||
+		number > 9007199254740991.0) {
+		ThrowTypeError(context, exception, "a broadcast channel id must be a positive integer");
+		return false;
+	}
+	*id = static_cast<uint64_t>(number);
+	return true;
+}
+
 bool ReadWorkerId(
 	JSContextRef context, JSValueRef value, uint64_t* id, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsNumber(context, value)) {
@@ -110,6 +131,7 @@ public:
 			}
 			loop.SetUncaughtHandler(
 				[this](const std::string& message) { NotifyError(message); });
+			loop.SetCleanup([this] { host_.CloseBroadcastEndpointsForLoop(*loop_); });
 			return true;
 		};
 		if (!loop_->Start(std::move(setup), error)) return false;
@@ -466,6 +488,161 @@ JSValueRef Host::TerminateWorkerHook(
 	loop->UnprotectTracked(handle->on_message);
 	loop->UnprotectTracked(handle->on_error);
 	return JSValueMakeUndefined(context);
+}
+
+struct BroadcastEndpoint {
+	uint64_t id = 0;
+	std::string name;
+	EventLoop* loop = nullptr;
+	std::weak_ptr<EventLoop> weak_loop;
+	JSObjectRef callback = nullptr;
+	std::atomic<bool> closed{false};
+};
+
+namespace {
+
+bool BroadcastNameMatches(const std::string& a, const std::string& b) {
+	return a == b;
+}
+
+} // namespace
+
+JSValueRef Host::BroadcastOpenHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	JSValueRef name_value = Arg(context, argc, argv, 0);
+	if (name_value == nullptr || !JSValueIsString(context, name_value)) {
+		ThrowTypeError(context, exception, "a broadcast channel name must be a string");
+		return JSValueMakeUndefined(context);
+	}
+	std::string name;
+	if (!JsValueToUtf8(context, name_value, name, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef callback = ToCallable(context, Arg(context, argc, argv, 1), exception);
+	if (callback == nullptr) return JSValueMakeUndefined(context);
+	loop.ProtectTracked(callback);
+	auto endpoint = std::make_shared<BroadcastEndpoint>();
+	endpoint->name = std::move(name);
+	endpoint->loop = &loop;
+	endpoint->weak_loop = loop.weak_from_this();
+	endpoint->callback = callback;
+	uint64_t id = 0;
+	{
+		std::lock_guard<std::mutex> lock(broadcast_mutex_);
+		id = next_broadcast_id_++;
+		endpoint->id = id;
+		broadcast_endpoints_[id] = endpoint;
+	}
+	return JSValueMakeNumber(context, static_cast<double>(id));
+}
+
+JSValueRef Host::BroadcastPostHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	uint64_t id = 0;
+	if (!ReadBroadcastId(context, Arg(context, argc, argv, 0), &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<BroadcastEndpoint> sender;
+	{
+		std::lock_guard<std::mutex> lock(broadcast_mutex_);
+		auto found = broadcast_endpoints_.find(id);
+		if (found != broadcast_endpoints_.end() && found->second->loop == &loop) {
+			sender = found->second;
+		}
+	}
+	if (!sender || sender->closed) {
+		ThrowError(context, exception, "the broadcast channel is not active in this context");
+		return JSValueMakeUndefined(context);
+	}
+	auto message = std::make_shared<SerializedMessage>();
+	if (!SerializeMessage(
+			loop, Arg(context, argc, argv, 1), JSValueMakeUndefined(context), message.get(),
+			exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<std::shared_ptr<BroadcastEndpoint>> targets;
+	{
+		std::lock_guard<std::mutex> lock(broadcast_mutex_);
+		for (const auto& entry : broadcast_endpoints_) {
+			const std::shared_ptr<BroadcastEndpoint>& endpoint = entry.second;
+			if (endpoint->id == sender->id || endpoint->closed) continue;
+			if (!BroadcastNameMatches(endpoint->name, sender->name)) continue;
+			targets.push_back(endpoint);
+		}
+	}
+	for (const std::shared_ptr<BroadcastEndpoint>& target : targets) {
+		std::shared_ptr<EventLoop> target_loop = target->weak_loop.lock();
+		if (!target_loop || target_loop->stopping()) continue;
+		target_loop->Post([target, message]() {
+			if (target->closed || target->callback == nullptr) return;
+			EventLoop* current = EventLoop::Current();
+			if (current == nullptr || current != target->loop) return;
+			JSContextRef target_context = current->context();
+			JSValueRef value = nullptr;
+			JSValueRef failure = nullptr;
+			if (!DeserializeMessage(*current, *message, &value, &failure)) {
+				const std::string text =
+					"broadcast channel message: " + JsExceptionText(target_context, failure);
+				current->host().Report(text.data(), text.size());
+				return;
+			}
+			current->ProtectTracked(value);
+			JSValueRef argument = value;
+			current->InvokeCallback(
+				target->callback, 1, &argument, "broadcast channel message");
+			current->UnprotectTracked(value);
+		});
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::BroadcastCloseHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	uint64_t id = 0;
+	if (!ReadBroadcastId(context, Arg(context, argc, argv, 0), &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<BroadcastEndpoint> endpoint;
+	{
+		std::lock_guard<std::mutex> lock(broadcast_mutex_);
+		auto found = broadcast_endpoints_.find(id);
+		if (found != broadcast_endpoints_.end() && found->second->loop == &loop) {
+			endpoint = found->second;
+			broadcast_endpoints_.erase(found);
+		}
+	}
+	if (!endpoint) return JSValueMakeUndefined(context);
+	endpoint->closed = true;
+	if (endpoint->callback != nullptr) {
+		loop.UnprotectTracked(endpoint->callback);
+		endpoint->callback = nullptr;
+	}
+	return JSValueMakeUndefined(context);
+}
+
+void Host::CloseBroadcastEndpointsForLoop(EventLoop& loop) {
+	std::vector<std::shared_ptr<BroadcastEndpoint>> removed;
+	{
+		std::lock_guard<std::mutex> lock(broadcast_mutex_);
+		for (auto it = broadcast_endpoints_.begin(); it != broadcast_endpoints_.end();) {
+			if (it->second->loop == &loop) {
+				removed.push_back(it->second);
+				it = broadcast_endpoints_.erase(it);
+			} else {
+				++it;
+			}
+		}
+	}
+	for (const std::shared_ptr<BroadcastEndpoint>& endpoint : removed) {
+		endpoint->closed = true;
+		if (endpoint->callback != nullptr) {
+			loop.UnprotectTracked(endpoint->callback);
+			endpoint->callback = nullptr;
+		}
+	}
 }
 
 void Host::PostToMainFromWorker(

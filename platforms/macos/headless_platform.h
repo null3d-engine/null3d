@@ -41,6 +41,9 @@ struct HeadlessPlatformOptions {
 		720,
 		"https://appassets.androidplatform.net/",
 		true,
+		false,
+		false,
+		"light",
 	};
 	// Image decoder for tests, which receives the bytes and options. Without it, decodeImage
 	// reports that the headless host has no decoder.
@@ -64,6 +67,9 @@ public:
 	bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) override;
 	void ReleaseSurface() override;
 	bool CurrentSurface(SurfaceConfiguration* config) const override;
+	uint64_t SurfaceGeneration() const override {
+		return surface_generation_.load(std::memory_order_acquire);
+	}
 
 	double DisplayIntervalMs() const override;
 	ThermalState Thermal() const override;
@@ -109,6 +115,7 @@ private:
 	SurfaceConfiguration surface_{};
 	bool surface_configured_ = false;
 	std::atomic<uint32_t> surface_configure_count_{0};
+	std::atomic<uint64_t> surface_generation_{0};
 
 	mutable std::mutex log_mutex_;
 

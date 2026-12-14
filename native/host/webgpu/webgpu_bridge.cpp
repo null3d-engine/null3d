@@ -5,6 +5,23 @@
 
 namespace null3d::host::webgpu {
 
+struct PendingBufferMap {
+	std::mutex mutex;
+	std::function<void(WGPUMapAsyncStatus, std::string)> done;
+	bool finished = false;
+
+	void Finish(WGPUMapAsyncStatus status, std::string message) {
+		std::function<void(WGPUMapAsyncStatus, std::string)> callback;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (finished) return;
+			finished = true;
+			callback = std::move(done);
+		}
+		if (callback) callback(status, std::move(message));
+	}
+};
+
 namespace {
 
 std::string FromStringView(WGPUStringView view) {
@@ -383,6 +400,7 @@ void UncapturedErrorCallback(
 
 struct AdapterRequest {
 	std::shared_ptr<Bridge> bridge;
+	WGPUFeatureLevel feature_level = WGPUFeatureLevel_Core;
 	std::function<void(std::shared_ptr<Adapter>, std::string)> done;
 };
 
@@ -417,11 +435,21 @@ void RequestAdapterCallback(
 		wgpuAdapterInfoFreeMembers(raw_info);
 	}
 	WGPULimits limits = WGPU_LIMITS_INIT;
+	WGPUCompatibilityModeLimits compatibility = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;
+	limits.nextInChain = &compatibility.chain;
 	if (wgpuAdapterGetLimits(adapter, &limits) != WGPUStatus_Success) {
 		limits = WGPU_LIMITS_INIT;
+		compatibility = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;
 	}
+	limits.nextInChain = nullptr;
+	CompatibilityLimits compatibility_limits{
+		compatibility.maxStorageBuffersInVertexStage,
+		compatibility.maxStorageTexturesInVertexStage,
+		compatibility.maxStorageBuffersInFragmentStage,
+		compatibility.maxStorageTexturesInFragmentStage};
 	auto wrapped = std::make_shared<Adapter>(
-		request->bridge, adapter, std::move(info), AdapterFeatures(adapter), limits);
+		request->bridge, adapter, std::move(info), AdapterFeatures(adapter), limits,
+		compatibility_limits, request->feature_level);
 	if (request->done) request->done(std::move(wrapped), {});
 }
 
@@ -449,11 +477,28 @@ void RequestDeviceCallback(
 		return;
 	}
 	WGPULimits limits = WGPU_LIMITS_INIT;
+	WGPUCompatibilityModeLimits compatibility = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;
+	limits.nextInChain = &compatibility.chain;
 	if (wgpuDeviceGetLimits(device, &limits) != WGPUStatus_Success) {
 		limits = request->adapter->limits();
+		compatibility.maxStorageBuffersInVertexStage =
+			request->adapter->compatibility_limits().max_storage_buffers_in_vertex_stage;
+		compatibility.maxStorageTexturesInVertexStage =
+			request->adapter->compatibility_limits().max_storage_textures_in_vertex_stage;
+		compatibility.maxStorageBuffersInFragmentStage =
+			request->adapter->compatibility_limits().max_storage_buffers_in_fragment_stage;
+		compatibility.maxStorageTexturesInFragmentStage =
+			request->adapter->compatibility_limits().max_storage_textures_in_fragment_stage;
 	}
+	limits.nextInChain = nullptr;
+	CompatibilityLimits compatibility_limits{
+		compatibility.maxStorageBuffersInVertexStage,
+		compatibility.maxStorageTexturesInVertexStage,
+		compatibility.maxStorageBuffersInFragmentStage,
+		compatibility.maxStorageTexturesInFragmentStage};
 	auto wrapped = std::make_shared<Device>(
-		request->bridge, request->adapter, device, request->features, limits, request->callbacks);
+		request->bridge, request->adapter, device, request->features, limits,
+		compatibility_limits, request->callbacks);
 	{
 		std::lock_guard<std::mutex> lock(request->callbacks->mutex);
 		request->callbacks->device = wrapped;
@@ -463,7 +508,7 @@ void RequestDeviceCallback(
 
 struct MapRequest {
 	std::shared_ptr<Buffer> buffer;
-	std::function<void(bool, std::string)> done;
+	std::shared_ptr<PendingBufferMap> pending;
 };
 
 void BufferMapCallback(
@@ -471,9 +516,10 @@ void BufferMapCallback(
 	(void)userdata2;
 	std::unique_ptr<MapRequest> request(static_cast<MapRequest*>(userdata1));
 	if (!request) return;
-	const bool ok = status == WGPUMapAsyncStatus_Success;
-	if (request->buffer) request->buffer->MapAsyncComplete(ok);
-	if (request->done) request->done(ok, FromStringView(message));
+	if (request->buffer) {
+		request->buffer->MapAsyncComplete(
+			request->pending, status, FromStringView(message));
+	}
 }
 
 struct PipelineRequest {
@@ -956,9 +1002,16 @@ bool Bridge::PresentCanvasTexture(std::string* error) {
 }
 
 WGPUSurface Bridge::EnsureSurface() {
-	if (surface_ != nullptr) return surface_;
 	if (instance_ == nullptr) return nullptr;
-	surface_ = platform_.CreateDawnSurface(instance_);
+	const uint64_t generation = platform_.SurfaceGeneration();
+	if (surface_ != nullptr && generation != surface_generation_) {
+		wgpuSurfaceRelease(surface_);
+		surface_ = nullptr;
+	}
+	if (surface_ == nullptr) {
+		surface_ = platform_.CreateDawnSurface(instance_);
+		surface_generation_ = generation;
+	}
 	return surface_;
 }
 
@@ -981,16 +1034,19 @@ void Bridge::RequestAdapter(
 	WGPURequestAdapterCallbackInfo callback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &RequestAdapterCallback;
-	auto* request = new AdapterRequest{shared_from_this(), std::move(done)};
+	auto* request = new AdapterRequest{
+		shared_from_this(), options.feature_level, std::move(done)};
 	callback.userdata1 = request;
 	wgpuInstanceRequestAdapter(instance_, &adapter_options, callback);
 }
 
 Adapter::Adapter(
 	std::shared_ptr<Bridge> bridge, WGPUAdapter handle, AdapterInfoData info,
-	std::vector<WGPUFeatureName> features, WGPULimits limits)
+	std::vector<WGPUFeatureName> features, WGPULimits limits,
+	CompatibilityLimits compatibility_limits, WGPUFeatureLevel feature_level)
 	: bridge_(std::move(bridge)), handle_(handle), info_(std::move(info)),
-	  features_(std::move(features)), limits_(limits) {}
+	  features_(std::move(features)), limits_(limits),
+	  compatibility_limits_(compatibility_limits), feature_level_(feature_level) {}
 
 Adapter::~Adapter() {
 	if (handle_ != nullptr) {
@@ -1006,6 +1062,48 @@ bool Adapter::HasFeature(WGPUFeatureName feature) const {
 	return false;
 }
 
+namespace {
+
+void AddFeatureUnique(std::vector<WGPUFeatureName>* features, WGPUFeatureName feature) {
+	for (WGPUFeatureName existing : *features) {
+		if (existing == feature) return;
+	}
+	features->push_back(feature);
+}
+
+std::vector<WGPUFeatureName> EffectiveDeviceFeatures(
+	const std::vector<WGPUFeatureName>& requested, WGPUFeatureLevel feature_level) {
+	std::vector<WGPUFeatureName> features;
+	for (WGPUFeatureName feature : requested) AddFeatureUnique(&features, feature);
+	if (feature_level == WGPUFeatureLevel_Core) {
+		AddFeatureUnique(&features, WGPUFeatureName_CoreFeaturesAndLimits);
+	}
+	for (size_t i = 0; i < features.size(); ++i) {
+		switch (features[i]) {
+		case WGPUFeatureName_TextureFormatsTier2:
+			AddFeatureUnique(&features, WGPUFeatureName_TextureFormatsTier1);
+			break;
+		case WGPUFeatureName_TextureFormatsTier1:
+			AddFeatureUnique(&features, WGPUFeatureName_RG11B10UfloatRenderable);
+			break;
+		case WGPUFeatureName_TextureCompressionBCSliced3D:
+			AddFeatureUnique(&features, WGPUFeatureName_TextureCompressionBC);
+			break;
+		case WGPUFeatureName_TextureCompressionASTCSliced3D:
+			AddFeatureUnique(&features, WGPUFeatureName_TextureCompressionASTC);
+			break;
+		case WGPUFeatureName_SubgroupSizeControl:
+			AddFeatureUnique(&features, WGPUFeatureName_Subgroups);
+			break;
+		default:
+			break;
+		}
+	}
+	return features;
+}
+
+} // namespace
+
 void Adapter::RequestDevice(
 	const DeviceRequestOptions& options,
 	std::function<void(std::shared_ptr<Device>, std::string)> done) {
@@ -1013,6 +1111,16 @@ void Adapter::RequestDevice(
 		if (done) done(nullptr, "the adapter is released");
 		return;
 	}
+	for (WGPUFeatureName feature : options.required_features) {
+		if (!HasFeature(feature)) {
+			if (done) {
+				done(nullptr, "the adapter does not support the requested feature");
+			}
+			return;
+		}
+	}
+	std::vector<WGPUFeatureName> device_features =
+		EffectiveDeviceFeatures(options.required_features, feature_level_);
 	auto callback_box = std::make_shared<DeviceCallbacks>();
 	if (bridge_) bridge_->KeepAlive(callback_box);
 	WGPUUncapturedErrorCallbackInfo error_callback = WGPU_UNCAPTURED_ERROR_CALLBACK_INFO_INIT;
@@ -1023,27 +1131,41 @@ void Adapter::RequestDevice(
 	lost_callback.callback = &DeviceLostCallback;
 	lost_callback.userdata1 = callback_box.get();
 	WGPUDeviceDescriptor descriptor = WGPU_DEVICE_DESCRIPTOR_INIT;
-	descriptor.requiredFeatureCount = options.required_features.size();
+	descriptor.requiredFeatureCount = device_features.size();
 	descriptor.requiredFeatures =
-		options.required_features.empty() ? nullptr : options.required_features.data();
-	descriptor.requiredLimits =
-		options.has_required_limits ? &options.required_limits : nullptr;
+		device_features.empty() ? nullptr : device_features.data();
+	WGPULimits required_limits = options.required_limits;
+	WGPUCompatibilityModeLimits required_compatibility = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;
+	if (options.has_required_limits) {
+		required_compatibility.maxStorageBuffersInVertexStage =
+			options.compatibility_limits.max_storage_buffers_in_vertex_stage;
+		required_compatibility.maxStorageTexturesInVertexStage =
+			options.compatibility_limits.max_storage_textures_in_vertex_stage;
+		required_compatibility.maxStorageBuffersInFragmentStage =
+			options.compatibility_limits.max_storage_buffers_in_fragment_stage;
+		required_compatibility.maxStorageTexturesInFragmentStage =
+			options.compatibility_limits.max_storage_textures_in_fragment_stage;
+		required_limits.nextInChain = &required_compatibility.chain;
+		descriptor.requiredLimits = &required_limits;
+	}
 	descriptor.uncapturedErrorCallbackInfo = error_callback;
 	descriptor.deviceLostCallbackInfo = lost_callback;
 	WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &RequestDeviceCallback;
 	auto* request = new DeviceRequest{
-		shared_from_this(), bridge_, callback_box, features_, std::move(done)};
+		shared_from_this(), bridge_, callback_box, std::move(device_features), std::move(done)};
 	callback.userdata1 = request;
 	wgpuAdapterRequestDevice(handle_, &descriptor, callback);
 }
 
 Device::Device(
 	std::shared_ptr<Bridge> bridge, std::shared_ptr<Adapter> adapter, WGPUDevice handle,
-	std::vector<WGPUFeatureName> features, WGPULimits limits, std::shared_ptr<void> box)
+	std::vector<WGPUFeatureName> features, WGPULimits limits,
+	CompatibilityLimits compatibility_limits, std::shared_ptr<void> box)
 	: bridge_(std::move(bridge)), adapter_(std::move(adapter)), handle_(handle),
-	  features_(std::move(features)), limits_(limits), box_(std::move(box)) {
+	  features_(std::move(features)), limits_(limits),
+	  compatibility_limits_(compatibility_limits), box_(std::move(box)) {
 	if (handle_ != nullptr) queue_ = wgpuDeviceGetQueue(handle_);
 }
 
@@ -1148,6 +1270,8 @@ std::shared_ptr<Texture> Device::CreateTexture(
 	raw.format = descriptor.format;
 	raw.mipLevelCount = descriptor.mip_level_count;
 	raw.sampleCount = descriptor.sample_count;
+	raw.viewFormatCount = descriptor.view_formats.size();
+	raw.viewFormats = descriptor.view_formats.empty() ? nullptr : descriptor.view_formats.data();
 	WGPUTexture texture = wgpuDeviceCreateTexture(handle_, &raw);
 	if (texture == nullptr) {
 		if (error != nullptr) *error = "wgpuDeviceCreateTexture returned null";
@@ -1536,6 +1660,7 @@ Buffer::Buffer(
 	  map_size_(descriptor.mapped_at_creation ? descriptor.size : 0) {}
 
 Buffer::~Buffer() {
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
 	if (handle_ != nullptr) {
 		if (mapped_) wgpuBufferUnmap(handle_);
 		wgpuBufferRelease(handle_);
@@ -1543,98 +1668,212 @@ Buffer::~Buffer() {
 	}
 }
 
-void Buffer::MapAsync(
-	WGPUMapMode mode, uint64_t offset, uint64_t size,
-	std::function<void(bool, std::string)> done, std::string* error) {
-	if (error != nullptr) error->clear();
+bool Buffer::destroyed() const {
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
+	return destroyed_;
+}
+
+bool Buffer::mapped() const {
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
+	return mapped_;
+}
+
+bool Buffer::mapped_for_write() const {
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
+	return mapped_ && map_mode_ == WGPUMapMode_Write;
+}
+
+bool Buffer::ValidateMapRequest(
+	WGPUMapMode mode, uint64_t offset, uint64_t size, std::string* error) const {
 	if (handle_ == nullptr || destroyed_) {
 		if (error != nullptr) *error = "the buffer is destroyed";
-		return;
+		return false;
 	}
 	if (mapped_ || mapping_) {
 		if (error != nullptr) *error = "the buffer is already mapped or mapping";
-		return;
+		return false;
 	}
 	if (mode != WGPUMapMode_Read && mode != WGPUMapMode_Write) {
 		if (error != nullptr) *error = "the map mode is not read or write";
-		return;
+		return false;
 	}
-	if (offset > size_ || size > size_ - offset) {
-		if (error != nullptr) *error = "the mapped range is outside the buffer";
-		return;
+	if (mode == WGPUMapMode_Read && (usage_ & WGPUMapMode_Read) == 0) {
+		if (error != nullptr) *error = "the buffer was not created with MAP_READ";
+		return false;
+	}
+	if (mode == WGPUMapMode_Write && (usage_ & WGPUMapMode_Write) == 0) {
+		if (error != nullptr) *error = "the buffer was not created with MAP_WRITE";
+		return false;
+	}
+	if (offset % 8 != 0) {
+		if (error != nullptr) *error = "the map offset must be a multiple of 8";
+		return false;
+	}
+	if (size % 4 != 0) {
+		if (error != nullptr) *error = "the map size must be a multiple of 4";
+		return false;
 	}
 	if (size == 0) {
 		if (error != nullptr) *error = "the mapped range is empty";
-		return;
+		return false;
 	}
-	mapping_ = true;
-	map_mode_ = mode;
-	map_offset_ = offset;
-	map_size_ = size;
+	if (offset > size_ || size > size_ - offset) {
+		if (error != nullptr) *error = "the mapped range is outside the buffer";
+		return false;
+	}
+	return true;
+}
+
+void Buffer::MapAsync(
+	WGPUMapMode mode, uint64_t offset, uint64_t size,
+	std::function<void(WGPUMapAsyncStatus, std::string)> done, std::string* error) {
+	if (error != nullptr) error->clear();
+	auto pending = std::make_shared<PendingBufferMap>();
+	pending->done = std::move(done);
+	WGPUBuffer handle = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(mapping_mutex_);
+		if (!ValidateMapRequest(mode, offset, size, error)) return;
+		mapping_ = true;
+		map_mode_ = mode;
+		map_offset_ = offset;
+		map_size_ = size;
+		mapped_ranges_.clear();
+		pending_map_ = pending;
+		handle = handle_;
+	}
 	WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &BufferMapCallback;
-	auto* request = new MapRequest{shared_from_this(), std::move(done)};
+	auto* request = new MapRequest{shared_from_this(), pending};
 	callback.userdata1 = request;
-	wgpuBufferMapAsync(handle_, mode, static_cast<size_t>(offset), static_cast<size_t>(size), callback);
+	wgpuBufferMapAsync(
+		handle, mode, static_cast<size_t>(offset), static_cast<size_t>(size), callback);
+}
+
+bool Buffer::CheckMappedRange(uint64_t offset, uint64_t size, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!mapped_ || handle_ == nullptr) {
+		if (error != nullptr) *error = "the buffer is not mapped";
+		return false;
+	}
+	if (offset % 8 != 0) {
+		if (error != nullptr) *error = "the mapped range offset must be a multiple of 8";
+		return false;
+	}
+	if (size % 4 != 0) {
+		if (error != nullptr) *error = "the mapped range size must be a multiple of 4";
+		return false;
+	}
+	if (offset < map_offset_ || offset > size_ || size > size_ - offset ||
+		offset + size > map_offset_ + map_size_) {
+		if (error != nullptr) *error = "the mapped range is outside the mapping";
+		return false;
+	}
+	uint64_t end = offset + size;
+	for (const MappedRangeRecord& existing : mapped_ranges_) {
+		const uint64_t existing_end = existing.offset + existing.size;
+		if (offset < existing_end && existing.offset < end) {
+			if (error != nullptr) *error = "the mapped range overlaps another range";
+			return false;
+		}
+	}
+	return true;
 }
 
 const void* Buffer::MappedConstRange(uint64_t offset, uint64_t size, std::string* error) {
-	if (error != nullptr) error->clear();
-	if (!mapped_ || handle_ == nullptr) {
-		if (error != nullptr) *error = "the buffer is not mapped";
-		return nullptr;
-	}
-	if (offset < map_offset_ || offset > size_ || size > size_ - offset ||
-		offset + size > map_offset_ + map_size_) {
-		if (error != nullptr) *error = "the mapped range is outside the buffer";
-		return nullptr;
-	}
-	return wgpuBufferGetConstMappedRange(
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
+	if (!CheckMappedRange(offset, size, error)) return nullptr;
+	const void* pointer = wgpuBufferGetConstMappedRange(
 		handle_, static_cast<size_t>(offset), static_cast<size_t>(size));
+	if (pointer == nullptr) {
+		if (error != nullptr) *error = "the mapped range is unavailable";
+		return nullptr;
+	}
+	mapped_ranges_.push_back(MappedRangeRecord{offset, size});
+	return pointer;
 }
 
 void* Buffer::MappedRange(uint64_t offset, uint64_t size, std::string* error) {
-	if (error != nullptr) error->clear();
-	if (!mapped_ || handle_ == nullptr) {
-		if (error != nullptr) *error = "the buffer is not mapped";
-		return nullptr;
-	}
-	if (offset < map_offset_ || offset > size_ || size > size_ - offset ||
-		offset + size > map_offset_ + map_size_) {
-		if (error != nullptr) *error = "the mapped range is outside the buffer";
-		return nullptr;
-	}
-	return wgpuBufferGetMappedRange(
+	std::lock_guard<std::mutex> lock(mapping_mutex_);
+	if (!CheckMappedRange(offset, size, error)) return nullptr;
+	void* pointer = wgpuBufferGetMappedRange(
 		handle_, static_cast<size_t>(offset), static_cast<size_t>(size));
+	if (pointer == nullptr) {
+		if (error != nullptr) *error = "the mapped range is unavailable";
+		return nullptr;
+	}
+	mapped_ranges_.push_back(MappedRangeRecord{offset, size});
+	return pointer;
 }
 
-void Buffer::MapAsyncComplete(bool ok) {
-	mapping_ = false;
-	mapped_ = ok;
-	if (!ok) {
-		map_offset_ = 0;
-		map_size_ = 0;
+void Buffer::MapAsyncComplete(
+	const std::shared_ptr<PendingBufferMap>& pending, WGPUMapAsyncStatus status,
+	std::string message) {
+	bool accepted = false;
+	{
+		std::lock_guard<std::mutex> lock(mapping_mutex_);
+		if (pending_map_ == pending) {
+			accepted = true;
+			pending_map_.reset();
+			mapping_ = false;
+			const bool ok = status == WGPUMapAsyncStatus_Success;
+			mapped_ = ok && !destroyed_ && handle_ != nullptr;
+			if (!mapped_) {
+				map_mode_ = WGPUMapMode_None;
+				map_offset_ = 0;
+				map_size_ = 0;
+				mapped_ranges_.clear();
+			}
+		}
 	}
+	if (accepted && pending) pending->Finish(status, std::move(message));
 }
 
 void Buffer::Unmap() {
-	if (handle_ != nullptr && mapped_) {
-		wgpuBufferUnmap(handle_);
+	std::shared_ptr<PendingBufferMap> pending;
+	WGPUBuffer handle = nullptr;
+	bool was_mapped = false;
+	{
+		std::lock_guard<std::mutex> lock(mapping_mutex_);
+		pending = std::move(pending_map_);
+		pending_map_.reset();
+		was_mapped = mapped_;
+		handle = handle_;
+		mapped_ = false;
+		mapping_ = false;
+		map_mode_ = WGPUMapMode_None;
+		map_offset_ = 0;
+		map_size_ = 0;
+		mapped_ranges_.clear();
 	}
-	mapped_ = false;
-	mapping_ = false;
-	map_offset_ = 0;
-	map_size_ = 0;
+	if (handle != nullptr && (was_mapped || pending)) wgpuBufferUnmap(handle);
+	if (pending) pending->Finish(WGPUMapAsyncStatus_Aborted, "the map was aborted");
 }
 
 void Buffer::Destroy() {
-	if (handle_ != nullptr) {
-		wgpuBufferDestroy(handle_);
+	std::shared_ptr<PendingBufferMap> pending;
+	WGPUBuffer handle = nullptr;
+	bool was_mapped = false;
+	{
+		std::lock_guard<std::mutex> lock(mapping_mutex_);
+		pending = std::move(pending_map_);
+		pending_map_.reset();
+		was_mapped = mapped_;
+		handle = handle_;
+		destroyed_ = true;
+		mapped_ = false;
+		mapping_ = false;
+		map_mode_ = WGPUMapMode_None;
+		map_offset_ = 0;
+		map_size_ = 0;
+		mapped_ranges_.clear();
 	}
-	destroyed_ = true;
-	mapped_ = false;
-	mapping_ = false;
+	if (handle != nullptr) {
+		if (was_mapped || pending) wgpuBufferUnmap(handle);
+		wgpuBufferDestroy(handle);
+	}
+	if (pending) pending->Finish(WGPUMapAsyncStatus_Aborted, "the buffer was destroyed");
 }
 
 Texture::Texture(
@@ -1695,77 +1934,111 @@ CanvasContext::~CanvasContext() {
 	Unconfigure();
 }
 
-bool CanvasContext::ApplyConfiguration(std::string* error) {
+void CanvasContext::ExpireTexture() {
+	if (current_) {
+		current_.reset();
+		++texture_generation_;
+	}
+}
+
+bool CanvasContext::ApplyConfiguration(
+	const CanvasConfiguration& configuration, std::string* error) {
 	if (error != nullptr) error->clear();
-	if (!device_) {
-		if (error != nullptr) *error = "canvas context has no device";
+	if (!configuration.device) {
+		if (error != nullptr) *error = "canvas configure needs a device";
 		return false;
 	}
-	if (width_ == 0 || height_ == 0) {
+	if (configuration.width == 0 || configuration.height == 0) {
 		if (error != nullptr) *error = "canvas size must be positive";
 		return false;
 	}
+	if (configuration.format == WGPUTextureFormat_Undefined) {
+		if (error != nullptr) *error = "canvas configure needs a format";
+		return false;
+	}
+	if (configuration.usage == WGPUTextureUsage_None) {
+		if (error != nullptr) *error = "canvas configure needs a texture usage";
+		return false;
+	}
+	if ((configuration.usage & WGPUTextureUsage_RenderAttachment) == 0) {
+		if (error != nullptr) *error = "canvas usage must include RENDER_ATTACHMENT";
+		return false;
+	}
+	if (bridge_ == nullptr) {
+		if (error != nullptr) *error = "the WebGPU bridge is not active";
+		return false;
+	}
+	if (bridge_->platform().paused()) {
+		if (error != nullptr) *error = "the platform surface is paused";
+		return false;
+	}
 	SurfaceFormat platform_format = SurfaceFormat::Rgba8Unorm;
-	if (!ToSurfaceFormat(format_, &platform_format)) {
+	if (!ToSurfaceFormat(configuration.format, &platform_format)) {
 		if (error != nullptr) *error = "the canvas format is not supported by the platform surface";
 		return false;
 	}
 	SurfaceConfiguration platform_config;
-	platform_config.width = width_;
-	platform_config.height = height_;
+	platform_config.width = configuration.width;
+	platform_config.height = configuration.height;
 	platform_config.format = platform_format;
-	platform_config.alpha_mode = alpha_mode_;
-	if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
-	WGPUSurface surface = bridge_->EnsureSurface();
-	if (surface == nullptr) {
-		if (bridge_->platform().NativeSurfaceHandle().kind != SurfaceHandleKind::None) {
-			if (error != nullptr) {
-				*error = "cannot create a Dawn surface for the platform's native window";
-			}
-			return false;
-		}
+	platform_config.alpha_mode = configuration.alpha_mode;
+
+	if (!bridge_->platform().HasWindowSurface()) {
 		TextureDescriptor descriptor;
 		descriptor.label = "canvas texture";
-		descriptor.width = width_;
-		descriptor.height = height_;
+		descriptor.width = configuration.width;
+		descriptor.height = configuration.height;
 		descriptor.depth_or_array_layers = 1;
-		descriptor.format = format_;
-		descriptor.usage = usage_;
+		descriptor.format = configuration.format;
+		descriptor.usage = configuration.usage;
 		descriptor.sample_count = 1;
 		descriptor.mip_level_count = 1;
 		descriptor.dimension = WGPUTextureDimension_2D;
-		offscreen_ = device_->CreateTexture(descriptor, error);
-		if (!offscreen_) return false;
-		surface_configured_ = false;
+		descriptor.view_formats = configuration.view_formats;
+		std::shared_ptr<Texture> offscreen =
+			configuration.device->CreateTexture(descriptor, error);
+		if (!offscreen) return false;
+		if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
+		configuration_ = configuration;
+		width_ = configuration.width;
+		height_ = configuration.height;
+		offscreen_ = std::move(offscreen);
 		configured_ = true;
+		surface_configured_ = false;
+		surface_generation_ = bridge_->platform().SurfaceGeneration();
+		current_.reset();
+		++texture_generation_;
 		return true;
 	}
-	if (surface_configured_) {
-		wgpuSurfaceUnconfigure(surface);
-		surface_configured_ = false;
+
+	WGPUSurface surface = bridge_->EnsureSurface();
+	if (surface == nullptr) {
+		if (error != nullptr) *error = "the platform surface is not available";
+		return false;
 	}
 	WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
-	if (!device_->adapter() ||
-		wgpuSurfaceGetCapabilities(surface, device_->adapter()->handle(), &capabilities) !=
+	if (!configuration.device->adapter() ||
+		wgpuSurfaceGetCapabilities(
+			surface, configuration.device->adapter()->handle(), &capabilities) !=
 			WGPUStatus_Success) {
 		if (error != nullptr) *error = "cannot query the platform surface capabilities";
 		return false;
 	}
 	bool format_ok = false;
 	for (size_t i = 0; i < capabilities.formatCount; ++i) {
-		if (capabilities.formats[i] == format_) format_ok = true;
+		if (capabilities.formats[i] == configuration.format) format_ok = true;
 	}
 	if (!format_ok) {
 		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
 		if (error != nullptr) *error = "the platform surface does not offer the canvas format";
 		return false;
 	}
-	if ((capabilities.usages & usage_) != usage_) {
+	if ((capabilities.usages & configuration.usage) != configuration.usage) {
 		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
 		if (error != nullptr) *error = "the platform surface does not offer the requested usage";
 		return false;
 	}
-	const WGPUCompositeAlphaMode requested = ToCompositeAlpha(alpha_mode_);
+	const WGPUCompositeAlphaMode requested = ToCompositeAlpha(configuration.alpha_mode);
 	WGPUCompositeAlphaMode alpha = requested;
 	bool alpha_ok = false;
 	for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
@@ -1773,20 +2046,19 @@ bool CanvasContext::ApplyConfiguration(std::string* error) {
 	}
 	if (!alpha_ok) {
 		for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
+			if (capabilities.alphaModes[i] == WGPUCompositeAlphaMode_Inherit) {
+				alpha = WGPUCompositeAlphaMode_Inherit;
+				alpha_ok = true;
+			}
+		}
+	}
+	if (!alpha_ok && requested == WGPUCompositeAlphaMode_Opaque) {
+		for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
 			if (capabilities.alphaModes[i] == WGPUCompositeAlphaMode_Auto) {
 				alpha = WGPUCompositeAlphaMode_Auto;
 				alpha_ok = true;
 			}
 		}
-	}
-	if (!alpha_ok && capabilities.alphaModeCount > 0) {
-		alpha = capabilities.alphaModes[0];
-		alpha_ok = true;
-	}
-	if (!alpha_ok) {
-		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-		if (error != nullptr) *error = "the platform surface offers no alpha mode";
-		return false;
 	}
 	WGPUPresentMode present = WGPUPresentMode_Fifo;
 	bool present_ok = false;
@@ -1796,20 +2068,63 @@ bool CanvasContext::ApplyConfiguration(std::string* error) {
 	if (!present_ok && capabilities.presentModeCount > 0) {
 		present = capabilities.presentModes[0];
 	}
+	if (!alpha_ok) {
+		if (error != nullptr) {
+			std::string offered;
+			for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
+				if (!offered.empty()) offered += ",";
+				offered += std::to_string(static_cast<unsigned>(capabilities.alphaModes[i]));
+			}
+			*error = "the platform surface does not offer the canvas alpha mode (offered: " +
+				offered + ")";
+		}
+		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+		return false;
+	}
 	wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-	WGPUSurfaceConfiguration configuration = WGPU_SURFACE_CONFIGURATION_INIT;
-	configuration.device = device_->handle();
-	configuration.format = format_;
-	configuration.usage = usage_;
-	configuration.width = width_;
-	configuration.height = height_;
-	configuration.alphaMode = alpha;
-	configuration.presentMode = present;
-	wgpuSurfaceConfigure(surface, &configuration);
+	if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
+	if (surface_configured_) wgpuSurfaceUnconfigure(surface);
+	WGPUSurfaceConfiguration raw = WGPU_SURFACE_CONFIGURATION_INIT;
+	raw.device = configuration.device->handle();
+	raw.format = configuration.format;
+	raw.usage = configuration.usage;
+	raw.width = configuration.width;
+	raw.height = configuration.height;
+	raw.viewFormatCount = configuration.view_formats.size();
+	raw.viewFormats =
+		configuration.view_formats.empty() ? nullptr : configuration.view_formats.data();
+	raw.alphaMode = alpha;
+	raw.presentMode = present;
+	wgpuSurfaceConfigure(surface, &raw);
+	configuration_ = configuration;
+	width_ = configuration.width;
+	height_ = configuration.height;
 	offscreen_.reset();
-	surface_configured_ = true;
 	configured_ = true;
+	surface_configured_ = true;
+	surface_generation_ = bridge_->platform().SurfaceGeneration();
+	current_.reset();
+	++texture_generation_;
 	return true;
+}
+
+bool CanvasContext::RevalidateSurface(std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!configured_ || !configuration_.device || !bridge_) return true;
+	const uint64_t generation = bridge_->platform().SurfaceGeneration();
+	if (generation == surface_generation_) {
+		if (!bridge_->platform().paused() || !bridge_->platform().HasWindowSurface()) {
+			return true;
+		}
+	}
+	current_.reset();
+	++texture_generation_;
+	surface_configured_ = false;
+	offscreen_.reset();
+	CanvasConfiguration candidate = configuration_;
+	candidate.width = width_;
+	candidate.height = height_;
+	return ApplyConfiguration(candidate, error);
 }
 
 bool CanvasContext::Resize(uint32_t width, uint32_t height, std::string* error) {
@@ -1819,39 +2134,24 @@ bool CanvasContext::Resize(uint32_t width, uint32_t height, std::string* error) 
 		return false;
 	}
 	if (width == width_ && height == height_) return true;
-	width_ = width;
-	height_ = height;
-	if (!configured_) return true;
-	return ApplyConfiguration(error);
+	if (!configured_) {
+		width_ = width;
+		height_ = height;
+		return true;
+	}
+	CanvasConfiguration candidate = configuration_;
+	candidate.width = width;
+	candidate.height = height;
+	return ApplyConfiguration(candidate, error);
 }
 
 bool CanvasContext::Configure(
-	const std::shared_ptr<Device>& device, WGPUTextureFormat format, AlphaMode alpha_mode,
-	WGPUTextureUsage usage, std::string* error) {
+	const CanvasConfiguration& configuration, std::string* error) {
 	if (error != nullptr) error->clear();
-	if (!device) {
-		if (error != nullptr) *error = "canvas configure needs a device";
-		return false;
-	}
-	if (format == WGPUTextureFormat_Undefined) {
-		if (error != nullptr) *error = "canvas configure needs a format";
-		return false;
-	}
-	if (usage == WGPUTextureUsage_None) {
-		if (error != nullptr) *error = "canvas configure needs a texture usage";
-		return false;
-	}
-	Unconfigure();
-	device_ = device;
-	format_ = format;
-	alpha_mode_ = alpha_mode;
-	usage_ = usage;
-	if (!ApplyConfiguration(error)) {
-		device_.reset();
-		configured_ = false;
-		return false;
-	}
-	return true;
+	CanvasConfiguration candidate = configuration;
+	if (candidate.width == 0) candidate.width = width_;
+	if (candidate.height == 0) candidate.height = height_;
+	return ApplyConfiguration(candidate, error);
 }
 
 void CanvasContext::Unconfigure() {
@@ -1860,19 +2160,23 @@ void CanvasContext::Unconfigure() {
 		if (surface != nullptr) wgpuSurfaceUnconfigure(surface);
 	}
 	offscreen_.reset();
-	device_.reset();
+	current_.reset();
+	configuration_ = CanvasConfiguration{};
 	configured_ = false;
 	surface_configured_ = false;
+	++texture_generation_;
 }
 
 std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 	if (error != nullptr) error->clear();
-	if (!configured_ || !device_) {
+	if (!configured_ || !configuration_.device) {
 		if (error != nullptr) *error = "the canvas context is not configured";
 		return nullptr;
 	}
+	if (!RevalidateSurface(error)) return nullptr;
+	if (current_) return current_;
 	if (surface_configured_) {
-		WGPUSurface surface = bridge_->surface();
+		WGPUSurface surface = bridge_->EnsureSurface();
 		if (surface == nullptr) {
 			if (error != nullptr) *error = "the platform surface is not available";
 			return nullptr;
@@ -1892,27 +2196,39 @@ std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 		}
 		TextureDescriptor descriptor;
 		descriptor.label = "canvas texture";
-		descriptor.width = width_;
-		descriptor.height = height_;
+		descriptor.width = configuration_.width;
+		descriptor.height = configuration_.height;
 		descriptor.depth_or_array_layers = 1;
-		descriptor.format = format_;
-		descriptor.usage = usage_;
+		descriptor.format = configuration_.format;
+		descriptor.usage = configuration_.usage;
 		descriptor.sample_count = 1;
 		descriptor.mip_level_count = 1;
 		descriptor.dimension = WGPUTextureDimension_2D;
+		descriptor.view_formats = configuration_.view_formats;
+		current_ = std::make_shared<Texture>(
+			configuration_.device, surface_texture.texture, descriptor);
+		++texture_generation_;
 		bridge_->MarkCanvasTextureAcquired(shared_from_this());
-		return std::make_shared<Texture>(device_, surface_texture.texture, descriptor);
+		return current_;
 	}
 	if (!offscreen_) {
 		if (error != nullptr) *error = "the canvas has no offscreen texture";
 		return nullptr;
 	}
-	return offscreen_;
+	current_ = offscreen_;
+	++texture_generation_;
+	bridge_->MarkCanvasTextureAcquired(shared_from_this());
+	return current_;
 }
 
 bool CanvasContext::PresentSurface(std::string* error) {
 	if (error != nullptr) error->clear();
+	ExpireTexture();
 	if (!surface_configured_ || !bridge_) return true;
+	if (bridge_->platform().SurfaceGeneration() != surface_generation_) {
+		surface_configured_ = false;
+		return true;
+	}
 	WGPUSurface surface = bridge_->surface();
 	if (surface == nullptr) return true;
 	const WGPUStatus status = wgpuSurfacePresent(surface);

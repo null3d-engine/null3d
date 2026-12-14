@@ -131,6 +131,7 @@ bool HeadlessPlatform::ConfigureSurface(
 void HeadlessPlatform::ReleaseSurface() {
 	std::lock_guard<std::mutex> lock(surface_mutex_);
 	surface_configured_ = false;
+	surface_generation_.fetch_add(1, std::memory_order_release);
 }
 
 bool HeadlessPlatform::CurrentSurface(SurfaceConfiguration* config) const {

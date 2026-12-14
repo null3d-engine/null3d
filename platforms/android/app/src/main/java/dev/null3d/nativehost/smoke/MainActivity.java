@@ -136,6 +136,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
             error = host.runAssetScript("smoke-finish.js");
             check(error == null, "the finish script failed: " + error);
+            waitFor(host, "globalThis.__smokeAfterResumeReady === true", 3000);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {

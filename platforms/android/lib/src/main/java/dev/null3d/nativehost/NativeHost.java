@@ -1,6 +1,7 @@
 package dev.null3d.nativehost;
 
 import android.content.res.AssetManager;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.util.DisplayMetrics;
@@ -32,13 +33,24 @@ public final class NativeHost implements AutoCloseable {
         final String userAgent =
                 "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
         final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        final Configuration configuration = Resources.getSystem().getConfiguration();
+        final boolean pointerCoarse = configuration.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH;
+        final boolean prefersReducedMotion = false;
+        final String colorScheme =
+                (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
+                                Configuration.UI_MODE_NIGHT_YES
+                        ? "dark"
+                        : "light";
         handle = nativeCreate(
                 assets,
                 userAgent,
                 cores,
                 metrics.density,
                 metrics.widthPixels,
-                metrics.heightPixels);
+                metrics.heightPixels,
+                pointerCoarse,
+                prefersReducedMotion,
+                colorScheme);
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
     }
 
@@ -160,7 +172,10 @@ public final class NativeHost implements AutoCloseable {
             int hardwareConcurrency,
             float devicePixelRatio,
             int screenWidth,
-            int screenHeight);
+            int screenHeight,
+            boolean pointerCoarse,
+            boolean prefersReducedMotion,
+            String colorScheme);
 
     private static native boolean nativeAttachSurface(long handle, Surface surface);
 
