@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { compileWasm } from '../shared/wasm';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
 import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
 import { installWorkerScope } from './worker.ts';
@@ -375,6 +376,47 @@ describe('native page bootstrap', () => {
 		await expect(compileStreaming('nope')).rejects.toThrow(TypeError);
 	});
 
+	it('feeds a buffered response body to compileWasm progress and head readers', async () => {
+		const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+		const { target } = install();
+		const ResponseClass = target.Response as new (
+			body: unknown,
+			init?: { headers?: Record<string, string> },
+		) => Response;
+		const response = new ResponseClass(bytes, {
+			headers: { 'content-type': 'application/wasm', 'content-length': String(bytes.byteLength) },
+		});
+		const wasm = WebAssembly as { compileStreaming: unknown };
+		const original = wasm.compileStreaming;
+		const downloads: [number, number][] = [];
+		const heads: number[] = [];
+		try {
+			wasm.compileStreaming = async (source: { arrayBuffer(): Promise<ArrayBuffer> }) =>
+				WebAssembly.compile(await source.arrayBuffer());
+			const result = await compileWasm(
+				new URL('https://appassets.androidplatform.net/core.wasm'),
+				'the test module',
+				(code, message) => new Error(`${code}: ${message}`) as never,
+				async (stream) => {
+					const reader = stream.getReader();
+					const { value } = await reader.read();
+					await reader.cancel();
+					heads.push(value?.byteLength ?? 0);
+					return heads[0] ?? 0;
+				},
+				Promise.resolve(response),
+				(loaded, total) => downloads.push([loaded, total]),
+			);
+			expect(result.module).toBeInstanceOf(WebAssembly.Module);
+			expect(result.head).toBe(bytes.byteLength);
+			expect(heads).toEqual([bytes.byteLength]);
+			expect(downloads[0]).toEqual([0, bytes.byteLength]);
+			expect(downloads.at(-1)?.[0]).toBe(bytes.byteLength);
+		} finally {
+			wasm.compileStreaming = original;
+		}
+	});
+
 	it('omits page-only globals in a worker context and keeps the common ones', () => {
 		const { target, hooks } = install({}, {}, true);
 		expect(target.performance).toBeDefined();
@@ -384,6 +426,7 @@ describe('native page bootstrap', () => {
 		expect(typeof target.URL).toBe('function');
 		expect(typeof target.TextEncoder).toBe('function');
 		expect(typeof target.createImageBitmap).toBe('function');
+		expect(typeof target.WritableStream).toBe('function');
 		expect(target.window).toBeUndefined();
 		expect(target.document).toBeUndefined();
 		expect(target.Worker).toBeUndefined();
@@ -409,6 +452,7 @@ describe('native page bootstrap', () => {
 		expect((target.performance as { now(): number }).now()).toBe(1234.5);
 		expect(typeof target.Blob).toBe('function');
 		expect(typeof target.createImageBitmap).toBe('function');
+		expect(typeof target.WritableStream).toBe('function');
 		expect(typeof target.TextEncoder).toBe('function');
 		expect(typeof target.setTimeout).toBe('function');
 	});

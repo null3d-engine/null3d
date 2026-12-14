@@ -396,6 +396,42 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	define('TextEncoder', NativeTextEncoder);
 	define('TextDecoder', NativeTextDecoder);
 
+	class NativeWritableStream {
+		private readonly sink: {
+			write?(chunk: unknown): unknown;
+			close?(): unknown;
+			abort?(reason?: unknown): unknown;
+		};
+
+		constructor(
+			sink: {
+				write?(chunk: unknown): unknown;
+				close?(): unknown;
+				abort?(reason?: unknown): unknown;
+			} = {},
+		) {
+			this.sink = sink;
+		}
+
+		getWriter(): NativeWritableStream {
+			return this;
+		}
+
+		async write(chunk: unknown): Promise<void> {
+			await this.sink.write?.(chunk);
+		}
+
+		async close(): Promise<void> {
+			await this.sink.close?.();
+		}
+
+		async abort(reason?: unknown): Promise<void> {
+			await this.sink.abort?.(reason);
+		}
+	}
+
+	define('WritableStream', NativeWritableStream);
+
 	interface WebAssemblyStreaming {
 		compile(bytes: BufferSource): Promise<unknown>;
 		compileStreaming?: (source: unknown) => Promise<unknown>;

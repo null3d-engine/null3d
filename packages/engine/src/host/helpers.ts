@@ -373,6 +373,41 @@ export class HostBlob implements HostBlobLike {
 		};
 	}
 
+	/** Writes the blob's bytes to a stream's sink, as a response body's pipeTo does. */
+	async pipeTo(
+		destination: {
+			write?(chunk: Uint8Array): unknown;
+			close?(): unknown;
+			abort?(reason?: unknown): unknown;
+			getWriter?(): {
+				write?(chunk: Uint8Array): unknown;
+				close?(): unknown;
+				abort?(reason?: unknown): unknown;
+			};
+		},
+		options?: {
+			readonly signal?: {
+				readonly aborted?: boolean;
+				readonly reason?: unknown;
+				throwIfAborted?(): void;
+			};
+		},
+	): Promise<void> {
+		const signal = options?.signal;
+		if (signal?.aborted === true) throw signal.reason ?? new Error('This operation was aborted');
+		signal?.throwIfAborted?.();
+		const bytes = new Uint8Array(await this.arrayBuffer());
+		const writer =
+			typeof destination.getWriter === 'function' ? destination.getWriter() : destination;
+		try {
+			if (bytes.byteLength > 0) await writer.write?.(bytes);
+			await writer.close?.();
+		} catch (error) {
+			await writer.abort?.(error);
+			throw error;
+		}
+	}
+
 	slice(start = 0, end = this.size, type = ''): HostBlob {
 		const size = this.size;
 		let from = Math.trunc(Number(start)) || 0;
