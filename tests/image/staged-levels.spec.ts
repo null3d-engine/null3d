@@ -55,6 +55,14 @@ function differing(a: string, b: string): number {
 	return different / (one.length / 4);
 }
 
+/**
+ * Asserts that a run's first and last pictures are the same. Ambient occlusion settles over the
+ * engine's first frames, so the first picture can be a color step or two away from the last one.
+ */
+function expectStill(result: StagedResult) {
+	expect(differing(result.coarsePixels, result.finePixels)).toBeLessThan(0.001);
+}
+
 /** Asserts the staged run's checks, which every path runs. */
 function expectStaged(result: StagedResult) {
 	expect(result.failures).toEqual([]);
@@ -121,7 +129,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(far.levels).toBe(1);
 		expect(asked.size).toBe(1);
 		// The level that arrived never drew, so both pictures show the file's own level.
-		expect(differing(far.coarsePixels, far.finePixels)).toBeLessThan(0.001);
+		expectStill(far);
 	});
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
@@ -230,7 +238,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		// the loader holds the band after it, and every later one, without asking for their files.
 		expect(asked.size).toBe(1);
 		// The patches that arrived draw nothing at this camera, so both pictures show the file's band.
-		expect(differing(far.coarsePixels, far.finePixels)).toBeLessThan(0.001);
+		expectStill(far);
 	});
 
 test("staged-bands draw the file's band first, and a band limit downloads none", async ({
@@ -250,7 +258,7 @@ test("staged-bands draw the file's band first, and a band limit downloads none",
 	expect(limited.expected).toBeGreaterThan(1);
 	expect(asked.size).toBe(0);
 	expect(limited.drawn).toBeGreaterThan(0.4);
-	expect(limited.changed).toBeLessThan(0.001);
+	expectStill(limited);
 });
 
 test("staged-levels draws the file's own level first, and a level limit downloads no stage", async ({
@@ -285,7 +293,7 @@ test("staged-levels draws the file's own level first, and a level limit download
 	expect(limited.levels).toBe(0);
 	expect(stages).toEqual([]);
 	expect(limited.drawn).toBeGreaterThan(0.4);
-	expect(limited.changed).toBeLessThan(0.001);
+	expectStill(limited);
 	// The two runs drew the file's own level, so their pictures agree, and the stages of the first
 	// run changed its picture away from that level.
 	expect(differing(limited.finePixels, staged.coarsePixels)).toBeLessThan(0.001);
