@@ -477,3 +477,25 @@ REFERENCE=$R/low/reference.png CHANGES=1 SERIAL=emulator-5580 scripts/run-androi
 Start the emulator with `-gpu host` for the computer's GPU, or `-gpu swiftshader_indirect` for
 SwiftShader. A SwiftShader run takes about 3 minutes. Give it `reference-software.png` as the
 reference, `WAIT=900`, and no `CHANGES`. `smallest-draw.mjs` takes about 50 minutes.
+
+## A1 live frame test, stated before the run
+
+The live Android app is compared with Chrome on this computer under these fixed conditions. The
+tested source commit is `681c4f6bdbee03b9bff97f0186d3cd8c61efb5bc`. Its live APK has SHA-256
+`60b1e623b695809be1b8596081efe8384236bddddf2564bf48910cff90de4040`, and its engine core has
+SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Both pictures show
+Creek at the Low preset, held at 1 second, at 960 x 540 and pixel ratio 1, with the indirect draw
+path. Hold mode runs no governor and keeps the render scale at 1.
+
+| Item | Value |
+| --- | --- |
+| Native address | `https://appassets.androidplatform.net/sketch.js` in the live app, created with `preset: 'low'`, `hold: 1`, `input: false`, the single build and the main sketch and render threads |
+| Chrome address | `http://localhost:5193/examples/index.html?demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off` |
+| Chrome profile | the narrowed adapter profile of `web/page.mjs`: features `core-features-and-limits`, `rg11b10ufloat-renderable`, `texture-compression-etc2` and `texture-compression-astc`; limits `maxStorageBufferBindingSize` 134217728 and `maxBufferSize` 268435456; canvas format `rgba8unorm`. Headless Chrome on this computer, with no recorder |
+| Native picture | the SurfaceView's queued 960 x 540 canvas buffer, copied with PixelCopy after a successful present and written as `creek-live.png`. Window chrome is not part of the picture |
+| Chrome picture | the page screen once the loading panel is gone and the screen is unchanged for three 500 ms samples, written by `web/reference.mjs` |
+| Limits | the repository's one-machine limits: whole picture at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of 255; each 32 x 32 tile at most 1% past the threshold and mean at most 1; neither picture blank |
+
+The device is a 16 KiB Android 16 emulator with the computer's GPU (`-gpu host`, 6 GB memory). Its
+density is 160 so the page pixel ratio is 1. The live picture is judged against the Chrome picture
+with `web/compare.mjs`.
