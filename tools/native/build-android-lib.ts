@@ -132,38 +132,6 @@ for (const name of REQUIRED_LIBRARIES) {
 	if (!aarLibraries.has(name)) throw new Error(`the AAR lacks ${name}`);
 }
 
-const apkBytes = readFileSync(APK);
-const apkEntries = readZipEntries(apkBytes);
-const apkLibraries = new Map<string, string>();
-for (const entry of apkEntries) {
-	if (!/^lib\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
-	const bytes = readZipEntryBytes(apkBytes, entry);
-	const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
-	if (apkLibraries.has(name)) throw new Error(`the APK holds two ${name} libraries`);
-	checkLibraryPageSize(`APK ${entry.name}`, bytes);
-	checkNoMachineFolders(bytes, remap.folders, `APK ${entry.name}`);
-	const hash = hashBytes(bytes);
-	if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
-		throw new Error(
-			`the APK's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
-		);
-	}
-	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
-		throw new Error(
-			`the APK's libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
-		);
-	}
-	const packaged = aarLibraries.get(name);
-	if (packaged === undefined) throw new Error(`the APK packs ${name}, which the AAR lacks`);
-	if (packaged !== hash) {
-		throw new Error(`the APK's ${name} differs from the AAR's copy`);
-	}
-	apkLibraries.set(name, hash);
-}
-for (const name of aarLibraries.keys()) {
-	if (!apkLibraries.has(name)) throw new Error(`the APK lacks ${name}`);
-}
-
 const noticeChecks: [string, string][] = [
 	['assets/DAWN-NOTICES.txt', dawnNotices.notice],
 	['assets/dawn-build-manifest.json', dawnNotices.manifest],
@@ -184,13 +152,6 @@ function checkZipEntry(
 	}
 }
 for (const [name, path] of noticeChecks) {
-	checkZipEntry('the APK', apkEntries, apkBytes, name, path);
-}
-const assetNames = new Set(apkEntries.map((entry) => entry.name));
-for (const asset of ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']) {
-	if (!assetNames.has(asset)) throw new Error(`the APK lacks ${asset}`);
-}
-for (const [name, path] of noticeChecks) {
 	checkZipEntry('the AAR', aarEntries, aarBytes, name, path);
 }
 
@@ -198,12 +159,60 @@ const zipalign = findZipalign();
 if (zipalign === null) {
 	throw new Error('zipalign was not found under the Android SDK build-tools');
 }
-const aligned = Bun.spawnSync([zipalign, '-c', '-P', '16', '4', APK]);
-if (aligned.exitCode !== 0) {
-	throw new Error(
-		`the APK libraries are not stored at 16 KB offsets: ${aligned.stderr.toString().trim()}`,
-	);
+
+/** Checks one APK's libraries, notices and stored library alignment, and returns its libraries. */
+function checkApk(
+	label: string,
+	path: string,
+	requiredAssets: readonly string[],
+): Map<string, string> {
+	const bytes = readFileSync(path);
+	const entries = readZipEntries(bytes);
+	const libraries = new Map<string, string>();
+	for (const entry of entries) {
+		if (!/^lib\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
+		const content = readZipEntryBytes(bytes, entry);
+		const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
+		if (libraries.has(name)) throw new Error(`${label} holds two ${name} libraries`);
+		checkLibraryPageSize(`${label} ${entry.name}`, content);
+		checkNoMachineFolders(content, remap.folders, `${label} ${entry.name}`);
+		const hash = hashBytes(content);
+		if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
+			throw new Error(
+				`${label}'s libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
+			);
+		}
+		if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
+			throw new Error(
+				`${label}'s libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
+			);
+		}
+		const packaged = aarLibraries.get(name);
+		if (packaged === undefined) throw new Error(`${label} packs ${name}, which the AAR lacks`);
+		if (packaged !== hash) throw new Error(`${label}'s ${name} differs from the AAR's copy`);
+		libraries.set(name, hash);
+	}
+	for (const name of aarLibraries.keys()) {
+		if (!libraries.has(name)) throw new Error(`${label} lacks ${name}`);
+	}
+	for (const [name, expected] of noticeChecks) {
+		checkZipEntry(label, entries, bytes, name, expected);
+	}
+	const assetNames = new Set(entries.map((entry) => entry.name));
+	for (const asset of requiredAssets) {
+		if (!assetNames.has(asset)) throw new Error(`${label} lacks ${asset}`);
+	}
+	const aligned = Bun.spawnSync([zipalign as string, '-c', '-P', '16', '4', path]);
+	if (aligned.exitCode !== 0) {
+		throw new Error(
+			`${label} libraries are not stored at 16 KB offsets: ${aligned.stderr.toString().trim()}`,
+		);
+	}
+	return libraries;
 }
+
+checkApk('the APK', APK, ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']);
+if (WITH_LIVE) checkApk('the live APK', LIVE_APK, []);
 
 console.log(
 	`AAR: ${AAR} (${(Bun.file(AAR).size / (1024 * 1024)).toFixed(1)} MB)\n` +
