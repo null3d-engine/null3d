@@ -25,8 +25,10 @@ afterEach(() => {
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
 });
 
-function install(options: Omit<NativePageScopeOptions, 'target'> = {}) {
-	const target: Record<string, unknown> = {};
+function install(
+	options: Omit<NativePageScopeOptions, 'target'> = {},
+	target: Record<string, unknown> = {},
+) {
 	const calls: string[] = [];
 	const workerPosts: [number, unknown, unknown][] = [];
 	const timers: [number, () => void][] = [];
@@ -321,6 +323,45 @@ describe('native page bootstrap', () => {
 		channel.port2.postMessage('port-message');
 		await Promise.resolve();
 		expect(messages).toEqual(['port-message']);
+	});
+
+	it('reads response bodies and compiles WebAssembly from them', async () => {
+		const compiled: ArrayBuffer[] = [];
+		const target: Record<string, unknown> = {
+			WebAssembly: {
+				compile: async (bytes: ArrayBuffer) => {
+					compiled.push(bytes);
+					return { compiled: true };
+				},
+			},
+		};
+		const { target: globals } = install({}, target);
+		const ResponseClass = globals.Response as new (
+			body: unknown,
+			init?: { headers?: Record<string, string> },
+		) => {
+			body: unknown;
+			arrayBuffer(): Promise<ArrayBuffer>;
+		};
+		const response = new ResponseClass(new Uint8Array([0, 97, 115, 109]), {
+			headers: { 'content-type': 'application/wasm' },
+		});
+		const reader = (
+			response.body as { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } }
+		).getReader();
+		expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([0, 97, 115, 109]) });
+		expect(await reader.read()).toEqual({ done: true });
+		const compileStreaming = (
+			target.WebAssembly as { compileStreaming(source: unknown): Promise<unknown> }
+		).compileStreaming.bind(target.WebAssembly);
+		expect(await compileStreaming(response)).toEqual({ compiled: true });
+		expect(compiled).toHaveLength(1);
+		expect([...new Uint8Array(compiled[0] as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
+		expect(await compileStreaming(new Uint8Array([0, 97, 115, 109, 1]))).toEqual({
+			compiled: true,
+		});
+		expect(await compileStreaming(new ArrayBuffer(2))).toEqual({ compiled: true });
+		await expect(compileStreaming('nope')).rejects.toThrow(TypeError);
 	});
 
 	it('keeps page globals and adds the worker message scope in a worker context', () => {

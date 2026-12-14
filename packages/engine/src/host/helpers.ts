@@ -355,6 +355,24 @@ export class HostBlob implements HostBlobLike {
 		return this.codec.decode(new Uint8Array(await this.arrayBuffer()), false);
 	}
 
+	/** A reader over the blob's bytes, as a response body exposes. */
+	getReader(): {
+		read(): Promise<{ done: boolean; value?: Uint8Array }>;
+		cancel(): Promise<void>;
+		releaseLock(): void;
+	} {
+		let done = false;
+		return {
+			read: async () => {
+				if (done) return { done: true };
+				done = true;
+				return { done: false, value: new Uint8Array(await this.arrayBuffer()) };
+			},
+			cancel: async () => {},
+			releaseLock: () => {},
+		};
+	}
+
 	slice(start = 0, end = this.size, type = ''): HostBlob {
 		const size = this.size;
 		let from = Math.trunc(Number(start)) || 0;
@@ -389,14 +407,14 @@ export class HostBlob implements HostBlobLike {
 	}
 }
 
-/** A Response in TypeScript for the native host. Its body is buffered; streams are A3. */
+/** A Response in TypeScript for the native host. Its body is a buffered blob with a reader. */
 export class HostResponse implements HostResponseLike {
 	readonly ok: boolean;
 	readonly status: number;
 	readonly statusText: string;
 	readonly url: string;
 	readonly headers: HostHeaders;
-	readonly body = null;
+	readonly body: unknown;
 	private readonly blobBody: HostBlob | undefined;
 	private readonly codec: TextCodec;
 
@@ -417,6 +435,7 @@ export class HostResponse implements HostResponseLike {
 		const type = this.headers.get('content-type') ?? (body instanceof HostBlob ? body.type : '');
 		this.blobBody =
 			body === undefined || body === null ? undefined : new HostBlob([body], { type }, codec);
+		this.body = this.blobBody ?? null;
 	}
 
 	async arrayBuffer(): Promise<ArrayBuffer> {

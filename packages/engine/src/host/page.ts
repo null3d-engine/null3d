@@ -383,6 +383,38 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	define('TextEncoder', NativeTextEncoder);
 	define('TextDecoder', NativeTextDecoder);
 
+	interface WebAssemblyStreaming {
+		compile(bytes: ArrayBuffer): Promise<unknown>;
+		compileStreaming?: (source: unknown) => Promise<unknown>;
+	}
+	const webAssembly = target.WebAssembly as WebAssemblyStreaming | undefined;
+	if (webAssembly !== undefined && typeof webAssembly.compile === 'function') {
+		const original = webAssembly.compileStreaming;
+		const compileStreaming = async (source: unknown) => {
+			if (source instanceof HostResponse || source instanceof HostBlob)
+				return webAssembly.compile(await source.arrayBuffer());
+			if (typeof original === 'function') return original.call(webAssembly, source);
+			if (source instanceof ArrayBuffer) return webAssembly.compile(source);
+			if (ArrayBuffer.isView(source))
+				return webAssembly.compile(
+					new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice().buffer,
+				);
+			throw new TypeError(
+				'null3D: WebAssembly.compileStreaming source is not supported by the native host.',
+			);
+		};
+		try {
+			Object.defineProperty(webAssembly, 'compileStreaming', {
+				configurable: true,
+				writable: true,
+				enumerable: true,
+				value: compileStreaming,
+			});
+		} catch {
+			// A runtime that locks its WebAssembly object keeps its own compileStreaming.
+		}
+	}
+
 	class NativeMessageChannel {
 		readonly port1: unknown;
 		readonly port2: unknown;

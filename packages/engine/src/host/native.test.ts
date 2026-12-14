@@ -591,7 +591,8 @@ describe('native text, copies and web-like helpers', () => {
 			expect(response.ok).toBe(true);
 			expect(response.status).toBe(201);
 			expect(response.statusText).toBe('Made');
-			expect(response.body).toBeNull();
+			expect(response.body).toBeInstanceOf(HostBlob);
+			expect(await (response.body as HostBlob).text()).toBe('{"x":1}');
 			expect(await response.json()).toEqual({ x: 1 });
 			const clone = response.clone();
 			expect(await clone.text()).toBe('{"x":1}');
