@@ -488,10 +488,11 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   `ktx2Transcode(file, options)` takes `{format, levels?, layers?, maxSize?}`, where `format` is
   the transcoder's name such as `cTFBC7_RGBA`, and returns the transcoded texels as an
   `ArrayBuffer`; zero levels or layers select all that the file holds, and the other limits are
-  256 layers and 256 MiB. Every decoder hook takes an `ArrayBuffer` or any view, copies its
-  inputs so they stay detachable, and throws an `Error` for malformed data or a `TypeError` for a
-  wrong argument type. The hooks run on the calling context's thread and are installed in the main
-  and worker contexts.
+  256 layers and 256 MiB. `heapBytes()` returns 0 because native decoder calls keep no heap
+  between calls. Every decoder hook takes an `ArrayBuffer` or any view, copies its inputs so they
+  stay detachable, and throws an `Error` for malformed data or a `TypeError` for a wrong argument
+  type; numeric arguments must be JavaScript numbers. The hooks run on the calling context's
+  thread and are installed in the main and worker contexts.
 
 The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
 error. Section 6 lists the Android stubs. The host calls every `Platform` method from its own

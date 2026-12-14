@@ -41,14 +41,14 @@ bool ReadString(JSContextRef context, JSValueRef value, std::string* out, JSValu
 	return JsValueToUtf8(context, value, *out, exception);
 }
 
-bool ReadNumber(JSContextRef context, JSValueRef value, double* out, JSValueRef* exception) {
-	JSValueRef failure = nullptr;
-	const double number = JSValueToNumber(context, value, &failure);
-	if (failure != nullptr) {
-		if (exception != nullptr && *exception == nullptr) *exception = failure;
+bool ReadNumber(
+	JSContextRef context, JSValueRef value, const char* name, double* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsNumber(context, value)) {
+		ThrowTypeError(context, exception, std::string(name) + " must be a number");
 		return false;
 	}
-	*out = number;
+	*out = JSValueToNumber(context, value, nullptr);
 	return true;
 }
 
@@ -56,7 +56,7 @@ bool ReadUint32(
 	JSContextRef context, JSValueRef value, const char* name, uint32_t* out,
 	JSValueRef* exception) {
 	double number = 0;
-	if (!ReadNumber(context, value, &number, exception)) return false;
+	if (!ReadNumber(context, value, name, &number, exception)) return false;
 	if (!std::isfinite(number) || number < 0 || number != std::floor(number) ||
 		number > std::numeric_limits<uint32_t>::max()) {
 		ThrowTypeError(context, exception, std::string(name) + " must be a non-negative integer");
@@ -66,9 +66,11 @@ bool ReadUint32(
 	return true;
 }
 
-bool ReadFloat(JSContextRef context, JSValueRef value, float* out, JSValueRef* exception) {
+bool ReadFloat(
+	JSContextRef context, JSValueRef value, const char* name, float* out,
+	JSValueRef* exception) {
 	double number = 0;
-	if (!ReadNumber(context, value, &number, exception)) return false;
+	if (!ReadNumber(context, value, name, &number, exception)) return false;
 	*out = static_cast<float>(number);
 	return true;
 }
@@ -285,7 +287,7 @@ JSValueRef HostMeshoptSimplify(
 	if (!ReadUint32(
 			context, Arg(context, argc, argv, 7), "target index count", &target_index_count,
 			exception) ||
-		!ReadFloat(context, Arg(context, argc, argv, 8), &target_error, exception) ||
+		!ReadFloat(context, Arg(context, argc, argv, 8), "target error", &target_error, exception) ||
 		!ReadUint32(context, Arg(context, argc, argv, 9), "options", &options, exception)) {
 		return JSValueMakeUndefined(context);
 	}
@@ -294,7 +296,7 @@ JSValueRef HostMeshoptSimplify(
 		ThrowError(context, exception, "the attributes buffer size is too large");
 		return JSValueMakeUndefined(context);
 	}
-	if (!attributes.empty() && !weights.empty() && attributes.size() < expected_attributes) {
+	if (!attributes.empty() && attributes.size() < expected_attributes) {
 		ThrowError(context, exception, "the attributes buffer does not hold the vertex stride");
 		return JSValueMakeUndefined(context);
 	}
@@ -384,8 +386,8 @@ JSValueRef HostMeshoptBuildMeshlets(
 		!ReadUint32(
 			context, Arg(context, argc, argv, 5), "maximum meshlet triangles", &max_triangles,
 			exception) ||
-		!ReadFloat(context, Arg(context, argc, argv, 6), &cone_weight, exception) ||
-		!ReadFloat(context, Arg(context, argc, argv, 7), &split_factor, exception)) {
+		!ReadFloat(context, Arg(context, argc, argv, 6), "cone weight", &cone_weight, exception) ||
+		!ReadFloat(context, Arg(context, argc, argv, 7), "split factor", &split_factor, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	size_t vertex_count = 0;
@@ -470,7 +472,7 @@ JSValueRef HostKtx2Transcode(
 	const auto read_optional = [&](const char* name, uint32_t* out) -> bool {
 		JSValueRef value = nullptr;
 		if (!ReadProperty(context, options, name, &value, exception)) return false;
-		if (JSValueIsUndefined(context, value) || JSValueIsNull(context, value)) return true;
+		if (JSValueIsUndefined(context, value)) return true;
 		return ReadUint32(context, value, name, out, exception);
 	};
 	if (!read_optional("levels", &levels) || !read_optional("layers", &layers) ||
@@ -492,6 +494,17 @@ JSValueRef HostKtx2Transcode(
 		return JSValueMakeUndefined(context);
 	}
 	return MakeArrayBufferOwned(context, std::move(output), exception);
+}
+
+JSValueRef HostDecoderHeapBytes(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	if (CurrentLoop(context, exception) == nullptr) return JSValueMakeUndefined(context);
+	return JSValueMakeNumber(context, 0);
 }
 
 template <JSObjectCallAsFunctionCallback Callback>
@@ -525,6 +538,7 @@ bool InstallDecoderHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exce
 		{"meshoptCacheOrder", &SafeCall<HostMeshoptCacheOrder>},
 		{"meshoptBuildMeshlets", &SafeCall<HostMeshoptBuildMeshlets>},
 		{"ktx2Transcode", &SafeCall<HostKtx2Transcode>},
+		{"heapBytes", &SafeCall<HostDecoderHeapBytes>},
 	};
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {

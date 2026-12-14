@@ -10,6 +10,15 @@ let broadcastId = 0;
 const startOptions =
 	typeof globalThis.__null3dStartOptions === 'string' ? globalThis.__null3dStartOptions : null;
 
+function fnv32(bytes) {
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < bytes.length; i++) {
+		hash ^= bytes[i];
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 if (workerName === 'fail') throw new Error('worker setup failed');
 
 function handle(message) {
@@ -50,6 +59,40 @@ function handle(message) {
 				meshoptError,
 				ktxLength: ktx.length,
 				ktxFirst: Array.from(ktx.slice(0, 16)),
+				heapBytes: host.heapBytes(),
+			});
+			break;
+		}
+		case 'decoder-stress': {
+			let meshoptFnv = '';
+			let meshoptLength = 0;
+			let ktxFnv = '';
+			let ktxLength = 0;
+			for (let round = 0; round < message.rounds; round++) {
+				const meshopt = new Uint8Array(
+					host.meshoptDecode(message.source, message.count, message.stride, 'ATTRIBUTES', 'NONE'),
+				);
+				meshoptFnv = fnv32(meshopt);
+				meshoptLength = meshopt.length;
+				const ktx = new Uint8Array(
+					host.ktx2Transcode(message.ktx, {
+						format: 'cTFRGBA32',
+						levels: 1,
+						layers: 1,
+						maxSize: 4096,
+					}),
+				);
+				ktxFnv = fnv32(ktx);
+				ktxLength = ktx.length;
+				if (host.heapBytes() !== 0) throw new Error('heapBytes is not zero');
+			}
+			host.postToMain({
+				kind: 'decoder-stress',
+				id: message.id,
+				meshoptFnv,
+				meshoptLength,
+				ktxFnv,
+				ktxLength,
 			});
 			break;
 		}
@@ -219,6 +262,7 @@ function install() {
 			meshoptCacheOrder: typeof host.meshoptCacheOrder,
 			meshoptBuildMeshlets: typeof host.meshoptBuildMeshlets,
 			ktx2Transcode: typeof host.ktx2Transcode,
+			heapBytes: typeof host.heapBytes,
 			postToMain: typeof host.postToMain,
 			setWorkerMessageHandler: typeof host.setWorkerMessageHandler,
 			broadcastOpen: typeof host.broadcastOpen,
