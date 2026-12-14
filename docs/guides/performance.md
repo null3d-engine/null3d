@@ -210,7 +210,7 @@ The pixel ratio cap often decides GPU time on a phone, because the GPU shades ea
 
 Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
 
-When frames take too long during play, the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)) lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames.
+When frames take too long during play on Low or Medium, the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)) lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames. High and Ultra leave it off by default, so a scene that is too heavy for them drops frames: measure it, and cut its cost.
 
 ## Put performance-sensitive work in Rust
 
@@ -497,7 +497,7 @@ Each shadow cascade that draws in a frame costs a pass over its casters, and its
 - Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
 - Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
 
-The governor lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
+Where the governor runs, by default on Low and Medium, it lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
 
 ## Post effects and scene passes
 

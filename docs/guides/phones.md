@@ -130,7 +130,7 @@ On phones and tablets, the engine gives back its GPU device while the browser ke
 
 A phone lowers its clock speeds when it heats up, often after a few minutes of play. Leave room for it: aim for about 70% of the frame budget, and test runs of 10 minutes. In the engine's benchmarks, a warm Galaxy S24+ took about 70% longer per frame than a cool one. The [Performance guide](performance.md#measure) also shows how to measure the frame.
 
-When frames still take too long, the frame-budget governor lowers the quality step by step. The `quality.onChange` handlers run after each shadow step, so the sketch can lighten its own work too ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)).
+When frames still take too long, the frame-budget governor lowers the quality step by step. It runs by default on Low and Medium, the presets that phones and tablets start with. If your page names High or Ultra for a tablet, turn the governor on with `quality.set({ governor: true })`. The `quality.onChange` handlers run after each shadow step, so the sketch can lighten its own work too ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)).
 
 Tablets heat up too. A warm iPad can drop from 60 to about 45 frames per second at Medium, and Low holds 60 ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
 

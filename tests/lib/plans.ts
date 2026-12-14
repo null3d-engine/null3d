@@ -1959,10 +1959,11 @@ export function vegetationPlan(): PlanItem<Check>[] {
 						},
 					),
 				);
-	// The same scenes with the display as the governor's target, so the governor's own steps run and
-	// the row says what the device actually holds. The settle gives the steps time to answer, and
-	// three windows say whether the answer held. Only the core WebGPU path takes these: the others
-	// cap the preset at Medium, where the governor's heavy steps have nothing to do.
+	// The same scenes as an app runs them, with the display as the target, so the row says what the
+	// device actually holds. Medium runs the governor, and the settle gives its steps time to answer.
+	// High and Ultra leave it off, so their rows show the frames that the whole picture costs. Three
+	// windows say whether the answer held. Only the core WebGPU path takes these: the others cap the
+	// preset at Medium.
 	for (const demo of VEGETATION_DEMOS)
 		for (const preset of ['medium', 'high', 'ultra'] as const)
 			items.push(

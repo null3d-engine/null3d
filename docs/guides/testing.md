@@ -346,7 +346,7 @@ await Promise.race([
 
 A scene that starts the loads of a later residency group at the first frame resolves `engine.texturesResident` before those loads start. A capture of the whole scene then also awaits `engine.resident(group)` for that group.
 
-For a capture from a live page, also turn the governor off in the setup with `quality.set({ governor: false })`. It lowers the render scale and settings when frames run long, so the picture can vary ([Quality API](../api/quality.md#the-frame-budget-governor)).
+For a capture from a live page, also turn the governor off in the setup with `quality.set({ governor: false })`. Low and Medium run it by default. It lowers the render scale and settings when frames run long, so the picture can vary ([Quality API](../api/quality.md#the-frame-budget-governor)).
 
 A recorder that steps the scene's clock still runs long in real time, as each frame waits for its screenshot. Each step of the render scale then shows as a one-frame jump. It lines up with whatever the scene does in that frame.
 

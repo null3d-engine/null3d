@@ -73,7 +73,8 @@ describe('the preset table', () => {
 	});
 
 	it('makes each preset as light as the next one up, or lighter, in every setting', () => {
-		for (const { name, setting } of ROWS)
+		// The governor is no cost of a frame: it is what a preset does when frames run long.
+		for (const { name, setting } of ROWS.filter((row) => row.name !== 'governor'))
 			for (const presets of valueRows(setting))
 				for (let k = 1; k < presets.length; k++) {
 					const { values } = setting;
@@ -84,6 +85,16 @@ describe('the preset table', () => {
 						true,
 					]);
 				}
+	});
+
+	it('runs the governor on Low and Medium alone, so a desktop keeps its picture (D-474)', () => {
+		expect(QUALITY_PRESETS.map((preset) => presetValue('governor', preset))).toEqual([
+			true,
+			true,
+			false,
+			false,
+		]);
+		expect(presetSettings('high', { governor: true }).governor).toBe(true);
 	});
 
 	it('draws the depth prepass on WebGL2 at every preset, and on no other GPU path (D-43)', () => {
@@ -413,6 +424,7 @@ describe('presetSettings', () => {
 			maxPixelRatio: 2,
 			minRenderScale: 0.75,
 			...full,
+			governor: false,
 			bloomSize: 512,
 			aoScale: 0.5,
 			dofSamples: 43,
@@ -458,6 +470,7 @@ describe('presetSettings', () => {
 			maxPixelRatio: Number.POSITIVE_INFINITY,
 			minRenderScale: 1,
 			...full,
+			governor: false,
 			bloomSize: 512,
 			aoScale: 0.5,
 			dofSamples: 71,

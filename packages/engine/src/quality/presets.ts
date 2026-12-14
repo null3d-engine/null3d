@@ -342,9 +342,11 @@ export const QUALITY_SETTINGS = {
 		values: 'flag',
 	},
 	// The frame-budget governor (governor.ts), which lowers the live settings above when frames take
-	// too long and raises them again when they have time to spare.
+	// too long and raises them again when they have time to spare. Low and Medium run on phones and
+	// tablets, which slow down as they heat up. High and Ultra keep the picture that the preset
+	// check settled on, so a busy desktop drops frames and not quality (D-474).
 	governor: {
-		presets: [true, true, true, true],
+		presets: [true, true, false, false],
 		changes: 'live',
 		values: 'flag',
 	},
@@ -706,8 +708,9 @@ export interface QualitySettings {
 	 * draws, the scale of screen-space reflections while they draw, the steps of contact shadows,
 	 * how often far characters' poses update, and the volumetric fog's slices while it draws. It
 	 * raises them again, in the reverse order, once frames have time to spare.
-	 * `quality.governor` reports its steps. False keeps the render scale at `maxRenderScale` and the
-	 * other settings as set, as benchmarks and captures need. It changes during play.
+	 * `quality.governor` reports its steps. False keeps the render scale at `maxRenderScale`, every
+	 * budget at full scale and the other settings as set, as benchmarks and captures need. Low and
+	 * Medium turn it on, and High and Ultra leave it off. It changes during play.
 	 */
 	governor: boolean;
 	/**

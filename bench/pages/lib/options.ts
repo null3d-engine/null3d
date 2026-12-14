@@ -71,8 +71,9 @@ export interface RunOptions {
 	 */
 	maxPixelRatio: number | null;
 	/**
-	 * False with `?governor=off`, which keeps the quality governor off in a null3D scene that turns
-	 * it on, such as S4, so that a comparison of two builds measures the same work in every run.
+	 * False with `?governor=off`, which keeps the quality governor off in a null3D scene that leaves
+	 * it to the preset, such as S4, so that a comparison of two builds measures the same work in
+	 * every run.
 	 */
 	governor: boolean;
 	/**

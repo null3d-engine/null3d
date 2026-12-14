@@ -26,7 +26,8 @@ flowchart TD
     sketch --> play["Play from the first frame"]
     play --> check{"Preset check in the first frames:<br/>does the scene hold its frame rate?"}
     check -- "no: one preset lower,<br/>then measure again" --> check
-    check -- "yes, or Low" --> governor["The governor starts"]
+    check -- "yes, or Low" --> governor["On Low and Medium,<br/>the governor starts"]
+    check -- "High or Ultra holds" --> fixed["The picture stays as it is"]
     play -- "quality.setPreset" --> play
 ```
 
@@ -134,6 +135,8 @@ The [rules of the preset check](quality-preset-tables.md#rules-of-the-preset-che
 
 The preset check and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. By default it is the display's refresh rate, at most 60 frames per second. The engine still draws at the display's full rate when the GPU allows it. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
 
+On High and Ultra the governor is off by default, so only the preset check defends the target there.
+
 A preset that holds 60 plays smoothly on a faster display. A higher target would push 120 Hz tablets and laptops to lighter presets.
 
 A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the target:
@@ -143,7 +146,7 @@ A game on a fast display can defend the display's full rate instead. The `target
 const engine = await createEngine({ canvas, sketch, targetFps: 'display' });
 ```
 
-A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the check picks a lighter preset where the GPU cannot hold it, and the governor lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
+A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the check picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
 
 Until the engine has measured the display's rate, the target is 60, or the option's rate when that is lower. The [stats overlay](../api/stats.md#stats-overlay-and-frame-figures) shows the display's rate beside the target.
 
@@ -374,7 +377,9 @@ The engine can draw the scene at a render scale below the canvas's size. Its fin
 
 Most of a frame's GPU work grows with the pixels that it fills. So a lower scale keeps the frame rate on a GPU that falls behind, and the image gets softer.
 
-During play, the engine moves the scale between the `minRenderScale` and `maxRenderScale` settings:
+The [frame-budget governor](#the-frame-budget-governor) moves the scale, so it moves by default on Low and Medium only. High and Ultra draw at `maxRenderScale`, the whole canvas, until a sketch turns the governor on.
+
+While the governor runs, the engine moves the scale between the `minRenderScale` and `maxRenderScale` settings:
 
 - It watches how often frames reach the screen and how often the GPU finishes one. It also watches how long the GPU takes to finish each frame.
 - A second of frames is over budget when its frame rate, on average, is under 95% of the target rate. At a target of 60, that is under 57 frames per second. After a second over budget, the scale drops by 0.05. The engine then waits a second, so it judges frames at the new scale.
@@ -435,6 +440,33 @@ Some GPU paths draw the scene's color in 8 bits: WebGPU's compatibility mode, an
 
 ## The frame-budget governor
 
+The governor lowers the quality during play when frames take too long, and raises it again when they have time to spare. Its default follows the preset:
+
+| Preset | Governor | When the device falls behind during play |
+| --- | --- | --- |
+| Low, Medium | On | The quality drops step by step, and the frame rate holds |
+| High, Ultra | Off | The picture stays the same, and the frame rate drops |
+
+Phones and tablets run Low and Medium. They slow down as they heat up, long after the [preset check](#the-preset-check) has ended, so they need a guard during play. High and Ultra run on desktops. There the preset check settles the preset in the first seconds. After that, a computer that gets busy for a moment drops some frames, and the player never sees the graphics get worse.
+
+A sketch changes the default with one line in its setup:
+
+```ts
+// Keep the frame rate on every preset, and let the quality drop when the device falls behind.
+quality.set({ governor: true });
+```
+
+`quality.set({ governor: false })` turns the governor off on Low and Medium too. Keep it on there, unless you have tested the page on a warm phone for 10 minutes. The choice holds while the preset check changes the preset. Turn the governor on too when a page names High or Ultra for phones or tablets.
+
+`quality.setPreset` gives every setting the new preset's value. If your page lets the player switch presets, set the governor again after each switch:
+
+```ts
+quality.onChange(() => {
+  // The test stops the handler from calling itself again and again.
+  if (!quality.settings.governor) quality.set({ governor: true });
+});
+```
+
 ```mermaid
 flowchart LR
     over["1 s over budget"] --> budgets["Sketch budgets: 0.25 lower, and<br/>render scale: 0.05 lower, in turn,<br/>down to minRenderScale"]
@@ -462,17 +494,17 @@ Each step follows the rules of dynamic resolution. Frames must stay over budget 
 
 The governor raises the settings in the reverse order, so the render scale comes back last. The far cascades' step needs a directional light that casts shadows, and the filter's step needs any light that casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
 
-Phones slow down as they heat up, often after a few minutes of play. The governor responds as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
+The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
 
 The target falls with it, as long as the GPU keeps up with the frames.
 
-`quality.governor` reports what the governor lowered, and the `quality.onChange` handlers run after each shadow step. So a sketch can lighten its own work at the same time: [Quality API](../api/quality.md#the-frame-budget-governor) shows how. `quality.set({ governor: false })` turns the governor off. The scene then draws at `maxRenderScale`, with the shadow settings as set, as a benchmark or a recorded video needs.
+`quality.governor` reports what the governor lowered, and the `quality.onChange` handlers run after each shadow step. So a sketch can lighten its own work at the same time: [Quality API](../api/quality.md#the-frame-budget-governor) shows how. With the governor off, the scene draws at `maxRenderScale`, every budget runs at full scale, and the shadow settings apply as set, as a benchmark or a recorded video needs.
 
 Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a device on High reaches the tier only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
 The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 

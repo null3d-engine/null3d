@@ -43,7 +43,7 @@ Importing the package also registers the glTF reader, so
   view asks for. `chunkSplats` and `encodeSpz` make the files, and `parseStreamIndex` reads an
   index without a sketch.
 - The batch holds the budget's rows, 56 bytes each. The preset draws up to 100,000 splats on Low and
-  800,000 on Ultra, half those counts on WebGL2, and the frame-budget governor lowers them again.
+  800,000 on Ultra, half those counts on WebGL2, and the frame-budget governor, which Low and Medium run by default, lowers them again.
 - The color is the first spherical-harmonic band's. Higher bands, which change a color with the
   view, are ignored, which the glTF extension allows.
 - A glTF model draws its splats in the file's order inside each part; use an SPZ file for a large

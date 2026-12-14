@@ -816,8 +816,9 @@ quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next o
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
-quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, the sun's shadows and bloom off
-quality.set({ governor: false });       // no governor: maxRenderScale, and the shadow settings as set
+quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, and bloom off; the sun's shadows stay on
+quality.set({ governor: true });        // the governor on every preset; by default Low and Medium run it, High and Ultra do not
+quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; fixed at the start, with shadowMapSize
 quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; fixed at the start
 quality.set({ textureMemoryMiB: 512 }); // texture GPU memory budget; past it, textures from files drop mip levels
@@ -825,7 +826,7 @@ quality.textureMemory;                  // { bytes, budgetBytes, droppedLevels, 
 await quality.setPreset('low');         // the live settings take Low's values; start-time ones stay; resolves once its frame is on screen
 const PARTICLES = { low: 500, medium: 2000, high: 5000, ultra: 10000 };  // your values per preset, in one table
 quality.onChange(() => { particles.setActiveCount(PARTICLES[quality.preset]); });
-const ai = quality.setBudget({ name: 'ai', ms: 2, min: 0.25, onScale: (scale) => { aiRate = scale; } });  // the governor lowers it in steps of 0.25 before each render-scale step; ai.ms = 2 x scale; ai.remove()
+const ai = quality.setBudget({ name: 'ai', ms: 2, min: 0.25, onScale: (scale) => { aiRate = scale; } });  // the governor, where it runs, lowers it in steps of 0.25 before each render-scale step; ai.ms = 2 x scale; ai.remove()
 engine.mode.preset;                     // on the page: the preset, crashedStarts and memoryMaximumMiB
 await engine.presetChecked;             // the preset check has ended: engine.mode.preset holds its choice
 engine.mode.presetCheck;                // what the preset check measured: { from, targetFps, rounds, reused }, or null (also while a check during play runs)

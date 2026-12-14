@@ -76,12 +76,12 @@ export function readPinnedScale(moduleUrl: string): number | null {
 
 /**
  * Sets the quality switches that a sketch's own address names: the governor, which `?governor=off`
- * turns off, and a pinned render scale, which holds one scale and turns the governor off so no step
+ * turns off on a preset that runs it, and a pinned render scale, which holds one scale and turns the governor off so no step
  * can move it. Every benchmark sketch that lets the scale move uses this one path, so none can drop
  * one of the two switches.
  */
 export function applyQualitySwitches(quality: Quality, moduleUrl: string): void {
-	quality.set({ governor: readGovernor(moduleUrl) });
+	if (!readGovernor(moduleUrl)) quality.set({ governor: false });
 	const pinned = readPinnedScale(moduleUrl);
 	if (pinned !== null)
 		quality.set({ minRenderScale: pinned, maxRenderScale: pinned, governor: false });
