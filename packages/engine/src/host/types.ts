@@ -267,6 +267,7 @@ export interface HostNavigatorLike {
 	readonly deviceMemory?: number;
 	readonly language?: string;
 	readonly languages?: readonly string[];
+	readonly gpu?: unknown;
 	getGamepads?(): readonly unknown[];
 }
 

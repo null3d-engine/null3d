@@ -474,10 +474,14 @@ export function createNativeHost(): Host {
 		},
 		navigator(): HostNavigatorLike {
 			const current = facts();
+			const hooks = requireHooks() as NativeHostHooks & { gpu?: unknown };
+			const nativeNavigator = (globalThis as { navigator?: { gpu?: unknown } }).navigator;
+			const gpu = nativeNavigator?.gpu ?? hooks.gpu;
 			return {
 				userAgent: current.userAgent,
 				hardwareConcurrency: current.hardwareConcurrency,
 				...(current.deviceMemory !== undefined ? { deviceMemory: current.deviceMemory } : {}),
+				...(gpu !== undefined ? { gpu } : {}),
 				getGamepads() {
 					return unsupported('navigator.getGamepads');
 				},

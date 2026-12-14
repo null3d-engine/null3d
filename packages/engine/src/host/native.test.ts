@@ -550,6 +550,7 @@ describe('native device facts', () => {
 			expect(nav.userAgent).toBe('null3D-test/1');
 			expect(nav.hardwareConcurrency).toBe(3);
 			expect(nav.deviceMemory).toBe(6);
+			expect(nav.gpu).toBeUndefined();
 			expect(() => nav.getGamepads?.()).toThrow(/navigator\.getGamepads/);
 			const screen = api.screen();
 			expect(screen.width).toBe(800);
@@ -572,6 +573,25 @@ describe('native device facts', () => {
 			expect(api.crossOriginIsolated()).toBe(true);
 			expect(() => api.unsupported('document')).toThrow(/document/);
 		});
+	});
+
+	it('exposes the WebGPU binding that the native host installed on navigator', async () => {
+		const globals = globalThis as Record<string, unknown>;
+		const saved = Object.getOwnPropertyDescriptor(globals, 'navigator');
+		const gpu = { requestAdapter() {} };
+		Object.defineProperty(globals, 'navigator', {
+			value: { gpu },
+			writable: true,
+			configurable: true,
+		});
+		try {
+			await withMock(async (_mock, api) => {
+				expect(api.navigator().gpu).toBe(gpu);
+			});
+		} finally {
+			if (saved === undefined) Reflect.deleteProperty(globals, 'navigator');
+			else Object.defineProperty(globals, 'navigator', saved);
+		}
 	});
 
 	it('reads location query parameters and optional facts', async () => {
