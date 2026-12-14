@@ -3529,8 +3529,22 @@ async function runWebGpuTests() {
 			'too many dynamic offsets',
 		);
 		expectThrows(
+			() => rejectOffsetPass.setBindGroup(0, dynamicGroup, new Uint32Array([0, 256]), 0, 2048),
+			'too many dynamic offsets',
+		);
+		expectThrows(
 			() => rejectOffsetPass.setBindGroup(0, dynamicGroup, new Uint32Array([0]), 0, 2),
 			'out of bounds',
+		);
+		expectThrows(
+			() =>
+				rejectOffsetPass.setBindGroup(0, dynamicGroup, { length: 4294967298, 0: 0 }, 4294967296, 1),
+			'range is too large',
+		);
+		expectThrows(
+			() =>
+				rejectOffsetPass.setBindGroup(0, dynamicGroup, { length: 4294967298, 0: 0 }, 4294967295, 2),
+			'range is too large',
 		);
 		rejectOffsetPass.end();
 		dynamicBuffer.destroy();

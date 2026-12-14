@@ -4487,6 +4487,11 @@ bool ReadDynamicOffsetsRange(
 		ThrowTypeError(context, exception, "dynamic offsets range is out of bounds");
 		return false;
 	}
+	if (start > std::numeric_limits<uint32_t>::max() ||
+		(count > 0 && start + count - 1 > std::numeric_limits<uint32_t>::max())) {
+		ThrowTypeError(context, exception, "dynamic offsets range is too large");
+		return false;
+	}
 	out->reserve(static_cast<size_t>(count));
 	for (uint64_t i = 0; i < count; ++i) {
 		uint32_t offset = 0;
