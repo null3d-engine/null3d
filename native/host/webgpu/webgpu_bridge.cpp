@@ -2023,10 +2023,6 @@ bool CanvasContext::ApplyConfiguration(
 		if (error != nullptr) *error = "canvas configure needs a texture usage";
 		return false;
 	}
-	if ((configuration.usage & WGPUTextureUsage_RenderAttachment) == 0) {
-		if (error != nullptr) *error = "canvas usage must include RENDER_ATTACHMENT";
-		return false;
-	}
 	if (bridge_ == nullptr) {
 		if (error != nullptr) *error = "the WebGPU bridge is not active";
 		return false;

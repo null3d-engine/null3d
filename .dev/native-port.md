@@ -449,7 +449,7 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   platform is asked. A path with parent segments is rejected by the platform. Range reads need
   assets stored uncompressed.
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
-  `TypeError`.
+  `TypeError`. `utf8Decode` strips one leading UTF-8 BOM, as `TextDecoder` does by default.
 - Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
   screen size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
   `prefersReducedMotion` and `colorScheme` of `light` or `dark`) from the platform. Headless tests
@@ -574,7 +574,8 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   supported `viewFormats`, accepts `colorSpace: 'srgb'` and rejects unsupported colour spaces and
   `toneMapping`. It uses the platform surface's inherited alpha mode when that is the only mode
   Dawn offers and rejects other alpha mode mismatches. The context returns the same `GPUTexture` object until presentation, configure,
-  resize or unconfigure expires it. On Android it configures the Dawn surface over the native
+  resize or unconfigure expires it. Configure accepts any non-empty texture usage, including
+  usages without `RENDER_ATTACHMENT`. On Android it configures the Dawn surface over the native
   window; on the windowless macOS host it owns an offscreen texture of the configured size and
   format. Queue submission presents an acquired surface texture through `wgpuSurfacePresent`; the
   windowless host has no surface to present and expires the offscreen current texture. The platform
@@ -586,9 +587,10 @@ timestamp writes, `queue.copyExternalImageToTexture`, `queue.onSubmittedWorkDone
 external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
 into the host before writing; it applies the WebGPU element units for typed-array offsets, but later
 work should avoid the copy on the upload path. Mapped ranges check alignment, bounds and overlaps;
-`unmap` and `destroy` detach their `ArrayBuffer` views, and a pending map that is unmapped or
-destroyed rejects with an `AbortError`. A mapped write range still points at Dawn's memory while it
-is mapped, so the detached views are the only protection after unmap. The adapter reports one device
+`unmap` and `destroy` detach their `ArrayBuffer` views, transferring a mapped range view throws a
+`TypeError`, and a pending map that is unmapped or destroyed rejects with an `AbortError`. A mapped
+write range still points at Dawn's memory while it is mapped, so the detached views are the only
+protection after unmap. The adapter reports one device
 only, as Dawn consumes an adapter after device creation, so a second `requestDevice` calls
 `requestAdapter` again. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
 slice can use Dawn futures to wait instead, and the JavaScript binding installs WebGPU in the main

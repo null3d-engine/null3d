@@ -3715,6 +3715,11 @@ JSValueRef BufferGetMappedRange(
 	if (result == nullptr) return JSValueMakeUndefined(context);
 	holder->loop->ProtectTracked(result);
 	holder->mapped_buffers.push_back(result);
+	{
+		JSValueRef argument = result;
+		JSValueRef ignored = nullptr;
+		holder->loop->CallHelper("markMappedRange", 1, &argument, &ignored);
+	}
 	return result;
 }
 
@@ -3988,10 +3993,6 @@ JSValueRef CanvasConfigure(
 			return JSValueMakeUndefined(context);
 		}
 		usage = static_cast<WGPUTextureUsage>(raw_usage);
-	}
-	if ((usage & WGPUTextureUsage_RenderAttachment) == 0) {
-		ThrowTypeError(context, exception, "canvas usage must include RENDER_ATTACHMENT");
-		return JSValueMakeUndefined(context);
 	}
 	std::vector<WGPUTextureFormat> view_formats;
 	JSValueRef view_formats_value = nullptr;

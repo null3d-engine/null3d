@@ -23,9 +23,10 @@ bool JsValueToUtf8(
 	JSContextRef context, JSValueRef value, std::string& out, JSValueRef* exception);
 
 // Decodes UTF-8 bytes to UTF-16 code units. Invalid sequences become U+FFFD unless fatal is true,
-// in which case the function returns false.
+// in which case the function returns false. With strip_bom, one leading UTF-8 BOM is removed.
 bool DecodeUtf8ToUnits(
-	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out);
+	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out,
+	bool strip_bom = false);
 
 // Encodes UTF-16 code units as UTF-8, keeping zero code units and replacing unpaired surrogates.
 std::string Utf8FromUtf16(const uint16_t* units, size_t length);

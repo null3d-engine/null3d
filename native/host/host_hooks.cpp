@@ -42,6 +42,12 @@ constexpr const char* kHelperScript = R"JS((function () {
   var SetCtor = Set;
   var WeakMapCtor = typeof WeakMap === 'function' ? WeakMap : null;
   var WeakSetCtor = typeof WeakSet === 'function' ? WeakSet : null;
+  var mappedRangeBuffers = WeakSetCtor ? new WeakSetCtor() : null;
+  function assertTransferable(buffer) {
+    if (mappedRangeBuffers && mappedRangeBuffers.has(buffer)) {
+      throw new TypeError('A mapped GPUBuffer range cannot be transferred');
+    }
+  }
   var mapEntriesMethod = Map.prototype.entries;
   var mapSetMethod = Map.prototype.set;
   var setValuesMethod = Set.prototype.values;
@@ -63,7 +69,20 @@ constexpr const char* kHelperScript = R"JS((function () {
   var ArrayBufferCtor = ArrayBuffer;
   var arrayBufferSlice = ArrayBufferCtor.prototype.slice;
   var arrayBufferTransfer = ArrayBufferCtor.prototype.transfer;
+  var arrayBufferTransferToFixed = ArrayBufferCtor.prototype.transferToFixedLength;
   var ArrayBufferIsView = ArrayBufferCtor.isView;
+  if (typeof arrayBufferTransfer === 'function') {
+    ArrayBufferCtor.prototype.transfer = function () {
+      assertTransferable(this);
+      return arrayBufferTransfer.apply(this, arguments);
+    };
+  }
+  if (typeof arrayBufferTransferToFixed === 'function') {
+    ArrayBufferCtor.prototype.transferToFixedLength = function () {
+      assertTransferable(this);
+      return arrayBufferTransferToFixed.apply(this, arguments);
+    };
+  }
   var SharedArrayBufferCtor = typeof SharedArrayBuffer === 'function' ? SharedArrayBuffer : null;
   var Uint8ArrayCtor = Uint8Array;
   var uint8Slice = Uint8ArrayCtor.prototype.slice;
@@ -221,7 +240,13 @@ constexpr const char* kHelperScript = R"JS((function () {
       }
       return null;
     },
-    detachMove: function (buffer) { return arrayBufferTransfer.call(buffer); },
+    detachMove: function (buffer) {
+      assertTransferable(buffer);
+      return arrayBufferTransfer.call(buffer);
+    },
+    markMappedRange: function (buffer) {
+      if (mappedRangeBuffers) mappedRangeBuffers.add(buffer);
+    },
     detachArrayBuffer: function (buffer) {
       try {
         if (arrayBufferTransfer) arrayBufferTransfer.call(buffer);
@@ -544,7 +569,7 @@ JSValueRef HostUtf8Decode(
 	}
 	const bool fatal = argc > 1 && JSValueToBoolean(context, argv[1]);
 	std::vector<JSChar> units;
-	if (!DecodeUtf8ToUnits(bytes.data(), bytes.size(), fatal, units)) {
+	if (!DecodeUtf8ToUnits(bytes.data(), bytes.size(), fatal, units, true)) {
 		ThrowTypeError(context, exception, "The encoded data was not valid UTF-8");
 		return JSValueMakeUndefined(context);
 	}

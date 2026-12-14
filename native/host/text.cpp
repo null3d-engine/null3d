@@ -150,10 +150,14 @@ std::string Utf8FromUtf16(const uint16_t* units, size_t length) {
 }
 
 bool DecodeUtf8ToUnits(
-	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out) {
+	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out,
+	bool strip_bom) {
 	out.clear();
 	out.reserve(length);
 	size_t at = 0;
+	if (strip_bom && length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf) {
+		at = 3;
+	}
 	while (at < length) {
 		const uint8_t lead = bytes[at];
 		if (lead < 0x80) {

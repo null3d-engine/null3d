@@ -177,10 +177,8 @@ const assetNames = new Set(apkEntries.map((entry) => entry.name));
 for (const asset of ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']) {
 	if (!assetNames.has(asset)) throw new Error(`the APK lacks ${asset}`);
 }
-for (const [name] of noticeChecks) {
-	if (!aarEntries.some((entry) => entry.name === name)) {
-		throw new Error(`the AAR lacks ${name}`);
-	}
+for (const [name, path] of noticeChecks) {
+	checkZipEntry('the AAR', aarEntries, aarBytes, name, path);
 }
 
 const zipalign = findZipalign();

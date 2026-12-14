@@ -461,6 +461,26 @@ async function runHostHookTests() {
 		host.utf8Decode(new Uint8Array([1]).buffer, true) === '\u0001',
 		'fatal decode rejected valid bytes',
 	);
+	check(
+		host.utf8Decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41]).buffer) === 'A',
+		'utf8Decode did not strip a leading UTF-8 BOM',
+	);
+	check(
+		host.utf8Decode(new Uint8Array([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x41]).buffer) ===
+			'\ufeffA',
+		'utf8Decode stripped more than one leading BOM',
+	);
+	expectThrow(
+		() => host.utf8Decode(new Uint8Array([0xef, 0xbb, 0xbf, 0xff]).buffer, true),
+		TypeError,
+		'UTF-8',
+	);
+	const ordinaryBuffer = new Uint8Array([1, 2, 3, 4]).buffer;
+	const movedBuffer = ordinaryBuffer.transfer();
+	check(
+		ordinaryBuffer.byteLength === 0 && movedBuffer.byteLength === 4,
+		'ArrayBuffer transfer no longer works for ordinary buffers',
+	);
 
 	const facts = host.deviceFacts();
 	check(facts && typeof facts === 'object', 'deviceFacts returned no object');
@@ -1475,6 +1495,28 @@ async function runWebGpuTests() {
 	await writeBuffer.mapAsync(GPUMapMode.WRITE);
 	const writeRange = writeBuffer.getMappedRange();
 	new Uint8Array(writeRange).set([9, 8, 7, 6, 5, 4, 3, 2]);
+	let transferError = null;
+	try {
+		writeRange.transfer();
+	} catch (error) {
+		transferError = error;
+	}
+	check(
+		transferError instanceof TypeError,
+		'transferring a mapped write range did not throw TypeError',
+	);
+	if (typeof writeRange.transferToFixedLength === 'function') {
+		let fixedTransferError = null;
+		try {
+			writeRange.transferToFixedLength();
+		} catch (error) {
+			fixedTransferError = error;
+		}
+		check(
+			fixedTransferError instanceof TypeError,
+			'moving a mapped write range did not throw TypeError',
+		);
+	}
 	let overlapError = null;
 	try {
 		writeBuffer.getMappedRange();
@@ -1800,16 +1842,6 @@ async function runWebGpuTests() {
 		TypeError,
 		'view format',
 	);
-	expectThrow(
-		() =>
-			canvasContext.configure({
-				device,
-				format: 'rgba8unorm',
-				usage: GPUTextureUsage.COPY_SRC,
-			}),
-		TypeError,
-		'RENDER_ATTACHMENT',
-	);
 	canvasContext.resize(96, 48);
 	const resizedCanvas = canvasContext.getCurrentTexture();
 	check(
@@ -1850,6 +1882,22 @@ async function runWebGpuTests() {
 	check(
 		typeof viewFormatTexture.createView({ format: 'rgba8unorm-srgb' }) === 'object',
 		'the canvas view format was not applied to its texture',
+	);
+	canvasContext.unconfigure();
+	canvasContext.resize(8, 8);
+	canvasContext.configure({
+		device,
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.COPY_SRC,
+	});
+	const copyOnlyConfiguration = canvasContext.getConfiguration();
+	check(
+		copyOnlyConfiguration.usage === GPUTextureUsage.COPY_SRC,
+		'a canvas configuration without RENDER_ATTACHMENT was changed',
+	);
+	check(
+		canvasContext.getCurrentTexture().usage === GPUTextureUsage.COPY_SRC,
+		'the canvas texture does not use the requested usage',
 	);
 	canvasContext.unconfigure();
 	expectThrow(() => canvasContext.resize(0, 10), Error, 'positive');
