@@ -237,10 +237,10 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 			() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
 		),
 	).toBe(true);
-	// The failure comes while the GPU process still builds the demo's pipelines, and it finishes
-	// them after the page closes. A software GPU is slow at that, and the browser opens no context
-	// until then. This test waits for it, because its limit has room and the next test's may not.
-	await page.close();
+	// The failure comes while the GPU process still has the demo's pipelines to build, and on a
+	// software GPU the browser can then take long to open the next context, even after this one
+	// closes. This test waits for that, because its limit has room and the next test's may not.
+	await page.context().close();
 	const next = await browser.newContext();
 	await next.close();
 });
