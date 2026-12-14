@@ -141,6 +141,14 @@ JSValueRef MakeJsStringValueFromUnits(JSContextRef context, const JSChar* units,
 	return value;
 }
 
+std::string Utf8FromUtf16(const uint16_t* units, size_t length) {
+	std::string out;
+	if (units != nullptr && length > 0) {
+		Utf16ToUtf8(reinterpret_cast<const JSChar*>(units), length, out);
+	}
+	return out;
+}
+
 bool DecodeUtf8ToUnits(
 	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out) {
 	out.clear();

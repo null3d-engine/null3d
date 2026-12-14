@@ -44,7 +44,7 @@ struct SurfaceSelection {
 };
 
 // An opaque window handle for a future graphics backend binding. The platform owns it and keeps it
-// valid until ReleaseSurface or platform destruction.
+// valid until ReleaseSurface, a replacement surface on Android, or platform destruction.
 enum class SurfaceHandleKind : uint8_t {
 	None,
 	NativeWindow,

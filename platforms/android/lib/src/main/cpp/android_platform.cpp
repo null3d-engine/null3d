@@ -105,11 +105,6 @@ void AndroidPlatform::AttachSurface(ANativeWindow* window) {
 	if (previous != nullptr) ANativeWindow_release(previous);
 }
 
-uint32_t AndroidPlatform::surface_configure_count() const {
-	std::lock_guard<std::mutex> lock(surface_mutex_);
-	return surface_configure_count_;
-}
-
 double AndroidPlatform::NowMs() const {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_)
 		.count();
@@ -183,7 +178,6 @@ bool AndroidPlatform::ConfigureSurface(
 	}
 	surface_ = config;
 	surface_configured_ = true;
-	++surface_configure_count_;
 	return true;
 }
 
@@ -262,8 +256,10 @@ void AndroidPlatform::WakeFrameThread() {
 void AndroidPlatform::FrameThreadMain() {
 	ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
 	if (looper == nullptr) return;
+	bool wake_registered = false;
 	if (wake_fd_ >= 0) {
-		ALooper_addFd(looper, wake_fd_, 0, ALOOPER_EVENT_INPUT, nullptr, nullptr);
+		wake_registered =
+			ALooper_addFd(looper, wake_fd_, 0, ALOOPER_EVENT_INPUT, nullptr, nullptr) != -1;
 	}
 	AChoreographer* choreographer = AChoreographer_getInstance();
 	for (;;) {
@@ -288,9 +284,9 @@ void AndroidPlatform::FrameThreadMain() {
 		int out_fd = -1;
 		int out_events = 0;
 		void* out_data = nullptr;
-		const int timeout = (wake_fd_ >= 0 && choreographer != nullptr) ? -1 : 16;
+		const int timeout = (wake_registered && choreographer != nullptr) ? -1 : 16;
 		const int result = ALooper_pollOnce(timeout, &out_fd, &out_events, &out_data);
-		if (wake_fd_ >= 0 && (out_fd == wake_fd_ || result == ALOOPER_POLL_WAKE)) {
+		if (wake_registered && (out_fd == wake_fd_ || result == ALOOPER_POLL_WAKE)) {
 			uint64_t drained = 0;
 			while (read(wake_fd_, &drained, sizeof drained) == static_cast<ssize_t>(sizeof drained)) {
 			}

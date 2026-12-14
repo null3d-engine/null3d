@@ -3,6 +3,8 @@ package dev.null3d.nativehost.smoke;
 import android.app.Activity;
 import android.graphics.PixelFormat;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -24,6 +26,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static final String TAG = "Null3DSmoke";
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Surface pendingSurface;
+    private int pendingWidth;
+    private int pendingHeight;
+    private final Runnable startSmoke = this::startPendingSmoke;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -40,8 +48,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (width <= 0 || height <= 0 || !STARTED.compareAndSet(false, true)) return;
-        final Surface surface = holder.getSurface();
+        if (width <= 0 || height <= 0) return;
+        pendingSurface = holder.getSurface();
+        pendingWidth = width;
+        pendingHeight = height;
+        handler.removeCallbacks(startSmoke);
+        handler.postDelayed(startSmoke, 400);
+    }
+
+    private void startPendingSmoke() {
+        final Surface surface = pendingSurface;
+        final int width = pendingWidth;
+        final int height = pendingHeight;
+        if (surface == null || width <= 0 || height <= 0 || !surface.isValid()) return;
+        if (!STARTED.compareAndSet(false, true)) return;
         new Thread(() -> runSmoke(surface, width, height), "null3d-smoke").start();
     }
 
@@ -51,12 +71,23 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void runSmoke(Surface surface, int width, int height) {
         NativeHost host = null;
         try {
-            host = new NativeHost(getAssets());
+            host = new NativeHost(getApplicationContext().getAssets());
+            checkJniText(host);
             check(!host.configureSurface(width, height, false), "configure succeeded before attach");
             check(!host.attachSurface(null), "attach accepted a null surface");
             check(host.attachSurface(surface), "attachSurface failed");
             check(host.configureSurface(width, height, false), "configureSurface failed");
             check(!host.configureSurface(0, height, false), "configure accepted zero width");
+
+            host.releaseSurface();
+            check(!host.configureSurface(width, height, false),
+                    "configure succeeded after releaseSurface");
+            check(host.attachSurface(surface), "attach after releaseSurface failed");
+            check(host.configureSurface(width, height, false),
+                    "configure after releaseSurface failed");
+            check(host.configureSurface(width, height, true), "transparent configure failed");
+            check(host.configureSurface(width, height, false),
+                    "opaque configure after transparent failed");
 
             final String startScript = "smoke-start.js";
             byte[] source = host.readAsset(startScript);
@@ -68,8 +99,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "the asset range read differs from the whole file");
             check(host.readAssetRange(startScript, source.length, 4).length == 0,
                     "an asset range at the end was not empty");
-            expectIoFailure(host, startScript, source.length + 1, 1);
-            expectIoFailure(host, "missing-file.js", 0, 1);
+            expectIoFailure(host, startScript, source.length + 1, 1, "past the end");
+            expectIoFailure(host, "missing-file.js", 0, 1, "cannot open asset");
+            expectIoFailure(host, startScript, -1, 1, "must not be negative");
+            expectIoFailure(host, startScript, 0, -1, "must not be negative");
+            expectReadFailure(host, "../outside", "leave the asset root");
+            expectReadFailure(host, "missing-file.js", "cannot open asset");
 
             String error = host.runAssetScript(startScript);
             check(error == null, "the start script failed: " + error);
@@ -80,14 +115,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4'",
                     3000);
 
-            host.sendInput(2, 12.5f, 34.5f, 1, 1, 1, 0, 0);
-            error = host.runPlatformSelfCheck();
+            host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4, 5);
+            error = host.runPlatformSelfCheck(2, 12.5f, 34.5f, 1, 2, 3, 4, 5);
             check(error == null, "the platform self check failed: " + error);
 
             host.pause();
+            error = host.runPlatformPausedCheck();
+            check(error == null, "the paused lifecycle check failed: " + error);
             check(!host.configureSurface(width, height, false),
                     "configure succeeded while paused");
             host.resume();
+            check(!host.configureSurface(width, height, false),
+                    "configure succeeded after resume before attaching a surface");
             check(host.attachSurface(surface), "reattachSurface failed");
             check(host.configureSurface(width, height, false), "reconfigure after resume failed");
 
@@ -105,6 +144,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
+    private static void checkJniText(NativeHost host) {
+        final String literal = "héllo 😀 \u0000 end";
+        String error = host.runScript("globalThis.__smokeJniText = '" + literal + "';", "jni-source.js");
+        check(error == null, "runScript failed for Unicode source: " + error);
+        error = host.runScript("throw new Error(globalThis.__smokeJniText);", "jni-error.js");
+        check(error != null, "runScript did not return the thrown error");
+        check(error.equals("jni-error.js: Error: " + literal),
+                "runScript error text differs: " + error);
+        error = host.runScript("function (", "jni-syntax.js");
+        check(error != null && error.contains("jni-syntax.js"),
+                "runScript did not report a syntax error: " + error);
+    }
+
     private static void waitFor(NativeHost host, String condition, long timeoutMs)
             throws InterruptedException {
         final long deadline = System.currentTimeMillis() + timeoutMs;
@@ -120,13 +172,29 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         throw new IllegalStateException("the JS smoke checks timed out: " + error);
     }
 
-    private static void expectIoFailure(NativeHost host, String path, long offset, long length) {
+    private static void expectIoFailure(
+            NativeHost host, String path, long offset, long length, String contains) {
         try {
             host.readAssetRange(path, offset, length);
         } catch (IOException expected) {
+            final String message = String.valueOf(expected.getMessage());
+            check(message.contains(contains),
+                    "the asset range error differs: expected \"" + contains + "\", got " + message);
             return;
         }
         throw new IllegalStateException("the asset range read should have failed: " + path);
+    }
+
+    private static void expectReadFailure(NativeHost host, String path, String contains) {
+        try {
+            host.readAsset(path);
+        } catch (IOException expected) {
+            final String message = String.valueOf(expected.getMessage());
+            check(message.contains(contains),
+                    "the asset error differs: expected \"" + contains + "\", got " + message);
+            return;
+        }
+        throw new IllegalStateException("the asset read should have failed: " + path);
     }
 
     private static void check(boolean condition, String message) {

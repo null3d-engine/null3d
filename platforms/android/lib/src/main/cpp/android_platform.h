@@ -29,7 +29,6 @@ public:
 	void AttachSurface(ANativeWindow* window);
 	// Queues one input event for PollInput.
 	void PushInput(const InputEvent& event);
-	uint32_t surface_configure_count() const;
 	// Sets the device facts before the host starts.
 	void SetDeviceInfo(const DeviceFacts& facts);
 
@@ -85,7 +84,6 @@ private:
 	ANativeWindow* surface_window_ = nullptr;
 	SurfaceConfiguration surface_{};
 	bool surface_configured_ = false;
-	uint32_t surface_configure_count_ = 0;
 
 	std::atomic<bool> paused_{false};
 	std::atomic<double> display_interval_ms_{1000.0 / 60.0};
