@@ -216,7 +216,8 @@ export interface FrameSummary {
 	 * GPU buffers, textures, texture views, samplers and bind groups that the engine made during the
 	 * measurement. Steady play makes none. A new render scale makes some only in two cases. While
 	 * a reflection pass draws, it makes the pass's texture, and the bind groups made again with it.
-	 * At Ultra, the first scale below the whole canvas makes the objects that scale the picture up.
+	 * Where the scale could not drop before, as on High and Ultra by default, the change that lets
+	 * it drop makes the objects that scale the picture up.
 	 */
 	gpuObjects: number;
 	/**

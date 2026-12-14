@@ -408,7 +408,7 @@ The controller's rules are in [governor.ts](https://github.com/null3d-engine/nul
 
 </details>
 
-The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. Ultra is the exception: its render scale never drops in play, so the engine makes the objects that scale the picture up when a sketch first sets a lower one. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
+The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. A preset whose render scale cannot drop is the exception. By default that is High and Ultra. There the engine makes the objects that scale the picture up when the scale can first drop: when a sketch turns the governor on at High, or sets a lower scale. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
 
 A sketch reads the scale in `quality.renderScale`, and changes the range with `quality.set`:
 
