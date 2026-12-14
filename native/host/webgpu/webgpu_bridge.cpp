@@ -2179,10 +2179,7 @@ bool CanvasContext::ApplyConfiguration(
 		if (error != nullptr) *error = "the WebGPU bridge is not active";
 		return false;
 	}
-	if (bridge_->platform().paused()) {
-		if (error != nullptr) *error = "the platform surface is paused";
-		return false;
-	}
+	const bool paused = bridge_->platform().paused();
 	SurfaceFormat platform_format = SurfaceFormat::Rgba8Unorm;
 	if (!ToSurfaceFormat(configuration.format, &platform_format)) {
 		if (error != nullptr) *error = "the canvas format is not supported by the platform surface";
@@ -2194,7 +2191,7 @@ bool CanvasContext::ApplyConfiguration(
 	platform_config.format = platform_format;
 	platform_config.alpha_mode = configuration.alpha_mode;
 
-	if (!bridge_->platform().HasWindowSurface()) {
+	if (paused || !bridge_->platform().HasWindowSurface()) {
 		TextureDescriptor descriptor;
 		descriptor.label = "canvas texture";
 		descriptor.width = configuration.width;
@@ -2209,7 +2206,9 @@ bool CanvasContext::ApplyConfiguration(
 		std::shared_ptr<Texture> offscreen =
 			configuration.device->CreateTexture(descriptor, error);
 		if (!offscreen) return false;
-		if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
+		if (!paused && !bridge_->platform().ConfigureSurface(platform_config, error)) {
+			return false;
+		}
 		configuration_ = configuration;
 		width_ = configuration.width;
 		height_ = configuration.height;
@@ -2324,9 +2323,7 @@ bool CanvasContext::RevalidateSurface(std::string* error) {
 	if (!configured_ || !configuration_.device || !bridge_) return true;
 	const uint64_t generation = bridge_->platform().SurfaceGeneration();
 	if (generation == surface_generation_) {
-		if (!bridge_->platform().paused() || !bridge_->platform().HasWindowSurface()) {
-			return true;
-		}
+		if (!bridge_->platform().paused() || !surface_configured_) return true;
 	}
 	current_.reset();
 	++texture_generation_;

@@ -810,6 +810,42 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	if (!host.RunScript(
+			"globalThis.__pausedCanvas = 'pending';\n"
+			"(async () => {\n"
+			"  try {\n"
+			"    const hooks = __null3dHost;\n"
+			"    const adapter = await hooks.gpu.requestAdapter();\n"
+			"    if (!adapter) throw new Error('no adapter while paused');\n"
+			"    const device = await adapter.requestDevice();\n"
+			"    const canvas = hooks.createCanvasContext();\n"
+			"    canvas.resize(32, 16);\n"
+			"    canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });\n"
+			"    const first = canvas.getCurrentTexture();\n"
+			"    if (!first) throw new Error('no canvas texture while paused');\n"
+			"    if (canvas.getCurrentTexture() !== first) throw new Error('the paused canvas texture changed within a frame');\n"
+			"    canvas.unconfigure();\n"
+			"    device.destroy();\n"
+			"    globalThis.__pausedCanvas = '';\n"
+			"  } catch (failure) {\n"
+			"    globalThis.__pausedCanvas = String(failure);\n"
+			"  }\n"
+			"})();",
+			"paused-canvas.js", &error)) {
+		std::fprintf(stderr, "cannot start the paused canvas check: %s\n", error.c_str());
+		return 1;
+	}
+	std::string paused_canvas_error;
+	if (!WaitForScript(
+			host,
+			"if (globalThis.__pausedCanvas === 'pending') throw new Error('pending');\n"
+			"if (globalThis.__pausedCanvas !== '') throw new Error(globalThis.__pausedCanvas);",
+			2000, &paused_canvas_error)) {
+		std::fprintf(
+			stderr, "the canvas did not draw into its offscreen texture while paused: %s\n",
+			paused_canvas_error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
 			"globalThis.__resumeFrameSeen = false;\n"
 			"__null3dHost.requestFrame(() => { globalThis.__resumeFrameSeen = true; });",
 			"resume-frame-request.js", &error)) {

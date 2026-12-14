@@ -461,7 +461,9 @@ Each service is one part of the host interface:
   the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
   HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
   of that.
-- **Lifecycle.** A pause stops the clock and releases the surface. The core keeps its memory.
+- **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
+  draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
+  when the app resumes. The core keeps its memory.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
@@ -647,11 +649,12 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   Dawn offers and rejects other alpha mode mismatches. The context returns the same `GPUTexture` object until presentation, configure,
   resize or unconfigure expires it. Configure accepts any non-empty texture usage, including
   usages without `RENDER_ATTACHMENT`. On Android it configures the Dawn surface over the native
-  window; on the windowless macOS host it owns an offscreen texture of the configured size and
-  format. Queue submission presents an acquired surface texture through `wgpuSurfacePresent`; the
-  windowless host has no surface to present and expires the offscreen current texture. The platform
-  surface generation changes on pause, release and window replacement; the bridge rebuilds a stale
-  Dawn surface and the canvas revalidates its configuration on the next use.
+  window; on the windowless macOS host, and while the platform is paused, it owns an offscreen
+  texture of the configured size and format. Queue submission presents an acquired surface texture
+  through `wgpuSurfacePresent`; the windowless host and a paused canvas have no surface to present
+  and expire the offscreen current texture. The platform surface generation changes on pause,
+  release and window replacement; the bridge rebuilds a stale Dawn surface and the canvas
+  revalidates its configuration on the next use.
 
 The rest of the list above is open: there are no WGSL language feature entries, `queue.writeTimestamp`,
 `occlusionQuerySet`, render bundles, external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
@@ -675,8 +678,8 @@ render and compute pipelines with constants and full pipeline state, pipeline re
 encoding for render and compute passes, draws and dispatches, bind group layout defaults, typed-array
 and ranged dynamic offsets, external image copies at mip levels with flipY, BGRA and sRGB
 destinations and overflow-sized dimensions, queue completion after submitted work, query set
-validation and destruction, texture upload copies, canvas configuration, transaction and texture
-identity, canvas submission and clear readback, error scopes
+validation and destruction, texture upload copies, canvas configuration, paused offscreen canvas
+drawing, transaction and texture identity, canvas submission and clear readback, error scopes
 and constructors, uncaptured errors, device loss, broadcast channels across main and worker
 contexts, and the optional device facts. The Android smoke test covers adapter and device creation
 over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue
