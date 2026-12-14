@@ -208,6 +208,18 @@ describe('native decoder wrappers', () => {
 		});
 	});
 
+	test('reports zero heap bytes when the host has no heapBytes hook', async () => {
+		const meshopt = await withHooks(
+			{
+				meshoptSimplify() {},
+				meshoptCacheOrder() {},
+				meshoptBuildMeshlets() {},
+			},
+			() => levelMeshopt(),
+		);
+		expect(meshopt.heapBytes()).toBe(0);
+	});
+
 	test('transcode KTX2 files through ktx2Transcode', async () => {
 		const file = readFileSync(KTX2_FIXTURE);
 		const bytes = new Uint8Array(file);

@@ -8,6 +8,7 @@ import {
 	meshletGroups,
 } from '../../levels/pieces.js';
 import type { Meshopt, SimplifierFlag } from '../../levels/planner.js';
+import { requireNativeHostHooks } from '../host/native-hooks';
 import { requireDecoderHook } from '../host/services/decoders.native';
 
 /** The simplifier's option bits, by the names that the package's script takes. */
@@ -38,9 +39,9 @@ export async function levelMeshopt(
 	const simplify = requireDecoderHook('meshoptSimplify');
 	const cacheOrder = requireDecoderHook('meshoptCacheOrder');
 	const buildMeshlets = requireDecoderHook('meshoptBuildMeshlets');
-	const heapBytes = requireDecoderHook('heapBytes');
+	const heapBytes = requireNativeHostHooks().heapBytes;
 	return {
-		heapBytes: () => heapBytes(),
+		heapBytes: () => (typeof heapBytes === 'function' ? heapBytes() : 0),
 		simplifyWithAttributes(
 			indices,
 			positions,
