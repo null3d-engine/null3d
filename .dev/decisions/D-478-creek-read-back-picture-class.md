@@ -2,8 +2,9 @@
 
 Status: decided on 2026-12-14 by the coordinator and reviewer for the A0 trial. Built: the note and
 this rule; the runner and app need no change. The rule keeps the unchanged tile limits and the
-single canvas/screen reference. The class-B root cause remains open. The first Pixel 9 app run
-passed class A under this rule; no class-B phone run has happened.
+single canvas/screen reference. The class-B root cause remains open. Three Pixel 9 app runs gave the
+same class-A RGBA hash and app results; one was fully judged, and this meets repeatability for the
+Pixel 9 requirement of A0. No class-B phone run has happened.
 <!-- outside date -->
 
 Summary: A correctly drawn Creek frame can differ from the reference by about 7.4% of pixels. It
@@ -32,7 +33,8 @@ Class B is rejected. The details are in the Creek note:
   keep the picture and log, and investigate. Report every run's class; a later class-A pass does
   not erase the failure.
 - **A0 repeatability.** One class-A pass is evidence for that run only. Closing A0 needs repeatable
-  class-A results, so require a second class-A run or record repeatability as open.
+  class-A results, so require a second class-A run or record repeatability as open. A run whose
+  logged RGBA hash equals a judged class-A picture counts as a class-A run for repeatability.
 - **Galaxy S24 limits.** Never use a class-B picture to make the S24 limits file.
 
 ## Data

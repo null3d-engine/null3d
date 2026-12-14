@@ -7,8 +7,8 @@
 // further away. The whole picture follows the same rule. No limit goes below that of two pictures
 // from one GPU. Write the file before the phone runs, and keep it.
 
-import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { writeJson } from '../../runner/lib/util.mjs';
 import { measure, ONE_GPU, TILE_LIMITS } from './compare.mjs';
 import { loadPng, option } from './page.mjs';
 
@@ -29,7 +29,7 @@ export function limitsFrom(first, second) {
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
 	const limits = limitsFrom(loadPng(option('--first')), loadPng(option('--second')));
-	writeFileSync(resolve(option('--out')), `${JSON.stringify(limits)}\n`);
+	writeJson(resolve(option('--out')), limits);
 	const raised = limits.tiles.filter(
 		({ share, mean }) => share > TILE_LIMITS.share || mean > TILE_LIMITS.mean,
 	);

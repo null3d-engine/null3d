@@ -82,10 +82,11 @@ runner rejected them because it could not copy the picture. The runner now also 
 869,020-byte picture and accepted it. The logs of those sessions are `results/pixel9-app-log-1.txt`
 and `results/pixel9-app-log-2.txt`.
 
-All three sessions logged RGBA SHA-256 `308cfe78…48779e`, and the accepted file has that hash. One
-run has the copied picture and the full judge. Whether the two matching logged hashes give
-repeatability or a second fully judged run is needed is open for review. This is one class-A pass;
-no class-B picture appeared.
+All three sessions logged RGBA SHA-256 `308cfe78…48779e`, and the accepted file has that hash. The
+first two logs show the same picture bytes as the judged file, so all three are class-A runs with all
+app checks passing; one run has the copied picture and the full judge. The review accepted the three
+matching hashes as repeatability, so a second fully judged run is not needed and the Pixel 9
+requirement of A0 is met. No class-B picture appeared.
 
 ## Where the reference comes from
 
@@ -229,8 +230,8 @@ The page that is recorded sees a narrowed adapter: only these four features, `rg
 canvas format, and the two buffer limits capped at 128 MiB and 256 MiB. The other limits stay those
 of the computer's GPU; the record's needs still fit inside WebGPU's default sizes for them. The engine
 then makes choices that both phones should run. The Pixel 9 Chrome preflight offered every needed
-feature and limit, but no phone has run the app's own checks yet. The page for the reference sees
-the same narrowed adapter.
+feature and limit, and the Pixel 9 app met every needed feature and limit; the Galaxy S24 has not
+run the app's checks yet. The page for the reference sees the same narrowed adapter.
 
 Nothing is converted or dropped when the app loads a record. An unknown call, field, word or limit
 stops the replay. The recorder does change the form of three things:
@@ -333,11 +334,15 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   `web/reference-phone.html`, after a preflight check of the phone's WebGPU adapter, features and
   limits. The session ended after the capture.
 - **Galaxy S24 limits.** Chrome has no WebGPU there. `web/limits.mjs` sets each tile's limits from the
-  difference between the emulator's and the Pixel 9's pictures, with half as much again. It has only
-  been tried on two pictures from this computer's GPU. A provisional pairing of the committed
-  emulator host-GPU picture with the Pixel 9 reference gives whole limits of 0.144% of pixels and
-  mean 1 level, with 82 of 510 tiles raised; the file and the full controls still must be written and
-  run before the S24 run, after a passing Pixel 9 run.
+  difference between the emulator's and the Pixel 9's pictures, with half as much again. The written
+  file is `creek-frame/results/limits-galaxy-s24.json`, from `results/emulator-host-gpu.png` and
+  `results/pixel9-app-low.png`: whole limits 0.1438% of pixels and mean 1 level, with 82 of 510
+  tiles raised. The full controls under that file are in `results/s24-controls.json` (`web/s24-controls.mjs`):
+  black, black against black, red/blue swap, one-pixel shift, the frame one step later, the record
+  without its bloom draw (calls `DIFFERENT`; picture refused at 128,224 with mean 1.09) and an invalid
+  GPU call (1 error) are refused. Erased black square patches on the Pixel 9 picture were accepted in
+  29 of 920 8 x 8 patches (3.2%), 1 of 880 16 x 16 patches (0.1%, at 504,408 in dark rock) and 0 of
+  880 24 x 24 patches. No Galaxy S24 app run has happened yet.
 - **The picture file.** The runner asks Appium to copy it out of the phone. A local Appium server with
   `--hub` ran it on the emulator, copied the full picture out and judged it. On App Automate's Android
   driver `mobile: pullFile` is absent; the runner now uses Appium's legacy `pull_file` route with the

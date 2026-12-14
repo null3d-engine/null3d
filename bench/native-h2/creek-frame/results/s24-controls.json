@@ -1,0 +1,128 @@
+{
+	"limits": {
+		"file": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/limits-galaxy-s24.json",
+		"whole": {
+			"share": 0.0014380787037037036,
+			"mean": 1
+		},
+		"raisedTiles": 82
+	},
+	"reference": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/reference-chrome-pixel9.png",
+	"picture": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/pixel9-app-low.png",
+	"record": "/Users/ram/orca/workspaces/null3d/cuskeel/target/native-h2/creek-frame/low",
+	"right": true,
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"namedPicture": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 9.041% of pixels differ, and at most 0.144% may; a mean of 12.37 levels, and at most 1.00; 500 tiles past their limits, the worst at 352,224 with 94.141% of pixels and a mean of 74.97"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 2.506% of pixels differ, and at most 0.144% may; a mean of 4.87 levels, and at most 1.00; 399 tiles past their limits, the worst at 704,64 with 34.277% of pixels and a mean of 27.64"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 0.147% of pixels differ, and at most 0.144% may; 39 tiles past their limits, the worst at 672,448 with 4.102% of pixels and a mean of 4.64"
+		},
+		"bloomDrawRemoved": {
+			"line": 5569,
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"picture": {
+				"passed": false,
+				"text": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		},
+		"invalidCall": {
+			"validationErrors": 1,
+			"counts": "calls: DIFFERENT",
+			"right": true,
+			"text": "1 validation errors"
+		},
+		"erasedPatches": {
+			"8": {
+				"positions": 920,
+				"accepted": 29,
+				"refused": 891,
+				"acceptedPercent": 3.152173913043478,
+				"acceptedAt": [
+					[672, 48],
+					[168, 264],
+					[264, 336],
+					[408, 336],
+					[432, 336],
+					[504, 336],
+					[552, 336],
+					[576, 336],
+					[840, 336],
+					[216, 360],
+					[360, 360],
+					[408, 360],
+					[552, 360],
+					[312, 384],
+					[408, 384],
+					[432, 384],
+					[504, 384],
+					[408, 408],
+					[432, 408],
+					[504, 408],
+					[552, 408],
+					[336, 432],
+					[360, 432],
+					[432, 432],
+					[528, 432],
+					[552, 432],
+					[312, 456],
+					[432, 456],
+					[528, 456]
+				]
+			},
+			"16": {
+				"positions": 880,
+				"accepted": 1,
+				"refused": 879,
+				"acceptedPercent": 0.11363636363636363,
+				"acceptedAt": [[504, 408]]
+			},
+			"24": {
+				"positions": 880,
+				"accepted": 0,
+				"refused": 880,
+				"acceptedPercent": 0,
+				"acceptedAt": []
+			}
+		}
+	}
+}
