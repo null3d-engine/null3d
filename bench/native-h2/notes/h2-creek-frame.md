@@ -512,7 +512,12 @@ capture-fix rerun. The whole picture has 6 pixels of 518,400 past the threshold 
 limit 0.1%), a mean difference of 0.441 levels of 255 (limit 1) and a largest difference of 62.
 63.786% of pixels differ by at least one level, 3.056% by more than 1, 0.212% by more than 4 and
 0.008% by more than 16. None of the 510 tiles of 32 x 32 pixels is past its limits. The limits
-were not changed.
+were not changed. The live pair's controls are recorded in `live-controls.json`, run with
+`node bench/native-h2/creek-frame/web/live-controls.mjs --out bench/native-h2/creek-frame/results/live-controls.json`:
+the reference itself and the live picture pass; black, black against black, red and blue swapped,
+a one-pixel shift, the frame one step later (39 tiles refused) and the bloom-draw-removed smallest
+draw (calls `DIFFERENT`, 1 tile refused at 128,224 with mean 1.09 against the pinned record
+reference) are refused.
 
 The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
 ratio 1, the WebGPU tier, `directDraws: false`, and new frame, surface-present and failure deltas
@@ -530,6 +535,7 @@ The evidence is in `creek-frame/results/`:
 - `live-emulator-log.txt`, `live-emulator-compare.txt` and `live-vs-reference-diff.png`: the app
   log, the judge output and the brightened difference picture.
 - `live-emulator-run.json`: the structured parameters, hashes and comparison figures.
+- `live-controls.json`: the wrong-picture control results for the live pair.
 
 How the pictures were made:
 

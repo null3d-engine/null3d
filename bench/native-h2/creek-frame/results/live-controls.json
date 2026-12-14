@@ -1,0 +1,79 @@
+{
+	"command": "node bench/native-h2/creek-frame/web/live-controls.mjs --out bench/native-h2/creek-frame/results/live-controls.json",
+	"limits": {
+		"kind": "one-machine",
+		"threshold": 0.1,
+		"whole": {
+			"share": 0.001,
+			"mean": 1
+		},
+		"tile": {
+			"size": 32,
+			"share": 0.01,
+			"mean": 1
+		},
+		"blankPictures": "refused"
+	},
+	"reference": "bench/native-h2/creek-frame/results/reference-chrome-live.png",
+	"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
+	"later": "target/native-h2/creek-frame/live/reference-later.png",
+	"right": true,
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"namedPicture": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.001% of pixels past the threshold, mean 0.441, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 9.048% of pixels differ, and at most 0.100% may; a mean of 12.35 levels, and at most 1.00; 499 tiles past their limits, the worst at 352,224 with 93.652% of pixels and a mean of 74.51"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 2.496% of pixels differ, and at most 0.100% may; a mean of 4.88 levels, and at most 1.00; 398 tiles past their limits, the worst at 704,64 with 35.059% of pixels and a mean of 27.67"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 39 tiles past their limits, the worst at 672,448 with 4.004% of pixels and a mean of 4.45"
+		},
+		"bloomDrawRemoved": {
+			"line": 5569,
+			"record": "target/native-h2/creek-frame/low-pinned",
+			"reference": "target/native-h2/creek-frame/low-pinned/web.png",
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"stopped": null,
+			"picture": {
+				"passed": false,
+				"text": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		}
+	}
+}

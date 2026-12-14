@@ -1,0 +1,152 @@
+// Runs the wrong-picture controls for the live emulator pair under the one-machine limits.
+//
+//   node bench/native-h2/creek-frame/web/live-controls.mjs \
+//     --out bench/native-h2/creek-frame/results/live-controls.json
+//
+// The reference is Chrome's picture from the same test and the accepted picture is the live
+// emulator capture. Black, swapped, shifted, one-frame-later and bloom-draw-removed pictures must
+// all be refused. The later frame comes from reference.mjs with --hold 1.0166667 at the same
+// engine build. The bloom-draw-removed picture comes from replaying the pinned record without its
+// bloom draw on this computer's player.
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { writeJson } from '../../runner/lib/util.mjs';
+import { readRecord, writeChanged } from './broken.mjs';
+import { judge } from './compare.mjs';
+import { loadPng, option, repo } from './page.mjs';
+
+const results = resolve(repo, 'bench/native-h2/creek-frame/results');
+const target = resolve(repo, 'target/native-h2/creek-frame');
+const referencePath = resolve(option('--reference', resolve(results, 'reference-chrome-live.png')));
+const picturePath = resolve(option('--picture', resolve(results, 'live-emulator-low.png')));
+const laterPath = resolve(option('--later', resolve(target, 'live/reference-later.png')));
+const pinnedRecord = resolve(option('--pinned-record', resolve(target, 'low-pinned')));
+const player = resolve(target, 'creek-frame');
+const out = resolve(option('--out', resolve(results, 'live-controls.json')));
+const reference = loadPng(referencePath);
+const picture = loadPng(picturePath);
+const { width, height, rgb } = reference;
+
+const verdict = (wanted, name, result) => {
+	const right = result.passed === wanted;
+	console.log(`${right ? 'right' : 'WRONG'}  ${name}: ${result.text}`);
+	return { wanted, passed: result.passed, right, text: result.text };
+};
+
+const made = (value) => ({ width, height, rgb: Buffer.from(rgb.map((_, i) => value(i))) });
+const black = made(() => 0);
+const controls = {};
+controls.referenceItself = verdict(true, 'the reference itself', judge(reference, reference));
+controls.namedPicture = verdict(true, 'the live emulator picture', judge(reference, picture));
+controls.black = verdict(false, 'a black picture', judge(reference, black));
+controls.blackVersusBlack = verdict(false, 'black against black', judge(black, black));
+controls.redBlueSwap = verdict(
+	false,
+	'red and blue swapped',
+	judge(
+		reference,
+		made((i) => rgb[i + 2 - 2 * (i % 3)]),
+	),
+);
+controls.onePixelShift = verdict(
+	false,
+	'a shift of one pixel',
+	judge(
+		reference,
+		made((i) => rgb[i < 3 ? i : i - 3]),
+	),
+);
+if (!existsSync(laterPath)) {
+	throw new Error(`no later frame at ${laterPath}; run reference.mjs --hold 1.0166667`);
+}
+controls.frameOneStepLater = verdict(
+	false,
+	'the frame one step later',
+	judge(reference, loadPng(laterPath)),
+);
+
+// A record without the mesh draw of its bloom pass: the only draw in that pass.
+function bloomDrawAt(folder) {
+	const ops = readRecord(folder).ops;
+	let pass = null;
+	for (const op of ops) {
+		if (op[0] !== 'createRenderPipeline' || op[2].label !== 'bloom') continue;
+		for (const each of ops) if (each[0] === 'setPipeline' && each[2].$ === op[1]) pass = each[1];
+	}
+	return ops.findIndex((op) => op[0] === 'draw' && op[1] === pass);
+}
+const pinnedParts = readRecord(pinnedRecord);
+const bloomDraw = bloomDrawAt(pinnedRecord);
+if (bloomDraw < 0) throw new Error('no bloom draw in the record');
+const bloomFolder = resolve(target, 'live-bloom-draw-removed');
+writeChanged(pinnedRecord, bloomFolder, {
+	ops: pinnedParts.ops.filter((_, i) => i !== bloomDraw),
+});
+const bloomRun = spawnSync(player, [bloomFolder, bloomFolder], { encoding: 'utf8' });
+const bloomText = bloomRun.stdout + bloomRun.stderr;
+const line = (pattern) =>
+	bloomText
+		.split('\n')
+		.find((each) => pattern.test(each))
+		?.slice(0, 200);
+const errors = /^validation errors: (\d+)/m.exec(bloomText);
+const counts = line(/^calls:/);
+const stopped = line(/^FAILED/);
+const rgba = readFileSync(resolve(bloomFolder, 'native.rgba'));
+const bloomPicture = {
+	width,
+	height,
+	rgb: rgba.filter((_, i) => i % 4 !== 3),
+};
+const bloomReference = loadPng(resolve(pinnedRecord, 'web.png'));
+const bloomJudged = judge(bloomReference, bloomPicture);
+controls.bloomDrawRemoved = {
+	line: bloomDraw + 1,
+	record: relative(repo, pinnedRecord),
+	reference: relative(repo, resolve(pinnedRecord, 'web.png')),
+	validationErrors: errors ? Number(errors[1]) : null,
+	counts: counts ?? null,
+	stopped: stopped ?? null,
+	picture: bloomJudged,
+	right:
+		counts?.includes('DIFFERENT') === true &&
+		errors !== null &&
+		Number(errors[1]) === 0 &&
+		!bloomJudged.passed,
+	text: stopped ?? counts ?? 'no count line',
+};
+console.log(
+	`bloom draw removed: ${controls.bloomDrawRemoved.right ? 'right' : 'WRONG'}  ${controls.bloomDrawRemoved.text}; ${bloomJudged.text}`,
+);
+rmSync(bloomFolder, { recursive: true, force: true });
+
+const right = [
+	'referenceItself',
+	'namedPicture',
+	'black',
+	'blackVersusBlack',
+	'redBlueSwap',
+	'onePixelShift',
+	'frameOneStepLater',
+	'bloomDrawRemoved',
+].every((name) => controls[name].right);
+writeJson(out, {
+	command:
+		'node bench/native-h2/creek-frame/web/live-controls.mjs --out bench/native-h2/creek-frame/results/live-controls.json',
+	limits: {
+		kind: 'one-machine',
+		threshold: 0.1,
+		whole: { share: 0.001, mean: 1 },
+		tile: { size: 32, share: 0.01, mean: 1 },
+		blankPictures: 'refused',
+	},
+	reference: relative(repo, referencePath),
+	picture: relative(repo, picturePath),
+	later: relative(repo, laterPath),
+	right,
+	controls,
+});
+console.log(`${right ? 'all controls right' : 'CONTROLS FAILED'}; wrote ${out}`);
+if (!right) process.exitCode = 1;
