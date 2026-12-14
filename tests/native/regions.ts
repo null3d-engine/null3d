@@ -145,9 +145,9 @@ export const UNCHECKED: readonly string[] = [
 ];
 
 /**
- * Calls whose result differs by design: the build's kind, what the heap holds, whose static part
- * and records differ, the loops that went to the job workers, whose count the player sets, and
- * measured times.
+ * Calls whose result differs by design: the build's kind, which each side's provenance asserts,
+ * what the heap holds, whose static part and records differ, the loops that went to the job
+ * workers, whose count the player sets, and measured times.
  */
 export const LOOSE_RESULTS: ReadonlySet<string> = new Set([
 	'isThreadedBuild',

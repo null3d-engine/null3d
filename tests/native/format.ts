@@ -1,9 +1,10 @@
 // The file of one recording, which the recorder writes and the native player (play.cpp) reads.
-// Numbers are little-endian. The file starts with the magic number, the calls' names, and the names
-// of the recorded parts; the steps follow until the end step.
+// Numbers are little-endian. The file starts with the magic number, the provenance of the
+// WebAssembly core, the calls' names, and the names of the recorded parts; the steps follow until
+// the end step.
 
 /** The first word of each recording. Change it with the format. */
-export const MAGIC = 0x316c_6c70;
+export const MAGIC = 0x326c_6c70;
 
 /** What a step does. */
 export enum Step {

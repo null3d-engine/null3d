@@ -10,7 +10,8 @@
 // (play.cpp) makes the same calls on the native library, with no job worker and with several. Every
 // result, error and byte must be equal. The test fails too when no recording had a function work.
 
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { buildNative, type NativeLibrary, run } from '../../tools/build-native';
 import { webCore } from './core';
@@ -48,10 +49,17 @@ async function record(): Promise<string[]> {
 	const worked = new Set<string>();
 	let names: string[] = [];
 	const files: string[] = [];
+	const printed = new Set<string>();
 	const make = async (name: string, act: Record, maximumMiB = 0) => {
 		const core = await webCore(name, maximumMiB);
+		if (!printed.has(core.build)) {
+			printed.add(core.build);
+			console.log(
+				`web core ${core.build}: ${core.wasmPath} sha256 ${core.sha256} stamp ${core.stamp} isThreadedBuild ${core.threaded}`,
+			);
+		}
 		names = core.names;
-		const recorder = new Recorder(core.glue, core.memory, names);
+		const recorder = new Recorder(core.glue, core.memory, names, core);
 		await act(recorder, core.memory);
 		const path = join(FOLDER, `${name}.n3d`);
 		await Bun.write(path, recorder.finish());
@@ -119,14 +127,22 @@ async function playOnAndroid(serial: string, player: string, library: string, fi
 const at = process.argv.indexOf('--android');
 const android = at < 0 ? undefined : process.argv[at + 1];
 if (at >= 0 && !android) throw new Error('--android needs a device serial, or the word build');
+/** Prints where a native library came from, with the hash of the file that the test loads. */
+function printNative(role: string, library: NativeLibrary): void {
+	const digest = createHash('sha256').update(readFileSync(library.path)).digest('hex');
+	console.log(`${role} core: ${library.path} sha256 ${digest} target ${library.target}`);
+}
+
 const files = await record();
 const library = await buildNative({ webMath: true });
+printNative('native', library);
 const player = await buildPlayer(library, 'play', ['-pthread']);
 const localEnv: { [name: string]: string } | undefined =
 	process.platform === 'linux' ? { LD_LIBRARY_PATH: dirname(library.path) } : undefined;
 await each((workers, file) => run([player, `${workers}`, file], localEnv), files);
 if (android) {
 	const other = await buildNative({ webMath: true, android: true });
+	printNative('native Android', other);
 	const name = await buildPlayer(other, 'play-android', ['-static-libstdc++']);
 	if (android !== 'build') await playOnAndroid(android, name, other.path, files);
 }

@@ -28,7 +28,7 @@
 
 namespace {
 
-constexpr uint32_t MAGIC = 0x316c6c70;
+constexpr uint32_t MAGIC = 0x326c6c70;
 
 enum class Step : uint8_t { End, Call, Write, Check, Same, DrawList, Part };
 enum class Value : uint8_t { Nothing, Number, Text, Floats, Address, Any };
@@ -354,6 +354,27 @@ void play(const char *path, uint32_t jobWorkers) {
 	doing = "header";
 	Input in(path);
 	if (in.read<uint32_t>() != MAGIC) stop("this is no recording");
+	const std::string build = in.text();
+	const std::string wasmPath = in.text();
+	const std::string wasmHash = in.text();
+	const std::string stamp = in.text();
+	const bool webThreaded = in.read<uint32_t>() != 0;
+	const auto hex = [](const std::string &value, size_t length) {
+		if (value.size() != length) return false;
+		for (const char c : value)
+			if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+		return true;
+	};
+	if (build != "single" && build != "threaded") stop("the recording names no build kind");
+	if ((build == "threaded") != webThreaded)
+		stop("the recording's web build kind and isThreadedBuild disagree");
+	if (!hex(wasmHash, 64) || !hex(stamp, 16)) stop("the recording's web provenance is malformed");
+	const Datum threadedCall = FUNCTIONS.at("isThreadedBuild")({});
+	if (threadedCall.kind != Value::Number || threadedCall.number == 0)
+		stop("the native core says it is not a threaded build");
+	std::printf("provenance: web %s %s sha256 %s stamp %s isThreadedBuild %s; native isThreadedBuild true\n",
+		build.c_str(), wasmPath.c_str(), wasmHash.c_str(), stamp.c_str(),
+		webThreaded ? "true" : "false");
 	std::vector<std::string> names(in.read<uint32_t>());
 	for (std::string &name : names) name = in.text();
 	for (const std::string &name : names)

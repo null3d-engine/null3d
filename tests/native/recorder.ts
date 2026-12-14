@@ -80,9 +80,21 @@ export class Recorder {
 		private readonly core: CoreGlue,
 		private readonly memory: WebAssembly.Memory,
 		names: readonly string[],
+		provenance: {
+			build: string;
+			wasmPath: string;
+			sha256: string;
+			stamp: string;
+			threaded: boolean;
+		},
 	) {
 		this.places = new Map(names.map((name, place) => [name, place]));
 		this.out.u32(MAGIC);
+		this.out.text(provenance.build);
+		this.out.text(provenance.wasmPath);
+		this.out.text(provenance.sha256);
+		this.out.text(provenance.stamp);
+		this.out.u32(provenance.threaded ? 1 : 0);
 		this.out.u32(names.length);
 		for (const name of names) this.out.text(name);
 		const recorded: Record<string, unknown> = {};
