@@ -24,7 +24,7 @@ import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
 import { buildStamp, sleep, writeJson } from '../../runner/lib/util.mjs';
-import { compare, describe as describeCompare, judge } from './compare.mjs';
+import { canvasReadBackClass, compare, describe as describeCompare, judge } from './compare.mjs';
 import { engineBuild, loadPng, option, repo } from './page.mjs';
 
 const AUTOMATE_API = 'https://api.browserstack.com/automate';
@@ -93,8 +93,11 @@ const listed = (browsers ?? []).some(
 		String(entry?.os_version) === osVersion &&
 		entry?.real_mobile === true,
 );
+const running = Number(plan.parallel_sessions_running);
+const allowed = Number(plan.parallel_sessions_max_allowed);
+const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
 log(
-	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use`,
+	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
 );
 log(
 	`device: Google Pixel 9, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`,
@@ -102,6 +105,7 @@ log(
 if (!listed) throw new Error(`Automate lists no real Google Pixel 9 on Android ${osVersion}`);
 const planOk = /automate/i.test(String(plan.automate_plan ?? ''));
 if (!planOk) throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
+if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
 if (dryRun) {
 	log('dry run: no session was started');
 	process.exit(0);
@@ -190,6 +194,18 @@ async function waitFor(session, read, done, { label, timeoutMs, prompt = false }
 	}
 }
 
+/** The features and limit caps that the narrowed reference page exposes. */
+const NARROW_FEATURES = new Set([
+	'core-features-and-limits',
+	'rg11b10ufloat-renderable',
+	'texture-compression-etc2',
+	'texture-compression-astc',
+]);
+const NARROW_LIMIT_CAPS = {
+	maxStorageBufferBindingSize: 134217728,
+	maxBufferSize: 268435456,
+};
+
 /** What the preflight says the phone's Chrome lacks, as one line for each item. */
 function preflightProblems(result) {
 	const problems = [];
@@ -199,19 +215,24 @@ function preflightProblems(result) {
 	if (result?.error) problems.push(result.error);
 	if (!result?.adapter) return problems;
 	const features = new Set(result.features ?? []);
-	for (const feature of needs.features)
-		if (!features.has(feature)) problems.push(`the adapter lacks feature ${feature}`);
+	for (const feature of needs.features) {
+		if (!NARROW_FEATURES.has(feature))
+			problems.push(`the narrowed profile does not offer feature ${feature}`);
+		else if (!features.has(feature)) problems.push(`the adapter lacks feature ${feature}`);
+	}
 	for (const [name, value] of Object.entries(needs.limits)) {
-		const offered = result.limits?.[name];
+		const raw = result.limits?.[name];
+		const cap = NARROW_LIMIT_CAPS[name];
+		const offered = typeof raw === 'number' && cap !== undefined ? Math.min(raw, cap) : raw;
 		if (typeof offered !== 'number' || offered < value)
 			problems.push(
-				`the adapter's ${name} is ${offered ?? 'missing'}, and the record needs ${value}`,
+				`the narrowed adapter's ${name} is ${offered ?? 'missing'}, and the record needs ${value}`,
 			);
 	}
 	return problems;
 }
 
-/** Loads the Creek page once and returns its exact 960 x 540 canvas PNG and page facts. */
+/** Loads the Creek page once and returns its exact 960 x 540 canvas PNG and page facts, with the page's read-back PNG on the first load. */
 async function loadAndCapture(session, load) {
 	const url = `${base}${PAGE}?${QUERY}`;
 	log(`opening ${url} (load ${load})`);
@@ -293,7 +314,57 @@ async function loadAndCapture(session, load) {
 	if (typeof picture.data !== 'string' || !picture.data.startsWith('data:image/png;base64,'))
 		throw new Error('the canvas answered no PNG data');
 	const png = Buffer.from(picture.data.slice('data:image/png;base64,'.length), 'base64');
-	return { png, facts };
+	let readBackPng;
+	if (load === 1) {
+		await execute(
+			session,
+			`(() => {
+				globalThis.__creekReadBack = null;
+				(async () => {
+					try {
+						const hold = globalThis.__null3dHold;
+						if (!hold?.pixels) throw new Error('the page holds no read-back picture');
+						const pixels = Uint8ClampedArray.from(hold.pixels);
+						if (pixels.length !== 960 * 540 * 4)
+							throw new Error('the read-back picture has ' + pixels.length + ' bytes');
+						const board = document.createElement('canvas');
+						board.width = 960;
+						board.height = 540;
+						const context = board.getContext('2d');
+						if (!context) throw new Error('the page has no 2D context');
+						context.putImageData(new ImageData(pixels, 960, 540), 0, 0);
+						const blob = await new Promise((resolve, reject) =>
+							board.toBlob((value) => (value ? resolve(value) : reject(new Error('the read-back canvas gave no image'))), 'image/png'),
+						);
+						const reader = new FileReader();
+						reader.onload = () => { globalThis.__creekReadBack = { width: board.width, height: board.height, data: reader.result }; };
+						reader.onerror = () => { globalThis.__creekReadBack = { error: 'the read-back image could not be read' }; };
+						reader.readAsDataURL(blob);
+					} catch (error) {
+						globalThis.__creekReadBack = { error: String(error?.message ?? error) };
+					}
+				})();
+				return true;
+			})();`,
+		);
+		const readBack = JSON.parse(
+			await waitFor(
+				session,
+				'return globalThis.__creekReadBack ? JSON.stringify(globalThis.__creekReadBack) : "";',
+				(value) => typeof value === 'string' && value.startsWith('{'),
+				{ label: 'the read-back picture of load 1', timeoutMs: 120_000, prompt: true },
+			),
+		);
+		if (readBack.error) throw new Error(`the read-back picture failed: ${readBack.error}`);
+		if (readBack.width !== 960 || readBack.height !== 540)
+			throw new Error(
+				`the read-back picture is ${readBack.width} by ${readBack.height}, not 960 by 540`,
+			);
+		if (typeof readBack.data !== 'string' || !readBack.data.startsWith('data:image/png;base64,'))
+			throw new Error('the read-back picture answered no PNG data');
+		readBackPng = Buffer.from(readBack.data.slice('data:image/png;base64,'.length), 'base64');
+	}
+	return { png, facts, readBackPng };
 }
 
 /** The Chrome version named in a user agent string. */
@@ -348,11 +419,17 @@ try {
 		mkdirSync(dirname(out), { recursive: true });
 		const firstPath = `${out}.load-1.png`;
 		const secondPath = `${out}.load-2.png`;
+		const readBackPath = `${out}.load-1-read-back.png`;
 		writeFileSync(firstPath, first.png);
 		writeFileSync(secondPath, second.png);
+		writeFileSync(readBackPath, first.readBackPng);
 		if (deviceScreenshot) writeFileSync(`${out}.device.png`, deviceScreenshot.bytes);
 		const difference = compare(loadPng(firstPath), loadPng(secondPath));
 		const verdict = judge(loadPng(firstPath), loadPng(secondPath));
+		const classCheck = {
+			method: 'same-session canvas vs __null3dHold read-back',
+			...canvasReadBackClass(loadPng(firstPath), loadPng(readBackPath)),
+		};
 		const metadata = {
 			query: QUERY,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
@@ -374,6 +451,7 @@ try {
 					}
 				: null,
 			loads: [first.facts, second.facts],
+			classCheck,
 			variation: {
 				description: describeCompare(difference),
 				differPercent: difference.differ,
@@ -388,10 +466,17 @@ try {
 			throw new Error(
 				`the two loads do not agree: ${verdict.text} (${describeCompare(difference)})`,
 			);
+		if (!classCheck.passed) {
+			const figures = classCheck.canvasVsReadBack;
+			const detail = figures
+				? `mean ${figures.mean.toFixed(4)}, max ${figures.max}, pixels that differ ${figures.differPercent.toFixed(3)}%`
+				: classCheck.classification;
+			throw new Error(`the canvas picture is the read-back class: ${detail}`);
+		}
 		renameSync(firstPath, out);
 		renameSync(secondPath, out.replace(/\.png$/, '-second.png'));
 		log(
-			`wrote ${out} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}`,
+			`wrote ${out} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}; class check ${classCheck.classification}`,
 		);
 	}
 } catch (error) {

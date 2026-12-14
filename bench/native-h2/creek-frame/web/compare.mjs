@@ -149,6 +149,80 @@ export function sameBuild(first, second) {
 		throw new Error(`two builds of the engine: ${first.commit} and ${second.commit}`);
 }
 
+/**
+ * Checks that a canvas picture belongs to the screen class and not the read-back class.
+ * The two classes draw from the same frame: on the screen class the canvas and the page's
+ * read-back picture differ by about 7% of pixels with a mean near 0.08, while two read-back
+ * pictures agree within about 0.5%. The thresholds sit between the two classes.
+ */
+export function canvasReadBackClass(canvas, readBack) {
+	if (canvas.width !== readBack.width || canvas.height !== readBack.height)
+		return { passed: false, classification: 'different sizes', canvasVsReadBack: null };
+	const difference = compare(canvas, readBack);
+	const screen = difference.differ >= 2 && difference.mean >= 0.02;
+	return {
+		passed: screen,
+		classification: screen ? 'screen' : 'read-back',
+		canvasVsReadBack: {
+			differPercent: difference.differ,
+			mean: difference.mean,
+			max: difference.max,
+		},
+	};
+}
+
+/**
+ * Checks a candidate picture against a screen/read-back pair from one engine build. The
+ * difference a read-back drawing adds has a distinctive pattern; a picture of the screen
+ * class does not follow it. This is saved evidence for a capture that has no read-back image
+ * of its own, and it does not replace the same-session check.
+ */
+export function readBackDelta(candidate, screen, readBack) {
+	const sameSize = (a, b) => a.width === b.width && a.height === b.height;
+	if (!sameSize(candidate, screen) || !sameSize(screen, readBack))
+		return { matched: false, classification: 'different sizes' };
+	const candidateToScreen = compare(candidate, screen);
+	const candidateToReadBack = compare(candidate, readBack);
+	let sa = 0;
+	let sb = 0;
+	let saa = 0;
+	let sbb = 0;
+	let sab = 0;
+	let n = 0;
+	for (let i = 0; i < screen.rgb.length; i++) {
+		const a = candidate.rgb[i] - screen.rgb[i];
+		const b = readBack.rgb[i] - screen.rgb[i];
+		sa += a;
+		sb += b;
+		saa += a * a;
+		sbb += b * b;
+		sab += a * b;
+		n++;
+	}
+	const covariance = sab / n - (sa / n) * (sb / n);
+	const varianceA = saa / n - (sa / n) ** 2;
+	const varianceB = sbb / n - (sb / n) ** 2;
+	const correlation =
+		varianceA > 0 && varianceB > 0 ? covariance / Math.sqrt(varianceA * varianceB) : 0;
+	const matched = correlation > 0.5;
+	return {
+		passed: !matched,
+		matched,
+		classification: matched ? 'read-back' : 'not read-back',
+		correlation,
+		candidateToScreen: {
+			differPercent: candidateToScreen.differ,
+			mean: candidateToScreen.mean,
+			max: candidateToScreen.max,
+		},
+		candidateToReadBack: {
+			differPercent: candidateToReadBack.differ,
+			mean: candidateToReadBack.mean,
+			max: candidateToReadBack.max,
+		},
+	};
+}
+
 function loadPicture(path, { width, height }) {
 	if (!path.endsWith('.rgba')) return loadPng(path);
 	const rgba = readFileSync(path);
