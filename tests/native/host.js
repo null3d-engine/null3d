@@ -3169,7 +3169,63 @@ async function runWebGpuTests() {
 				entries: [{ binding: 0, visibility: 1, buffer: { type: 'bogus' } }],
 			}),
 		TypeError,
-		'type',
+		'buffer binding type',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [{ binding: 0, visibility: 1, buffer: { type: null } }],
+			}),
+		TypeError,
+		'string',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [{ binding: 0, visibility: 2, sampler: { type: 'bogus' } }],
+			}),
+		TypeError,
+		'sampler binding type',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [{ binding: 0, visibility: 2, texture: { sampleType: 'bogus' } }],
+			}),
+		TypeError,
+		'texture sample type',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [{ binding: 0, visibility: 2, texture: { viewDimension: 'bogus' } }],
+			}),
+		TypeError,
+		'texture view dimension',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [
+					{ binding: 0, visibility: 2, storageTexture: { format: 'rgba8unorm', access: 'bogus' } },
+				],
+			}),
+		TypeError,
+		'storage texture access',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [
+					{
+						binding: 0,
+						visibility: 2,
+						storageTexture: { format: 'rgba8unorm', viewDimension: 'bogus' },
+					},
+				],
+			}),
+		TypeError,
+		'texture view dimension',
 	);
 	expectThrow(() => device.createSampler({ magFilter: 'bogus' }), TypeError, 'filter');
 
@@ -3394,7 +3450,9 @@ async function runWebGpuTests() {
 		});
 		const forms = [
 			['typed array', new Uint32Array([0])],
+			['array-like form', { length: 1, 0: 0 }],
 			['five-argument form', new Uint32Array([0, 256]), 0, 1],
+			['five-argument nonzero start', new Uint32Array([0, 256]), 1, 1],
 		];
 		for (const [label, ...args] of forms) {
 			device.pushErrorScope('validation');
@@ -3424,6 +3482,56 @@ async function runWebGpuTests() {
 			const error = await device.popErrorScope();
 			check(error === null, `the ${label} dynamic offsets reported: ${error?.message}`);
 		}
+		device.pushErrorScope('validation');
+		const zeroOffsetEncoder = device.createCommandEncoder();
+		const zeroOffsetPass = zeroOffsetEncoder.beginRenderPass({
+			colorAttachments: [
+				{
+					view: renderTarget.createView(),
+					clearValue: { r: 0, g: 0, b: 0, a: 1 },
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+			depthStencilAttachment: {
+				view: depthTarget.createView(),
+				depthClearValue: 1,
+				depthLoadOp: 'clear',
+				depthStoreOp: 'store',
+			},
+		});
+		zeroOffsetPass.setPipeline(framePipeline);
+		zeroOffsetPass.setBindGroup(0, frameBindGroup, new Uint32Array(), 0, 0);
+		zeroOffsetPass.end();
+		device.queue.submit([zeroOffsetEncoder.finish()]);
+		const zeroOffsetError = await device.popErrorScope();
+		check(
+			zeroOffsetError === null,
+			`the zero-count dynamic offsets reported: ${zeroOffsetError?.message}`,
+		);
+		const rejectOffsetPass = device.createCommandEncoder().beginRenderPass({
+			colorAttachments: [
+				{
+					view: renderTarget.createView(),
+					clearValue: { r: 0, g: 0, b: 0, a: 1 },
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+		});
+		expectThrows(
+			() => rejectOffsetPass.setBindGroup(0, dynamicGroup, new Uint32Array([0]), 1, 1),
+			'out of bounds',
+		);
+		expectThrows(
+			() => rejectOffsetPass.setBindGroup(0, dynamicGroup, { length: 4294967295 }),
+			'too many dynamic offsets',
+		);
+		expectThrows(
+			() => rejectOffsetPass.setBindGroup(0, dynamicGroup, new Uint32Array([0]), 0, 2),
+			'out of bounds',
+		);
+		rejectOffsetPass.end();
 		dynamicBuffer.destroy();
 	}
 
@@ -3745,6 +3853,60 @@ async function runWebGpuTests() {
 		channelReadback.destroy();
 		bgraDestination.destroy();
 		srgbDestination.destroy();
+		const subarrayTexture = device.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		const paddedPixel = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+		device.queue.copyExternalImageToTexture(
+			{ source: { width: 1, height: 1, data: paddedPixel.subarray(4) } },
+			{ texture: subarrayTexture },
+			[1, 1],
+		);
+		const subarrayReadback = device.createBuffer({
+			size: 512,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const subarrayEncoder = device.createCommandEncoder();
+		subarrayEncoder.copyTextureToBuffer(
+			{ texture: subarrayTexture },
+			{ buffer: subarrayReadback, bytesPerRow: 256, rowsPerImage: 1 },
+			[1, 1],
+		);
+		device.queue.submit([subarrayEncoder.finish()]);
+		await subarrayReadback.mapAsync(GPUMapMode.READ);
+		const subarrayBytes = new Uint8Array(subarrayReadback.getMappedRange());
+		check(
+			subarrayBytes[0] === 5 &&
+				subarrayBytes[1] === 6 &&
+				subarrayBytes[2] === 7 &&
+				subarrayBytes[3] === 8,
+			`the subarray external image bytes differ: ${Array.from(subarrayBytes.slice(0, 4))}`,
+		);
+		subarrayReadback.unmap();
+		subarrayReadback.destroy();
+		const detachingPixels = new Uint8Array([1, 2, 3, 4]);
+		let detachGetterRan = false;
+		const detachingSource = {
+			width: 1,
+			height: 1,
+			data: detachingPixels,
+			get format() {
+				detachGetterRan = true;
+				detachingPixels.buffer.transfer();
+				return 'rgba8';
+			},
+		};
+		expectThrows(() =>
+			device.queue.copyExternalImageToTexture(
+				{ source: detachingSource },
+				{ texture: subarrayTexture },
+				[1, 1],
+			),
+		);
+		check(detachGetterRan, 'the detaching external image getter did not run');
+		subarrayTexture.destroy();
 		const noCopyTexture = device.createTexture({
 			size: [1, 1, 1],
 			format: 'rgba8unorm',
@@ -3956,6 +4118,10 @@ async function runWebGpuTests() {
 				}),
 			'must differ',
 		);
+		expectThrows(
+			() => rangeEncoder.beginComputePass({ timestampWrites: { querySet: liveQuerySet } }),
+			'beginning or ending',
+		);
 		const noResolveUsage = timestampDevice.createBuffer({
 			size: 32,
 			usage: GPUBufferUsage.COPY_DST,
@@ -4013,6 +4179,50 @@ async function runWebGpuTests() {
 		);
 		plainDevice.destroy();
 		timestampDevice.destroy();
+	}
+
+	// Occlusion query sets resolve into buffers like timestamp query sets.
+	{
+		const occlusionSet = device.createQuerySet({
+			label: 'occlusion',
+			type: 'occlusion',
+			count: 2,
+		});
+		check(
+			occlusionSet.label === 'occlusion' &&
+				occlusionSet.type === 'occlusion' &&
+				occlusionSet.count === 2,
+			'the occlusion query set properties differ',
+		);
+		const occlusionResolve = device.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+		});
+		const occlusionReadback = device.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		device.pushErrorScope('validation');
+		const occlusionEncoder = device.createCommandEncoder();
+		occlusionEncoder.resolveQuerySet(occlusionSet, 0, 2, occlusionResolve, 0);
+		occlusionEncoder.copyBufferToBuffer(occlusionResolve, 0, occlusionReadback, 0, 16);
+		device.queue.submit([occlusionEncoder.finish()]);
+		const occlusionError = await device.popErrorScope();
+		check(
+			occlusionError === null,
+			`the occlusion query resolve reported: ${occlusionError?.message}`,
+		);
+		await device.queue.onSubmittedWorkDone();
+		await occlusionReadback.mapAsync(GPUMapMode.READ);
+		const occlusionWords = new Uint32Array(occlusionReadback.getMappedRange());
+		check(
+			occlusionWords.length === 4,
+			'the resolved occlusion query output is shorter than expected',
+		);
+		occlusionReadback.unmap();
+		occlusionReadback.destroy();
+		occlusionResolve.destroy();
+		occlusionSet.destroy();
 	}
 
 	// A cleared canvas texture can be submitted and copied back on the windowless host.

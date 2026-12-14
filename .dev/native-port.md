@@ -601,18 +601,22 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   `destroy`; texture `createView` and `destroy`; query sets through `device.createQuerySet` and
   `querySet.destroy`. `copyExternalImageToTexture` reads decoded bitmap objects with RGBA or BGRA
   bytes, source and destination origins, mip level, copy size and optional vertical flip, and
-  converts channel order for RGBA8 and BGRA8 destination textures. It reads only the requested
-  source rows and copies decoded bytes unchanged: destination `premultipliedAlpha` and `colorSpace`
-  conversions are not applied, so callers prepare premultiplied or converted pixels first.
+  converts channel order for RGBA8 and BGRA8 destination textures. It reads a typed-array view with
+  its byte offset and reads the source bytes only after all source and destination fields, so a
+  getter cannot leave a stale pointer. It reads only the requested source rows and copies decoded
+  bytes unchanged: destination `premultipliedAlpha` and `colorSpace` conversions are not applied,
+  so callers prepare premultiplied or converted pixels first.
   `onSubmittedWorkDone` resolves through the event loop after the queue work completes and rejects
   when the queue work is cancelled or the device is destroyed before it completes.
 - Bind group layouts with buffer, sampler, texture and storage texture entries, whose omitted
-  fields take the WebGPU defaults; pipeline layouts from layout objects; samplers; bind groups with
-  buffer ranges, samplers, texture views and dynamic offsets, given as an array or typed array,
-  including the start and length form of `setBindGroup`.
-- Query sets reject timestamp queries without the `timestamp-query` feature, destroyed query sets
-  reject later timestamp writes and resolves, and query resolve ranges check the query set's type,
-  range, destination usage, alignment, bounds and device.
+  fields take the WebGPU defaults and explicit null enum values are rejected; pipeline layouts from
+  layout objects; samplers; bind groups with buffer ranges, samplers, texture views and dynamic
+  offsets, given as an array, typed array or array-like, including the start and length form of
+  `setBindGroup`. Dynamic offset lengths and ranges are bounded before allocation.
+- Query sets accept timestamp and occlusion types, reject timestamp queries without the
+  `timestamp-query` feature, and destroyed query sets reject later timestamp writes and resolves.
+  Timestamp writes need a beginning or ending index, and query resolves accept timestamp and
+  occlusion query sets and check range, destination usage, alignment, bounds and device.
 - Render pipelines with automatic or object layout, pipeline constants, vertex buffer layouts and
   attributes, blend state per target, depth stencil state, primitive topology, strip index format,
   unclipped depth, front face, cull mode, depth bias, stencil faces and masks, and multisample
@@ -675,11 +679,13 @@ features and feature dependencies, compatibility limits, buffer readback, typed-
 partial mapped ranges, mapped write and read ranges with detach and abort checks, mapped-at-creation
 staging, texture and view creation, bind group layouts, pipeline layouts, samplers, bind groups,
 render and compute pipelines with constants and full pipeline state, pipeline rejection, command
-encoding for render and compute passes, draws and dispatches, bind group layout defaults, typed-array
-and ranged dynamic offsets, external image copies at mip levels with flipY, BGRA and sRGB
-destinations and overflow-sized dimensions, queue completion after submitted work, query set
-validation and destruction, texture upload copies, canvas configuration, paused offscreen canvas
-drawing, transaction and texture identity, canvas submission and clear readback, error scopes
+encoding for render and compute passes, draws and dispatches, bind group layout defaults and invalid enum values, typed-array,
+array-like and ranged dynamic offsets with bounded lengths, external image copies at mip levels
+with flipY, BGRA and sRGB destinations, a subarray byte offset, a detaching getter and
+overflow-sized dimensions, queue completion after submitted work, timestamp and occlusion query
+sets with timestamp write and resolve validation and destruction, texture upload copies, canvas
+configuration, paused offscreen canvas drawing, transaction and texture identity, canvas
+submission and clear readback, error scopes
 and constructors, uncaptured errors, device loss, broadcast channels across main and worker
 contexts, and the optional device facts. The Android smoke test covers adapter and device creation
 over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue

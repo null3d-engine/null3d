@@ -633,6 +633,10 @@ bool FillTimestampWrites(
 		if (error != nullptr) *error = "the ending timestamp index is outside the query set";
 		return false;
 	}
+	if (!source->beginning_index.has_value() && !source->ending_index.has_value()) {
+		if (error != nullptr) *error = "a timestamp write needs a beginning or ending index";
+		return false;
+	}
 	if (source->beginning_index.has_value() && source->ending_index.has_value() &&
 		*source->beginning_index == *source->ending_index) {
 		if (error != nullptr) *error = "the beginning and ending timestamp indices must differ";
@@ -3018,8 +3022,9 @@ bool CommandEncoder::ResolveQuerySet(
 		if (error != nullptr) *error = "the query set belongs to another device";
 		return false;
 	}
-	if (query_set->type() != WGPUQueryType_Timestamp) {
-		if (error != nullptr) *error = "resolveQuerySet needs a timestamp query set";
+	if (query_set->type() != WGPUQueryType_Timestamp &&
+		query_set->type() != WGPUQueryType_Occlusion) {
+		if (error != nullptr) *error = "resolveQuerySet needs a timestamp or occlusion query set";
 		return false;
 	}
 	if (query_count == 0) {

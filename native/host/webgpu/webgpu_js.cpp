@@ -303,7 +303,7 @@ bool ReadPropertyStringDefault(
 	JSValueRef* exception) {
 	JSValueRef value = nullptr;
 	if (!GetProperty(context, object, name, &value, exception)) return false;
-	if (IsUndefinedOrNull(context, value)) return true;
+	if (value == nullptr || JSValueIsUndefined(context, value)) return true;
 	return ReadString(context, value, out, exception);
 }
 
@@ -1271,6 +1271,11 @@ bool ReadByteView(
 		if (exception != nullptr && *exception == nullptr) *exception = failure;
 		return false;
 	}
+	const size_t byte_offset = JSObjectGetTypedArrayByteOffset(context, object, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
 	const size_t elements = JSObjectGetTypedArrayLength(context, object, &failure);
 	if (failure != nullptr) {
 		if (exception != nullptr && *exception == nullptr) *exception = failure;
@@ -1285,7 +1290,7 @@ bool ReadByteView(
 		ThrowError(context, exception, "cannot read the view bytes");
 		return false;
 	}
-	*data = static_cast<const uint8_t*>(pointer);
+	*data = bytes > 0 ? static_cast<const uint8_t*>(pointer) + byte_offset : nullptr;
 	*length = bytes;
 	return true;
 }
@@ -4448,8 +4453,24 @@ bool ReadDynamicOffsetItem(
 	return ReadUint32(context, item, "dynamic offset", out, exception);
 }
 
+constexpr uint64_t kMaxDynamicOffsets = 1024;
+
+bool ReadDynamicOffsetsLength(
+	JSContextRef context, JSObjectRef object, uint64_t* total, JSValueRef* exception) {
+	JSValueRef length_value = nullptr;
+	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
+	if (!ReadUnsigned(context, length_value, "dynamic offsets length", total, exception)) {
+		return false;
+	}
+	if (*total > kMaxDynamicOffsets) {
+		ThrowTypeError(context, exception, "too many dynamic offsets");
+		return false;
+	}
+	return true;
+}
+
 bool ReadDynamicOffsetsRange(
-	JSContextRef context, JSValueRef value, uint32_t start, uint32_t count,
+	JSContextRef context, JSValueRef value, uint64_t start, uint64_t count,
 	std::vector<uint32_t>* out, JSValueRef* exception) {
 	out->clear();
 	if (IsUndefinedOrNull(context, value)) {
@@ -4463,20 +4484,19 @@ bool ReadDynamicOffsetsRange(
 	}
 	JSObjectRef object = JSValueToObject(context, value, exception);
 	if (object == nullptr) return false;
-	JSValueRef length_value = nullptr;
-	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
-	uint32_t total = 0;
-	if (!ReadUint32(context, length_value, "dynamic offsets length", &total, exception)) {
-		return false;
-	}
+	uint64_t total = 0;
+	if (!ReadDynamicOffsetsLength(context, object, &total, exception)) return false;
 	if (start > total || count > total - start) {
 		ThrowTypeError(context, exception, "dynamic offsets range is out of bounds");
 		return false;
 	}
-	out->reserve(count);
-	for (uint32_t i = 0; i < count; ++i) {
+	out->reserve(static_cast<size_t>(count));
+	for (uint64_t i = 0; i < count; ++i) {
 		uint32_t offset = 0;
-		if (!ReadDynamicOffsetItem(context, object, start + i, &offset, exception)) return false;
+		if (!ReadDynamicOffsetItem(
+				context, object, static_cast<uint32_t>(start + i), &offset, exception)) {
+			return false;
+		}
 		out->push_back(offset);
 	}
 	return true;
@@ -4492,16 +4512,15 @@ bool ReadDynamicOffsets(
 	}
 	JSObjectRef object = JSValueToObject(context, value, exception);
 	if (object == nullptr) return false;
-	JSValueRef length_value = nullptr;
-	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
-	uint32_t total = 0;
-	if (!ReadUint32(context, length_value, "dynamic offsets length", &total, exception)) {
-		return false;
-	}
-	out->reserve(total);
-	for (uint32_t i = 0; i < total; ++i) {
+	uint64_t total = 0;
+	if (!ReadDynamicOffsetsLength(context, object, &total, exception)) return false;
+	out->reserve(static_cast<size_t>(total));
+	for (uint64_t i = 0; i < total; ++i) {
 		uint32_t offset = 0;
-		if (!ReadDynamicOffsetItem(context, object, i, &offset, exception)) return false;
+		if (!ReadDynamicOffsetItem(
+				context, object, static_cast<uint32_t>(i), &offset, exception)) {
+			return false;
+		}
 		out->push_back(offset);
 	}
 	return true;
@@ -4512,12 +4531,14 @@ bool ReadDynamicOffsetsArgs(
 	JSValueRef* exception) {
 	JSValueRef data = Arg(context, argc, argv, 2);
 	if (argc <= 3) return ReadDynamicOffsets(context, data, out, exception);
-	uint32_t start = 0;
-	uint32_t count = 0;
-	if (!ReadUint32(context, Arg(context, argc, argv, 3), "dynamic offsets start", &start, exception)) {
+	uint64_t start = 0;
+	uint64_t count = 0;
+	if (!ReadUnsigned(
+			context, Arg(context, argc, argv, 3), "dynamic offsets start", &start, exception)) {
 		return false;
 	}
-	if (!ReadUint32(context, Arg(context, argc, argv, 4), "dynamic offsets length", &count, exception)) {
+	if (!ReadUnsigned(
+			context, Arg(context, argc, argv, 4), "dynamic offsets length", &count, exception)) {
 		return false;
 	}
 	return ReadDynamicOffsetsRange(context, data, start, count, out, exception);
@@ -5278,22 +5299,6 @@ JSValueRef QueueCopyExternalImageToTexture(
 	if (!GetProperty(context, image, "data", &data_value, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	const uint8_t* pixel_data = nullptr;
-	size_t pixel_bytes = 0;
-	std::vector<uint8_t> pixel_fallback;
-	if (!ReadByteView(
-			*holder->loop, data_value, &pixel_data, &pixel_bytes, &pixel_fallback, exception)) {
-		return JSValueMakeUndefined(context);
-	}
-	if (pixel_bytes % 4 != 0) {
-		ThrowError(context, exception, "the image pixels do not match its size");
-		return JSValueMakeUndefined(context);
-	}
-	const uint64_t pixel_count = pixel_bytes / 4;
-	if (pixel_count % image_width != 0 || pixel_count / image_width != image_height) {
-		ThrowError(context, exception, "the image pixels do not match its size");
-		return JSValueMakeUndefined(context);
-	}
 	std::string image_format = "rgba8";
 	JSValueRef format_value = nullptr;
 	if (!GetProperty(context, image, "format", &format_value, exception)) {
@@ -5377,6 +5382,22 @@ JSValueRef QueueCopyExternalImageToTexture(
 	if (static_cast<uint64_t>(source_x) + copy_size.width > image_width ||
 		static_cast<uint64_t>(source_y) + copy_size.height > image_height) {
 		ThrowError(context, exception, "the external image copy is outside the image");
+		return JSValueMakeUndefined(context);
+	}
+	const uint8_t* pixel_data = nullptr;
+	size_t pixel_bytes = 0;
+	std::vector<uint8_t> pixel_fallback;
+	if (!ReadByteView(
+			*holder->loop, data_value, &pixel_data, &pixel_bytes, &pixel_fallback, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (pixel_bytes % 4 != 0) {
+		ThrowError(context, exception, "the image pixels do not match its size");
+		return JSValueMakeUndefined(context);
+	}
+	const uint64_t pixel_count = pixel_bytes / 4;
+	if (pixel_count % image_width != 0 || pixel_count / image_width != image_height) {
+		ThrowError(context, exception, "the image pixels do not match its size");
 		return JSValueMakeUndefined(context);
 	}
 	const uint64_t row_bytes = static_cast<uint64_t>(copy_size.width) * 4;
