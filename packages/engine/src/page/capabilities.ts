@@ -6,6 +6,7 @@
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { isNativeHost } from '../host/native-hooks.ts';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
@@ -568,6 +569,11 @@ export async function probeWorker(
 	timeoutsMs: readonly number[] = WORKER_PROBE_TIMEOUTS_MS,
 	powerPreference?: PowerPreference,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
+	if (isNativeHost())
+		return {
+			failure: 'failed-to-start',
+			error: 'the native host runs the engine on its page thread',
+		};
 	for (const timeoutMs of timeoutsMs) {
 		const result = await probeWorkerOnce(timeoutMs, powerPreference);
 		if (!('failure' in result) || result.failure !== 'no-answer') return result;

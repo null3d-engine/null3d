@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { GpuPath } from '../shared/tier';
 import type { WorkerProbe } from '../workers/probe-worker';
 import type { CapabilityReport, WorkerProbeFailure } from './capabilities';
-import { chooseTier, noTierError } from './engine';
+import { chooseTier, noTierError, placement } from './engine';
 
 /** A report of a browser with WebGL2 and no WebGPU, whose probe worker answered `worker`. */
 function reportWith(worker: WorkerProbe | WorkerProbeFailure): CapabilityReport {
@@ -73,5 +73,27 @@ describe('a build that ships one GPU path', () => {
 		const report = reportWith({ failure: 'no-answer', error: 'no probe worker answered' });
 		const error = noTierError(report, 'auto', true);
 		expect(error.message).toContain('E1301');
+	});
+});
+
+describe('the native engine placement', () => {
+	it('runs the single-threaded build on the page thread when native host hooks exist', () => {
+		const globals = globalThis as Record<string, unknown>;
+		const saved = globals.__null3dHost;
+		const savedIsolated = Object.getOwnPropertyDescriptor(globals, 'crossOriginIsolated');
+		const options = { canvas: {} as HTMLCanvasElement, sketch: 'https://example.com/sketch.js' };
+		const switches = { threads: true, sketchThread: undefined } as unknown as Parameters<
+			typeof placement
+		>[1];
+		try {
+			globals.crossOriginIsolated = true;
+			globals.__null3dHost = {};
+			expect(placement(options, switches)).toEqual({ threaded: false, sketchThread: 'main' });
+		} finally {
+			if (saved === undefined) Reflect.deleteProperty(globals, '__null3dHost');
+			else globals.__null3dHost = saved;
+			if (savedIsolated === undefined) Reflect.deleteProperty(globals, 'crossOriginIsolated');
+			else Object.defineProperty(globals, 'crossOriginIsolated', savedIsolated);
+		}
 	});
 });

@@ -20,6 +20,7 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { isNativeHost } from '../host/native-hooks.ts';
 import {
 	clearInterval,
 	clearTimeout,
@@ -2517,8 +2518,9 @@ interface Placement {
  * and compiles while the probe tests the GPU paths. The threaded build needs shared memory, and the
  * single-threaded build runs the sketch on the page's thread.
  */
-function placement(options: EngineOptions, switches: Switches): Placement {
+export function placement(options: EngineOptions, switches: Switches): Placement {
 	const threaded =
+		!isNativeHost() &&
 		globalThis.crossOriginIsolated === true &&
 		typeof SharedArrayBuffer === 'function' &&
 		switches.threads;
