@@ -387,6 +387,12 @@ started. The capture forces alpha opaque, hashes those RGBA bytes and encodes th
 RGB PNG. JVM unit tests cover the normalization, hash, color count and PNG encoding; PixelCopy and
 the surface present need a device.
 
+With `capture` and the `invalid_call` boolean extra, the app runs the same picture capture and then
+makes one deliberately invalid WebGPU texture call inside a validation error scope. It logs
+`NULL3D_CREEK_CONTROL` with the validation error count and requires a count above zero; the activity
+then logs `NULL3D_CREEK_CONTROL_OK` or fails the run. The control tests the harness error detection
+without changing the passed picture or limits.
+
 The Android platform provides:
 
 - log to logcat tag `null3d`, a monotonic clock, and surface offers, configuration and release over

@@ -4410,6 +4410,19 @@ async function runWebGpuTests() {
 	device.pushErrorScope('validation');
 	const noError = await device.popErrorScope();
 	check(noError === null, 'a clean error scope did not resolve with null');
+	device.pushErrorScope('validation');
+	device.createTexture({
+		label: 'invalid mip count',
+		size: [1, 1, 1],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.TEXTURE_BINDING,
+		mipLevelCount: 99,
+	});
+	const invalidTextureError = await device.popErrorScope();
+	check(
+		invalidTextureError instanceof GPUValidationError,
+		`an invalid texture did not produce a GPUValidationError: ${invalidTextureError}`,
+	);
 	expectThrow(() => device.pushErrorScope('bogus'), TypeError, 'filter');
 
 	const featureAdapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });

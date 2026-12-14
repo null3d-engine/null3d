@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the host, waits for the first frame and then for the garden and plant loads to settle, and leaves
  * the running engine alive until the activity is destroyed. With the capture extra, it runs the
  * held frame at one second on a 960 x 540 canvas and copies the SurfaceView's queued canvas buffer
- * into a PNG with PixelCopy, without window chrome.
+ * into a PNG with PixelCopy, without window chrome. With the invalid_call extra it then makes one
+ * invalid WebGPU call and requires a validation error count above zero.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -56,6 +57,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean surfaceAttached;
     private volatile boolean stopping;
     private boolean captureMode;
+    private boolean invalidCallControl;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -63,6 +65,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         captureMode = getIntent().getBooleanExtra("capture", false);
+        invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
         view = new SurfaceView(this);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);
         view.getHolder().addCallback(this);
@@ -76,7 +79,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             + " width="
                             + CAPTURE_WIDTH
                             + " height="
-                            + CAPTURE_HEIGHT);
+                            + CAPTURE_HEIGHT
+                            + (invalidCallControl ? " invalid_call=invalid-gpu-call" : ""));
         } else {
             setContentView(view);
         }
@@ -293,6 +297,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + CAPTURE_WIDTH
                                 + ", height: "
                                 + CAPTURE_HEIGHT
+                                + (invalidCallControl ? ", control: 'invalid-gpu-call'" : "")
                                 + " };";
             }
             String error = created.runScript(setup, "creek-surface.js");
@@ -326,6 +331,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     "Creek did not settle");
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
             if (captureMode) captureLiveFrame();
+            if (invalidCallControl) runInvalidCallControl(created);
             succeeded = true;
         } catch (Throwable failure) {
             if (!stopping) Log.e(TAG, "NULL3D_CREEK_FAIL: " + Log.getStackTraceString(failure));
@@ -408,6 +414,31 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private void runInvalidCallControl(NativeHost host) throws InterruptedException {
+        String error = host.runScript(
+                "if (typeof globalThis.__creekRunInvalidCallControl !== 'function') {\n"
+                        + "  throw new Error('the invalid GPU call control is missing');\n"
+                        + "}\n"
+                        + "globalThis.__creekRunInvalidCallControl();\n",
+                "creek-invalid-call.js");
+        check(error == null, "the invalid GPU call control did not start: " + error);
+        waitForFlag(
+                host,
+                "if (globalThis.__creekControlError) {\n"
+                        + "  throw new Error('CREEKERR: ' + globalThis.__creekControlError);\n"
+                        + "}\n"
+                        + "if (!globalThis.__creekControl) throw new Error('PENDING');\n"
+                        + "if (!(globalThis.__creekControl.validationErrors > 0) ||\n"
+                        + "    globalThis.__creekControl.detected !== true) {\n"
+                        + "  throw new Error('CREEKERR: the invalid GPU call control reported ' +\n"
+                        + "    JSON.stringify(globalThis.__creekControl));\n"
+                        + "}\n"
+                        + "if (globalThis.__creekControlReady !== true) throw new Error('PENDING');\n",
+                30_000,
+                "the invalid GPU call control did not finish");
+        Log.i(TAG, "NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call");
     }
 
     private void clearCaptureFiles() {

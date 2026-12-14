@@ -243,6 +243,57 @@
 						capabilities: engine.capabilities,
 					}),
 			);
+			if (capture.control === 'invalid-gpu-call') {
+				globalThis.__creekControlReady = false;
+				globalThis.__creekControlError = null;
+				globalThis.__creekRunInvalidCallControl = async () => {
+					try {
+						const context = canvas.getContext('webgpu');
+						const configuration =
+							context && typeof context.getConfiguration === 'function'
+								? context.getConfiguration()
+								: null;
+						const device = configuration ? configuration.device : null;
+						if (
+							!device ||
+							typeof device.pushErrorScope !== 'function' ||
+							typeof device.popErrorScope !== 'function'
+						) {
+							throw new Error(
+								'the canvas WebGPU context has no device for the invalid-call control',
+							);
+						}
+						let validationErrors = 0;
+						device.pushErrorScope('validation');
+						device.createTexture({
+							label: 'null3d invalid-call control',
+							size: [1, 1, 1],
+							format: 'rgba8unorm',
+							usage: GPUTextureUsage.TEXTURE_BINDING,
+							mipLevelCount: 99,
+						});
+						const error = await device.popErrorScope();
+						if (error) validationErrors++;
+						const record = {
+							control: capture.control,
+							validationErrors,
+							detected: validationErrors > 0,
+							errorName: error && error.name ? String(error.name) : null,
+							error: error && error.message ? String(error.message) : null,
+						};
+						log('info', 'NULL3D_CREEK_CONTROL ' + JSON.stringify(record));
+						globalThis.__creekControl = record;
+						if (validationErrors <= 0) {
+							throw new Error('the invalid GPU call produced no validation error');
+						}
+						globalThis.__creekControlReady = true;
+					} catch (error) {
+						const message = formatValue(error);
+						log('error', 'NULL3D_CREEK_CONTROL_FAIL ' + message);
+						globalThis.__creekControlError = message;
+					}
+				};
+			}
 			globalThis.__creekReady = true;
 			return;
 		}
