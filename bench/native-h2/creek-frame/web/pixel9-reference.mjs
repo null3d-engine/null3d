@@ -327,6 +327,7 @@ async function loadAndCapture(session, load) {
 						const pixels = Uint8ClampedArray.from(hold.pixels);
 						if (pixels.length !== 960 * 540 * 4)
 							throw new Error('the read-back picture has ' + pixels.length + ' bytes');
+						for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
 						const board = document.createElement('canvas');
 						board.width = 960;
 						board.height = 540;
