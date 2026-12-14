@@ -23,9 +23,11 @@ export const CLOUD_STEPS = { low: 24, medium: 32, high: 32, ultra: 64 } as const
 /**
  * The layered clouds' GPU time in each frame on a desktop at High, in ms, which the clouds' budget
  * reports. The engine does not measure the clouds; it scales this figure into the budget that the
- * governor spends. On a Mac at 1280 by 720 the clouds' pass took 7.4 to 8.0 ms.
+ * governor spends. The march takes three times the samples it took before the dither's removal,
+ * so the figure leaves it room to keep the tested density on a desktop and still scales a weaker
+ * device's steps down.
  */
-export const CLOUD_MS = 7.5;
+export const CLOUD_MS = 18;
 /** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
 export const CLOUD_FLOOR = 0.75;
 /**
