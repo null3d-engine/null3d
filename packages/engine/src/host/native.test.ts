@@ -603,6 +603,9 @@ describe('native device facts', () => {
 			screenHeight: 640,
 			locationHref: 'https://appassets.androidplatform.net/app/index.html?mode=Night#top',
 			crossOriginIsolated: false,
+			pointerCoarse: true,
+			prefersReducedMotion: true,
+			colorScheme: 'dark',
 		};
 		await withMock(
 			async (_mock, api) => {
@@ -615,6 +618,12 @@ describe('native device facts', () => {
 				expect(loc.search).toBe('?mode=Night');
 				expect(loc.searchParams.get('mode')).toBe('Night');
 				expect(loc.hash).toBe('#top');
+				expect(api.deviceFacts().pointerCoarse).toBe(true);
+				expect(api.matchMedia('(pointer: coarse)').matches).toBe(true);
+				expect(api.matchMedia('(pointer: fine)').matches).toBe(false);
+				expect(api.matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+				expect(api.matchMedia('(prefers-color-scheme: dark)').matches).toBe(true);
+				expect(api.matchMedia('(prefers-color-scheme: light)').matches).toBe(false);
 				const params = api.urlSearchParams() as unknown as HostURLSearchParams;
 				expect(params.toString()).toBe('');
 			},

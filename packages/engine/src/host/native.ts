@@ -136,6 +136,13 @@ function deviceFactsFrom(hooks: NativeHostHooks): HostDeviceFacts {
 		screenHeight: Number(facts.screenHeight ?? 0),
 		locationHref: String(facts.locationHref ?? ''),
 		crossOriginIsolated: facts.crossOriginIsolated === true,
+		...(typeof facts.pointerCoarse === 'boolean' ? { pointerCoarse: facts.pointerCoarse } : {}),
+		...(typeof facts.prefersReducedMotion === 'boolean'
+			? { prefersReducedMotion: facts.prefersReducedMotion }
+			: {}),
+		...(facts.colorScheme === 'light' || facts.colorScheme === 'dark'
+			? { colorScheme: facts.colorScheme }
+			: {}),
 	};
 }
 
@@ -248,17 +255,7 @@ function mapImageOptions(options?: HostImageBitmapOptions): NativeImageDecodeOpt
 	return mapped;
 }
 
-type ExtendedDeviceFacts = NativeDeviceFacts & {
-	pointerCoarse?: boolean;
-	prefersReducedMotion?: boolean;
-	prefersDark?: boolean;
-};
-
-function evaluateMediaQuery(
-	query: string,
-	facts: HostDeviceFacts,
-	extended: ExtendedDeviceFacts,
-): boolean {
+function evaluateMediaQuery(query: string, facts: HostDeviceFacts): boolean {
 	const text = query.toLowerCase();
 	const predicates: boolean[] = [];
 	for (const match of text.matchAll(
@@ -270,14 +267,14 @@ function evaluateMediaQuery(
 		const actual = edge === 'width' ? facts.screenWidth : facts.screenHeight;
 		predicates.push(bound === 'min' ? actual >= value : actual <= value);
 	}
-	if (/\(\s*pointer\s*:\s*coarse\s*\)/.test(text)) predicates.push(extended.pointerCoarse === true);
-	if (/\(\s*pointer\s*:\s*fine\s*\)/.test(text)) predicates.push(extended.pointerCoarse === false);
+	if (/\(\s*pointer\s*:\s*coarse\s*\)/.test(text)) predicates.push(facts.pointerCoarse === true);
+	if (/\(\s*pointer\s*:\s*fine\s*\)/.test(text)) predicates.push(facts.pointerCoarse === false);
 	if (/\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/.test(text))
-		predicates.push(extended.prefersReducedMotion === true);
+		predicates.push(facts.prefersReducedMotion === true);
 	if (/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/.test(text))
-		predicates.push(extended.prefersDark === true);
+		predicates.push(facts.colorScheme === 'dark');
 	if (/\(\s*prefers-color-scheme\s*:\s*light\s*\)/.test(text))
-		predicates.push(extended.prefersDark === false);
+		predicates.push(facts.colorScheme === 'light');
 	if (predicates.length === 0) return false;
 	return predicateAll(text, predicates);
 }
@@ -499,12 +496,7 @@ export function createNativeHost(): Host {
 			};
 		},
 		matchMedia(query: string): HostMediaQueryListLike {
-			const hooks = requireHooks();
-			const matches = evaluateMediaQuery(
-				query,
-				deviceFactsFrom(hooks),
-				hooks.deviceFacts() as never,
-			);
+			const matches = evaluateMediaQuery(query, facts());
 			return {
 				matches,
 				media: String(query),

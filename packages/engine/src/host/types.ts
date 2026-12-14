@@ -28,6 +28,10 @@ export interface NativeDeviceFacts {
 	readonly screenHeight: number;
 	readonly locationHref: string;
 	readonly crossOriginIsolated: boolean;
+	/** Optional media facts for matchMedia; absent means unknown. */
+	readonly pointerCoarse?: boolean;
+	readonly prefersReducedMotion?: boolean;
+	readonly colorScheme?: 'light' | 'dark';
 }
 
 /** The same facts as the host API gives them. */
@@ -40,6 +44,10 @@ export interface HostDeviceFacts {
 	readonly screenHeight: number;
 	readonly locationHref: string;
 	readonly crossOriginIsolated: boolean;
+	/** Optional media facts for matchMedia; absent means unknown. */
+	readonly pointerCoarse?: boolean;
+	readonly prefersReducedMotion?: boolean;
+	readonly colorScheme?: 'light' | 'dark';
 }
 
 /** Image decode options that the native hook takes. */
