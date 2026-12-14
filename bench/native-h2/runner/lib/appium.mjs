@@ -109,6 +109,10 @@ export function appiumClient(hub, headers, options = {}) {
 			);
 			return Array.isArray(found) ? found : [];
 		},
+		/** A file of the device, as base64. */
+		async pullFile(session, path) {
+			return call('POST', `${sessionPath(session)}/appium/device/pull_file`, { path });
+		},
 		async deleteSession(session) {
 			await call('DELETE', sessionPath(session));
 		},

@@ -78,6 +78,9 @@ Other options:
   v2 data is read as a v1 result, as the earlier two-mode apps reported.
 - `--scene` runs the scene benchmark and reads `H2SCENE` instead of the binding modes. With
   `--check-result`, it applies the scene checks to a saved result.
+- `--frame` runs the app of `../creek-frame/`, which replays a recorded frame, and reads
+  `CREEK_RESULT`. It is described under "Recorded frame runs".
+- `--reference <file>` names the picture that a `--frame` run is judged with.
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
@@ -137,6 +140,24 @@ modes, the N/M/frame settings, the busy and update figures, the motion flags, th
 checksums and the scene label, and writes the scene record. `--check-result <file> --scene`
 applies the same checks to a saved result. The scene figures are the TypeScript pipeline on a
 JavaScript core stub, not a native-core figure.
+
+### Recorded frame runs
+
+The app of `../creek-frame/` replays a recorded Creek frame. Build it with
+`creek-frame/scripts/build-android.sh`, then run it:
+
+```sh
+node bench/native-h2/runner/run.mjs --frame --only pixel9 \
+  --app bench/native-h2/creek-frame/android/app/build/outputs/apk/debug/app-debug.apk \
+  --reference <picture from Chrome on the same phone model> \
+  --out bench/native-h2/runner/results-creek-frame.json
+```
+
+The runner waits for the app's last line, copies the pictures out of the phone and takes a
+screenshot. A replay counts when it is clean: no validation error, every call made, and no shader
+changed for the driver. The dashboard's status says only that. The record's status is `ok` when the
+picture also passes against the reference. Without a reference from the same GPU the status is
+`picture-not-accepted`, because nothing has judged the picture.
 
 ## Device matrix
 

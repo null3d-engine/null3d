@@ -33,6 +33,13 @@ import {
 	pickDevices,
 } from './lib/devices.mjs';
 import {
+	describeFrames,
+	framesEnded,
+	framesFromLog,
+	judgePicture,
+	replayProblems,
+} from './lib/frame-result.mjs';
+import {
 	DEFAULT_MARKER,
 	decodeEntities,
 	errorFromLog,
@@ -86,6 +93,8 @@ Options:
   --expect-runtime <label>   reject a mode whose runtime differs from this label
   --expect-v2          require the four v2 modes and the corpus
   --scene              run or check a scene result (H2SCENE) instead of the binding result
+  --frame              run or check the recorded frame's app (CREEK_RESULT), and save its pictures
+  --reference <file>   with --frame, the picture from a browser on the same GPU to judge with
   --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
@@ -388,6 +397,116 @@ async function waitForResult(client, sessionId, device, options) {
 	return { timedOut: true, error: lastError };
 }
 
+/**
+ * Waits until the recorded frame's app has run all its records. Each read of the live log may give
+ * only the lines since the last one, so the lines add up here.
+ */
+async function waitForFrames(client, sessionId, { waitMs, pollMs, log }) {
+	const deadline = Date.now() + waitMs;
+	let text = '';
+	while (Date.now() < deadline) {
+		try {
+			text += `${logText(await client.getLog(sessionId, 'logcat'))}\n`;
+			if (framesEnded(framesFromLog(text))) return text;
+		} catch (error) {
+			log(`  the live log: ${error.message}`);
+			if (isGone(error)) return text;
+		}
+		await sleep(pollMs);
+	}
+	log(`  the app did not finish in ${Math.round(waitMs / 1000)} s`);
+	return text;
+}
+
+/** Copies the app's pictures out of the device. Gives the file of each record that arrived. */
+async function pullPictures(client, sessionId, pictures, prefix, log) {
+	const files = {};
+	for (const { record, path } of pictures) {
+		try {
+			const file = `${prefix}-${safeName(record)}.png`;
+			writeBase64(file, await client.pullFile(sessionId, path));
+			files[record] = file;
+		} catch (error) {
+			log(`  the picture of ${record} did not arrive: ${error.message}`);
+		}
+	}
+	return files;
+}
+
+/** Runs the recorded frame's app in an open session, ends the session and returns the record. */
+async function runFrames(client, sessionId, device, app, context, names, prefix, start) {
+	const { credentials, redact, fetchFn, log } = context;
+	let live = '';
+	let captured = {};
+	let files = {};
+	try {
+		live = await waitForFrames(client, sessionId, context);
+		captured = await captureScreen(client, sessionId, prefix, redact, log);
+		files = await pullPictures(client, sessionId, framesFromLog(live).pictures, prefix, log);
+	} finally {
+		await endSession(client, sessionId, log);
+	}
+	const options = { fetchFn, redact };
+	const details = await resolveDetails(credentials, sessionId, names, device, {
+		...options,
+		log,
+		waitMs: DEFAULTS.detailWaitMs,
+	});
+	let deviceLog = '';
+	if (details)
+		deviceLog = await fetchDeviceLog(credentials, details, options).catch((error) => {
+			log(`${device.key}: the device log did not arrive: ${error.message}`);
+			return '';
+		});
+	const fromDevice = framesFromLog(deviceLog);
+	const whole = framesEnded(fromDevice);
+	const result = whole ? fromDevice : framesFromLog(live);
+	writeText(`${prefix}-device.log`, tail(redact(whole ? deviceLog : live)));
+	const replayFaults = replayProblems(result);
+	const verdicts = {};
+	for (const picture of result.pictures) {
+		const file = files[picture.record];
+		verdicts[picture.record] = !file
+			? { passed: false, text: 'not judged: the file did not arrive' }
+			: context.reference
+				? judgePicture(file, picture, context.reference)
+				: { passed: false, text: 'not judged: no reference from this GPU was given' };
+	}
+	const pictureFaults = Object.entries(verdicts)
+		.filter(([, verdict]) => !verdict.passed)
+		.map(([record, verdict]) => `picture of ${record}: ${verdict.text}`);
+	const problems = [...replayFaults, ...pictureFaults];
+	const accepted = problems.length === 0;
+	// The dashboard's status covers the replay. Its reason says what is known about the picture.
+	const clean = replayFaults.length === 0;
+	const summary = [describeFrames(result.frames), ...problems].filter(Boolean).join('; ');
+	if (details?.hashed_id)
+		await markSession(credentials, details.hashed_id, clean, summary, options).catch((error) =>
+			log(`${device.key}: marking the session failed: ${error.message}`),
+		);
+	const status = accepted ? 'ok' : clean ? 'picture-not-accepted' : 'rejected';
+	log(`${device.key}: ${status}, ${summary}`);
+	return {
+		...baseRecord(device, app, start.at, start.ms),
+		resultVersion: 'frame',
+		commit: context.commit ?? null,
+		source: whole ? 'device-log' : 'live-log',
+		session: details?.browser_url ?? null,
+		status,
+		accepted,
+		...(accepted ? {} : { error: problems.join('; ') }),
+		adapter: result.adapter ?? null,
+		frames: result.frames,
+		verdicts,
+		artifacts: {
+			pictures: Object.values(files).map((file) => relative(import.meta.dirname, file)),
+			...(captured.screenshot && {
+				screenshot: relative(import.meta.dirname, captured.screenshot),
+			}),
+		},
+	};
+}
+
 /** Saves the screen and its text, which an app may show the result on. */
 async function captureScreen(client, sessionId, prefix, redact, log) {
 	const captured = { sourceText: '' };
@@ -520,6 +639,11 @@ async function runDevice(device, app, context) {
 		);
 	}
 	log(`${device.key}: session ${sessionId}`);
+	if (context.frame)
+		return runFrames(client, sessionId, device, app, context, names, prefixBase, {
+			at: startedAt,
+			ms: started,
+		});
 
 	let live;
 	let captured = {};
@@ -783,6 +907,8 @@ async function runDevice(device, app, context) {
 
 /** A line that describes one device's record. */
 function describeRecord(record) {
+	if (record.resultVersion === 'frame')
+		return `${record.key}  ${record.status}  ${record.error ?? describeFrames(record.frames)}`;
 	const head = `${record.key.padEnd(10)} ${record.device} (${record.os})`;
 	if (record.status !== 'ok') return `${head}  ${record.status.toUpperCase()}  ${record.error}`;
 	if (record.resultVersion === 'scene') {
@@ -841,7 +967,15 @@ function checkSceneResult(path, { expectedRuntime }) {
  * Reads a saved result document, a log or a screen dump and applies the same acceptance rules
  * that a live session uses. Returns whether the result is accepted, and prints why.
  */
-function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene }) {
+function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene, frame }) {
+	if (frame) {
+		const result = framesFromLog(readFileSync(path, 'utf8'));
+		const problems = replayProblems(result);
+		console.log(describeFrames(result.frames));
+		for (const problem of problems) console.log(`  rejected: ${problem}`);
+		console.log(problems.length === 0 ? 'the replay is clean' : 'the replay does not count');
+		return problems.length === 0;
+	}
 	if (scene) return checkSceneResult(path, { expectedRuntime });
 	const text = readFileSync(path, 'utf8');
 	let read;
@@ -889,9 +1023,18 @@ async function main() {
 			'--custom-id',
 			'--expect-runtime',
 			'--check-result',
+			'--reference',
 		],
 		rawValues: ['--intent-arguments'],
-		flags: ['--dry-run', '--save-logs', '--help', '--android-jit', '--expect-v2', '--scene'],
+		flags: [
+			'--dry-run',
+			'--save-logs',
+			'--help',
+			'--android-jit',
+			'--expect-v2',
+			'--scene',
+			'--frame',
+		],
 	});
 	if (options.help) {
 		console.log(USAGE);
@@ -903,9 +1046,14 @@ async function main() {
 			expectV2: Boolean(options.expectV2),
 			expectedRuntime: options.expectRuntime || undefined,
 			scene: Boolean(options.scene),
+			frame: Boolean(options.frame),
 		});
 		return accepted ? 0 : 1;
 	}
+	if (options.reference && !existsSync(options.reference))
+		throw new Error(`no reference picture at ${options.reference}`);
+	if (options.frame && (options.scene || options.expectV2))
+		throw new Error('--frame reads another app than --scene and --expect-v2; pass one');
 	if (options.scene && options.expectV2)
 		throw new Error('--scene and --expect-v2 select different results; pass one');
 
@@ -914,6 +1062,12 @@ async function main() {
 	redact = makeRedactor(credentials);
 
 	const scene = Boolean(options.scene);
+	const frame = Boolean(options.frame);
+	if (
+		frame &&
+		pickDevices(listOption(options.only), APP_DEVICES).some((d) => d.platform !== 'android')
+	)
+		throw new Error('the recorded frame has an Android app only; use --only galaxys24,pixel9');
 	const build = options.build ?? `h2-native-${buildStamp()}`;
 	const marker = options.marker ?? DEFAULT_MARKER;
 	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
@@ -925,13 +1079,14 @@ async function main() {
 	const log = (line) => console.log(redact(line));
 
 	const commit = repoCommit();
-	const bundle = bundleInfo();
+	const bundle = frame ? undefined : bundleInfo();
 	log(`build: ${build}${commit ? ` (commit ${commit.slice(0, 12)})` : ''}`);
-	log(
-		bundle
-			? `bundle: ${bundle.bytes} bytes, ${bundle.sha256}`
-			: 'bundle: not found at bench/native-h2/replay/replay-bench.js',
-	);
+	if (!frame)
+		log(
+			bundle
+				? `bundle: ${bundle.bytes} bytes, ${bundle.sha256}`
+				: 'bundle: not found at bench/native-h2/replay/replay-bench.js',
+		);
 	const apps = await resolveApps(
 		appSource,
 		{ appsFile, platform: options.platform, customId: options.customId, dryRun },
@@ -996,6 +1151,8 @@ async function main() {
 		expectedRuntime,
 		expectV2: Boolean(options.expectV2),
 		scene,
+		frame,
+		reference: options.reference,
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,
