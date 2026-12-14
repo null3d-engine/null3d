@@ -2,10 +2,10 @@
 
 Status: proposed, and it waits for a review. Built: the build script, the test apps, the alignment
 check, the notices generator, the source-offer template and the build manifest. A second build in
-another directory gave the same library hashes.
+another directory gave the same library hashes. The 4 KB speed test meets the rule below.
 
-Not built yet: the CI build and the published library. The rule's speed test against 294992 has not
-run, and neither have phones. Figures marked "not final" need another run.
+Not built yet: the CI build and the published library. No phone has run. The 16 KB figures marked
+"not final" need another run; the 4 KB figures are in `results/pages-4k.json`.
 
 Summary: The Android app should ship `libjsc.so` built from the WebKitGTK 2.54.5 source, for 64-bit
 processors and Android 10 or later. Of four builds, it is the only one that runs on 16 KB memory
@@ -94,7 +94,8 @@ The ICU filter has already cut the locale data. Smaller needs feature-code trimm
   `import()` rejects. The app keeps its one-script bundle, as the plan says.
 - **The saved 16 KB probe files cover only Maven and WebKitGTK.** The probe runs of 294992 and Bun's
   fork crash on 16 KB pages, and Bun's probe cannot save a result because freeing the context aborts.
-  The cells marked `*` rest on one unkept 4 KB round. The 4 KB result file is named below.
+  The cells marked `*` rest on one unkept 4 KB round. The saved 4 KB file, `results/pages-4k.json`,
+  covers replay and scene only.
 - **WebAssembly is proven at the API level only.** With `ENABLE_WEBASSEMBLY=ON`, the WebKitGTK probe
   makes the global, runs a tiny add module, grows memory and makes shared memory. Shared memory and
   the JavaScript-visible `SharedArrayBuffer` need `JSC_useSharedArrayBuffer=true`. The probe and
@@ -151,17 +152,29 @@ memory bridge runs get no stand-ins.
 - **The scene benchmark ran once for each build, and that is not final.** With the JIT, WebKitGTK
   2.54.5 took 0.58 ms for a scene update, Bun's fork 0.45 ms and the Maven build 1.07 ms. All gave the
   same checksums. `results/pages-16k-first.json` holds that run.
-- **The 4 KB speed comparison has not run.** `results/pages-4k.json` does not exist in the branch yet.
-  The comparison must run on a quiet Mac with `bun scripts/run.ts pages-4k --repeats 5`. Its replay
-  and scene medians, with the JIT on and off, judge the rule against 294992. Until then the choice
-  stays proposed.
+- **The 4 KB speed comparison passes the rule.** `results/pages-4k.json` holds 5 repeats of replay
+  and scene on an emulator with 4 KB pages. The host load stayed from 2.9 to 7.6, all 80 runs
+  ended with results, and every engine gave the same checksums. WebKitGTK 2.54.5 was faster than
+  294992 in every replay mode and scene mode, with the JIT on and off.
+
+  | 4 KB pages, median ms | 294992 JIT | WebKitGTK JIT | 294992 no JIT | WebKitGTK no JIT |
+  | --- | ---: | ---: | ---: | ---: |
+  | Replay, JavaScript alone | 0.331 | 0.050 | 0.673 | 0.522 |
+  | Replay, native hook | 0.545 | 0.295 | 1.11 | 0.713 |
+  | Replay, native objects | 2.05 | 0.519 | 2.94 | 1.56 |
+  | Replay, packed | 2.44 | 0.352 | 6.75 | 3.36 |
+  | Scene, `ts` | 1.14 | 0.361 | 4.44 | 2.65 |
+  | Scene, `ts-faithful` | 1.12 | 0.170 | 5.45 | 3.28 |
+  | Scene, `ts-faithful-replay` | 1.12 | 0.169 | 5.46 | 3.22 |
+
+  The command was `bun scripts/run.ts pages-4k --repeats 5 --tests replay,scene --serial
+  emulator-5594`. Maven 2026004.0.1 also ran, slower than WebKitGTK on every row. Bun's fork
+  aborted when it freed its context in all 10 runs, as before.
 
 ## What is not measured
 
-- **The speed against 294992.** It starts on 4 KB pages alone, and the repeated runs on a 4 KB
-  emulator have not run. The rule asks for this, so the choice stays proposed until they do.
-- **The results for 4 KB pages above are not final.** Each comes from one round whose file was not
-  kept. They cover the start, the bridge's 14 checks, and the features of 294992 and Bun's fork.
+- **4 KB pages beyond replay and scene.** `results/pages-4k.json` ran replay and scene in the
+  `es2017` bundles. It did not run the probe, the bridge or the canonical bundles on 4 KB pages.
 - **The engine's WebAssembly modules and threads.** Only a small add module, memory growth and a
   shared memory object have run on the WebKitGTK build.
 - **Anything that only a phone shows.** An emulator on a Mac runs arm64 code on the Mac's own cores.
@@ -187,7 +200,8 @@ rewritten `es2017` bundles with the stand-ins above.
 ## Decision
 
 **Ship `libjsc.so` built from the WebKitGTK 2.54.5 source**, by
-`bench/native-h2/jsc-choice/scripts/build-webkit.sh`.
+`bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The 4 KB comparison meets the speed rule
+above.
 
 The other builds fail the rule:
 

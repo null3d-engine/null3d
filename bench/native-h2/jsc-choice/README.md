@@ -89,15 +89,15 @@ has run it.
 
 ## Results
 
-All of them come from an emulator with Android 16, arm64 and 16 KB pages.
+The 16 KB files come from an emulator with Android 16, arm64 and 16 KB pages. The 4 KB file comes
+from an emulator with Android 16, arm64 and 4 KB pages.
 
 | File | Runs |
 | --- | --- |
 | `results/pages-16k.json` | Three rounds of `probe`, `bridge` and `replay` |
 | `results/pages-16k-first.json` | One round of all six tests, then part of a second. The bridge still held its lock in every call. The second round stopped when `bridge` on `webkit2545` hung, and that run has no record |
 | `results/bridge-16k-soak.json` | 40 runs of `bridge` on `webkit2545`, after the bridge stopped holding that lock |
-
-No file exists for 4 KB pages yet. The `pages-4k` command above writes it.
+| `results/pages-4k.json` | Five rounds of `replay` and `scene`, in the `es2017` bundles, with host load from 2.9 to 7.6 |
 
 Each record holds one run: the engine, the JIT setting, the host's load average before the run, how
 the app ended, the medians and the checks. The file also holds the SHA-256 of each `libjsc.so`, and
